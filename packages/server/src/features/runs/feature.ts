@@ -29,7 +29,12 @@ import {
   type Extension,
 } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
-import { apiRoutes, type AckResponse, type NeedsYouMode } from "@pi-canopy/shared";
+import {
+  apiRoutes,
+  type AckResponse,
+  type DiffResponse,
+  type NeedsYouMode,
+} from "@pi-canopy/shared";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -232,6 +237,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
           queuePosition: build.queuePosition,
           lastRunFailure: run.lastRunFailure ?? build.lastRunFailure,
           needsYou: run.needsYou ?? build.needsYou,
+          behindDep: build.behindDep,
         };
       });
       const messages: MessageService = createMessageService({
@@ -324,6 +330,27 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
           const result = await messages.abort(id);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.diff.path,
+        zValidator("param", apiRoutes.diff.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const result = await buildRuns.diff(id);
+          switch (result.kind) {
+            case "ok": {
+              const { kind: _kind, ...body } = result;
+              return c.json(body satisfies DiffResponse);
+            }
+            case "failed":
+              return apiErrorResponse({ status: 500, code: "internal", message: result.message });
+            default:
+              return failure(result);
+          }
         },
       );
     },

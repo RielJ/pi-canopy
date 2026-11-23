@@ -5,7 +5,11 @@
 import { access, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { CreatedThreadResponseSchema, CreateRootResponseSchema } from "@pi-canopy/shared";
+import {
+  CreatedThreadResponseSchema,
+  CreateRootResponseSchema,
+  DiffResponseSchema,
+} from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,
@@ -366,5 +370,79 @@ describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
     await vi.waitFor(() => expect(worktreeCount()).toBe(1), { timeout: 10_000 });
     expect(await exists(build.worktree)).toBe(false);
     expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
+  });
+});
+
+describe("GET /threads/:id/diff and Behind dep (§12.4)", () => {
+  it("returns the build's committed diff against its start point", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const commit =
+      "git add login.ts && git -c user.name=Agent -c user.email=agent@example.com commit --no-gpg-sign -q -m 'Add login'";
+    provider.enqueue(
+      callTools(toolCall("write", { path: "login.ts", content: "export const login = 1;\n" })),
+      callTools(toolCall("bash", { command: commit })),
+      answer("committed"),
+    );
+    const before = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(before.status).toBe(409);
+    expect((await sendBuild(booted, threadId, "add login")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+
+    const res = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(res.status).toBe(200);
+    const diff = DiffResponseSchema.parse(res.json);
+    const build = thread(booted, threadId).doc.build!;
+    expect(diff.branch).toBe(build.branch);
+    expect(diff.startSha).toBe(build.startSha);
+    expect(diff.headSha).toBe(repo.git("rev-parse", `refs/heads/${build.branch}`).trim());
+    expect(diff.patch).toContain("diff --git a/login.ts b/login.ts");
+    expect(diff.patch).toContain("+export const login = 1;");
+    expect((await callApi(booted, "GET", "/threads/999/diff")).status).toBe(404);
+  });
+
+  it("shows Behind dep when a dependency's head moves past the start point", async () => {
+    repo.git("checkout", "-q", "-b", "dep");
+    await repo.write("dep.txt", "one\n");
+    const depStart = repo.commit("dep work");
+    repo.git("checkout", "-q", "main");
+
+    const booted = await boot();
+    const depId = await createRoot(booted, "Dependency");
+    const threadId = await createRoot(booted, "Stacked");
+    await booted.server.harness.commit(async (tx) => {
+      const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
+      dep.mode = "build";
+      dep.lifecycle = "completed";
+      dep.build = {
+        branch: "dep",
+        worktree: join(dir, "nowhere"),
+        startSha: depStart,
+        headSha: depStart,
+        commits: [],
+      };
+      const row = await tx.doc(ThreadDocs, threadId, thread(booted, threadId).doc);
+      row.dependsOn = [depId];
+    }, ctx);
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, threadId, "stack on dep")).status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+    // One dependency: the build starts at its tip (FR-24).
+    expect(build.startSha).toBe(depStart);
+    const projection = booted.threads.projection();
+    await vi.waitFor(() => expect(projection.status(threadId)).toEqual({ kind: "idle" }));
+
+    repo.git("checkout", "-q", "dep");
+    await repo.write("dep.txt", "two\n");
+    const moved = repo.commit("more dep work");
+    repo.git("checkout", "-q", "main");
+    await booted.server.harness.commit(async (tx) => {
+      const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
+      if (dep.build !== undefined) dep.build.headSha = moved;
+    }, ctx);
+
+    await vi.waitFor(() => expect(projection.status(threadId)).toEqual({ kind: "behind_dep" }));
+    // Nothing updates automatically.
+    expect(thread(booted, threadId).doc.build?.startSha).toBe(depStart);
   });
 });

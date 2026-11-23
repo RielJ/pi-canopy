@@ -32,6 +32,12 @@
  *   a run that ended while the server was down.
  * - A dropped or deleted build thread loses its worktree once its run is idle
  *   (`removeWorktree`); the branch stays. Boot repeats it for retired threads (idempotent).
+ *
+ * Diff and Behind dep (§12.4):
+ * - `diff(threadId)` is `git diff <startSha> <branch head>`: the committed work of the build.
+ * - `Behind dep`: a live build dependency's recorded head (`build.headSha`, FR-25) is not contained
+ *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
+ *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -52,6 +58,8 @@ import {
   createBuildScheduler,
   ensureWorktree,
   type LaunchOutcome,
+  buildDiff,
+  isAncestor,
   recordBuildResult,
   removeWorktree,
 } from "@/features/build";
@@ -123,6 +131,18 @@ export const BuildConflicts = defineDoc<BuildConflictsDoc>({
 /** Transcript entry kind for build notices (a merge conflict); display only, no model message. */
 export const BUILD_NOTICE_KIND = "canopy.notice";
 
+export type BuildDiff =
+  | {
+      readonly kind: "ok";
+      readonly branch: string;
+      readonly startSha: string;
+      readonly headSha: string | null;
+      readonly patch: string;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "conflict"; readonly message: string }
+  | { readonly kind: "failed"; readonly message: string };
+
 export type BuildRuns = {
   /** Queue a build (`mode: "build"`). */
   send(threadId: string, input: SendInput): Promise<SendResult>;
@@ -145,7 +165,11 @@ export type BuildRuns = {
    * The build part of the thread's runtime: queue position, why its last build could not start,
    * and an open merge conflict.
    */
-  runtime(threadId: string): Pick<ThreadRuntime, "queuePosition" | "lastRunFailure" | "needsYou">;
+  runtime(
+    threadId: string,
+  ): Pick<ThreadRuntime, "queuePosition" | "lastRunFailure" | "needsYou" | "behindDep">;
+  /** §12.4: the build's committed diff against its start point. */
+  diff(threadId: string): Promise<BuildDiff>;
   readonly scheduler: BuildScheduler;
   stop(): void;
 };
@@ -181,6 +205,12 @@ export function createBuildRuns({
   const conflicts = new Map<string, BuildConflict>();
   /** Retired threads whose worktree is removed (or being removed) in this process. */
   const cleaned = new Set<string>();
+  /** `isAncestor(head, start)` by `${head} ${start}`; `pending` while git runs. */
+  const ancestry = new Map<string, boolean | "pending">();
+  /** Threads waiting on a pending ancestry answer, by key. */
+  const ancestryWaiters = new Map<string, Set<string>>();
+  /** The last head seen per build thread, so its dependents re-derive only when it moves. */
+  const seenHeads = new Map<string, string | undefined>();
 
   function changed(threadId: string): void {
     projection.runtimeChanged(threadId);
@@ -394,6 +424,50 @@ export function createBuildRuns({
     task.catch((err: unknown) => log.error({ err, threadId }, what));
   }
 
+  /** §12.4: a live build dependency's recorded head is not in this thread's start point. */
+  function behindDep(threadId: string): boolean {
+    const doc = projection.thread(threadId)?.doc;
+    const start = doc?.build?.startSha;
+    if (doc === undefined || start === undefined || !isCommitSha(start)) return false;
+    const repo = projection.thread(doc.rootId)?.doc.repo;
+    if (repo === undefined) return false;
+    let behind = false;
+    for (const id of doc.dependsOn) {
+      const dep = projection.thread(id)?.doc;
+      const head = dep?.build?.headSha;
+      if (dep === undefined || isRetired(dep) || head === undefined || !isCommitSha(head)) continue;
+      const key = `${head} ${start}`;
+      const known = ancestry.get(key);
+      if (known === false) behind = true;
+      if (known !== undefined) continue;
+      ancestry.set(key, "pending");
+      ancestryWaiters.set(key, new Set([threadId]));
+      isAncestor({ repoPath: repo.path, ancestor: head, descendant: start, context })
+        .then((contained) => {
+          // Unknown (git could not tell) counts as contained: no false Behind dep.
+          ancestry.set(key, contained ?? true);
+          for (const waiting of ancestryWaiters.get(key) ?? []) changed(waiting);
+          ancestryWaiters.delete(key);
+        })
+        .catch((err: unknown) => {
+          ancestry.delete(key);
+          ancestryWaiters.delete(key);
+          log.error({ err, threadId }, "could not check a build dependency");
+        });
+    }
+    return behind;
+  }
+
+  /** A build thread's head moved: its dependents re-derive `Behind dep`. */
+  function headChanged(threadId: string): void {
+    const head = projection.thread(threadId)?.doc.build?.headSha;
+    if (seenHeads.has(threadId) && seenHeads.get(threadId) === head) return;
+    seenHeads.set(threadId, head);
+    for (const other of projection.threads()) {
+      if (other.doc.dependsOn.includes(threadId)) changed(other.id);
+    }
+  }
+
   /** FR-24: the branches of the thread's build dependencies, in `dependsOn` order. */
   function buildDependencies(doc: ThreadDoc): string[] {
     return doc.dependsOn.flatMap((id) => {
@@ -426,6 +500,7 @@ export function createBuildRuns({
       });
     }
     if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
+    if (thread?.doc.build !== undefined) headChanged(change.threadId);
   });
 
   return {
@@ -540,6 +615,31 @@ export function createBuildRuns({
         // A queued retry hides the conflict; the launch clears it or sets it again.
         needsYou: conflict && scheduler.position(threadId) === null ? "merge_conflict" : null,
         lastRunFailure: failures.get(threadId) ?? null,
+        behindDep: behindDep(threadId),
+      };
+    },
+    async diff(threadId) {
+      await projection.ready();
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const build = thread.doc.build;
+      const repo = projection.thread(thread.doc.rootId)?.doc.repo;
+      if (build === undefined || repo === undefined || !isCommitSha(build.startSha)) {
+        return { kind: "conflict", message: "The thread has no build" };
+      }
+      const result = await buildDiff({
+        repoPath: repo.path,
+        branch: build.branch,
+        startSha: build.startSha,
+        context,
+      });
+      if (result.kind === "failed") return result;
+      return {
+        kind: "ok",
+        branch: build.branch,
+        startSha: build.startSha,
+        headSha: result.headSha,
+        patch: result.patch,
       };
     },
     stop() {
