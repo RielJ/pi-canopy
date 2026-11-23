@@ -1,0 +1,361 @@
+/**
+ * Branch lifecycle (spec W6, FR-5, FR-9, FR-16, AC-4) through a real server and Harness on temp
+ * SQLite, without the runs feature: `complete` with a summary, `drop`, `cancelFork`, settling, and
+ * the synthesis input. The completion turn and `write_summary` run a model, so they are tested in
+ * `features/runs/lifecycle-runs.test.ts`.
+ */
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationId, EntryRecord, Harness } from "@earendil-works/pi-durable";
+import {
+  ApiErrorSchema,
+  CreatedThreadResponseSchema,
+  CreateRootResponseSchema,
+} from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import { CANCELLED_DROP_REASON, settleInTx, synthesisRequestId } from "./lifecycle";
+import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
+import { Completions, ForksDocs } from "./thread-docs";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TestRepo;
+const open: CanopyServer[] = [];
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "pi-canopy-lifecycle-")));
+  repo = await createTestRepo(join(dir, "repo"));
+});
+
+afterEach(async () => {
+  for (const server of open.splice(0)) await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Booted = { server: CanopyServer; threads: ThreadsFeature; token: string };
+
+async function boot(): Promise<Booted> {
+  const threads = createThreadsFeature();
+  const server = await bootTestServer({ dir, features: [modelsFeature, threads] });
+  open.push(server);
+  const { token } = await pair(server);
+  return { server, threads, token };
+}
+
+async function shutdown(booted: Booted): Promise<void> {
+  await booted.server.close();
+  open.splice(open.indexOf(booted.server), 1);
+}
+
+async function call(booted: Booted, path: string, body: unknown) {
+  const res = await booted.server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${booted.token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+let requests = 0;
+function rid(): string {
+  requests += 1;
+  return `req-${requests}`;
+}
+
+/** A root with one user entry and a fork group of `titles` branches. */
+async function groupOf(booted: Booted, titles: readonly string[]) {
+  const res = await call(booted, "/roots", {
+    requestId: rid(),
+    title: "Root",
+    repoPath: repo.path,
+  });
+  expect(res.status).toBe(201);
+  const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+  const { harness } = booted.server;
+  const rootConversation = await conversationIdOf(harness, rootId);
+  await appendUserMessage({ harness, conversationId: rootConversation, text: "m0", timestamp: 1 });
+  const branchIds: string[] = [];
+  for (const title of titles) {
+    const created = await call(booted, `/threads/${rootId}/fork`, { requestId: rid(), title });
+    expect(created.status).toBe(201);
+    branchIds.push(CreatedThreadResponseSchema.parse(created.json).threadId);
+  }
+  const groupId = booted.threads.projection().thread(branchIds[0] ?? "")?.doc.forkGroupId;
+  if (titles.length > 0 && (groupId === undefined || groupId === null)) {
+    throw new Error("no fork group");
+  }
+  return { rootId, rootConversation, branchIds, groupId: groupId ?? "" };
+}
+
+async function group(harness: Harness, parent: ConversationId, groupId: string) {
+  const forks = await harness.snapshot(ForksDocs, parent, ctx);
+  return forks?.groups.find((candidate) => candidate.id === groupId);
+}
+
+/** User inputs of a conversation whose text starts with `prefix`, after its runs settle. */
+async function inputsStartingWith(harness: Harness, id: ConversationId, prefix: string) {
+  const conversation = await harness.conversation(id, ctx);
+  if (conversation === undefined) throw new Error(`no conversation ${id}`);
+  await conversation.waitForIdle(ctx);
+  const page = await conversation.entries({ order: "ascending" }, 500, undefined, ctx);
+  return page.items.flatMap((entry: EntryRecord) => {
+    const message = entry.model?.[0];
+    if (entry.kind !== "pi.user" || message?.role !== "user") return [];
+    const text =
+      typeof message.content === "string"
+        ? message.content
+        : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+    return text.startsWith(prefix) ? [text] : [];
+  });
+}
+
+const SYNTH = "[Fork settled]";
+
+function errorCode(json: unknown): string {
+  return ApiErrorSchema.parse(json).error.code;
+}
+
+describe("settling a fork group (FR-9, AC-4)", () => {
+  it("completing the last open branch submits exactly one synthesis, even when retried", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation, branchIds, groupId } = await groupOf(booted, ["A", "B"]);
+    const [a, b] = branchIds;
+
+    const first = await call(booted, `/threads/${a}/complete`, {
+      requestId: rid(),
+      summary: "A done",
+    });
+    expect(first).toEqual({ status: 200, json: { ok: true } });
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("open");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+
+    await call(booted, `/threads/${b}/drop`, { requestId: rid(), reason: "dead end" });
+    const settled = await group(harness, rootConversation, groupId);
+    expect(settled).toMatchObject({ state: "settled", settledAt: expect.any(Number) });
+    const synthesis = await inputsStartingWith(harness, rootConversation, SYNTH);
+    expect(synthesis).toHaveLength(1);
+    expect(synthesis[0]).toContain("### A: done\n\nA done");
+    expect(synthesis[0]).toContain("### B: dropped (dead end)");
+    const submission = await harness.commit(
+      (tx) => tx.submissionByRequest(rootConversation, synthesisRequestId(groupId)),
+      ctx,
+    );
+    expect(submission).toBeDefined();
+
+    // Retries: the same drop, a completed branch's summary edit, and a settle forced by hand.
+    expect((await call(booted, `/threads/${b}/drop`, { requestId: rid() })).status).toBe(200);
+    expect(
+      (await call(booted, `/threads/${a}/complete`, { requestId: rid(), summary: "A edited" }))
+        .status,
+    ).toBe(200);
+    expect(booted.threads.projection().thread(a ?? "")?.doc.summary).toBe("A edited");
+    await reopenAndSettle(booted, rootConversation, groupId);
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
+  });
+
+  it("does not submit a second synthesis after a restart", async () => {
+    const booted = await boot();
+    const { rootConversation, branchIds, groupId } = await groupOf(booted, ["A"]);
+    const complete = { requestId: "c1", summary: "A done" };
+    expect((await call(booted, `/threads/${branchIds[0]}/complete`, complete)).status).toBe(200);
+    expect(await inputsStartingWith(booted.server.harness, rootConversation, SYNTH)).toHaveLength(
+      1,
+    );
+    await shutdown(booted);
+
+    const again = await boot();
+    await again.threads.projection().ready();
+    expect((await call(again, `/threads/${branchIds[0]}/complete`, complete)).status).toBe(200);
+    await reopenAndSettle(again, rootConversation, groupId);
+    expect(await inputsStartingWith(again.server.harness, rootConversation, SYNTH)).toHaveLength(1);
+  });
+
+  it("a failure inside the settle commit leaves the group open with no synthesis; a retry settles once", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation, branchIds, groupId } = await groupOf(booted, ["A"]);
+    const projection = booted.threads.projection();
+    await call(booted, `/threads/${branchIds[0]}/drop`, { requestId: rid() });
+    // Undo the settle by hand, then settle again with a parent whose submit fails: the crash
+    // point between marking the group settled and submitting the synthesis.
+    await harness.commit(async (tx) => {
+      const forks = await tx.doc(ForksDocs, rootConversation);
+      const found = forks.groups.find((candidate) => candidate.id === groupId);
+      if (found !== undefined) found.state = "open";
+    }, ctx);
+    const failing = {
+      id: rootConversation,
+      submit: () => Promise.reject(new Error("crash before submit")),
+    };
+    await expect(
+      harness.commit(
+        (tx) =>
+          settleInTx(tx, {
+            parent: failing,
+            groupId,
+            known: (id) => projection.thread(id),
+            now: 5,
+          }),
+        ctx,
+      ),
+    ).rejects.toThrow("crash before submit");
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("open");
+
+    await reopenAndSettle(booted, rootConversation, groupId, false);
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
+  });
+
+  it("never settles an empty group", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation } = await groupOf(booted, []);
+    await harness.commit(async (tx) => {
+      const forks = await tx.doc(ForksDocs, rootConversation);
+      forks.groups.push({
+        id: "empty",
+        anchorEntryId: "1",
+        branchIds: [],
+        state: "open",
+        createdAt: 1,
+      });
+    }, ctx);
+    const parent = await harness.conversation(rootConversation, ctx);
+    if (parent === undefined) throw new Error("no parent");
+    const projection = booted.threads.projection();
+    const settled = await harness.commit(
+      (tx) =>
+        settleInTx(tx, { parent, groupId: "empty", known: (id) => projection.thread(id), now: 1 }),
+      ctx,
+    );
+    expect(settled).toBe(false);
+    expect((await group(harness, rootConversation, "empty"))?.state).toBe("open");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+  });
+});
+
+/**
+ * Mark the group open again (as a crash before the settle commit would leave it, when `reopen`)
+ * and settle it through a real parent handle. Durable finds the earlier synthesis by its request
+ * id, so no second input appears.
+ */
+async function reopenAndSettle(
+  booted: Booted,
+  parentId: ConversationId,
+  groupId: string,
+  reopen = true,
+): Promise<void> {
+  const { harness } = booted.server;
+  const projection = booted.threads.projection();
+  const parent = await harness.conversation(parentId, ctx);
+  if (parent === undefined) throw new Error("no parent");
+  await harness.commit(async (tx) => {
+    if (reopen) {
+      const forks = await tx.doc(ForksDocs, parentId);
+      const found = forks.groups.find((candidate) => candidate.id === groupId);
+      if (found !== undefined) found.state = "open";
+    }
+    expect(
+      await settleInTx(tx, { parent, groupId, known: (id) => projection.thread(id), now: 9 }),
+    ).toBe(true);
+  }, ctx);
+}
+
+describe("POST /forks/:groupId/cancel (W6.3)", () => {
+  it("drops only the branches that have not settled and sends no synthesis", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation, branchIds, groupId } = await groupOf(booted, ["A", "B", "C"]);
+    const [a, b, c] = branchIds;
+    await call(booted, `/threads/${a}/complete`, { requestId: rid(), summary: "A done" });
+    await call(booted, `/threads/${b}/drop`, { requestId: rid(), reason: "mine" });
+
+    const res = await call(booted, `/forks/${groupId}/cancel`, { requestId: "x1" });
+    expect(res).toEqual({ status: 200, json: { ok: true } });
+    const projection = booted.threads.projection();
+    expect(projection.thread(a ?? "")?.doc).toMatchObject({
+      lifecycle: "completed",
+      summary: "A done",
+    });
+    expect(projection.thread(b ?? "")?.doc).toMatchObject({
+      lifecycle: "dropped",
+      dropReason: "mine",
+    });
+    expect(projection.thread(c ?? "")?.doc).toMatchObject({
+      lifecycle: "dropped",
+      dropReason: CANCELLED_DROP_REASON,
+    });
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("cancelled");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+
+    expect((await call(booted, `/forks/${groupId}/cancel`, { requestId: "x1" })).status).toBe(200);
+    const unknown = await call(booted, "/forks/nope/cancel", { requestId: "x2" });
+    expect(unknown.status).toBe(404);
+    expect(errorCode(unknown.json)).toBe("not_found");
+  });
+
+  it("refuses to cancel a settled group", async () => {
+    const booted = await boot();
+    const { branchIds, groupId } = await groupOf(booted, ["A"]);
+    await call(booted, `/threads/${branchIds[0]}/drop`, { requestId: rid() });
+    const res = await call(booted, `/forks/${groupId}/cancel`, { requestId: rid() });
+    expect(res.status).toBe(409);
+    expect(errorCode(res.json)).toBe("conflict");
+  });
+});
+
+describe("POST /threads/:id/drop and /complete (W6.1, W6.2)", () => {
+  it("drops with a reason, is idempotent, and refuses a completed branch", async () => {
+    const booted = await boot();
+    const { branchIds } = await groupOf(booted, ["A", "B"]);
+    const [a, b] = branchIds;
+    expect(
+      (await call(booted, `/threads/${a}/drop`, { requestId: rid(), reason: "no" })).status,
+    ).toBe(200);
+    expect(booted.threads.projection().thread(a ?? "")?.doc).toMatchObject({
+      lifecycle: "dropped",
+      dropReason: "no",
+    });
+    expect((await call(booted, `/threads/${a}/drop`, { requestId: rid() })).status).toBe(200);
+    expect(booted.threads.projection().thread(a ?? "")?.doc.dropReason).toBe("no");
+
+    await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" });
+    const refused = await call(booted, `/threads/${b}/drop`, { requestId: rid() });
+    expect(refused.status).toBe(409);
+    const completeDropped = await call(booted, `/threads/${a}/complete`, {
+      requestId: rid(),
+      summary: "late",
+    });
+    expect(completeDropped.status).toBe(409);
+    expect((await call(booted, "/threads/999/drop", { requestId: rid() })).status).toBe(404);
+  });
+
+  it("starting a completion turn records it once per requestId and refuses a non-active branch", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { branchIds } = await groupOf(booted, ["A", "B"]);
+    const [a, b] = branchIds;
+    expect((await call(booted, `/threads/${a}/complete`, { requestId: "c1" })).status).toBe(200);
+    expect((await call(booted, `/threads/${a}/complete`, { requestId: "c1" })).status).toBe(200);
+    const completions = await harness.snapshot(Completions, ctx);
+    expect(completions?.active).toEqual({ [a ?? ""]: "c1" });
+    const branch = booted.threads.projection().thread(a ?? "");
+    if (branch === undefined) throw new Error("no branch");
+    const prompts = await inputsStartingWith(harness, branch.conversationId, "[Complete branch]");
+    expect(prompts).toHaveLength(1);
+
+    // Dropping ends the completion turn.
+    await call(booted, `/threads/${a}/drop`, { requestId: rid() });
+    expect((await harness.snapshot(Completions, ctx))?.active).toEqual({});
+
+    await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" });
+    expect((await call(booted, `/threads/${b}/complete`, { requestId: rid() })).status).toBe(409);
+  });
+});
