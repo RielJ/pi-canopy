@@ -46,6 +46,7 @@ export {
 export {
   type BranchRequestDoc,
   BranchRequests,
+  Completions,
   ForksDocs,
   type PendingFirstMessageDoc,
   PendingFirstMessages,

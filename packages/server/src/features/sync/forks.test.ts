@@ -7,12 +7,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { CreatedThreadResponseSchema, type ServerMessage } from "@pi-canopy/shared";
+import {
+  CreatedThreadResponseSchema,
+  type ServerMessage,
+  WRITE_SUMMARY_TOOL_NAME,
+} from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   answer,
+  callTools,
   createScriptedProvider,
   type ScriptedProvider,
+  toolCall,
 } from "@/lib/durable/testing/scripted-provider";
 import {
   bootSyncServer,
@@ -213,5 +219,60 @@ describe("thread.forks (M2-D)", () => {
     await waitIdle(booted, rootId);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ws.frames.filter((frame) => forksOf(rootId)(frame.message))).toHaveLength(1);
+  });
+});
+
+describe("Completing status (M4.2-E)", () => {
+  it("shows completing in thread.forks and the graph while the completion turn runs", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    const branchId = await fork(booted, rootId, "Finishing branch");
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    ws.send({ type: "subscribe", subscription: { topic: "graph" } });
+    await ws.next(forksOf(rootId));
+
+    // The completion turn waits on the gate, then calls write_summary; the parent synthesizes.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.enqueue(async () => {
+      await gate;
+      return callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Done here." }));
+    });
+    provider.enqueue(answer("synthesized"));
+    const mark = ws.frames.length;
+    const res = await callApi(booted, "POST", `/threads/${branchId}/complete`, {
+      requestId: nextRequestId(),
+    });
+    expect(res.status).toBe(200);
+
+    await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "completing"),
+      {
+        start: mark,
+      },
+    );
+    await ws.next(
+      (message): message is ServerMessage =>
+        message.type === "graph.patch" &&
+        message.upsertNodes.some(
+          (node) => node.id === branchId && node.status.kind === "completing",
+        ),
+      { start: mark },
+    );
+    expect(booted.threads.projection().status(branchId)).toEqual({ kind: "completing" });
+
+    const doneMark = ws.frames.length;
+    release();
+    await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "done"),
+      {
+        start: doneMark,
+      },
+    );
+    await waitIdle(booted, branchId);
+    await waitIdle(booted, rootId);
   });
 });
