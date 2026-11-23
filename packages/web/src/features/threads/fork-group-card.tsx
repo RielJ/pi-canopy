@@ -9,7 +9,7 @@ import {
   type ForkGroupView,
 } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, GitForkIcon, NetworkIcon, PlusIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, NetworkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId } from "react";
 import { ThreadStatusChip } from "./status-chip";
 
@@ -33,6 +33,22 @@ const STATE_CHIP: Record<ForkGroupState, string> = {
   cancelled: "border-border bg-transparent text-status-neutral",
 };
 
+/** Paths shown before the rest collapse into "+N". */
+const TOUCHED_SHOWN = 3;
+
+/**
+ * Optional lines under a branch row. Web-local: `ForkBranchView` does not carry these fields yet,
+ * so production passes none and the rows render title, chip and actions only.
+ */
+export type BranchDetails = {
+  /** Sibling branch ids this branch waits on; the row shows their titles. */
+  readonly waitsOn?: readonly string[];
+  /** Paths the branch changed. */
+  readonly touched?: readonly string[];
+  /** The branch's completion summary, behind a collapsed disclosure. */
+  readonly summary?: string;
+};
+
 /** A branch that is done or dropped has nothing left to complete, so its row drops the button. */
 function isSettledBranch(branch: ForkBranchView): boolean {
   return branch.status.kind === "done" || branch.status.kind === "dropped";
@@ -51,44 +67,75 @@ export type ForkGroupCardActions = {
   readonly completing?: ReadonlySet<string>;
 };
 
+/** The header chip: how many branches are done while the group is open, else the group state. */
+function headerChip(group: ForkGroupView): { label: string; className: string } {
+  const done = group.branches.filter((branch) => branch.status.kind === "done").length;
+  if (group.state === "open" && done > 0) {
+    return { label: `${done} complete`, className: STATE_CHIP.settled };
+  }
+  return { label: formatForkGroupState(group.state), className: STATE_CHIP[group.state] };
+}
+
 /**
- * The fork group card in the parent transcript (FR-8): "Fork · settled/total settled", the group's
- * state chip, one row per branch, then Add branch and Cancel fork (open groups only) and Graph.
- * An action's button shows only when its handler is given.
+ * The fork group card in the parent transcript (FR-8): "Fork · settled/total settled", a chip,
+ * Graph, one inner panel per branch, then Add branch and Cancel fork (open groups only).
+ * An action's button shows only when its handler is given. `branchDetails` adds the optional
+ * meta and Summary lines per branch id; without it the rows show none.
  */
 export function ForkGroupCard({
   group,
   rootId,
+  branchDetails,
   onComplete,
   onDrop,
   onAddBranch,
   onCancelFork,
   completing,
-}: { group: ForkGroupView; rootId: string } & ForkGroupCardActions) {
+}: {
+  group: ForkGroupView;
+  rootId: string;
+  branchDetails?: Readonly<Record<string, BranchDetails>>;
+} & ForkGroupCardActions) {
   const headingId = useId();
   const open = group.state === "open";
+  const chip = headerChip(group);
+  const titles = new Map(group.branches.map((branch) => [branch.id, branch.title]));
+  const showAdd = open && onAddBranch !== undefined;
+  const showCancel = open && onCancelFork !== undefined;
   return (
     <section
       aria-labelledby={headingId}
       data-fork-group={group.id}
-      className="flex flex-col rounded-xl border bg-card text-card-foreground"
+      className="@container flex flex-col gap-3 rounded-xl border border-accent-border bg-card p-3 text-card-foreground sm:p-4"
     >
-      <header className="flex items-center gap-2 px-3 py-2.5">
-        <GitForkIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <h3 id={headingId} className="text-sm font-medium tabular-nums">
+      <header className="flex min-w-0 items-center gap-2 pl-1">
+        <h3 id={headingId} className="text-sm font-semibold tabular-nums">
           Fork · {group.settled}/{group.total} settled
         </h3>
-        <Badge variant="outline" className={cn("ml-auto", STATE_CHIP[group.state])}>
-          {formatForkGroupState(group.state)}
+        <Badge variant="outline" className={cn("border-transparent", chip.className)}>
+          {chip.label}
         </Badge>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto text-muted-foreground pointer-coarse:h-10"
+          asChild
+        >
+          <Link to="/r/$rootId" params={{ rootId }}>
+            <NetworkIcon data-icon="inline-start" />
+            Graph
+          </Link>
+        </Button>
       </header>
       {group.branches.length === 0 ? null : (
-        <ul aria-label="Branches" className="flex flex-col divide-y border-y">
+        <ul aria-label="Branches" className="flex flex-col gap-2">
           {group.branches.map((branch) => (
             <BranchRow
               key={branch.id}
               branch={branch}
               rootId={rootId}
+              details={branchDetails?.[branch.id]}
+              titles={titles}
               onComplete={onComplete}
               onDrop={onDrop}
               pending={completing?.has(branch.id) ?? false}
@@ -96,31 +143,33 @@ export function ForkGroupCard({
           ))}
         </ul>
       )}
-      <footer
-        className={cn(
-          "flex flex-wrap items-center gap-1 px-1.5 py-1.5",
-          group.branches.length === 0 && "border-t",
-        )}
-      >
-        {open && onAddBranch !== undefined ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onAddBranch(group)}>
-            <PlusIcon data-icon="inline-start" />
-            Add branch
-          </Button>
-        ) : null}
-        {open && onCancelFork !== undefined ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => onCancelFork(group)}>
-            <XIcon data-icon="inline-start" />
-            Cancel fork
-          </Button>
-        ) : null}
-        <Button variant="ghost" size="sm" className="ml-auto" asChild>
-          <Link to="/r/$rootId" params={{ rootId }}>
-            <NetworkIcon data-icon="inline-start" />
-            Graph
-          </Link>
-        </Button>
-      </footer>
+      {showAdd || showCancel ? (
+        <footer className="flex flex-wrap items-center gap-1">
+          {showAdd ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="pointer-coarse:h-10"
+              onClick={() => onAddBranch(group)}
+            >
+              <PlusIcon data-icon="inline-start" />
+              Add branch
+            </Button>
+          ) : null}
+          {showCancel ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground pointer-coarse:h-10"
+              onClick={() => onCancelFork(group)}
+            >
+              Cancel fork
+            </Button>
+          ) : null}
+        </footer>
+      ) : null}
     </section>
   );
 }
@@ -128,61 +177,114 @@ export function ForkGroupCard({
 function BranchRow({
   branch,
   rootId,
+  details,
+  titles,
   onComplete,
   onDrop,
   pending,
 }: {
   branch: ForkBranchView;
   rootId: string;
+  details: BranchDetails | undefined;
+  titles: ReadonlyMap<string, string>;
   onComplete: ForkGroupCardActions["onComplete"];
   onDrop: ForkGroupCardActions["onDrop"];
   pending: boolean;
 }) {
   const settled = isSettledBranch(branch);
+  const meta = metaLine(details, titles);
+  const summary = details?.summary?.trim();
   return (
     <li
       data-branch={branch.id}
-      className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5"
+      className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border bg-card-inner px-3 py-2.5 sm:px-4"
     >
-      <Link
-        to="/r/$rootId/t/$threadId"
-        params={{ rootId, threadId: branch.id }}
-        className="min-w-0 flex-1 basis-40 truncate text-sm underline-offset-4 outline-none focus-visible:underline [@media(hover:hover)]:hover:underline"
-      >
-        {branch.title}
-      </Link>
-      <span className="flex shrink-0 items-center gap-2">
-        <ThreadStatusChip status={branch.status} />
-        {onComplete === undefined || settled ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            aria-label={`Complete ${branch.title}`}
-            disabled={!branch.canComplete || pending}
-            onClick={() => onComplete(branch)}
-          >
-            {pending ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <CheckIcon data-icon="inline-start" />
-            )}
-            Complete
-          </Button>
-        )}
-        {onDrop === undefined || settled ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Drop ${branch.title}`}
-            title="Drop branch"
-            onClick={() => onDrop(branch)}
-          >
-            <XIcon />
-          </Button>
-        )}
-      </span>
+      {/* Narrow cards stack the title over the chip and actions; wide ones share a line. */}
+      <div className="flex flex-col gap-1.5 @md:flex-row @md:items-center @md:gap-3">
+        <Link
+          to="/r/$rootId/t/$threadId"
+          params={{ rootId, threadId: branch.id }}
+          className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere] underline-offset-4 outline-none focus-visible:underline [@media(hover:hover)]:hover:underline"
+        >
+          {branch.title}
+        </Link>
+        <span className="flex shrink-0 items-center justify-end gap-2">
+          <ThreadStatusChip status={branch.status} />
+          {onComplete === undefined || settled ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full pointer-coarse:h-10"
+              aria-label={`Complete ${branch.title}`}
+              disabled={!branch.canComplete || pending}
+              onClick={() => onComplete(branch)}
+            >
+              {pending ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <CheckIcon data-icon="inline-start" />
+              )}
+              Complete
+            </Button>
+          )}
+          {onDrop === undefined || settled ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground pointer-coarse:size-10"
+              aria-label={`Drop ${branch.title}`}
+              title="Drop branch"
+              onClick={() => onDrop(branch)}
+            >
+              <XIcon />
+            </Button>
+          )}
+        </span>
+      </div>
+      {meta === undefined ? null : (
+        <p
+          data-branch-meta
+          className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {meta}
+        </p>
+      )}
+      {summary === undefined || summary === "" ? null : (
+        <details className="group text-sm">
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden [@media(hover:hover)]:hover:text-foreground">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+            />
+            Summary
+          </summary>
+          <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
+            {summary}
+          </p>
+        </details>
+      )}
     </li>
   );
+}
+
+/** "Waits on: A, B · Touched: x, y, z +N", or undefined when neither part has data. */
+function metaLine(
+  details: BranchDetails | undefined,
+  titles: ReadonlyMap<string, string>,
+): string | undefined {
+  const parts: string[] = [];
+  const waits = (details?.waitsOn ?? []).flatMap((id) => {
+    const title = titles.get(id);
+    return title === undefined ? [] : [title];
+  });
+  if (waits.length > 0) parts.push(`Waits on: ${waits.join(", ")}`);
+  const touched = details?.touched ?? [];
+  if (touched.length > 0) {
+    const rest = touched.length - TOUCHED_SHOWN;
+    const shown = touched.slice(0, TOUCHED_SHOWN).join(", ");
+    parts.push(`Touched: ${shown}${rest > 0 ? ` +${rest}` : ""}`);
+  }
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }

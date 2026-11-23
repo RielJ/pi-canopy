@@ -10,7 +10,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ForkGroupCard } from "./fork-group-card";
+import { type BranchDetails, ForkGroupCard } from "./fork-group-card";
+import { mockBranchDetails } from "./mock-branch-details";
 
 /** The card links into the app, so it renders inside a router. */
 async function renderInRouter(ui: ReactNode) {
@@ -49,10 +50,10 @@ function card(group: ForkGroupView, handlers = actions()) {
 }
 
 describe("ForkGroupCard", () => {
-  it("says how many branches settled, with the state chip and one row per branch", async () => {
+  it("says how many branches settled, with the done count and one row per branch", async () => {
     await renderInRouter(card(openGroup));
     const region = screen.getByRole("region", { name: "Fork · 1/3 settled" });
-    expect(within(region).getByText("In progress")).toBeVisible();
+    expect(within(region).getByText("1 complete")).toBeVisible();
     const rows = within(region).getAllByRole("listitem");
     expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual([
       "Try TanStack Router",
@@ -65,6 +66,49 @@ describe("ForkGroupCard", () => {
       "href",
       "/r/root-1",
     );
+  });
+
+  it("shows the In progress chip while an open group has nothing done", async () => {
+    const group = forkGroup({ id: "g3", anchorEntryId: "4", branches: [forkBranch("b1")] });
+    await renderInRouter(card(group));
+    expect(screen.getByText("In progress")).toBeVisible();
+  });
+
+  it("renders no meta or Summary lines when the mock lookup is unset", async () => {
+    expect(mockBranchDetails()).toEqual({});
+    await renderInRouter(
+      <ForkGroupCard group={openGroup} rootId="root-1" branchDetails={mockBranchDetails()} />,
+    );
+    expect(document.querySelector("[data-branch-meta]")).toBeNull();
+    expect(screen.queryByText("Summary")).toBeNull();
+    expect(screen.queryByText(/Waits on|Touched/)).toBeNull();
+  });
+
+  it("renders waits-on titles, touched paths past three as +N, and a closed Summary", async () => {
+    const details: Record<string, BranchDetails> = {
+      b2: {
+        waitsOn: ["b1", "unknown"],
+        touched: ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"],
+        summary: "Router chosen.",
+      },
+      b3: { touched: ["notes.md"] },
+    };
+    await renderInRouter(
+      <ForkGroupCard group={openGroup} rootId="root-1" branchDetails={details} />,
+    );
+    const rows = screen.getAllByRole("listitem");
+    expect(
+      within(rows[1]!).getByText("Waits on: Try TanStack Router · Touched: a.ts, b.ts, c.ts +2"),
+    ).toBeVisible();
+    expect(within(rows[2]!).getByText("Touched: notes.md")).toBeVisible();
+    expect(within(rows[2]!).queryByText("Summary")).toBeNull();
+    expect(within(rows[0]!).queryByText(/Touched/)).toBeNull();
+
+    const summary = within(rows[1]!).getByText("Summary");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(summary.closest("details")).toHaveAttribute("open");
+    expect(within(rows[1]!).getByText("Router chosen.")).toBeVisible();
   });
 
   it("enables Complete only where the server allows it, and drops it from settled rows", async () => {

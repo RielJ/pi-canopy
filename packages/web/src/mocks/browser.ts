@@ -1,4 +1,6 @@
+import { setMockBranchDetails } from "@/features/threads";
 import { setupWorker } from "msw/browser";
+import { sampleBranchDetails } from "./branch-details";
 import { sampleData } from "./fixtures";
 import { createMockApi } from "./handlers";
 
@@ -8,6 +10,7 @@ import { createMockApi } from "./handlers";
  * `/pair#ott=dev` also works, to try the pairing flow.
  */
 export async function startMockWorker(): Promise<void> {
+  setMockBranchDetails(sampleBranchDetails);
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],
