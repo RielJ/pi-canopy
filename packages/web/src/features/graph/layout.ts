@@ -1,0 +1,90 @@
+import type { GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
+
+/** Fixed card size (spec §6.7), so layout needs no measuring pass. */
+export const CARD_WIDTH = 260;
+export const CARD_HEIGHT = 96;
+/** Horizontal gap between two roots laid out side by side. */
+export const ROOT_GAP = 160;
+
+/** ELK layered settings from spec §6.7; spacing tuned to the 260×96 card. */
+export const LAYOUT_OPTIONS: LayoutOptions = {
+  "elk.algorithm": "layered",
+  "elk.direction": "DOWN",
+  "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
+  "elk.edgeRouting": "SPLINES",
+  "elk.spacing.nodeNode": "40",
+  "elk.layered.spacing.nodeNodeBetweenLayers": "72",
+  "elk.spacing.edgeNode": "24",
+  "elk.layered.spacing.edgeNodeBetweenLayers": "24",
+};
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface LayoutResult {
+  /** Top-left corner of each card, in flow coordinates. */
+  readonly positions: ReadonlyMap<string, Point>;
+  /** Wall time of the whole layout, worker round trip included. */
+  readonly ms: number;
+}
+
+/** What layout reads from the graph: ids and grouping only, never status. */
+export type LayoutNode = Pick<GraphNode, "id" | "rootId">;
+export type LayoutEdge = Pick<GraphEdge, "id" | "source" | "target">;
+
+/**
+ * Lay out every root as its own ELK layered graph, then place the roots side by side in the order
+ * they first appear in `nodes`. Edges that cross roots are drawn but take no part in layout.
+ */
+export async function layoutGraph({
+  elk,
+  nodes,
+  edges,
+}: {
+  elk: Pick<ELK, "layout">;
+  nodes: Iterable<LayoutNode>;
+  edges: Iterable<LayoutEdge>;
+}): Promise<LayoutResult> {
+  const started = performance.now();
+  const roots = new Map<string, { children: ElkNode[]; edges: ElkExtendedEdge[] }>();
+  const rootOf = new Map<string, string>();
+  for (const node of nodes) {
+    rootOf.set(node.id, node.rootId);
+    let root = roots.get(node.rootId);
+    if (root === undefined) {
+      root = { children: [], edges: [] };
+      roots.set(node.rootId, root);
+    }
+    root.children.push({ id: node.id, width: CARD_WIDTH, height: CARD_HEIGHT });
+  }
+  for (const edge of edges) {
+    const rootId = rootOf.get(edge.source);
+    if (rootId === undefined || rootId !== rootOf.get(edge.target)) continue;
+    roots.get(rootId)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
+  }
+
+  const laidOut = await Promise.all(
+    [...roots].map(([id, root]) => {
+      const graph: ElkNode = {
+        id,
+        layoutOptions: LAYOUT_OPTIONS,
+        children: root.children,
+        edges: root.edges,
+      };
+      return elk.layout(graph);
+    }),
+  );
+
+  const positions = new Map<string, Point>();
+  let offsetX = 0;
+  for (const root of laidOut) {
+    for (const child of root.children ?? []) {
+      positions.set(child.id, { x: offsetX + (child.x ?? 0), y: child.y ?? 0 });
+    }
+    offsetX += (root.width ?? 0) + ROOT_GAP;
+  }
+  return { positions, ms: performance.now() - started };
+}

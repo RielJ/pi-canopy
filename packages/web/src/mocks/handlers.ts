@@ -15,6 +15,7 @@ import {
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 import { streamFakeReply } from "./fake-reply";
+import { mockGraphPatch } from "./graph-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -129,7 +130,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         if (!message.success) return;
         socket.received.push(message.data);
         const { type, subscription } = message.data;
-        if (subscription.topic !== "thread") return;
+        if (subscription.topic === "graph") {
+          if (type === "subscribe") socket.send(mockGraphPatch(subscription.rootId, Date.now()));
+          return;
+        }
         if (type === "unsubscribe") {
           socket.subscribed.delete(subscription.id);
           return;
