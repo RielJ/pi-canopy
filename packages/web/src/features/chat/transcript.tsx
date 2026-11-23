@@ -1,5 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ThreadSync } from "@/features/sync";
+import { MessageActionsMenu } from "@/features/thread-actions";
 import type { ForkGroupView } from "@pi-canopy/shared";
 import { useRef, type ReactNode } from "react";
 import { Virtuoso } from "react-virtuoso";
@@ -9,7 +10,7 @@ import { LiveRow } from "./live-row";
 import { StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "./thread-context";
-import type { TranscriptRow } from "./transcript-model";
+import { assistantText, userText, type TranscriptRow } from "./transcript-model";
 import { useTranscriptNav } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
 
@@ -41,6 +42,30 @@ function GroupCards({
   );
 }
 
+/**
+ * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble, beside the
+ * assistant's usage footer.
+ */
+function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "assistant" }> }) {
+  const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
+  return (
+    <div
+      className={`group/row flex gap-1 ${row.kind === "user" ? "flex-row-reverse items-start" : "items-end"}`}
+    >
+      <div className="min-w-0 flex-1">
+        <StaticRow row={row} />
+      </div>
+      <MessageActionsMenu entryId={row.key} text={text} />
+    </div>
+  );
+}
+
+function RowBody({ row }: { row: TranscriptRow }) {
+  if (row.kind === "live") return <LiveRow />;
+  if (row.kind === "user" || row.kind === "assistant") return <MessageRow row={row} />;
+  return <StaticRow row={row} />;
+}
+
 function renderRow(index: number, row: TranscriptRow, { placement, renderGroup }: ListContext) {
   return (
     <div
@@ -48,7 +73,7 @@ function renderRow(index: number, row: TranscriptRow, { placement, renderGroup }
       data-row-key={row.key}
       data-row-index={index}
     >
-      {row.kind === "live" ? <LiveRow /> : <StaticRow row={row} />}
+      <RowBody row={row} />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
   );

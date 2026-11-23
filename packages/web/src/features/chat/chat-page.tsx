@@ -5,10 +5,11 @@ import {
   type SyncStatus,
   type ThreadSync,
 } from "@/features/sync";
-import { ForkGroupCard } from "@/features/threads";
+import { ForkGroupCardWithActions, ThreadActionsProvider } from "@/features/thread-actions";
 import { composerBanner, formatComposerBanner, type ForkGroupView } from "@pi-canopy/shared";
 import { useParams } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { ChatTopBar } from "./chat-top-bar";
 import { ChatDropzone } from "./composer";
 import { JumpBar, Outline } from "./outline";
 import { Transcript } from "./transcript";
@@ -30,15 +31,21 @@ export function ChatPage({ threadId }: { threadId: string }) {
 
   return (
     <section aria-label="Conversation" className="flex flex-1 flex-col">
-      {notice === undefined ? null : (
-        <p
-          role="status"
-          className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] border-b bg-background/95 px-4 py-1.5 text-center text-xs text-muted-foreground"
-        >
-          {status === "failed" && error !== undefined ? `${notice} ${error}` : notice}
-        </p>
-      )}
-      <ChatBody key={threadId} threadId={threadId} sync={sync} />
+      <ChatBody
+        key={threadId}
+        threadId={threadId}
+        sync={sync}
+        notice={
+          notice === undefined ? null : (
+            <p
+              role="status"
+              className="border-t px-4 py-1.5 text-center text-xs text-muted-foreground"
+            >
+              {status === "failed" && error !== undefined ? `${notice} ${error}` : notice}
+            </p>
+          )
+        }
+      />
     </section>
   );
 }
@@ -47,30 +54,41 @@ export function ChatPage({ threadId }: { threadId: string }) {
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position. On a
  * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the jump bar.
  */
-function ChatBody({ threadId, sync }: { threadId: string; sync: ThreadSync }) {
+function ChatBody({
+  threadId,
+  sync,
+  notice,
+}: {
+  threadId: string;
+  sync: ThreadSync;
+  notice: ReactNode;
+}) {
   const [nav] = useState(createTranscriptNav);
-  const { rootId } = useParams({ strict: false });
+  // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
+  const { rootId = threadId } = useParams({ strict: false });
   const groups = useThreadForks(threadId);
   const banner = composerBanner(groups);
-  const renderGroup =
-    rootId === undefined
-      ? undefined
-      : (group: ForkGroupView) => <ForkGroupCard group={group} rootId={rootId} />;
+  const renderGroup = (group: ForkGroupView) => (
+    <ForkGroupCardWithActions group={group} rootId={rootId} />
+  );
   return (
-    <TranscriptNavContext value={nav}>
-      <div className="flex flex-1 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start overflow-y-auto border-r px-2 py-4 lg:block">
-          <Outline store={sync.store} />
-        </aside>
-        <ChatDropzone
-          threadId={threadId}
-          store={sync.store}
-          above={<JumpBar store={sync.store} />}
-          banner={banner === null ? undefined : formatComposerBanner(banner)}
-        >
-          <Transcript sync={sync} groups={groups} renderGroup={renderGroup} />
-        </ChatDropzone>
-      </div>
-    </TranscriptNavContext>
+    <ThreadActionsProvider threadId={threadId} rootId={rootId}>
+      <TranscriptNavContext value={nav}>
+        <div className="flex flex-1 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start overflow-y-auto border-r px-2 py-4 lg:block">
+            <Outline store={sync.store} />
+          </aside>
+          <ChatDropzone
+            threadId={threadId}
+            store={sync.store}
+            above={<JumpBar store={sync.store} />}
+            banner={banner === null ? undefined : formatComposerBanner(banner)}
+          >
+            <ChatTopBar threadId={threadId} notice={notice} />
+            <Transcript sync={sync} groups={groups} renderGroup={renderGroup} />
+          </ChatDropzone>
+        </div>
+      </TranscriptNavContext>
+    </ThreadActionsProvider>
   );
 }

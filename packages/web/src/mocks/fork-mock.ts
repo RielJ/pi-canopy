@@ -1,0 +1,295 @@
+import {
+  AddBranchRequestSchema,
+  CancelForkRequestSchema,
+  CompleteRequestSchema,
+  CreatedThreadResponseSchema,
+  DropRequestSchema,
+  ForkGroupViewSchema,
+  ForkRequestSchema,
+  SideQuestRequestSchema,
+  type ApiError,
+  type ChatListItem,
+  type ForkGroupState,
+  type ForkGroupView,
+  type ThreadForksMessage,
+  type ThreadStatus,
+} from "@pi-canopy/shared";
+import { http, HttpResponse, type AnyHandler } from "msw";
+import { z } from "zod";
+import { threadView } from "./thread-fixtures";
+
+/** A fork group as the mock keeps it; the wire view is derived from it and the thread list. */
+export interface MockForkGroup {
+  id: string;
+  parentId: string;
+  anchorEntryId: string;
+  state: ForkGroupState;
+  /** Branch thread ids, in group order. */
+  branchIds: string[];
+}
+
+/** The part of the mock state the fork routes read and write. */
+export interface ForkMockState {
+  threads: ChatListItem[];
+  threadViews: Record<string, unknown>;
+  forkGroups: MockForkGroup[];
+  /** Every valid fork-route call, in order: the route name, its path id and its body. */
+  forkCalls: { route: ForkRoute; id: string; body: unknown }[];
+}
+
+export type ForkRoute = "fork" | "sideQuest" | "addBranch" | "complete" | "drop" | "cancelFork";
+
+const SETTLED: ReadonlySet<ThreadStatus["kind"]> = new Set(["done", "dropped"]);
+
+function apiError(status: number, code: ApiError["error"]["code"], message: string) {
+  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
+}
+
+/** `thread.forks` for a parent: its groups in creation order, as the server derives them. */
+export function forksMessage(state: ForkMockState, parentId: string): ThreadForksMessage {
+  const byId = new Map(state.threads.map((thread) => [thread.id, thread]));
+  const groups = state.forkGroups
+    .filter((group) => group.parentId === parentId)
+    .map((group): ForkGroupView => {
+      const branches = group.branchIds.flatMap((id) => {
+        const thread = byId.get(id);
+        if (thread === undefined || thread.kind === "head") return [];
+        const settled = SETTLED.has(thread.status.kind);
+        return [
+          {
+            id,
+            title: thread.title,
+            kind: thread.kind,
+            status: thread.status,
+            canComplete: !settled && thread.status.kind !== "completing",
+          },
+        ];
+      });
+      return ForkGroupViewSchema.parse({
+        id: group.id,
+        anchorEntryId: group.anchorEntryId,
+        state: group.state,
+        settled: branches.filter((branch) => SETTLED.has(branch.status.kind)).length,
+        total: branches.length,
+        branches,
+      });
+    });
+  return { type: "thread.forks", id: parentId, groups };
+}
+
+const EntriesSchema = z.object({ entries: z.array(z.object({ id: z.number() })) });
+
+/** The parent's latest entry id: where a fork without an anchor, or a new group, attaches. */
+function latestEntryId(view: unknown): string {
+  const parsed = EntriesSchema.safeParse(view);
+  const last = parsed.success ? parsed.data.entries.at(-1) : undefined;
+  return String(last?.id ?? 0);
+}
+
+/**
+ * Mock routes for forks, side quests, Add branch, Complete, Drop and Cancel fork (W3, W4, W6).
+ * Each change pushes `thread.forks` to the parent's subscribers through `broadcast`. A repeated
+ * `requestId` returns the thread the first call created, like the server.
+ */
+export function forkHandlers({
+  state,
+  wait,
+  broadcast,
+}: {
+  state: ForkMockState;
+  wait: () => Promise<unknown>;
+  broadcast: (threadId: string, frame: unknown) => void;
+}): AnyHandler[] {
+  const created = new Map<string, string>();
+
+  const pushForks = (parentId: string) => broadcast(parentId, forksMessage(state, parentId));
+
+  /** Settles the group once every branch is done or dropped (W6.4). */
+  const settleGroups = () => {
+    const byId = new Map(state.threads.map((thread) => [thread.id, thread]));
+    for (const group of state.forkGroups) {
+      if (group.state !== "open") continue;
+      const allSettled = group.branchIds.every((id) => {
+        const status = byId.get(id)?.status.kind;
+        return status !== undefined && SETTLED.has(status);
+      });
+      if (allSettled && group.branchIds.length > 0) group.state = "settled";
+    }
+  };
+
+  const setStatus = (
+    threadId: string,
+    status: ThreadStatus,
+    lifecycle: ChatListItem["lifecycle"],
+  ) => {
+    state.threads = state.threads.map((thread) =>
+      thread.id === threadId
+        ? { ...thread, status, lifecycle, lastActivityAt: Date.now() }
+        : thread,
+    );
+  };
+
+  const groupOf = (branchId: string) =>
+    state.forkGroups.find((group) => group.branchIds.includes(branchId));
+
+  /** Creates a branch under `parentId` in its open group (FR-7), or a new group at `anchor`. */
+  const createBranch = ({
+    parentId,
+    requestId,
+    kind,
+    title,
+    lifecycle,
+    status,
+    anchorEntryId,
+    view,
+  }: {
+    parentId: string;
+    requestId: string;
+    kind: "fork" | "side_quest";
+    title: string;
+    lifecycle: ChatListItem["lifecycle"];
+    status: ThreadStatus;
+    anchorEntryId?: string;
+    view: unknown;
+  }) => {
+    const earlier = created.get(requestId);
+    if (earlier !== undefined) return HttpResponse.json({ threadId: earlier }, { status: 201 });
+    const parent = state.threads.find((thread) => thread.id === parentId);
+    if (parent === undefined) return apiError(404, "not_found", "No such thread");
+    const id = `t-${kind}-${state.threads.length + 1}-${Date.now()}`;
+    created.set(requestId, id);
+    state.threads = [
+      {
+        id,
+        rootId: parent.rootId,
+        parentId,
+        kind,
+        title,
+        mode: "discuss",
+        lifecycle,
+        archived: false,
+        messageCount: 0,
+        status,
+        lastActivityAt: Date.now(),
+      },
+      ...state.threads,
+    ];
+    state.threadViews[id] = view;
+    const open = state.forkGroups.find(
+      (group) => group.parentId === parentId && group.state === "open",
+    );
+    if (open === undefined) {
+      state.forkGroups.push({
+        id: `g-${state.forkGroups.length + 1}-${Date.now()}`,
+        parentId,
+        anchorEntryId: anchorEntryId ?? latestEntryId(state.threadViews[parentId]),
+        state: "open",
+        branchIds: [id],
+      });
+    } else {
+      open.branchIds.push(id);
+    }
+    pushForks(parentId);
+    return HttpResponse.json(CreatedThreadResponseSchema.parse({ threadId: id }), { status: 201 });
+  };
+
+  return [
+    http.post("/api/threads/:id/fork", async ({ request, params }) => {
+      await wait();
+      const body = ForkRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const parentId = String(params.id);
+      state.forkCalls.push({ route: "fork", id: parentId, body: body.data });
+      return createBranch({
+        parentId,
+        requestId: body.data.requestId,
+        kind: "fork",
+        title: body.data.title,
+        lifecycle: "active",
+        status: { kind: "idle" },
+        anchorEntryId: body.data.anchorEntryId,
+        // The child shares the parent's history; the mock copies it whole.
+        view: state.threadViews[parentId] ?? threadView({ entries: [] }),
+      });
+    }),
+
+    http.post("/api/threads/:id/side-quest", async ({ request, params }) => {
+      await wait();
+      const body = SideQuestRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const parentId = String(params.id);
+      state.forkCalls.push({ route: "sideQuest", id: parentId, body: body.data });
+      return createBranch({
+        parentId,
+        requestId: body.data.requestId,
+        kind: "side_quest",
+        title: body.data.title,
+        lifecycle: "active",
+        status: { kind: "idle" },
+        view: threadView({ entries: [] }),
+      });
+    }),
+
+    http.post("/api/threads/:id/branches", async ({ request, params }) => {
+      await wait();
+      const body = AddBranchRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const parentId = String(params.id);
+      state.forkCalls.push({ route: "addBranch", id: parentId, body: body.data });
+      return createBranch({
+        parentId,
+        requestId: body.data.requestId,
+        kind: "fork",
+        title: body.data.title,
+        lifecycle: "draft",
+        status: { kind: "ready" },
+        view: threadView({ entries: [] }),
+      });
+    }),
+
+    // The mock settles a completion at once; the server runs a summary turn first (§12.3).
+    http.post("/api/threads/:id/complete", async ({ request, params }) => {
+      await wait();
+      const body = CompleteRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      state.forkCalls.push({ route: "complete", id: threadId, body: body.data });
+      const group = groupOf(threadId);
+      setStatus(threadId, { kind: "done" }, "completed");
+      settleGroups();
+      if (group !== undefined) pushForks(group.parentId);
+      return HttpResponse.json({ ok: true });
+    }),
+
+    http.post("/api/threads/:id/drop", async ({ request, params }) => {
+      await wait();
+      const body = DropRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      state.forkCalls.push({ route: "drop", id: threadId, body: body.data });
+      const group = groupOf(threadId);
+      setStatus(threadId, { kind: "dropped" }, "dropped");
+      settleGroups();
+      if (group !== undefined) pushForks(group.parentId);
+      return HttpResponse.json({ ok: true });
+    }),
+
+    http.post("/api/forks/:groupId/cancel", async ({ request, params }) => {
+      await wait();
+      const body = CancelForkRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const groupId = String(params.groupId);
+      state.forkCalls.push({ route: "cancelFork", id: groupId, body: body.data });
+      const group = state.forkGroups.find((item) => item.id === groupId);
+      if (group === undefined) return apiError(404, "not_found", "No such fork group");
+      for (const id of group.branchIds) {
+        const status = state.threads.find((thread) => thread.id === id)?.status.kind;
+        if (status !== undefined && !SETTLED.has(status))
+          setStatus(id, { kind: "dropped" }, "dropped");
+      }
+      group.state = "cancelled";
+      pushForks(group.parentId);
+      return HttpResponse.json({ ok: true });
+    }),
+  ];
+}

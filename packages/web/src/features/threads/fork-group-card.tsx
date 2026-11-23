@@ -41,6 +41,8 @@ function isSettledBranch(branch: ForkBranchView): boolean {
 export type ForkGroupCardActions = {
   /** Starts the branch's completion turn (FR-16). Shown per unsettled row. */
   readonly onComplete?: (branch: ForkBranchView) => void;
+  /** Asks to drop the branch (the caller confirms first). Shown per unsettled row. */
+  readonly onDrop?: (branch: ForkBranchView) => void;
   /** Only while the group is open. */
   readonly onAddBranch?: (group: ForkGroupView) => void;
   /** Only while the group is open. */
@@ -58,6 +60,7 @@ export function ForkGroupCard({
   group,
   rootId,
   onComplete,
+  onDrop,
   onAddBranch,
   onCancelFork,
   completing,
@@ -87,6 +90,7 @@ export function ForkGroupCard({
               branch={branch}
               rootId={rootId}
               onComplete={onComplete}
+              onDrop={onDrop}
               pending={completing?.has(branch.id) ?? false}
             />
           ))}
@@ -125,13 +129,16 @@ function BranchRow({
   branch,
   rootId,
   onComplete,
+  onDrop,
   pending,
 }: {
   branch: ForkBranchView;
   rootId: string;
   onComplete: ForkGroupCardActions["onComplete"];
+  onDrop: ForkGroupCardActions["onDrop"];
   pending: boolean;
 }) {
+  const settled = isSettledBranch(branch);
   return (
     <li
       data-branch={branch.id}
@@ -146,7 +153,7 @@ function BranchRow({
       </Link>
       <span className="flex shrink-0 items-center gap-2">
         <ThreadStatusChip status={branch.status} />
-        {onComplete === undefined || isSettledBranch(branch) ? null : (
+        {onComplete === undefined || settled ? null : (
           <Button
             type="button"
             variant="outline"
@@ -161,6 +168,18 @@ function BranchRow({
               <CheckIcon data-icon="inline-start" />
             )}
             Complete
+          </Button>
+        )}
+        {onDrop === undefined || settled ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Drop ${branch.title}`}
+            title="Drop branch"
+            onClick={() => onDrop(branch)}
+          >
+            <XIcon />
           </Button>
         )}
       </span>

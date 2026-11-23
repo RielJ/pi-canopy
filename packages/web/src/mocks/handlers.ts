@@ -15,6 +15,7 @@ import {
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 import { streamFakeReply } from "./fake-reply";
+import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -34,6 +35,8 @@ export interface MockApiOptions {
   threadViews?: Record<string, unknown>;
   /** Answer each sent message with a canned reply streamed over `/ws`, one word per `stepMs`. */
   fakeReplies?: { stepMs: number };
+  /** Fork groups; each parent's are pushed as `thread.forks` (see `@/mocks/fork-mock`). */
+  forkGroups?: MockForkGroup[];
 }
 
 /** One mocked `/ws` connection. */
@@ -48,7 +51,7 @@ export interface MockSocket {
 
 export interface MockApi {
   handlers: AnyHandler[];
-  state: {
+  state: ForkMockState & {
     signedIn: boolean;
     oneTimeTokens: Set<string>;
     roots: RootSummary[];
@@ -102,6 +105,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sentMessages: [],
     aborts: [],
     failSends: false,
+    forkGroups: structuredClone(options.forkGroups ?? []),
+    forkCalls: [],
   };
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
@@ -145,6 +150,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         } else {
           socket.subscribed.add(subscription.id);
           socket.send({ type: "thread.value", id: subscription.id, value });
+          socket.send(forksMessage(state, subscription.id));
         }
       });
     }),
@@ -266,6 +272,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (!body.success) return apiError(400, "bad_request", body.error.message);
       state.aborts.push({ threadId: String(params.id), requestId: body.data.requestId });
       return HttpResponse.json({ ok: true });
+    }),
+
+    // Forks, side quests, Complete, Drop and Cancel fork (M2).
+    ...forkHandlers({
+      state,
+      wait,
+      broadcast: (threadId, frame) =>
+        state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
     }),
   ];
 

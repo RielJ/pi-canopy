@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
+import { topBarsBottom } from "./top-bars";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
 export type NavState = {
@@ -29,11 +30,6 @@ const HEADINGS = "h1, h2, h3, h4, h5, h6";
 /** Frames to wait for a row scrolled to by index to render its headings. */
 const MAX_FRAMES = 30;
 
-/** The height of the sticky app header, which covers the top of the window scroller. */
-function headerOffset(): number {
-  return document.querySelector("header")?.getBoundingClientRect().height ?? 0;
-}
-
 function rowElement(key: string): Element | null {
   return document.querySelector(`[data-row-key="${CSS.escape(key)}"]`);
 }
@@ -43,7 +39,7 @@ export function createTranscriptNav(): TranscriptNav {
   const handle: { current: VirtuosoHandle | null } = { current: null };
 
   const scrollToRow = (row: number) => {
-    handle.current?.scrollToIndex({ index: row, align: "start", offset: -headerOffset() });
+    handle.current?.scrollToIndex({ index: row, align: "start", offset: -topBarsBottom() });
   };
 
   return {
@@ -64,7 +60,7 @@ export function createTranscriptNav(): TranscriptNav {
       const find = () => {
         const heading = rowElement(key)?.querySelectorAll(HEADINGS)[index];
         if (heading !== undefined) {
-          const top = heading.getBoundingClientRect().top + window.scrollY - headerOffset() - 8;
+          const top = heading.getBoundingClientRect().top + window.scrollY - topBarsBottom() - 8;
           window.scrollTo({ top });
           return;
         }

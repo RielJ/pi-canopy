@@ -38,6 +38,7 @@ const openGroup = forkGroup({
 function actions() {
   return {
     onComplete: vi.fn<(branch: ForkBranchView) => void>(),
+    onDrop: vi.fn<(branch: ForkBranchView) => void>(),
     onAddBranch: vi.fn<(group: ForkGroupView) => void>(),
     onCancelFork: vi.fn<(group: ForkGroupView) => void>(),
   };
@@ -76,6 +77,14 @@ describe("ForkGroupCard", () => {
     expect(complete).toBeEnabled();
     await userEvent.click(complete);
     expect(handlers.onComplete).toHaveBeenCalledWith(openGroup.branches[1]);
+  });
+
+  it("offers Drop on unsettled rows only", async () => {
+    const handlers = actions();
+    await renderInRouter(card(openGroup, handlers));
+    expect(screen.queryByRole("button", { name: "Drop Try TanStack Router" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Drop Draft notes" }));
+    expect(handlers.onDrop).toHaveBeenCalledWith(openGroup.branches[2]);
   });
 
   it("offers Add branch and Cancel fork while the group is open", async () => {

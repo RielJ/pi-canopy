@@ -1,4 +1,5 @@
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared";
+import type { MockForkGroup } from "./fork-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 
 const MINUTE = 60_000;
@@ -13,6 +14,7 @@ export function sampleData(now: number): {
   roots: RootSummary[];
   threads: ChatListItem[];
   threadViews: Record<string, unknown>;
+  forkGroups: MockForkGroup[];
 } {
   const rootId = "root-canopy";
   const docsId = "root-docs";
@@ -138,5 +140,23 @@ export function sampleData(now: number): {
     }),
   ];
 
-  return { roots, threads, threadViews: sampleTranscripts() };
+  // The head's branches, anchored at its sixth entry (an answer). One is Done, so it reads 1/4.
+  const forkGroups: MockForkGroup[] = [
+    {
+      id: "g-canopy",
+      parentId: rootId,
+      anchorEntryId: "6",
+      state: "open",
+      branchIds: ["t-router", "t-auth", "t-build-list", "t-theme"],
+    },
+    {
+      id: "g-router",
+      parentId: "t-router",
+      anchorEntryId: "2",
+      state: "open",
+      branchIds: ["t-msw"],
+    },
+  ];
+
+  return { roots, threads, threadViews: sampleTranscripts(), forkGroups };
 }
