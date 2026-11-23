@@ -1,3 +1,4 @@
+import { FileLink, parseFileRef } from "@/features/files";
 import type { ComponentProps } from "react";
 import { defaultComponents, Streamdown, type Components, type PluginConfig } from "streamdown";
 import { codePlugin } from "./code-plugin";
@@ -22,6 +23,27 @@ function TypedTextLink(props: ComponentProps<typeof DefaultLink>) {
 /** Overrides for what the user typed: bare-text addresses stay text. */
 const TYPED_COMPONENTS: Components = { a: TypedTextLink };
 
+const DefaultCode = defaultComponents.code;
+
+/**
+ * Inline code in model text: a file path (spec W10.7) opens the file viewer; anything else is the
+ * usual chip. Streamdown calls this only for inline code, never for a fenced block.
+ */
+function FileInlineCode(props: ComponentProps<typeof DefaultCode>) {
+  const { children } = props;
+  const fileRef = typeof children === "string" ? parseFileRef(children) : null;
+  const plain = <DefaultCode {...props} />;
+  if (fileRef === null) return plain;
+  return (
+    <FileLink fileRef={fileRef} fallback={plain}>
+      {children}
+    </FileLink>
+  );
+}
+
+/** Overrides for model text: file paths in inline code are links. */
+const MODEL_COMPONENTS: Components = { inlineCode: FileInlineCode };
+
 /**
  * Markdown with GFM and Shiki (FR-30). `streaming` repairs unclosed syntax as tokens arrive.
  * `typed` marks text the user typed, where GFM's bare-email autolinks are almost always wrong.
@@ -42,7 +64,7 @@ export function Markdown({
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}
       plugins={PLUGINS}
-      components={typed ? TYPED_COMPONENTS : undefined}
+      components={typed ? TYPED_COMPONENTS : MODEL_COMPONENTS}
       controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
       lineNumbers={false}
     >
