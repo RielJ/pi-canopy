@@ -14,7 +14,7 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
 } from "@pi-canopy/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -344,16 +344,25 @@ describe("POST /threads/:id/drop and /complete (W6.1, W6.2)", () => {
     const [a, b] = branchIds;
     expect((await call(booted, `/threads/${a}/complete`, { requestId: "c1" })).status).toBe(200);
     expect((await call(booted, `/threads/${a}/complete`, { requestId: "c1" })).status).toBe(200);
-    const completions = await harness.snapshot(Completions, ctx);
-    expect(completions?.active).toEqual({ [a ?? ""]: "c1" });
+    // This server runs no models, so the turn ends `no_model` without `write_summary` and the
+    // completion fails (§12.3); the request is recorded once either way.
+    await vi.waitFor(async () =>
+      expect(await harness.snapshot(Completions, ctx)).toEqual({
+        active: {},
+        failed: {
+          [a ?? ""]: { requestId: "c1", error: "The completion turn ended: no_model" },
+        },
+      }),
+    );
+    expect((await call(booted, `/threads/${a}/complete`, { requestId: "c1" })).status).toBe(200);
     const branch = booted.threads.projection().thread(a ?? "");
     if (branch === undefined) throw new Error("no branch");
     const prompts = await inputsStartingWith(harness, branch.conversationId, "[Complete branch]");
     expect(prompts).toHaveLength(1);
 
-    // Dropping ends the completion turn.
+    // Dropping ends the completion turn and clears its failure.
     await call(booted, `/threads/${a}/drop`, { requestId: rid() });
-    expect((await harness.snapshot(Completions, ctx))?.active).toEqual({});
+    expect(await harness.snapshot(Completions, ctx)).toEqual({ active: {}, failed: {} });
 
     await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" });
     expect((await call(booted, `/threads/${b}/complete`, { requestId: rid() })).status).toBe(409);

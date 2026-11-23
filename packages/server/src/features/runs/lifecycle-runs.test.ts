@@ -10,6 +10,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
+  ListThreadsResponseSchema,
   WRITE_SUMMARY_TOOL_NAME,
 } from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
   type ScriptedProvider,
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
+import { forkGroupViews } from "@/features/threads";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
 
@@ -197,5 +199,136 @@ describe("Drop (W6.2, FR-22)", () => {
     // Without the abort the delayed step would land "too late" once the run finishes.
     await waitIdle(booted, branchId);
     expect(finalAnswers(await entries(booted, branchId))).toEqual(["root answer"]);
+  });
+});
+
+/** The `completion` of `branchId` in its parent's `thread.forks` rows. */
+function branchCompletion(booted: RunsServer, rootId: string, branchId: string) {
+  return forkGroupViews(booted.threads.projection(), rootId)
+    .flatMap((group) => group.branches)
+    .find((branch) => branch.id === branchId)?.completion;
+}
+
+async function listedCompletion(booted: RunsServer, threadId: string) {
+  const res = await callApi(booted, "GET", "/threads");
+  return ListThreadsResponseSchema.parse(res.json).threads.find((item) => item.id === threadId)
+    ?.completion;
+}
+
+async function synthesisInputs(booted: RunsServer, rootId: string): Promise<string[]> {
+  return (await entries(booted, rootId))
+    .map(textOf)
+    .filter((text) => text.startsWith("[Fork settled]"));
+}
+
+const NO_SUMMARY = "The completion turn ended without calling write_summary.";
+
+describe("failed completion (§12.3: a failed summary offers Retry)", () => {
+  /** A branch whose completion turn answered in text and never called `write_summary`. */
+  async function failedBranch(booted: RunsServer) {
+    const { rootId, branchIds } = await rootWithForks(booted, ["A"]);
+    const branchId = branchIds[0] ?? "";
+    provider.enqueue(answer("I forgot the tool."));
+    const res = await callApi(booted, "POST", `/threads/${branchId}/complete`, {
+      requestId: "complete-1",
+    });
+    expect(res).toEqual({ status: 200, json: { ok: true } });
+    const projection = booted.threads.projection();
+    await vi.waitFor(() =>
+      expect(projection.status(branchId)).toEqual({ kind: "failed", reason: NO_SUMMARY }),
+    );
+    return { rootId, branchId };
+  }
+
+  it("a turn without write_summary fails the completion instead of going back to Idle", async () => {
+    const booted = await boot();
+    const { rootId, branchId } = await failedBranch(booted);
+    await waitIdle(booted, branchId);
+    const projection = booted.threads.projection();
+    expect(projection.thread(branchId)?.doc.lifecycle).toBe("active");
+    expect(branchCompletion(booted, rootId, branchId)).toEqual({
+      state: "failed",
+      error: NO_SUMMARY,
+    });
+    expect(await listedCompletion(booted, branchId)).toEqual({
+      state: "failed",
+      error: NO_SUMMARY,
+    });
+    // The failed turn is over: write_summary is no longer offered, and Complete stays enabled.
+    expect(await offeredTools(booted, branchId)).not.toContain(WRITE_SUMMARY_TOOL_NAME);
+    expect(
+      forkGroupViews(projection, rootId)[0]?.branches.find((branch) => branch.id === branchId)
+        ?.canComplete,
+    ).toBe(true);
+    // The same request again is a replay: it changes nothing and starts no turn.
+    const replay = await callApi(booted, "POST", `/threads/${branchId}/complete`, {
+      requestId: "complete-1",
+    });
+    expect(replay.status).toBe(200);
+    expect(provider.requests).toHaveLength(2);
+    expect(projection.status(branchId)).toEqual({ kind: "failed", reason: NO_SUMMARY });
+  });
+
+  it("Retry (a new request) clears the failure and completes; the parent gets one synthesis (AC-4)", async () => {
+    const booted = await boot();
+    const { rootId, branchId } = await failedBranch(booted);
+    await waitIdle(booted, branchId);
+    provider.enqueue(callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Second try." })));
+    provider.enqueue(answer("synthesized"));
+    const retry = await callApi(booted, "POST", `/threads/${branchId}/complete`, {
+      requestId: "complete-2",
+    });
+    expect(retry).toEqual({ status: 200, json: { ok: true } });
+    const projection = booted.threads.projection();
+    await vi.waitFor(() => expect(projection.status(branchId)).toEqual({ kind: "done" }));
+    expect(branchCompletion(booted, rootId, branchId)).toBeUndefined();
+    expect(await listedCompletion(booted, branchId)).toBeUndefined();
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(4));
+    await waitIdle(booted, branchId);
+    await waitIdle(booted, rootId);
+    const synthesis = await synthesisInputs(booted, rootId);
+    expect(synthesis).toHaveLength(1);
+    expect(synthesis[0]).toContain("### A: done\n\nSecond try.");
+  });
+
+  it("keeps the failure across a restart", async () => {
+    const first = await boot();
+    const { rootId, branchId } = await failedBranch(first);
+    await waitIdle(first, branchId);
+    await first.server.close();
+    open.splice(open.indexOf(first), 1);
+
+    const second = await boot();
+    await second.threads.projection().ready();
+    await vi.waitFor(() =>
+      expect(second.threads.projection().status(branchId)).toEqual({
+        kind: "failed",
+        reason: NO_SUMMARY,
+      }),
+    );
+    expect(branchCompletion(second, rootId, branchId)).toEqual({
+      state: "failed",
+      error: NO_SUMMARY,
+    });
+  });
+
+  it("an aborted completion turn fails with the abort as its error", async () => {
+    const booted = await boot();
+    const { branchIds } = await rootWithForks(booted, ["A"]);
+    const branchId = branchIds[0] ?? "";
+    provider.enqueue(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "too late" }));
+    });
+    await callApi(booted, "POST", `/threads/${branchId}/complete`, { requestId: rid() });
+    const projection = booted.threads.projection();
+    await vi.waitFor(() => expect(projection.status(branchId)).toEqual({ kind: "completing" }));
+    const aborted = await callApi(booted, "POST", `/threads/${branchId}/abort`, {
+      requestId: rid(),
+    });
+    expect(aborted.status).toBe(200);
+    await waitIdle(booted, branchId);
+    await vi.waitFor(() => expect(projection.status(branchId)?.kind).toBe("failed"));
+    expect(projection.thread(branchId)?.doc.lifecycle).toBe("active");
   });
 });

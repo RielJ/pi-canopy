@@ -193,20 +193,40 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
     const g = graph({ threads: { b: openDep }, openGroup: { settled: 0, total: 2 } });
     expect(status({ dependsOn: ["b"] }, {}, g)).toEqual({ kind: "waiting", settled: 0, total: 2 });
   });
-  it("waiting on sibling beats behind dep and ready", () => {
+  it("needs you beats waiting on sibling: a merge conflict while a dependency is still open", () => {
+    const g = graph({ threads: { b: openDep } });
+    expect(
+      status(
+        { mode: "build", dependsOn: ["b"] },
+        { needsYou: "merge_conflict", behindDep: true },
+        g,
+      ),
+    ).toEqual({ kind: "needs_you", cause: "merge_conflict" });
+  });
+  it("needs you beats behind dep and ready", () => {
+    expect(status({}, { behindDep: true, needsYou: "ask_user" })).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+    expect(status({ lifecycle: "draft" }, { needsYou: "turn_finished" })).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+  });
+  it("behind dep beats waiting on sibling", () => {
     const g = graph({ threads: { b: openDep } });
     expect(status({ lifecycle: "draft", dependsOn: ["b"] }, { behindDep: true }, g)).toEqual({
+      kind: "behind_dep",
+    });
+  });
+  it("waiting on sibling beats ready", () => {
+    const g = graph({ threads: { b: openDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["b"] }, {}, g)).toEqual({
       kind: "waiting_on_sibling",
     });
   });
-  it("behind dep beats ready and needs you", () => {
+  it("behind dep beats ready", () => {
     expect(status({ lifecycle: "draft" }, { behindDep: true })).toEqual({ kind: "behind_dep" });
-    expect(status({}, { behindDep: true, needsYou: "ask_user" })).toEqual({ kind: "behind_dep" });
-  });
-  it("ready beats needs you", () => {
-    expect(status({ lifecycle: "draft" }, { needsYou: "turn_finished" })).toEqual({
-      kind: "ready",
-    });
   });
   it("needs you beats idle", () => {
     expect(status({}, { needsYou: "turn_finished" })).toEqual({

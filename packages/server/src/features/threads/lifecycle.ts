@@ -6,7 +6,9 @@
  *
  * - Completion (W6.1, §12.3): the turn is one input to the branch plus a `canopy.completions` entry,
  *   and `write_summary` (deferred, so normally not offered) added to the branch's `modelTools`.
- *   Completing or dropping the branch removes both.
+ *   Completing or dropping the branch removes both. When the turn's input settles while the entry
+ *   is still there, the turn ended without `write_summary`: `failCompletionInTx` moves the entry to
+ *   `failed` and removes the tool. The next completion turn (Retry) clears it.
  * - Settle (FR-9): an open group with at least one branch, every branch settled, becomes `settled`
  *   and the parent gets one synthesis input with `requestId = synth:<groupId>`. Durable keeps a
  *   submission's request id for good (README "After a restart: the same request ID finds the same
@@ -23,12 +25,13 @@ import {
   type ConversationId,
   configure,
   type SubmissionDraft,
+  type SubmissionRecord,
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { ForkGroup, ThreadDoc } from "@pi-canopy/shared";
 import { branchesToCancel, shouldSettle } from "./fork-groups";
-import { Completions, ForksDocs, ThreadDocs } from "./thread-docs";
+import { type CompletionFailureDoc, Completions, ForksDocs, ThreadDocs } from "./thread-docs";
 
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {
@@ -119,6 +122,11 @@ export async function startCompletionInTx(
   if (blocker !== null) return { kind: "conflict", message: blocker };
   const completions = await tx.doc(Completions);
   if (completions.active[input.threadId] === input.requestId) return { kind: "unchanged" };
+  // A failed turn's own request again is a replay of that request: Retry sends a new one.
+  if (completions.failed?.[input.threadId]?.requestId === input.requestId) {
+    return { kind: "unchanged" };
+  }
+  delete completions.failed?.[input.threadId];
   completions.active[input.threadId] = input.requestId;
   await configure(tx, input.branch.id, { modelTools: { add: [input.deps.writeSummaryTool] } });
   await input.branch.submit(tx, {
@@ -129,12 +137,62 @@ export async function startCompletionInTx(
   return { kind: "changed" };
 }
 
-/** End a completion turn of `thread` in this commit, if one is in progress. */
+/** End a completion turn of `thread` in this commit, if one is in progress, and clear a failed one. */
 async function endCompletion(tx: Tx, thread: KnownThread): Promise<void> {
   const completions = await tx.doc(Completions);
+  if (completions.failed !== undefined && thread.id in completions.failed) {
+    delete completions.failed[thread.id];
+  }
   if (!(thread.id in completions.active)) return;
   delete completions.active[thread.id];
   await configure(tx, thread.conversationId, { modelTools: null });
+}
+
+export const NO_SUMMARY_ERROR = "The completion turn ended without calling write_summary.";
+
+/**
+ * Why a settled completion input failed, or null while it has not settled. `done` means the turn
+ * answered; had it called `write_summary`, the entry would be gone already.
+ */
+export function completionFailure(submission: SubmissionRecord | undefined): string | null {
+  if (submission === undefined) return null;
+  switch (submission.status) {
+    case "queued":
+    case "placed":
+      return null;
+    case "done":
+      return NO_SUMMARY_ERROR;
+    case "unanswered": {
+      const detail = typeof submission.detail === "string" ? `: ${submission.detail}` : "";
+      return `The completion turn ended: ${submission.reason}${detail}`;
+    }
+    default: {
+      const exhaustive: never = submission;
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * Fail `threadId`'s completion turn `requestId` (§12.3) when its input has settled and the turn is
+ * still active, i.e. it ended without `write_summary`. Idempotent and safe to call for any request:
+ * a turn that completed, moved on, or is still running is left alone.
+ */
+export async function failCompletionInTx(
+  tx: Tx,
+  input: { readonly thread: KnownThread; readonly requestId: string },
+): Promise<LifecycleOutcome> {
+  const { thread, requestId } = input;
+  const completions = await tx.doc(Completions);
+  if (completions.active[thread.id] !== requestId) return { kind: "unchanged" };
+  const error = completionFailure(await tx.submissionByRequest(thread.conversationId, requestId));
+  if (error === null) return { kind: "unchanged" };
+  delete completions.active[thread.id];
+  const failure: CompletionFailureDoc = { requestId, error };
+  if (completions.failed === undefined) completions.failed = { [thread.id]: failure };
+  else completions.failed[thread.id] = failure;
+  await configure(tx, thread.conversationId, { modelTools: null });
+  return { kind: "changed" };
 }
 
 /** Submits a draft to the group's parent conversation in the caller's commit. */

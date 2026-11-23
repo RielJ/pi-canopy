@@ -83,6 +83,8 @@ export type ThreadProjection = {
   threads(): readonly ProjectedThread[];
   /** `deriveStatus` over the current projection and runtime. Undefined for an unknown id. */
   status(id: string): ThreadStatus | undefined;
+  /** The thread's run state from the installed runtime source ({@link IDLE_RUNTIME} by default). */
+  runtime(id: string): ThreadRuntime;
   /** Called synchronously after each change. Returns the unsubscribe function. */
   subscribe(listener: ProjectionListener): () => void;
   /** Install the run-state source (M1.6). */
@@ -524,6 +526,9 @@ export function createThreadProjection({
       if (row === undefined) return undefined;
       warnMissingDependencies(id, row.doc);
       return deriveStatus({ id, doc: row.doc }, graph, runtimeOf(id));
+    },
+    runtime(id) {
+      return runtimeOf(id);
     },
     subscribe(listener) {
       listeners.add(listener);

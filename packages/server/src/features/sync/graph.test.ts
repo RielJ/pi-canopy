@@ -2,7 +2,7 @@
 import type { ConversationId, ModelRef } from "@earendil-works/pi-durable";
 import type { ThreadDoc, ThreadStatus } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
-import type { ProjectedThread, ThreadProjection } from "@/features/threads";
+import { IDLE_RUNTIME, type ProjectedThread, type ThreadProjection } from "@/features/threads";
 import { buildGraph, diffGraph, EMPTY_GRAPH, scopeGraph } from "./graph";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
@@ -33,6 +33,7 @@ function projectionOf(threads: readonly ProjectedThread[]): ThreadProjection {
     thread: (id) => byId.get(id),
     threads: () => threads,
     status: (id) => (byId.has(id) ? idle : undefined),
+    runtime: () => IDLE_RUNTIME,
     subscribe: () => () => undefined,
     setRuntimeSource: () => undefined,
     forkGroups: () => [],
