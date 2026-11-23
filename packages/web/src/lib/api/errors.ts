@@ -1,0 +1,84 @@
+import type { ApiError } from "@pi-canopy/shared";
+
+export type ApiErrorCode = ApiError["error"]["code"];
+
+/**
+ * Why a request failed. `api` is a typed `ApiError` body from the server; `http` is any other
+ * non-2xx response (for example a better-auth error or a proxy page); `network` means no response;
+ * `invalid_response` means a 2xx body that does not match the shared schema; `invalid_request`
+ * means the client refused to send input that fails the route's schema.
+ */
+export type ApiFailure =
+  | { kind: "api"; status: number; code: ApiErrorCode; message: string }
+  | { kind: "http"; status: number; message: string }
+  | { kind: "network"; message: string }
+  | { kind: "invalid_response"; status: number; message: string }
+  | { kind: "invalid_request"; message: string };
+
+export class ApiRequestError extends Error {
+  readonly failure: ApiFailure;
+
+  constructor(failure: ApiFailure) {
+    super(failure.message);
+    this.name = "ApiRequestError";
+    this.failure = failure;
+  }
+}
+
+/** True for a 401 from `/api/*`: the device has no valid session and must pair again. */
+export function isUnauthorizedError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false;
+  const { failure } = error;
+  switch (failure.kind) {
+    case "api":
+    case "http":
+      return failure.status === 401;
+    case "network":
+    case "invalid_response":
+    case "invalid_request":
+      return false;
+    default: {
+      const exhaustive: never = failure;
+      return exhaustive;
+    }
+  }
+}
+
+/** True for a 4xx response: retrying the same request will not help. */
+export function isClientError(error: unknown): boolean {
+  if (!(error instanceof ApiRequestError)) return false;
+  const { failure } = error;
+  if (failure.kind === "invalid_request") return true;
+  return (failure.kind === "api" || failure.kind === "http") && failure.status < 500;
+}
+
+/** The server's `ApiError` code, or null when the failure was not a typed API error. */
+export function apiErrorCode(error: unknown): ApiErrorCode | null {
+  return error instanceof ApiRequestError && error.failure.kind === "api"
+    ? error.failure.code
+    : null;
+}
+
+/** A message safe to show the user. */
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    const { failure } = error;
+    switch (failure.kind) {
+      case "api":
+        return failure.message;
+      case "http":
+        return `Request failed (${failure.status}).`;
+      case "network":
+        return "Can't reach the pi-canopy server. Check that it is running.";
+      case "invalid_response":
+        return "The server sent a response this app does not understand.";
+      case "invalid_request":
+        return failure.message;
+      default: {
+        const exhaustive: never = failure;
+        return exhaustive;
+      }
+    }
+  }
+  return error instanceof Error ? error.message : "Something went wrong.";
+}

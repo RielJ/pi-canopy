@@ -1,0 +1,28 @@
+import { createMockApi, type MockApiOptions } from "@/mocks/handlers";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render } from "@testing-library/react";
+import { setupServer } from "msw/node";
+import { createAppQueryClient } from "./query-client";
+import { createAppRouter } from "./router";
+
+/**
+ * Test harness: the real router and query client against msw handlers. `path` may carry a
+ * fragment; jsdom's `location` is set to it too, because the pair page reads `window.location`.
+ */
+export function renderApp({ path, api }: { path: string; api?: MockApiOptions }) {
+  const mock = createMockApi(api);
+  const server = setupServer(...mock.handlers);
+  server.listen({ onUnhandledFrame: "error" });
+
+  window.history.replaceState(null, "", path);
+  const queryClient = createAppQueryClient();
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const router = createAppRouter({ queryClient, history });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { ...view, mock, server, router, queryClient };
+}

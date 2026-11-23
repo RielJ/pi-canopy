@@ -1,0 +1,66 @@
+import {
+  formatThreadStatus,
+  THREAD_STATUS_PRECEDENCE,
+  type ThreadStatus,
+  type ThreadStatusKind,
+} from "@pi-canopy/shared";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { statusTone, ThreadStatusChip, type StatusTone } from "./status-chip";
+
+/** One sample per kind. `satisfies` fails to compile when a kind is added and not listed here. */
+const SAMPLES = {
+  archived: { kind: "archived" },
+  dropped: { kind: "dropped" },
+  done: { kind: "done" },
+  completing: { kind: "completing" },
+  building: { kind: "building" },
+  discussing: { kind: "discussing" },
+  queued: { kind: "queued", position: 3 },
+  failed: { kind: "failed", reason: "Provider overloaded" },
+  waiting: { kind: "waiting", settled: 2, total: 5 },
+  waiting_on_sibling: { kind: "waiting_on_sibling" },
+  behind_dep: { kind: "behind_dep" },
+  ready: { kind: "ready" },
+  needs_you: { kind: "needs_you", cause: "ask_user" },
+  idle: { kind: "idle" },
+} as const satisfies { [K in ThreadStatusKind]: Extract<ThreadStatus, { kind: K }> };
+
+const EXPECTED_TONE: Record<ThreadStatusKind, StatusTone> = {
+  archived: "neutral",
+  dropped: "neutral",
+  done: "done",
+  completing: "running",
+  building: "running",
+  discussing: "running",
+  queued: "neutral",
+  failed: "failed",
+  waiting: "neutral",
+  waiting_on_sibling: "neutral",
+  behind_dep: "neutral",
+  ready: "neutral",
+  needs_you: "attention",
+  idle: "neutral",
+};
+
+describe("ThreadStatusChip", () => {
+  it("has a sample for every kind in the shared precedence list", () => {
+    expect(Object.keys(SAMPLES).toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
+  });
+
+  it.each(Object.values(SAMPLES))("renders $kind with its label and tone", (status) => {
+    render(<ThreadStatusChip status={status} />);
+    const chip = screen.getByText(formatThreadStatus(status));
+    expect(chip).toHaveAttribute("data-status", status.kind);
+    expect(chip).toHaveAttribute("data-tone", EXPECTED_TONE[status.kind]);
+    expect(statusTone(status)).toBe(EXPECTED_TONE[status.kind]);
+  });
+
+  it("shows the failure reason as a tooltip", () => {
+    render(<ThreadStatusChip status={SAMPLES.failed} />);
+    expect(screen.getByText(formatThreadStatus(SAMPLES.failed))).toHaveAttribute(
+      "title",
+      "Provider overloaded",
+    );
+  });
+});

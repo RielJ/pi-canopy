@@ -1,0 +1,170 @@
+import {
+  CreateRootRequestSchema,
+  CreateRootResponseSchema,
+  ListRootsResponseSchema,
+  ListThreadsQuerySchema,
+  ListThreadsResponseSchema,
+  type ApiError,
+  type ChatListItem,
+  type RootSummary,
+} from "@pi-canopy/shared";
+import { http, HttpResponse, delay, type AnyHandler } from "msw";
+import { z } from "zod";
+
+/** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
+export interface MockSession {
+  session: { id: string; userId: string; expiresAt: string };
+  user: { id: string; name: string; email: string };
+}
+
+export interface MockApiOptions {
+  signedIn?: boolean;
+  /** Valid one-time tokens. Each works once. */
+  oneTimeTokens?: string[];
+  roots?: RootSummary[];
+  threads?: ChatListItem[];
+  /** Artificial latency in ms, so dev shows loading states. */
+  latencyMs?: number;
+}
+
+export interface MockApi {
+  handlers: AnyHandler[];
+  state: {
+    signedIn: boolean;
+    oneTimeTokens: Set<string>;
+    roots: RootSummary[];
+    threads: ChatListItem[];
+    /** Every token posted to the verify endpoint, in order. */
+    verifyCalls: string[];
+    /** Every `requestId` posted to `POST /api/roots`. */
+    createRootRequestIds: string[];
+  };
+}
+
+const MOCK_SESSION: MockSession = {
+  session: {
+    id: "session-1",
+    userId: "owner",
+    expiresAt: new Date(Date.UTC(2030, 0, 1)).toISOString(),
+  },
+  user: { id: "owner", name: "Owner", email: "owner@pi-canopy.local" },
+};
+
+const VerifyBodySchema = z.object({ token: z.string() });
+
+function apiError(status: number, code: ApiError["error"]["code"], message: string) {
+  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
+}
+
+/**
+ * msw handlers for `/api/auth/*` (better-auth) and the M1 `/api/*` routes, built from the shared
+ * schemas: responses are parsed through the response schema so the mock cannot drift from the
+ * contract. A request to `/api/*` without a session gets a 401 `ApiError`, like the server.
+ */
+export function createMockApi(options: MockApiOptions = {}): MockApi {
+  const state: MockApi["state"] = {
+    signedIn: options.signedIn ?? false,
+    oneTimeTokens: new Set(options.oneTimeTokens ?? []),
+    roots: [...(options.roots ?? [])],
+    threads: [...(options.threads ?? [])],
+    verifyCalls: [],
+    createRootRequestIds: [],
+  };
+  const latency = options.latencyMs ?? 0;
+  const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
+
+  const handlers: AnyHandler[] = [
+    http.get("/api/auth/get-session", async () => {
+      await wait();
+      return HttpResponse.json(state.signedIn ? MOCK_SESSION : null);
+    }),
+
+    http.post("/api/auth/one-time-token/verify", async ({ request }) => {
+      await wait();
+      const body = VerifyBodySchema.safeParse(await request.json());
+      if (!body.success) {
+        return HttpResponse.json(
+          { code: "VALIDATION_ERROR", message: "Invalid body" },
+          { status: 400 },
+        );
+      }
+      state.verifyCalls.push(body.data.token);
+      if (!state.oneTimeTokens.delete(body.data.token)) {
+        return HttpResponse.json(
+          { code: "INVALID_TOKEN", message: "Invalid token" },
+          { status: 400 },
+        );
+      }
+      state.signedIn = true;
+      // The real server sets an httpOnly cookie here. The mock keeps the session in `state`
+      // instead: msw would emulate a Set-Cookie header by writing it to localStorage.
+      return HttpResponse.json(MOCK_SESSION);
+    }),
+
+    http.all("/api/*", ({ request }) => {
+      if (new URL(request.url).pathname.startsWith("/api/auth/")) return undefined;
+      if (!state.signedIn) return apiError(401, "unauthorized", "Sign in by pairing this device.");
+      return undefined;
+    }),
+
+    http.get("/api/roots", async () => {
+      await wait();
+      const roots = state.roots.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+      return HttpResponse.json(ListRootsResponseSchema.parse({ roots }));
+    }),
+
+    http.get("/api/threads", async ({ request }) => {
+      await wait();
+      const url = new URL(request.url);
+      const query = ListThreadsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+      if (!query.success) return apiError(400, "bad_request", query.error.message);
+      const threads = state.threads
+        .filter((t) => (query.data.archived ?? false) || !t.archived)
+        .filter((t) => query.data.rootId === undefined || t.rootId === query.data.rootId)
+        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+      return HttpResponse.json(ListThreadsResponseSchema.parse({ threads }));
+    }),
+
+    http.post("/api/roots", async ({ request }) => {
+      await wait();
+      const body = CreateRootRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      state.createRootRequestIds.push(body.data.requestId);
+      if (body.data.repoPath.includes("not-a-repo")) {
+        return apiError(400, "repo_invalid", `${body.data.repoPath} is not a git repository.`);
+      }
+      const now = Date.now();
+      const id = `root-${state.roots.length + 1}-${now}`;
+      const root: RootSummary = {
+        id,
+        title: body.data.title,
+        repo: {
+          path: body.data.repoPath,
+          baseBranch: body.data.baseBranch ?? "main",
+          baseSha: "0000000",
+        },
+        createdAt: now,
+        lastActivityAt: now,
+        threadCount: 1,
+        statusCounts: { [body.data.message ? "discussing" : "idle"]: 1 },
+      };
+      state.roots.push(root);
+      state.threads.push({
+        id,
+        rootId: id,
+        parentId: null,
+        kind: "head",
+        title: body.data.title,
+        mode: "discuss",
+        lifecycle: "active",
+        archived: false,
+        messageCount: body.data.message ? 1 : 0,
+        status: body.data.message ? { kind: "discussing" } : { kind: "idle" },
+        lastActivityAt: now,
+      });
+      return HttpResponse.json(CreateRootResponseSchema.parse({ root }), { status: 201 });
+    }),
+  ];
+
+  return { handlers, state };
+}

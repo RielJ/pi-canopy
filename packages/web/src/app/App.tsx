@@ -1,9 +1,17 @@
-import { APP_NAME } from "@/app/app-name";
+import { Toaster } from "@/components/ui/sonner";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import { useState } from "react";
+import { createAppQueryClient } from "./query-client";
+import { createAppRouter } from "./router";
 
 export function App() {
+  const [queryClient] = useState(createAppQueryClient);
+  const [router] = useState(() => createAppRouter({ queryClient }));
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-neutral-950 text-neutral-100">
-      <h1 className="text-2xl font-semibold text-orange-500">{APP_NAME}</h1>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+      <Toaster position="bottom-center" theme="dark" />
+    </QueryClientProvider>
   );
 }
