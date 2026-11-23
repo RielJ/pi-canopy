@@ -139,7 +139,7 @@ Each requirement is testable. IDs are referenced in §10.
 | `Ready` | draft with all dependencies Done |
 | `Needs you` | active, idle, and the newest entry is an assistant answer |
 
-Dependencies that are dropped, deleted, or missing from the projection are ignored in both rows above: they never block. Ready is only a status; the user still starts the branch.
+Dependencies that are dropped, deleted, or missing from the projection are ignored for `Waiting on sibling` and `Ready`: they never block. Ready is only a status; the user still starts the branch.
 
 - **FR-13** `unblocks N` is the number of distinct threads whose dependencies transitively include this thread and are not Done. It appears on a card only when N > 0 and the thread is not Done. Dropped or deleted threads are not counted and unblock nothing (their `unblocks` is 0), matching FR-12.
 - **FR-14** Each thread's card shows: kind label, status chip, title (2-line clamp), and footer `<mode> · <model short name>` (or `Thread`/`TaskCard` for drafts per the reference), plus `unblocks N`.
