@@ -62,6 +62,7 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
             kind: thread.kind,
             status: thread.status,
             canComplete: !settled && thread.status.kind !== "completing",
+            ...(thread.completion === undefined ? {} : { completion: thread.completion }),
           },
         ];
       });
@@ -122,11 +123,12 @@ export function forkHandlers({
     status: ThreadStatus,
     lifecycle: ChatListItem["lifecycle"],
   ) => {
-    state.threads = state.threads.map((thread) =>
-      thread.id === threadId
-        ? { ...thread, status, lifecycle, lastActivityAt: Date.now() }
-        : thread,
-    );
+    // A settled branch has no completion turn left to show (the server clears it too).
+    state.threads = state.threads.map((thread) => {
+      if (thread.id !== threadId) return thread;
+      const { completion: _settled, ...rest } = thread;
+      return { ...rest, status, lifecycle, lastActivityAt: Date.now() };
+    });
   };
 
   const groupOf = (branchId: string) =>

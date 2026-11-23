@@ -123,6 +123,46 @@ describe("ForkGroupCard", () => {
     expect(handlers.onComplete).toHaveBeenCalledWith(openGroup.branches[1]);
   });
 
+  it("shows Completing… while the summary turn runs, even before its run starts", async () => {
+    const group = forkGroup({
+      id: "gc",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", {
+          title: "Summing up",
+          status: { kind: "idle" },
+          completion: { state: "running" },
+        }),
+      ],
+    });
+    await renderInRouter(card(group));
+    const row = screen.getByRole("listitem");
+    expect(within(row).getByText("Completing…")).toBeVisible();
+    expect(within(row).queryByText("Idle")).toBeNull();
+    expect(within(row).getByRole("button", { name: "Complete Summing up" })).toBeDisabled();
+  });
+
+  it("shows Summary failed with the error and a Retry that completes again", async () => {
+    const failedBranch = forkBranch("b1", {
+      title: "Summing up",
+      status: { kind: "failed", reason: "no write_summary call" },
+      completion: { state: "failed", error: "no write_summary call" },
+    });
+    const handlers = actions();
+    await renderInRouter(
+      card(forkGroup({ id: "gf", anchorEntryId: "4", branches: [failedBranch] }), handlers),
+    );
+    const row = screen.getByRole("listitem");
+    const chip = within(row).getByText("Summary failed");
+    expect(chip).toBeVisible();
+    expect(chip.closest("[title]")).toHaveAttribute("title", "no write_summary call");
+    expect(within(row).queryByRole("button", { name: "Complete Summing up" })).toBeNull();
+    await userEvent.click(
+      within(row).getByRole("button", { name: "Retry summary for Summing up" }),
+    );
+    expect(handlers.onComplete).toHaveBeenCalledWith(failedBranch);
+  });
+
   it("offers Drop on unsettled rows only", async () => {
     const handlers = actions();
     await renderInRouter(card(openGroup, handlers));

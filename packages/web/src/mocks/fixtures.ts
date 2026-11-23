@@ -105,6 +105,8 @@ export function sampleData(now: number): {
       title: "Mock the API with msw",
       messageCount: 6,
       status: { kind: "failed", reason: "Provider returned 529 overloaded" },
+      // Its completion turn errored, so the router's fork card shows Summary failed and Retry.
+      completion: { state: "failed", error: "Provider returned 529 overloaded" },
       lastActivityAt: now - 1 * DAY,
     }),
     thread({

@@ -1,6 +1,7 @@
 import {
   THREAD_STATUS_PRECEDENCE,
   type ChatListItem,
+  type CompletionView,
   type RootSummary,
   type ThreadStatus,
   type ThreadStatusKind,
@@ -9,11 +10,21 @@ import type { MockForkGroup } from "./fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
 
 /** One branch per status kind, so `just mock` shows every chip on one card. */
-const GALLERY: { readonly [K in ThreadStatusKind]: { title: string; status: ThreadStatus } } = {
+const GALLERY: {
+  readonly [K in ThreadStatusKind]: {
+    title: string;
+    status: ThreadStatus;
+    completion?: CompletionView;
+  };
+} = {
   archived: { title: "Retired migration guide", status: { kind: "archived" } },
   dropped: { title: "Generate docs from JSDoc", status: { kind: "dropped" } },
   done: { title: "Pick a docs theme", status: { kind: "done" } },
-  completing: { title: "Fix broken links", status: { kind: "completing" } },
+  completing: {
+    title: "Fix broken links",
+    status: { kind: "completing" },
+    completion: { state: "running" },
+  },
   building: { title: "Port the examples to TypeScript", status: { kind: "building" } },
   discussing: { title: "Outline the tutorial", status: { kind: "discussing" } },
   queued: { title: "Add a changelog page", status: { kind: "queued", position: 2 } },
@@ -82,7 +93,7 @@ export function statusGallery(now: number): {
     }),
   };
   const branchIds = THREAD_STATUS_PRECEDENCE.map((kind, index) => {
-    const { title, status } = GALLERY[kind];
+    const { title, status, completion } = GALLERY[kind];
     const id = `${rootId}-${kind}`;
     threads.push({
       id,
@@ -95,6 +106,7 @@ export function statusGallery(now: number): {
       archived: kind === "archived",
       messageCount: 2,
       status,
+      ...(completion === undefined ? {} : { completion }),
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
     });
     threadViews[id] = threadView({
