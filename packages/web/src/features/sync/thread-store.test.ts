@@ -1,3 +1,4 @@
+import type { ForkGroupView } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
 import { createThreadSync } from "./thread-store";
 import { liveOf } from "./thread-view";
@@ -42,6 +43,27 @@ describe("thread store", () => {
     sync.applyValue(threadView({ entries: [userEntry(9, "z")], before: 8 }));
     expect(entryIds(sync.store.getState().items)).toEqual([1, 2, "gap", 9]);
     expect(sync.resumeFrom()).toBe("10");
+  });
+
+  it("replaces the fork groups on each thread.forks", () => {
+    const sync = createThreadSync("t1");
+    expect(sync.store.getState().forks).toEqual([]);
+    const group: ForkGroupView = {
+      id: "g1",
+      anchorEntryId: "4",
+      state: "open",
+      settled: 0,
+      total: 1,
+      branches: [
+        { id: "f1", title: "Try A", kind: "fork", status: { kind: "idle" }, canComplete: false },
+      ],
+    };
+    sync.applyForks([group]);
+    expect(sync.store.getState().forks).toEqual([group]);
+    sync.applyForks([{ ...group, id: "g2" }]);
+    expect(sync.store.getState().forks.map((g) => g.id)).toEqual(["g2"]);
+    sync.applyForks([]);
+    expect(sync.store.getState().forks).toEqual([]);
   });
 
   it("reports a malformed value instead of throwing", () => {

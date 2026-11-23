@@ -5,6 +5,7 @@ import {
   type EntryLoader,
   type TranscriptItem,
 } from "@earendil-works/pi-durable";
+import type { ForkGroupView } from "@pi-canopy/shared";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { parseThreadOps, parseThreadValue } from "./thread-view";
 
@@ -17,6 +18,8 @@ export type ThreadState = {
   readonly loaded: boolean;
   /** A protocol or subscription error for this thread, readable as is. */
   readonly error: string | undefined;
+  /** The latest `thread.forks` groups (FR-8, FR-10); empty until the first one arrives. */
+  readonly forks: readonly ForkGroupView[];
 };
 
 export type ThreadSync = {
@@ -26,6 +29,8 @@ export type ThreadSync = {
   applyValue(value: unknown): void;
   /** Take a `thread.ops`: advance the last value, then merge it. */
   applyOps(ops: unknown): void;
+  /** Take a `thread.forks`: its groups replace the previous list. */
+  applyForks(groups: readonly ForkGroupView[]): void;
   /** Record an error the server sent about this subscription. */
   fail(message: string): void;
   /** The subscribe `from` that resumes this transcript (FR-29), or undefined for the newest window. */
@@ -39,6 +44,9 @@ export type ThreadSync = {
 const noEntriesEndpoint: EntryLoader = () =>
   Promise.reject(new Error("Loading earlier entries needs an entries endpoint (not in M1)."));
 
+/** One empty list, so selectors on a thread without forks keep a stable reference. */
+const NO_FORKS: readonly ForkGroupView[] = [];
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -51,6 +59,7 @@ export function createThreadSync(id: string): ThreadSync {
     docs: {},
     loaded: false,
     error: undefined,
+    forks: NO_FORKS,
   }));
 
   function take(next: ConversationView): void {
@@ -78,6 +87,9 @@ export function createThreadSync(id: string): ThreadSync {
       } catch (error) {
         store.setState({ error: describe(error) });
       }
+    },
+    applyForks(groups) {
+      store.setState({ forks: groups.length === 0 ? NO_FORKS : groups });
     },
     fail(message) {
       store.setState({ error: message });
