@@ -1,0 +1,338 @@
+import { existsSync } from "node:fs";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createFixture, tempDir, type Fixture } from "./testing/git-fixture";
+import { buildLocation } from "./naming";
+import { ensureWorktree, recordBuildResult, removeWorktree } from "./worktrees";
+
+let root: string;
+let repo: Fixture;
+let baseSha: string;
+
+beforeEach(async () => {
+  root = await tempDir("canopy-wt-");
+  repo = await createFixture(join(root, "repo"));
+  await repo.write("shared.txt", "one\ntwo\nthree\n");
+  baseSha = repo.commit("base");
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+function location(threadId: string, title: string) {
+  const result = buildLocation({ dataDir: join(root, "data"), rootId: "1", threadId, title });
+  if (result.kind !== "ok") throw new Error(result.message);
+  return result;
+}
+
+/** A `pi-canopy/*` dependency branch off `main` with one commit writing `file`. */
+async function dependencyBranch(name: string, file: string, content: string): Promise<string> {
+  repo.git("switch", "--quiet", "-c", name, "main");
+  await repo.write(file, content);
+  const sha = repo.commit(`${name} work`);
+  repo.git("switch", "--quiet", "main");
+  return sha;
+}
+
+const tip = (ref: string) => repo.git("rev-parse", ref).trim();
+
+describe("ensureWorktree", () => {
+  it("creates the branch at the base tip with no dependencies, then is a no-op", async () => {
+    const { path, branch } = location("12", "Add OAuth");
+    const first = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(first).toEqual({
+      kind: "ready",
+      path,
+      branch: "pi-canopy/add-oauth-000012",
+      startSha: baseSha,
+      created: true,
+    });
+    expect(tip(branch)).toBe(baseSha);
+    expect(await readFile(join(path, "shared.txt"), "utf8")).toBe("one\ntwo\nthree\n");
+
+    const again = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(again).toEqual({ ...first, created: false });
+  });
+
+  it("starts from the dependency's branch tip with one dependency", async () => {
+    const depSha = await dependencyBranch("pi-canopy/dep-000001", "dep.txt", "dep\n");
+    const { path, branch } = location("2", "After dep");
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: ["pi-canopy/dep-000001"],
+    });
+    expect(result).toMatchObject({ kind: "ready", startSha: depSha });
+    expect(existsSync(join(path, "dep.txt"))).toBe(true);
+    expect(tip("main")).toBe(baseSha);
+  });
+
+  it("merges several dependencies into the build branch only", async () => {
+    const aSha = await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    const bSha = await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
+    const { path, branch } = location("3", "Fan in");
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: ["pi-canopy/a-000001", "pi-canopy/b-000002"],
+    });
+    if (result.kind !== "ready") throw new Error(JSON.stringify(result));
+    expect(tip(branch)).toBe(result.startSha);
+    expect(existsSync(join(path, "a.txt")) && existsSync(join(path, "b.txt"))).toBe(true);
+    repo.git("merge-base", "--is-ancestor", aSha, result.startSha);
+    repo.git("merge-base", "--is-ancestor", bSha, result.startSha);
+    expect(repo.git("log", "-1", "--format=%an <%ae>", result.startSha).trim()).toBe(
+      "pi-canopy <pi-canopy@localhost>",
+    );
+    // Base and dependency branches are untouched.
+    expect([tip("main"), tip("pi-canopy/a-000001"), tip("pi-canopy/b-000002")]).toEqual([
+      baseSha,
+      aSha,
+      bSha,
+    ]);
+  });
+
+  it("reports a conflict and leaves the worktree clean at the base tip", async () => {
+    await dependencyBranch("pi-canopy/a-000001", "shared.txt", "one\nA\nthree\n");
+    const bSha = await dependencyBranch("pi-canopy/b-000002", "shared.txt", "one\nB\nthree\n");
+    const { path, branch } = location("4", "Clash");
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: ["pi-canopy/a-000001", "pi-canopy/b-000002"],
+    });
+    expect(result).toEqual({
+      kind: "conflict",
+      path,
+      branch,
+      baseSha,
+      dependency: "pi-canopy/b-000002",
+      mergedBefore: ["pi-canopy/a-000001"],
+      files: ["shared.txt"],
+    });
+    expect(tip(branch)).toBe(baseSha);
+    expect(tip("pi-canopy/b-000002")).toBe(bSha);
+    const status = repo.git("-C", path, "status", "--porcelain");
+    expect(status).toBe("");
+    expect(existsSync(join(path, ".git"))).toBe(true);
+  });
+
+  it("finishes after a crash between creating the branch and adding the worktree", async () => {
+    const { path, branch } = location("5", "Crash one");
+    repo.git("branch", branch, "main");
+    // A leftover directory with no registration, as a crash during `worktree add` can leave.
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, "junk"), "x");
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(result).toMatchObject({ kind: "ready", startSha: baseSha, created: true });
+    expect(existsSync(join(path, "junk"))).toBe(false);
+  });
+
+  it("re-adds the worktree when its directory was deleted by hand", async () => {
+    const { path, branch } = location("6", "Gone");
+    await ensureWorktree({ repoPath: repo.path, path, branch, base: "main", dependencies: [] });
+    await rm(path, { recursive: true, force: true });
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(result).toMatchObject({ kind: "ready", startSha: baseSha, created: true });
+  });
+
+  it("resumes a merge interrupted by a crash", async () => {
+    await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
+    const deps = ["pi-canopy/a-000001", "pi-canopy/b-000002"];
+    const { path, branch } = location("7", "Resume");
+    const first = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: deps,
+    });
+    if (first.kind !== "ready") throw new Error(JSON.stringify(first));
+    // Simulate a crash after the first merge, mid second merge: drop the start marker, rewind the
+    // branch to after merge one, and leave a half-done merge in the index.
+    const gitDir = repo.git("-C", path, "rev-parse", "--absolute-git-dir").trim();
+    await rm(join(gitDir, "pi-canopy-start"));
+    repo.git("-C", path, "reset", "--hard", "--quiet", `${first.startSha}^1`);
+    repo.git("-C", path, "merge", "--no-commit", "--no-ff", "pi-canopy/b-000002");
+    const again = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: deps,
+    });
+    if (again.kind !== "ready") throw new Error(JSON.stringify(again));
+    expect(again.created).toBe(false);
+    expect(existsSync(join(path, "a.txt")) && existsSync(join(path, "b.txt"))).toBe(true);
+    expect(repo.git("-C", path, "status", "--porcelain")).toBe("");
+  });
+
+  it("never moves an existing build branch", async () => {
+    const { path, branch } = location("8", "Keep");
+    await repo.write("later.txt", "x");
+    const laterSha = repo.commit("later");
+    repo.git("branch", branch, laterSha);
+    repo.git("reset", "--hard", "--quiet", baseSha);
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(result).toMatchObject({ kind: "ready", startSha: laterSha });
+  });
+
+  it("rejects a branch outside pi-canopy/ and a missing base", async () => {
+    const { path } = location("9", "Bad");
+    expect(
+      await ensureWorktree({
+        repoPath: repo.path,
+        path,
+        branch: "main",
+        base: "main",
+        dependencies: [],
+      }),
+    ).toMatchObject({ kind: "failed" });
+    expect(
+      await ensureWorktree({
+        repoPath: repo.path,
+        path,
+        branch: "pi-canopy/x",
+        base: "nope",
+        dependencies: [],
+      }),
+    ).toMatchObject({ kind: "failed", message: expect.stringContaining("nope") });
+  });
+});
+
+describe("recordBuildResult", () => {
+  it("returns the head and the commits since the start point", async () => {
+    const { path, branch } = location("10", "Record");
+    const ready = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    if (ready.kind !== "ready") throw new Error(JSON.stringify(ready));
+    const wt = await createFixture(path, { existing: true });
+    await wt.write("x.txt", "1");
+    const c1 = wt.commit("first change");
+    await wt.write("x.txt", "2");
+    const c2 = wt.commit("second change");
+    expect(
+      await recordBuildResult({ repoPath: repo.path, branch, startSha: ready.startSha }),
+    ).toEqual({
+      kind: "ok",
+      headSha: c2,
+      commits: [
+        { sha: c1, subject: "first change" },
+        { sha: c2, subject: "second change" },
+      ],
+    });
+  });
+
+  it("returns no commits when the run made none", async () => {
+    const { path, branch } = location("11", "Idle");
+    const ready = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: [],
+    });
+    if (ready.kind !== "ready") throw new Error(JSON.stringify(ready));
+    expect(
+      await recordBuildResult({ repoPath: repo.path, branch, startSha: ready.startSha }),
+    ).toEqual({ kind: "ok", headSha: baseSha, commits: [] });
+  });
+});
+
+describe("removeWorktree", () => {
+  it("removes a dirty worktree and keeps the branch", async () => {
+    const { path, branch } = location("13", "Remove");
+    await ensureWorktree({ repoPath: repo.path, path, branch, base: "main", dependencies: [] });
+    await writeFile(join(path, "dirty.txt"), "uncommitted");
+    expect(await removeWorktree({ repoPath: repo.path, path })).toEqual({
+      kind: "ok",
+      removed: true,
+    });
+    expect(existsSync(path)).toBe(false);
+    expect(tip(branch)).toBe(baseSha);
+    expect(repo.git("worktree", "list", "--porcelain")).not.toContain(path);
+  });
+
+  it("leaves a directory alone when it is not a registered worktree", async () => {
+    const stray = join(root, "data", "worktrees", "1", "stray-000001");
+    await mkdir(stray, { recursive: true });
+    await writeFile(join(stray, "keep.txt"), "mine");
+    expect(await removeWorktree({ repoPath: repo.path, path: stray })).toEqual({
+      kind: "ok",
+      removed: false,
+    });
+    expect(existsSync(join(stray, "keep.txt"))).toBe(true);
+  });
+});
+
+describe("hooks in the repository", () => {
+  it("do not run during worktree add or dependency merges", async () => {
+    const marker = join(root, "hook-ran");
+    for (const hook of [
+      "post-checkout",
+      "pre-merge-commit",
+      "post-merge",
+      "reference-transaction",
+    ]) {
+      await repo.write(`.git/hooks/${hook}`, `#!/bin/sh\necho ${hook} >> "${marker}"\n`);
+      await chmod(join(repo.path, ".git/hooks", hook), 0o755);
+    }
+    await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
+    await rm(marker, { force: true });
+    const { path, branch } = location("14", "Hooks");
+    const result = await ensureWorktree({
+      repoPath: repo.path,
+      path,
+      branch,
+      base: "main",
+      dependencies: ["pi-canopy/a-000001", "pi-canopy/b-000002"],
+    });
+    expect(result.kind).toBe("ready");
+    expect(existsSync(marker)).toBe(false);
+  });
+});
