@@ -6,7 +6,7 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, ServerMessage } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem, type ServerMessage } from "@pi-canopy/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,6 +31,9 @@ const parent: ChatListItem = {
   archived: false,
   messageCount: 1,
   status: { kind: "waiting", settled: 0, total: 1 },
+  dependsOn: [],
+  pulledFrom: [],
+  settings: defaultRunSettingsView(),
   lastActivityAt: 1_700_000_000_000,
 };
 

@@ -1,5 +1,5 @@
 import { threadView } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
 import { screen, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,6 +26,9 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
     archived: false,
     messageCount: 0,
     status: id === ROOT ? { kind: "idle" } : { kind: "ready" },
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: 1_700_000_000_000,
     ...overrides,
   };

@@ -40,6 +40,7 @@ export function statusGroup(status: ThreadStatus): StatusGroup {
     case "needs_you":
       return "needs_you";
     case "discussing":
+    case "splitting":
     case "building":
     case "completing":
       return "running";

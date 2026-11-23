@@ -73,14 +73,18 @@ describe("fork groups in the parent chat", () => {
     expect(within(card).getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/r/root-1");
     const form = screen.getByRole("form", { name: "Message" });
     expect(
-      within(form).getByText("Waiting on 2 open branches — you can still reply here anytime"),
+      within(form).getByText(
+        "Waiting on 2 open branches — you can still reply here anytime, or work through the branches first.",
+      ),
     ).toBeVisible();
     expect(within(form).getByRole("textbox", { name: "Message text" })).toBeEnabled();
 
     pushForks([group("open", true)]);
     await screen.findByRole("region", { name: "Fork · 1/2 settled" });
     expect(
-      within(form).getByText("Waiting on 1 open branch — you can still reply here anytime"),
+      within(form).getByText(
+        "Waiting on 1 open branch — you can still reply here anytime, or work through the branches first.",
+      ),
     ).toBeVisible();
 
     pushForks([

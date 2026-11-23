@@ -104,6 +104,8 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     runtime.run === "active" && thread.mode === "build" ? { kind: "building" } : null,
   discussing: ({ thread, runtime }) =>
     runtime.run === "active" && thread.mode === "discuss" ? { kind: "discussing" } : null,
+  // W10.4: derived from the running split task in slice E; nothing sets it yet.
+  splitting: () => null,
   queued: ({ runtime }) =>
     runtime.queuePosition === null ? null : { kind: "queued", position: runtime.queuePosition },
   // A failed completion is the actionable failure (Retry), so it wins over the run's own failure.

@@ -121,6 +121,7 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
 4. **Fork conversation** (⋯ → Fork conversation; replaces the separate Fork and Side quest dialogs):
    - **Multi-branch** tab: an optional **Focus / split hint**, **Branch execution** (Queued, Off-queue; applies to branches that build), and collapsed **Options** (anchor message, default mode, the inherited-token hint from §12).
      - **Split with AI** asks the splitter model (`config.splitterModel`, default: the thread's model) to break the open questions at the anchor into independent branches, using the hint. Each proposal becomes a DRAFT in the open fork group, exactly like `propose_threads` (FR-15). It runs in the background, is replay-safe by `requestId`, and the fork card shows "Splitting…" until the drafts arrive. A failure shows on the card with Retry.
+     - While a split runs, the thread's status is **Splitting** (FR-12, ranked with the running statuses; running tone on the graph card and its parent edge). A failed split shows on the fork card, not as a status.
      - **Manual draft** creates one fork branch at the anchor; its title comes from the first line of the hint, or "Branch n".
    - **Side quest** tab: title and optional instruction (W4).
 5. **Fork card on the parent** (adds to FR-8):
@@ -130,6 +131,12 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
    - Footer: Add branch, **Pull N completed now** (only when N > 0 Done branches whose summaries the parent has not pulled), Cancel fork. Pull adds those summaries to the parent as `canopy.pulled_summary` entries without a reply. The synthesis at settle lists already-pulled branches by title only.
    - Banner (FR-10): "Waiting on N open branches — you can still reply here anytime, or work through the branches first."
 6. **Chat header and composer**: the subline is `model · Mode · execution`, and on a root it adds `about <base short SHA>`. A root has no breadcrumbs and no Done button. The composer placeholder is `Discuss (parallel, off-queue)…` or `Build (queued)…`, from the thread's mode and build execution.
+7. **File links** (references: a tool row `read packages/server/src/features/auth/auth.ts`, and paths as accent-coloured inline code in an assistant reply):
+   - In assistant replies, inline code that looks like a file path is a link, styled in the accent colour on the inline-code chip. "Looks like a path": contains `/` and its last segment has an extension, or is a bare file name with a known source extension (`auth.ts`, `README.md`). A `:12`, `:12-20` or `#L12` suffix selects lines. Code blocks and user messages are not linked.
+   - In tool rows, the path argument of `read`, `edit` and `write` is a link the same way.
+   - Clicking opens the **file viewer**: a right-side panel on desktop, a full-screen sheet on phones. It shows the repo-relative path, Copy path, syntax highlighting (the transcript's Shiki setup) with line numbers, and scrolls to and highlights the selected lines. Escape closes it and focus returns to the link.
+   - `GET /threads/:id/files?path=` resolves the path against the directory the thread's tools use: the build worktree if the thread has one, else the root's repo. Exact repo-relative match first. Otherwise, a unique suffix match over the repo's tracked and untracked, not-ignored files (so `maps/02-words.sexp` resolves). Several matches return 409 `ambiguous` with the candidates, which the viewer lists. Nothing matches: 404, and the viewer says so.
+   - Read-only. Refused: paths that leave the directory (`..`, absolute paths outside it, symlinks pointing outside), anything under `.git/`, and the config and secret paths of §8. Files over 512 KB return the first 512 KB with `truncated: true`. Binary files return `binary: true` and no content.
 
 ## 4. Functional requirements
 
@@ -163,6 +170,7 @@ Each requirement is testable. IDs are referenced in §10.
 | `Done` | lifecycle `completed` |
 | `Building` | build mode and a run is active |
 | `Discussing` | discuss mode and a run is active |
+| `Splitting` | a Split with AI task for this thread is running (W10.4) |
 | `Queued #n` | in the build queue at position n |
 | `Failed` | last run ended with `runFailure` (shows the reason) |
 | `Waiting n/m` | has an open fork group; n = settled branches, m = total |

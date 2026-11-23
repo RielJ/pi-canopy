@@ -8,6 +8,7 @@ import {
   ListRootsResponseSchema,
   ListThreadsResponseSchema,
   PatchThreadResponseSchema,
+  defaultRunSettingsView,
   type ThreadDoc,
 } from "@pi-canopy/shared";
 import { pino } from "pino";
@@ -123,6 +124,7 @@ describe("POST /roots (FR-1)", () => {
     expect(root).toMatchObject({
       title: "My root",
       repo: { path: repo.path, baseBranch: "main", baseSha: sha },
+      baseShortSha: sha.slice(0, 7),
       threadCount: 1,
       statusCounts: { idle: 1 },
     });
@@ -138,6 +140,9 @@ describe("POST /roots (FR-1)", () => {
         archived: false,
         messageCount: 0,
         status: { kind: "idle" },
+        dependsOn: [],
+        pulledFrom: [],
+        settings: defaultRunSettingsView(),
         lastActivityAt: root.createdAt,
       },
     ]);

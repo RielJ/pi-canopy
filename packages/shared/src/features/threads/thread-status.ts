@@ -20,6 +20,8 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("building") }),
   /** Discuss mode and a run is active. */
   z.object({ kind: z.literal("discussing") }),
+  /** W10.4: a Split with AI task for this thread is running. A failed split is not a status. */
+  z.object({ kind: z.literal("splitting") }),
   /** In the build queue. `position` is 1-based (`Queued #n`). */
   z.object({ kind: z.literal("queued"), position: z.int().min(1) }),
   /** The last run ended with `runFailure`, or a completion summary failed. */
@@ -59,6 +61,8 @@ export type ThreadStatusKind = ThreadStatus["kind"];
  *   merge conflict usually still has open dependencies, and it must show Needs you (AC-7, FR-24).
  *   A thread waiting on a sibling has not run, so it cannot have asked a question; one list beats
  *   a special rule for the `merge_conflict` cause.
+ * - `splitting` sits right after `discussing`, with the running statuses (W10.4): a thread that
+ *   is splitting usually has no run of its own, so `discussing` only wins while one also runs.
  * - `behind_dep` sits above `waiting_on_sibling`: the thread can act now (re-sync), so it is the
  *   more useful label.
  * - `idle` is last (it replaces "not needs you").
@@ -70,6 +74,7 @@ export const THREAD_STATUS_PRECEDENCE = [
   "completing",
   "building",
   "discussing",
+  "splitting",
   "queued",
   "failed",
   "waiting",
@@ -100,6 +105,8 @@ export function formatThreadStatus(status: ThreadStatus): string {
       return "Building";
     case "discussing":
       return "Discussing";
+    case "splitting":
+      return "Splitting";
     case "queued":
       return `Queued #${status.position}`;
     case "failed":
