@@ -1,12 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { liveOf, type ThreadState } from "@/features/sync";
-import { errorMessage } from "@/lib/api";
+import { apiErrorCode, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
   ArrowUpIcon,
   GitForkIcon,
   ImagePlusIcon,
+  PlayIcon,
   SlidersHorizontalIcon,
   SquareIcon,
   XIcon,
@@ -18,7 +19,8 @@ import TextareaAutosize from "react-textarea-autosize";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
-import { useAbortRun, useSendMessage } from "./queries";
+import { useAbortRun, useSendMessage, type SendInput } from "./queries";
+import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 
 type Draft = {
   readonly attachments: readonly Attachment[];
@@ -87,11 +89,14 @@ export function ChatDropzone({
   above,
   banner,
   slots,
+  startable = false,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
   slots?: ComposerSlots;
+  /** W5.1: a draft branch; an empty composer offers **Start** in place of Send. */
+  startable?: boolean;
   /** Floats just above the composer (the outline button and "↓ Latest"). */
   above?: ReactNode;
   /** FR-10 "Waiting on N open branches" line; replying stays enabled. */
@@ -128,6 +133,7 @@ export function ChatDropzone({
         above={above}
         banner={banner}
         slots={slots ?? {}}
+        startable={startable}
       />
     </div>
   );
@@ -151,6 +157,7 @@ function Composer({
   above,
   banner,
   slots,
+  startable,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
@@ -159,9 +166,13 @@ function Composer({
   above: ReactNode;
   banner: string | undefined;
   slots: ComposerSlots;
+  startable: boolean;
 }) {
   const [text, setText] = useState("");
+  const textbox = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
+  // W5.2: a send the server refused because a dependency is not Done, waiting for "Start anyway".
+  const [refused, setRefused] = useState<{ input: SendInput; reason: string } | undefined>();
   const send = useSendMessage(threadId);
   const abort = useAbortRun(threadId);
   // A boolean, so streamed tokens never re-render the composer.
@@ -172,25 +183,50 @@ function Composer({
   const canSend = !send.isPending && hasDraft;
   // While a run streams, Send becomes Stop; typing a follow-up brings Send back to queue it.
   const showSend = !running || hasDraft || send.isPending;
+  // W5.1: an empty composer on a draft branch starts it with a fixed first message.
+  const showStart = startable && !running && !hasDraft && !send.isPending;
+
+  const deliver = (input: SendInput) =>
+    send.mutate(input, {
+      onSuccess: () => {
+        setText("");
+        draft.clear();
+        attempt.current = null;
+        setRefused(undefined);
+      },
+      onError: (error) => {
+        if (apiErrorCode(error) === "waiting_on_sibling") {
+          setRefused({ input, reason: errorMessage(error) });
+        }
+      },
+    });
 
   const submit = () => {
     if (!canSend) return;
     const key = draftKey(trimmed, draft.attachments);
     if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
-    send.mutate(
-      {
-        text: trimmed,
-        images: draft.attachments.map(({ mimeType, data }) => ({ mimeType, data })),
-        requestId: attempt.current.requestId,
-      },
-      {
-        onSuccess: () => {
-          setText("");
-          draft.clear();
-          attempt.current = null;
-        },
-      },
-    );
+    deliver({
+      text: trimmed,
+      images: draft.attachments.map(({ mimeType, data }) => ({ mimeType, data })),
+      requestId: attempt.current.requestId,
+    });
+  };
+
+  const start = () => {
+    if (send.isPending) return;
+    if (attempt.current?.key !== START_MESSAGE) {
+      attempt.current = { key: START_MESSAGE, requestId: crypto.randomUUID() };
+    }
+    deliver({ text: START_MESSAGE, images: [], requestId: attempt.current.requestId });
+  };
+
+  // The refused send did nothing on the server, so the same requestId is safe to reuse.
+  const startAnyway = () => {
+    if (refused !== undefined) deliver({ ...refused.input, startAnyway: true });
+  };
+  const cancelStart = () => {
+    setRefused(undefined);
+    send.reset();
   };
 
   const stop = () => {
@@ -210,7 +246,9 @@ function Composer({
 
   const error =
     draft.error ??
-    (send.isError ? `Not sent: ${errorMessage(send.error)}` : undefined) ??
+    (send.isError && apiErrorCode(send.error) !== "waiting_on_sibling"
+      ? `Not sent: ${errorMessage(send.error)}`
+      : undefined) ??
     (abort.isError ? `Couldn't stop the run: ${errorMessage(abort.error)}` : undefined);
 
   return (
@@ -265,6 +303,7 @@ function Composer({
         )}
         <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
+            ref={textbox}
             aria-label="Message text"
             placeholder={running ? "Queue a follow-up…" : "Discuss (parallel, off-queue)…"}
             className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
@@ -311,7 +350,17 @@ function Composer({
                   {showSend ? null : "Stop"}
                 </Button>
               ) : null}
-              {showSend ? (
+              {showStart ? (
+                <Button
+                  type="button"
+                  size="lg"
+                  className="px-3 pointer-coarse:h-10"
+                  onClick={start}
+                >
+                  <PlayIcon />
+                  Start
+                </Button>
+              ) : showSend ? (
                 <Button
                   type="submit"
                   size="lg"
@@ -328,6 +377,13 @@ function Composer({
           </div>
         </div>
       </div>
+      <StartAnywayDialog
+        reason={refused?.reason}
+        pending={send.isPending}
+        onConfirm={startAnyway}
+        onCancel={cancelStart}
+        returnFocus={() => textbox.current?.focus()}
+      />
     </form>
   );
 }

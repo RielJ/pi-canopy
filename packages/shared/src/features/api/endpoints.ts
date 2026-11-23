@@ -51,6 +51,8 @@ export const ApiErrorSchema = z.object({
       "conflict",
       "cycle",
       "repo_invalid",
+      /** 409: a send would start a branch whose dependencies are not Done (W5.2). */
+      "waiting_on_sibling",
       "internal",
     ]),
     message: z.string(),
@@ -117,6 +119,11 @@ export const SendMessageRequestSchema = z
     text: z.string().trim().default(""),
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
     mode: ThreadModeSchema.optional(),
+    /**
+     * W5.2: the user confirmed starting a DRAFT branch whose dependencies are not Done. Without it
+     * such a send is refused with `waiting_on_sibling`. Ignored once the branch is active.
+     */
+    startAnyway: z.literal(true).optional(),
   })
   .refine((b) => b.text.length > 0 || (b.images?.length ?? 0) > 0, {
     message: "A message needs text or at least one image",

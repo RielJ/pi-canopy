@@ -20,7 +20,7 @@ import { useState, type ReactNode } from "react";
 import { ChatTopBar, useThreadItem } from "./chat-top-bar";
 import { ChatDropzone } from "./composer";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
-import { useOriginNotice } from "./origin-notice";
+import { canStartBranch, useOriginNotice } from "./origin-notice";
 import { JumpBar, Outline } from "./outline";
 import { Transcript } from "./transcript";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
@@ -107,6 +107,7 @@ function ChatBody({
             store={sync.store}
             above={<JumpBar store={sync.store} />}
             banner={banner === null ? undefined : formatComposerBanner(banner)}
+            startable={canStartBranch(thread)}
             slots={{
               leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
               // On a phone Build and Done move into ⋯ (spec, Responsive).
@@ -121,6 +122,7 @@ function ChatBody({
           >
             <ChatTopBar
               threadId={threadId}
+              rootId={rootId}
               notice={notice}
               leading={
                 outlineOpen ? null : (

@@ -20,6 +20,15 @@ function briefState(thread: ChatListItem): BriefState {
 }
 
 /**
+ * W5.1: the composer offers **Start** on a draft branch, except an archived one (the server refuses
+ * it) and a side quest whose brief is still being written (Start would run without it).
+ */
+export function canStartBranch(thread: ChatListItem | undefined): boolean {
+  if (thread === undefined || thread.lifecycle !== "draft" || thread.archived) return false;
+  return briefState(thread).kind !== "pending";
+}
+
+/**
  * The system line at the top of a branch (spec §1): "Forked from <parent>" or "Side quest from
  * <parent>", the parent's title linking back to it, then a draft branch's brief (W5.1). Undefined
  * for a HEAD, or while the thread list that names the parent is loading. While a brief is pending

@@ -76,6 +76,7 @@ import {
   ThreadDocs,
 } from "@/features/threads";
 import { isCommitSha } from "@/lib/git";
+import { sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
 
 /** Spend cap for a build run (spec §6.9). */
@@ -515,9 +516,8 @@ export function createBuildRuns({
       await projection.ready();
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
-      if (thread.doc.lifecycle !== "active") {
-        return { kind: "conflict", message: `The thread is ${thread.doc.lifecycle}` };
-      }
+      const blocker = sendBlocker(projection, thread, input.startAnyway === true);
+      if (blocker !== null) return blocker;
       if (projection.thread(thread.doc.rootId)?.doc.repo === undefined) {
         return { kind: "conflict", message: "The thread's root has no repository to build in" };
       }
@@ -539,6 +539,8 @@ export function createBuildRuns({
         async (tx) => {
           const row = await tx.doc(ThreadDocs, threadId, thread.doc);
           row.mode = "build";
+          // W5.1: a build sent to a draft activates it in the queueing commit.
+          if (row.lifecycle === "draft") row.lifecycle = "active";
           await tx.doc(BuildRequests, input.requestId, { threadId });
           // A conflict stays until the launch: its location is where the next worktree goes.
           const doc = await tx.doc(PendingBuilds, threadId, pending);

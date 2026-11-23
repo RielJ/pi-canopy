@@ -172,10 +172,15 @@ describe("side-quest brief (W4.2–3)", () => {
     const projection = booted.threads.projection();
     await vi.waitFor(() => expect(projection.thread(questId)?.doc.brief).toBe(BRIEF));
 
-    // `POST /threads/:id/messages` refuses a draft (W5.1 activation is not built yet), so the
-    // first input goes to the side quest's conversation directly.
+    // W5.1: the first send activates the draft side quest and runs.
     provider.enqueue(answer("on it"));
-    await (await conversationOf(booted, questId)).submit({ type: "input", content: "Start" }, ctx);
+    const sent = await callApi(booted, "POST", `/threads/${questId}/messages`, {
+      requestId: rid(),
+      text: "Start",
+    });
+    expect(sent.status).toBe(202);
+    await vi.waitFor(() => expect(projection.thread(questId)?.doc.lifecycle).toBe("active"));
+    await vi.waitFor(() => expect(userTexts(provider.requests.at(-1)!).at(-1)).toBe("Start"));
     await waitIdle(booted, questId);
     const first = provider.requests.at(-1);
     expect(userTexts(first!)).toEqual(["Start"]);

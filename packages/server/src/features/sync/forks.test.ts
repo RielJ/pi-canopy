@@ -222,6 +222,47 @@ describe("thread.forks (M2-D)", () => {
   });
 });
 
+describe("Draft activation (W5.1)", () => {
+  it("moves an added branch from Ready to running to idle in thread.forks and the graph", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    await fork(booted, rootId, "First branch");
+    const added = await callApi(booted, "POST", `/threads/${rootId}/branches`, {
+      requestId: nextRequestId(),
+      title: "Added branch",
+      brief: "Goal: try it.",
+      mode: "discuss",
+    });
+    expect(added.status).toBe(201);
+    const branchId = CreatedThreadResponseSchema.parse(added.json).threadId;
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    ws.send({ type: "subscribe", subscription: { topic: "graph" } });
+    await ws.next(forksOf(rootId, (m) => branchStatus(m, branchId) === "ready"));
+
+    const gated = gatedAnswer("started");
+    provider.enqueue(gated.step);
+    const mark = ws.frames.length;
+    expect((await sendMessage(booted, branchId, "Start.")).status).toBe(202);
+    await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "discussing"),
+      { start: mark },
+    );
+    await ws.next(
+      (message): message is ServerMessage =>
+        message.type === "graph.patch" &&
+        message.upsertNodes.some((node) => node.id === branchId && node.lifecycle === "active"),
+      { start: mark },
+    );
+    gated.release();
+    await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "idle"),
+      { start: mark },
+    );
+    await waitIdle(booted, branchId);
+  });
+});
+
 describe("Completing status (M4.2-E)", () => {
   it("shows completing in thread.forks and the graph while the completion turn runs", async () => {
     const booted = await boot();

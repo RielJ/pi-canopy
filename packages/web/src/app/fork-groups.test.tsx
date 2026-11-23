@@ -33,6 +33,13 @@ async function openParent() {
     },
   });
   server = app.server;
+  // The transcript shows at the end of a chain: the chat route renders (after the session check),
+  // the socket subscribes, the mock replies with `thread.value`, the list renders its rows. Wait
+  // for each link, so a loaded machine spends one wait's budget per link, not one for the chain.
+  await screen.findByRole("form", { name: "Message" });
+  await waitFor(() =>
+    expect(app.mock.state.sockets.some((socket) => socket.subscribed.has(THREAD))).toBe(true),
+  );
   await screen.findByText("Two options.", { selector: "[data-row-key] *" });
   const pushForks = (groups: ForkGroupView[]) => {
     const message: ThreadForksMessage = { type: "thread.forks", id: THREAD, groups };
