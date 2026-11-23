@@ -71,6 +71,25 @@ describe("Outline", () => {
     expect(state.nav.scrollToLatest).toHaveBeenCalled();
   });
 
+  it("nests the reply under the user's message, with no role labels, and collapses on request", async () => {
+    const user = userEvent.setup();
+    const state = setup();
+    const onCollapse = vi.fn<() => void>();
+    render(
+      <TranscriptNavContext value={state.nav}>
+        <Outline store={state.sync.store} onCollapse={onCollapse} />
+      </TranscriptNavContext>,
+    );
+    const outline = screen.getByRole("navigation", { name: "Outline" });
+    expect(within(outline).queryByText("You")).not.toBeInTheDocument();
+    expect(within(outline).queryByText("AI")).not.toBeInTheDocument();
+    expect(within(outline).getByRole("heading", { name: "Outline" })).toBeInTheDocument();
+    // "↓ Latest" ends the list.
+    expect(within(outline).getAllByRole("button").at(-1)).toHaveAccessibleName("Latest");
+    await user.click(within(outline).getByRole("button", { name: "Hide outline" }));
+    expect(onCollapse).toHaveBeenCalledOnce();
+  });
+
   it("marks the message at the top of the transcript as it scrolls", () => {
     const state = setup();
     renderOutline(state);

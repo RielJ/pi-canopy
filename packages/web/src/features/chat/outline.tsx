@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/sheet";
 import type { ThreadState } from "@/features/sync";
 import { cn } from "@/lib/utils";
-import { ArrowDownIcon, ListTreeIcon } from "lucide-react";
+import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { rowsSelectorFor } from "./rows-selector";
@@ -37,35 +37,44 @@ function nestedHeadings(entry: OutlineEntry): readonly Heading[] {
   return first !== undefined && first.text === entry.label ? rest : entry.headings;
 }
 
+/** Indent below the user's message: the reply's own line, then one step per heading level. */
+const INDENT = ["pl-3", "pl-6", "pl-9", "pl-12"] as const;
+
+const ITEM_CLASS =
+  "flex min-h-8 w-full items-center rounded-md px-2 py-1 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
+
 function LatestButton({ nav, onNavigate }: { nav: TranscriptNav; onNavigate: Navigate }) {
   return (
-    <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate(nav.scrollToLatest)}>
-      <ArrowDownIcon aria-hidden />
+    <button
+      type="button"
+      className={cn(ITEM_CLASS, "mt-3 gap-1.5 text-muted-foreground")}
+      onClick={() => onNavigate(nav.scrollToLatest)}
+    >
+      <ArrowDownIcon aria-hidden className="size-3.5 shrink-0" />
       Latest
-    </Button>
+    </button>
   );
 }
 
-/** Heading indent by depth below the message's top level, at most three steps. */
-const INDENT = ["pl-10", "pl-13", "pl-16", "pl-19"] as const;
-
-const ITEM_CLASS =
-  "flex min-h-8 w-full items-center rounded-md px-2 py-1 text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50";
-
 /**
- * The thread's outline (FR-31): each message, its markdown headings, the message in view marked,
- * and "↓ Latest". It reads the same cached rows as the transcript, so a streamed token (which
- * changes no row) re-renders nothing here, and only finished messages are lexed for headings.
+ * The thread's outline (FR-31). Each user message is a top-level line; the reply under it and the
+ * reply's markdown headings nest below, muted. The message in view is marked in the accent, and
+ * "↓ Latest" ends the list. It reads the same cached rows as the transcript, so a streamed token
+ * (which changes no row) re-renders nothing here, and only finished messages are lexed for
+ * headings.
  */
 export function Outline({
   store,
   title = true,
   onNavigate = runNow,
+  onCollapse,
 }: {
   store: StoreApi<ThreadState>;
   /** False inside the phone sheet, whose own title names it. */
   title?: boolean;
   onNavigate?: Navigate;
+  /** Shows the collapse button next to the title (the desktop sidebar). */
+  onCollapse?: () => void;
 }) {
   const nav = useRequiredNav();
   const rows = useStore(store, rowsSelectorFor(store));
@@ -82,74 +91,92 @@ export function Outline({
   }, [activeKey]);
 
   return (
-    <nav aria-label="Outline" className="flex min-h-0 flex-col gap-2 text-sm">
-      <div className="flex items-center justify-between gap-2 px-2">
-        {title ? (
-          <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Outline
-          </h2>
+    <nav aria-label="Outline" className="flex max-h-full min-h-0 flex-col gap-3 text-sm">
+      {title ? (
+        <div className="flex h-8 items-center justify-between gap-2 pl-2">
+          <h2 className="text-sm text-muted-foreground">Outline</h2>
+          {onCollapse === undefined ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground"
+              aria-label="Hide outline"
+              onClick={onCollapse}
+            >
+              <PanelLeftCloseIcon />
+            </Button>
+          )}
+        </div>
+      ) : null}
+      <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
+        {outline.length === 0 ? (
+          <p className="px-2 text-muted-foreground">No messages yet.</p>
         ) : (
-          <span />
+          <ol ref={list} className="flex flex-col gap-px">
+            {outline.map((entry) => {
+              const active = entry.key === activeKey;
+              const user = entry.role === "user";
+              const headings = nestedHeadings(entry);
+              const top = Math.min(...headings.map((heading) => heading.level));
+              return (
+                <li
+                  key={entry.key}
+                  data-outline-key={entry.key}
+                  className={user ? "mt-2 first:mt-0" : undefined}
+                >
+                  <button
+                    type="button"
+                    aria-current={active ? "location" : undefined}
+                    title={entry.label}
+                    className={cn(
+                      ITEM_CLASS,
+                      user
+                        ? "leading-snug font-normal text-foreground/90"
+                        : cn(INDENT[0], "text-muted-foreground"),
+                      active && "text-primary",
+                    )}
+                    onClick={() => onNavigate(() => nav.scrollToRow(entry.row))}
+                  >
+                    <span className={cn("min-w-0", user ? "line-clamp-2" : "truncate")}>
+                      {entry.label}
+                    </span>
+                  </button>
+                  {headings.length === 0 ? null : (
+                    <ol aria-label={`Headings in ${entry.label}`}>
+                      {headings.map((heading) => (
+                        <li key={heading.index}>
+                          <button
+                            type="button"
+                            title={heading.text}
+                            className={cn(
+                              ITEM_CLASS,
+                              "min-h-7 text-[0.8125rem] text-muted-foreground",
+                              INDENT[Math.min(heading.level - top + 1, INDENT.length - 1)],
+                            )}
+                            onClick={() =>
+                              onNavigate(() =>
+                                nav.scrollToHeading({
+                                  row: entry.row,
+                                  key: entry.key,
+                                  index: heading.index,
+                                }),
+                              )
+                            }
+                          >
+                            <span className="min-w-0 truncate">{heading.text}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         )}
         <LatestButton nav={nav} onNavigate={onNavigate} />
       </div>
-      {outline.length === 0 ? (
-        <p className="px-2 text-muted-foreground">No messages yet.</p>
-      ) : (
-        <ol ref={list} className="flex flex-col gap-0.5">
-          {outline.map((entry) => {
-            const active = entry.key === activeKey;
-            const headings = nestedHeadings(entry);
-            const top = Math.min(...headings.map((heading) => heading.level));
-            return (
-              <li key={entry.key} data-outline-key={entry.key}>
-                <button
-                  type="button"
-                  aria-current={active ? "location" : undefined}
-                  className={cn(
-                    ITEM_CLASS,
-                    "gap-2",
-                    active ? "bg-accent font-medium text-foreground" : "text-foreground/80",
-                  )}
-                  onClick={() => onNavigate(() => nav.scrollToRow(entry.row))}
-                >
-                  <span className="w-8 shrink-0 text-xs text-muted-foreground">
-                    {entry.role === "user" ? "You" : "AI"}
-                  </span>
-                  <span className="min-w-0 truncate">{entry.label}</span>
-                </button>
-                {headings.length === 0 ? null : (
-                  <ol aria-label={`Headings in ${entry.label}`}>
-                    {headings.map((heading) => (
-                      <li key={heading.index}>
-                        <button
-                          type="button"
-                          className={cn(
-                            ITEM_CLASS,
-                            "text-muted-foreground",
-                            INDENT[Math.min(heading.level - top, INDENT.length - 1)],
-                          )}
-                          onClick={() =>
-                            onNavigate(() =>
-                              nav.scrollToHeading({
-                                row: entry.row,
-                                key: entry.key,
-                                index: heading.index,
-                              }),
-                            )
-                          }
-                        >
-                          <span className="min-w-0 truncate">{heading.text}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      )}
     </nav>
   );
 }
@@ -181,7 +208,7 @@ export function OutlineSheet({
       </SheetTrigger>
       <SheetContent
         side="left"
-        className="w-[85%] max-w-xs gap-2 overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        className="w-[85%] max-w-xs gap-2 overflow-y-auto bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         onCloseAutoFocus={() => {
           const move = pending.current;
           pending.current = null;
@@ -189,7 +216,7 @@ export function OutlineSheet({
         }}
       >
         <SheetHeader className="pb-0">
-          <SheetTitle>Outline</SheetTitle>
+          <SheetTitle className="text-sm font-normal text-muted-foreground">Outline</SheetTitle>
           <SheetDescription className="sr-only">Jump to a message or heading.</SheetDescription>
         </SheetHeader>
         <div className="px-2">
