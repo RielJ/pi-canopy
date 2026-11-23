@@ -1,5 +1,5 @@
 import { FileViewerContext, type FileViewerApi } from "@/features/files";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -77,4 +77,37 @@ describe("Markdown", () => {
       expect(screen.queryByRole("button", { name: "src/app.ts" })).not.toBeInTheDocument();
     });
   });
+});
+
+/** Token spans Shiki coloured: streamdown writes a colour to `--sdm-c` (plain tokens get `inherit`). */
+function colouredSpans(block: Element | undefined): Element[] {
+  if (block === undefined) return [];
+  return [...block.querySelectorAll("span[style]")].filter((span) => {
+    const colour = /--sdm-c:\s*([^;]+)/.exec(span.getAttribute("style") ?? "")?.[1]?.trim();
+    return colour !== undefined && colour !== "inherit";
+  });
+}
+
+describe("Markdown code blocks", () => {
+  it("shows an open fence as plain text, then highlights it once the fence closes", async () => {
+    const open =
+      "```ts\nconst done = 1;\n```\n\nThen:\n\n```ts\nconst answer: number = 42;\nconst more";
+    const { container, rerender } = render(<Markdown text={open} streaming />);
+    const blocks = () => [...container.querySelectorAll("[data-streamdown='code-block']")];
+
+    await screen.findByText(/const more/);
+    // The closed block is highlighted, so Shiki and the grammar have loaded...
+    await waitFor(() => expect(colouredSpans(blocks()[0]).length).toBeGreaterThan(0), {
+      timeout: 10_000,
+    });
+    // ...and the open one is still plain.
+    expect(blocks()[1]).toHaveAttribute("data-incomplete", "true");
+    expect(colouredSpans(blocks()[1])).toEqual([]);
+
+    rerender(<Markdown text={`${open} = 1;\n\`\`\`\n`} streaming />);
+    await waitFor(() => expect(colouredSpans(blocks()[1]).length).toBeGreaterThan(0), {
+      timeout: 10_000,
+    });
+    expect(blocks()[1]).not.toHaveAttribute("data-incomplete");
+  }, 20_000);
 });

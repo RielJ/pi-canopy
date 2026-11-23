@@ -1,7 +1,7 @@
 import { FileLink, parseFileRef } from "@/features/files";
 import type { ComponentProps } from "react";
 import { defaultComponents, Streamdown, type Components, type PluginConfig } from "streamdown";
-import { codePlugin } from "./code-plugin";
+import { codePlugin } from "@/lib/code-highlight/code-plugin";
 
 /** The code plugin also supplies the Shiki themes (streamdown asks `getThemes()`). */
 const PLUGINS: PluginConfig = { code: codePlugin };
