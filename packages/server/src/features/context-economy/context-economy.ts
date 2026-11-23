@@ -1,0 +1,55 @@
+/**
+ * M1 context economy (spec §6.9): command-output filters with raw text in the blob store,
+ * constant prompt sections, and the `recall` tool. Masking and pi-vcc compaction are M3.
+ */
+import {
+  defineExtension,
+  type Extension,
+  hook,
+  type HookRegistration,
+  type PromptSection,
+  type ToolRegistration,
+  ToolTask,
+} from "@earendil-works/pi-durable";
+import { filterToolResult } from "./after-tool";
+import { type BlobStore, createBlobStore } from "./blob-store";
+import { type CommandTools, DEFAULT_COMMAND_TOOLS } from "./command";
+import { createRecallTool } from "./recall-tool";
+import { buildSections, type CavemanMode } from "./sections";
+
+export const CONTEXT_ECONOMY_EXTENSION = "context-economy";
+
+export type ContextEconomyOptions = {
+  /** Server data directory; blobs go to `<dataDir>/blobs`. */
+  readonly dataDir: string;
+  /** caveman-milk mode; "off" adds no caveman section. */
+  readonly mode: CavemanMode;
+  /** Tools whose output is filtered, by name. Default: `run` (argv) and `bash` (command). */
+  readonly commandTools?: CommandTools;
+};
+
+export type ContextEconomy = {
+  /** The `afterTool` filter, as a `ToolTask` hook. */
+  readonly hooks: readonly HookRegistration[];
+  /** Constant sections: caveman (unless "off"), then the condensed-milk explainer. */
+  readonly sections: readonly PromptSection[];
+  /** The `recall` tool. */
+  readonly tools: readonly ToolRegistration[];
+  readonly blobs: BlobStore;
+  /** The three above as one extension, for `registry.install()`. */
+  readonly extension: Extension;
+};
+
+export function createContextEconomy(options: ContextEconomyOptions): ContextEconomy {
+  const commandTools = options.commandTools ?? DEFAULT_COMMAND_TOOLS;
+  const blobs = createBlobStore({ dataDir: options.dataDir });
+  const hooks = [
+    hook(ToolTask, {
+      afterTool: (call, result) => filterToolResult({ call, result, blobs, commandTools }),
+    }),
+  ];
+  const sections = buildSections(options.mode);
+  const tools = [createRecallTool({ blobs, commandTools })];
+  const extension = defineExtension({ name: CONTEXT_ECONOMY_EXTENSION, hooks, sections, tools });
+  return { hooks, sections, tools, blobs, extension };
+}
