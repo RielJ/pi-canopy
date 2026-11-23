@@ -88,6 +88,7 @@ Single user (the owner), possibly on several devices or browser tabs at once.
 ### W8 — Navigate the graph
 
 - Pan, zoom, minimap, and fit view. Filter by root ("All roots (N)" dropdown).
+- Filter threads: a text search over titles, plus status groups (Needs you, Running, Queued, Waiting, Ready, Done, Dropped, Archived) and mode (Discuss, Build). Threads that don't match are dimmed, and the layout doesn't change. "Hide settled" removes Done, Dropped and Archived threads, but keeps any ancestor that connects a visible thread. The filter lives in the URL, so a reload or a shared link keeps it.
 - Click a node to open its chat. Hover a node to highlight its lineage and dependency edges.
 - **Lineage & graph** from a chat opens the graph focused on that thread's ancestors and descendants.
 - The list toggle shows the same data as an indented list.
