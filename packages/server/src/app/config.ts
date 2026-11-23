@@ -5,7 +5,14 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+/**
+ * `packages/web/dist`, resolved from this file (`packages/server/src/app/`) so it does not depend
+ * on the working directory. `just build` writes it.
+ */
+export const DEFAULT_WEB_DIST_DIR = fileURLToPath(new URL("../../../web/dist", import.meta.url));
 
 export type ServerPaths = {
   /** `~/.local/share/pi-canopy`, or `$PI_CANOPY_DATA_DIR`. */

@@ -4,6 +4,7 @@
  * 2. `/healthz`: public.
  * 3. `/api/*`: body limit, then better-auth's own routes under `/api/auth/*` (public: pairing),
  *    then a session check, then the feature routes.
+ * 4. Every other GET: the built web app, with an SPA fallback to `index.html` ({@link mountWebApp}).
  */
 import { apiRoutes, MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared";
 import { Hono } from "hono";
@@ -15,6 +16,7 @@ import type { NetworkConfig } from "./config";
 import { apiErrorResponse, handleApiError } from "./errors";
 import type { ApiEnv } from "./feature";
 import { version } from "./version";
+import { mountWebApp } from "./web-app";
 
 /** Body limit for every `/api` route except send-message. */
 export const DEFAULT_API_BODY_BYTES = 64 * 1024;
@@ -48,11 +50,14 @@ export function createApp({
   auth,
   network,
   log,
+  webDistDir,
   mountRoutes,
 }: {
   auth: CanopyAuth;
   network: NetworkConfig;
   log: Logger;
+  /** The web build output; see {@link mountWebApp}. */
+  webDistDir: string;
   /** Adds feature routes to the session-checked `/api` router. */
   mountRoutes: (api: Hono<ApiEnv>) => void;
 }): Hono {
@@ -83,6 +88,8 @@ export function createApp({
     apiErrorResponse({ status: 404, code: "not_found", message: "No such route" }),
   );
   app.route("/api", api);
+
+  mountWebApp({ app, distDir: webDistDir, log });
 
   return app;
 }
