@@ -1,11 +1,11 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { readOneTimeToken, verifyOneTimeToken } from "./auth-api";
 import { PairDeviceScreen } from "./pair-device-screen";
+import { pairErrorText } from "./pair-error";
 import { setSession, useSession } from "./session";
 
 /**
@@ -57,9 +57,7 @@ export function PairPage() {
       <PairDeviceScreen>
         <Alert variant="destructive" className="text-left">
           <AlertTitle>This pair link didn't work</AlertTitle>
-          <AlertDescription>
-            {errorMessage(verify.error)} Pair links work once and expire after a few minutes.
-          </AlertDescription>
+          <AlertDescription>{pairErrorText(verify.error)}</AlertDescription>
         </Alert>
       </PairDeviceScreen>
     );
