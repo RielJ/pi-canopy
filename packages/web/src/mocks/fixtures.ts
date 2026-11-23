@@ -1,11 +1,19 @@
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared";
+import { sampleTranscripts } from "./sample-transcripts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Sample data for the dev mock and the screenshots. Times are relative to `now`. */
-export function sampleData(now: number): { roots: RootSummary[]; threads: ChatListItem[] } {
+/**
+ * Sample data for the dev mock and the screenshots: every chat opens to a transcript. Times are
+ * relative to `now`.
+ */
+export function sampleData(now: number): {
+  roots: RootSummary[];
+  threads: ChatListItem[];
+  threadViews: Record<string, unknown>;
+} {
   const rootId = "root-canopy";
   const docsId = "root-docs";
   const roots: RootSummary[] = [
@@ -130,5 +138,5 @@ export function sampleData(now: number): { roots: RootSummary[]; threads: ChatLi
     }),
   ];
 
-  return { roots, threads };
+  return { roots, threads, threadViews: sampleTranscripts() };
 }

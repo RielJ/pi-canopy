@@ -51,9 +51,31 @@ async function openThread(view: unknown = threadView({ entries: [userEntry(1, "h
 }
 
 /** `text` in a transcript row; the outline lists the same message, outside the drop area. */
-function inTranscript(text: string) {
+function inTranscript(text: string | RegExp) {
   return screen.findByText(text, { selector: "[data-row-key] *" });
 }
+
+describe("mock mode fake replies", () => {
+  it("streams a canned reply after a send, then keeps both messages", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({
+      path: PATH,
+      api: {
+        signedIn: true,
+        threadViews: { [THREAD]: threadView({ entries: [userEntry(1, "hi")] }) },
+        fakeReplies: { stepMs: 0 },
+      },
+    });
+    server = app.server;
+    const textbox = await screen.findByRole("textbox", { name: "Message text" });
+    await inTranscript("hi");
+
+    await user.type(textbox, "ping{Enter}");
+    await inTranscript("ping");
+    await inTranscript(/canned reply/);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+  });
+});
 
 const runningView = threadView({
   entries: [userEntry(1, "hi")],

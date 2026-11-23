@@ -14,6 +14,7 @@ import {
 } from "@pi-canopy/shared";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
+import { streamFakeReply } from "./fake-reply";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -31,12 +32,16 @@ export interface MockApiOptions {
   latencyMs?: number;
   /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
   threadViews?: Record<string, unknown>;
+  /** Answer each sent message with a canned reply streamed over `/ws`, one word per `stepMs`. */
+  fakeReplies?: { stepMs: number };
 }
 
 /** One mocked `/ws` connection. */
 export interface MockSocket {
   /** Client frames, parsed. */
   received: unknown[];
+  /** Thread ids this connection is subscribed to now. */
+  subscribed: Set<string>;
   send(message: unknown): void;
   close(code: number, reason?: string): void;
 }
@@ -112,17 +117,23 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }
       const socket: MockSocket = {
         received: [],
+        subscribed: new Set(),
         send: (message) => client.send(JSON.stringify(message)),
         close: (code, reason) => client.close(code, reason),
       };
       state.sockets.push(socket);
+      client.addEventListener("close", () => socket.subscribed.clear());
       client.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
         const message = ClientMessageSchema.safeParse(JSON.parse(event.data));
         if (!message.success) return;
         socket.received.push(message.data);
         const { type, subscription } = message.data;
-        if (type !== "subscribe" || subscription.topic !== "thread") return;
+        if (subscription.topic !== "thread") return;
+        if (type === "unsubscribe") {
+          socket.subscribed.delete(subscription.id);
+          return;
+        }
         const value = state.threadViews[subscription.id];
         if (value === undefined) {
           socket.send({
@@ -132,6 +143,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
             subscription,
           });
         } else {
+          socket.subscribed.add(subscription.id);
           socket.send({ type: "thread.value", id: subscription.id, value });
         }
       });
@@ -234,6 +246,17 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (!body.success) return apiError(400, "bad_request", body.error.message);
       state.sentMessages.push({ ...body.data, threadId: String(params.id) });
       if (state.failSends) return apiError(500, "internal", "The model provider is unavailable.");
+      if (options.fakeReplies !== undefined) {
+        const threadId = String(params.id);
+        void streamFakeReply({
+          views: state.threadViews,
+          threadId,
+          message: body.data,
+          stepMs: options.fakeReplies.stepMs,
+          broadcast: (frame) =>
+            state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+        });
+      }
       return HttpResponse.json({ ok: true });
     }),
 
