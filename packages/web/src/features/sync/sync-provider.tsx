@@ -9,6 +9,8 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
+import type { ForkGroupView, GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { GraphState, GraphSync } from "./graph-store";
 import type { ThreadSync } from "./thread-store";
 
 const SyncContext = createContext<SyncClient | null>(null);
@@ -60,4 +62,36 @@ export function useThreadSync(threadId: string): ThreadSync {
   const sync = client.thread(threadId);
   useEffect(() => client.retain(sync), [client, sync]);
   return sync;
+}
+
+/** The thread's latest fork groups (`thread.forks`); empty until the first message. Subscribes. */
+export function useThreadForks(threadId: string): readonly ForkGroupView[] {
+  const sync = useThreadSync(threadId);
+  return useStore(sync.store, (state) => state.forks);
+}
+
+/**
+ * The graph topic for one root (or every root when `rootId` is undefined), subscribed while a
+ * component using this is mounted. Read it with the selector hooks below, not as a whole.
+ */
+export function useGraphSubscription(rootId: string | undefined): GraphSync {
+  const client = useSyncClient();
+  const graph = client.graph(rootId);
+  useEffect(() => client.retainGraph(graph), [client, graph]);
+  return graph;
+}
+
+/** One node by id; rerenders only when that node changes (spec §6.7). */
+export function useGraphNode(graph: GraphSync, id: string): GraphNode | undefined {
+  return useStore(graph.store, (state) => state.nodes.get(id));
+}
+
+/** One edge by id; rerenders only when that edge changes. */
+export function useGraphEdge(graph: GraphSync, id: string): GraphEdge | undefined {
+  return useStore(graph.store, (state) => state.edges.get(id));
+}
+
+/** Any slice of the graph state, such as `topology` for layout or `loaded`. */
+export function useGraphState<T>(graph: GraphSync, select: (state: GraphState) => T): T {
+  return useStore(graph.store, select);
 }

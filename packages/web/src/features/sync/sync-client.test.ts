@@ -3,6 +3,7 @@ import { ws } from "msw";
 import { setupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSyncClient, type SyncClient } from "./sync-client";
+import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 
 const URL = "ws://sync.test/ws";
@@ -116,6 +117,67 @@ describe("sync client", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(connections).toHaveLength(1);
     expect(onAuthLost).not.toHaveBeenCalled();
+  });
+
+  it("routes thread.forks into the thread store, replacing the list", async () => {
+    const { client, connections } = start();
+    const { thread } = client.subscribeThread("t1");
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
+    const group = {
+      id: "g1",
+      anchorEntryId: "4",
+      state: "open",
+      settled: 0,
+      total: 1,
+      branches: [
+        { id: "f1", title: "A", kind: "fork", status: { kind: "idle" }, canComplete: false },
+      ],
+    };
+    connections[0]?.send({ type: "thread.forks", id: "t1", groups: [group] });
+    await vi.waitFor(() => expect(thread.store.getState().forks).toEqual([group]));
+    connections[0]?.send({ type: "thread.forks", id: "t1", groups: [] });
+    await vi.waitFor(() => expect(thread.store.getState().forks).toEqual([]));
+  });
+
+  it("routes graph.patch by root and resubscribes the graph after a drop", async () => {
+    const { client, connections } = start();
+    const { graph } = client.subscribeGraph("r1");
+    const all = client.subscribeGraph(undefined);
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages).toEqual([
+        { type: "subscribe", subscription: { topic: "graph", rootId: "r1" } },
+        { type: "subscribe", subscription: { topic: "graph" } },
+      ]),
+    );
+
+    connections[0]?.send(
+      graphPatch({
+        rootId: "r1",
+        reset: true,
+        upsertNodes: [graphNode("a"), graphNode("b", { parentId: "a" })],
+        upsertEdges: [graphEdge("parent", "a", "b")],
+      }),
+    );
+    await vi.waitFor(() => expect(graph.store.getState().nodes.size).toBe(2));
+    expect(all.graph.store.getState().loaded).toBe(false);
+
+    connections[0]?.close(WS_CLOSE.slowConsumer);
+    await vi.waitFor(() =>
+      expect(connections[1]?.messages).toEqual([
+        { type: "subscribe", subscription: { topic: "graph", rootId: "r1" } },
+        { type: "subscribe", subscription: { topic: "graph" } },
+      ]),
+    );
+    connections[1]?.send(graphPatch({ rootId: "r1", reset: true, upsertNodes: [graphNode("a")] }));
+    await vi.waitFor(() => expect([...graph.store.getState().nodes.keys()]).toEqual(["a"]));
+
+    all.release();
+    await vi.waitFor(() =>
+      expect(connections[1]?.messages.at(-1)).toEqual({
+        type: "unsubscribe",
+        subscription: { topic: "graph" },
+      }),
+    );
   });
 
   it("unsubscribes when the last reference is released", async () => {

@@ -1,0 +1,105 @@
+import type { GraphEdge, GraphNode, GraphPatchMessage } from "@pi-canopy/shared";
+import { createStore, type StoreApi } from "zustand/vanilla";
+
+export type GraphState = {
+  /** Nodes by id. A node object keeps its identity until its fields change. */
+  readonly nodes: ReadonlyMap<string, GraphNode>;
+  readonly edges: ReadonlyMap<string, GraphEdge>;
+  /**
+   * Bumps when a node or edge is added or removed, never on a field change (a status update).
+   * The canvas reruns layout only when this changes (spec §6.7).
+   */
+  readonly topology: number;
+  /** True once the first `graph.patch` with `reset: true` arrived. */
+  readonly loaded: boolean;
+  /** A protocol or subscription error for this topic, readable as is. */
+  readonly error: string | undefined;
+};
+
+export type GraphSync = {
+  /** The topic's `rootId`; undefined is the all-roots graph. */
+  readonly rootId: string | undefined;
+  /** `graphKey(rootId)`. */
+  readonly key: string;
+  readonly store: StoreApi<GraphState>;
+  /** Take a `graph.patch`: `reset` replaces everything, otherwise upserts then removes. */
+  applyPatch(patch: GraphPatchMessage): void;
+  fail(message: string): void;
+};
+
+/** The map key for a graph topic; the all-roots graph cannot collide with a root id (min 1 char). */
+export function graphKey(rootId: string | undefined): string {
+  return rootId === undefined ? "" : `root:${rootId}`;
+}
+
+/**
+ * Same fields, same values. Both sides come out of the same zod schema, so key order matches and
+ * the serialized forms compare equal exactly when the values do (the server diffs the same way).
+ */
+function sameNode(a: GraphNode, b: GraphNode): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function sameEdge(a: GraphEdge, b: GraphEdge): boolean {
+  return a.kind === b.kind && a.source === b.source && a.target === b.target;
+}
+
+/**
+ * Put `next` in `into`, reusing the previous object when nothing changed so a node component
+ * subscribed by id does not rerender. Returns whether the id set grew.
+ */
+function upsert<T extends { id: string }>(
+  into: Map<string, T>,
+  previous: ReadonlyMap<string, T>,
+  next: T,
+  same: (a: T, b: T) => boolean,
+): boolean {
+  const old = previous.get(next.id);
+  into.set(next.id, old !== undefined && same(old, next) ? old : next);
+  return old === undefined;
+}
+
+export function createGraphSync(rootId: string | undefined): GraphSync {
+  const store = createStore<GraphState>()(() => ({
+    nodes: new Map(),
+    edges: new Map(),
+    topology: 0,
+    loaded: false,
+    error: undefined,
+  }));
+
+  return {
+    rootId,
+    key: graphKey(rootId),
+    store,
+    applyPatch(patch) {
+      const state = store.getState();
+      const nodes = new Map(patch.reset ? [] : state.nodes);
+      const edges = new Map(patch.reset ? [] : state.edges);
+      let changedShape = false;
+      for (const node of patch.upsertNodes) {
+        if (upsert(nodes, state.nodes, node, sameNode)) changedShape = true;
+      }
+      for (const edge of patch.upsertEdges) {
+        if (upsert(edges, state.edges, edge, sameEdge)) changedShape = true;
+      }
+      for (const id of patch.removeNodeIds) if (nodes.delete(id)) changedShape = true;
+      for (const id of patch.removeEdgeIds) if (edges.delete(id)) changedShape = true;
+      if (patch.reset) {
+        const sameIds = (a: ReadonlyMap<string, unknown>, b: ReadonlyMap<string, unknown>) =>
+          a.size === b.size && [...a.keys()].every((id) => b.has(id));
+        changedShape = !sameIds(nodes, state.nodes) || !sameIds(edges, state.edges);
+      }
+      store.setState({
+        nodes,
+        edges,
+        topology: changedShape || !state.loaded ? state.topology + 1 : state.topology,
+        loaded: true,
+        error: undefined,
+      });
+    },
+    fail(message) {
+      store.setState({ error: message });
+    },
+  };
+}

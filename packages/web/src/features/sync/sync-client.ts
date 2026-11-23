@@ -1,6 +1,12 @@
-import { ServerMessageSchema, WS_CLOSE, type ClientMessage } from "@pi-canopy/shared";
+import {
+  ServerMessageSchema,
+  WS_CLOSE,
+  type ClientMessage,
+  type GraphTopic,
+} from "@pi-canopy/shared";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { createGraphSync, graphKey, type GraphSync } from "./graph-store";
 import { createThreadSync, type ThreadSync } from "./thread-store";
 
 /**
@@ -31,6 +37,12 @@ export type ThreadSubscription = {
   release(): void;
 };
 
+export type GraphSubscription = {
+  readonly graph: GraphSync;
+  /** Drop this reference; the last one unsubscribes. */
+  release(): void;
+};
+
 export type SyncClient = {
   readonly state: StoreApi<SyncState>;
   /** The store for a thread, created on first use. Pure: subscribing is `retain`. */
@@ -39,6 +51,12 @@ export type SyncClient = {
   retain(sync: ThreadSync): () => void;
   /** `thread` plus `retain`. */
   subscribeThread(id: string): ThreadSubscription;
+  /** The store for a graph topic (undefined `rootId` = every root), created on first use. */
+  graph(rootId: string | undefined): GraphSync;
+  /** Subscribe `graph`'s topic (ref-counted per topic); returns its release. */
+  retainGraph(graph: GraphSync): () => void;
+  /** `graph` plus `retainGraph`. */
+  subscribeGraph(rootId: string | undefined): GraphSubscription;
   /** Open the socket (it starts closed). Again after `close()`, reconnects. */
   connect(): void;
   close(): void;
@@ -60,7 +78,7 @@ export function defaultSyncUrl(): string {
 /**
  * One WebSocket per tab (partysocket's `ReconnectingWebSocket`). Each open resubscribes every
  * thread topic with `from` set to its transcript's `resume`, so a reconnect only sends what was
- * missed (FR-29). Subscribes are sent only while open; nothing is queued across a drop.
+ * missed (FR-29), and every graph topic, whose first patch is a `reset`. Subscribes are sent only while open; nothing is queued across a drop.
  */
 export function createSyncClient(options: SyncClientOptions): SyncClient {
   const state = createStore<SyncState>()(() => ({ status: "connecting", error: undefined }));
@@ -68,6 +86,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
   const known = new Map<string, ThreadSync>();
   /** Subscribed thread ids and their reference counts. */
   const retained = new Map<string, number>();
+  /** Graph stores by `graphKey`, and the subscribed keys' reference counts. */
+  const knownGraphs = new Map<string, GraphSync>();
+  const retainedGraphs = new Map<string, number>();
 
   const socket = new ReconnectingWebSocket(options.url, undefined, {
     minReconnectionDelay: options.minReconnectDelayMs ?? 500,
@@ -93,11 +114,27 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     });
   }
 
+  function graphTopic(graph: GraphSync): GraphTopic {
+    return graph.rootId === undefined
+      ? { topic: "graph" }
+      : { topic: "graph", rootId: graph.rootId };
+  }
+
+  function graphFor(rootId: string | undefined): GraphSync | undefined {
+    const key = graphKey(rootId);
+    return retainedGraphs.has(key) ? knownGraphs.get(key) : undefined;
+  }
+
   socket.addEventListener("open", () => {
     state.setState({ status: "open", error: undefined });
     for (const id of retained.keys()) {
       const sync = known.get(id);
       if (sync !== undefined) subscribe(sync);
+    }
+    // The server answers each with a `reset: true` patch, so nothing missed needs replaying.
+    for (const key of retainedGraphs.keys()) {
+      const graph = knownGraphs.get(key);
+      if (graph !== undefined) send({ type: "subscribe", subscription: graphTopic(graph) });
     }
   });
 
@@ -120,15 +157,17 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         threadFor(message.id)?.applyOps(message.ops);
         return;
       case "thread.forks":
-        // M2 web wires this into the thread store
+        threadFor(message.id)?.applyForks(message.groups);
         return;
       case "error":
         if (message.subscription?.topic === "thread") {
           threadFor(message.subscription.id)?.fail(message.message);
+        } else if (message.subscription?.topic === "graph") {
+          graphFor(message.subscription.rootId)?.fail(message.message);
         }
         return;
       case "graph.patch":
-        // The graph view subscribes in M3.
+        graphFor(message.rootId)?.applyPatch(message);
         return;
       default: {
         const exhaustive: never = message;
@@ -183,6 +222,36 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     };
   }
 
+  function graph(rootId: string | undefined): GraphSync {
+    const key = graphKey(rootId);
+    let sync = knownGraphs.get(key);
+    if (sync === undefined) {
+      sync = createGraphSync(rootId);
+      knownGraphs.set(key, sync);
+    }
+    return sync;
+  }
+
+  function retainGraph(sync: GraphSync): () => void {
+    knownGraphs.set(sync.key, sync);
+    const refs = (retainedGraphs.get(sync.key) ?? 0) + 1;
+    retainedGraphs.set(sync.key, refs);
+    if (refs === 1) send({ type: "subscribe", subscription: graphTopic(sync) });
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (retainedGraphs.get(sync.key) ?? 1) - 1;
+      if (left > 0) {
+        retainedGraphs.set(sync.key, left);
+        return;
+      }
+      retainedGraphs.delete(sync.key);
+      knownGraphs.delete(sync.key);
+      send({ type: "unsubscribe", subscription: graphTopic(sync) });
+    };
+  }
+
   return {
     state,
     thread,
@@ -190,6 +259,12 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     subscribeThread(id) {
       const sync = thread(id);
       return { thread: sync, release: retain(sync) };
+    },
+    graph,
+    retainGraph,
+    subscribeGraph(rootId) {
+      const sync = graph(rootId);
+      return { graph: sync, release: retainGraph(sync) };
     },
     connect() {
       state.setState({ status: "connecting", error: undefined });
