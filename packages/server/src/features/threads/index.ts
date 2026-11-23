@@ -25,6 +25,8 @@ export {
   deriveStatus,
   type ForkGroupProgress,
   IDLE_RUNTIME,
+  isBlockingDependency,
+  isRetired,
   type NeedsYouCause,
   type ThreadGraph,
   type ThreadNode,

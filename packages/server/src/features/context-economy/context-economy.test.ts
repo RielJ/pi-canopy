@@ -170,6 +170,59 @@ describe("context economy in a Harness", () => {
       expect(sectionPatches(request.messages)).toEqual(first);
   });
 
+  it("recall in a fork returns the parent's raw output by sha and by id (#16)", async () => {
+    const provider = createScriptedProvider();
+    let sha = "";
+    // Parent: a filtered run, its answer, then a later turn the fork anchors on.
+    provider.enqueue(
+      callTools(toolCall("run", { argv: ["git", "log"] }, "call-1")),
+      (request) => {
+        const shown = toolResultTexts(request).at(-1) ?? "";
+        sha = /\[raw: ([0-9a-f]{64})\]$/.exec(shown)?.[1] ?? "";
+        return answer("logged");
+      },
+      answer("later"),
+    );
+    const parent = await openConversation(provider);
+    await ask(parent, "show the log");
+    await ask(parent, "anything else?");
+    expect(sha).toMatch(/^[0-9a-f]{64}$/);
+    const parentEntries = await parent.entries({ order: "descending" }, 1, undefined, ctx);
+    const anchor = parentEntries.items[0];
+    if (anchor === undefined) throw new Error("parent has no entries");
+    expect(anchor.model?.[0]).toMatchObject({ role: "assistant" });
+
+    // Fork from the parent's last entry, which is after the filtered tool result.
+    const fork = await parent.fork(anchor.id, { ownership: { kind: "ownerless" } }, ctx);
+    expect(fork.id).not.toBe(parent.id);
+    const parentRequests = provider.requests.length;
+    provider.enqueue(
+      callTools(toolCall("recall", { id: sha, limit: 4 }, "fork-1")),
+      callTools(toolCall("recall", { match: "git log" }, "fork-2")),
+      (request) => {
+        const id = /#([0-9a-f]{10})/.exec(toolResultTexts(request).at(-1) ?? "")?.[1] ?? "";
+        return callTools(toolCall("recall", { id, raw: true, limit: 4 }, "fork-3"));
+      },
+      answer("recalled"),
+    );
+    await ask(fork, "recall the log");
+
+    const rawLines = gitLogOutput().split("\n");
+    const firstRawLines = `\n\n${rawLines.slice(0, 4).join("\n")}`;
+    const [bySha, listed, byId] = provider.requests
+      .slice(parentRequests + 1)
+      .map((request) => toolResultTexts(request).at(-1) ?? "");
+    // By sha: the parent's result owns the blob, so the fork gets its raw text.
+    expect(bySha).toMatch(/^\[cm-recall #[0-9a-f]{10}\] run: git log — raw output from before/);
+    expect(bySha?.endsWith(firstRawLines)).toBe(true);
+    // The fork's history lists the parent's run by its command line.
+    expect(listed).toMatch(/1 of 1 tool results/);
+    // By the 10-hex id (no `#`): the same raw text.
+    expect(byId).toContain("raw output from before the condensed-milk filter");
+    expect(byId).toContain(`Lines 1-4 of ${rawLines.length}`);
+    expect(byId?.endsWith(firstRawLines)).toBe(true);
+  });
+
   it("filters env output and writes no blob", async () => {
     const provider = createScriptedProvider();
     provider.enqueue(callTools(toolCall("run", { argv: ["env"] }, "call-1")), answer("done"));

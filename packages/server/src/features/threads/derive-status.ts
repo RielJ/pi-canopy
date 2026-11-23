@@ -66,9 +66,22 @@ type StatusInput = {
 
 type StatusOf<K extends ThreadStatusKind> = Extract<ThreadStatus, { kind: K }>;
 
-/** A thread counts as Done when its lifecycle is `completed`; a missing dependency is not Done. */
-function isDone(graph: ThreadGraph, id: string): boolean {
-  return graph.thread(id)?.lifecycle === "completed";
+/**
+ * A thread that is dropped or deleted (tombstoned) has left the graph's work: nothing waits on it
+ * (FR-12 note) and it unblocks nothing (FR-13).
+ */
+export function isRetired(thread: ThreadDoc): boolean {
+  return thread.lifecycle === "dropped" || thread.deletedAt !== undefined;
+}
+
+/**
+ * The one dependency rule (FR-12 note, FR-13; the FR-24 start-point planner uses it too): a
+ * dependency keeps its dependent waiting while it is not Done. A dependency that is Done, dropped,
+ * deleted, or missing from the projection does not block. A missing row can only be a lost or never
+ * written row; waiting on it would wait forever. The projection logs missing ids.
+ */
+export function isBlockingDependency(dep: ThreadDoc | undefined): boolean {
+  return dep !== undefined && !isRetired(dep) && dep.lifecycle !== "completed";
 }
 
 /**
@@ -94,7 +107,9 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     return group === null ? null : { kind: "waiting", settled: group.settled, total: group.total };
   },
   waiting_on_sibling: ({ thread, graph }) =>
-    thread.dependsOn.some((id) => !isDone(graph, id)) ? { kind: "waiting_on_sibling" } : null,
+    thread.dependsOn.some((id) => isBlockingDependency(graph.thread(id)))
+      ? { kind: "waiting_on_sibling" }
+      : null,
   behind_dep: ({ runtime }) => (runtime.behindDep ? { kind: "behind_dep" } : null),
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
   needs_you: ({ runtime }) =>

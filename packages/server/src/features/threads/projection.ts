@@ -12,6 +12,9 @@
  *   `Conversation.entries` (`dist/harness/types.d.ts:900`) counts its messages once.
  * - Later row changes arrive through that `observeDoc` observer; a retirement (`retired` with no
  *   ops, `@earendil-works/chord/dist/watch.d.ts:34`) removes the thread.
+ * - Each thread's model is the `pi.agent` document's `model` (`AgentDoc`,
+ *   `dist/harness/agent.d.ts:9`), read once with `Session.snapshot` when tracking starts; later
+ *   `pi.agent` changes arrive through the commit observer as document changes.
  * - New conversations and new entries arrive through the commit observer: a `conversation` write
  *   starts tracking, an `entry` write (`TableCommitChange`, `dist/types.d.ts:922`) updates the
  *   counts. Ids are numbers minted in increasing order (`Storage.mintId`, `dist/types.d.ts:1196`),
@@ -21,15 +24,18 @@
  * window of entries, and a mount per thread would keep every thread's live documents in memory.
  */
 import type { Context } from "@earendil-works/chord/context";
-import type {
-  CommitPublication,
-  ConversationId,
-  Cursor,
-  EntryRecord,
-  Harness,
+import {
+  AgentDoc,
+  type CommitPublication,
+  type ConversationId,
+  type Cursor,
+  type EntryRecord,
+  type Harness,
+  type ModelRef,
 } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema, type ThreadStatus } from "@pi-canopy/shared";
 import type { Logger } from "pino";
+import { z } from "zod";
 import { deriveStatus, IDLE_RUNTIME, type ThreadGraph, type ThreadRuntime } from "./derive-status";
 import { ThreadDocs } from "./thread-docs";
 
@@ -43,6 +49,8 @@ export type ProjectedThread = {
   readonly messageCount: number;
   /** Newest message timestamp, or the row's `createdAt` when it has none (epoch ms). */
   readonly lastActivityAt: number;
+  /** The conversation's `pi.agent` model; undefined when it follows the host default. */
+  readonly model: ModelRef | undefined;
 };
 
 /** What changed. Listeners read the new state (status included) through the projection. */
@@ -95,6 +103,8 @@ type Tracked =
       readonly done: Promise<void>;
       /** Entries committed while loading; applied once the scan finished. */
       readonly buffer: EntryRecord[];
+      /** The newest `pi.agent` model committed while loading; it beats the loaded one. */
+      readonly agent: { latest?: { readonly model: ModelRef | undefined } };
     }
   /** The conversation has no `canopy.threads` row (yet). */
   | {
@@ -110,6 +120,20 @@ type Tracked =
     };
 
 const SCAN_PAGE = 500;
+
+/** The part of a `pi.agent` value (`AgentState`) the projection reads. */
+const AgentModelSchema = z.object({
+  model: z.object({ provider: z.string(), modelId: z.string() }).optional(),
+});
+
+function modelOf(value: unknown): ModelRef | undefined {
+  const parsed = AgentModelSchema.safeParse(value);
+  return parsed.success ? parsed.data.model : undefined;
+}
+
+function sameModel(a: ModelRef | undefined, b: ModelRef | undefined): boolean {
+  return a?.provider === b?.provider && a?.modelId === b?.modelId;
+}
 
 function addMessages(stats: MessageStats, entry: EntryRecord): MessageStats {
   if (stats.lastEntryId !== undefined && entry.id <= stats.lastEntryId) return stats;
@@ -140,6 +164,7 @@ export function createThreadProjection({
   const tracked = new Map<string, Tracked>();
   const docs = new Map<string, { conversationId: ConversationId; doc: ThreadDoc }>();
   const stats = new Map<string, MessageStats>();
+  const models = new Map<string, ModelRef>();
   const listeners = new Set<ProjectionListener>();
   let runtimeOf: ThreadRuntimeSource = () => IDLE_RUNTIME;
   let forkGroupOf: ForkGroupSource = () => null;
@@ -196,6 +221,23 @@ export function createThreadProjection({
     emit({ kind: "upsert", threadId: key });
   }
 
+  function setModel(key: string, model: ModelRef | undefined): void {
+    if (model === undefined) models.delete(key);
+    else models.set(key, model);
+  }
+
+  function applyAgent(key: string, model: ModelRef | undefined): void {
+    const state = tracked.get(key);
+    if (state === undefined) return;
+    if (state.kind === "loading") {
+      state.agent.latest = { model };
+      return;
+    }
+    if (state.kind !== "thread" || sameModel(models.get(key), model)) return;
+    setModel(key, model);
+    if (docs.has(key)) emit({ kind: "upsert", threadId: key });
+  }
+
   async function countMessages(conversationId: ConversationId): Promise<MessageStats> {
     const conversation = await harness.conversation(conversationId, context);
     if (conversation === undefined) return NO_MESSAGES;
@@ -209,7 +251,12 @@ export function createThreadProjection({
     return result;
   }
 
-  async function load(key: string, conversationId: ConversationId, buffer: EntryRecord[]) {
+  async function load(
+    key: string,
+    conversationId: ConversationId,
+    buffer: EntryRecord[],
+    agent: Extract<Tracked, { kind: "loading" }>["agent"],
+  ) {
     // Rows from observer calls that land before `observeDoc` resolves are newer than its `value`.
     let latest: { readonly doc: ThreadDoc | undefined } | undefined;
     const observation = await harness.observeDoc(
@@ -246,9 +293,14 @@ export function createThreadProjection({
       return { kind: "absent" as const };
     }
     const doc = latest === undefined ? parseRow(key, observation.value) : latest.doc;
-    let counted = await countMessages(conversationId);
+    const [loadedAgent, loadedCount] = await Promise.all([
+      harness.snapshot(AgentDoc, conversationId, context),
+      countMessages(conversationId),
+    ]);
+    let counted = loadedCount;
     for (const entry of buffer) counted = addMessages(counted, entry);
-    return { kind: "thread" as const, doc, counted, detach: () => observation.detach() };
+    const model = agent.latest === undefined ? modelOf(loadedAgent) : agent.latest.model;
+    return { kind: "thread" as const, doc, counted, model, detach: () => observation.detach() };
   }
 
   function track(conversationId: ConversationId): Promise<void> {
@@ -256,8 +308,9 @@ export function createThreadProjection({
     const existing = tracked.get(key);
     if (existing !== undefined) return existing.done;
     const buffer: EntryRecord[] = [];
+    const agent: Extract<Tracked, { kind: "loading" }>["agent"] = {};
     // Set synchronously so entries committed from now on are buffered, never lost.
-    const done = load(key, conversationId, buffer).then(
+    const done = load(key, conversationId, buffer, agent).then(
       (result) => {
         if (result.kind === "absent") {
           tracked.set(key, { kind: "absent", conversationId, done });
@@ -265,6 +318,7 @@ export function createThreadProjection({
         }
         tracked.set(key, { kind: "thread", conversationId, done, detach: result.detach });
         stats.set(key, result.counted);
+        setModel(key, result.model);
         if (result.doc !== undefined) {
           docs.set(key, { conversationId, doc: result.doc });
           emitUpsert(key);
@@ -275,7 +329,7 @@ export function createThreadProjection({
         throw err;
       },
     );
-    tracked.set(key, { kind: "loading", conversationId, done, buffer });
+    tracked.set(key, { kind: "loading", conversationId, done, buffer, agent });
     return done;
   }
 
@@ -303,6 +357,13 @@ export function createThreadProjection({
             log.error({ err, conversationId: id }, "tracking a conversation failed");
           });
         });
+      } else if (
+        change.type === "document" &&
+        change.kind === "change" &&
+        change.record.kind === AgentDoc.definition.kind &&
+        change.conversationId !== undefined
+      ) {
+        applyAgent(String(change.conversationId), modelOf(change.value));
       } else if (
         change.type === "document" &&
         change.kind === "change" &&
@@ -341,6 +402,31 @@ export function createThreadProjection({
   const started = scan();
   // `ready()` reports a failed scan; this only keeps an unawaited rejection from being unhandled.
   started.catch((err: unknown) => log.error({ err }, "thread projection scan failed"));
+  // During the boot scan a dependency row may simply not be loaded yet, so warn only after it.
+  let scanned = false;
+  started.then(
+    () => (scanned = true),
+    () => undefined,
+  );
+  const warnedMissing = new Set<string>();
+
+  /**
+   * `isBlockingDependency` ignores a dependency missing from the projection; a lost row must still
+   * be visible, so warn once per dependent and missing id for the life of this projection.
+   */
+  function warnMissingDependencies(threadId: string, doc: ThreadDoc): void {
+    if (!scanned) return;
+    for (const dependencyId of doc.dependsOn) {
+      if (docs.has(dependencyId)) continue;
+      const key = `${threadId}->${dependencyId}`;
+      if (warnedMissing.has(key)) continue;
+      warnedMissing.add(key);
+      log.warn(
+        { threadId, dependencyId },
+        "dependency missing from the thread projection; ignored (FR-12)",
+      );
+    }
+  }
 
   return {
     ready: () => started,
@@ -354,6 +440,7 @@ export function createThreadProjection({
         doc: row.doc,
         messageCount: counted.messageCount,
         lastActivityAt: Math.max(row.doc.createdAt, counted.lastMessageAt ?? 0),
+        model: models.get(id),
       };
     },
     threads() {
@@ -367,6 +454,7 @@ export function createThreadProjection({
     status(id) {
       const row = docs.get(id);
       if (row === undefined) return undefined;
+      warnMissingDependencies(id, row.doc);
       return deriveStatus({ id, doc: row.doc }, graph, runtimeOf(id));
     },
     subscribe(listener) {

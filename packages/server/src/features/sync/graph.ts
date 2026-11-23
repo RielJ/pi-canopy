@@ -3,8 +3,14 @@
  * projection, and the patch between two builds. Deleted threads are left out; archived ones stay,
  * flagged, so the client decides whether to show them.
  */
+import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode, GraphPatchMessage } from "@pi-canopy/shared";
-import type { ProjectedThread, ThreadProjection } from "@/features/threads";
+import {
+  isBlockingDependency,
+  isRetired,
+  type ProjectedThread,
+  type ThreadProjection,
+} from "@/features/threads";
 
 export type Graph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -12,8 +18,11 @@ export type Graph = {
 };
 
 export type GraphOptions = {
-  /** FR-14 card footer. The projection holds no per-thread model, so this names the default. */
-  readonly modelShortName: string | null;
+  /**
+   * FR-14 card footer: the short name of a thread's model. `undefined` means the thread follows
+   * the host default; null means there is no name to show.
+   */
+  readonly modelShortName: (model: ModelRef | undefined) => string | null;
 };
 
 function labelOf(thread: ProjectedThread): GraphNode["label"] {
@@ -22,31 +31,38 @@ function labelOf(thread: ProjectedThread): GraphNode["label"] {
 }
 
 /**
- * FR-13 for every thread at once: the number of distinct live threads that are not Done
- * (`lifecycle: completed`, as `deriveStatus` counts it) whose dependencies transitively include it.
- * Cycles are rejected at write; the visited set keeps a bad row from looping anyway.
+ * FR-13 for every thread at once: the number of distinct threads whose dependencies transitively
+ * include it and that still wait (`isBlockingDependency`: not Done, dropped, or deleted). A dropped
+ * or deleted thread waits on nothing, so its dependency edges are skipped: it is never counted, never
+ * passed through, and itself unblocks 0. Cycles are rejected at write; the visited set keeps a bad
+ * row from looping anyway.
  */
 function unblocksOf(live: readonly ProjectedThread[]): Map<string, number> {
   const dependents = new Map<string, string[]>();
   for (const thread of live) {
+    if (isRetired(thread.doc)) continue;
     for (const dep of thread.doc.dependsOn) {
       const list = dependents.get(dep);
       if (list === undefined) dependents.set(dep, [thread.id]);
       else list.push(thread.id);
     }
   }
-  const notDone = new Set(
-    live.filter((thread) => thread.doc.lifecycle !== "completed").map((t) => t.id),
+  const waiting = new Set(
+    live.filter((thread) => isBlockingDependency(thread.doc)).map((t) => t.id),
   );
   const counts = new Map<string, number>();
   for (const thread of live) {
+    if (isRetired(thread.doc)) {
+      counts.set(thread.id, 0);
+      continue;
+    }
     const seen = new Set<string>([thread.id]);
     const stack = [...(dependents.get(thread.id) ?? [])];
     let count = 0;
     for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
       if (seen.has(next)) continue;
       seen.add(next);
-      if (notDone.has(next)) count += 1;
+      if (waiting.has(next)) count += 1;
       stack.push(...(dependents.get(next) ?? []));
     }
     counts.set(thread.id, count);
@@ -77,7 +93,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       lifecycle: doc.lifecycle,
       archived: doc.archived,
       status,
-      modelShortName: options.modelShortName,
+      modelShortName: options.modelShortName(thread.model),
       unblocks: unblocks.get(thread.id) ?? 0,
       lastActivityAt: thread.lastActivityAt,
     });

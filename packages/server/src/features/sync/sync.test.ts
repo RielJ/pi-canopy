@@ -308,6 +308,43 @@ describe("AC-9 / FR-27: the thread topic streams a run to every subscriber", () 
     expect(expected).toContain("second answer while offline");
   });
 
+  it("FR-29: a from more than 100 entries behind gets a fresh thread.value of the newest entries, not ops", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const conversation = await conversationOf(booted, threadId);
+    const appended = await booted.server.harness.commit(async (tx) => {
+      const ids: number[] = [];
+      for (let i = 0; i < 150; i += 1) {
+        const entry = await tx.appendEntry(conversation.id, {
+          kind: "canopy.test.message",
+          model: [{ role: "user", content: `filler ${i}`, timestamp: Date.now() }],
+        });
+        ids.push(entry.id);
+      }
+      return ids;
+    }, ctx);
+    const from = appended[0];
+    const newest = appended.at(-1);
+    if (from === undefined || newest === undefined) throw new Error("nothing appended");
+
+    const ws = await client(booted);
+    subscribeThread(ws, threadId, from);
+    const first = await ws.next(
+      (m): m is Extract<ServerMessage, { type: "thread.value" | "thread.ops" }> =>
+        m.type === "thread.value" || m.type === "thread.ops",
+    );
+    expect(first.type).toBe("thread.value");
+    if (first.type !== "thread.value") return;
+    const view = parseView(first.value);
+    const ids = view.entries.map((entry) => entry.id);
+    // Too far behind for the window (max 100): the newest `min` (50) entries, with the gap before.
+    expect(ids).toHaveLength(50);
+    expect(ids.at(-1)).toBe(newest);
+    expect(ids[0]).toBeGreaterThan(from);
+    expect(view.before).toBeDefined();
+    expect(view.before).toBeGreaterThan(from);
+  });
+
   it("stops relaying after unsubscribe", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
@@ -392,11 +429,13 @@ describe("graph topic", () => {
 
 describe("connection lifecycle", () => {
   it("drops a client whose send buffer passes the limit with slowConsumer", async () => {
-    const booted = await boot({ maxBufferedBytes: 64 * 1024 });
+    // The frame just sent counts until its write callback runs, so a small frame over a small
+    // limit drops the client every time, however fast the socket drains.
+    const booted = await boot({ maxBufferedBytes: 4 * 1024 });
     const threadId = await createRoot(booted);
     provider.enqueue(answer("short"));
-    // One large entry: its `thread.value` frame alone is far past the 64 KiB limit.
-    await sendMessage(booted, threadId, "x".repeat(8 * 1024 * 1024));
+    // One entry of 8 KiB: its `thread.value` frame alone is past the 4 KiB limit.
+    await sendMessage(booted, threadId, "x".repeat(8 * 1024));
     await (await conversationOf(booted, threadId)).waitForIdle(ctx);
     const slow = await client(booted);
     const healthy = await client(booted);
@@ -405,6 +444,27 @@ describe("connection lifecycle", () => {
     subscribeThread(slow, threadId);
     expect((await slow.closed).code).toBe(WS_CLOSE.slowConsumer);
     expect(healthy.ws.readyState).toBe(healthy.ws.OPEN);
+  });
+
+  it("closes a socket whose session is revoked with unauthorized within one heartbeat", async () => {
+    const heartbeatMs = 50;
+    const booted = await boot({ heartbeatMs });
+    const ws = await client(booted);
+    ws.send({ type: "subscribe", subscription: { topic: "graph" } });
+    await ws.next(isPatch);
+    // Still open across a few beats while the session is valid.
+    await new Promise((resolve) => setTimeout(resolve, heartbeatMs * 3));
+    expect(ws.ws.readyState).toBe(ws.ws.OPEN);
+
+    await booted.server.auth.api.revokeSessions({
+      headers: new Headers({ authorization: `Bearer ${booted.token}` }),
+    });
+    const revokedAt = performance.now();
+    const { code } = await ws.closed;
+    expect(code).toBe(WS_CLOSE.unauthorized);
+    // One beat, plus the session lookup and the close handshake.
+    expect(performance.now() - revokedAt).toBeLessThan(heartbeatMs + 250);
+    expect(booted.sync.clientCount()).toBe(0);
   });
 
   it("terminates a peer that stops answering pings", async () => {

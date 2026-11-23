@@ -10,12 +10,13 @@ import {
   PatchThreadResponseSchema,
   type ThreadDoc,
 } from "@pi-canopy/shared";
+import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "./feature";
-import type { ProjectionChange } from "./projection";
+import { createThreadProjection, type ProjectionChange } from "./projection";
 import { resolveRepo } from "./repo";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
 import { PendingFirstMessages, ThreadDocs } from "./thread-docs";
@@ -398,6 +399,89 @@ describe("thread projection", () => {
     const titles = (await listThreads(booted)).map((t) => [t.title, t.kind, t.status.kind]);
     expect(titles).toContainEqual(["Side branch", "fork", "ready"]);
     expect((await listRoots(booted))[0]?.threadCount).toBe(2);
+  });
+
+  it("carries each thread's pi.agent model, and follows a later model change", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    const { repo: _headOnly, ...rootRow } = projectedDoc(booted, root.id);
+    const fork = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: { provider: "other", modelId: "other-model" } },
+        init: async (tx, id) => {
+          await tx.doc(ThreadDocs, String(id), {
+            ...rootRow,
+            kind: "fork",
+            title: "Other model",
+            parentId: root.id,
+          } satisfies ThreadDoc);
+        },
+      },
+      ctx,
+    );
+    const projection = booted.threads.projection();
+    const forkId = String(fork.id);
+    await expect
+      .poll(() => projection.thread(forkId)?.model)
+      .toEqual({
+        provider: "other",
+        modelId: "other-model",
+      });
+    // No run set the root's agent yet: it follows the host default.
+    expect(projection.thread(root.id)?.model).toBeUndefined();
+
+    const changes: ProjectionChange[] = [];
+    projection.subscribe((change) => changes.push(change));
+    await fork.configure({ model: { provider: "third", modelId: "third-model" } }, ctx);
+    await expect.poll(() => projection.thread(forkId)?.model?.modelId).toBe("third-model");
+    expect(changes).toContainEqual({ kind: "upsert", threadId: forkId });
+    await fork.configure({ model: null }, ctx);
+    await expect.poll(() => projection.thread(forkId)?.model).toBeUndefined();
+  });
+
+  it("ignores a dependency missing from the projection and warns once per pair", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    const { repo: _headOnly, ...rootRow } = projectedDoc(booted, root.id);
+    const fork = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, id) => {
+          await tx.doc(ThreadDocs, String(id), {
+            ...rootRow,
+            kind: "fork",
+            title: "Depends on a lost row",
+            parentId: root.id,
+            lifecycle: "draft",
+            dependsOn: ["424242"],
+          } satisfies ThreadDoc);
+        },
+      },
+      ctx,
+    );
+    const forkId = String(fork.id);
+    // A second projection over the same harness, with a logger the test can read.
+    const lines: unknown[] = [];
+    const log = pino({ level: "warn" }, { write: (line: string) => lines.push(JSON.parse(line)) });
+    const projection = createThreadProjection({ harness, log, context: ctx });
+    try {
+      await projection.ready();
+      expect(projection.status(forkId)).toEqual({ kind: "ready" });
+      expect(projection.status(forkId)).toEqual({ kind: "ready" });
+      expect(lines).toEqual([
+        expect.objectContaining({
+          level: 40,
+          threadId: forkId,
+          dependencyId: "424242",
+          msg: "dependency missing from the thread projection; ignored (FR-12)",
+        }),
+      ]);
+    } finally {
+      projection.stop();
+    }
   });
 });
 
