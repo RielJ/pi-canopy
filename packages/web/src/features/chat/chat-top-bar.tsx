@@ -1,4 +1,5 @@
 import { useThreads } from "@/features/chat-list";
+import { useGraphNode, useGraphSubscription } from "@/features/sync";
 import { BranchChip, ThreadStatusChip } from "@/features/threads";
 import type { ChatListItem } from "@pi-canopy/shared";
 import type { ReactNode } from "react";
@@ -15,19 +16,24 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
 /**
  * The chat's sticky bar under the app header: the thread's title and chips, and the sync notice
  * under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
- * the thread list, which most visits have loaded already.
+ * the thread list, which most visits have loaded already. The status comes from the root's graph
+ * topic, the live status the graph and the fork card show; the list's status (fetched once) is
+ * only the fallback until the graph lists the thread.
  */
 export function ChatTopBar({
   threadId,
+  rootId,
   notice,
   leading,
 }: {
   threadId: string;
+  rootId: string;
   notice?: ReactNode;
   /** Before the title: the desktop "Show outline" button while the outline is hidden. */
   leading?: ReactNode;
 }) {
   const thread = useThreadItem(threadId);
+  const live = useGraphNode(useGraphSubscription(rootId), threadId);
   return (
     <div
       {...TOP_BAR}
@@ -39,7 +45,7 @@ export function ChatTopBar({
         {thread === undefined ? null : (
           <span className="flex shrink-0 items-center gap-1.5">
             {thread.kind === "head" ? null : <BranchChip className="hidden sm:inline-flex" />}
-            <ThreadStatusChip status={thread.status} />
+            <ThreadStatusChip status={live?.status ?? thread.status} />
           </span>
         )}
       </div>

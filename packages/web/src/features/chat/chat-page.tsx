@@ -122,6 +122,7 @@ function ChatBody({
           >
             <ChatTopBar
               threadId={threadId}
+              rootId={rootId}
               notice={notice}
               leading={
                 outlineOpen ? null : (
