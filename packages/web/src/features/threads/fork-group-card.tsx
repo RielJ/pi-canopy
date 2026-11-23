@@ -10,7 +10,7 @@ import {
 } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon, NetworkIcon, PlusIcon, XIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ThreadStatusChip } from "./status-chip";
 
 /** FR-8 state chip text; the reference app calls an open group "In progress". */
@@ -76,6 +76,30 @@ function headerChip(group: ForkGroupView): { label: string; className: string } 
   return { label: formatForkGroupState(group.state), className: STATE_CHIP[group.state] };
 }
 
+/** A long group lists this many rows until the user asks for all of them. */
+const COLLAPSED_ROWS = 8;
+
+/** Rows kept visible in a collapsed group even past the cut: the user has to act on them. */
+function needsAttention(branch: ForkBranchView): boolean {
+  return branch.status.kind === "needs_you" || branch.status.kind === "failed";
+}
+
+/** The first `COLLAPSED_ROWS` branches plus any later one that needs attention, in group order. */
+function collapsedBranches(branches: readonly ForkBranchView[]): readonly ForkBranchView[] {
+  return branches.filter((branch, index) => index < COLLAPSED_ROWS || needsAttention(branch));
+}
+
+/**
+ * 44px hit areas for the 28px card buttons on phones and touch screens (WCAG 2.5.5), drawn as an
+ * invisible pseudo-element so the desktop card keeps its compact look. `y` grows height only, for
+ * buttons already wider than 44px; `xy` grows both, for the square Drop button. Neighbours sit 8px
+ * apart, so the grown areas meet without overlapping.
+ */
+const HIT = {
+  y: "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']",
+  xy: "relative max-md:after:absolute max-md:after:-inset-2 max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']",
+} as const;
+
 /**
  * The fork group card in the parent transcript (FR-8): "Fork · settled/total settled", a chip,
  * Graph, one inner panel per branch, then Add branch and Cancel fork (open groups only).
@@ -102,6 +126,9 @@ export function ForkGroupCard({
   const titles = new Map(group.branches.map((branch) => [branch.id, branch.title]));
   const showAdd = open && onAddBranch !== undefined;
   const showCancel = open && onCancelFork !== undefined;
+  const [expanded, setExpanded] = useState(false);
+  const long = group.branches.length > COLLAPSED_ROWS;
+  const shown = long && !expanded ? collapsedBranches(group.branches) : group.branches;
   return (
     <section
       aria-labelledby={headingId}
@@ -118,7 +145,7 @@ export function ForkGroupCard({
         <Button
           variant="ghost"
           size="sm"
-          className="ml-auto text-muted-foreground pointer-coarse:h-10"
+          className={cn("ml-auto text-muted-foreground", HIT.y)}
           asChild
         >
           <Link to="/r/$rootId" params={{ rootId }}>
@@ -129,7 +156,7 @@ export function ForkGroupCard({
       </header>
       {group.branches.length === 0 ? null : (
         <ul aria-label="Branches" className="flex flex-col gap-2">
-          {group.branches.map((branch) => (
+          {shown.map((branch) => (
             <BranchRow
               key={branch.id}
               branch={branch}
@@ -143,6 +170,25 @@ export function ForkGroupCard({
           ))}
         </ul>
       )}
+      {long ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn("self-start text-muted-foreground", HIT.y)}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          <ChevronRightIcon
+            data-icon="inline-start"
+            className={cn(
+              "transition-transform motion-reduce:transition-none",
+              expanded && "-rotate-90",
+            )}
+          />
+          {expanded ? "Show fewer" : `Show all ${group.branches.length}`}
+        </Button>
+      ) : null}
       {showAdd || showCancel ? (
         <footer className="flex flex-wrap items-center gap-1">
           {showAdd ? (
@@ -150,7 +196,7 @@ export function ForkGroupCard({
               type="button"
               variant="ghost"
               size="sm"
-              className="pointer-coarse:h-10"
+              className={HIT.y}
               onClick={() => onAddBranch(group)}
             >
               <PlusIcon data-icon="inline-start" />
@@ -162,7 +208,7 @@ export function ForkGroupCard({
               type="button"
               variant="ghost"
               size="sm"
-              className="text-muted-foreground pointer-coarse:h-10"
+              className={cn("text-muted-foreground", HIT.y)}
               onClick={() => onCancelFork(group)}
             >
               Cancel fork
@@ -200,7 +246,7 @@ function BranchRow({
       className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border bg-card-inner px-3 py-2.5 sm:px-4"
     >
       {/* Narrow cards stack the title over the chip and actions; wide ones share a line. */}
-      <div className="flex flex-col gap-1.5 @md:flex-row @md:items-center @md:gap-3">
+      <div className="flex flex-col gap-2 @md:flex-row @md:items-center @md:gap-3">
         <Link
           to="/r/$rootId/t/$threadId"
           params={{ rootId, threadId: branch.id }}
@@ -215,7 +261,7 @@ function BranchRow({
               type="button"
               variant="outline"
               size="sm"
-              className="rounded-full pointer-coarse:h-10"
+              className={cn("rounded-full", HIT.y)}
               aria-label={`Complete ${branch.title}`}
               disabled={!branch.canComplete || pending}
               onClick={() => onComplete(branch)}
@@ -233,7 +279,7 @@ function BranchRow({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="text-muted-foreground pointer-coarse:size-10"
+              className={cn("text-muted-foreground", HIT.xy)}
               aria-label={`Drop ${branch.title}`}
               title="Drop branch"
               onClick={() => onDrop(branch)}

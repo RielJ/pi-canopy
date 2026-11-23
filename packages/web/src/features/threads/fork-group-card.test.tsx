@@ -140,6 +140,67 @@ describe("ForkGroupCard", () => {
     expect(handlers.onCancelFork).toHaveBeenCalledWith(openGroup);
   });
 
+  it("lists the first 8 of a long group plus later rows that need you or failed, then all on demand", async () => {
+    const branches = Array.from({ length: 40 }, (_, i) =>
+      forkBranch(`b${i + 1}`, {
+        title: `Branch ${i + 1}`,
+        status:
+          i === 19
+            ? { kind: "needs_you", cause: "ask_user" }
+            : i === 33
+              ? { kind: "failed", reason: "rate limited" }
+              : { kind: "idle" },
+      }),
+    );
+    await renderInRouter(card(forkGroup({ id: "g40", anchorEntryId: "4", branches })));
+    const list = screen.getByRole("list", { name: "Branches" });
+    const titles = () =>
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+    expect(titles()).toEqual([
+      ...Array.from({ length: 8 }, (_, i) => `Branch ${i + 1}`),
+      "Branch 20",
+      "Branch 34",
+    ]);
+
+    const toggle = screen.getByRole("button", { name: "Show all 40" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(titles()).toHaveLength(40);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(titles()).toHaveLength(10);
+  });
+
+  it("lists every row of a group of 8 with no Show all control", async () => {
+    const branches = Array.from({ length: 8 }, (_, i) => forkBranch(`b${i + 1}`));
+    await renderInRouter(card(forkGroup({ id: "g8", anchorEntryId: "4", branches })));
+    expect(
+      within(screen.getByRole("list", { name: "Branches" })).getAllByRole("listitem"),
+    ).toHaveLength(8);
+    expect(screen.queryByRole("button", { name: /^Show / })).toBeNull();
+  });
+
+  it("gives Complete and Drop a 44px hit area below md without resizing the buttons", async () => {
+    await renderInRouter(card(openGroup));
+    for (const name of ["Complete Draft notes", "Drop Draft notes"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveClass(
+        "relative",
+        "max-md:after:absolute",
+        "pointer-coarse:after:absolute",
+      );
+      expect(button.className).not.toMatch(/(^| )(h|size)-(10|11)( |$)/);
+    }
+    expect(screen.getByRole("button", { name: "Drop Draft notes" })).toHaveClass(
+      "max-md:after:-inset-2",
+    );
+    expect(screen.getByRole("button", { name: "Complete Draft notes" })).toHaveClass(
+      "max-md:after:-inset-y-2",
+    );
+  });
+
   it.each(["settled", "cancelled"] as const)(
     "hides Add branch and Cancel fork when %s",
     async (state) => {
