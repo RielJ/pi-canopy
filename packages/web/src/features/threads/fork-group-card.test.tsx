@@ -194,10 +194,10 @@ describe("ForkGroupCard", () => {
       expect(button.className).not.toMatch(/(^| )(h|size)-(10|11)( |$)/);
     }
     expect(screen.getByRole("button", { name: "Drop Draft notes" })).toHaveClass(
-      "max-md:after:-inset-2",
+      "max-md:after:-inset-[9px]",
     );
     expect(screen.getByRole("button", { name: "Complete Draft notes" })).toHaveClass(
-      "max-md:after:-inset-y-2",
+      "max-md:after:-inset-y-[9px]",
     );
   });
 

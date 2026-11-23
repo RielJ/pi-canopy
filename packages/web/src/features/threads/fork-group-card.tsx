@@ -91,13 +91,14 @@ function collapsedBranches(branches: readonly ForkBranchView[]): readonly ForkBr
 
 /**
  * 44px hit areas for the 28px card buttons on phones and touch screens (WCAG 2.5.5), drawn as an
- * invisible pseudo-element so the desktop card keeps its compact look. `y` grows height only, for
- * buttons already wider than 44px; `xy` grows both, for the square Drop button. Neighbours sit 8px
- * apart, so the grown areas meet without overlapping.
+ * invisible pseudo-element so the desktop card keeps its compact look. An absolute `::after`
+ * insets from the padding box, 2px inside the 1px borders, so 9px a side gives 26 + 18 = 44.
+ * `y` grows height only, for buttons already wider than 44px; `xy` grows both, for the square
+ * Drop button.
  */
 const HIT = {
-  y: "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2 max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']",
-  xy: "relative max-md:after:absolute max-md:after:-inset-2 max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-2 pointer-coarse:after:content-['']",
+  y: "relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-[9px] max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[9px] pointer-coarse:after:content-['']",
+  xy: "relative max-md:after:absolute max-md:after:-inset-[9px] max-md:after:content-[''] pointer-coarse:after:absolute pointer-coarse:after:-inset-[9px] pointer-coarse:after:content-['']",
 } as const;
 
 /**
@@ -175,7 +176,10 @@ export function ForkGroupCard({
           type="button"
           variant="ghost"
           size="sm"
-          className={cn("self-start text-muted-foreground", HIT.y)}
+          className={cn(
+            "self-start text-muted-foreground max-md:mb-1.5 pointer-coarse:mb-1.5",
+            HIT.y,
+          )}
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
