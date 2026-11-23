@@ -16,13 +16,14 @@ Status: **installed** (in `package.json`), **pick** (install when its slice star
 | File lock | `proper-lockfile` | 4.1.2 | n/a | installed | Same lock as the pi CLI |
 | Atomic write | `write-file-atomic` | 8.0.0 | 143.8M | installed | Blob store; task #15 moves auth.json writes onto it too |
 | Data/config dirs | `env-paths` | 4.0.0 | 146.8M | rejected | Spec fixes XDG-style paths (`~/.local/share`, `~/.config`) on every OS; `env-paths` uses `~/Library` on macOS |
-| Process exec | `execa` | 10.2.1 | 245.4M | pick (M1.4) | Timeout, max buffer, env control, no shell by default. `tinyexec` (243.9M) is smaller with fewer guarantees |
-| Git | plain `git` through execa | n/a | n/a | pick (M1.4) | `simple-git` (15.2M) wraps the CLI but its raw/option API still needs our allowlist; m1-tools reports the final call |
+| Process exec | `node:child_process` `execFile` | n/a | n/a | used (M1.4, M4) | M1.4 shipped on the built-in `execFile` (no shell, timeout and maxBuffer options), so `execa` was not added. Timeout, max buffer, env control, no shell by default. `tinyexec` (243.9M) is smaller with fewer guarantees |
+| Git | plain `git` through `execFile` | n/a | n/a | pick (M1.4) | `simple-git` (15.2M) wraps the CLI but its raw/option API still needs our allowlist; m1-tools reports the final call |
 | Glob | `picomatch` | 4.0.7 | 743.2M | pick (M1.4) | For `grep` glob filters |
 | Path containment | `is-path-inside` | 4.0.0 | 90.4M | pick (M1.4) | Still needs `fs.realpath` first for symlinks |
 | Shutdown | `close-with-grace` | 2.5.0 | 1.0M | installed | Fastify team; handles SIGINT/SIGTERM and uncaught errors with a delay |
 | IDs | `crypto.randomUUID()` (built-in) | n/a | n/a | pick | Durable already uses uuidv7 internally; `nanoid` (398.9M) only if short ids are needed |
-| Slugs | `@sindresorhus/slugify` | 4.0.1 | 6.2M | later (M4) | Worktree and branch names |
+| Shell tokenizer | `shell-quote` | 1.12.0 | 100.4M | used (M4) | Splits build bash commands into words and operators for the `git push` guard. Types: `@types/shell-quote` 1.7.5 |
+| Slugs | `@sindresorhus/slugify` | 4.0.1 | 6.2M | used (M4) | Worktree and branch names |
 | ANSI strip | `strip-ansi` | 7.2.0 | 721.6M | pick (M1.5) | Only if the vendored filters don't already do it |
 | Queue / retry | `p-queue`, `p-retry` | 10.0 / 9.0 | 58.7M / 78.2M | later (M4) | The build queue state itself is a Durable doc |
 | Pairing QR | `qrcode` | 1.5.4 | 42.6M | later (M5) | `/pair` link for phones |
