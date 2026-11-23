@@ -131,6 +131,12 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
    - Footer: Add branch, **Pull N completed now** (only when N > 0 Done branches whose summaries the parent has not pulled), Cancel fork. Pull adds those summaries to the parent as `canopy.pulled_summary` entries without a reply. The synthesis at settle lists already-pulled branches by title only.
    - Banner (FR-10): "Waiting on N open branches — you can still reply here anytime, or work through the branches first."
 6. **Chat header and composer**: the subline is `model · Mode · execution`, and on a root it adds `about <base short SHA>`. A root has no breadcrumbs and no Done button. The composer placeholder is `Discuss (parallel, off-queue)…` or `Build (queued)…`, from the thread's mode and build execution.
+7. **File links** (references: a tool row `read packages/server/src/features/auth/auth.ts`, and paths as accent-coloured inline code in an assistant reply):
+   - In assistant replies, inline code that looks like a file path is a link, styled in the accent colour on the inline-code chip. "Looks like a path": contains `/` and its last segment has an extension, or is a bare file name with a known source extension (`auth.ts`, `README.md`). A `:12`, `:12-20` or `#L12` suffix selects lines. Code blocks and user messages are not linked.
+   - In tool rows, the path argument of `read`, `edit` and `write` is a link the same way.
+   - Clicking opens the **file viewer**: a right-side panel on desktop, a full-screen sheet on phones. It shows the repo-relative path, Copy path, syntax highlighting (the transcript's Shiki setup) with line numbers, and scrolls to and highlights the selected lines. Escape closes it and focus returns to the link.
+   - `GET /threads/:id/files?path=` resolves the path against the directory the thread's tools use: the build worktree if the thread has one, else the root's repo. Exact repo-relative match first. Otherwise, a unique suffix match over the repo's tracked and untracked, not-ignored files (so `maps/02-words.sexp` resolves). Several matches return 409 `ambiguous` with the candidates, which the viewer lists. Nothing matches: 404, and the viewer says so.
+   - Read-only. Refused: paths that leave the directory (`..`, absolute paths outside it, symlinks pointing outside), anything under `.git/`, and the config and secret paths of §8. Files over 512 KB return the first 512 KB with `truncated: true`. Binary files return `binary: true` and no content.
 
 ## 4. Functional requirements
 
