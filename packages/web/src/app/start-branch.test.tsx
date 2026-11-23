@@ -127,6 +127,8 @@ describe("Start anyway (W5.2)", () => {
     const [refused, started] = app.mock.state.sentMessages;
     expect(started).toMatchObject({ startAnyway: true, requestId: refused!.requestId });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    // The dialog has no trigger to return to; focus goes back to the composer, not <body>.
+    expect(within(form).getByRole("textbox", { name: "Message text" })).toHaveFocus();
     expect(await headerChip("Idle")).toBeVisible();
   });
 
@@ -142,6 +144,7 @@ describe("Start anyway (W5.2)", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(app.mock.state.sentMessages).toHaveLength(1);
     expect(textbox).toHaveValue("Go ahead");
+    expect(textbox).toHaveFocus();
     expect(within(form).queryByRole("alert")).toBeNull();
     expect(await headerChip("Waiting on sibling")).toBeVisible();
   });

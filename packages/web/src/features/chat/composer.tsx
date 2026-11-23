@@ -169,6 +169,7 @@ function Composer({
   startable: boolean;
 }) {
   const [text, setText] = useState("");
+  const textbox = useRef<HTMLTextAreaElement>(null);
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
   // W5.2: a send the server refused because a dependency is not Done, waiting for "Start anyway".
   const [refused, setRefused] = useState<{ input: SendInput; reason: string } | undefined>();
@@ -302,6 +303,7 @@ function Composer({
         )}
         <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
+            ref={textbox}
             aria-label="Message text"
             placeholder={running ? "Queue a follow-up…" : "Discuss (parallel, off-queue)…"}
             className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
@@ -380,6 +382,7 @@ function Composer({
         pending={send.isPending}
         onConfirm={startAnyway}
         onCancel={cancelStart}
+        returnFocus={() => textbox.current?.focus()}
       />
     </form>
   );
