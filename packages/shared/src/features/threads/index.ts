@@ -17,3 +17,44 @@ export {
   type ThreadStatus,
   type ThreadStatusKind,
 } from "./thread-status";
+export {
+  ForkGroupSchema,
+  ForkGroupStateSchema,
+  ForksDocSchema,
+  isSettledLifecycle,
+  type ForkGroup,
+  type ForkGroupState,
+  type ForksDoc,
+} from "./fork-group";
+export {
+  BuildQueueDocSchema,
+  BuildQueueItemSchema,
+  type BuildQueueDoc,
+  type BuildQueueItem,
+} from "./build-queue";
+export {
+  findDependencyCycle,
+  formatDependsOnError,
+  resolveDependsOnTitles,
+  validateDependsOn,
+  type DependencyNode,
+  type DependsOnCheck,
+  type DependsOnError,
+  type DependsOnTitlesError,
+  type DependsOnTitlesResolution,
+} from "./dependencies";
+export {
+  MAX_PROPOSED_THREADS,
+  PROPOSE_THREADS_TOOL_NAME,
+  ProposeThreadsArgsSchema,
+  ProposeThreadsResultSchema,
+  ProposedThreadSchema,
+  WRITE_SUMMARY_TOOL_NAME,
+  WriteSummaryArgsSchema,
+  WriteSummaryResultSchema,
+  type ProposeThreadsArgs,
+  type ProposeThreadsResult,
+  type ProposedThread,
+  type WriteSummaryArgs,
+  type WriteSummaryResult,
+} from "./agent-tools";
