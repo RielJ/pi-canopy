@@ -72,6 +72,11 @@ export function assistantEntry(id: number, message: ReturnType<typeof assistantM
   return { id, conversationId: CONVERSATION_ID, kind: "pi.assistant", model: [message] };
 }
 
+/** A Durable bookkeeping entry with no message (`pi.compaction`, `pi.reset`). */
+export function noticeEntry(id: number, kind: "pi.compaction" | "pi.reset") {
+  return { id, conversationId: CONVERSATION_ID, kind };
+}
+
 export function toolResultEntry(
   id: number,
   {
@@ -80,12 +85,15 @@ export function toolResultEntry(
     text,
     images = [],
     isError = false,
+    details,
   }: {
     toolCallId: string;
     toolName: string;
     text: string;
     images?: readonly { data: string; mimeType: string }[];
     isError?: boolean;
+    /** The tool's structured result, e.g. the `run` tool's `{ exitCode, cwd }`. */
+    details?: Record<string, unknown>;
   },
 ) {
   return {
@@ -98,6 +106,7 @@ export function toolResultEntry(
         toolCallId,
         toolName,
         content: [{ type: "text", text }, ...images.map((image) => ({ type: "image", ...image }))],
+        ...(details === undefined ? {} : { details }),
         isError,
         timestamp: 1_700_000_000_000 + id,
       },

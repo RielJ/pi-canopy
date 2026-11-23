@@ -1,6 +1,14 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { CircleAlertIcon, ChevronRightIcon, ClockIcon } from "lucide-react";
-import { memo } from "react";
+import {
+  ArchiveIcon,
+  CircleAlertIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  RotateCcwIcon,
+  UnplugIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { Fragment, memo, type ReactNode } from "react";
 import { InlineImages } from "./inline-images";
 import { Markdown } from "./markdown";
 import { ToolBlock } from "./tool-block";
@@ -12,6 +20,7 @@ import {
   userText,
   type AssistantMessage,
   type AssistantPart,
+  type NoticeKind,
   type ToolResultMessage,
   type TranscriptRow,
   type UserMessage,
@@ -98,7 +107,8 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
     ["out", "Output", usage.output],
   ] as const;
   return (
-    <footer className="flex flex-col gap-1 text-xs text-muted-foreground">
+    // Right padding clears the reply's ⋯ menu, which sits in the card's bottom-right corner.
+    <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
       {message.stopReason === "error" || message.stopReason === "aborted" ? (
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />
@@ -108,16 +118,16 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
         </p>
       ) : null}
       <p aria-label="Usage" className="tabular-nums">
-        <span>{usage.model}</span>
+        <span className="[overflow-wrap:anywhere]">{usage.model}</span>
+        {/* The space before each figure is outside it, so the line wraps between figures only. */}
         {figures.map(([suffix, label, value]) => (
-          <span
-            key={suffix}
-            className="whitespace-nowrap"
-            title={`${label}: ${formatCount(value)} tokens`}
-          >
-            <span aria-hidden> · </span>
-            {formatTokens(value)} {suffix}
-          </span>
+          <Fragment key={suffix}>
+            {" "}
+            <span className="whitespace-nowrap" title={`${label}: ${formatCount(value)} tokens`}>
+              <span aria-hidden>· </span>
+              {formatTokens(value)} {suffix}
+            </span>
+          </Fragment>
         ))}
       </p>
     </footer>
@@ -139,21 +149,39 @@ export const AssistantRow = memo(function AssistantRow({
   );
 });
 
-function LineRow({ children, tone = "muted" }: { children: string; tone?: "muted" | "error" }) {
+/**
+ * A system line between messages (a compaction, a reset, missed entries, a fork's origin): muted
+ * text with a rule on each side, so it reads as part of the thread and not as a message.
+ */
+export function NoticeLine({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-3 text-xs text-muted-foreground" data-role="notice">
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+      <span className="max-w-[85%] min-w-0 text-center text-pretty">
+        <Icon aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" />
+        {children}
+      </span>
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+    </p>
+  );
+}
+
+function FailureRow({ children }: { children: string }) {
   return (
     <p
-      role={tone === "error" ? "alert" : undefined}
-      className={
-        tone === "error"
-          ? "flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          : "text-center text-xs text-muted-foreground"
-      }
+      role="alert"
+      className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
     >
-      {tone === "error" ? <CircleAlertIcon aria-hidden className="size-4 shrink-0" /> : null}
+      <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
       {children}
     </p>
   );
 }
+
+const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
+  compaction: ArchiveIcon,
+  reset: RotateCcwIcon,
+};
 
 function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string }) {
   return (
@@ -181,15 +209,15 @@ export const StaticRow = memo(function StaticRow({
     case "assistant":
       return <AssistantRow message={row.message} results={row.results} />;
     case "notice":
-      return <LineRow>{row.text}</LineRow>;
+      return <NoticeLine icon={NOTICE_ICON[row.notice]}>{row.text}</NoticeLine>;
     case "gap":
-      return <LineRow>Some messages were missed while offline.</LineRow>;
+      return <NoticeLine icon={UnplugIcon}>Some messages were missed while offline.</NoticeLine>;
     case "earlier":
-      return <LineRow>Earlier messages aren't loaded.</LineRow>;
+      return <NoticeLine icon={ClockIcon}>Earlier messages aren't loaded.</NoticeLine>;
     case "queued":
       return <QueuedRow mode={row.mode} text={row.text} />;
     case "failure":
-      return <LineRow tone="error">{row.text}</LineRow>;
+      return <FailureRow>{row.text}</FailureRow>;
     default: {
       const exhaustive: never = row;
       return exhaustive;

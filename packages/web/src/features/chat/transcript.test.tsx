@@ -112,17 +112,105 @@ describe("Transcript", () => {
     await renderTranscript(sync, "Let me look.");
 
     const trigger = toolTrigger("ls -la src");
-    expect(trigger).toHaveTextContent(/bash\s*ls -la src\s*done/i);
+    expect(trigger).toHaveTextContent(/^\$ ls -la src\s*done$/i);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
 
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Result")).toHaveTextContent(/app\s+features\s+lib/);
-    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"command": "ls -la src"');
+    // A shell call's arguments are its command, already on the line: no JSON dump.
+    expect(screen.queryByLabelText("Arguments")).not.toBeInTheDocument();
 
     await user.click(trigger);
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
+  });
+
+  it("shows a non-shell tool's name, first argument and full arguments", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    const read = assistantMessage({
+      content: [
+        { type: "text", text: "Reading." },
+        { type: "toolCall", id: "r1", name: "read", arguments: { path: "src/app.ts" } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, read),
+          toolResultEntry(3, { toolCallId: "r1", toolName: "read", text: "export {};" }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Reading.");
+
+    const trigger = toolTrigger("src/app.ts");
+    expect(trigger).toHaveTextContent(/^read\s*src\/app\.ts\s*done$/i);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"path": "src/app.ts"');
+  });
+
+  it("reads a run call as a shell line with its exit code", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    const run = assistantMessage({
+      content: [
+        { type: "text", text: "Testing." },
+        { type: "toolCall", id: "x1", name: "run", arguments: { argv: ["pnpm", "test", "a b"] } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, run),
+          toolResultEntry(3, {
+            toolCallId: "x1",
+            toolName: "run",
+            text: "1 failed\n[exit code 1]",
+            isError: true,
+            details: { exitCode: 1, cwd: "/tmp/w" },
+          }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Testing.");
+
+    const trigger = toolTrigger("pnpm test 'a b'");
+    expect(trigger).toHaveTextContent(/^\$ pnpm test 'a b'\s*exit 1$/);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Result")).toHaveTextContent("1 failed");
+  });
+
+  it("keeps a tool's images visible while its block is collapsed", async () => {
+    const sync = createThreadSync("t1");
+    const shot = assistantMessage({
+      content: [
+        { type: "text", text: "Shooting." },
+        { type: "toolCall", id: "s1", name: "screenshot", arguments: { url: "http://x" } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, shot),
+          toolResultEntry(3, {
+            toolCallId: "s1",
+            toolName: "screenshot",
+            text: "ok",
+            images: [{ data: "AAAA", mimeType: "image/png" }],
+          }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Shooting.");
+
+    expect(toolTrigger("http://x")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByAltText("Image 1 from screenshot")).toBeInTheDocument();
+    expect(screen.getByLabelText("Open image 1 from screenshot full size")).toBeInTheDocument();
   });
 
   it("streams a running tool's output into its open block", async () => {
@@ -148,6 +236,10 @@ describe("Transcript", () => {
 
     act(() => sync.applyOps([["a", ["docs", "pi.live", "tools", 0, "output"], "features\n"]]));
     expect(screen.getByLabelText("Output so far")).toHaveTextContent(/app\s+features/);
+    expect(screen.queryByText(/trimmed/)).not.toBeInTheDocument();
+
+    act(() => sync.applyOps([["s", ["docs", "pi.live", "tools", 0, "droppedLines"], 1200]]));
+    expect(screen.getByText(/1,200 earlier lines were trimmed/)).toBeInTheDocument();
   });
 
   it("shows a failed run's reason, queued follow-ups and missed entries", async () => {

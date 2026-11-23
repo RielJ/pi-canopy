@@ -159,21 +159,12 @@ export function sampleData(now: number): {
     },
   ];
 
-  const gallery = statusGallery({ now, rootId: docsId, parentId: docsId, anchorEntryId: "2" });
+  // Every status lives on its own root, so the sample roots stay small.
+  const gallery = statusGallery(now);
   forkGroups.push(gallery.group);
-  const docsThreads = [...threads, ...gallery.threads].filter(
-    (item) => item.rootId === docsId && !item.archived,
-  );
-  const docsCounts: Partial<Record<ChatListItem["status"]["kind"], number>> = {};
-  for (const { status } of docsThreads)
-    docsCounts[status.kind] = (docsCounts[status.kind] ?? 0) + 1;
 
   return {
-    roots: roots.map((root) =>
-      root.id === docsId
-        ? { ...root, threadCount: docsThreads.length, statusCounts: docsCounts }
-        : root,
-    ),
+    roots: [...roots, gallery.root],
     threads: [...threads, ...gallery.threads],
     threadViews: { ...sampleTranscripts(), ...gallery.threadViews },
     forkGroups,

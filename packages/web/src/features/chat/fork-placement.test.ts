@@ -5,10 +5,10 @@ import type { TranscriptRow } from "./transcript-model";
 
 const rows: TranscriptRow[] = [
   { kind: "earlier", key: "earlier" },
-  { kind: "notice", key: "3", text: "compacted" },
-  { kind: "notice", key: "5", text: "reset" },
+  { kind: "notice", key: "3", notice: "compaction", text: "compacted" },
+  { kind: "notice", key: "5", notice: "reset", text: "reset" },
   { kind: "gap", key: "gap-5" },
-  { kind: "notice", key: "9", text: "reset" },
+  { kind: "notice", key: "9", notice: "reset", text: "reset" },
   { kind: "live", key: "live" },
 ];
 

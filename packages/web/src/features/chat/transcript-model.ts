@@ -32,7 +32,12 @@ export type TranscriptRow =
       /** The result of each tool call in `message.content`, by call id; missing while running. */
       readonly results: ReadonlyMap<string, ToolResultMessage>;
     }
-  | { readonly kind: "notice"; readonly key: string; readonly text: string }
+  | {
+      readonly kind: "notice";
+      readonly key: string;
+      readonly notice: NoticeKind;
+      readonly text: string;
+    }
   | { readonly kind: "gap"; readonly key: string }
   | { readonly kind: "earlier"; readonly key: string }
   /** The run in flight: its partial answer, retries and running tools (read from `pi.live`). */
@@ -46,10 +51,16 @@ export type TranscriptRow =
     }
   | { readonly kind: "failure"; readonly key: string; readonly text: string };
 
-/** Entry kinds that only carry bookkeeping (no row). */
-const NOTICE_KINDS: Readonly<Record<string, string>> = {
-  "pi.compaction": "Earlier messages were summarized to fit the context window.",
-  "pi.reset": "The context was reset here.",
+/** The Durable bookkeeping entries a transcript shows as a system line. */
+export type NoticeKind = "compaction" | "reset";
+
+/** Entry kinds that only carry bookkeeping (no message): a system line each. */
+const NOTICE_KINDS: Readonly<Record<string, { notice: NoticeKind; text: string }>> = {
+  "pi.compaction": {
+    notice: "compaction",
+    text: "Earlier messages were summarized to fit the context window.",
+  },
+  "pi.reset": { notice: "reset", text: "The context was reset here." },
 };
 
 function firstMessage(entry: EntryRecord): ModelMessage | undefined {
@@ -82,7 +93,7 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     const key = String(entry.id);
     const notice = NOTICE_KINDS[entry.kind];
     if (notice !== undefined) {
-      rows.push({ kind: "notice", key, text: notice });
+      rows.push({ kind: "notice", key, ...notice });
       continue;
     }
     const message = firstMessage(entry);
@@ -176,6 +187,15 @@ export function toolResultText(result: ToolResultMessage): string {
 
 export function toolResultImages(result: ToolResultMessage): ImagePart[] {
   return result.content.flatMap((part) => (part.type === "image" ? [part] : []));
+}
+
+/** The outline line for a reply with no text: its tools, its failure, or its stop. */
+function replyFallbackLabel(message: AssistantMessage): string {
+  const tools = message.content.flatMap((part) => (part.type === "toolCall" ? [part.name] : []));
+  if (tools.length > 0) return `Ran ${[...new Set(tools)].join(", ")}`;
+  if (message.stopReason === "error") return "The model request failed";
+  if (message.stopReason === "aborted") return "Stopped";
+  return "Empty reply";
 }
 
 /** Rows for inbox inputs waiting for a boundary (sent while a run was active), oldest first. */
@@ -373,7 +393,7 @@ export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
       const headings = messageHeadings(row.message);
       const first = outlineLabel(assistantText(row.message));
       const labelIsHeading = first !== "" && first === headings[0]?.text;
-      const label = first || headings[0]?.text || "Tool calls";
+      const label = first || headings[0]?.text || replyFallbackLabel(row.message);
       entries.push({
         key: row.key,
         row: index,

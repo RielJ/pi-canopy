@@ -187,9 +187,15 @@ describe("outlineOf", () => {
       ["user", 0, "How do I set this up?"],
       ["assistant", 1, "Intro line"],
       ["user", 2, "Image"],
-      ["assistant", 3, "Tool calls"],
+      ["assistant", 3, "Ran read"],
     ]);
     expect(outline[1]?.headings.map((heading) => heading.text)).toEqual(["Setup", "Result"]);
+  });
+
+  it("labels a reply with no text by its failure", () => {
+    const failed = assistantMessage({ content: [], stopReason: "error", errorMessage: "529" });
+    const outline = outlineOf(toRows(itemsOf([userEntry(1, "go"), assistantEntry(2, failed)])));
+    expect(outline[1]?.label).toBe("The model request failed");
   });
 
   it("lexes each finished message once and returns the same headings after", () => {

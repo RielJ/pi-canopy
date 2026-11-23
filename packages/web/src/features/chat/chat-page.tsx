@@ -14,6 +14,7 @@ import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ChatTopBar } from "./chat-top-bar";
 import { ChatDropzone } from "./composer";
+import { useOriginNotice } from "./origin-notice";
 import { JumpBar, Outline } from "./outline";
 import { Transcript } from "./transcript";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
@@ -79,6 +80,7 @@ function ChatBody({
   const { rootId = threadId } = useParams({ strict: false });
   const groups = useThreadForks(threadId);
   const banner = composerBanner(groups);
+  const origin = useOriginNotice(threadId);
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -117,7 +119,7 @@ function ChatBody({
                 )
               }
             />
-            <Transcript sync={sync} groups={groups} renderGroup={renderGroup} />
+            <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
           </ChatDropzone>
         </div>
       </TranscriptNavContext>

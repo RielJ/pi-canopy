@@ -13,7 +13,7 @@ export function Markdown({ text, streaming = false }: { text: string; streaming?
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}
       plugins={PLUGINS}
-      controls={{ code: true, table: false, mermaid: false }}
+      controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
       lineNumbers={false}
     >
       {text}

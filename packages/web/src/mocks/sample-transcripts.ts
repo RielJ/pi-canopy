@@ -1,4 +1,5 @@
 import {
+  noticeEntry,
   assistantEntry,
   assistantMessage,
   threadView,
@@ -9,8 +10,11 @@ import {
 
 /**
  * Sample transcripts for the dev mock (`just mock`), one per chat in `sampleData`. Between them they
- * show every row kind: markdown with headings, code, tables and lists; user and tool-result images;
- * tool calls that pass and fail; an errored reply; and a long chat for scrolling.
+ * show every row kind: markdown with headings, code, tables, nested lists and a blockquote
+ * (`t-router`); user and tool-result images (`t-build-list`, `t-msw`); shell calls that exit 0
+ * and 1 (`t-auth`); a running call with trimmed output and queued inputs (`t-docs-build`); a
+ * compaction and a reset (`root-canopy`, `t-theme`); an errored reply (`t-msw`); and a long chat
+ * for scrolling.
  */
 
 /** A 120×72 PNG wireframe of a chat list, base64. Visible, unlike the 1×1 test pixel. */
@@ -35,10 +39,12 @@ interface Writer {
     extra?: { stopReason?: string; errorMessage?: string },
   ): void;
   result(args: Parameters<typeof toolResultEntry>[1]): void;
+  /** A Durable bookkeeping entry: `pi.compaction` or `pi.reset`. */
+  notice(kind: "pi.compaction" | "pi.reset"): void;
 }
 
 /** A thread value from `write`'s calls; entry ids count up from 1 in call order. */
-function transcript(write: (t: Writer) => void) {
+function transcript(write: (t: Writer) => void, docs?: Record<string, unknown>) {
   const entries: unknown[] = [];
   const next = () => entries.length + 1;
   write({
@@ -46,13 +52,17 @@ function transcript(write: (t: Writer) => void) {
     assistant: (content, extra) =>
       entries.push(assistantEntry(next(), assistantMessage({ content, usage: USAGE, ...extra }))),
     result: (args) => entries.push(toolResultEntry(next(), args)),
+    notice: (kind) => entries.push(noticeEntry(next(), kind)),
   });
-  return threadView({ entries });
+  return threadView({ entries, ...(docs === undefined ? {} : { docs }) });
 }
 
 const ROUTER_ANSWER = `## Recommendation
 
 Use **TanStack Router**. Typed params and search are the main win for the chat and graph routes.
+
+> Both routers work with React 19. The gap is in types: TanStack infers them, React Router
+> generates them in a build step.
 
 ## Comparison
 
@@ -69,6 +79,7 @@ Use **TanStack Router**. Typed params and search are the main win for the chat a
 2. Move each page into a route file:
    - \`/chats\` lists the chats.
    - \`/t/$threadId\` opens one.
+     - Its search params carry the open fork.
 3. Replace \`useParams()\` with \`Route.useParams()\`.
 
 ### Route tree
@@ -137,6 +148,7 @@ const TOPICS = [
 function longChat() {
   return transcript((t) => {
     TOPICS.forEach((topic, i) => {
+      if (i === 10) t.notice("pi.compaction");
       t.user(`Step ${i + 1}: what's left for ${topic}?`);
       t.assistant([
         text(
@@ -167,9 +179,12 @@ export function sampleTranscripts(): Record<string, unknown> {
     "t-auth": transcript((t) => {
       t.user("Wire cookie sessions with better-auth one-time tokens.");
       t.assistant([
-        text("I'll check the current auth config first."),
+        text("I'll check the current auth config and the last change to it first."),
         call("c1", "read", { path: "packages/server/src/features/auth/auth.ts" }),
-        call("c2", "bash", { command: "npm test -w @pi-canopy/server -- auth" }),
+        call("c2", "run", { argv: ["git", "log", "--oneline", "-3", "--", "src/features/auth"] }),
+        call("c3", "run", {
+          argv: ["pnpm", "--filter", "@pi-canopy/server", "test", "--", "auth"],
+        }),
       ]);
       t.result({
         toolCallId: "c1",
@@ -178,9 +193,36 @@ export function sampleTranscripts(): Record<string, unknown> {
       });
       t.result({
         toolCallId: "c2",
-        toolName: "bash",
-        text: 'FAIL src/features/auth/auth.test.ts\n  × verify sets the session cookie\n    Expected: "canopy.session"\n    Received: undefined',
+        toolName: "run",
+        text: "9f2c1ab feat(server): one-time token pairing\n41d07e3 feat(server): auth tables\n0c6a9d2 chore: scaffold server\n\n[exit code 0]",
+        details: { exitCode: 0, cwd: "/tmp/canopy-scratch" },
+      });
+      t.result({
+        toolCallId: "c3",
+        toolName: "run",
+        text: [
+          " FAIL  src/features/auth/auth.test.ts > verify sets the session cookie",
+          "AssertionError: expected undefined to be 'canopy.session'",
+          "",
+          "- Expected",
+          "+ Received",
+          "",
+          '- "canopy.session"',
+          "+ undefined",
+          "",
+          " ❯ src/features/auth/auth.test.ts:42:31",
+          ...Array.from(
+            { length: 24 },
+            (_, i) => `     ${40 + i}|   step ${i + 1} of the pairing flow`,
+          ),
+          "",
+          " Test Files  1 failed | 11 passed (12)",
+          "      Tests  1 failed | 63 passed (64)",
+          "",
+          "[exit code 1]",
+        ].join("\n"),
         isError: true,
+        details: { exitCode: 1, cwd: "/tmp/canopy-scratch" },
       });
       t.assistant([
         text(
@@ -195,6 +237,7 @@ export function sampleTranscripts(): Record<string, unknown> {
     "t-theme": transcript((t) => {
       t.user("Propose dark theme tokens.");
       t.assistant([text(THEME_ANSWER)]);
+      t.notice("pi.reset");
       t.user("Looks good, ship it.");
       t.assistant([text("Done: tokens are in `index.css`.")]);
     }),
@@ -213,13 +256,56 @@ export function sampleTranscripts(): Record<string, unknown> {
       t.user("The docs are out of date. Where do we start?");
       t.assistant([text("Start with the README quick start; the API reference can wait.")]);
     }),
-    "t-docs-build": transcript((t) => {
-      t.user("Rewrite the README quick start.");
-      t.assistant([
-        call("e1", "edit", { path: "README.md", oldText: "npm start", newText: "just dev" }),
-      ]);
-      t.result({ toolCallId: "e1", toolName: "edit", text: "Replaced 1 block in README.md." });
-    }),
+    "t-docs-build": transcript(
+      (t) => {
+        t.user("Rewrite the README quick start.");
+        t.assistant([
+          text("I'll swap the start command, then build the docs site to check the links."),
+          call("e1", "edit", { path: "README.md", oldText: "npm start", newText: "just dev" }),
+          call("e2", "bash", { command: "pnpm --filter docs build" }),
+        ]);
+        t.result({ toolCallId: "e1", toolName: "edit", text: "Replaced 1 block in README.md." });
+      },
+      {
+        "pi.live": {
+          run: { taskId: "task-docs", inputs: [], turns: 1 },
+          tools: [
+            {
+              callId: "e2",
+              name: "bash",
+              status: "running",
+              droppedLines: 182,
+              output: [
+                "vite v7.1.3 building for production...",
+                "✓ 214 modules transformed.",
+                "dist/index.html                  0.46 kB │ gzip:  0.30 kB",
+                "dist/assets/index-Bq3x.css      18.20 kB │ gzip:  4.41 kB",
+                "dist/assets/index-D9f1.js      402.77 kB │ gzip: 128.06 kB",
+                "checking links in 38 pages…",
+              ].join("\n"),
+            },
+          ],
+        },
+        "pi.inbox": {
+          items: [
+            {
+              id: 4,
+              mode: "steer",
+              content: "Keep the old npm command in a note for one release.",
+              createdAt: 1,
+              submissionId: "q1",
+            },
+            {
+              id: 5,
+              mode: "followUp",
+              content: "Then add a short troubleshooting section.",
+              createdAt: 2,
+              submissionId: "q2",
+            },
+          ],
+        },
+      },
+    ),
     "t-old": transcript((t) => {
       t.user("Draft the API reference.");
       t.assistant([text("Drafted. It will move once the endpoints settle.")]);
