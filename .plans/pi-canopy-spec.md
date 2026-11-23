@@ -185,7 +185,7 @@ Each requirement is testable. IDs are referenced in §10.
 ### 5.1 Storage
 
 - One Pi Durable session in SQLite at `<dataDir>/harness.sqlite`, via `openNodeSqliteStorage`.
-- `<dataDir>` defaults to `~/.local/share/pi-canopy`. Config lives at `~/.config/pi-canopy/config.json`, the token at `~/.config/pi-canopy/token`.
+- `<dataDir>` defaults to `~/.local/share/pi-canopy`. Config lives at `~/.config/pi-canopy/config.json`, the better-auth secret at `~/.config/pi-canopy/auth-secret` (0600). Auth tables live in `<dataDir>/auth.sqlite`.
 - Every pi-canopy thread is a Pi Durable conversation, created `ownerless`. Thread metadata lives in Pi Durable documents so it commits atomically with transcript entries and forks correctly.
 
 ### 5.2 Documents (defined with `defineDoc`)
@@ -269,7 +269,7 @@ Server → client:
 
 ### 5.6 Frontend routes
 
-`/` → Graph (all roots) · `/chats` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#t=<token>`.
+`/` → Graph (all roots) · `/chats` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#ott=<one-time-token>`.
 
 ## 6. Architecture and implementation constraints
 
