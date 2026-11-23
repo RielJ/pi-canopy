@@ -2,6 +2,7 @@
  * Slice M1.7 acceptance tests: a real listening server (auth, threads, runs, sync) on temp SQLite,
  * the scripted faux provider, and `ws` as the client (spec §5.5, FR-27..FR-29, AC-8, AC-9).
  */
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -468,18 +469,40 @@ describe("connection lifecycle", () => {
   });
 
   it("terminates a peer that stops answering pings", async () => {
-    const booted = await boot({ heartbeatMs: 40 });
-    const dead = await open({
-      port: booted.port,
-      cookie: booted.cookie,
-      options: { autoPong: false },
-    });
-    clients.push(dead);
-    const alive = await client(booted);
-    expect((await dead.closed).code).toBe(1006);
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(alive.ws.readyState).toBe(alive.ws.OPEN);
-    expect(booted.sync.clientCount()).toBe(1);
+    // Beats are driven by hand: only the heartbeat's `setInterval` is faked, so sockets stay real
+    // and a slow machine cannot make the live peer's pong miss a beat.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const heartbeatMs = 1_000;
+      const booted = await boot({ heartbeatMs });
+      const dead = await open({
+        port: booted.port,
+        cookie: booted.cookie,
+        options: { autoPong: false },
+      });
+      clients.push(dead);
+      const alive = await client(booted);
+
+      // Beat 1 pings both. The live peer pongs before it sees the ping, and the server handles
+      // frames in order, so its answer to a later subscribe proves it has the pong.
+      const pinged = once(alive.ws, "ping");
+      vi.advanceTimersByTime(heartbeatMs);
+      await pinged;
+      alive.send({ type: "subscribe", subscription: { topic: "graph" } });
+      await alive.next(isPatch);
+
+      // Beat 2: the peer that missed its pong is terminated; the live one is pinged again.
+      vi.advanceTimersByTime(heartbeatMs);
+      expect((await dead.closed).code).toBe(1006);
+      expect(alive.ws.readyState).toBe(alive.ws.OPEN);
+      expect(booted.sync.clientCount()).toBe(1);
+
+      // Close while the fake `clearInterval` is still installed, so it clears the fake beat.
+      for (const opened of clients.splice(0)) await opened.close();
+      for (const server of servers.splice(0)) await server.server.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("closes every socket with goingAway on shutdown, fast", async () => {
