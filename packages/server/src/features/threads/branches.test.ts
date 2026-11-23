@@ -1,0 +1,314 @@
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ProviderDoc } from "@earendil-works/pi-durable";
+import {
+  ApiErrorSchema,
+  CreatedThreadResponseSchema,
+  CreateRootResponseSchema,
+} from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
+import { BranchRequests, ForksDocs, SideQuestBriefs } from "./thread-docs";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TestRepo;
+const open: CanopyServer[] = [];
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "pi-canopy-branches-")));
+  repo = await createTestRepo(join(dir, "repo"));
+});
+
+afterEach(async () => {
+  for (const server of open.splice(0)) await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Booted = { server: CanopyServer; threads: ThreadsFeature; token: string };
+
+async function boot(): Promise<Booted> {
+  const threads = createThreadsFeature();
+  const server = await bootTestServer({ dir, features: [modelsFeature, threads] });
+  open.push(server);
+  const { token } = await pair(server);
+  return { server, threads, token };
+}
+
+async function call(
+  { server, token }: Booted,
+  path: string,
+  body: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+/** A root with `messages` user entries; returns its id and its entry ids, oldest first. */
+async function rootWithEntries(booted: Booted, messages = 2) {
+  const res = await call(booted, "/roots", {
+    requestId: "root",
+    title: "Root",
+    repoPath: repo.path,
+  });
+  expect(res.status).toBe(201);
+  const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+  const { harness } = booted.server;
+  const conversationId = await conversationIdOf(harness, rootId);
+  const entryIds: string[] = [];
+  for (let i = 0; i < messages; i += 1) {
+    await appendUserMessage({ harness, conversationId, text: `m${i}`, timestamp: 1000 + i });
+    const latest = await harness.commit((tx) => tx.latestEntryId(conversationId), ctx);
+    entryIds.push(String(latest));
+  }
+  return { rootId, conversationId, entryIds };
+}
+
+async function created(booted: Booted, path: string, body: unknown, status = 201) {
+  const res = await call(booted, path, body);
+  expect(res).toMatchObject({ status });
+  return CreatedThreadResponseSchema.parse(res.json).threadId;
+}
+
+function errorCode(json: unknown): string {
+  return ApiErrorSchema.parse(json).error.code;
+}
+
+describe("POST /threads/:id/fork (W3, FR-7)", () => {
+  it("creates a group anchored at the latest entry and records the anchor on the branch", async () => {
+    const booted = await boot();
+    const { rootId, conversationId, entryIds } = await rootWithEntries(booted);
+    const forkId = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "f1",
+      title: "Try A",
+    });
+
+    const projection = booted.threads.projection();
+    const fork = projection.thread(forkId);
+    expect(fork?.doc).toMatchObject({
+      kind: "fork",
+      title: "Try A",
+      rootId,
+      parentId: rootId,
+      anchorEntryId: entryIds[1],
+      lifecycle: "active",
+      mode: "discuss",
+    });
+    const forks = await booted.server.harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups).toEqual([
+      {
+        id: fork?.doc.forkGroupId,
+        anchorEntryId: entryIds[1],
+        branchIds: [forkId],
+        state: "open",
+        createdAt: expect.any(Number),
+      },
+    ]);
+    expect(projection.forkGroups(rootId)).toEqual(forks?.groups);
+    expect(projection.status(rootId)).toEqual({ kind: "waiting", settled: 0, total: 1 });
+  });
+
+  it("joins the open group at an older entry and keeps its own anchor (one open group)", async () => {
+    const booted = await boot();
+    const { rootId, conversationId, entryIds } = await rootWithEntries(booted, 3);
+    const first = await created(booted, `/threads/${rootId}/fork`, { requestId: "f1", title: "A" });
+    const second = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "f2",
+      title: "B",
+      anchorEntryId: entryIds[0],
+    });
+
+    const forks = await booted.server.harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups).toHaveLength(1);
+    expect(forks?.groups[0]).toMatchObject({
+      anchorEntryId: entryIds[2],
+      branchIds: [first, second],
+      state: "open",
+    });
+    const projection = booted.threads.projection();
+    expect(projection.thread(second)?.doc.anchorEntryId).toBe(entryIds[0]);
+    expect(projection.thread(second)?.doc.forkGroupId).toBe(forks?.groups[0]?.id);
+    expect(projection.forkGroup(forks?.groups[0]?.id ?? "")?.parentId).toBe(rootId);
+  });
+
+  it("shares the parent's history up to the anchor only", async () => {
+    const booted = await boot();
+    const { rootId, entryIds } = await rootWithEntries(booted, 3);
+    const forkId = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "f1",
+      title: "Early",
+      anchorEntryId: entryIds[0],
+    });
+    const fork = await booted.server.harness.conversation(
+      await conversationIdOf(booted.server.harness, forkId),
+      ctx,
+    );
+    const view = await fork?.context(ctx);
+    const texts = view?.messages.map((message) =>
+      message.role === "user" && typeof message.content === "string" ? message.content : "",
+    );
+    expect(texts).toEqual(["m0"]);
+  });
+
+  it("copies the parent's provider session id (shared prompt cache, spike M0.4)", async () => {
+    const booted = await boot();
+    const { rootId, conversationId } = await rootWithEntries(booted);
+    const { harness } = booted.server;
+    await harness.commit(async (tx) => {
+      const provider = await tx.doc(ProviderDoc, conversationId);
+      provider.sessionId = "parent-session";
+    }, ctx);
+    const forkId = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "f1",
+      title: "A",
+    });
+    const state = await harness.snapshot(ProviderDoc, await conversationIdOf(harness, forkId), ctx);
+    expect(state?.sessionId).toBe("parent-session");
+  });
+
+  it("a retried requestId returns the same thread and creates nothing new", async () => {
+    const booted = await boot();
+    const { rootId, conversationId } = await rootWithEntries(booted);
+    const body = { requestId: "once", title: "A" };
+    const path = `/threads/${rootId}/fork`;
+    const [a, b] = await Promise.all([call(booted, path, body), call(booted, path, body)]);
+    const again = await created(booted, path, body, 200);
+
+    const ids = [a, b].map((res) => CreatedThreadResponseSchema.parse(res.json).threadId);
+    expect(new Set([...ids, again]).size).toBe(1);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    const forks = await booted.server.harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups[0]?.branchIds).toEqual([again]);
+    const projection = booted.threads.projection();
+    expect(projection.threads().filter((t) => t.doc.parentId === rootId)).toHaveLength(1);
+    expect(await booted.server.harness.snapshot(BranchRequests, "once", ctx)).toEqual({
+      threadId: again,
+    });
+  });
+
+  it("rejects an anchor that is not an entry of the thread, and a thread without entries", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const bad = await call(booted, `/threads/${rootId}/fork`, {
+      requestId: "f1",
+      title: "A",
+      anchorEntryId: "999999",
+    });
+    expect({ status: bad.status, code: errorCode(bad.json) }).toEqual({
+      status: 400,
+      code: "bad_request",
+    });
+    const missing = await call(booted, "/threads/424242/fork", { requestId: "f2", title: "A" });
+    expect({ status: missing.status, code: errorCode(missing.json) }).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    const empty = await call(booted, "/roots", {
+      requestId: "empty",
+      title: "Empty",
+      repoPath: repo.path,
+    });
+    const emptyId = CreateRootResponseSchema.parse(empty.json).root.id;
+    const none = await call(booted, `/threads/${emptyId}/fork`, { requestId: "f3", title: "A" });
+    expect({ status: none.status, code: errorCode(none.json) }).toEqual({
+      status: 409,
+      code: "conflict",
+    });
+  });
+});
+
+describe("POST /threads/:id/side-quest (W4)", () => {
+  it("creates a fresh draft branch in the open group and asks for its brief", async () => {
+    const booted = await boot();
+    const { rootId, conversationId } = await rootWithEntries(booted);
+    const forkId = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "f1",
+      title: "A",
+    });
+    const questId = await created(booted, `/threads/${rootId}/side-quest`, {
+      requestId: "s1",
+      title: "Check the API",
+      instruction: "Focus on auth",
+    });
+
+    const { harness } = booted.server;
+    const quest = booted.threads.projection().thread(questId);
+    expect(quest?.doc).toMatchObject({
+      kind: "side_quest",
+      parentId: rootId,
+      lifecycle: "draft",
+      anchorEntryId: null,
+      brief: null,
+    });
+    const view = await (
+      await harness.conversation(quest?.conversationId ?? conversationId, ctx)
+    )?.context(ctx);
+    expect(view?.messages).toEqual([]);
+    expect(await harness.snapshot(SideQuestBriefs, questId, ctx)).toEqual({
+      parentId: rootId,
+      title: "Check the API",
+      instruction: "Focus on auth",
+      writerId: null,
+    });
+    const forks = await harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups[0]?.branchIds).toEqual([forkId, questId]);
+  });
+});
+
+describe("POST /threads/:id/branches (Add branch, FR-11)", () => {
+  it("adds a draft with the user's brief, mode and sibling dependencies", async () => {
+    const booted = await boot();
+    const { rootId, conversationId } = await rootWithEntries(booted);
+    const first = await created(booted, `/threads/${rootId}/branches`, {
+      requestId: "b1",
+      title: "Schema",
+      brief: "Design the schema",
+      mode: "discuss",
+    });
+    const second = await created(booted, `/threads/${rootId}/branches`, {
+      requestId: "b2",
+      title: "Build it",
+      brief: "Implement the schema",
+      mode: "build",
+      dependsOn: [first],
+    });
+    const projection = booted.threads.projection();
+    expect(projection.thread(second)?.doc).toMatchObject({
+      kind: "side_quest",
+      lifecycle: "draft",
+      brief: "Implement the schema",
+      mode: "build",
+      dependsOn: [first],
+    });
+    expect(projection.status(second)).toEqual({ kind: "waiting_on_sibling" });
+    const forks = await booted.server.harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups[0]?.branchIds).toEqual([first, second]);
+  });
+
+  it("rejects dependencies that are not siblings in the open group", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const res = await call(booted, `/threads/${rootId}/branches`, {
+      requestId: "b1",
+      title: "X",
+      brief: "x",
+      mode: "discuss",
+      dependsOn: [rootId],
+    });
+    expect({ status: res.status, code: errorCode(res.json) }).toEqual({
+      status: 400,
+      code: "bad_request",
+    });
+    expect(booted.threads.projection().threads()).toHaveLength(1);
+  });
+});

@@ -1,11 +1,13 @@
 /**
- * The threads server feature: `GET/POST /roots`, `GET /threads`, `PATCH /threads/:id` (spec §5.4),
- * validated with the shared `apiRoutes` schemas, served from the thread projection.
+ * The threads server feature: `GET/POST /roots`, `GET /threads`, `PATCH /threads/:id`, and branch
+ * creation (`POST /threads/:id/fork`, `/side-quest`, `/branches`; spec §5.4), validated with the
+ * shared `apiRoutes` schemas, served from the thread projection.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
 import {
   apiRoutes,
+  type CreatedThreadResponse,
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
@@ -14,6 +16,7 @@ import {
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { type BranchResult, createBranchService } from "./branches";
 import { createThreadProjection, type ThreadProjection } from "./projection";
 import { createRootService } from "./roots";
 import { ThreadDocs } from "./thread-docs";
@@ -45,6 +48,29 @@ function createRootInvalid(error: z.core.$ZodError): Response {
   return apiErrorResponse({ status: 400, code: "repo_invalid", message: repoIssue.message });
 }
 
+/** A branch-creating result as a response: 201 for a new thread, 200 for a retried request. */
+function branchResponse(result: BranchResult): Response {
+  switch (result.kind) {
+    case "created":
+    case "existing":
+      return Response.json({ threadId: result.threadId } satisfies CreatedThreadResponse, {
+        status: result.kind === "created" ? 201 : 200,
+      });
+    case "not_found":
+      return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
+    case "conflict":
+      return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
+    case "bad_request":
+      return apiErrorResponse({ status: 400, code: "bad_request", message: result.message });
+    case "cycle":
+      return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
+    default: {
+      const exhaustive: never = result;
+      return exhaustive;
+    }
+  }
+}
+
 export function createThreadsFeature(): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
   let projection: ThreadProjection | undefined;
@@ -59,6 +85,7 @@ export function createThreadsFeature(): ThreadsFeature {
       const built = createThreadProjection({ harness, log, context });
       projection = built;
       const roots = createRootService({ harness, projection: built, context });
+      const branches = createBranchService({ harness, projection: built, context });
 
       api.get(apiRoutes.listRoots.path, async (c) => {
         await built.ready();
@@ -94,6 +121,74 @@ export function createThreadsFeature(): ThreadsFeature {
           await built.ready();
           const query = c.req.valid("query");
           return c.json({ threads: listThreads(built, query) } satisfies ListThreadsResponse);
+        },
+      );
+
+      api.post(
+        apiRoutes.fork.path,
+        zValidator("param", apiRoutes.fork.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.fork.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const body = c.req.valid("json");
+          return branchResponse(
+            await branches.fork({
+              parentId: id,
+              requestId: body.requestId,
+              title: body.title,
+              ...(body.anchorEntryId === undefined ? {} : { anchorEntryId: body.anchorEntryId }),
+            }),
+          );
+        },
+      );
+
+      api.post(
+        apiRoutes.sideQuest.path,
+        zValidator("param", apiRoutes.sideQuest.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.sideQuest.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const body = c.req.valid("json");
+          return branchResponse(
+            await branches.sideQuest({
+              parentId: id,
+              requestId: body.requestId,
+              title: body.title,
+              ...(body.instruction === undefined ? {} : { instruction: body.instruction }),
+            }),
+          );
+        },
+      );
+
+      api.post(
+        apiRoutes.addBranch.path,
+        zValidator("param", apiRoutes.addBranch.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.addBranch.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const body = c.req.valid("json");
+          return branchResponse(
+            await branches.addBranch({
+              parentId: id,
+              requestId: body.requestId,
+              title: body.title,
+              brief: body.brief,
+              mode: body.mode,
+              ...(body.dependsOn === undefined ? {} : { dependsOn: body.dependsOn }),
+            }),
+          );
         },
       );
 

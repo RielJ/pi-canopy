@@ -1,0 +1,86 @@
+/**
+ * Fork group rules (spec FR-6, FR-7, FR-9, W6): pure functions over `canopy.forks` and thread rows,
+ * so the server runs them inside a commit and tests run them without a harness.
+ *
+ * - Join (FR-7): a new branch joins the parent's open group; with none open, a new group anchored at
+ *   the parent's latest entry is created. A fork at an older entry joins the same way and keeps its
+ *   own anchor in `ThreadDoc.anchorEntryId`.
+ * - Settle (FR-9): an open group with at least one branch settles when every branch has settled.
+ * - Cancel (W6.3): drops the branches that have not settled; the group becomes `cancelled`.
+ */
+import {
+  type ForkGroup,
+  type ForksDoc,
+  isSettledLifecycle,
+  type ThreadDoc,
+} from "@pi-canopy/shared";
+import type { ForkGroupProgress } from "./derive-status";
+
+/**
+ * A branch counts as settled when it is completed or dropped (`isSettledLifecycle`). A deleted or
+ * missing row counts too: it can never settle on its own, and waiting on it would keep the group
+ * open forever (the same reasoning as `isBlockingDependency`).
+ */
+export function isSettledBranch(doc: ThreadDoc | undefined): boolean {
+  return doc === undefined || doc.deletedAt !== undefined || isSettledLifecycle(doc.lifecycle);
+}
+
+/** The group id for the parent's next group: unique, because a parent's groups are never removed. */
+export function nextGroupId(parentId: string, doc: ForksDoc): string {
+  return `fg-${parentId}-${doc.groups.length + 1}`;
+}
+
+/** The parent's open group (FR-7: at most one), or undefined. */
+export function openGroup(doc: ForksDoc): ForkGroup | undefined {
+  return doc.groups.find((group) => group.state === "open");
+}
+
+/**
+ * FR-7: add `branchId` to the open group of `doc`, creating one anchored at `latestEntryId` when
+ * none is open. Mutates `doc` (a commit draft) and returns the group the branch joined.
+ * Idempotent: a branch already in the open group is not added twice.
+ */
+export function joinOpenGroup(
+  doc: ForksDoc,
+  input: { parentId: string; branchId: string; latestEntryId: string; now: number },
+): ForkGroup {
+  let group = openGroup(doc);
+  if (group === undefined) {
+    group = {
+      id: nextGroupId(input.parentId, doc),
+      anchorEntryId: input.latestEntryId,
+      branchIds: [],
+      state: "open",
+      createdAt: input.now,
+    };
+    doc.groups.push(group);
+    // The draft hands back its own proxy for the pushed value; mutate that one.
+    group = doc.groups[doc.groups.length - 1] ?? group;
+  }
+  if (!group.branchIds.includes(input.branchId)) group.branchIds.push(input.branchId);
+  return group;
+}
+
+/** Settled and total branches of a group (FR-8). */
+export function groupProgress(
+  group: ForkGroup,
+  rowOf: (id: string) => ThreadDoc | undefined,
+): ForkGroupProgress {
+  let settled = 0;
+  for (const id of group.branchIds) if (isSettledBranch(rowOf(id))) settled += 1;
+  return { settled, total: group.branchIds.length };
+}
+
+/** FR-9: the group is open, has at least one branch, and every branch has settled. */
+export function shouldSettle(group: ForkGroup, rowOf: (id: string) => ThreadDoc | undefined) {
+  if (group.state !== "open" || group.branchIds.length === 0) return false;
+  return group.branchIds.every((id) => isSettledBranch(rowOf(id)));
+}
+
+/** W6.3: the branches Cancel fork drops, in group order. */
+export function branchesToCancel(
+  group: ForkGroup,
+  rowOf: (id: string) => ThreadDoc | undefined,
+): string[] {
+  return group.branchIds.filter((id) => !isSettledBranch(rowOf(id)));
+}

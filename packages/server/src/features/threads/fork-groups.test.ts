@@ -1,0 +1,110 @@
+import type { ForkGroup, ForksDoc, ThreadDoc } from "@pi-canopy/shared";
+import { describe, expect, it } from "vitest";
+import {
+  branchesToCancel,
+  groupProgress,
+  joinOpenGroup,
+  openGroup,
+  shouldSettle,
+} from "./fork-groups";
+
+function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
+  return {
+    kind: "fork",
+    title: "Branch",
+    rootId: "1",
+    parentId: "1",
+    forkGroupId: null,
+    anchorEntryId: null,
+    brief: null,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    dependsOn: [],
+    summary: null,
+    dropReason: null,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+function group(overrides: Partial<ForkGroup> = {}): ForkGroup {
+  return {
+    id: "fg-1-1",
+    anchorEntryId: "10",
+    branchIds: [],
+    state: "open",
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+function rows(map: Record<string, ThreadDoc>) {
+  return (id: string) => map[id];
+}
+
+describe("joinOpenGroup (FR-7)", () => {
+  it("creates a group anchored at the latest entry when none is open", () => {
+    const forks: ForksDoc = { groups: [group({ state: "settled", branchIds: ["2"] })] };
+    const joined = joinOpenGroup(forks, {
+      parentId: "1",
+      branchId: "3",
+      latestEntryId: "20",
+      now: 5,
+    });
+    expect(joined).toEqual({
+      id: "fg-1-2",
+      anchorEntryId: "20",
+      branchIds: ["3"],
+      state: "open",
+      createdAt: 5,
+    });
+    expect(forks.groups).toHaveLength(2);
+  });
+
+  it("joins the open group and keeps its anchor, so there is at most one open group", () => {
+    const forks: ForksDoc = { groups: [group({ branchIds: ["2"] })] };
+    joinOpenGroup(forks, { parentId: "1", branchId: "3", latestEntryId: "30", now: 5 });
+    joinOpenGroup(forks, { parentId: "1", branchId: "3", latestEntryId: "30", now: 6 });
+    expect(forks.groups).toEqual([group({ branchIds: ["2", "3"] })]);
+    expect(forks.groups.filter((g) => g.state === "open")).toHaveLength(1);
+    expect(openGroup(forks)?.anchorEntryId).toBe("10");
+  });
+});
+
+describe("settling and cancel (FR-9, W6.3)", () => {
+  const lookup = rows({
+    a: doc({ lifecycle: "completed" }),
+    b: doc({ lifecycle: "active" }),
+    c: doc({ lifecycle: "dropped" }),
+    d: doc({ lifecycle: "draft", deletedAt: 9 }),
+  });
+
+  it("counts completed, dropped, deleted and missing branches as settled", () => {
+    expect(groupProgress(group({ branchIds: ["a", "b", "c", "d", "gone"] }), lookup)).toEqual({
+      settled: 4,
+      total: 5,
+    });
+  });
+
+  it("settles only an open group with at least one branch, all settled", () => {
+    expect(shouldSettle(group({ branchIds: [] }), lookup)).toBe(false);
+    expect(shouldSettle(group({ branchIds: ["a", "b"] }), lookup)).toBe(false);
+    expect(shouldSettle(group({ branchIds: ["a", "c", "d"] }), lookup)).toBe(true);
+    expect(shouldSettle(group({ branchIds: ["a"], state: "settled" }), lookup)).toBe(false);
+  });
+
+  it("cancel drops only the branches that have not settled", () => {
+    expect(
+      branchesToCancel(
+        group({ branchIds: ["a", "b", "c", "e"] }),
+        rows({
+          a: doc({ lifecycle: "completed" }),
+          b: doc({ lifecycle: "active" }),
+          c: doc({ lifecycle: "dropped" }),
+          e: doc({ lifecycle: "draft" }),
+        }),
+      ),
+    ).toEqual(["b", "e"]);
+  });
+});
