@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ThreadSync } from "@/features/sync";
-import { useCallback } from "react";
-import { Virtuoso, type ListRange } from "react-virtuoso";
+import { useRef } from "react";
+import { Virtuoso } from "react-virtuoso";
 import { useStore } from "zustand";
 import { LiveRow } from "./live-row";
 import { StaticRow } from "./message-rows";
@@ -9,22 +9,22 @@ import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "./thread-context";
 import type { TranscriptRow } from "./transcript-model";
 import { useTranscriptNav } from "./transcript-nav";
+import { useWindowFollow } from "./window-follow";
 
 function rowKey(_index: number, row: TranscriptRow): string {
   return row.key;
 }
 
-function renderRow(_index: number, row: TranscriptRow) {
+function renderRow(index: number, row: TranscriptRow) {
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-3" data-row-key={row.key}>
+    <div
+      className="mx-auto w-full max-w-3xl px-4 py-3"
+      data-row-key={row.key}
+      data-row-index={index}
+    >
       {row.kind === "live" ? <LiveRow /> : <StaticRow row={row} />}
     </div>
   );
-}
-
-/** Follow new output only while the reader is already at the bottom. */
-function followWhenAtBottom(atBottom: boolean): "auto" | false {
-  return atBottom ? "auto" : false;
 }
 
 /**
@@ -37,11 +37,8 @@ export function Transcript({ sync }: { sync: ThreadSync }) {
   const error = useStore(sync.store, (state) => state.error);
   // The outline follows the list through the nav store; the list itself never reads it back.
   const nav = useTranscriptNav();
-  const onRange = useCallback(
-    (range: ListRange) => nav?.store.setState({ topRow: range.startIndex }),
-    [nav],
-  );
-  const onBottom = useCallback((atBottom: boolean) => nav?.store.setState({ atBottom }), [nav]);
+  const list = useRef<HTMLDivElement>(null);
+  useWindowFollow(list, nav);
 
   if (!loaded) {
     if (error !== undefined) {
@@ -75,18 +72,17 @@ export function Transcript({ sync }: { sync: ThreadSync }) {
           {error}
         </p>
       )}
-      <Virtuoso
-        ref={nav?.attach}
-        useWindowScroll
-        data={rows}
-        computeItemKey={rowKey}
-        itemContent={renderRow}
-        initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-        followOutput={followWhenAtBottom}
-        rangeChanged={onRange}
-        atBottomStateChange={onBottom}
-        increaseViewportBy={{ top: 600, bottom: 600 }}
-      />
+      <div ref={list}>
+        <Virtuoso
+          ref={nav?.attach}
+          useWindowScroll
+          data={rows}
+          computeItemKey={rowKey}
+          itemContent={renderRow}
+          initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+          increaseViewportBy={{ top: 600, bottom: 600 }}
+        />
+      </div>
     </ThreadStoreContext>
   );
 }

@@ -52,8 +52,9 @@ export function createTranscriptNav(): TranscriptNav {
       handle.current = next;
     },
     scrollToRow,
+    // The page bottom, not the last row's: the sticky composer sits after the list.
     scrollToLatest: () => {
-      handle.current?.scrollToIndex({ index: "LAST", align: "end" });
+      window.scrollTo({ top: document.documentElement.scrollHeight });
     },
     scrollToHeading: ({ row, key, index }) => {
       // The row may be outside the rendered range, so bring it in first, then find the heading
