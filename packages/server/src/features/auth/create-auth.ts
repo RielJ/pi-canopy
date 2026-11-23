@@ -1,0 +1,99 @@
+/**
+ * better-auth 1.7.27 setup for pi-canopy (spec §8). One owner user, no sign-up, no password, no
+ * social login: the only way in is a pairing link (`one-time-token` plugin). The `bearer` plugin
+ * accepts the same session as `Authorization: Bearer <session token>` for tests and the CLI.
+ *
+ * Storage: `<dataDir>/auth.sqlite` through the kysely adapter's `node:sqlite` dialect, which
+ * better-auth picks when `database` is a `DatabaseSync`
+ * (`@better-auth/core/dist/types/init-options.d.mts:544`, `@better-auth/kysely-adapter/dist/index.mjs:86-99`).
+ * Migrations run programmatically on boot (`better-auth/db/migration`, `get-migration.d.mts:28-49`).
+ */
+import { DatabaseSync } from "node:sqlite";
+import { betterAuth, type Auth, type BetterAuthOptions } from "better-auth";
+import { getMigrations } from "better-auth/db/migration";
+import { bearer } from "better-auth/plugins/bearer";
+import { oneTimeToken } from "better-auth/plugins/one-time-token";
+import type { Logger } from "pino";
+import type { AuthSecret } from "./secret";
+
+/** better-auth routes live under this path; `/api/*` session checks skip it. */
+export const AUTH_BASE_PATH = "/api/auth";
+
+/** Pairing OTT lifetime, in minutes (`OneTimeTokenOptions.expiresIn`, `one-time-token/index.d.mts:14-18`). */
+export const PAIRING_TOKEN_MINUTES = 5;
+
+/** A device session after pairing: 30 days, refreshed when older than 1 day (better-auth's rolling refresh). */
+export const SESSION_EXPIRES_IN_SECONDS = 30 * 24 * 60 * 60;
+export const SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
+
+type AuthOptionsInput = {
+  readonly database: DatabaseSync;
+  readonly secret: AuthSecret;
+  /** The origin better-auth builds its own URLs from, e.g. `http://127.0.0.1:7420`. */
+  readonly baseURL: string;
+  /** Origins the web app is served from; better-auth rejects cross-origin state-changing requests from others. */
+  readonly trustedOrigins: readonly string[];
+  readonly log: Logger;
+};
+
+function authOptions(input: AuthOptionsInput) {
+  return {
+    appName: "pi-canopy",
+    baseURL: input.baseURL,
+    basePath: AUTH_BASE_PATH,
+    secret: input.secret,
+    database: input.database,
+    trustedOrigins: [...input.trustedOrigins],
+    telemetry: { enabled: false },
+    emailAndPassword: { enabled: false, disableSignUp: true },
+    socialProviders: {},
+    session: {
+      expiresIn: SESSION_EXPIRES_IN_SECONDS,
+      updateAge: SESSION_UPDATE_AGE_SECONDS,
+    },
+    advanced: {
+      defaultCookieAttributes: { httpOnly: true, sameSite: "strict" },
+    },
+    logger: {
+      log: (level, message) => {
+        // Only the message: better-auth's extra args can carry request data, and tokens must never reach the log.
+        input.log[level === "debug" ? "debug" : level]({ source: "better-auth" }, message);
+      },
+    },
+    plugins: [
+      bearer(),
+      oneTimeToken({
+        expiresIn: PAIRING_TOKEN_MINUTES,
+        // `generate` throws for any request that came over HTTP (`one-time-token/index.mjs:54`);
+        // only the server mints pairing links.
+        disableClientRequest: true,
+        storeToken: "hashed",
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+}
+
+export type CanopyAuthOptions = ReturnType<typeof authOptions>;
+export type CanopyAuth = Auth<CanopyAuthOptions>;
+
+export type OpenedAuth = {
+  readonly auth: CanopyAuth;
+  /** Close `auth.sqlite`. Call after the HTTP server stops. */
+  readonly close: () => void;
+};
+
+/** Open `auth.sqlite` at `path`, run better-auth's migrations, and build the auth instance. */
+export async function openAuth(
+  input: Omit<AuthOptionsInput, "database"> & { readonly path: string },
+): Promise<OpenedAuth> {
+  const database = new DatabaseSync(input.path);
+  try {
+    const options = authOptions({ ...input, database });
+    const { runMigrations } = await getMigrations(options);
+    await runMigrations();
+    return { auth: betterAuth(options), close: () => database.close() };
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+}
