@@ -5,7 +5,8 @@
  * 1. `harness(ctx)` before the Harness opens; contributions are merged into `HarnessOptions`.
  * 2. `routes(ctx)` after it opens, on the session-checked `/api` router.
  * 3. `listening(ctx)` once the HTTP server listens (e.g. attach the WS upgrade handler).
- * 4. `close()` on shutdown, after the HTTP server stops and before the Harness closes, in reverse order.
+ * 4. `close()` on shutdown, after the HTTP server stops accepting (upgraded sockets are still open;
+ *    close them here) and before the Harness closes, in reverse order.
  */
 import type { Server } from "node:http";
 import type { Models } from "@earendil-works/pi-ai";

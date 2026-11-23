@@ -1,4 +1,5 @@
 import { Agent, type IncomingMessage, request } from "node:http";
+import { createServer as createNetServer, type Socket } from "node:net";
 import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +97,127 @@ describe("boot and shutdown", () => {
     agent.destroy();
     expect(result).not.toBe(timedOut);
     expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  /** Resolves to `timedOut` if `promise` takes longer than `ms`. */
+  const timedOut = Symbol("timed out");
+  async function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof timedOut> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(() => resolve(timedOut), ms);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** A feature that upgrades every request to a raw socket it holds until its `close` ends it, as the WS feature does. */
+  function upgradeHolder(): ServerFeature & { readonly held: Set<Socket> } {
+    const held = new Set<Socket>();
+    return {
+      name: "upgrade-holder",
+      held,
+      listening: ({ server }) => {
+        server.on("upgrade", (_req, socket: Socket) => {
+          socket.write(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: test\r\nConnection: Upgrade\r\n\r\n",
+          );
+          held.add(socket);
+        });
+      },
+      close: () => {
+        for (const socket of held) socket.destroy();
+      },
+    };
+  }
+
+  async function openUpgraded(port: number): Promise<Socket> {
+    const req = request({
+      host: "127.0.0.1",
+      port,
+      path: "/upgrade",
+      headers: { connection: "Upgrade", upgrade: "test" },
+    });
+    const upgraded = new Promise<Socket>((resolve) =>
+      req.once("upgrade", (_res, socket: Socket) => resolve(socket)),
+    );
+    req.end();
+    const socket = await upgraded;
+    socket.on("error", () => {});
+    return socket;
+  }
+
+  it("close() resolves while a feature holds an upgraded socket that its own close ends", async () => {
+    const holder = upgradeHolder();
+    const server = await boot({ port: 0, features: [holder] });
+    const { port } = await server.listen();
+    const client = await openUpgraded(port);
+    expect(holder.held.size).toBe(1);
+    // `http.Server.close()` waits for upgraded sockets, and `closeAllConnections()` skips them,
+    // so close() must run feature close hooks before it waits for the HTTP server.
+    const started = Date.now();
+    expect(await within(server.close(), 1000)).not.toBe(timedOut);
+    expect(Date.now() - started).toBeLessThan(1000);
+    client.destroy();
+  });
+
+  it("close() still closes HTTP, the Harness and auth when a feature close throws", async () => {
+    const holder = upgradeHolder();
+    const throwing: ServerFeature = {
+      name: "throwing",
+      close: () => {
+        throw new Error("feature close failed");
+      },
+    };
+    // Reverse order: `throwing` closes first, then `holder` must still run.
+    const server = await boot({ port: 0, features: [holder, throwing] });
+    const { port } = await server.listen();
+    const client = await openUpgraded(port);
+
+    const closing = server.close();
+    await expect(within(closing, 1000)).rejects.toThrow("feature close failed");
+    client.destroy();
+
+    // The Harness is closed: `resume()` throws after close.
+    expect(() => server.harness.resume()).toThrow("Session is closed");
+    // Auth's SQLite handle is closed: a session lookup fails.
+    await expect(server.auth.api.getSession({ headers: new Headers() })).rejects.toThrow(
+      "database is not open",
+    );
+    // The port is free again.
+    const probe = createNetServer();
+    await new Promise<void>((resolve, reject) => {
+      probe.once("error", reject);
+      probe.listen(port, "127.0.0.1", () => resolve());
+    });
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    open.splice(open.indexOf(server), 1);
+  });
+
+  it("close() reports every failing feature close in one AggregateError", async () => {
+    const throwing = (name: string): ServerFeature => ({
+      name,
+      close: () => {
+        throw new Error(`${name} failed`);
+      },
+    });
+    const server = await boot({ features: [throwing("a"), throwing("b")] });
+    const error: unknown = await server.close().then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(AggregateError);
+    if (!(error instanceof AggregateError)) throw new Error("not an AggregateError");
+    expect(error.errors.map((each: unknown) => String(each))).toEqual([
+      "Error: b failed",
+      "Error: a failed",
+    ]);
+    expect(() => server.harness.resume()).toThrow("Session is closed");
+    open.splice(open.indexOf(server), 1);
   });
 
   const SQLITE_FILES = [

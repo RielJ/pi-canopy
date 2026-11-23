@@ -1,0 +1,417 @@
+/**
+ * WebSocket sync on `/ws` (spec §5.5, FR-27..FR-29, AC-8, AC-9). `ws` in `noServer` mode on the
+ * HTTP server's `upgrade` event (`.plans/libraries.md`):
+ *
+ * - Upgrade: Host, then `Origin`, then the session (`upgrade.ts`). A refusal is a plain HTTP 401,
+ *   403 or 404 response on the upgrade; no socket opens.
+ * - Frames: JSON text validated with `ClientMessageSchema`. A bad frame gets a `bad_message` error
+ *   and the socket stays open. A frame over `maxPayloadBytes` closes it with `WS_CLOSE.messageTooBig`
+ *   (`ws` does it).
+ * - Topics: `thread` relays the Durable conversation view watch (`thread-topic.ts`); `graph` sends
+ *   `graph.patch` built from projection changes, coalesced per event-loop turn (`graph.ts`).
+ * - Backpressure: after every send, a socket whose `bufferedAmount` passed `maxBufferedBytes` is
+ *   closed with `WS_CLOSE.slowConsumer`; the client reconnects and resumes with `from`.
+ * - Heartbeat: a ping every `heartbeatMs`; a peer that missed the last pong is terminated.
+ * - Shutdown (`close`): every watch stops and every socket closes with `WS_CLOSE.goingAway`;
+ *   sockets still open after `closeGraceMs` are terminated.
+ */
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ConversationWatch, Harness } from "@earendil-works/pi-durable";
+import {
+  ClientMessageSchema,
+  type GraphTopic,
+  type ServerErrorMessage,
+  type ServerMessage,
+  type SyncTopic,
+  type ThreadTopic,
+  WS_CLOSE,
+} from "@pi-canopy/shared";
+import type { Logger } from "pino";
+import { type RawData, type WebSocket, WebSocketServer } from "ws";
+import type { ServerFeature } from "@/app/feature";
+import type { ThreadProjection, ThreadsFeature } from "@/features/threads";
+import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
+import { openThreadRelay, windowFrom } from "./thread-topic";
+import { decideUpgrade, type UpgradeDecision } from "./upgrade";
+
+/** Client frames are subscribe/unsubscribe only; 16 KiB is far above any valid one. */
+export const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024;
+/** A client this far behind is dropped rather than buffered without bound. */
+export const DEFAULT_MAX_BUFFERED_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_HEARTBEAT_MS = 30_000;
+export const DEFAULT_CLOSE_GRACE_MS = 1_000;
+
+export type SyncFeatureOptions = {
+  readonly threads: Pick<ThreadsFeature, "projection">;
+  readonly maxPayloadBytes?: number;
+  readonly maxBufferedBytes?: number;
+  readonly heartbeatMs?: number;
+  readonly closeGraceMs?: number;
+  /** FR-14 short model name for a model id. Default: the id unchanged. */
+  readonly shortName?: (modelId: string) => string;
+};
+
+export type SyncFeature = ServerFeature & {
+  /** Open sockets; for tests and diagnostics. */
+  clientCount(): number;
+};
+
+type ThreadSub = {
+  readonly kind: "thread";
+  readonly topic: ThreadTopic;
+  /** Set once the watch is open; a sub removed before that stops the watch when it arrives. */
+  handle: ConversationWatch | undefined;
+  removed: boolean;
+};
+
+type GraphSub = {
+  readonly kind: "graph";
+  readonly topic: GraphTopic;
+  /** What this client was last sent; the next patch is the diff from it. */
+  sent: Graph | undefined;
+};
+
+type Client = {
+  readonly ws: WebSocket;
+  readonly subs: Map<string, ThreadSub | GraphSub>;
+  alive: boolean;
+  /** Frames are handled one at a time, in order. */
+  queue: Promise<void>;
+};
+
+function subKey(topic: SyncTopic): string {
+  return topic.topic === "thread" ? `thread:${topic.id}` : `graph:${topic.rootId ?? "*"}`;
+}
+
+function refuseUpgrade(socket: Duplex, decision: Extract<UpgradeDecision, { kind: "refuse" }>) {
+  const body = decision.reason;
+  socket.end(
+    `HTTP/1.1 ${decision.status} ${body}\r\n` +
+      "Connection: close\r\n" +
+      "Content-Type: text/plain; charset=utf-8\r\n" +
+      `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+  );
+}
+
+function textOf(data: RawData): string {
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
+  return data.toString("utf8");
+}
+
+function errorMessage(
+  code: ServerErrorMessage["code"],
+  message: string,
+  subscription?: SyncTopic,
+): ServerErrorMessage {
+  return { type: "error", code, message, ...(subscription === undefined ? {} : { subscription }) };
+}
+
+export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
+  const maxPayload = options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES;
+  const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
+  const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+  const closeGraceMs = options.closeGraceMs ?? DEFAULT_CLOSE_GRACE_MS;
+  const shortName = options.shortName ?? ((id: string) => id);
+
+  const clients = new Set<Client>();
+  let closing = false;
+  let stop: (() => Promise<void>) | undefined;
+
+  return {
+    name: "sync",
+    clientCount: () => clients.size,
+
+    listening({ server, harness, auth, network, modelConfig, log }) {
+      const projection = options.threads.projection();
+      const allowedHosts = new Set(network.allowedHosts);
+      const trustedOrigins = new Set(network.trustedOrigins);
+      const defaultModel = modelConfig.defaultModel;
+      const graphOptions = {
+        modelShortName: defaultModel === undefined ? null : shortName(defaultModel.id),
+      };
+      const wss = new WebSocketServer({ noServer: true, maxPayload });
+      const pendingCookies = new WeakMap<IncomingMessage, readonly string[]>();
+      wss.on("headers", (headers, req) => {
+        for (const cookie of pendingCookies.get(req) ?? []) headers.push(`Set-Cookie: ${cookie}`);
+      });
+
+      const hub = createHub({ projection, harness, log, maxBuffered, graphOptions, clients });
+
+      const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+        socket.on("error", (err) => log.debug({ err }, "upgrade socket error"));
+        void upgrade({ req, socket, head }).catch((err: unknown) => {
+          log.error({ err }, "WebSocket upgrade failed");
+          socket.destroy();
+        });
+      };
+
+      async function upgrade({
+        req,
+        socket,
+        head,
+      }: {
+        req: IncomingMessage;
+        socket: Duplex;
+        head: Buffer;
+      }): Promise<void> {
+        const decision = await decideUpgrade({ req, auth, allowedHosts, trustedOrigins });
+        // Shutdown may have started while the session check ran.
+        if (closing) {
+          refuseUpgrade(socket, { kind: "refuse", status: 403, reason: "Server is shutting down" });
+          return;
+        }
+        if (decision.kind === "refuse") {
+          refuseUpgrade(socket, decision);
+          return;
+        }
+        pendingCookies.set(req, decision.setCookie);
+        wss.handleUpgrade(req, socket, head, (ws) => hub.accept(ws));
+      }
+
+      server.on("upgrade", onUpgrade);
+      const unsubscribe = projection.subscribe(() => hub.graphChanged());
+      const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
+      heartbeat.unref();
+
+      stop = async () => {
+        closing = true;
+        server.off("upgrade", onUpgrade);
+        clearInterval(heartbeat);
+        unsubscribe();
+        await hub.closeAll(closeGraceMs);
+        await new Promise<void>((resolve) => wss.close(() => resolve()));
+      };
+    },
+
+    async close() {
+      closing = true;
+      await stop?.();
+    },
+  };
+}
+
+function createHub({
+  projection,
+  harness,
+  log,
+  maxBuffered,
+  graphOptions,
+  clients,
+}: {
+  projection: ThreadProjection;
+  harness: Harness;
+  log: Logger;
+  maxBuffered: number;
+  graphOptions: Parameters<typeof buildGraph>[1];
+  clients: Set<Client>;
+}) {
+  const context = BACKGROUND_CONTEXT;
+  let graphFlush: NodeJS.Immediate | undefined;
+
+  function send(client: Client, message: ServerMessage): void {
+    if (client.ws.readyState !== client.ws.OPEN) return;
+    client.ws.send(JSON.stringify(message));
+    if (client.ws.bufferedAmount > maxBuffered) {
+      log.warn({ buffered: client.ws.bufferedAmount }, "dropping a slow WebSocket client");
+      drop(client, WS_CLOSE.slowConsumer, "slow consumer");
+    }
+  }
+
+  function stopSub(sub: ThreadSub | GraphSub): void {
+    if (sub.kind !== "thread") return;
+    sub.removed = true;
+    void sub.handle?.stop();
+  }
+
+  function detach(client: Client): void {
+    if (!clients.delete(client)) return;
+    for (const sub of client.subs.values()) stopSub(sub);
+    client.subs.clear();
+  }
+
+  /** Stop the client's watches now and close its socket; force it shut if it does not finish. */
+  function drop(client: Client, code: number, reason: string): void {
+    detach(client);
+    client.ws.close(code, reason);
+    const timer = setTimeout(() => client.ws.terminate(), DEFAULT_CLOSE_GRACE_MS);
+    timer.unref();
+    client.ws.once("close", () => clearTimeout(timer));
+  }
+
+  async function subscribeThread(client: Client, topic: ThreadTopic): Promise<void> {
+    const key = subKey(topic);
+    const old = client.subs.get(key);
+    if (old !== undefined) stopSub(old);
+    const window = windowFrom(topic.from);
+    if (window === undefined) {
+      send(client, errorMessage("bad_message", "from is not an entry id", topic));
+      client.subs.delete(key);
+      return;
+    }
+    await projection.ready();
+    const thread = projection.thread(topic.id);
+    if (thread === undefined || thread.doc.deletedAt !== undefined) {
+      send(client, errorMessage("not_found", `no thread ${topic.id}`, topic));
+      client.subs.delete(key);
+      return;
+    }
+    const sub: ThreadSub = { kind: "thread", topic, handle: undefined, removed: false };
+    client.subs.set(key, sub);
+    const handle = await openThreadRelay({
+      harness,
+      conversationId: thread.conversationId,
+      window,
+      context,
+      sink: {
+        value: (value) => {
+          if (!sub.removed) send(client, { type: "thread.value", id: topic.id, value });
+        },
+        ops: (ops) => {
+          if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
+        },
+        failed: (err) => {
+          log.warn({ err, threadId: topic.id }, "thread watch failed");
+          if (!sub.removed) send(client, errorMessage("internal", "thread watch failed", topic));
+        },
+        retired: () => {
+          stopSub(sub);
+          if (client.subs.get(key) === sub) client.subs.delete(key);
+          send(client, errorMessage("not_found", `thread ${topic.id} is gone`, topic));
+        },
+      },
+    });
+    if (handle === undefined) {
+      if (client.subs.get(key) === sub) client.subs.delete(key);
+      send(client, errorMessage("not_found", `no conversation for thread ${topic.id}`, topic));
+      return;
+    }
+    sub.handle = handle;
+    if (sub.removed) void handle.stop();
+  }
+
+  async function subscribeGraph(client: Client, topic: GraphTopic): Promise<void> {
+    await projection.ready();
+    const key = subKey(topic);
+    const sub: GraphSub = { kind: "graph", topic, sent: undefined };
+    client.subs.set(key, sub);
+    flushGraphSub(client, sub, buildGraph(projection, graphOptions));
+  }
+
+  function flushGraphSub(client: Client, sub: GraphSub, graph: Graph): void {
+    const after = scopeGraph(graph, sub.topic.rootId);
+    const patch = diffGraph({
+      before: sub.sent ?? EMPTY_GRAPH,
+      after,
+      rootId: sub.topic.rootId,
+      reset: sub.sent === undefined,
+    });
+    sub.sent = after;
+    if (patch !== undefined) send(client, patch);
+  }
+
+  async function handleFrame(client: Client, text: string): Promise<void> {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      send(client, errorMessage("bad_message", "frame is not JSON"));
+      return;
+    }
+    const parsed = ClientMessageSchema.safeParse(json);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const where =
+        issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
+      send(client, errorMessage("bad_message", `${where}${issue?.message ?? "invalid message"}`));
+      return;
+    }
+    const { subscription } = parsed.data;
+    if (parsed.data.type === "unsubscribe") {
+      const key = subKey(subscription);
+      const sub = client.subs.get(key);
+      if (sub !== undefined) stopSub(sub);
+      client.subs.delete(key);
+      return;
+    }
+    try {
+      if (subscription.topic === "thread") await subscribeThread(client, subscription);
+      else await subscribeGraph(client, subscription);
+    } catch (err) {
+      log.error({ err, subscription }, "subscribe failed");
+      send(client, errorMessage("internal", "subscribe failed", subscription));
+    }
+  }
+
+  return {
+    accept(ws: WebSocket): void {
+      const client: Client = { ws, subs: new Map(), alive: true, queue: Promise.resolve() };
+      clients.add(client);
+      ws.on("pong", () => {
+        client.alive = true;
+      });
+      ws.on("message", (data, isBinary) => {
+        if (!clients.has(client)) return;
+        if (isBinary) {
+          send(client, errorMessage("bad_message", "binary frames are not accepted"));
+          return;
+        }
+        const text = textOf(data);
+        client.queue = client.queue.then(() => handleFrame(client, text));
+      });
+      ws.on("error", (err) => log.debug({ err }, "WebSocket error"));
+      ws.on("close", () => detach(client));
+    },
+
+    graphChanged(): void {
+      if (graphFlush !== undefined) return;
+      graphFlush = setImmediate(() => {
+        graphFlush = undefined;
+        const subs = [...clients].flatMap((client) =>
+          [...client.subs.values()].flatMap((sub) =>
+            sub.kind === "graph" && sub.sent !== undefined ? [{ client, sub }] : [],
+          ),
+        );
+        if (subs.length === 0) return;
+        const graph = buildGraph(projection, graphOptions);
+        for (const { client, sub } of subs) flushGraphSub(client, sub, graph);
+      });
+    },
+
+    heartbeat(): void {
+      for (const client of clients) {
+        if (!client.alive) {
+          detach(client);
+          client.ws.terminate();
+          continue;
+        }
+        client.alive = false;
+        client.ws.ping();
+      }
+    },
+
+    async closeAll(graceMs: number): Promise<void> {
+      if (graphFlush !== undefined) clearImmediate(graphFlush);
+      const sockets = [...clients].map((client) => client.ws);
+      const closed = sockets.map(
+        (ws) =>
+          new Promise<void>((resolve) => {
+            if (ws.readyState === ws.CLOSED) resolve();
+            else ws.once("close", () => resolve());
+          }),
+      );
+      // Deleting the current element while iterating a Set is safe.
+      for (const client of clients) {
+        detach(client);
+        client.ws.close(WS_CLOSE.goingAway, "server shutting down");
+      }
+      const timer = setTimeout(() => {
+        for (const ws of sockets) ws.terminate();
+      }, graceMs);
+      await Promise.all(closed);
+      clearTimeout(timer);
+    },
+  };
+}

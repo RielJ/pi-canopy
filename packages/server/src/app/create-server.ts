@@ -114,6 +114,37 @@ function mergeContributions(
   };
 }
 
+/**
+ * Shutdown that always gets to the end: `stopHttp` starts first and is awaited after every
+ * feature closed; each step runs even if an earlier one threw. Throws the one error, or an
+ * `AggregateError` of all of them, once everything ran.
+ */
+async function shutDown({
+  stopHttp,
+  features,
+  cleanups,
+}: {
+  stopHttp: (() => Promise<void> | void) | undefined;
+  features: readonly ServerFeature[];
+  cleanups: readonly (() => Promise<void> | void)[];
+}): Promise<void> {
+  const errors: unknown[] = [];
+  const attempt = async (step: () => Promise<void> | void): Promise<void> => {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+  // Starts now; `attempt` catches it, so it is never an unhandled rejection while features close.
+  const httpClosed = attempt(() => stopHttp?.());
+  for (const feature of features) await attempt(() => feature.close?.());
+  await httpClosed;
+  for (const cleanup of cleanups) await attempt(cleanup);
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "server close failed");
+}
+
 export async function createServer(input: CreateServerInput): Promise<CanopyServer> {
   const { paths, network, log } = input;
   const context = input.context ?? BACKGROUND_CONTEXT;
@@ -235,11 +266,15 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       },
       close() {
         closing ??= (async () => {
-          // Reverse order: HTTP server first, then features, then the Harness, then auth.
+          // Reverse order: the HTTP server stops accepting first, then features close (ending
+          // their long-lived connections, such as upgraded WebSockets, which `http.close()` waits
+          // for and `closeAllConnections()` skips), then HTTP drains, then the Harness, then auth.
           const httpCleanup = server === undefined ? undefined : cleanups.pop();
-          await httpCleanup?.();
-          for (const feature of [...input.features].reverse()) await feature.close?.();
-          await runCleanups();
+          await shutDown({
+            stopHttp: httpCleanup,
+            features: input.features.toReversed(),
+            cleanups: cleanups.splice(0).toReversed(),
+          });
         })();
         return closing;
       },

@@ -1,0 +1,143 @@
+/**
+ * The graph the canvas draws (spec §5.4 `GraphResponse`, §5.5 `graph.patch`), built from the thread
+ * projection, and the patch between two builds. Deleted threads are left out; archived ones stay,
+ * flagged, so the client decides whether to show them.
+ */
+import type { GraphEdge, GraphNode, GraphPatchMessage } from "@pi-canopy/shared";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads";
+
+export type Graph = {
+  readonly nodes: ReadonlyMap<string, GraphNode>;
+  readonly edges: ReadonlyMap<string, GraphEdge>;
+};
+
+export type GraphOptions = {
+  /** FR-14 card footer. The projection holds no per-thread model, so this names the default. */
+  readonly modelShortName: string | null;
+};
+
+function labelOf(thread: ProjectedThread): GraphNode["label"] {
+  if (thread.doc.kind === "head") return "HEAD";
+  return thread.messageCount === 0 ? "DRAFT" : "THREAD";
+}
+
+/**
+ * FR-13 for every thread at once: the number of distinct live threads that are not Done
+ * (`lifecycle: completed`, as `deriveStatus` counts it) whose dependencies transitively include it.
+ * Cycles are rejected at write; the visited set keeps a bad row from looping anyway.
+ */
+function unblocksOf(live: readonly ProjectedThread[]): Map<string, number> {
+  const dependents = new Map<string, string[]>();
+  for (const thread of live) {
+    for (const dep of thread.doc.dependsOn) {
+      const list = dependents.get(dep);
+      if (list === undefined) dependents.set(dep, [thread.id]);
+      else list.push(thread.id);
+    }
+  }
+  const notDone = new Set(
+    live.filter((thread) => thread.doc.lifecycle !== "completed").map((t) => t.id),
+  );
+  const counts = new Map<string, number>();
+  for (const thread of live) {
+    const seen = new Set<string>([thread.id]);
+    const stack = [...(dependents.get(thread.id) ?? [])];
+    let count = 0;
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (notDone.has(next)) count += 1;
+      stack.push(...(dependents.get(next) ?? []));
+    }
+    counts.set(thread.id, count);
+  }
+  return counts;
+}
+
+/** Every live thread as a node, with its parent and dependency edges (both ends live). */
+export function buildGraph(projection: ThreadProjection, options: GraphOptions): Graph {
+  const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
+  const ids = new Set(live.map((thread) => thread.id));
+  const unblocks = unblocksOf(live);
+  const nodes = new Map<string, GraphNode>();
+  const edges = new Map<string, GraphEdge>();
+  for (const thread of live) {
+    const status = projection.status(thread.id);
+    if (status === undefined) continue;
+    const { doc } = thread;
+    nodes.set(thread.id, {
+      id: thread.id,
+      rootId: doc.rootId,
+      parentId: doc.parentId,
+      forkGroupId: doc.forkGroupId,
+      kind: doc.kind,
+      label: labelOf(thread),
+      title: doc.title,
+      mode: doc.mode,
+      lifecycle: doc.lifecycle,
+      archived: doc.archived,
+      status,
+      modelShortName: options.modelShortName,
+      unblocks: unblocks.get(thread.id) ?? 0,
+      lastActivityAt: thread.lastActivityAt,
+    });
+    if (doc.parentId !== null && ids.has(doc.parentId)) {
+      const id = `parent:${doc.parentId}:${thread.id}`;
+      edges.set(id, { id, kind: "parent", source: doc.parentId, target: thread.id });
+    }
+    for (const dep of doc.dependsOn) {
+      if (!ids.has(dep)) continue;
+      const id = `dependency:${dep}:${thread.id}`;
+      edges.set(id, { id, kind: "dependency", source: dep, target: thread.id });
+    }
+  }
+  return { nodes, edges };
+}
+
+/** The part of `graph` under one root, or all of it when `rootId` is undefined. */
+export function scopeGraph(graph: Graph, rootId: string | undefined): Graph {
+  if (rootId === undefined) return graph;
+  const nodes = new Map([...graph.nodes].filter(([, node]) => node.rootId === rootId));
+  const edges = new Map(
+    [...graph.edges].filter(([, edge]) => nodes.has(edge.source) && nodes.has(edge.target)),
+  );
+  return { nodes, edges };
+}
+
+export const EMPTY_GRAPH: Graph = { nodes: new Map(), edges: new Map() };
+
+/**
+ * The `graph.patch` that turns `before` into `after`, or undefined when nothing changed. Nodes
+ * compare by value; a node that changed is upserted whole.
+ */
+export function diffGraph({
+  before,
+  after,
+  rootId,
+  reset,
+}: {
+  before: Graph;
+  after: Graph;
+  rootId: string | undefined;
+  reset: boolean;
+}): GraphPatchMessage | undefined {
+  const upsertNodes = [...after.nodes.values()].filter((node) => {
+    const old = before.nodes.get(node.id);
+    return old === undefined || JSON.stringify(old) !== JSON.stringify(node);
+  });
+  const removeNodeIds = [...before.nodes.keys()].filter((id) => !after.nodes.has(id));
+  const upsertEdges = [...after.edges.values()].filter((edge) => !before.edges.has(edge.id));
+  const removeEdgeIds = [...before.edges.keys()].filter((id) => !after.edges.has(id));
+  const empty =
+    upsertNodes.length + removeNodeIds.length + upsertEdges.length + removeEdgeIds.length === 0;
+  if (empty && !reset) return undefined;
+  return {
+    type: "graph.patch",
+    ...(rootId === undefined ? {} : { rootId }),
+    reset,
+    upsertNodes,
+    removeNodeIds,
+    upsertEdges,
+    removeEdgeIds,
+  };
+}

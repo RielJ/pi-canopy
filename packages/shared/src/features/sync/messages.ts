@@ -107,10 +107,26 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 
-/** WebSocket close codes the server uses (4000–4999 is the application range). */
+/**
+ * WebSocket close codes the server uses (4000–4999 is the application range; 1001 and 1009 are
+ * RFC 6455 codes).
+ *
+ * What the client does on each:
+ * - `slowConsumer` (4429), `goingAway` (1001), and a network drop (no close frame, 1006):
+ *   reconnect with backoff, then resubscribe each thread topic with `from` set to its
+ *   `ConversationTranscript.resume`, so only what was missed arrives (FR-29).
+ * - `unauthorized` (4401) and `forbiddenOrigin` (4403): do not reconnect; show the pair screen.
+ * - `messageTooBig` (1009): a client bug (frames are small); report it, do not reconnect in a loop.
+ */
 export const WS_CLOSE = {
   /** The session expired or was revoked while the socket was open. */
   unauthorized: 4401,
   /** `Origin` did not match the served origin (§8). */
   forbiddenOrigin: 4403,
+  /** The client read too slowly: its send buffer passed the server's limit. Reconnect and resume with `from`. */
+  slowConsumer: 4429,
+  /** The server is shutting down (RFC 6455 "going away"). Reconnect later. */
+  goingAway: 1001,
+  /** A client frame exceeded the server's max payload (RFC 6455; `ws` sends it on `maxPayload`). */
+  messageTooBig: 1009,
 } as const;

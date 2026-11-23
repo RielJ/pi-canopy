@@ -1,0 +1,113 @@
+/** `buildGraph` and `diffGraph` over a fake projection (FR-3, FR-13). */
+import type { ConversationId } from "@earendil-works/pi-durable";
+import type { ThreadDoc, ThreadStatus } from "@pi-canopy/shared";
+import { describe, expect, it } from "vitest";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads";
+import { buildGraph, diffGraph, EMPTY_GRAPH, scopeGraph } from "./graph";
+
+function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
+  return {
+    kind: "fork",
+    title: "t",
+    rootId: "1",
+    parentId: "1",
+    forkGroupId: null,
+    anchorEntryId: null,
+    brief: null,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    dependsOn: [],
+    summary: null,
+    dropReason: null,
+    createdAt: 0,
+    ...overrides,
+  };
+}
+
+function projectionOf(threads: readonly ProjectedThread[]): ThreadProjection {
+  const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  const idle: ThreadStatus = { kind: "idle" };
+  return {
+    ready: async () => undefined,
+    thread: (id) => byId.get(id),
+    threads: () => threads,
+    status: (id) => (byId.has(id) ? idle : undefined),
+    subscribe: () => () => undefined,
+    setRuntimeSource: () => undefined,
+    setForkGroupSource: () => undefined,
+    runtimeChanged: () => undefined,
+    track: async () => undefined,
+    stop: () => undefined,
+  };
+}
+
+/** Durable ids are positive safe integers. */
+function isConversationId(value: number): value is ConversationId {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+function conversationIdOf(value: number): ConversationId {
+  if (!isConversationId(value)) throw new Error(`not a conversation id: ${value}`);
+  return value;
+}
+
+function thread(id: string, overrides: Partial<ThreadDoc>, messageCount = 1): ProjectedThread {
+  return {
+    id,
+    conversationId: conversationIdOf(Number(id)),
+    doc: doc(overrides),
+    messageCount,
+    lastActivityAt: 0,
+  };
+}
+
+describe("buildGraph", () => {
+  // 1 is the head. 4 depends on 2 and 3; 3 depends on 2 (a diamond); 5 depends on 4 but is done.
+  const threads = [
+    thread("1", { kind: "head", parentId: null }),
+    thread("2", {}, 0),
+    thread("3", { dependsOn: ["2"] }),
+    thread("4", { dependsOn: ["2", "3"] }),
+    thread("5", { dependsOn: ["4"], lifecycle: "completed" }),
+    thread("6", { dependsOn: ["2"], deletedAt: 1 }),
+    thread("7", { rootId: "7", kind: "head", parentId: null }),
+  ];
+  const graph = buildGraph(projectionOf(threads), { modelShortName: "opus-5-5" });
+
+  it("counts unblocks transitively, once per thread, without done or deleted threads", () => {
+    const unblocks = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.unblocks]));
+    expect(unblocks).toEqual({ "1": 0, "2": 2, "3": 1, "4": 0, "5": 0, "7": 0 });
+  });
+
+  it("labels heads, drafts and threads, and leaves deleted threads and their edges out", () => {
+    const labels = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.label]));
+    expect(labels).toEqual({
+      "1": "HEAD",
+      "2": "DRAFT",
+      "3": "THREAD",
+      "4": "THREAD",
+      "5": "THREAD",
+      "7": "HEAD",
+    });
+    expect([...graph.edges.keys()].filter((id) => id.includes(":6"))).toEqual([]);
+    expect(graph.edges.get("dependency:2:3")).toEqual({
+      id: "dependency:2:3",
+      kind: "dependency",
+      source: "2",
+      target: "3",
+    });
+    expect(graph.edges.get("parent:1:2")?.kind).toBe("parent");
+  });
+
+  it("scopes to one root and diffs to a patch", () => {
+    const scoped = scopeGraph(graph, "7");
+    expect([...scoped.nodes.keys()]).toEqual(["7"]);
+    const reset = diffGraph({ before: EMPTY_GRAPH, after: scoped, rootId: "7", reset: true });
+    expect(reset).toMatchObject({ rootId: "7", reset: true, removeNodeIds: [] });
+    expect(diffGraph({ before: scoped, after: scoped, rootId: "7", reset: false })).toBeUndefined();
+    const removed = diffGraph({ before: graph, after: scoped, rootId: undefined, reset: false });
+    expect(removed?.removeNodeIds).toEqual(["1", "2", "3", "4", "5"]);
+    expect(removed?.upsertNodes).toEqual([]);
+  });
+});

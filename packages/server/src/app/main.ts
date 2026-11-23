@@ -3,10 +3,11 @@ import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models";
 import { createRunsFeature } from "@/features/runs";
+import { createSyncFeature } from "@/features/sync";
 import { createThreadsFeature } from "@/features/threads";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
-import { modelsFeature } from "./models-feature";
+import { modelsFeature, shortNameOf } from "./models-feature";
 
 /** Authorization and cookie headers never reach the log, wherever they are nested. */
 const REDACT = [
@@ -35,7 +36,12 @@ const server = await createServer({
   // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
   modelsPaths: { ...defaultModelsPaths(), canopyConfigJson: paths.configJson },
   network,
-  features: [modelsFeature, threads, createRunsFeature({ threads })],
+  features: [
+    modelsFeature,
+    threads,
+    createRunsFeature({ threads }),
+    createSyncFeature({ threads, shortName: shortNameOf }),
+  ],
   log,
 });
 
