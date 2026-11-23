@@ -1,4 +1,4 @@
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem, type RootSummary } from "@pi-canopy/shared";
 import type { MockForkGroup } from "./fork-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 import { statusGallery } from "./status-gallery";
@@ -24,6 +24,7 @@ export function sampleData(now: number): {
       id: rootId,
       title: "pi-canopy web shell",
       repo: { path: "/Users/dev/code/pi-canopy", baseBranch: "main", baseSha: "4f2a9c1" },
+      baseShortSha: "4f2a9c1",
       createdAt: now - 3 * DAY,
       lastActivityAt: now - 2 * MINUTE,
       threadCount: 6,
@@ -33,6 +34,7 @@ export function sampleData(now: number): {
       id: docsId,
       title: "Docs refresh",
       repo: { path: "/Users/dev/code/docs", baseBranch: "main", baseSha: "a19e0b7" },
+      baseShortSha: "a19e0b7",
       createdAt: now - 6 * DAY,
       lastActivityAt: now - 2 * DAY,
       threadCount: 2,
@@ -41,8 +43,21 @@ export function sampleData(now: number): {
   ];
 
   const thread = (
-    item: Omit<ChatListItem, "archived" | "lifecycle" | "mode"> & Partial<ChatListItem>,
-  ) => ({ archived: false, lifecycle: "active", mode: "discuss", ...item }) satisfies ChatListItem;
+    item: Omit<
+      ChatListItem,
+      "archived" | "lifecycle" | "mode" | "dependsOn" | "pulledFrom" | "settings"
+    > &
+      Partial<ChatListItem>,
+  ) =>
+    ({
+      archived: false,
+      lifecycle: "active",
+      mode: "discuss",
+      dependsOn: [],
+      pulledFrom: [],
+      settings: defaultRunSettingsView(),
+      ...item,
+    }) satisfies ChatListItem;
 
   const threads: ChatListItem[] = [
     thread({

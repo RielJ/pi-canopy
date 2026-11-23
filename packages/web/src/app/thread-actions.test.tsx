@@ -1,6 +1,6 @@
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -27,6 +27,9 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
     archived: false,
     messageCount: 2,
     status: { kind: "idle" },
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: 1_700_000_000_000,
     ...overrides,
   };

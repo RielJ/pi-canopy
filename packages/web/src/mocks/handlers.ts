@@ -7,6 +7,7 @@ import {
   ListThreadsQuerySchema,
   ListThreadsResponseSchema,
   SendMessageRequestSchema,
+  defaultRunSettingsView,
   type ApiError,
   type ChatListItem,
   type RootSummary,
@@ -228,6 +229,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           baseBranch: body.data.baseBranch ?? "main",
           baseSha: "0000000",
         },
+        baseShortSha: "0000000",
         createdAt: now,
         lastActivityAt: now,
         threadCount: 1,
@@ -245,6 +247,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         archived: false,
         messageCount: body.data.message ? 1 : 0,
         status: body.data.message ? { kind: "discussing" } : { kind: "idle" },
+        dependsOn: [],
+        pulledFrom: [],
+        settings: defaultRunSettingsView(),
         lastActivityAt: now,
       });
       return HttpResponse.json(CreateRootResponseSchema.parse({ root }), { status: 201 });

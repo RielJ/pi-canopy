@@ -55,7 +55,16 @@ describe("thread store", () => {
       settled: 0,
       total: 1,
       branches: [
-        { id: "f1", title: "Try A", kind: "fork", status: { kind: "idle" }, canComplete: false },
+        {
+          id: "f1",
+          title: "Try A",
+          kind: "fork",
+          status: { kind: "idle" },
+          canComplete: false,
+          canReopen: false,
+          pulled: false,
+          waitsOn: [],
+        },
       ],
     };
     sync.applyForks([group]);
