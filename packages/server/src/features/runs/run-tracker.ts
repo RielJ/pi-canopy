@@ -97,6 +97,8 @@ export type RunTracker = {
   ready(): Promise<void>;
   /** The projection's runtime source. */
   runtime(threadId: string): ThreadRuntime;
+  /** Thread ids whose run is active now. */
+  activeRuns(): string[];
   stop(): void;
 };
 
@@ -113,6 +115,7 @@ export function createRunTracker({
   harness,
   projection,
   needsYouMode,
+  runEnded,
   log,
   context,
 }: {
@@ -120,6 +123,11 @@ export function createRunTracker({
   projection: ThreadProjection;
   /** The global Needs-you mode (§12.3). Root and thread overrides come with thread settings. */
   needsYouMode: () => NeedsYouMode;
+  /**
+   * A run this process saw active went idle (finished, failed, or aborted). Called after the
+   * projection heard of it. A run that ended while the server was down calls nothing.
+   */
+  runEnded?: (threadId: string) => void;
   log: Logger;
   context: Context;
 }): RunTracker {
@@ -134,6 +142,7 @@ export function createRunTracker({
     if (sameState(before, next)) return;
     states.set(key, next);
     projection.runtimeChanged(key);
+    if (before.run === "active" && next.run === "idle") runEnded?.(key);
   }
 
   function applyLive(key: string, value: unknown): void {
@@ -221,6 +230,9 @@ export function createRunTracker({
     runtime(threadId) {
       const state = states.get(threadId);
       return state === undefined ? IDLE_RUNTIME : { ...IDLE_RUNTIME, ...state };
+    },
+    activeRuns() {
+      return [...states].flatMap(([key, state]) => (state.run === "active" ? [key] : []));
     },
     stop() {
       observation.detach();

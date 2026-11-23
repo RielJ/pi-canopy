@@ -28,6 +28,8 @@ export type ModelConfig = {
   readonly compaction: CompactionSettings;
   /** `settings.json` `defaultProvider` / `defaultModel`, when both are set. */
   readonly defaultModel: { readonly provider: string; readonly id: string } | undefined;
+  /** `config.json` `maxConcurrentBuilds`: the build queue cap (FR-21); unset means the default, 2. */
+  readonly maxConcurrentBuilds?: number;
 };
 
 export type ConfigFileErrorKind = "unreadable" | "invalid_json" | "invalid_shape";
@@ -108,6 +110,7 @@ const SettingsJsonSchema = z.looseObject({
 const CanopyConfigSchema = z.looseObject({
   modelOverrides: z.record(z.string(), LimitsSchema).optional(),
   compaction: CompactionSchema.optional(),
+  maxConcurrentBuilds: z.int().min(1).max(64).optional(),
 });
 
 type CompactionInput = z.infer<typeof CompactionSchema>;
@@ -156,6 +159,9 @@ export async function loadModelConfig({
     modelLimits,
     compaction: mergeCompaction(settings?.compaction, canopy?.compaction),
     defaultModel,
+    ...(canopy?.maxConcurrentBuilds === undefined
+      ? {}
+      : { maxConcurrentBuilds: canopy.maxConcurrentBuilds }),
   };
 }
 

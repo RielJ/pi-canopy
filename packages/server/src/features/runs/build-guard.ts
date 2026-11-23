@@ -1,0 +1,113 @@
+/**
+ * The build guardrails (spec §11.2, FR-26) as pure-ish checks the build extension's
+ * `ToolHooks.beforeTool` hook runs before a coding tool executes:
+ *
+ * - `bash`: `checkBuildCommand` with the root's base branch (no push, no remotes, no worktree
+ *   commands, no branch deletes, no checkout or reset of the base branch).
+ * - `write` and `edit`: the target path must resolve inside the thread's worktree. The path is read
+ *   the way pi-durable's tools read it (`tools/path-utils.js`: a leading `@` dropped, Unicode spaces
+ *   made plain; `env/node.js` `resolvePath`: `~` is the home directory, `file://` URLs are paths,
+ *   others resolve against the cwd, which is the worktree). Symlinks are followed through the
+ *   deepest part of the path that exists, so a link inside the worktree that points out of it is
+ *   refused. The worktree's `.git` file is refused too: rewriting it would detach the worktree.
+ */
+import { realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkBuildCommand } from "@/features/build";
+
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+export type GuardDecision =
+  | { readonly kind: "allowed" }
+  | { readonly kind: "blocked"; readonly reason: string };
+
+const ALLOWED: GuardDecision = { kind: "allowed" };
+
+/** The absolute path a write or edit tool would touch, before symlinks. */
+export function toolTargetPath(cwd: string, raw: string): string {
+  let path = raw.replace(UNICODE_SPACES, " ");
+  if (path.startsWith("@")) path = path.slice(1);
+  if (path === "~") path = homedir();
+  else if (path.startsWith("~/")) path = join(homedir(), path.slice(2));
+  else if (path.startsWith("file://")) {
+    try {
+      path = fileURLToPath(path);
+    } catch {
+      // As pi-durable does: a malformed URL stays an ordinary path.
+    }
+  }
+  return resolve(cwd, path);
+}
+
+/** `path` with symlinks resolved through its deepest existing ancestor. */
+async function realTarget(path: string): Promise<string> {
+  const rest: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(await realpath(current), ...rest);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return path;
+      rest.unshift(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function inside(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== "" && !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel);
+}
+
+/** §11.2: write and edit stay inside the worktree. */
+export async function checkWritePath(input: {
+  readonly worktree: string;
+  readonly path: string;
+}): Promise<GuardDecision> {
+  const target = toolTargetPath(input.worktree, input.path);
+  const root = await realTarget(input.worktree);
+  const real = await realTarget(target);
+  if (!inside(root, real)) {
+    return {
+      kind: "blocked",
+      reason: `Build runs may only write inside the worktree ${input.worktree}; "${input.path}" is outside it.`,
+    };
+  }
+  const first = relative(root, real).split(sep)[0];
+  if (first === ".git") {
+    return { kind: "blocked", reason: "Build runs may not write the worktree's .git file." };
+  }
+  return ALLOWED;
+}
+
+/** What the hook knows about the calling thread. */
+export type BuildGuardTarget = {
+  readonly worktree: string;
+  readonly baseBranch: string;
+};
+
+/**
+ * The decision for one tool call of a build conversation. `target` is undefined when the thread has
+ * no worktree on record: then every write, edit and bash call is blocked.
+ */
+export async function checkBuildToolCall(input: {
+  readonly name: string;
+  readonly args: Readonly<Record<string, unknown>>;
+  readonly target: BuildGuardTarget | undefined;
+}): Promise<GuardDecision> {
+  const { name, args, target } = input;
+  if (name !== "bash" && name !== "write" && name !== "edit") return ALLOWED;
+  if (target === undefined) {
+    return { kind: "blocked", reason: "This thread has no build worktree." };
+  }
+  if (name === "bash") {
+    const command = typeof args.command === "string" ? args.command : "";
+    const check = checkBuildCommand(command, { baseBranch: target.baseBranch });
+    return check.kind === "allowed" ? ALLOWED : { kind: "blocked", reason: check.reason };
+  }
+  const path = typeof args.path === "string" ? args.path : "";
+  return checkWritePath({ worktree: target.worktree, path });
+}

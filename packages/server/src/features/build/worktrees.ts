@@ -22,7 +22,7 @@ import { mkdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import writeFileAtomic from "write-file-atomic";
-import { isCommitSha, type CommitSha } from "@/features/runs";
+import { isCommitSha, type CommitSha } from "@/lib/git";
 import { describeFailure, runGit, type GitResult } from "./git";
 import { BRANCH_PREFIX } from "./naming";
 

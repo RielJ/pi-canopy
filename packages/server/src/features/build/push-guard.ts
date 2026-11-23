@@ -22,6 +22,12 @@
  * that run git themselves (`python -c "os.system('git push')"`, `node -e ...`).
  *
  * It errs toward rejecting: `echo git push` and `grep -c "x" ; git push --help` are rejected.
+ *
+ * The other §11.2 build guardrails use the same reading of git invocations: `git remote` (any),
+ * `git worktree` (any), `git branch` with a delete flag (`-d`, `-D`, `--delete`), and, when the
+ * caller names the base branch, `checkout`, `switch`, `reset`, `branch`, `update-ref`, `rebase`
+ * and `merge` invocations that name it (`main`, `refs/heads/main`, or `main` as `-B main`). That
+ * last rule errs toward rejecting too: `git checkout main -- file` is rejected.
  */
 import { basename } from "node:path";
 import { parse, type ParseEntry } from "shell-quote";
@@ -55,8 +61,43 @@ const PUSH_ENV_TAMPER = /GIT_CONFIG_(?:COUNT|KEY_|VALUE_)/;
 
 const ALLOWED: CommandCheck = { kind: "allowed" };
 
+/** What else to guard besides pushes. */
+export type BuildCommandRules = {
+  /** The root's base branch: commands that would check it out, reset or move it are rejected. */
+  readonly baseBranch?: string;
+};
+
+/** Subcommands that are refused outright in build runs (§11.2). */
+const REFUSED_SUBCOMMANDS: ReadonlyMap<string, string> = new Map([
+  ["remote", "Changing or reading remotes is not allowed in build runs"],
+  ["worktree", "Managing worktrees is not allowed in build runs"],
+]);
+
+const BRANCH_DELETE_FLAGS = new Set(["-d", "-D", "--delete"]);
+
+/** Subcommands that check out, reset or move the branch they name. */
+const BASE_MOVING_SUBCOMMANDS = new Set([
+  "checkout",
+  "switch",
+  "reset",
+  "branch",
+  "update-ref",
+  "rebase",
+  "merge",
+]);
+
 function rejected(reason: string): CommandCheck {
   return { kind: "rejected", reason: `Pushing is not allowed in build runs: ${reason}` };
+}
+
+function refused(reason: string): CommandCheck {
+  return { kind: "rejected", reason };
+}
+
+/** True when `word` names `base`: `main`, `refs/heads/main`, or a short option glued to it. */
+function namesBranch(word: string, base: string): boolean {
+  if (word === base || word === `refs/heads/${base}`) return true;
+  return /^-[bBcC]$/.test(word.slice(0, 2)) && word.slice(2) === base;
 }
 
 /** Keep variables as written (`$G`), instead of shell-quote's default of expanding them to "". */
@@ -86,7 +127,7 @@ function programName(word: string): string {
 }
 
 /** Check the git invocation whose arguments are `args` (the words after `git`). */
-function checkGitArgs(args: readonly string[]): CommandCheck {
+function checkGitArgs(args: readonly string[], rules: BuildCommandRules): CommandCheck {
   let index = 0;
   while (index < args.length) {
     const word = args[index] ?? "";
@@ -101,8 +142,22 @@ function checkGitArgs(args: readonly string[]): CommandCheck {
   const subcommand = args[index];
   if (subcommand === undefined) return ALLOWED;
   if (PUSHING_SUBCOMMANDS.has(subcommand)) return rejected(`"git ${subcommand}".`);
-  if (PUSH_VERB_SUBCOMMANDS.has(subcommand) && args.slice(index + 1).includes("push"))
+  const rest = args.slice(index + 1);
+  if (PUSH_VERB_SUBCOMMANDS.has(subcommand) && rest.includes("push"))
     return rejected(`"git ${subcommand} push".`);
+  const refusal = REFUSED_SUBCOMMANDS.get(subcommand);
+  if (refusal !== undefined) return refused(`${refusal}: "git ${subcommand}".`);
+  if (subcommand === "branch" && rest.some((word) => BRANCH_DELETE_FLAGS.has(word)))
+    return refused('Deleting branches is not allowed in build runs: "git branch -d/-D".');
+  const base = rules.baseBranch;
+  if (
+    base !== undefined &&
+    BASE_MOVING_SUBCOMMANDS.has(subcommand) &&
+    rest.some((word) => namesBranch(word, base))
+  )
+    return refused(
+      `Build runs work on their own branch; "git ${subcommand}" may not name the base branch "${base}".`,
+    );
   return ALLOWED;
 }
 
@@ -116,7 +171,11 @@ function shellScript(args: readonly string[]): string | undefined {
   return undefined;
 }
 
-function checkWords(words: readonly string[], depth: number): CommandCheck {
+function checkWords(
+  words: readonly string[],
+  depth: number,
+  rules: BuildCommandRules,
+): CommandCheck {
   if ((words[0] ?? "").startsWith("$") && words.includes("push"))
     return rejected(`"${words.join(" ")}" may run git push through a variable.`);
   for (let index = 0; index < words.length; index += 1) {
@@ -124,23 +183,23 @@ function checkWords(words: readonly string[], depth: number): CommandCheck {
     const rest = words.slice(index + 1);
     if (DASHED_PROGRAMS.has(name)) return rejected(`"${name}".`);
     if (name === "git") {
-      const result = checkGitArgs(rest);
+      const result = checkGitArgs(rest, rules);
       if (result.kind === "rejected") return result;
     } else if (SHELLS.has(name)) {
       const script = shellScript(rest);
       if (script !== undefined) {
-        const result = checkScript(script, depth + 1);
+        const result = checkScript(script, depth + 1, rules);
         if (result.kind === "rejected") return result;
       }
     } else if (name === "eval") {
-      const result = checkScript(rest.join(" "), depth + 1);
+      const result = checkScript(rest.join(" "), depth + 1, rules);
       if (result.kind === "rejected") return result;
     }
   }
   return ALLOWED;
 }
 
-function checkScript(script: string, depth: number): CommandCheck {
+function checkScript(script: string, depth: number, rules: BuildCommandRules): CommandCheck {
   if (depth > MAX_DEPTH) return rejected("the command nests shells too deeply to check.");
   if (PUSH_ENV_TAMPER.test(script))
     return rejected(
@@ -150,14 +209,17 @@ function checkScript(script: string, depth: number): CommandCheck {
   // first. A quoted newline or backtick splits too, which can only add rejections.
   for (const line of script.split(/[\n\r`]/)) {
     for (const words of simpleCommands(parse(line, keepVariable))) {
-      const result = checkWords(words, depth);
+      const result = checkWords(words, depth, rules);
       if (result.kind === "rejected") return result;
     }
   }
   return ALLOWED;
 }
 
-/** Reject a bash command that would push (see the module comment for what it cannot see). */
-export function checkBuildCommand(command: string): CommandCheck {
-  return checkScript(command, 0);
+/**
+ * Reject a bash command that would push or break another §11.2 guardrail (see the module comment
+ * for what it cannot see).
+ */
+export function checkBuildCommand(command: string, rules: BuildCommandRules = {}): CommandCheck {
+  return checkScript(command, 0, rules);
 }

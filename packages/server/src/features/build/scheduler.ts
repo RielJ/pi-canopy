@@ -43,6 +43,8 @@ export type BuildScheduler = {
   release(threadId: string): void;
   /** Start queued items while slots are free. Resolves when this pump finished. */
   pump(): Promise<void>;
+  /** `pump` without waiting; a failure is logged. */
+  kick(): void;
   /** Number of slots in use. */
   active(): number;
   /** Threads in queue order. */
@@ -150,6 +152,11 @@ export function createBuildScheduler({
     return pumping;
   }
 
+  /** A pump nobody awaits: a failure (the Harness closing under it) is logged, not thrown. */
+  function kick(): void {
+    pump().catch((err: unknown) => log.error({ err }, "build queue pump failed"));
+  }
+
   return {
     load: refresh,
     async enqueue(item, within) {
@@ -169,14 +176,15 @@ export function createBuildScheduler({
       if (queuePosition(items, threadId) === null) return;
       await harness.commit((tx) => removeInTx(tx, threadId), context);
       await refresh();
-      void pump();
+      kick();
     },
     position: (threadId) => queuePosition(items, threadId),
     release(threadId) {
       holding.delete(threadId);
-      void pump();
+      kick();
     },
     pump,
+    kick,
     active: slotsInUse,
     queued: () => items.map((item) => item.threadId),
   };

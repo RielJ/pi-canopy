@@ -8,6 +8,7 @@ import { type AuthContext, createModels, type Models, type Provider } from "@ear
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
   createRegistry,
+  type Extension,
   type Harness,
   type HarnessOptions,
   type Tx,
@@ -94,7 +95,8 @@ function buildModels({
 function mergeContributions(
   contributions: readonly { feature: string; contribution: HarnessContribution }[],
 ): Pick<HarnessOptions, "env" | "conversationCreated"> & {
-  extensions: HarnessContribution["extensions"];
+  extensions: readonly Extension[];
+  optionalExtensions: readonly Extension[];
 } {
   const envs = contributions.filter(({ contribution }) => contribution.env !== undefined);
   if (envs.length > 1) {
@@ -116,6 +118,9 @@ function mergeContributions(
         };
   return {
     extensions: contributions.flatMap(({ contribution }) => contribution.extensions ?? []),
+    optionalExtensions: contributions.flatMap(
+      ({ contribution }) => contribution.optionalExtensions ?? [],
+    ),
     ...(env === undefined ? {} : { env }),
     ...(conversationCreated === undefined ? {} : { conversationCreated }),
   };
@@ -202,16 +207,17 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
         contribution: await feature.harness(baseFor(feature)),
       });
     }
-    const { extensions, ...harnessHooks } = mergeContributions(contributions);
+    const { extensions, optionalExtensions, ...harnessHooks } = mergeContributions(contributions);
     const registry = createRegistry();
-    for (const extension of extensions ?? []) registry.install(extension);
+    for (const extension of [...extensions, ...optionalExtensions]) registry.install(extension);
 
     const { harness } = await openSqliteHarness({
       path: paths.harnessDb,
       options: {
         models,
         registry,
-        settings: { compaction: modelConfig.compaction },
+        // The default selection: every extension but the optional ones (`HarnessSettings.extensions`).
+        settings: { compaction: modelConfig.compaction, extensions },
         ...harnessHooks,
       },
       context,

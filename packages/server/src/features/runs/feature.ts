@@ -14,19 +14,33 @@
  * `dist/harness/types.d.ts:551-575`). The constant context-economy sections come first so the
  * cached prompt prefix stays the same when a thread is renamed.
  *
+ * Build mode (M4.2): the `canopy-build` extension ({@link createBuildExtension}) is installed as an
+ * optional extension. `mode: "build"` sends go through the build queue ({@link createBuildRuns}),
+ * whose launch selects it on the thread in place of `canopy`.
+ *
  * Routes: `POST /threads/:id/messages` and `POST /threads/:id/abort` (spec §5.4).
  */
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type AgentChange, configure, defineExtension } from "@earendil-works/pi-durable";
+import {
+  type AgentChange,
+  configure,
+  defineExtension,
+  type Extension,
+} from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type NeedsYouMode } from "@pi-canopy/shared";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { DEFAULT_BUILD_CAP } from "@/features/build";
 import type { ModelConfig } from "@/features/models";
 import { type CavemanMode, createContextEconomy } from "@/features/context-economy";
 import type { ThreadProjection } from "@/features/threads";
+import { scrubbedEnv } from "@/lib/git";
 import { createAskUserTool } from "./ask-user";
+import { type BuildRuns, createBuildRuns } from "./build-runs";
+import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, siblingsFromProjection } from "./canopy-context";
 import { createMessageService, type MessageService, type SendResult } from "./messages";
@@ -110,7 +124,11 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
     provideProjection = resolve;
   });
   let tracker: RunTracker | undefined;
+  let builds: BuildRuns | undefined;
   let unsubscribe: (() => void) | undefined;
+  // Set by `harness`, read by `routes`.
+  let extensionsFor: { canopy: Extension; build: Extension } | undefined;
+  let dataDir = "";
 
   // Roots store `baseSha` short (`git rev-parse --short`); the tools need the full id. A root's
   // repo never changes, so each lookup runs git once.
@@ -140,7 +158,11 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
     if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
     const repo = projection.thread(thread.doc.rootId)?.doc.repo;
     if (repo === undefined) return undefined;
-    const commit = await fullSha(repo.path, repo.baseSha);
+    // A build thread's discuss tools read its branch head (§12.4); others read the base commit.
+    const commit =
+      thread.doc.build === undefined
+        ? await fullSha(repo.path, repo.baseSha)
+        : await resolveCommit(repo.path, thread.doc.build.branch, context);
     if (commit === undefined) return undefined;
     return {
       repoPath: repo.path,
@@ -153,7 +175,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
 
   return {
     name: "runs",
-    async harness({ paths, modelConfig }) {
+    async harness({ paths, modelConfig, log }) {
       const mode =
         options.cavemanMode ??
         (await loadCavemanMode(options.cavemanConfigPath ?? defaultCavemanConfigPath()));
@@ -162,18 +184,26 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         resolveTarget,
         worktrees: createScratchWorktrees({ dataDir: paths.dataDir }),
       });
+      const siblingsOf = (threadId: string, thread: Parameters<typeof siblingsFromProjection>[2]) =>
+        siblingsFromProjection(options.threads.projection(), threadId, thread);
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
         tools: [...discussTools, createAskUserTool()],
         // The projection exists once `routes` ran; sections render only after that.
-        sections: [
-          createCanopyContextSection((threadId, thread) =>
-            siblingsFromProjection(options.threads.projection(), threadId, thread),
-          ),
-        ],
+        sections: [createCanopyContextSection(siblingsOf)],
       });
+      const build = createBuildExtension({ siblingsOf, log });
+      extensionsFor = { canopy, build };
+      dataDir = paths.dataDir;
       return {
         extensions: [economy.extension, canopy],
+        optionalExtensions: [build],
+        // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
+        // thread's worktree). Discuss conversations have none, so they get no environment.
+        env: (target) =>
+          target.cwd === undefined
+            ? undefined
+            : new NodeExecutionEnv({ cwd: target.cwd, shellEnv: scrubbedEnv() }),
         conversationCreated: async (tx, conversation) => {
           if (conversation.parent !== undefined || conversation.owner !== undefined) return;
           await configure(tx, conversation.id, threadDefaults(modelConfig));
@@ -183,7 +213,14 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
     routes({ api, harness, models, modelConfig, log }) {
       const projection = options.threads.projection();
       provideProjection(projection);
-      const runTracker = createRunTracker({ harness, projection, needsYouMode, log, context });
+      const runTracker = createRunTracker({
+        harness,
+        projection,
+        needsYouMode,
+        runEnded: (threadId) => builds?.runEnded(threadId),
+        log,
+        context,
+      });
       tracker = runTracker;
       projection.setRuntimeSource(runTracker.runtime);
       const messages: MessageService = createMessageService({
@@ -194,6 +231,23 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         context,
         threadDefaults: () => threadDefaults(modelConfig),
       });
+
+      if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");
+      const buildRuns = createBuildRuns({
+        harness,
+        projection,
+        messages,
+        dataDir,
+        buildExtension: extensionsFor.build,
+        discussExtension: extensionsFor.canopy,
+        cap: () => modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
+        activeRuns: () => runTracker.activeRuns(),
+        isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
+        log,
+        context,
+      });
+      builds = buildRuns;
+      buildRuns.start().catch((err: unknown) => log.error({ err }, "build queue start failed"));
 
       // First messages (FR-1): each thread is checked once, at boot or when it first appears.
       const checked = new Set<string>();
@@ -228,18 +282,19 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         async (c) => {
           const { id } = c.req.valid("param");
           const body = c.req.valid("json");
-          if (body.mode === "build") {
-            return apiErrorResponse({
-              status: 400,
-              code: "bad_request",
-              message: "Build mode is not available yet; send in discuss mode",
-            });
-          }
-          const result = await messages.send(id, {
+          const input = {
             requestId: body.requestId,
             text: body.text,
             ...(body.images === undefined ? {} : { images: body.images }),
-          });
+          };
+          if (body.mode === "build") {
+            const result = await buildRuns.send(id, input);
+            if (result.kind !== "accepted") return failure(result);
+            return c.json({ ok: true } satisfies AckResponse, 202);
+          }
+          const gate = await buildRuns.discussGate(id);
+          if (gate.kind !== "ok") return failure(gate);
+          const result = await messages.send(id, input, gate.within);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse, 202);
         },
@@ -263,6 +318,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
     },
     close() {
       unsubscribe?.();
+      builds?.stop();
       tracker?.stop();
     },
   };

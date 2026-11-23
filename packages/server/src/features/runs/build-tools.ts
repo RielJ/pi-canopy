@@ -1,0 +1,107 @@
+/**
+ * The build extension (FR-18, FR-19, §11.2): what a build run can use.
+ *
+ * - Tools: pi-durable's coding tools (`read`, `write`, `edit`, `bash`; the `CodingTools` set, built
+ *   here from its parts so `bash` gets a `prepare`), plus `ask_user`. They act in the conversation's
+ *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
+ * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
+ * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a refused `git push`, a write
+ *   outside the worktree, or another §11.2 command never executes. Hooks of an extension apply only
+ *   where it is selected (`agentHooks`, pi-durable `dist/harness/agent.js:188-197`).
+ * - `bash` `prepare` gives the shell the scrubbed environment (`inheritEnv: false`, so no server
+ *   secret leaks) and puts `noPushGitEnv` last in the command's environment, with the worktree's
+ *   remotes read at each call, so git itself refuses any push that gets past the text check. It runs
+ *   the command check again first; a throw there fails the call before the shell starts.
+ *
+ * The extension is installed but not selected by default (`HarnessContribution.optionalExtensions`);
+ * a build launch selects it on the thread's conversation in place of the `canopy` extension.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import {
+  defineExtension,
+  type DocumentReader,
+  type Extension,
+  hook,
+  ToolTask,
+} from "@earendil-works/pi-durable";
+import {
+  createBashTool,
+  createEditTool,
+  createReadTool,
+  createWriteTool,
+} from "@earendil-works/pi-durable/tools";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared";
+import type { Logger } from "pino";
+import { listRemotes, noPushGitEnv } from "@/features/build";
+import { ThreadDocs } from "@/features/threads";
+import { scrubbedEnv } from "@/lib/git";
+import { createAskUserTool } from "./ask-user";
+import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
+import { type CanopyContextSibling, createCanopyContextSection } from "./canopy-context";
+
+export const BUILD_EXTENSION = "canopy-build";
+
+/** The worktree and base branch of the thread behind `conversationId`, read from committed docs. */
+export async function buildGuardTarget(
+  read: DocumentReader,
+  conversationId: number,
+  context: Context,
+): Promise<BuildGuardTarget | undefined> {
+  const thread = ThreadDocSchema.safeParse(
+    await read.snapshot(ThreadDocs, String(conversationId), context),
+  );
+  if (!thread.success || thread.data.build === undefined) return undefined;
+  const root = ThreadDocSchema.safeParse(
+    await read.snapshot(ThreadDocs, thread.data.rootId, context),
+  );
+  const baseBranch = root.success ? root.data.repo?.baseBranch : undefined;
+  if (baseBranch === undefined) return undefined;
+  return { worktree: thread.data.build.worktree, baseBranch };
+}
+
+export function createBuildExtension({
+  siblingsOf,
+  log,
+}: {
+  siblingsOf: (threadId: string, thread: ThreadDoc) => readonly CanopyContextSibling[];
+  log: Logger;
+}): Extension {
+  const bash = createBashTool({
+    prepare: async (execution, api, context) => {
+      const target = await buildGuardTarget(api, api.conversationId, context);
+      const decision = await checkBuildToolCall({
+        name: "bash",
+        args: { command: execution.command },
+        target,
+      });
+      if (decision.kind === "blocked") throw new Error(decision.reason);
+      const remotes = await listRemotes({ repoPath: execution.cwd, context });
+      if (remotes.kind === "failed") log.warn({ message: remotes.message }, "git remote failed");
+      // No server secrets reach the shell: only the scrubbed allowlist, as the `run` tool gets.
+      // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
+      execution.inheritEnv = false;
+      execution.env = {
+        ...scrubbedEnv(),
+        ...execution.env,
+        ...noPushGitEnv({ remotes: remotes.kind === "ok" ? remotes.remotes : [] }),
+      };
+    },
+  });
+  return defineExtension({
+    name: BUILD_EXTENSION,
+    tools: [createReadTool(), createWriteTool(), createEditTool(), bash, createAskUserTool()],
+    sections: [createCanopyContextSection(siblingsOf, "build")],
+    hooks: [
+      hook(ToolTask, {
+        beforeTool: async (call, api, context) => {
+          const decision = await checkBuildToolCall({
+            name: call.name,
+            args: call.arguments,
+            target: await buildGuardTarget(api, api.conversationId, context),
+          });
+          return decision.kind === "blocked" ? { block: decision.reason } : undefined;
+        },
+      }),
+    ],
+  });
+}

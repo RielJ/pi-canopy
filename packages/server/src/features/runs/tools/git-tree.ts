@@ -4,16 +4,12 @@
  * `git grep <commit>`, so uncommitted changes are invisible and symlinks are never followed.
  */
 import type { Context } from "@earendil-works/chord/context";
+import { type CommitSha, isCommitSha } from "@/lib/git";
 import { capture } from "./exec";
 import { safeGitArgv } from "./git-safety";
 import { escapeGlob } from "./paths";
 
-/** A full 40- or 64-hex object id. Branded so a ref name cannot be passed where a fixed commit is required. */
-export type CommitSha = string & { readonly __brand: "CommitSha" };
-
-export function isCommitSha(input: string): input is CommitSha {
-  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input);
-}
+export { type CommitSha, isCommitSha };
 
 export type TreeEntryKind = "file" | "directory" | "symlink" | "submodule";
 

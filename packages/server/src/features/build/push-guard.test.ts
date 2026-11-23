@@ -73,6 +73,44 @@ describe("checkBuildCommand", () => {
     });
   });
 
+  it.each([
+    ["git remote add up https://example.com/x.git", "remotes"],
+    ["git remote -v", "remotes"],
+    ["git -C . remote set-url origin x", "remotes"],
+    ["git worktree remove --force ../other", "worktrees"],
+    ["git worktree add ../x", "worktrees"],
+    ["git branch -D pi-canopy/old-000001", "Deleting branches"],
+    ["git branch --delete feature", "Deleting branches"],
+    ["sh -c 'git branch -d x'", "Deleting branches"],
+    ["git checkout main", '"main"'],
+    ["git switch main", '"main"'],
+    ["git checkout -B main", '"main"'],
+    ["git checkout -Bmain HEAD", '"main"'],
+    ["git reset --hard main", '"main"'],
+    ["git branch -f main HEAD", '"main"'],
+    ["git update-ref refs/heads/main HEAD", '"main"'],
+  ])("rejects the §11.2 guardrail %j", (command, reason) => {
+    const result = checkBuildCommand(command, { baseBranch: "main" });
+    expect(result.kind).toBe("rejected");
+    expect(result.kind === "rejected" ? result.reason : "").toContain(reason);
+  });
+
+  it.each([
+    "git checkout -b fix-main-typo",
+    "git reset --hard HEAD~1",
+    "git branch",
+    "git branch -a",
+    "git diff main...HEAD",
+    "git log main..HEAD",
+    "git merge-base main HEAD",
+  ])("allows %j with a base branch", (command) => {
+    expect(checkBuildCommand(command, { baseBranch: "main" })).toEqual({ kind: "allowed" });
+  });
+
+  it("does not guard the base branch when none is given", () => {
+    expect(checkBuildCommand("git checkout main")).toEqual({ kind: "allowed" });
+  });
+
   it("does not catch pushes it cannot see in the text", () => {
     // Documented gaps; noPushGitEnv makes git fail these pushes instead.
     for (const command of [

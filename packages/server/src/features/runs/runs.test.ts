@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { ApiErrorSchema, CreateRootResponseSchema } from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,
@@ -157,17 +157,9 @@ describe("POST /threads/:id/messages", () => {
     expect(status(booted, threadId)).toEqual({ kind: "idle" });
   });
 
-  it("rejects build mode, unknown threads and empty messages", async () => {
+  it("rejects unknown threads and empty messages", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
-    const build = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
-      requestId: nextRequestId(),
-      text: "build it",
-      mode: "build",
-    });
-    expect(build.status).toBe(400);
-    expect(ApiErrorSchema.parse(build.json).error.code).toBe("bad_request");
-
     const unknown = await send(booted, "999999", "hi");
     expect(unknown.status).toBe(404);
 
