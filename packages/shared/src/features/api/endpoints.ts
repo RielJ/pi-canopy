@@ -45,6 +45,9 @@ export type AckResponse = z.infer<typeof AckResponseSchema>;
 export const CreatedThreadResponseSchema = z.object({ threadId: z.string() });
 export type CreatedThreadResponse = z.infer<typeof CreatedThreadResponseSchema>;
 
+/** The most candidates an `ambiguous` file error lists (W10.7). */
+export const FILE_AMBIGUOUS_CANDIDATES_MAX = 20;
+
 /** Body of every non-2xx response. */
 export const ApiErrorSchema = z.object({
   error: z.object({
@@ -57,9 +60,15 @@ export const ApiErrorSchema = z.object({
       "repo_invalid",
       /** 409: a send would start a branch whose dependencies are not Done (W5.2). */
       "waiting_on_sibling",
+      /** 400: a file path escapes the thread's directory or names a protected path (W10.7). */
+      "invalid",
+      /** 409: a file path's suffix matches more than one file; see `candidates` (W10.7). */
+      "ambiguous",
       "internal",
     ]),
     message: z.string(),
+    /** `ambiguous` only: the matching repo-relative paths, at most `FILE_AMBIGUOUS_CANDIDATES_MAX`. */
+    candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
   }),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
@@ -308,6 +317,30 @@ export const DiffResponseSchema = z.object({
 });
 export type DiffResponse = z.infer<typeof DiffResponseSchema>;
 
+/**
+ * GET /threads/:id/files?path= (W10.7): a path the agent wrote, as written. Repo-relative, a suffix
+ * of one (`app.ts`), or absolute inside the thread's directory.
+ */
+export const FileQuerySchema = z.object({ path: z.string().min(1).max(1024) });
+export type FileQuery = z.infer<typeof FileQuerySchema>;
+
+/**
+ * A file read from the thread's tool directory (W10.7). Read-only.
+ * - `path`: the resolved repo-relative path.
+ * - `content`: UTF-8 text, cut at 512 KB (`truncated`); empty when `binary`.
+ * - `size`: the file's full size in bytes.
+ * - `source`: `worktree` when the thread has a build worktree, else `repo` (the root's checkout).
+ */
+export const FileViewSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+  truncated: z.boolean(),
+  binary: z.boolean(),
+  size: z.int().min(0),
+  source: z.enum(["worktree", "repo"]),
+});
+export type FileView = z.infer<typeof FileViewSchema>;
+
 /** M1. GET /models. `defaultModel` comes from ~/.pi/agent/settings.json. */
 export const ListModelsResponseSchema = z.object({
   models: z.array(ModelInfoSchema),
@@ -475,6 +508,14 @@ export const apiRoutes = {
     path: "/threads/:id/diff",
     params: ThreadParamsSchema,
     response: DiffResponseSchema,
+  },
+  file: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/files",
+    params: ThreadParamsSchema,
+    query: FileQuerySchema,
+    response: FileViewSchema,
   },
   listModels: {
     milestone: "M1",

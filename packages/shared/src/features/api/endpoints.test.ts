@@ -15,6 +15,9 @@ import {
   DeleteThreadRequestSchema,
   DiffResponseSchema,
   DropRequestSchema,
+  FILE_AMBIGUOUS_CANDIDATES_MAX,
+  FileQuerySchema,
+  FileViewSchema,
   ForkGroupParamsSchema,
   ForkRequestSchema,
   GraphQuerySchema,
@@ -348,6 +351,58 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { branch: "pi-canopy/x", patch: "" },
   },
   {
+    name: "FileQuery",
+    schema: FileQuerySchema,
+    valid: { path: "src/app.ts" },
+    invalid: { path: "" },
+  },
+  {
+    name: "FileQuery (over 1024 chars)",
+    schema: FileQuerySchema,
+    valid: { path: "a".repeat(1024) },
+    invalid: { path: "a".repeat(1025) },
+  },
+  {
+    name: "FileView",
+    schema: FileViewSchema,
+    valid: {
+      path: "src/app.ts",
+      content: "export {};\n",
+      truncated: false,
+      binary: false,
+      size: 11,
+      source: "worktree",
+    },
+    invalid: {
+      path: "src/app.ts",
+      content: "",
+      truncated: false,
+      binary: false,
+      size: 0,
+      source: "disk",
+    },
+  },
+  {
+    name: "ApiError (ambiguous with candidates)",
+    schema: ApiErrorSchema,
+    valid: {
+      error: { code: "ambiguous", message: "2 files match", candidates: ["a/x.ts", "b/x.ts"] },
+    },
+    invalid: {
+      error: {
+        code: "ambiguous",
+        message: "too many",
+        candidates: Array.from({ length: FILE_AMBIGUOUS_CANDIDATES_MAX + 1 }, (_, i) => `${i}.ts`),
+      },
+    },
+  },
+  {
+    name: "ApiError (invalid)",
+    schema: ApiErrorSchema,
+    valid: { error: { code: "invalid", message: "outside the directory" } },
+    invalid: { error: { code: "forbidden", message: "x" } },
+  },
+  {
     name: "ListModelsResponse",
     schema: ListModelsResponseSchema,
     valid: { models: [model], defaultModel: { provider: "anthropic", id: "claude-opus-5-5" } },
@@ -403,8 +458,15 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4 endpoints and the 4 W10 ones", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(21);
+  it("covers the 17 §5.4 endpoints and the 5 W10 ones", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(22);
+  });
+
+  it("routes file links as GET /threads/:id/files?path= (W10.7)", () => {
+    const route = apiRoutes.file;
+    expect(`${route.method} ${route.path}`).toBe("GET /threads/:id/files");
+    expect(route.query.parse({ path: "README.md" })).toEqual({ path: "README.md" });
+    expect(route.params.parse({ id: "t1" })).toEqual({ id: "t1" });
   });
 
   it("routes the W10 endpoints", () => {
