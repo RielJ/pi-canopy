@@ -27,17 +27,20 @@ export function InlineImages({ images, label }: { images: readonly ImagePart[]; 
                 <img
                   src={src}
                   alt={name}
-                  className="size-24 object-cover sm:size-32"
+                  className="h-24 w-auto max-w-48 min-w-12 object-cover sm:h-32 sm:max-w-64"
                   loading="lazy"
                   decoding="async"
                 />
               </DialogTrigger>
-              <DialogContent className="max-h-[calc(100dvh-2rem)] w-auto max-w-[calc(100vw-2rem)] p-2 sm:max-w-[min(64rem,calc(100vw-2rem))]">
-                <DialogTitle className="sr-only">{name}</DialogTitle>
+              {/* Top padding keeps the close button off the image; the image fills the viewer. */}
+              <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 p-2 pt-11 sm:w-auto sm:max-w-[min(64rem,calc(100vw-2rem))]">
+                <DialogTitle className="absolute top-3.5 left-4 max-w-[calc(100%-4rem)] truncate text-xs font-normal text-muted-foreground">
+                  {name}
+                </DialogTitle>
                 <img
                   src={src}
                   alt={name}
-                  className="max-h-[calc(100dvh-3rem)] w-auto max-w-full rounded-md object-contain"
+                  className="max-h-[calc(100dvh-5rem)] w-[min(64rem,calc(100vw-3rem))] rounded-md bg-muted object-contain"
                 />
               </DialogContent>
             </Dialog>

@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { ThreadSync } from "@/features/sync";
 import { MessageActionsMenu } from "@/features/thread-actions";
 import type { ForkGroupView } from "@pi-canopy/shared";
@@ -7,7 +8,7 @@ import { Virtuoso } from "react-virtuoso";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
 import { LiveRow } from "./live-row";
-import { StaticRow } from "./message-rows";
+import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "./thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
@@ -21,7 +22,12 @@ function rowKey(_index: number, row: TranscriptRow): string {
 /** Draws one fork group card; the chat page supplies it with the card's actions. */
 export type RenderGroup = (group: ForkGroupView) => ReactNode;
 
-type ListContext = { readonly placement: GroupPlacement; readonly renderGroup?: RenderGroup };
+type ListContext = {
+  readonly placement: GroupPlacement;
+  readonly renderGroup?: RenderGroup;
+  /** The line above the first message ("Forked from …"); only while the thread's start is loaded. */
+  readonly origin?: ReactNode;
+};
 
 const NO_GROUPS: readonly ForkGroupView[] = [];
 
@@ -43,19 +49,27 @@ function GroupCards({
 }
 
 /**
- * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble, beside the
- * assistant's usage footer.
+ * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble; in the reply
+ * card's bottom-right corner, on the usage line, so the reply keeps the card's full width.
  */
 function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "assistant" }> }) {
   const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
-  return (
-    <div
-      className={`group/row flex gap-1 ${row.kind === "user" ? "flex-row-reverse items-start" : "items-end"}`}
-    >
-      <div className="min-w-0 flex-1">
-        <StaticRow row={row} />
+  if (row.kind === "user") {
+    return (
+      <div className="group/row flex flex-row-reverse items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <StaticRow row={row} />
+        </div>
+        <MessageActionsMenu entryId={row.key} text={text} />
       </div>
-      <MessageActionsMenu entryId={row.key} text={text} />
+    );
+  }
+  return (
+    <div className={cn("group/row relative", ASSISTANT_CARD)}>
+      <StaticRow row={row} />
+      <div className="absolute right-2 bottom-2 sm:right-3 sm:bottom-3">
+        <MessageActionsMenu entryId={row.key} text={text} />
+      </div>
     </div>
   );
 }
@@ -79,12 +93,17 @@ function renderRow(index: number, row: TranscriptRow, { placement, renderGroup }
   );
 }
 
-/** Groups anchored before the loaded window sit above the first row. */
+/** The thread's origin line, then groups anchored before the loaded window, above the first row. */
 function BeforeRows({ context }: { context: ListContext }) {
-  if (context.placement.before.length === 0 || context.renderGroup === undefined) return null;
+  const groups =
+    context.placement.before.length === 0 || context.renderGroup === undefined ? null : (
+      <GroupCards groups={context.placement.before} renderGroup={context.renderGroup} />
+    );
+  if (context.origin === undefined && groups === null) return null;
   return (
     <div className="mx-auto w-full max-w-3xl px-4">
-      <GroupCards groups={context.placement.before} renderGroup={context.renderGroup} />
+      {context.origin === undefined ? null : <div className="pt-4 pb-1">{context.origin}</div>}
+      {groups}
     </div>
   );
 }
@@ -106,14 +125,21 @@ export function Transcript({
   sync,
   groups = NO_GROUPS,
   renderGroup,
+  origin,
 }: {
   sync: ThreadSync;
   groups?: readonly ForkGroupView[];
   renderGroup?: RenderGroup;
+  /** A branch's "Forked from …" line, shown above the first message once it is loaded. */
+  origin?: ReactNode;
 }) {
   const rows = useStore(sync.store, rowsSelectorFor(sync.store));
   const placement = renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups);
-  const context: ListContext = { placement, renderGroup };
+  const context: ListContext = {
+    placement,
+    renderGroup,
+    ...(rows[0]?.kind === "earlier" ? {} : { origin }),
+  };
   const loaded = useStore(sync.store, (state) => state.loaded);
   const error = useStore(sync.store, (state) => state.error);
   // The outline follows the list through the nav store; the list itself never reads it back.

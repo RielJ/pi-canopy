@@ -46,7 +46,13 @@ function List({ nav }: { nav: TranscriptNav }) {
       <header data-testid="header" />
       <div ref={list} data-testid="list">
         <div data-row-index="4" data-testid="row-4" />
-        <div data-row-index="5" data-testid="row-5" />
+        <div data-row-index="5" data-testid="row-5">
+          <div className="chat-markdown">
+            <h2 data-testid="h-0" />
+            <h2 data-testid="h-1" />
+          </div>
+          <h3 data-testid="card-heading" />
+        </div>
       </div>
     </>
   );
@@ -78,10 +84,30 @@ describe("useWindowFollow", () => {
     boxes.set("header", { top: 0, bottom: 56 });
     boxes.set("row-4", { top: -500, bottom: 40 });
     boxes.set("row-5", { top: 40, bottom: 900 });
+    boxes.set("h-0", { top: 300, bottom: 320 });
+    boxes.set("h-1", { top: 600, bottom: 620 });
 
     scrollTo(900);
-    expect(nav.store.getState()).toEqual({ topRow: 5, atBottom: false });
+    expect(nav.store.getState()).toEqual({ topRow: 5, headingsAbove: 0, atBottom: false });
     scrollTo(820);
     expect(nav.store.getState().atBottom).toBe(true);
+  });
+
+  it("counts the top row's markdown headings that have reached the header, not a card's", () => {
+    const nav = createTranscriptNav();
+    render(<List nav={nav} />);
+    boxes.set("header", { top: 0, bottom: 56 });
+    boxes.set("row-4", { top: -900, bottom: 20 });
+    boxes.set("row-5", { top: 20, bottom: 2000 });
+    boxes.set("card-heading", { top: -10, bottom: 0 });
+    boxes.set("h-0", { top: -200, bottom: -180 });
+    boxes.set("h-1", { top: 400, bottom: 420 });
+    scrollTo(2000);
+    expect(nav.store.getState()).toMatchObject({ topRow: 5, headingsAbove: 1 });
+
+    // A heading just below the header, where a jump to it leaves it, counts as reached.
+    boxes.set("h-1", { top: 70, bottom: 90 });
+    scrollTo(2000);
+    expect(nav.store.getState()).toMatchObject({ topRow: 5, headingsAbove: 2 });
   });
 });

@@ -1,16 +1,29 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { CircleAlertIcon, ChevronRightIcon, ClockIcon } from "lucide-react";
-import { memo } from "react";
+import {
+  ArchiveIcon,
+  CircleAlertIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  GitMergeIcon,
+  RotateCcwIcon,
+  UnplugIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Fragment, memo, type ReactNode } from "react";
 import { InlineImages } from "./inline-images";
 import { Markdown } from "./markdown";
+import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
 import { ToolBlock } from "./tool-block";
 import {
   formatCount,
+  formatTokens,
   usageOf,
   userImages,
   userText,
   type AssistantMessage,
   type AssistantPart,
+  type NoticeKind,
   type ToolResultMessage,
   type TranscriptRow,
   type UserMessage,
@@ -23,7 +36,7 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
       <InlineImages images={userImages(message.content)} label="from you" />
       {text === "" ? null : (
         <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
-          <Markdown text={text} />
+          <Markdown text={text} typed />
         </div>
       )}
     </div>
@@ -79,17 +92,26 @@ export function AssistantParts({
   });
 }
 
-/** FR-32: model, input, cache write, cache read and output tokens. */
+/** The assistant reply's card (shared by finished rows and the run in flight). */
+export const ASSISTANT_CARD =
+  "rounded-xl border bg-card px-4 py-4 text-card-foreground sm:px-6 sm:py-5";
+
+/**
+ * FR-32: model, input, cache write, cache read and output tokens on one muted line,
+ * `gemini-4-neon · 128k in · 0 cache write · 471k cache read · 9.6k out`. Each figure carries its
+ * exact count in a tooltip.
+ */
 export function UsageFooter({ message }: { message: AssistantMessage }) {
   const usage = usageOf(message);
   const figures = [
-    ["Input", usage.input],
-    ["Cache write", usage.cacheWrite],
-    ["Cache read", usage.cacheRead],
-    ["Output", usage.output],
+    ["in", "Input", usage.input],
+    ["cache write", "Cache write", usage.cacheWrite],
+    ["cache read", "Cache read", usage.cacheRead],
+    ["out", "Output", usage.output],
   ] as const;
   return (
-    <footer className="flex flex-col gap-1 text-xs text-muted-foreground">
+    // Right padding clears the reply's ⋯ menu, which sits in the card's bottom-right corner.
+    <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
       {message.stopReason === "error" || message.stopReason === "aborted" ? (
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />
@@ -98,18 +120,19 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
             : `The model request failed. ${message.errorMessage ?? ""}`.trim()}
         </p>
       ) : null}
-      <dl className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" aria-label="Usage">
-        <div className="flex gap-1">
-          <dt className="sr-only">Model</dt>
-          <dd className="font-medium">{usage.model}</dd>
-        </div>
-        {figures.map(([label, value]) => (
-          <div key={label} className="flex gap-1">
-            <dt>{label}</dt>
-            <dd className="text-foreground/80">{formatCount(value)}</dd>
-          </div>
+      <p aria-label="Usage" className="tabular-nums">
+        <span className="[overflow-wrap:anywhere]">{usage.model}</span>
+        {/* The space before each figure is outside it, so the line wraps between figures only. */}
+        {figures.map(([suffix, label, value]) => (
+          <Fragment key={suffix}>
+            {" "}
+            <span className="whitespace-nowrap" title={`${label}: ${formatCount(value)} tokens`}>
+              <span aria-hidden>· </span>
+              {formatTokens(value)} {suffix}
+            </span>
+          </Fragment>
         ))}
-      </dl>
+      </p>
     </footer>
   );
 }
@@ -129,21 +152,39 @@ export const AssistantRow = memo(function AssistantRow({
   );
 });
 
-function LineRow({ children, tone = "muted" }: { children: string; tone?: "muted" | "error" }) {
+/**
+ * A system line between messages (a compaction, a reset, missed entries, a fork's origin): muted
+ * text with a rule on each side, so it reads as part of the thread and not as a message.
+ */
+export function NoticeLine({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-3 text-xs text-muted-foreground" data-role="notice">
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+      <span className="max-w-[85%] min-w-0 text-center text-pretty">
+        <Icon aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" />
+        {children}
+      </span>
+      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+    </p>
+  );
+}
+
+function FailureRow({ children }: { children: string }) {
   return (
     <p
-      role={tone === "error" ? "alert" : undefined}
-      className={
-        tone === "error"
-          ? "flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          : "text-center text-xs text-muted-foreground"
-      }
+      role="alert"
+      className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
     >
-      {tone === "error" ? <CircleAlertIcon aria-hidden className="size-4 shrink-0" /> : null}
+      <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
       {children}
     </p>
   );
 }
+
+const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
+  compaction: ArchiveIcon,
+  reset: RotateCcwIcon,
+};
 
 function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string }) {
   return (
@@ -159,6 +200,60 @@ function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string })
   );
 }
 
+const OUTCOME: Record<SynthesisOutcome, { label: string; className: string }> = {
+  done: { label: "Done", className: "text-status-done" },
+  dropped: { label: "Dropped", className: "text-status-neutral" },
+  deleted: { label: "Deleted", className: "text-status-neutral" },
+};
+
+/**
+ * The parent's synthesis input after a fork settled: a quiet system row with one line per branch
+ * (title, outcome, first summary line), expandable to the full text the model received.
+ */
+function SynthesisRow({ branches, text }: { branches: readonly SynthesisBranch[]; text: string }) {
+  return (
+    <Collapsible
+      data-role="synthesis"
+      className="group/synth rounded-xl border border-dashed px-3 py-2.5 text-xs text-muted-foreground sm:px-4"
+    >
+      <div className="flex items-center gap-2">
+        <GitMergeIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="font-medium text-foreground/90">Fork settled</span>
+        <CollapsibleTrigger className="ml-auto flex min-h-8 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11 [@media(hover:hover)]:hover:text-foreground">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-3.5 transition-transform group-data-[state=open]/synth:rotate-90 motion-reduce:transition-none"
+          />
+          Full text
+        </CollapsibleTrigger>
+      </div>
+      {branches.length === 0 ? null : (
+        <ul aria-label="Settled branches" className="mt-1.5 flex flex-col gap-1 pl-5.5">
+          {branches.map((branch, index) => {
+            const outcome = OUTCOME[branch.outcome];
+            return (
+              <li key={`${index}-${branch.title}`} className="min-w-0 leading-relaxed">
+                <span className="font-medium text-foreground/90 [overflow-wrap:anywhere]">
+                  {branch.title}
+                </span>
+                <span className={cn("ml-1.5 whitespace-nowrap", outcome.className)}>
+                  · {outcome.label}
+                </span>
+                {branch.detail === "" ? null : (
+                  <span className="block truncate sm:ml-1.5 sm:inline">{branch.detail}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">
+        <Markdown text={text} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /** Every row kind except `live` (the run in flight reads its own store slice). */
 export const StaticRow = memo(function StaticRow({
   row,
@@ -171,15 +266,17 @@ export const StaticRow = memo(function StaticRow({
     case "assistant":
       return <AssistantRow message={row.message} results={row.results} />;
     case "notice":
-      return <LineRow>{row.text}</LineRow>;
+      return <NoticeLine icon={NOTICE_ICON[row.notice]}>{row.text}</NoticeLine>;
     case "gap":
-      return <LineRow>Some messages were missed while offline.</LineRow>;
+      return <NoticeLine icon={UnplugIcon}>Some messages were missed while offline.</NoticeLine>;
     case "earlier":
-      return <LineRow>Earlier messages aren't loaded.</LineRow>;
+      return <NoticeLine icon={ClockIcon}>Earlier messages aren't loaded.</NoticeLine>;
     case "queued":
       return <QueuedRow mode={row.mode} text={row.text} />;
     case "failure":
-      return <LineRow tone="error">{row.text}</LineRow>;
+      return <FailureRow>{row.text}</FailureRow>;
+    case "synthesis":
+      return <SynthesisRow branches={row.branches} text={row.text} />;
     default: {
       const exhaustive: never = row;
       return exhaustive;

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import type { CodeHighlighterPlugin, HighlightResult } from "streamdown";
 import { describe, expect, it, vi } from "vitest";
-import { holdUntilClosed, lazyCodePlugin, plainResult } from "./code-plugin";
+import { CODE_THEMES, holdUntilClosed, lazyCodePlugin, plainResult } from "./code-plugin";
 import { Markdown } from "./markdown";
 
 function fakeBase(
@@ -68,7 +68,7 @@ describe("lazyCodePlugin", () => {
     const real = fakeBase(() => result);
     const load = vi.fn<() => Promise<CodeHighlighterPlugin>>(async () => real);
     const plugin = lazyCodePlugin(load);
-    expect(plugin.getThemes()).toEqual(["github-light", "github-dark"]);
+    expect(plugin.getThemes()).toEqual(CODE_THEMES);
     expect(load).not.toHaveBeenCalled();
 
     const callback = vi.fn<(result: HighlightResult) => void>();

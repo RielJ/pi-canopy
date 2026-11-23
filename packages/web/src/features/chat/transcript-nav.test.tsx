@@ -1,0 +1,62 @@
+import { render } from "@testing-library/react";
+import type { VirtuosoHandle } from "react-virtuoso";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTranscriptNav } from "./transcript-nav";
+
+/** jsdom has no layout: each element reports the box set here, by test id. */
+const boxes = new Map<string, number>();
+
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top = boxes.get(this.getAttribute("data-testid") ?? "") ?? 0;
+    return DOMRect.fromRect({ y: top, height: 20 });
+  });
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(0);
+    return 0;
+  });
+  Object.defineProperty(window, "scrollY", { configurable: true, value: 1000 });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  boxes.clear();
+});
+
+describe("createTranscriptNav", () => {
+  it("scrolls to the heading itself, under the sticky bars, not to its message's start", () => {
+    render(
+      <>
+        <header data-testid="header" />
+        <div data-row-key="m2">
+          <h3 data-testid="card-heading">Fork</h3>
+          <div className="chat-markdown">
+            <h2 data-testid="h-0">Plan</h2>
+            <h2 data-testid="h-1">Step two</h2>
+          </div>
+        </div>
+      </>,
+    );
+    // The header's box is 0..20: the bars end at 20.
+    boxes.set("h-1", 640);
+    const scrollToIndex = vi.fn<VirtuosoHandle["scrollToIndex"]>();
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const nav = createTranscriptNav();
+    const handle: VirtuosoHandle = {
+      autoscrollToBottom: vi.fn<VirtuosoHandle["autoscrollToBottom"]>(),
+      getState: vi.fn<VirtuosoHandle["getState"]>(),
+      scrollBy: vi.fn<VirtuosoHandle["scrollBy"]>(),
+      scrollIntoView: vi.fn<VirtuosoHandle["scrollIntoView"]>(),
+      scrollTo: vi.fn<VirtuosoHandle["scrollTo"]>(),
+      scrollToIndex,
+    };
+    nav.attach(handle);
+
+    nav.scrollToHeading({ row: 1, key: "m2", index: 1 });
+
+    // The row comes into the rendered range first, then the page moves to the heading.
+    expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 1 }));
+    expect(scroll).toHaveBeenLastCalledWith({ top: 640 + 1000 - 20 - 8 });
+  });
+});

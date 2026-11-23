@@ -1,4 +1,6 @@
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,11 +17,12 @@ import {
   GitForkIcon,
   LinkIcon,
   NetworkIcon,
+  PlayIcon,
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useThreadActions } from "./actions-context";
-import { useCompleteBranch } from "./queries";
+import { useCompleteBranch, useCompletingIds } from "./queries";
 
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<ChatListItem, "id" | "rootId" | "kind" | "title" | "status">;
@@ -38,9 +41,14 @@ function copyLink() {
   );
 }
 
+/** Shown wherever Build would be: the build queue (M4.2) is not there yet. */
+export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
+
 /**
  * ⋯ Thread actions (spec §2, W3, W4, W6): the actions of the open thread that M2 supports.
- * `thread` is undefined until the thread list loads; the branch actions wait for it.
+ * `thread` is undefined until the thread list loads; the branch actions wait for it. On a phone
+ * the composer has no room for Build and Done, so this menu carries them (Done is Complete
+ * branch).
  */
 export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | undefined }) {
   const actions = useThreadActions();
@@ -53,11 +61,25 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon" aria-label="Thread actions">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label="Thread actions"
+          className="text-muted-foreground pointer-coarse:size-10"
+        >
           <EllipsisIcon />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem disabled className="sm:hidden">
+          <PlayIcon />
+          <span className="flex flex-col">
+            Build
+            <span className="text-xs text-muted-foreground">{BUILD_UNAVAILABLE}</span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator className="sm:hidden" />
         <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" })}>
           <GitForkIcon />
           Fork conversation
@@ -97,6 +119,39 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * The composer's ✓ Done (spec §1): completes the open branch. Nothing on a HEAD thread or a
+ * settled branch, and nothing until the thread list loads.
+ */
+export function CompleteBranchButton({
+  thread,
+  className,
+}: {
+  thread: ThreadActionTarget | undefined;
+  className?: string;
+}) {
+  const complete = useCompleteBranch();
+  const completing = useCompletingIds();
+  if (thread === undefined || !isOpenBranch(thread)) return null;
+  const pending = completing.has(thread.id);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className={cn(
+        "border-primary/60 text-primary hover:border-primary hover:text-primary dark:border-primary/60 dark:bg-transparent dark:hover:bg-primary/10",
+        className,
+      )}
+      aria-label="Done: complete this branch"
+      disabled={pending}
+      onClick={() => complete.mutate({ threadId: thread.id, title: thread.title })}
+    >
+      {pending ? <Spinner /> : <CheckIcon />}
+      Done
+    </Button>
   );
 }
 

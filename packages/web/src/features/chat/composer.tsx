@@ -3,7 +3,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { liveOf, type ThreadState } from "@/features/sync";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { ArrowUpIcon, GitForkIcon, ImagePlusIcon, SquareIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  GitForkIcon,
+  ImagePlusIcon,
+  SlidersHorizontalIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useDropzone } from "react-dropzone";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -58,6 +65,16 @@ function useDraftAttachments(): Draft {
   return { attachments, error, add, remove, clear };
 }
 
+/** What the chat adds to the composer toolbar, around the parts the composer owns. */
+export type ComposerSlots = {
+  /** After the Discuss label: the fork chip. */
+  readonly leading?: ReactNode;
+  /** Before Send: Build and Done. */
+  readonly trailing?: ReactNode;
+  /** After Send: ⋯ Thread actions. */
+  readonly menu?: ReactNode;
+};
+
 /**
  * The chat body (FR-34): `children` (the transcript) plus the composer. Images come from a drop
  * anywhere on it, a paste into it (dropzone handles both), or the picker. `children` is created by the caller, so a change to the draft re-renders
@@ -69,10 +86,12 @@ export function ChatDropzone({
   children,
   above,
   banner,
+  slots,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  slots?: ComposerSlots;
   /** Floats just above the composer (the outline button and "↓ Latest"). */
   above?: ReactNode;
   /** FR-10 "Waiting on N open branches" line; replying stays enabled. */
@@ -108,6 +127,7 @@ export function ChatDropzone({
         onPickImages={open}
         above={above}
         banner={banner}
+        slots={slots ?? {}}
       />
     </div>
   );
@@ -130,6 +150,7 @@ function Composer({
   onPickImages,
   above,
   banner,
+  slots,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
@@ -137,6 +158,7 @@ function Composer({
   onPickImages: () => void;
   above: ReactNode;
   banner: string | undefined;
+  slots: ComposerSlots;
 }) {
   const [text, setText] = useState("");
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
@@ -146,7 +168,10 @@ function Composer({
   const running = useStore(store, (state) => liveOf(state.docs).run !== undefined);
 
   const trimmed = text.trim();
-  const canSend = !send.isPending && (trimmed !== "" || draft.attachments.length > 0);
+  const hasDraft = trimmed !== "" || draft.attachments.length > 0;
+  const canSend = !send.isPending && hasDraft;
+  // While a run streams, Send becomes Stop; typing a follow-up brings Send back to queue it.
+  const showSend = !running || hasDraft || send.isPending;
 
   const submit = () => {
     if (!canSend) return;
@@ -191,7 +216,9 @@ function Composer({
   return (
     <form
       aria-label="Message"
-      className="sticky bottom-0 z-10 border-t bg-background/95 px-[max(1rem,env(safe-area-inset-left))] pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      // `mt-auto` pins the composer to the bottom of a short chat; `sticky` keeps it there in a
+      // long one.
+      className="sticky bottom-0 z-10 mt-auto bg-background px-[max(0.75rem,env(safe-area-inset-left))] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
@@ -200,7 +227,10 @@ function Composer({
       {above}
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         {banner === undefined ? null : (
-          <p role="status" className="flex items-start gap-1.5 px-1 text-xs text-muted-foreground">
+          <p
+            role="status"
+            className="flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"
+          >
             <GitForkIcon aria-hidden className="mt-px size-3.5 shrink-0" />
             {banner}
           </p>
@@ -218,7 +248,7 @@ function Composer({
                   type="button"
                   variant="secondary"
                   size="icon-xs"
-                  className="absolute -top-1.5 -right-1.5 rounded-full shadow-sm"
+                  className="absolute -top-1.5 -right-1.5 rounded-full shadow-sm pointer-coarse:size-8"
                   aria-label={`Remove ${attachment.name}`}
                   onClick={() => draft.remove(attachment.id)}
                 >
@@ -233,50 +263,69 @@ function Composer({
             {error}
           </p>
         )}
-        <div className="flex items-end gap-2 rounded-2xl border bg-card px-2 py-1.5 focus-within:ring-3 focus-within:ring-ring/50">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0"
-            aria-label="Attach images"
-            onClick={onPickImages}
-          >
-            <ImagePlusIcon />
-          </Button>
+        <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             aria-label="Message text"
-            placeholder={running ? "Queue a follow-up…" : "Message…"}
-            className="min-h-9 flex-1 resize-none bg-transparent py-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+            placeholder={running ? "Queue a follow-up…" : "Discuss (parallel, off-queue)…"}
+            className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             minRows={1}
-            maxRows={10}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={onKeyDown}
             enterKeyHint="send"
           />
-          {running ? (
+          <div className="flex min-w-0 items-center gap-1 p-1.5">
             <Button
               type="button"
-              variant="outline"
-              size="icon"
-              className="shrink-0"
-              aria-label="Stop the run (Esc)"
-              disabled={abort.isPending}
-              onClick={stop}
+              variant="ghost"
+              size="icon-lg"
+              className="text-muted-foreground pointer-coarse:size-10"
+              aria-label="Attach images"
+              onClick={onPickImages}
             >
-              <SquareIcon className="fill-current" />
+              <ImagePlusIcon />
             </Button>
-          ) : null}
-          <Button
-            type="submit"
-            size="icon"
-            className={cn("shrink-0", send.isPending && "cursor-progress")}
-            aria-label="Send"
-            disabled={!canSend}
-          >
-            {send.isPending ? <Spinner /> : <ArrowUpIcon />}
-          </Button>
+            {/* The only mode until build mode lands (M4.2), so a label, not a switch. A narrow
+                composer keeps the icon only, so Stop, Send and ⋯ never get pushed out. */}
+            <span
+              title="Discuss mode"
+              className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
+            >
+              <SlidersHorizontalIcon aria-hidden className="size-4" />
+              <span className="sr-only @sm:not-sr-only">Discuss</span>
+            </span>
+            {slots.leading}
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              {slots.trailing}
+              {running ? (
+                <Button
+                  type="button"
+                  variant={showSend ? "outline" : "secondary"}
+                  size={showSend ? "icon-lg" : "lg"}
+                  className={cn(showSend ? "pointer-coarse:size-10" : "px-3 pointer-coarse:h-10")}
+                  aria-label="Stop the run (Esc)"
+                  disabled={abort.isPending}
+                  onClick={stop}
+                >
+                  <SquareIcon className="size-3.5 fill-current" />
+                  {showSend ? null : "Stop"}
+                </Button>
+              ) : null}
+              {showSend ? (
+                <Button
+                  type="submit"
+                  size="lg"
+                  className={cn("px-3 pointer-coarse:h-10", send.isPending && "cursor-progress")}
+                  aria-label="Send"
+                  disabled={!canSend}
+                >
+                  {send.isPending ? <Spinner /> : <ArrowUpIcon />}
+                  Send
+                </Button>
+              ) : null}
+              {slots.menu}
+            </div>
+          </div>
         </div>
       </div>
     </form>

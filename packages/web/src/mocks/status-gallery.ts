@@ -1,6 +1,7 @@
 import {
   THREAD_STATUS_PRECEDENCE,
   type ChatListItem,
+  type RootSummary,
   type ThreadStatus,
   type ThreadStatusKind,
 } from "@pi-canopy/shared";
@@ -9,11 +10,11 @@ import { assistantEntry, assistantMessage, threadView, userEntry } from "./threa
 
 /** One branch per status kind, so `just mock` shows every chip on one card. */
 const GALLERY: { readonly [K in ThreadStatusKind]: { title: string; status: ThreadStatus } } = {
-  archived: { title: "Old API reference draft", status: { kind: "archived" } },
+  archived: { title: "Retired migration guide", status: { kind: "archived" } },
   dropped: { title: "Generate docs from JSDoc", status: { kind: "dropped" } },
   done: { title: "Pick a docs theme", status: { kind: "done" } },
   completing: { title: "Fix broken links", status: { kind: "completing" } },
-  building: { title: "Rewrite the README quick start", status: { kind: "building" } },
+  building: { title: "Port the examples to TypeScript", status: { kind: "building" } },
   discussing: { title: "Outline the tutorial", status: { kind: "discussing" } },
   queued: { title: "Add a changelog page", status: { kind: "queued", position: 2 } },
   failed: { title: "Screenshot the chat view", status: { kind: "failed", reason: "Timed out" } },
@@ -28,11 +29,9 @@ const GALLERY: { readonly [K in ThreadStatusKind]: { title: string; status: Thre
   idle: { title: "Review the glossary", status: { kind: "idle" } },
 };
 
-/** Ids the gallery reuses from `sampleData` instead of adding its own thread. */
-const EXISTING: Partial<Record<ThreadStatusKind, string>> = {
-  archived: "t-old",
-  building: "t-docs-build",
-};
+/** The gallery's root and head thread: `/r/status-gallery`, the id the graph mock serves too. */
+export const STATUS_GALLERY_ROOT_ID = "status-gallery";
+const STATUS_GALLERY_TITLE = "Every status";
 
 const LIFECYCLE: Partial<Record<ThreadStatusKind, ChatListItem["lifecycle"]>> = {
   dropped: "dropped",
@@ -42,41 +41,58 @@ const LIFECYCLE: Partial<Record<ThreadStatusKind, ChatListItem["lifecycle"]>> = 
 };
 
 /**
- * A fork group under `parentId` with one branch per status kind (task C: "a group with every branch
- * status"), the threads it adds and their transcripts. `archived` and `building` reuse the sample
- * threads that already have those statuses.
+ * Its own root (`STATUS_GALLERY_ROOT_ID`, "Every status"): a head whose one fork group has a branch
+ * per status kind (task C: "a group with every branch status"), so the chat list and the fork card
+ * show every chip, and the sample roots stay small. Branch ids match the graph mock's nodes
+ * (`status-gallery-<kind>`), so a graph card opens its chat.
  */
-export function statusGallery({
-  now,
-  rootId,
-  parentId,
-  anchorEntryId,
-}: {
-  now: number;
-  rootId: string;
-  parentId: string;
-  anchorEntryId: string;
-}): {
+export function statusGallery(now: number): {
+  root: RootSummary;
   threads: ChatListItem[];
   threadViews: Record<string, unknown>;
   group: MockForkGroup;
 } {
-  const threads: ChatListItem[] = [];
-  const threadViews: Record<string, unknown> = {};
+  const rootId = STATUS_GALLERY_ROOT_ID;
+  const head: ChatListItem = {
+    id: rootId,
+    rootId,
+    parentId: null,
+    kind: "head",
+    title: STATUS_GALLERY_TITLE,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    messageCount: 2,
+    // Done, dropped and archived have settled.
+    status: { kind: "waiting", settled: 3, total: THREAD_STATUS_PRECEDENCE.length },
+    lastActivityAt: now - 3 * 24 * 60 * 60_000,
+  };
+  const threads: ChatListItem[] = [head];
+  const threadViews: Record<string, unknown> = {
+    [rootId]: threadView({
+      entries: [
+        userEntry(1, "Open one branch per status, so every chip shows."),
+        assistantEntry(
+          2,
+          assistantMessage({
+            content: [{ type: "text", text: "Done: one branch per status, all in one group." }],
+          }),
+        ),
+      ],
+    }),
+  };
   const branchIds = THREAD_STATUS_PRECEDENCE.map((kind, index) => {
-    const existing = EXISTING[kind];
-    if (existing !== undefined) return existing;
     const { title, status } = GALLERY[kind];
-    const id = `t-docs-${kind.replaceAll("_", "-")}`;
+    const id = `${rootId}-${kind}`;
     threads.push({
       id,
       rootId,
-      parentId,
+      parentId: rootId,
       kind: index % 3 === 0 ? "side_quest" : "fork",
       title,
-      mode: kind === "queued" ? "build" : "discuss",
+      mode: kind === "queued" || kind === "building" ? "build" : "discuss",
       lifecycle: LIFECYCLE[kind] ?? "active",
-      archived: false,
+      archived: kind === "archived",
       messageCount: 2,
       status,
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
@@ -92,9 +108,22 @@ export function statusGallery({
     });
     return id;
   });
+  const live = threads.filter((thread) => !thread.archived);
+  const statusCounts: RootSummary["statusCounts"] = {};
+  for (const { status } of live) statusCounts[status.kind] = (statusCounts[status.kind] ?? 0) + 1;
+  const root: RootSummary = {
+    id: rootId,
+    title: STATUS_GALLERY_TITLE,
+    repo: { path: "/Users/dev/code/status-gallery", baseBranch: "main", baseSha: "5c3e2d1" },
+    createdAt: now - 4 * 24 * 60 * 60_000,
+    lastActivityAt: head.lastActivityAt,
+    threadCount: live.length,
+    statusCounts,
+  };
   return {
+    root,
     threads,
     threadViews,
-    group: { id: "g-docs", parentId, anchorEntryId, state: "open", branchIds },
+    group: { id: `g-${rootId}`, parentId: rootId, anchorEntryId: "2", state: "open", branchIds },
   };
 }

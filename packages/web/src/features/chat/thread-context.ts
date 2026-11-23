@@ -31,3 +31,8 @@ export function useToolSlotStatus(callId: string): ToolSlot["status"] | undefine
 export function useToolSlotOutput(callId: string): string | undefined {
   return useStore(useThreadStore(), (state) => slotOf(state, callId)?.output);
 }
+
+/** Lines a running tool's output bounds dropped from the start (0 when none). */
+export function useToolSlotDroppedLines(callId: string): number {
+  return useStore(useThreadStore(), (state) => slotOf(state, callId)?.droppedLines ?? 0);
+}

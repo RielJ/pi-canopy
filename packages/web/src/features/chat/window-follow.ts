@@ -1,17 +1,26 @@
 import { useEffect, type RefObject } from "react";
 import { topBarsBottom } from "./top-bars";
-import type { TranscriptNav } from "./transcript-nav";
+import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
 
 /** How far past the window bottom the list may end and still count as "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
-/** The index of the first row whose bottom shows below the sticky bars, or 0. */
-function topRowIn(list: HTMLElement): number {
+/**
+ * The first row whose bottom shows below the sticky bars (or 0), and how many of its markdown
+ * headings have reached the bars: the outline marks the section at the top, heading by heading.
+ */
+function placeIn(list: HTMLElement): { topRow: number; headingsAbove: number } {
   const top = topBarsBottom();
   for (const row of list.querySelectorAll<HTMLElement>("[data-row-index]")) {
-    if (row.getBoundingClientRect().bottom > top) return Number(row.dataset.rowIndex);
+    if (row.getBoundingClientRect().bottom <= top) continue;
+    let headingsAbove = 0;
+    for (const heading of row.querySelectorAll(MARKDOWN_HEADINGS)) {
+      if (heading.getBoundingClientRect().top > top + HEADING_REACHED_PX) break;
+      headingsAbove += 1;
+    }
+    return { topRow: Number(row.dataset.rowIndex), headingsAbove };
   }
-  return 0;
+  return { topRow: 0, headingsAbove: 0 };
 }
 
 /**
@@ -29,7 +38,7 @@ export function useWindowFollow(list: RefObject<HTMLElement | null>, nav: Transc
     const report = () => {
       frame = 0;
       const element = list.current;
-      if (element !== null) nav?.store.setState({ atBottom: stuck, topRow: topRowIn(element) });
+      if (element !== null) nav?.store.setState({ atBottom: stuck, ...placeIn(element) });
     };
     const onScroll = () => {
       const end = list.current?.getBoundingClientRect().bottom;

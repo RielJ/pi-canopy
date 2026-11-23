@@ -71,7 +71,35 @@ function threadWithToolCall() {
   });
 }
 
+const SYNTHESIS = [
+  "[Fork settled] Every branch of this fork has finished. Their results:",
+  "### Branch A: done\n\nBranch A result: chose option A.",
+  "### Branch B: dropped",
+  "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
+].join("\n\n");
+
 describe("Transcript", () => {
+  it("shows a fork synthesis input as a system row, not a bubble, with the text on demand", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(
+        threadView({ entries: [userEntry(1, "hi"), userEntry(2, SYNTHESIS)], docs: {} }),
+      ),
+    );
+    const row = (await screen.findByText("Fork settled")).closest("[data-role=synthesis]");
+    if (!(row instanceof HTMLElement)) throw new Error("no synthesis row");
+    expect(row.closest("[data-role=user]")).toBeNull();
+    const lines = within(row).getAllByRole("listitem", { hidden: true });
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Branch A· DoneBranch A result: chose option A.",
+      "Branch B· Dropped",
+    ]);
+    expect(screen.queryByText(SYNTHESIS)).toBeNull();
+    await userEvent.click(toolTrigger("Full text"));
+    expect(within(row).getByTestId("markdown")).toHaveTextContent("[Fork settled] Every branch");
+  });
+
   it("renders value plus ops as user and assistant messages", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
@@ -91,13 +119,18 @@ describe("Transcript", () => {
     sync.applyValue(threadWithToolCall());
     await renderTranscript(sync, "Let me look.");
 
-    const footer = within(screen.getByLabelText("Usage"));
-    expect(footer.getByText("claude-sonnet-test")).toBeInTheDocument();
-    const figure = (label: string) => footer.getByText(label).nextElementSibling?.textContent;
-    expect(figure("Input")).toBe("1,234");
-    expect(figure("Cache write")).toBe("56");
-    expect(figure("Cache read")).toBe("78,900");
-    expect(figure("Output")).toBe("321");
+    const footer = screen.getByLabelText("Usage");
+    expect(footer).toHaveTextContent(
+      "claude-sonnet-test · 1.2k in · 56 cache write · 79k cache read · 321 out",
+    );
+    // Each abbreviated figure keeps its exact count.
+    const exact = [...footer.querySelectorAll("[title]")].map((node) => node.getAttribute("title"));
+    expect(exact).toEqual([
+      "Input: 1,234 tokens",
+      "Cache write: 56 tokens",
+      "Cache read: 78,900 tokens",
+      "Output: 321 tokens",
+    ]);
   });
 
   it("collapses tool blocks by default and expands them on click", async () => {
@@ -107,17 +140,105 @@ describe("Transcript", () => {
     await renderTranscript(sync, "Let me look.");
 
     const trigger = toolTrigger("ls -la src");
-    expect(trigger).toHaveTextContent(/bash\s*ls -la src\s*done/i);
+    expect(trigger).toHaveTextContent(/^\$ ls -la src\s*done$/i);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
 
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Result")).toHaveTextContent(/app\s+features\s+lib/);
-    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"command": "ls -la src"');
+    // A shell call's arguments are its command, already on the line: no JSON dump.
+    expect(screen.queryByLabelText("Arguments")).not.toBeInTheDocument();
 
     await user.click(trigger);
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
+  });
+
+  it("shows a non-shell tool's name, first argument and full arguments", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    const read = assistantMessage({
+      content: [
+        { type: "text", text: "Reading." },
+        { type: "toolCall", id: "r1", name: "read", arguments: { path: "src/app.ts" } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, read),
+          toolResultEntry(3, { toolCallId: "r1", toolName: "read", text: "export {};" }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Reading.");
+
+    const trigger = toolTrigger("src/app.ts");
+    expect(trigger).toHaveTextContent(/^read\s*src\/app\.ts\s*done$/i);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"path": "src/app.ts"');
+  });
+
+  it("reads a run call as a shell line with its exit code", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    const run = assistantMessage({
+      content: [
+        { type: "text", text: "Testing." },
+        { type: "toolCall", id: "x1", name: "run", arguments: { argv: ["pnpm", "test", "a b"] } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, run),
+          toolResultEntry(3, {
+            toolCallId: "x1",
+            toolName: "run",
+            text: "1 failed\n[exit code 1]",
+            isError: true,
+            details: { exitCode: 1, cwd: "/tmp/w" },
+          }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Testing.");
+
+    const trigger = toolTrigger("pnpm test 'a b'");
+    expect(trigger).toHaveTextContent(/^\$ pnpm test 'a b'\s*exit 1$/);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Result")).toHaveTextContent("1 failed");
+  });
+
+  it("keeps a tool's images visible while its block is collapsed", async () => {
+    const sync = createThreadSync("t1");
+    const shot = assistantMessage({
+      content: [
+        { type: "text", text: "Shooting." },
+        { type: "toolCall", id: "s1", name: "screenshot", arguments: { url: "http://x" } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, shot),
+          toolResultEntry(3, {
+            toolCallId: "s1",
+            toolName: "screenshot",
+            text: "ok",
+            images: [{ data: "AAAA", mimeType: "image/png" }],
+          }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Shooting.");
+
+    expect(toolTrigger("http://x")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByAltText("Image 1 from screenshot")).toBeInTheDocument();
+    expect(screen.getByLabelText("Open image 1 from screenshot full size")).toBeInTheDocument();
   });
 
   it("streams a running tool's output into its open block", async () => {
@@ -143,6 +264,10 @@ describe("Transcript", () => {
 
     act(() => sync.applyOps([["a", ["docs", "pi.live", "tools", 0, "output"], "features\n"]]));
     expect(screen.getByLabelText("Output so far")).toHaveTextContent(/app\s+features/);
+    expect(screen.queryByText(/trimmed/)).not.toBeInTheDocument();
+
+    act(() => sync.applyOps([["s", ["docs", "pi.live", "tools", 0, "droppedLines"], 1200]]));
+    expect(screen.getByText(/1,200 earlier lines were trimmed/)).toBeInTheDocument();
   });
 
   it("shows a failed run's reason, queued follow-ups and missed entries", async () => {

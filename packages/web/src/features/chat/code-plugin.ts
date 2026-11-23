@@ -4,11 +4,12 @@
  * first closed fence, and each grammar and theme loads on first use, as its own chunk.
  */
 import type { CodeHighlighterPlugin, HighlightResult, ThemeInput } from "streamdown";
+import { CANOPY_DARK_THEME } from "./code-theme";
 
 /** Dark first-class (the app is dark); the light theme is what Shiki emits as the base colour. */
 const LIGHT_THEME = "github-light";
-const DARK_THEME = "github-dark";
-const CODE_THEMES: [ThemeInput, ThemeInput] = [LIGHT_THEME, DARK_THEME];
+const DARK_THEME = CANOPY_DARK_THEME;
+export const CODE_THEMES: [ThemeInput, ThemeInput] = [LIGHT_THEME, DARK_THEME];
 
 /**
  * The block's code as one plain token per line, the same shape streamdown shows before a result

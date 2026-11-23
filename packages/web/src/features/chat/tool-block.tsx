@@ -3,33 +3,68 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
 import { InlineImages } from "./inline-images";
-import { useToolSlotOutput, useToolSlotStatus } from "./thread-context";
+import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "./thread-context";
 import {
+  formatCount,
   toolResultImages,
   toolResultText,
   type ToolCallPart,
   type ToolResultMessage,
 } from "./transcript-model";
 
-type ToolState = "running" | "done" | "error" | "unanswered";
+/**
+ * Where a call stands. `exited` is a shell command that finished with an exit code (the `run`
+ * tool's `details.exitCode`); `done` and `error` are every other finished call.
+ */
+export type ToolState =
+  | { readonly kind: "running" }
+  | { readonly kind: "exited"; readonly exitCode: number }
+  | { readonly kind: "done" }
+  | { readonly kind: "error" }
+  | { readonly kind: "unanswered" };
 
-const STATE_LABEL: Record<ToolState, string> = {
-  running: "Running",
-  done: "Done",
-  error: "Failed",
-  unanswered: "No result",
-};
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
-function StateIcon({ state }: { state: ToolState }) {
-  switch (state) {
+/** The exit code a shell tool put in its result's `details`, when it has one. */
+function exitCodeOf(result: ToolResultMessage): number | undefined {
+  const details: unknown = result.details;
+  if (!isRecord(details)) return undefined;
+  const code = details["exitCode"];
+  return typeof code === "number" ? code : undefined;
+}
+
+export function toolState(
+  result: ToolResultMessage | undefined,
+  slotStatus: string | undefined,
+): ToolState {
+  if (result === undefined) {
+    return slotStatus !== undefined && slotStatus !== "done"
+      ? { kind: "running" }
+      : { kind: "unanswered" };
+  }
+  const exitCode = exitCodeOf(result);
+  if (exitCode !== undefined) return { kind: "exited", exitCode };
+  return { kind: result.isError ? "error" : "done" };
+}
+
+function isFailure(state: ToolState): boolean {
+  return state.kind === "error" || (state.kind === "exited" && state.exitCode !== 0);
+}
+
+function stateLabel(state: ToolState): string {
+  switch (state.kind) {
     case "running":
-      return <Spinner className="size-3.5" />;
+      return "Running";
+    case "exited":
+      return `exit ${state.exitCode}`;
     case "done":
-      return <CheckIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+      return "Done";
     case "error":
-      return <CircleAlertIcon aria-hidden className="size-3.5 text-destructive" />;
+      return "Error";
     case "unanswered":
-      return <CircleDashedIcon aria-hidden className="size-3.5 text-muted-foreground" />;
+      return "No result";
     default: {
       const exhaustive: never = state;
       return exhaustive;
@@ -37,13 +72,38 @@ function StateIcon({ state }: { state: ToolState }) {
   }
 }
 
-function toolState(
-  result: ToolResultMessage | undefined,
-  slotStatus: string | undefined,
-): ToolState {
-  if (result !== undefined) return result.isError ? "error" : "done";
-  if (slotStatus !== undefined && slotStatus !== "done") return "running";
-  return "unanswered";
+function StateIcon({ state }: { state: ToolState }) {
+  if (state.kind === "running") return <Spinner className="size-3.5" />;
+  if (state.kind === "unanswered") {
+    return <CircleDashedIcon aria-hidden className="size-3.5" />;
+  }
+  return isFailure(state) ? (
+    <CircleAlertIcon aria-hidden className="size-3.5" />
+  ) : (
+    <CheckIcon aria-hidden className="size-3.5" />
+  );
+}
+
+/** Tools whose call is a shell command: the block reads `$ <command>`. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "run"]);
+
+/** Quotes an argv word that a shell would split or expand. */
+function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * The command line a shell tool ran: `bash`'s `command` string, or `run`'s `argv` joined the way a
+ * shell would read it. Undefined for any other tool or shape.
+ */
+export function shellCommand(call: ToolCallPart): string | undefined {
+  if (!SHELL_TOOLS.has(call.name)) return undefined;
+  const { command, argv } = call.arguments;
+  if (typeof command === "string") return command;
+  if (Array.isArray(argv) && argv.every((word) => typeof word === "string")) {
+    return argv.map(shellWord).join(" ");
+  }
+  return undefined;
 }
 
 /** The first string argument on one line (a command, a path, a query): enough to tell calls apart. */
@@ -54,25 +114,40 @@ export function summarizeArguments(args: Readonly<Record<string, unknown>>): str
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
+/** Monospace output: a fixed maximum height, scrolling inside. */
 const OUTPUT_CLASS =
-  "max-h-80 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap";
+  "max-h-80 overflow-auto rounded-md bg-code px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre";
 
-/** Output streamed by the tool while it runs (its `pi.live` slot). */
+/**
+ * Output streamed by the tool while it runs (its `pi.live` slot). The slot keeps the tail, so a
+ * note says how many earlier lines it dropped.
+ */
 function LiveToolOutput({ callId }: { callId: string }) {
   const output = useToolSlotOutput(callId);
+  const dropped = useToolSlotDroppedLines(callId);
   if (output === undefined || output === "") {
     return <p className="text-xs text-muted-foreground">No output yet.</p>;
   }
   return (
-    <pre className={OUTPUT_CLASS} aria-label="Output so far">
-      {output}
-    </pre>
+    <>
+      {dropped === 0 ? null : (
+        <p className="text-xs text-muted-foreground">
+          Showing the latest output; {formatCount(dropped)} earlier{" "}
+          {dropped === 1 ? "line was" : "lines were"} trimmed.
+        </p>
+      )}
+      <pre className={OUTPUT_CLASS} aria-label="Output so far">
+        {output}
+      </pre>
+    </>
   );
 }
 
 /**
- * One tool call (FR-30): collapsed by default; expanded, it shows the arguments and the result, or
- * the output streamed so far while the tool runs.
+ * One tool call (FR-30): a collapsed line, `$ <command>` for a shell tool or the tool's name and
+ * first argument otherwise, with its state (running, exit code, done, error). Expanded, the line
+ * wraps to the full command (or the arguments show), then the output, or the output streamed so
+ * far while the tool runs. Images the tool returned stay visible under the line.
  */
 export function ToolBlock({
   call,
@@ -83,40 +158,68 @@ export function ToolBlock({
 }) {
   const slotStatus = useToolSlotStatus(call.id);
   const state = toolState(result, slotStatus);
-  const summary = summarizeArguments(call.arguments);
+  const command = shellCommand(call);
+  const images = result === undefined ? [] : toolResultImages(result);
+  const failed = isFailure(state);
 
   return (
-    <Collapsible className="rounded-lg border bg-card/40" data-tool-state={state}>
-      <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+    <Collapsible
+      className="rounded-lg border bg-background/40"
+      data-tool-state={state.kind}
+      data-exit-code={state.kind === "exited" ? state.exitCode : undefined}
+    >
+      <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2 data-[state=open]:items-start rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <ChevronRightIcon
           aria-hidden
-          className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
+          className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:mt-0.5 group-data-[state=open]:rotate-90"
         />
-        <span className="shrink-0 font-mono font-medium">{call.name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-          {summary}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+        {command === undefined ? (
+          <>
+            <span className="shrink-0 font-mono text-[0.8125rem] font-medium">{call.name}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+              {summarizeArguments(call.arguments)}
+            </span>
+          </>
+        ) : (
+          // Truncated while closed; open, the line wraps to show the whole command.
+          <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] group-data-[state=open]:whitespace-pre-wrap group-data-[state=open]:[overflow-wrap:anywhere]">
+            <span aria-hidden className="text-muted-foreground select-none">
+              ${" "}
+            </span>
+            {command}
+          </span>
+        )}
+        <span
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums group-data-[state=open]:mt-0.5",
+            failed && "text-destructive",
+          )}
+        >
           <StateIcon state={state} />
-          <span className={cn(state === "error" && "text-destructive")}>{STATE_LABEL[state]}</span>
+          {stateLabel(state)}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-2 border-t px-3 py-2">
-        <pre className={OUTPUT_CLASS} aria-label="Arguments">
-          {JSON.stringify(call.arguments, null, 2)}
-        </pre>
+      {images.length === 0 ? null : (
+        <div className="px-3 pb-3">
+          <InlineImages images={images} label={`from ${call.name}`} />
+        </div>
+      )}
+      <CollapsibleContent className="flex flex-col gap-2 border-t px-3 py-3">
+        {command === undefined ? (
+          <pre className={OUTPUT_CLASS} aria-label="Arguments">
+            {JSON.stringify(call.arguments, null, 2)}
+          </pre>
+        ) : null}
         {result === undefined ? (
           <LiveToolOutput callId={call.id} />
         ) : (
-          <>
-            <pre
-              className={cn(OUTPUT_CLASS, result.isError && "text-destructive")}
-              aria-label="Result"
-            >
-              {toolResultText(result) || "(no text output)"}
-            </pre>
-            <InlineImages images={toolResultImages(result)} label={`from ${call.name}`} />
-          </>
+          // A nonzero exit is ordinary output (the code is in the line above); a tool error is red.
+          <pre
+            className={cn(OUTPUT_CLASS, state.kind === "error" && "text-destructive")}
+            aria-label="Result"
+          >
+            {toolResultText(result) || "(no text output)"}
+          </pre>
         )}
       </CollapsibleContent>
     </Collapsible>

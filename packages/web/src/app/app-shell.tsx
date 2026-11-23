@@ -1,31 +1,131 @@
 import { APP_NAME } from "@/app/app-name";
-import { Link } from "@tanstack/react-router";
-import { MessagesSquareIcon, NetworkIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useThreads } from "@/features/chat-list";
+import { cn } from "@/lib/utils";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { ArchiveIcon, EllipsisIcon, MessagesSquareIcon, NetworkIcon } from "lucide-react";
+import type { ComponentType, ReactNode } from "react";
 
-const navLinkClass =
-  "flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-muted-foreground transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 data-[status=active]:bg-accent data-[status=active]:text-foreground [@media(hover:hover)]:hover:text-foreground";
+type Section = "graph" | "chats";
 
-/** Top bar plus content. One layout for phone and desktop; the bar respects the notch. */
+const SECTION_TITLE: Record<Section, string> = { graph: "Graph", chats: "Chats" };
+
+/** The chat list and every thread belong to Chats; the graph routes (`/`, `/r/$rootId`) to Graph. */
+function sectionOf(pathname: string): Section {
+  return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
+}
+
+/** Threads that wait on the user (FR-12 `needs_you`), from the chat list the app already loads. */
+function useNeedsYouCount(): number {
+  const { data: threads } = useThreads(false);
+  return threads?.filter((thread) => thread.status.kind === "needs_you").length ?? 0;
+}
+
+function NavItem({
+  to,
+  label,
+  icon: Icon,
+  active,
+  badge = 0,
+  badgeLabel,
+}: {
+  to: "/" | "/chats";
+  label: string;
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  active: boolean;
+  badge?: number;
+  badgeLabel?: string;
+}) {
+  return (
+    <Link
+      to={to}
+      data-active={active ? "" : undefined}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-10 pointer-coarse:min-w-10 pointer-coarse:justify-center",
+        "data-active:bg-primary/12 data-active:text-primary",
+        "not-data-active:hover:text-foreground",
+      )}
+    >
+      <span className="relative flex">
+        <Icon aria-hidden className="size-4" />
+        {badge > 0 ? (
+          <span
+            aria-hidden
+            className="absolute -top-2.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        ) : null}
+      </span>
+      <span className="max-sm:sr-only">{label}</span>
+      {badge > 0 && badgeLabel !== undefined ? (
+        <span className="sr-only">, {badgeLabel}</span>
+      ) : null}
+    </Link>
+  );
+}
+
+/**
+ * Top bar plus content: the section title on the left, the nav and ⋯ on the right. One layout for
+ * phone and desktop; on a phone the nav keeps its icons and badges and drops the labels.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const section = sectionOf(pathname);
+  const needsYou = useNeedsYouCount();
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-10 border-b bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-2 px-[max(1rem,env(safe-area-inset-left))] sm:gap-6">
-          <Link to="/chats" className="flex items-center gap-2 font-semibold tracking-tight">
-            <span aria-hidden className="size-2.5 rounded-full bg-primary" />
-            {APP_NAME}
-          </Link>
-          <nav aria-label="Main" className="ml-auto flex items-center gap-1 sm:ml-0">
-            <Link to="/" className={navLinkClass} activeOptions={{ exact: true }}>
-              <NetworkIcon aria-hidden className="size-4" />
-              Graph
-            </Link>
-            <Link to="/chats" className={navLinkClass}>
-              <MessagesSquareIcon aria-hidden className="size-4" />
-              Chats
-            </Link>
+      <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]">
+        <div className="flex h-14 w-full items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-4 lg:pr-4 lg:pl-6">
+          <span className="min-w-0 truncate text-lg font-semibold tracking-tight">
+            {SECTION_TITLE[section]}
+          </span>
+          <nav aria-label="Main" className="ml-auto flex items-center gap-1">
+            <NavItem to="/" label="Graph" icon={NetworkIcon} active={section === "graph"} />
+            <NavItem
+              to="/chats"
+              label="Chats"
+              icon={MessagesSquareIcon}
+              active={section === "chats"}
+              badge={needsYou}
+              badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+            />
           </nav>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                aria-label="More"
+                className="text-muted-foreground pointer-coarse:size-10"
+              >
+                <EllipsisIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuLabel>{APP_NAME}</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  <Link to="/chats" search={{ archived: true }}>
+                    <ArchiveIcon aria-hidden />
+                    Archived chats
+                  </Link>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
       <main className="flex flex-1 flex-col pb-[env(safe-area-inset-bottom)]">{children}</main>

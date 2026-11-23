@@ -1,6 +1,7 @@
 import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
-import { AssistantParts } from "./message-rows";
+import { ASSISTANT_CARD, AssistantParts } from "./message-rows";
+import { cn } from "@/lib/utils";
 import { useLiveGeneration } from "./thread-context";
 import type { ToolResultMessage } from "./transcript-model";
 
@@ -16,8 +17,28 @@ export function LiveRow() {
   const retry = generation?.retry;
   const streamingText = content.some((part) => part.type === "text" && part.text !== "");
 
+  // Nothing generated yet (a tool runs, or the request is in flight): a status line, not an
+  // empty reply card.
+  if (content.length === 0 && retry === undefined) {
+    return (
+      <p
+        className="flex items-center gap-2 px-1 text-xs text-muted-foreground"
+        data-role="assistant"
+        role="status"
+        aria-busy="true"
+      >
+        <Spinner className="size-3.5" />
+        Working…
+      </p>
+    );
+  }
+
   return (
-    <article className="flex min-w-0 flex-col gap-3" data-role="assistant" aria-busy="true">
+    <article
+      className={cn(ASSISTANT_CARD, "flex min-w-0 flex-col gap-3")}
+      data-role="assistant"
+      aria-busy="true"
+    >
       <AssistantParts content={content} results={NO_RESULTS} streaming />
       {retry === undefined ? null : (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
