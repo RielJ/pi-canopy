@@ -3,9 +3,11 @@
  * they join the caller's open fork group (one is created when none is open, as Add branch does).
  *
  * - `dependsOnTitles` name siblings by exact title: branches of the open group or of the same call.
- *   They resolve with the shared `resolveDependsOnTitles`, and every resulting list is checked with
- *   the shared `validateDependsOn` (siblings only, no cycles) before anything is created, so a bad
- *   call creates nothing.
+ *   They resolve with the shared `resolveDependsOnTitles`, so every target is a sibling, and every
+ *   resulting list is checked with the shared `validateDependsOn` (no duplicates, no cycles) before
+ *   anything is created, so a bad call creates nothing. Only the call's own branches can depend on
+ *   a new branch, so a cycle can only run through them: the siblings are graph enough. `addBranch`
+ *   checks each list again against the whole root (FR-11).
  * - Branches are created through `BranchService.addBranch`, dependencies first. Each gets the
  *   request id `propose:<taskId>:<index>`, recorded in `canopy.branchRequests` in its creating
  *   commit. A rerun of the same call after a crash (same `api.taskId`) finds the branches it already
@@ -15,6 +17,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type Harness, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
   type DependencyNode,
+  type DependencyThread,
   formatDependsOnError,
   PROPOSE_THREADS_TOOL_NAME,
   type ProposedThread,
@@ -41,6 +44,9 @@ export type PlannedBranch = {
 export type ProposalPlan =
   | { readonly ok: true; readonly order: readonly PlannedBranch[] }
   | { readonly ok: false; readonly message: string };
+
+/** The shared root of the siblings `planProposal` checks; any constant works. */
+const GROUP_ROOT = "group";
 
 /** Placeholder id of the call's branch `index`; never a real thread id (those are decimal). */
 function placeholder(index: number): string {
@@ -86,15 +92,23 @@ export function planProposal(input: {
     resolved.push([...result.ids]);
   }
 
-  const nodes: DependencyNode[] = [
-    ...existing,
-    ...input.threads.map((_, index) => ({ id: idOf(index), dependsOn: resolved[index] ?? [] })),
+  // Siblings share one root and one parent, so the root and parent ids here are placeholders.
+  const sibling = (node: DependencyNode): DependencyThread => ({
+    ...node,
+    rootId: GROUP_ROOT,
+    parentId: null,
+  });
+  const nodes: DependencyThread[] = [
+    ...existing.map(sibling),
+    ...input.threads.map((_, index) =>
+      sibling({ id: idOf(index), dependsOn: resolved[index] ?? [] }),
+    ),
   ];
   for (const [index, thread] of input.threads.entries()) {
     const check = validateDependsOn({
-      threadId: idOf(index),
+      thread: { id: idOf(index), rootId: GROUP_ROOT },
       dependsOn: resolved[index] ?? [],
-      siblings: nodes,
+      threads: nodes,
     });
     if (!check.ok)
       return { ok: false, message: `"${thread.title}": ${formatDependsOnError(check.error)}` };

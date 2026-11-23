@@ -105,6 +105,15 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
     const g = graph({ threads: { a: doneDep, b: openDep } });
     expect(status({ dependsOn: ["a", "b"] }, {}, g)).toEqual({ kind: "waiting_on_sibling" });
   });
+  it("Waiting on sibling: a non-sibling dependency (another parent, FR-11) blocks the same way", () => {
+    const cousin = doc({ parentId: "9", lifecycle: "active" });
+    const g = graph({ threads: { c: cousin } });
+    expect(status({ lifecycle: "draft", dependsOn: ["c"] }, {}, g)).toEqual({
+      kind: "waiting_on_sibling",
+    });
+    const done = graph({ threads: { c: { ...cousin, lifecycle: "completed" } } });
+    expect(status({ lifecycle: "draft", dependsOn: ["c"] }, {}, done)).toEqual({ kind: "ready" });
+  });
   it("Ready: a dropped dependency no longer blocks (FR-12 note)", () => {
     const g = graph({ threads: { a: doc({ lifecycle: "dropped" }) } });
     expect(status({ lifecycle: "draft", dependsOn: ["a"] }, {}, g)).toEqual({ kind: "ready" });

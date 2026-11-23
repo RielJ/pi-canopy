@@ -313,12 +313,12 @@ describe("PATCH /threads/:id", () => {
     const missing = await call(booted, "PATCH", "/threads/999999", { requestId: "x", title: "y" });
     expect(missing.status).toBe(404);
     expect(apiErrorCode(missing.json)).toBe("not_found");
-    const deps = await call(booted, "PATCH", `/threads/${root.id}`, {
+    const settings = await call(booted, "PATCH", `/threads/${root.id}`, {
       requestId: "x",
-      dependsOn: [],
+      settings: { thinkingLevel: "high" },
     });
-    expect(deps.status).toBe(400);
-    expect(apiErrorCode(deps.json)).toBe("bad_request");
+    expect(settings.status).toBe(400);
+    expect(apiErrorCode(settings.json)).toBe("bad_request");
     const empty = await call(booted, "PATCH", `/threads/${root.id}`, { requestId: "x" });
     expect(empty.status).toBe(400);
   });

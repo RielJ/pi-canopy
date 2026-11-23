@@ -107,6 +107,25 @@ describe("buildGraph", () => {
     expect(unblocks).toEqual({ "1": 1, "2": 0, "3": 0, "4": 0 });
   });
 
+  it("draws and counts dependencies on non-siblings: a cousin and the parent (FR-11, FR-13)", () => {
+    // Root 1 has branches 2 and 3; 4 is a branch of 3. 2 depends on its cousin 4; 4 on its parent 3.
+    const tree = buildGraph(
+      projectionOf([
+        thread("1", { kind: "head", parentId: null }),
+        thread("2", { dependsOn: ["4"] }),
+        thread("3", {}),
+        thread("4", { parentId: "3", dependsOn: ["3"] }),
+      ]),
+      options,
+    );
+    const unblocks = Object.fromEntries([...tree.nodes.values()].map((n) => [n.id, n.unblocks]));
+    expect(unblocks).toEqual({ "1": 0, "2": 0, "3": 2, "4": 1 });
+    expect([...tree.edges.keys()].filter((id) => id.startsWith("dependency:")).sort()).toEqual([
+      "dependency:3:4",
+      "dependency:4:2",
+    ]);
+  });
+
   it("labels heads, drafts and threads, and leaves deleted threads and their edges out", () => {
     const labels = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.label]));
     expect(labels).toEqual({
