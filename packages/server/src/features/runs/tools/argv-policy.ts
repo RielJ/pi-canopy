@@ -66,7 +66,16 @@ type OptionRules = {
   readonly long: readonly string[];
   /** Short option letters rejected anywhere in a `-abc` cluster. */
   readonly short: string;
+  /**
+   * Options whose next argument is a pattern, not a path, so it skips the option and path checks.
+   * Only commands where the option really takes a value may list it: for `git blame`, `-e` is the
+   * boolean `--show-email`, and skipping the next token would let `--contents=/etc/passwd` through.
+   */
+  readonly patternOptions?: readonly string[];
 };
+
+/** `-e <pattern>` / `--regexp <pattern>` for `git grep` and `rg`. */
+const PATTERN_OPTIONS = ["-e", "--regexp"] as const;
 
 /** Options every allowed git subcommand rejects. */
 const GIT_COMMON: OptionRules = {
@@ -93,6 +102,7 @@ const GIT_EXTRA: Readonly<Record<GitSubcommand, OptionRules>> = {
   grep: {
     long: ["open-files-in-pager", "file"], // run a pager program; read patterns from a file
     short: "Of",
+    patternOptions: PATTERN_OPTIONS,
   },
 };
 
@@ -106,10 +116,8 @@ const RG_RULES: OptionRules = {
     "ignore-file", // read an arbitrary file
   ],
   short: "Lf",
+  patternOptions: PATTERN_OPTIONS,
 };
-
-/** Options whose next argument is a pattern, not a path. */
-const PATTERN_OPTIONS = new Set(["-e", "--regexp"]);
 
 function deniedOption(token: string, rules: OptionRules): string | undefined {
   if (token.startsWith("--")) {
@@ -158,7 +166,7 @@ function checkArgs(
       const denied = deniedOption(token, rules);
       if (denied !== undefined)
         return { ok: false, reason: `Option ${denied} is not allowed (${token}).` };
-      if (PATTERN_OPTIONS.has(token)) nextIsPattern = true;
+      if (rules.patternOptions?.includes(token) === true) nextIsPattern = true;
       continue;
     }
     if (escapesLexically(token)) {
@@ -227,6 +235,7 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
     const checked = checkArgs(rest, {
       long: [...GIT_COMMON.long, ...extra.long],
       short: GIT_COMMON.short + extra.short,
+      patternOptions: extra.patternOptions,
     });
     if (!checked.ok) return checked;
     return {
