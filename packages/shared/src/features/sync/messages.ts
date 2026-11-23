@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GraphEdgeSchema, GraphNodeSchema } from "../api";
+import { ForkGroupViewSchema, GraphEdgeSchema, GraphNodeSchema } from "../api";
 
 /**
  * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the
@@ -89,6 +89,20 @@ export const ThreadOpsMessageSchema = z.object({
 });
 export type ThreadOpsMessage = z.infer<typeof ThreadOpsMessageSchema>;
 
+/**
+ * The fork groups of thread `id` for its transcript group cards (FR-8) and composer banner (FR-10,
+ * `composerBanner`). Sent on the `thread` topic: once after the subscribe's first `thread.value`,
+ * then again on every change to a group or to any of its branch rows (title, status,
+ * `canComplete`). Each message replaces the whole list; groups are in creation order. An empty
+ * `groups` array means the thread has no fork groups; the field is never omitted.
+ */
+export const ThreadForksMessageSchema = z.object({
+  type: z.literal("thread.forks"),
+  id: z.string().min(1),
+  groups: z.array(ForkGroupViewSchema),
+});
+export type ThreadForksMessage = z.infer<typeof ThreadForksMessageSchema>;
+
 /** A protocol or subscription error. Auth failures close the socket instead. */
 export const ServerErrorMessageSchema = z.object({
   type: z.literal("error"),
@@ -103,6 +117,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   GraphPatchMessageSchema,
   ThreadValueMessageSchema,
   ThreadOpsMessageSchema,
+  ThreadForksMessageSchema,
   ServerErrorMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

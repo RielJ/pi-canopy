@@ -7,6 +7,7 @@ import {
   ServerMessageSchema,
   SubscribeMessageSchema,
   SyncTopicSchema,
+  ThreadForksMessageSchema,
   ThreadOpsMessageSchema,
   ThreadValueMessageSchema,
   UnsubscribeMessageSchema,
@@ -81,6 +82,34 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { type: "thread.ops", id: "" },
   },
   {
+    name: "thread.forks",
+    schema: ThreadForksMessageSchema,
+    valid: {
+      type: "thread.forks",
+      id: "t1",
+      groups: [
+        {
+          id: "g1",
+          anchorEntryId: "e1",
+          state: "open",
+          settled: 1,
+          total: 2,
+          branches: [
+            { id: "b1", title: "A", kind: "fork", status: { kind: "done" }, canComplete: false },
+            {
+              id: "b2",
+              title: "B",
+              kind: "side_quest",
+              status: { kind: "discussing" },
+              canComplete: true,
+            },
+          ],
+        },
+      ],
+    },
+    invalid: { type: "thread.forks", id: "t1" },
+  },
+  {
     name: "error",
     schema: ServerErrorMessageSchema,
     valid: { type: "error", code: "not_found", message: "no thread t9" },
@@ -106,5 +135,16 @@ describe("sync schemas", () => {
       "thread.ops",
     );
     expect(ServerMessageSchema.safeParse({ type: "auth", token: "t" }).success).toBe(false);
+  });
+
+  it("routes thread.forks through ServerMessageSchema and requires groups", () => {
+    const forks = cases.find((c) => c.name === "thread.forks");
+    expect(ServerMessageSchema.parse(forks?.valid).type).toBe("thread.forks");
+    expect(ServerMessageSchema.parse({ type: "thread.forks", id: "t1", groups: [] })).toEqual({
+      type: "thread.forks",
+      id: "t1",
+      groups: [],
+    });
+    expect(ServerMessageSchema.safeParse({ type: "thread.forks", id: "t1" }).success).toBe(false);
   });
 });

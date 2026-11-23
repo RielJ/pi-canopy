@@ -119,6 +119,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       case "thread.ops":
         threadFor(message.id)?.applyOps(message.ops);
         return;
+      case "thread.forks":
+        // M2 web wires this into the thread store
+        return;
       case "error":
         if (message.subscription?.topic === "thread") {
           threadFor(message.subscription.id)?.fail(message.message);

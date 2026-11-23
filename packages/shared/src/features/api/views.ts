@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ForkGroupStateSchema,
   RepoSchema,
   THREAD_STATUS_PRECEDENCE,
   ThreadKindSchema,
@@ -80,6 +81,73 @@ export const GraphEdgeSchema = z.object({
   target: z.string(),
 });
 export type GraphEdge = z.infer<typeof GraphEdgeSchema>;
+
+/** One branch row of a transcript group card (FR-8). */
+export const ForkBranchViewSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  /** Branches are forks or side quests, never heads (FR-2, FR-3). */
+  kind: ThreadKindSchema.exclude(["head"]),
+  /** Derived by the server's `deriveStatus` (FR-12); the row's status chip. */
+  status: ThreadStatusSchema,
+  /**
+   * Whether the row shows an enabled Complete button: true when `POST /threads/:id/complete` would
+   * start a completion turn now. The server decides; the client only renders it.
+   */
+  canComplete: z.boolean(),
+});
+export type ForkBranchView = z.infer<typeof ForkBranchViewSchema>;
+
+/**
+ * A fork group as the parent transcript renders it (FR-8): the card sits at `anchorEntryId` and
+ * shows "Fork · settled/total settled", a `state` chip, and one row per branch in group order.
+ * Add branch and Cancel fork apply while `state` is `open`. Everything the card and the FR-10
+ * composer banner need is here; no second lookup.
+ */
+export const ForkGroupViewSchema = z
+  .object({
+    id: z.string().min(1),
+    anchorEntryId: z.string().min(1),
+    state: ForkGroupStateSchema,
+    /** Branches with lifecycle `completed` or `dropped` (FR-9, `isSettledLifecycle`). */
+    settled: z.int().min(0),
+    /** Every branch in the group; equals `branches.length`. */
+    total: z.int().min(0),
+    branches: z.array(ForkBranchViewSchema),
+  })
+  .refine((g) => g.total === g.branches.length, {
+    message: "total must equal the number of branches",
+    path: ["total"],
+  })
+  .refine((g) => g.settled <= g.total, {
+    message: "settled must not exceed total",
+    path: ["settled"],
+  });
+export type ForkGroupView = z.infer<typeof ForkGroupViewSchema>;
+
+/** FR-10 composer banner: shown while the parent has an open fork group. */
+export type ComposerBanner = {
+  readonly kind: "waiting_on_branches";
+  readonly groupId: string;
+  /** Branches of the open group that are not settled. */
+  readonly openBranches: number;
+};
+
+/**
+ * The FR-10 banner for a parent, computed from its `thread.forks` groups: the open group's
+ * `total - settled`, or null when no group is open (FR-7 allows at most one).
+ */
+export function composerBanner(groups: readonly ForkGroupView[]): ComposerBanner | null {
+  const open = groups.find((g) => g.state === "open");
+  if (open === undefined) return null;
+  return { kind: "waiting_on_branches", groupId: open.id, openBranches: open.total - open.settled };
+}
+
+/** FR-10 banner text. Replying stays allowed. */
+export function formatComposerBanner(banner: ComposerBanner): string {
+  const branches = banner.openBranches === 1 ? "branch" : "branches";
+  return `Waiting on ${banner.openBranches} open ${branches} — you can still reply here anytime`;
+}
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({
