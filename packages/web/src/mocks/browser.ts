@@ -3,8 +3,8 @@ import { sampleData } from "./fixtures";
 import { createMockApi } from "./handlers";
 
 /**
- * Dev-only mock of the server API (`VITE_MSW=1 npm run dev`). Starts signed in with sample data;
- * a sent message gets a canned reply streamed over `/ws`.
+ * Dev-only mock of the server API (`just mock`, which sets `VITE_MSW=1`). Starts signed in with
+ * sample data; a sent message gets a canned reply streamed over `/ws`.
  * `/pair#ott=dev` also works, to try the pairing flow.
  */
 export async function startMockWorker(): Promise<void> {

@@ -8,7 +8,7 @@ default:
 
 # Install dependencies from the lockfile.
 install:
-    npm ci
+    pnpm install --frozen-lockfile
 
 # Server (watch mode) and web dev server together. Ctrl-C stops both.
 [parallel]
@@ -16,35 +16,35 @@ dev: server web
 
 # Server only, in watch mode, on 127.0.0.1:7420. Prints a pairing link at startup.
 server:
-    npm run dev -w @pi-canopy/server
+    pnpm --filter @pi-canopy/server dev
 
 # Web dev server only, on 127.0.0.1:5173. Needs `just server` for live data.
 web:
-    npm run dev -w @pi-canopy/web
+    pnpm --filter @pi-canopy/web dev
 
 # Web app against mock API handlers (msw). No server needed.
 mock:
-    VITE_MSW=1 npm run dev -w @pi-canopy/web
+    VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
 # Typecheck, lint, format check and tests: the gate every slice commit passes.
 check: typecheck lint fmt-check test
 
 typecheck:
-    npm run typecheck
+    pnpm run typecheck
 
 lint:
-    npm run lint
+    pnpm run lint
 
 fmt:
-    npm run fmt
+    pnpm run fmt
 
 fmt-check:
-    npm run fmt:check
+    pnpm run fmt:check
 
 # All tests, or one path: `just test packages/web`.
 test *args:
-    npx vitest run {{args}}
+    pnpm exec vitest run {{args}}
 
 # Production build of the web app.
 build:
-    npm run build -w @pi-canopy/web
+    pnpm --filter @pi-canopy/web build

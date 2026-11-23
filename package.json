@@ -1,12 +1,10 @@
 {
   "name": "pi-canopy",
   "private": true,
-  "workspaces": [
-    "packages/*"
-  ],
   "type": "module",
+  "packageManager": "pnpm@12.16.1",
   "scripts": {
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "pnpm -r typecheck",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

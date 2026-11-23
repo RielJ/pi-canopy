@@ -1,0 +1,27 @@
+packages:
+  - packages/*
+
+# pnpm refuses versions published less than a day ago (minimumReleaseAge,
+# default 1440 minutes), including versions already in the lockfile. These
+# exact versions came over from package-lock.json when the repo moved to pnpm
+# on 2026-11-23 and were under a day old then. Later versions of the same
+# packages still wait the full day. The entries can go after
+# 2026-11-24 16:00 UTC.
+minimumReleaseAgeExclude:
+  - "@tanstack/query-core@5.108.4"
+  - "@tanstack/react-query@5.108.4"
+  - "@tanstack/react-store@0.11.4"
+  - "@tanstack/store@0.11.3"
+  - caniuse-lite@1.0.30001827
+  - hono@4.13.21
+  - lucide-react@1.78.0
+  - rettime@0.11.13
+  - until-async@3.0.3
+
+# Install scripts pnpm blocks by default. None is needed: @google/genai's is a
+# no-op echo, protobufjs's only prints a version-scheme warning, and esbuild's
+# only checks the binary that @esbuild/<platform> already provides.
+allowBuilds:
+  "@google/genai": false
+  esbuild: false
+  protobufjs: false

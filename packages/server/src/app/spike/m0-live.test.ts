@@ -1,6 +1,6 @@
 /**
  * M0.4 live spike (spec §11 "Spike results"): real requests through Pi Durable 1.6.0 with the user's pi
- * credentials. Skipped unless `PI_CANOPY_LIVE=1`, so `npm test` stays offline.
+ * credentials. Skipped unless `PI_CANOPY_LIVE=1`, so `pnpm test` stays offline.
  *
  * Proves, per provider (Anthropic, OpenAI Codex):
  * 1. The Harness boots with the pi-canopy `CredentialStore` and capped `Models` over the real `~/.pi/agent`
