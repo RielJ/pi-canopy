@@ -1,0 +1,229 @@
+/**
+ * Run state per thread for the thread projection (spec §5.3, §12.3): whether a run is active, why
+ * the last run failed, and whether the thread needs the user. It is the projection's
+ * `ThreadRuntimeSource`; every transition calls `projection.runtimeChanged(threadId)`.
+ *
+ * Sources, all public pi-durable API:
+ * - `pi.live` (`LiveDoc`, `dist/harness/live.d.ts:144-183`): `run` is present exactly while busy;
+ *   `runFailure` says why the newest run ended without an answer and is removed when a run starts.
+ * - Transcript entries (`dist/entries.d.ts`): a `pi.user` entry is placed user input; an `ask_user`
+ *   tool result means the agent asked; a final assistant answer finishes a turn.
+ * - One session-wide `observeCommits` observer (`dist/types.d.ts:1040-1046`, `:1135`) carries both,
+ *   as the projection does (spec §5.3): no observer per conversation.
+ *
+ * At boot each known thread is read once (`snapshot(LiveDoc)` and its newest entries); commits that
+ * land during that read are buffered and applied after it, so none is lost.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import {
+  AssistantEntry,
+  type CommitPublication,
+  type ConversationId,
+  type EntryRecord,
+  type Harness,
+  LiveDoc,
+  ToolResultEntry,
+  UserEntry,
+} from "@earendil-works/pi-durable";
+import type { NeedsYouMode } from "@pi-canopy/shared";
+import type { Logger } from "pino";
+import { z } from "zod";
+import {
+  IDLE_RUNTIME,
+  type NeedsYouCause,
+  type ThreadProjection,
+  type ThreadRuntime,
+} from "@/features/threads";
+import { ASK_USER_TOOL_NAME } from "./ask-user";
+
+/** The part of `ThreadRuntime` this tracker owns. */
+export type RunState = Pick<ThreadRuntime, "run" | "lastRunFailure" | "needsYou">;
+
+export const IDLE_RUN_STATE: RunState = { run: "idle", lastRunFailure: null, needsYou: null };
+
+/** Ends that are the user's own doing, not failures: the status goes back to idle (FR-22). */
+const NOT_A_FAILURE: ReadonlySet<string> = new Set(["aborted", "reset"]);
+
+/** The `pi.live` fields read here. Parsed, not cast: the stored value is a `JsonObject`. */
+const LiveFieldsSchema = z.object({
+  run: z.unknown().optional(),
+  runFailure: z.object({ reason: z.string(), detail: z.string().optional() }).optional(),
+});
+
+/** Pure: `run` and `lastRunFailure` from a `pi.live` value. */
+export function runFromLive(value: unknown): Pick<RunState, "run" | "lastRunFailure"> {
+  const parsed = LiveFieldsSchema.safeParse(value ?? {});
+  if (!parsed.success) return { run: "idle", lastRunFailure: null };
+  const { run, runFailure } = parsed.data;
+  const failure =
+    runFailure === undefined || NOT_A_FAILURE.has(runFailure.reason)
+      ? null
+      : runFailure.detail === undefined
+        ? runFailure.reason
+        : `${runFailure.reason}: ${runFailure.detail}`;
+  return { run: run === undefined ? "idle" : "active", lastRunFailure: failure };
+}
+
+/**
+ * Pure: `needsYou` after one more transcript entry (§12.3). User input clears it; an `ask_user`
+ * result sets `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it.
+ */
+export function needsYouAfter(
+  current: NeedsYouCause | null,
+  entry: EntryRecord,
+  mode: NeedsYouMode,
+): NeedsYouCause | null {
+  if (UserEntry.is(entry)) return null;
+  const message = entry.model?.[0];
+  if (ToolResultEntry.is(entry)) {
+    return message?.role === "toolResult" && message.toolName === ASK_USER_TOOL_NAME
+      ? "ask_user"
+      : current;
+  }
+  if (AssistantEntry.is(entry) && mode === "text" && current === null) {
+    return message?.role === "assistant" && message.stopReason === "stop"
+      ? "turn_finished"
+      : current;
+  }
+  return current;
+}
+
+function sameState(a: RunState, b: RunState): boolean {
+  return a.run === b.run && a.lastRunFailure === b.lastRunFailure && a.needsYou === b.needsYou;
+}
+
+export type RunTracker = {
+  /** Resolves once every thread known at start was read. */
+  ready(): Promise<void>;
+  /** The projection's runtime source. */
+  runtime(threadId: string): ThreadRuntime;
+  stop(): void;
+};
+
+/** Entries read per thread at boot to find its Needs-you state. */
+const BOOT_ENTRIES = 100;
+
+type Pending = {
+  readonly entries: EntryRecord[];
+  /** The newest `pi.live` value seen while booting, per conversation. */
+  readonly live: Map<string, unknown>;
+};
+
+export function createRunTracker({
+  harness,
+  projection,
+  needsYouMode,
+  log,
+  context,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  /** The global Needs-you mode (§12.3). Root and thread overrides come with thread settings. */
+  needsYouMode: () => NeedsYouMode;
+  log: Logger;
+  context: Context;
+}): RunTracker {
+  const states = new Map<string, RunState>();
+  /** Newest entry folded per conversation, so a buffered entry is applied once. */
+  const lastEntry = new Map<string, number>();
+  let pending: Pending | undefined = { entries: [], live: new Map() };
+  const liveKind = LiveDoc.definition.kind;
+
+  function set(key: string, next: RunState): void {
+    const before = states.get(key) ?? IDLE_RUN_STATE;
+    if (sameState(before, next)) return;
+    states.set(key, next);
+    projection.runtimeChanged(key);
+  }
+
+  function applyLive(key: string, value: unknown): void {
+    set(key, { ...(states.get(key) ?? IDLE_RUN_STATE), ...runFromLive(value) });
+  }
+
+  function applyEntry(entry: EntryRecord): void {
+    const key = String(entry.conversationId);
+    const seen = lastEntry.get(key);
+    if (seen !== undefined && entry.id <= seen) return;
+    lastEntry.set(key, entry.id);
+    const before = states.get(key) ?? IDLE_RUN_STATE;
+    set(key, { ...before, needsYou: needsYouAfter(before.needsYou, entry, needsYouMode()) });
+  }
+
+  function advance(publication: CommitPublication): void {
+    for (const change of publication.changes) {
+      if (change.type === "entry") {
+        if (pending === undefined) applyEntry(change.value);
+        else pending.entries.push(change.value);
+      } else if (
+        change.type === "document" &&
+        change.kind === "change" &&
+        change.record.kind === liveKind &&
+        change.conversationId !== undefined
+      ) {
+        const key = String(change.conversationId);
+        if (pending === undefined) applyLive(key, change.value);
+        else pending.live.set(key, change.value);
+      }
+    }
+  }
+
+  const observation = harness.observeCommits({
+    advance: (publication) => {
+      try {
+        advance(publication);
+      } catch (err) {
+        log.error({ err }, "run tracker failed on a commit");
+      }
+    },
+    end: () => undefined,
+  });
+
+  async function loadThread(conversationId: ConversationId): Promise<void> {
+    const key = String(conversationId);
+    const conversation = await harness.conversation(conversationId, context);
+    if (conversation === undefined) return;
+    const live = await harness.snapshot(LiveDoc, conversationId, context);
+    const page = await conversation.entries(
+      { order: "descending" },
+      BOOT_ENTRIES,
+      undefined,
+      context,
+    );
+    const mode = needsYouMode();
+    let needsYou: NeedsYouCause | null = null;
+    for (const entry of [...page.items].reverse()) needsYou = needsYouAfter(needsYou, entry, mode);
+    const newest = page.items[0];
+    if (newest !== undefined) lastEntry.set(key, newest.id);
+    set(key, { ...runFromLive(live), needsYou });
+  }
+
+  const booted = (async () => {
+    await projection.ready();
+    for (const thread of projection.threads()) {
+      if (thread.doc.deletedAt !== undefined) continue;
+      try {
+        await loadThread(thread.conversationId);
+      } catch (err) {
+        log.error({ err, threadId: thread.id }, "run tracker could not read a thread");
+      }
+    }
+    const buffered = pending;
+    pending = undefined;
+    if (buffered === undefined) return;
+    for (const entry of buffered.entries) applyEntry(entry);
+    // Observed publications arrive in commit order, so the newest one seen is the current value.
+    for (const [key, value] of buffered.live) applyLive(key, value);
+  })();
+  booted.catch((err: unknown) => log.error({ err }, "run tracker boot failed"));
+
+  return {
+    ready: () => booted,
+    runtime(threadId) {
+      const state = states.get(threadId);
+      return state === undefined ? IDLE_RUNTIME : { ...IDLE_RUNTIME, ...state };
+    },
+    stop() {
+      observation.detach();
+    },
+  };
+}

@@ -1,0 +1,349 @@
+/**
+ * Slice M1.6 acceptance tests through a real server and Harness on temp SQLite, with the scripted
+ * faux provider (spec §12.6). The crash test (AC-1) is in `crash.test.ts`.
+ */
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Message } from "@earendil-works/pi-ai";
+import type { EntryRecord } from "@earendil-works/pi-durable";
+import { ApiErrorSchema, CreateRootResponseSchema } from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  answer,
+  callTools,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+  toolResultTexts,
+} from "@/lib/durable/testing/scripted-provider";
+import { PendingFirstMessages } from "@/features/threads";
+import { CANOPY_CONTEXT_SECTION_KEY } from "./canopy-context";
+import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
+import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TempRepo;
+let provider: ScriptedProvider;
+const open: RunsServer[] = [];
+
+beforeEach(async () => {
+  dir = await tempDir("pi-canopy-runs-");
+  await mkdir(join(dir, "data"), { recursive: true });
+  repo = await createTempRepo(join(dir, "repo"));
+  await repo.write("README.md", "hello canopy\nsecond line\n");
+  repo.commit("initial");
+  provider = createScriptedProvider();
+});
+
+afterEach(async () => {
+  for (const booted of open.splice(0)) await booted.server.close();
+  await removeDir(dir);
+});
+
+async function boot(options: Partial<Parameters<typeof bootRunsServer>[0]> = {}) {
+  const booted = await bootRunsServer({ dir, provider: provider.provider, ...options });
+  open.push(booted);
+  return booted;
+}
+
+async function shutdown(booted: RunsServer): Promise<void> {
+  await booted.server.close();
+  open.splice(open.indexOf(booted), 1);
+}
+
+let requestCount = 0;
+function nextRequestId(): string {
+  requestCount += 1;
+  return `req-${requestCount}`;
+}
+
+async function createRoot(booted: RunsServer, message?: string): Promise<string> {
+  const res = await callApi(booted, "POST", "/roots", {
+    requestId: nextRequestId(),
+    title: "Canopy root",
+    repoPath: repo.path,
+    ...(message === undefined ? {} : { message }),
+  });
+  expect(res.status).toBe(201);
+  return CreateRootResponseSchema.parse(res.json).root.id;
+}
+
+async function send(
+  booted: RunsServer,
+  threadId: string,
+  text: string,
+  requestId = nextRequestId(),
+) {
+  return callApi(booted, "POST", `/threads/${threadId}/messages`, { requestId, text });
+}
+
+async function entries(booted: RunsServer, threadId: string): Promise<readonly EntryRecord[]> {
+  const thread = booted.threads.projection().thread(threadId);
+  if (thread === undefined) throw new Error(`no thread ${threadId}`);
+  const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
+  if (conversation === undefined) throw new Error(`no conversation ${threadId}`);
+  return (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;
+}
+
+function userTexts(list: readonly EntryRecord[]): string[] {
+  return list.flatMap((entry) => {
+    const message = entry.model?.[0];
+    if (entry.kind !== "pi.user" || message?.role !== "user") return [];
+    return [
+      typeof message.content === "string" ? message.content : JSON.stringify(message.content),
+    ];
+  });
+}
+
+function answers(list: readonly EntryRecord[]): string[] {
+  return list.flatMap((entry) => {
+    const message = entry.model?.[0];
+    if (message?.role !== "assistant" || message.stopReason !== "stop") return [];
+    return [message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")];
+  });
+}
+
+function status(booted: RunsServer, threadId: string) {
+  return booted.threads.projection().status(threadId);
+}
+
+async function waitIdle(booted: RunsServer, threadId: string): Promise<void> {
+  const thread = booted.threads.projection().thread(threadId);
+  if (thread === undefined) throw new Error(`no thread ${threadId}`);
+  const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
+  await conversation?.waitForIdle(ctx);
+}
+
+/** Every section patch in a request's system messages, in order. */
+function sectionPatches(messages: readonly Message[]): Record<string, string | null>[] {
+  return messages.flatMap((m) =>
+    m.role === "system" && m.sections !== undefined ? [m.sections] : [],
+  );
+}
+
+describe("auth", () => {
+  it("every runs route returns 401 without a session", async () => {
+    const booted = await boot();
+    const anonymous = { server: booted.server, token: "" };
+    const routes: [string, unknown][] = [
+      ["/threads/1/messages", { requestId: "r", text: "hi" }],
+      ["/threads/1/abort", { requestId: "r" }],
+    ];
+    for (const [path, body] of routes) {
+      const res = await callApi(anonymous, "POST", path, body);
+      expect({ path, status: res.status }).toEqual({ path, status: 401 });
+    }
+  });
+});
+
+describe("POST /threads/:id/messages", () => {
+  it("answers 202 and runs; the same requestId twice gives one user entry", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("first answer"));
+
+    const res = await send(booted, threadId, "hello", "same-request");
+    expect(res).toEqual({ status: 202, json: { ok: true } });
+    const again = await send(booted, threadId, "hello", "same-request");
+    expect(again.status).toBe(202);
+    await waitIdle(booted, threadId);
+
+    const list = await entries(booted, threadId);
+    expect(userTexts(list)).toEqual(["hello"]);
+    expect(answers(list)).toEqual(["first answer"]);
+    expect(provider.requests).toHaveLength(1);
+    expect(status(booted, threadId)).toEqual({ kind: "idle" });
+  });
+
+  it("rejects build mode, unknown threads and empty messages", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const build = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
+      requestId: nextRequestId(),
+      text: "build it",
+      mode: "build",
+    });
+    expect(build.status).toBe(400);
+    expect(ApiErrorSchema.parse(build.json).error.code).toBe("bad_request");
+
+    const unknown = await send(booted, "999999", "hi");
+    expect(unknown.status).toBe(404);
+
+    const empty = await send(booted, threadId, "   ");
+    expect(empty.status).toBe(400);
+    expect(provider.requests).toHaveLength(0);
+  });
+});
+
+describe("POST /threads/:id/abort", () => {
+  it("stops a run, and the status goes back to idle", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    // The scripted step cannot see the abort signal; pi-ai's faux provider checks it once the step
+    // resolves, before streaming. `abort` waits for idle, so the step has to finish on its own.
+    provider.enqueue(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return answer("too late");
+    });
+
+    expect((await send(booted, threadId, "think hard")).status).toBe(202);
+    await vi.waitFor(() => expect(status(booted, threadId)).toEqual({ kind: "discussing" }));
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+
+    const res = await callApi(booted, "POST", `/threads/${threadId}/abort`, {
+      requestId: nextRequestId(),
+    });
+    expect(res).toEqual({ status: 200, json: { ok: true } });
+    expect(status(booted, threadId)).toEqual({ kind: "idle" });
+    expect(answers(await entries(booted, threadId))).toEqual([]);
+  });
+
+  it("404s for an unknown thread", async () => {
+    const booted = await boot();
+    const res = await callApi(booted, "POST", "/threads/424242/abort", {
+      requestId: nextRequestId(),
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("Needs you (§12.3)", () => {
+  it("ask_user makes the status needs_you, and a reply clears it", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(callTools(toolCall("ask_user", { question: "Which branch?" }, "ask-1")));
+
+    expect((await send(booted, threadId, "plan it")).status).toBe(202);
+    await waitIdle(booted, threadId);
+    expect(status(booted, threadId)).toEqual({ kind: "needs_you", cause: "ask_user" });
+    // `terminate` ended the run without another request.
+    expect(provider.requests).toHaveLength(1);
+
+    provider.enqueue(answer("thanks"));
+    expect((await send(booted, threadId, "main")).status).toBe(202);
+    await waitIdle(booted, threadId);
+    expect(status(booted, threadId)).toEqual({ kind: "idle" });
+  });
+
+  it("survives a restart", async () => {
+    const first = await boot();
+    const threadId = await createRoot(first);
+    provider.enqueue(callTools(toolCall("ask_user", { question: "Which branch?" }, "ask-1")));
+    await send(first, threadId, "plan it");
+    await waitIdle(first, threadId);
+    await shutdown(first);
+
+    const second = await boot();
+    await second.threads.projection().ready();
+    await vi.waitFor(() =>
+      expect(status(second, threadId)).toEqual({ kind: "needs_you", cause: "ask_user" }),
+    );
+  });
+
+  it("text mode sets needs_you on every finished turn", async () => {
+    const booted = await boot({ needsYouMode: "text" });
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("done talking"));
+    await send(booted, threadId, "hi");
+    await waitIdle(booted, threadId);
+    expect(status(booted, threadId)).toEqual({ kind: "needs_you", cause: "turn_finished" });
+  });
+});
+
+describe("first message (FR-1)", () => {
+  it("is sent right after the root is created, once", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("hi back"));
+    const threadId = await createRoot(booted, "first words");
+    await vi.waitFor(async () =>
+      expect(userTexts(await entries(booted, threadId))).toHaveLength(1),
+    );
+    await waitIdle(booted, threadId);
+    const list = await entries(booted, threadId);
+    expect(userTexts(list)).toEqual(["first words"]);
+    expect(answers(list)).toEqual(["hi back"]);
+    expect(
+      await booted.server.harness.snapshot(PendingFirstMessages, threadId, ctx),
+    ).toBeUndefined();
+  });
+
+  it("is sent after a restart when the server stopped before sending it", async () => {
+    const before = await boot({ withRuns: false });
+    const threadId = await createRoot(before, "left pending");
+    expect(await before.server.harness.snapshot(PendingFirstMessages, threadId, ctx)).toEqual(
+      expect.objectContaining({ text: "left pending" }),
+    );
+    await shutdown(before);
+
+    provider.enqueue(answer("got it"));
+    const after = await boot();
+    await vi.waitFor(async () =>
+      expect(answers(await entries(after, threadId))).toEqual(["got it"]),
+    );
+    expect(userTexts(await entries(after, threadId))).toEqual(["left pending"]);
+    expect(
+      await after.server.harness.snapshot(PendingFirstMessages, threadId, ctx),
+    ).toBeUndefined();
+
+    // A further restart sends nothing again.
+    await shutdown(after);
+    const again = await boot();
+    await again.threads.projection().ready();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(userTexts(await entries(again, threadId))).toEqual(["left pending"]);
+    expect(provider.requests).toHaveLength(1);
+  });
+});
+
+describe("canopy.context (FR-19)", () => {
+  it("renders the root and is byte-identical across turns", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("one"), answer("two"));
+    await send(booted, threadId, "turn one");
+    await waitIdle(booted, threadId);
+    await send(booted, threadId, "turn two");
+    await waitIdle(booted, threadId);
+
+    expect(provider.requests).toHaveLength(2);
+    const first = sectionPatches(provider.requests[0]!.messages);
+    expect(first).toHaveLength(1);
+    const context = first[0]?.[CANOPY_CONTEXT_SECTION_KEY];
+    expect(context).toContain('Root: "Canopy root"');
+    expect(context).toContain(`repository ${repo.path}`);
+    expect(sectionPatches(provider.requests[1]!.messages)).toEqual(first);
+    // The second request starts with the first request's messages, unchanged.
+    expect(provider.requests[1]!.messages.slice(0, provider.requests[0]!.messages.length)).toEqual(
+      provider.requests[0]!.messages,
+    );
+  });
+});
+
+describe("discuss tools", () => {
+  it("a discuss run calls read, grep, run and recall", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      callTools(
+        toolCall("read", { path: "README.md" }, "c-read"),
+        toolCall("grep", { pattern: "canopy" }, "c-grep"),
+        toolCall("run", { argv: ["git", "log", "--oneline"] }, "c-run"),
+      ),
+      callTools(toolCall("recall", { match: "git log" }, "c-recall")),
+      answer("looked around"),
+    );
+    await send(booted, threadId, "look at the repo");
+    await waitIdle(booted, threadId);
+
+    expect(provider.requests).toHaveLength(3);
+    const [read, grep, run] = toolResultTexts(provider.requests[1]!);
+    expect(read).toContain("hello canopy");
+    expect(grep).toContain("README.md");
+    expect(run).toContain("initial");
+    const recall = toolResultTexts(provider.requests[2]!).at(-1);
+    expect(recall).toContain("git log");
+    expect(answers(await entries(booted, threadId))).toEqual(["looked around"]);
+  });
+});

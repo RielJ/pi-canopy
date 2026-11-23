@@ -1,0 +1,180 @@
+/**
+ * Sending, aborting, and the first message of a new root (spec §5.4, FR-20, FR-22).
+ *
+ * - Send: `Conversation.submit({ type: "input", requestId })` (pi-durable `dist/harness/types.d.ts:31-33`
+ *   `SubmissionDraft.requestId`, `:854-880` `submit`). A retried submission with the same
+ *   `requestId` returns the existing one (pi-durable README "A retried submission with the same
+ *   `requestId` returns the existing submission"), so a retried request adds nothing. `submit`
+ *   resolves on durable admission, not when the run ends. Discuss runs are not queued by
+ *   pi-canopy (FR-20); input to a busy conversation waits in its own `pi.inbox` as a follow-up.
+ * - Abort: `Conversation.abort()` (`dist/harness/types.d.ts:917-921`) withdraws queued inputs,
+ *   aborts the run, and resolves once the conversation is idle.
+ * - First message: `POST /roots` stores it in `PendingFirstMessages`. It is admitted and the member
+ *   retired in one commit (`submit(tx, draft)`, `dist/harness/types.d.ts:881-891`), so a crash
+ *   either sends it or leaves it pending for the next boot, and its `requestId` keeps a retry from
+ *   sending it twice.
+ * - Threads made before this feature existed have no model and no `maxTurns` (`conversationCreated`
+ *   never ran for them). Before a send, the fields still unset get `threadDefaults`.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import type { ImageContent, Models, TextContent } from "@earendil-works/pi-ai";
+import {
+  type AgentChange,
+  type Conversation,
+  configure,
+  type Harness,
+  type Tx,
+  type UserInput,
+} from "@earendil-works/pi-durable";
+import { fitImages } from "@earendil-works/pi-durable/images/fit";
+import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
+import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import type { ImageAttachment } from "@pi-canopy/shared";
+import type { Logger } from "pino";
+import { PendingFirstMessages, type ThreadProjection } from "@/features/threads";
+
+export type SendInput = {
+  readonly requestId: string;
+  readonly text: string;
+  readonly images?: readonly ImageAttachment[];
+};
+
+export type SendResult =
+  | { readonly kind: "accepted" }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "conflict"; readonly message: string };
+
+export type MessageService = {
+  send(threadId: string, input: SendInput): Promise<SendResult>;
+  abort(threadId: string): Promise<SendResult>;
+  /** Send and retire the thread's pending first message, if it has one. Idempotent. */
+  sendPendingFirstMessage(threadId: string): Promise<void>;
+};
+
+export function createMessageService({
+  harness,
+  projection,
+  models,
+  log,
+  context,
+  threadDefaults,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  models: Models;
+  log: Logger;
+  context: Context;
+  /** What `conversationCreated` sets on a new thread. */
+  threadDefaults: () => AgentChange;
+}): MessageService {
+  let images: Promise<ImageProcessor> | undefined;
+
+  type Target =
+    | { readonly kind: "ok"; readonly conversation: Conversation }
+    | Exclude<SendResult, { kind: "accepted" }>;
+
+  async function target(threadId: string): Promise<Target> {
+    await projection.ready();
+    const thread = projection.thread(threadId);
+    if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+    if (thread.doc.lifecycle !== "active") {
+      return { kind: "conflict", message: `The thread is ${thread.doc.lifecycle}` };
+    }
+    const conversation = await harness.conversation(thread.conversationId, context);
+    return conversation === undefined ? { kind: "not_found" } : { kind: "ok", conversation };
+  }
+
+  /** The `threadDefaults` fields the conversation's agent does not have yet; `undefined` when none. */
+  async function missingDefaults(conversation: Conversation): Promise<AgentChange | undefined> {
+    const agent = await conversation.agent(context);
+    const defaults = threadDefaults();
+    const change: AgentChange = {
+      ...(agent.model === undefined && defaults.model != null ? { model: defaults.model } : {}),
+      ...(agent.maxTurns === undefined && defaults.maxTurns != null
+        ? { maxTurns: defaults.maxTurns }
+        : {}),
+    };
+    return Object.keys(change).length === 0 ? undefined : change;
+  }
+
+  async function submitWithDefaults(
+    conversation: Conversation,
+    submit: (tx: Tx) => Promise<void>,
+  ): Promise<void> {
+    const change = await missingDefaults(conversation);
+    await harness.commit(async (tx) => {
+      if (change !== undefined) await configure(tx, conversation.id, change);
+      await submit(tx);
+    }, context);
+  }
+
+  /** The user content: text, then images fitted to the thread model's limits. */
+  async function content(conversation: Conversation, input: SendInput): Promise<UserInput> {
+    if (input.images === undefined || input.images.length === 0) return input.text;
+    const parts: (TextContent | ImageContent)[] = [];
+    if (input.text.length > 0) parts.push({ type: "text", text: input.text });
+    for (const image of input.images) {
+      parts.push({ type: "image", data: image.data, mimeType: image.mimeType });
+    }
+    const ref = (await conversation.agent(context)).model;
+    const model = ref === undefined ? undefined : models.getModel(ref.provider, ref.modelId);
+    images ??= createNodePhotonImages();
+    const fitted = await fitImages(parts, imageLimits(model), await images);
+    if (fitted.kind === "unchanged") return parts;
+    const notes = fitted.notes.map((note): TextContent => ({ type: "text", text: note }));
+    return [...fitted.content, ...notes];
+  }
+
+  async function sendPendingOnce(threadId: string): Promise<void> {
+    const pending = await harness.snapshot(PendingFirstMessages, threadId, context);
+    if (pending === undefined) return;
+    const thread = projection.thread(threadId);
+    if (thread === undefined) return;
+    const conversation = await harness.conversation(thread.conversationId, context);
+    if (conversation === undefined) return;
+    await submitWithDefaults(conversation, async (tx) => {
+      await conversation.submit(tx, {
+        type: "input",
+        content: pending.text,
+        requestId: pending.requestId,
+      });
+      await tx.retireDoc(PendingFirstMessages, threadId);
+    });
+    log.info({ threadId }, "sent the first message");
+  }
+
+  // One first-message send per thread at a time: a boot scan and a projection upsert can race.
+  const inFlight = new Map<string, Promise<void>>();
+
+  return {
+    async send(threadId, input) {
+      const found = await target(threadId);
+      if (found.kind !== "ok") return found;
+      const draft = await content(found.conversation, input);
+      await submitWithDefaults(found.conversation, async (tx) => {
+        await found.conversation.submit(tx, {
+          type: "input",
+          content: draft,
+          requestId: input.requestId,
+        });
+      });
+      return { kind: "accepted" };
+    },
+    async abort(threadId) {
+      await projection.ready();
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const conversation = await harness.conversation(thread.conversationId, context);
+      if (conversation === undefined) return { kind: "not_found" };
+      await conversation.abort(context);
+      return { kind: "accepted" };
+    },
+    sendPendingFirstMessage(threadId) {
+      const running = inFlight.get(threadId);
+      if (running !== undefined) return running;
+      const run = sendPendingOnce(threadId).finally(() => inFlight.delete(threadId));
+      inFlight.set(threadId, run);
+      return run;
+    },
+  };
+}

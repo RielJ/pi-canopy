@@ -1,0 +1,88 @@
+/**
+ * Test helpers for the runs feature: a full server (auth, models, threads, runs) on a temp
+ * directory whose only model provider is a scripted faux one. No network.
+ */
+import { join } from "node:path";
+import type { Provider } from "@earendil-works/pi-ai/models";
+import type { NeedsYouMode } from "@pi-canopy/shared";
+import { pino } from "pino";
+import { networkConfigFor, serverPathsFor } from "@/app/config";
+import { type CanopyServer, createServer } from "@/app/create-server";
+import type { ServerFeature } from "@/app/feature";
+import { modelsFeature } from "@/app/models-feature";
+import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
+import { createThreadsFeature, type ThreadsFeature } from "@/features/threads";
+import { createRunsFeature } from "../feature";
+
+export type RunsServer = {
+  readonly server: CanopyServer;
+  readonly threads: ThreadsFeature;
+  readonly token: string;
+  readonly dataDir: string;
+};
+
+/**
+ * Boot on `dir`, reusing what an earlier boot left there. `withRuns: false` leaves the runs
+ * feature out, as a server from before M1.6 would.
+ */
+export async function bootRunsServer({
+  dir,
+  provider,
+  modelId = "faux-1",
+  needsYouMode = "ask_user",
+  withRuns = true,
+}: {
+  dir: string;
+  provider: Provider;
+  modelId?: string;
+  needsYouMode?: NeedsYouMode;
+  withRuns?: boolean;
+}): Promise<RunsServer> {
+  const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
+  const agentDir = join(dir, "pi-agent");
+  await writeJson(join(agentDir, "settings.json"), {
+    defaultProvider: provider.id,
+    defaultModel: modelId,
+  });
+  const threads = createThreadsFeature();
+  const features: ServerFeature[] = [modelsFeature, threads];
+  if (withRuns) {
+    features.push(
+      createRunsFeature({ threads, needsYouMode: () => needsYouMode, cavemanMode: "off" }),
+    );
+  }
+  const server = await createServer({
+    paths,
+    modelsPaths: {
+      authJson: join(agentDir, "auth.json"),
+      modelsJson: join(agentDir, "models.json"),
+      settingsJson: join(agentDir, "settings.json"),
+      canopyConfigJson: paths.configJson,
+    },
+    network: networkConfigFor({ port: 7420 }),
+    features,
+    log: pino({ level: "silent" }),
+    authContext: EMPTY_AUTH_CONTEXT,
+    providers: () => [provider],
+  });
+  const { token } = await pair(server);
+  return { server, threads, token, dataDir: paths.dataDir };
+}
+
+/** One `/api` request; `token: ""` sends none. */
+export async function callApi(
+  { server, token }: Pick<RunsServer, "server" | "token">,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method,
+    headers: {
+      ...(token === "" ? {} : { authorization: `Bearer ${token}` }),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, json: await res.json() };
+}

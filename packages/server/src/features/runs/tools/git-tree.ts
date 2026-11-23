@@ -36,6 +36,30 @@ export type GitResult<T> =
 
 const GIT_TIMEOUT_MS = 30_000;
 
+/**
+ * The full commit id for `abbreviated`, a hex object id of 4 or more characters (threads store the
+ * root's `baseSha` as `git rev-parse --short` output). `undefined` when the input is not hex, or it
+ * does not name exactly one commit in `repoPath`.
+ */
+export async function resolveCommit(
+  repoPath: string,
+  abbreviated: string,
+  context: Context,
+): Promise<CommitSha | undefined> {
+  // Hex only, so the argument can be neither an option nor a ref name.
+  if (!/^[0-9a-f]{4,64}$/.test(abbreviated)) return undefined;
+  const result = await capture({
+    argv: safeGitArgv("rev-parse", ["--verify", "--quiet", `${abbreviated}^{commit}`]),
+    cwd: repoPath,
+    maxStdoutBytes: 1024,
+    timeoutMs: GIT_TIMEOUT_MS,
+    context,
+  });
+  if (result.kind === "failed" || result.exitCode !== 0) return undefined;
+  const sha = result.stdout.toString("utf8").trim();
+  return isCommitSha(sha) ? sha : undefined;
+}
+
 function kindOf(mode: string): TreeEntryKind {
   if (mode === "040000") return "directory";
   if (mode === "120000") return "symlink";
