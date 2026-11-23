@@ -10,9 +10,10 @@ import {
   useReactFlow,
   type Node,
 } from "@xyflow/react";
-import { NetworkIcon } from "lucide-react";
+import { NetworkIcon, SearchXIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -22,13 +23,21 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphState, useGraphSubscription, type GraphSync } from "@/features/sync";
+import {
+  activeFilterCount,
+  keptKey,
+  keptThreadIds,
+  matchesFilter,
+  type ThreadFilter,
+} from "./filter";
 import { GraphContext, createGraphViewStore, type GraphContextValue } from "./graph-context";
 import { lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
+import { GraphFilter } from "./graph-filter";
 import { GraphToolbar } from "./graph-toolbar";
 import { useRoots } from "./queries";
-import type { GraphSearch } from "./search";
+import { compactSearch, type GraphSearch } from "./search";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 
@@ -63,6 +72,15 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
       : navigate({ to: "/r/$rootId", params: { rootId: target }, search: kept }));
   };
 
+  const { view: _view, focus: _focus, ...filter } = search;
+  /** Filter changes replace the history entry: a reload keeps them, Back skips each keystroke. */
+  const setFilter = (next: ThreadFilter) => {
+    const search = compactSearch({ ...next, view: _view, focus: _focus });
+    void (rootId === undefined
+      ? navigate({ to: "/", search, replace: true })
+      : navigate({ to: "/r/$rootId", params: { rootId }, search, replace: true }));
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
       <GraphToolbar
@@ -71,12 +89,16 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         currentRootTitle={headTitle}
         onSelectRoot={showRoot}
         onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
-      />
+      >
+        <GraphFilter filter={filter} onChange={setFilter} />
+      </GraphToolbar>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
         <GraphCanvas
           // A new root gets a fresh canvas, so it fits the view again.
           key={graph.key}
           graph={graph}
+          filter={filter}
+          onClearFilter={() => setFilter({})}
           onOpenThread={(node) =>
             void navigate({
               to: "/r/$rootId/t/$threadId",
@@ -90,29 +112,51 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   );
 }
 
+const NO_FILTER: ThreadFilter = {};
+
 type Layout = LayoutResult & { readonly edges: ThreadFlowEdge[] };
 
 /** The canvas for one graph subscription, without routing; tests render this. */
 export function GraphCanvas({
   graph,
+  filter = NO_FILTER,
+  onClearFilter,
   onOpenThread,
   onThreadActions,
 }: {
   graph: GraphSync;
+  /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
+  filter?: ThreadFilter;
+  onClearFilter?: () => void;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
   const topology = useGraphState(graph, (s) => s.topology);
+  const hideSettled = filter.hideSettled === true;
+  // "Hide settled" is the one filter that changes topology: a thread settling under it is a
+  // layout change, so the kept set (as a string) is a layout input. Off, this is always "".
+  const kept = useGraphState(graph, (s) => keptKey(keptThreadIds(s.nodes, { hideSettled })));
+  const anyMatch = useGraphState(graph, (s) => {
+    if (activeFilterCount(filter) === 0) return true;
+    for (const node of s.nodes.values()) if (matchesFilter(node, filter)) return true;
+    return s.nodes.size === 0;
+  });
   const [layout, setLayout] = useState<Layout | null>(null);
 
-  // Layout runs on topology changes only (spec §6.7): a status change never moves a card.
+  // Layout runs on topology changes only (spec §6.7): a status change never moves a card, and
+  // the dimming filters never rerun it.
   useEffect(() => {
     if (!loaded) return;
     let current = true;
-    const { nodes, edges } = graph.store.getState();
-    const flowEdges = [...edges.values()].map((edge): ThreadFlowEdge => ({
+    const state = graph.store.getState();
+    const keep = keptThreadIds(state.nodes, { hideSettled });
+    const nodes = [...state.nodes.values()].filter((node) => keep?.has(node.id) ?? true);
+    const edges = [...state.edges.values()].filter(
+      (edge) => (keep?.has(edge.source) ?? true) && (keep?.has(edge.target) ?? true),
+    );
+    const flowEdges = edges.map((edge): ThreadFlowEdge => ({
       id: edge.id,
       type: "thread",
       source: edge.source,
@@ -124,15 +168,14 @@ export function GraphCanvas({
       ariaRole: "presentation",
       domAttributes: { "aria-hidden": true },
     }));
-    void layoutGraph({ elk: layoutEngine(), nodes: nodes.values(), edges: edges.values() }).then(
-      (result) => {
-        if (current) setLayout({ ...result, edges: flowEdges });
-      },
-    );
+    void layoutGraph({ elk: layoutEngine(), nodes, edges }).then((result) => {
+      if (current) setLayout({ ...result, edges: flowEdges });
+    });
     return () => {
       current = false;
     };
-  }, [graph, loaded, topology]);
+    // `kept` is read through `keep`; it is here so a change to the kept set reruns the layout.
+  }, [graph, loaded, topology, hideSettled, kept]);
 
   if (error !== undefined) {
     return (
@@ -148,6 +191,24 @@ export function GraphCanvas({
         <Spinner />
         Laying out the graph…
       </div>
+    );
+  }
+  if (!anyMatch) {
+    return (
+      <Empty className="min-h-0 flex-1">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <SearchXIcon />
+          </EmptyMedia>
+          <EmptyTitle>No threads match</EmptyTitle>
+          <EmptyDescription>Change the filter or clear it to see every thread.</EmptyDescription>
+        </EmptyHeader>
+        {onClearFilter === undefined ? null : (
+          <Button type="button" variant="outline" onClick={onClearFilter}>
+            Clear filter
+          </Button>
+        )}
+      </Empty>
     );
   }
   if (layout.positions.size === 0) {
@@ -168,6 +229,7 @@ export function GraphCanvas({
       <Canvas
         graph={graph}
         layout={layout}
+        filter={filter}
         onOpenThread={onOpenThread}
         onThreadActions={onThreadActions}
       />
@@ -178,16 +240,28 @@ export function GraphCanvas({
 function Canvas({
   graph,
   layout,
+  filter,
   onOpenThread,
   onThreadActions,
 }: {
   graph: GraphSync;
   layout: Layout;
+  filter: ThreadFilter;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
   const flow = useReactFlow<ThreadFlowNode, ThreadFlowEdge>();
-  const [view] = useState(createGraphViewStore);
+  const [view] = useState(() => {
+    const store = createGraphViewStore();
+    store.setState({ filter });
+    return store;
+  });
+  // The route hands over a fresh object each render; only a different filter re-renders the cards.
+  useEffect(() => {
+    if (JSON.stringify(view.getState().filter) !== JSON.stringify(filter)) {
+      view.setState({ filter });
+    }
+  }, [filter, view]);
   // Latest props for the stable context callbacks below.
   const latest = useRef({ layout, onOpenThread, onThreadActions, flow });
   useEffect(() => {

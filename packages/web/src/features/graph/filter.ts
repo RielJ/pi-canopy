@@ -118,6 +118,20 @@ export function matchesFilter(
   return true;
 }
 
+/** An edge matches when both ends do; an end not in the graph yet counts as matching. */
+export function edgeMatchesFilter(
+  nodes: ReadonlyMap<string, Pick<GraphNode, "title" | "status" | "mode">>,
+  edge: { readonly source: string; readonly target: string },
+  filter: ThreadFilter,
+): boolean {
+  const from = nodes.get(edge.source);
+  const to = nodes.get(edge.target);
+  return (
+    (from === undefined || matchesFilter(from, filter)) &&
+    (to === undefined || matchesFilter(to, filter))
+  );
+}
+
 /**
  * The threads "Hide settled" keeps: every unsettled thread, plus each ancestor (by `parentId`)
  * that connects one to its root, settled or not. Returns null when "Hide settled" is off, which

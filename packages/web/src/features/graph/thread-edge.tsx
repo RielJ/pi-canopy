@@ -2,7 +2,9 @@ import type { GraphEdge, ThreadStatus } from "@pi-canopy/shared";
 import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
 import { useGraphState } from "@/features/sync";
 import { statusTone } from "@/features/threads";
+import { useStore } from "zustand";
 import { cn } from "@/lib/utils";
+import { edgeMatchesFilter } from "./filter";
 import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
 export type ThreadFlowEdge = Edge<{ kind: GraphEdge["kind"] }, "thread">;
@@ -38,7 +40,11 @@ export function ThreadEdge({
 }: EdgeProps<ThreadFlowEdge>) {
   const { graph, view } = useGraphContext();
   const tone = useGraphState(graph, (s) => edgeTone(s.nodes.get(target)?.status));
-  const emphasis = useEdgeEmphasis(view, source, target);
+  const filter = useStore(view, (s) => s.filter);
+  const matched = useGraphState(graph, (s) =>
+    edgeMatchesFilter(s.nodes, { source, target }, filter),
+  );
+  const emphasis = useEdgeEmphasis(view, source, target, matched);
   const [path] = getBezierPath({
     sourceX,
     sourceY,

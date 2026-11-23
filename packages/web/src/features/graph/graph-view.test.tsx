@@ -4,6 +4,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGraphSync } from "@/features/sync";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
+import type { ThreadFilter } from "./filter";
 import { GraphCanvas } from "./graph-view";
 
 // Reduced motion on: jsdom can't run d3-zoom's animated pan (it yields NaN transforms).
@@ -44,7 +45,7 @@ vi.mock("./layout-engine", () => {
   return { layoutEngine: () => elk };
 });
 
-function setup() {
+function setup(filter: ThreadFilter = {}) {
   const graph = createGraphSync("r1");
   //       head
   //     a      b      (b depends on a)
@@ -88,12 +89,26 @@ function setup() {
   );
   const onOpenThread = vi.fn<(node: { id: string; rootId: string }) => void>();
   const onThreadActions = vi.fn<(threadId: string) => void>();
-  render(
+  const onClearFilter = vi.fn<() => void>();
+  const ui = (current: ThreadFilter) => (
     <div style={{ display: "flex", flexDirection: "column", width: 1200, height: 800 }}>
-      <GraphCanvas graph={graph} onOpenThread={onOpenThread} onThreadActions={onThreadActions} />
-    </div>,
+      <GraphCanvas
+        graph={graph}
+        filter={current}
+        onClearFilter={onClearFilter}
+        onOpenThread={onOpenThread}
+        onThreadActions={onThreadActions}
+      />
+    </div>
   );
-  return { graph, onOpenThread, onThreadActions };
+  const { rerender } = render(ui(filter));
+  return {
+    graph,
+    onOpenThread,
+    onThreadActions,
+    onClearFilter,
+    setFilter: (next: ThreadFilter) => rerender(ui(next)),
+  };
 }
 
 const card = (name: RegExp) => screen.getByRole("button", { name });
@@ -198,5 +213,75 @@ describe("GraphCanvas", () => {
     await waitFor(() => expect(card(/Delta/)).toBeInTheDocument());
     expect(spy.mock.calls.length).toBeGreaterThan(calls);
     spy.mockRestore();
+  });
+
+  describe("thread filter", () => {
+    // jsdom renders no edges (handles have no size); `edgeMatchesFilter` is covered in filter.test.
+    it("dims the cards that don't match, without a new layout", async () => {
+      const { layoutEngine } = await import("./layout-engine");
+      const spy = vi.spyOn(layoutEngine(), "layout");
+      const { setFilter } = setup();
+      await waitFor(() => expect(card(/^Thread Alpha/)).toBeInTheDocument());
+      const calls = spy.mock.calls.length;
+      setFilter({ q: "alpha" });
+      await waitFor(() => expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "dim"));
+      expect(card(/^Thread Alpha/)).toHaveAttribute("data-emphasis", "normal");
+      expect(card(/^Head Root/)).toHaveAttribute("data-emphasis", "dim");
+      setFilter({ status: ["running", "done"] });
+      await waitFor(() => expect(card(/^Thread Gamma/)).toHaveAttribute("data-emphasis", "normal"));
+      expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "dim");
+      expect(spy.mock.calls.length).toBe(calls);
+      spy.mockRestore();
+    });
+
+    it("removes settled threads under Hide settled, and lays out again", async () => {
+      const { graph, setFilter } = setup();
+      await waitFor(() => expect(card(/^Thread Gamma, Done/)).toBeInTheDocument());
+      setFilter({ hideSettled: true });
+      await waitFor(() => expect(screen.queryByRole("button", { name: /Gamma/ })).toBeNull());
+      expect(card(/^Thread Alpha/)).toBeInTheDocument();
+      // A thread that settles while the filter is on leaves the canvas too.
+      act(() =>
+        graph.applyPatch(
+          graphPatch({
+            upsertNodes: [
+              graphNode("b", {
+                parentId: "head",
+                kind: "fork",
+                label: "DRAFT",
+                title: "Beta",
+                status: { kind: "dropped" },
+              }),
+            ],
+          }),
+        ),
+      );
+      await waitFor(() => expect(screen.queryByRole("button", { name: /Beta/ })).toBeNull());
+      setFilter({});
+      await waitFor(() => expect(card(/^Thread Gamma/)).toBeInTheDocument());
+    });
+
+    it("keeps a settled head that a visible thread needs, dimmed", async () => {
+      const { graph, setFilter } = setup({ hideSettled: true });
+      act(() =>
+        graph.applyPatch(
+          graphPatch({
+            upsertNodes: [graphNode("head", { title: "Root", status: { kind: "done" } })],
+          }),
+        ),
+      );
+      await waitFor(() => expect(card(/^Head Root, Done/)).toHaveAttribute("data-emphasis", "dim"));
+      expect(card(/^Thread Alpha/)).toHaveAttribute("data-emphasis", "normal");
+      setFilter({});
+      await waitFor(() => expect(card(/^Head Root/)).toHaveAttribute("data-emphasis", "normal"));
+    });
+
+    it("says no threads match, with a way to clear the filter", async () => {
+      const user = userEvent.setup();
+      const { onClearFilter } = setup({ q: "nothing like this" });
+      await user.click(await screen.findByRole("button", { name: "Clear filter" }));
+      expect(screen.getByText("No threads match")).toBeInTheDocument();
+      expect(onClearFilter).toHaveBeenCalledOnce();
+    });
   });
 });
