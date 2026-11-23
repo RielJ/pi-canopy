@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type {
   AuthOperationOptions,
@@ -9,6 +8,7 @@ import type {
   CredentialStore,
 } from "@earendil-works/pi-ai";
 import lockfile from "proper-lockfile";
+import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 
 /**
@@ -275,26 +275,16 @@ async function acquireLock({
   }
 }
 
+/**
+ * Write `data` to `target` through a temp file in the same directory, fsync, and rename.
+ * An explicit `mode` makes write-file-atomic chmod the temp file to exactly 0600 (umask-proof) instead of copying
+ * the old file's mode (write-file-atomic 8.0.0 `lib/index.js:96-108,136-142`).
+ */
 async function writeAtomic({ target, data }: { target: string; data: AuthFileData }) {
-  const temp = join(
-    dirname(target),
-    `.${basename(target)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
-  );
-  try {
-    const handle = await open(temp, "wx", FILE_MODE);
-    try {
-      await handle.writeFile(`${JSON.stringify(data, null, 2)}\n`, "utf8");
-      // The open mode is reduced by the umask; set it exactly.
-      await handle.chmod(FILE_MODE);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await rename(temp, target);
-  } catch (error) {
-    await rm(temp, { force: true });
-    throw error;
-  }
+  await writeFileAtomic(target, `${JSON.stringify(data, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: FILE_MODE,
+  });
 }
 
 function errorCode(error: unknown): string | undefined {

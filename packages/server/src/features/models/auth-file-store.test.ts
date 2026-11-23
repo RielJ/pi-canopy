@@ -1,4 +1,6 @@
 import {
+  chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -198,6 +200,46 @@ describe("createAuthFileCredentialStore", () => {
     });
     expect((await stat(path)).isFile()).toBe(true);
     expect(await readFile(path, "utf8")).toBe(await readFile(target, "utf8"));
+  });
+
+  it("keeps a symlink in another directory as a link and leaves no temp file in either directory", async () => {
+    const linkDir = join(dir, "links");
+    const realDir = join(dir, "real");
+    await mkdir(linkDir);
+    await mkdir(realDir);
+    const target = join(realDir, "auth.json");
+    const link = join(linkDir, "auth.json");
+    await writeFile(target, "{}", { mode: 0o644 });
+    await symlink("../real/auth.json", link);
+    const store = createAuthFileCredentialStore({ path: link });
+
+    await store.modify("p", async () => ({ type: "api_key", key: "k" }));
+
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(await readFile(target, "utf8"))).toEqual({
+      p: { type: "api_key", key: "k" },
+    });
+    expect(await fileMode(target)).toBe(0o600);
+    expect(await readdir(linkDir)).toEqual(["auth.json"]);
+    expect(await readdir(realDir)).toEqual(["auth.json"]);
+  });
+
+  it("writes 2-space JSON with a trailing newline", async () => {
+    await writeFile(path, "{}", { mode: 0o600 });
+    const store = createAuthFileCredentialStore({ path });
+    await store.modify("p", async () => ({ type: "api_key", key: "k" }));
+    expect(await readFile(path, "utf8")).toBe(
+      `${JSON.stringify({ p: { type: "api_key", key: "k" } }, null, 2)}\n`,
+    );
+  });
+
+  it("narrows a group- and world-writable file to 0600 on delete", async () => {
+    await writeFile(path, JSON.stringify({ p: { type: "api_key", key: "k" } }));
+    await chmod(path, 0o666);
+    const store = createAuthFileCredentialStore({ path });
+    await store.delete("p");
+    expect(await readJson()).toEqual({});
+    expect(await fileMode(path)).toBe(0o600);
   });
 
   it("stops before locking when the signal is already aborted", async () => {
