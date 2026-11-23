@@ -53,9 +53,15 @@ export type ThreadStatusKind = ThreadStatus["kind"];
 
 /**
  * Every status kind in `deriveStatus` precedence order, first match wins (FR-12).
- * The spec rows keep their FR-12 order. Placement of the §12 additions:
- * `completing` sits after `done` (it is a run, more specific than `discussing`), `behind_dep`
- * after `waiting_on_sibling`, and `idle` last (it replaces "not needs you").
+ * Placement that differs from the FR-12 table:
+ * - `completing` sits after `done` (it is a run, more specific than `discussing`).
+ * - `needs_you` sits above `behind_dep`, `waiting_on_sibling` and `ready`. A build thread with a
+ *   merge conflict usually still has open dependencies, and it must show Needs you (AC-7, FR-24).
+ *   A thread waiting on a sibling has not run, so it cannot have asked a question; one list beats
+ *   a special rule for the `merge_conflict` cause.
+ * - `behind_dep` sits above `waiting_on_sibling`: the thread can act now (re-sync), so it is the
+ *   more useful label.
+ * - `idle` is last (it replaces "not needs you").
  */
 export const THREAD_STATUS_PRECEDENCE = [
   "archived",
@@ -67,10 +73,10 @@ export const THREAD_STATUS_PRECEDENCE = [
   "queued",
   "failed",
   "waiting",
-  "waiting_on_sibling",
-  "behind_dep",
-  "ready",
   "needs_you",
+  "behind_dep",
+  "waiting_on_sibling",
+  "ready",
   "idle",
 ] as const satisfies readonly ThreadStatusKind[];
 
