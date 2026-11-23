@@ -1,0 +1,254 @@
+/**
+ * W10.1 and W10.6: the chat header's breadcrumbs (`Root › … › Parent › Current`, from the root
+ * graph topic), its subline (`model · Mode · execution`, `about <sha>` on a root) and the
+ * composer placeholder.
+ */
+import { graphNode, graphPatch } from "@/mocks/graph-mock";
+import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import type { ChatListItem, GraphNode, RootSummary, ServerMessage } from "@pi-canopy/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderApp } from "./render-app";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+  vi.unstubAllGlobals();
+});
+
+const ROOT = "root-1";
+
+function item(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem {
+  return {
+    id,
+    rootId: ROOT,
+    parentId: null,
+    kind: "fork",
+    title: `Thread ${id}`,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    messageCount: 1,
+    status: { kind: "idle" },
+    lastActivityAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+const threads: ChatListItem[] = [
+  item(ROOT, { kind: "head", title: "Maps and sets in Std" }),
+  item("syntax", { parentId: ROOT, title: "Syntax: literals and pattern matching" }),
+  item("match", { parentId: "syntax", title: "Map pattern matching in match" }),
+  item("guards", { parentId: "match", title: "Guards in map patterns", mode: "build" }),
+  item("leaf", { parentId: "guards", title: "Guard evaluation order" }),
+];
+
+function nodeOf(thread: ChatListItem, overrides: Partial<GraphNode> = {}): GraphNode {
+  return graphNode(thread.id, {
+    rootId: ROOT,
+    parentId: thread.parentId,
+    kind: thread.kind,
+    label: thread.kind === "head" ? "HEAD" : "THREAD",
+    title: thread.title,
+    mode: thread.mode,
+    modelShortName: "gemini-4-neon",
+    ...overrides,
+  });
+}
+
+const root: RootSummary = {
+  id: ROOT,
+  title: "Maps and sets in Std",
+  repo: { path: "/home/u/ship", baseBranch: "main", baseSha: "6df2a91c0ffee" },
+  createdAt: 1_700_000_000_000,
+  lastActivityAt: 1_700_000_000_000,
+  threadCount: threads.length,
+  statusCounts: {},
+};
+
+function open(threadId: string) {
+  const app = renderApp({
+    path: `/r/${ROOT}/t/${threadId}`,
+    api: {
+      signedIn: true,
+      roots: [root],
+      threads,
+      threadViews: Object.fromEntries(
+        threads.map((thread) => [thread.id, threadView({ entries: [userEntry(1, "Hi")] })]),
+      ),
+    },
+  });
+  server = app.server;
+  return app;
+}
+
+/**
+ * Sends the root's graph once the page has subscribed to it `subscribes` times, as the server
+ * would: each new chat page subscribes afresh and gets a `reset`.
+ */
+async function pushGraph(app: ReturnType<typeof open>, nodes: GraphNode[], subscribes = 1) {
+  const isGraphSubscribe = (message: unknown) =>
+    typeof message === "object" &&
+    message !== null &&
+    "type" in message &&
+    message.type === "subscribe" &&
+    "subscription" in message &&
+    JSON.stringify(message.subscription) === JSON.stringify({ topic: "graph", rootId: ROOT });
+  await waitFor(() =>
+    expect(
+      app.mock.state.sockets.flatMap((socket) => socket.received.filter(isGraphSubscribe)).length,
+    ).toBeGreaterThanOrEqual(subscribes),
+  );
+  const message: ServerMessage = graphPatch({ rootId: ROOT, reset: true, upsertNodes: nodes });
+  act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
+}
+
+function crumbs() {
+  return within(screen.getByRole("navigation", { name: "Thread path" }));
+}
+
+/** The visible crumb texts in order, `…` for the collapse button. */
+function crumbTexts(): string[] {
+  return crumbs()
+    .getAllByRole("listitem")
+    .map((li) => li.textContent ?? "");
+}
+
+describe("thread header", () => {
+  it("shows the path from the root to the thread, ancestors as links and the thread as the current page", async () => {
+    const app = open("match");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+
+    await waitFor(() =>
+      expect(crumbTexts()).toEqual([
+        "Maps and sets in Std",
+        "Syntax: literals and pattern matching",
+        "Map pattern matching in match",
+      ]),
+    );
+    expect(crumbs().getByRole("link", { name: "Maps and sets in Std" })).toHaveAttribute(
+      "href",
+      `/r/${ROOT}/t/${ROOT}`,
+    );
+    expect(
+      crumbs().getByRole("link", { name: "Syntax: literals and pattern matching" }),
+    ).toHaveAttribute("href", `/r/${ROOT}/t/syntax`);
+    const current = crumbs().getByText("Map pattern matching in match");
+    expect(current).toHaveAttribute("aria-current", "page");
+    expect(current.closest("a")).toBeNull();
+    expect(screen.getByText("gemini-4-neon · Discuss · parallel")).toBeVisible();
+    expect(screen.getByPlaceholderText("Discuss (parallel, off-queue)…")).toBeVisible();
+  });
+
+  it("walks leaf → parent → root by clicking crumbs; the root shows no crumbs, no Done and its base SHA", async () => {
+    const user = userEvent.setup();
+    const nodes = threads.map((thread) => nodeOf(thread));
+    const app = open("match");
+    await pushGraph(app, nodes);
+
+    await screen.findByRole("navigation", { name: "Thread path" });
+    await user.click(
+      await crumbs().findByRole("link", { name: "Syntax: literals and pattern matching" }),
+    );
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/syntax`));
+    await pushGraph(app, nodes, 2);
+    await waitFor(() =>
+      expect(crumbTexts()).toEqual([
+        "Maps and sets in Std",
+        "Syntax: literals and pattern matching",
+      ]),
+    );
+
+    await user.click(crumbs().getByRole("link", { name: "Maps and sets in Std" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/${ROOT}`));
+    await pushGraph(app, nodes, 3);
+    expect(
+      await screen.findByText("gemini-4-neon · Discuss · parallel · about 6df2a91"),
+    ).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "Thread path" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
+  });
+
+  it("collapses the middle of a long path into a … menu that links to the hidden threads", async () => {
+    const user = userEvent.setup();
+    const app = open("leaf");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+
+    await waitFor(() =>
+      expect(crumbTexts()).toEqual([
+        "Maps and sets in Std",
+        "…",
+        "Guards in map patterns",
+        "Guard evaluation order",
+      ]),
+    );
+    await user.click(crumbs().getByRole("button", { name: "Show 2 more threads in the path" }));
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((entry) => entry.textContent),
+    ).toEqual(["Syntax: literals and pattern matching", "Map pattern matching in match"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Map pattern matching in match" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/match`));
+  });
+
+  it("shows only … › parent › current on a phone", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query === "(max-width: 767px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const app = open("match");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+
+    await waitFor(() =>
+      expect(crumbTexts()).toEqual([
+        "…",
+        "Syntax: literals and pattern matching",
+        "Map pattern matching in match",
+      ]),
+    );
+  });
+
+  it("follows title changes from the graph topic", async () => {
+    const app = open("match");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+    await screen.findByRole("navigation", { name: "Thread path" });
+    await crumbs().findByRole("link", { name: "Syntax: literals and pattern matching" });
+
+    const [, syntax] = threads;
+    const renamed = graphPatch({
+      rootId: ROOT,
+      upsertNodes: [nodeOf(syntax!, { title: "Syntax only" })],
+    });
+    act(() => app.mock.state.sockets.forEach((socket) => socket.send(renamed)));
+    expect(await crumbs().findByRole("link", { name: "Syntax only" })).toBeVisible();
+  });
+
+  it("says Build (queued) in the placeholder and subline of a build thread", async () => {
+    const app = open("guards");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+    expect(await screen.findByText("gemini-4-neon · Build · queued")).toBeVisible();
+    expect(screen.getByPlaceholderText("Build (queued)…")).toBeVisible();
+  });
+});

@@ -1,4 +1,5 @@
 import {
+  useGraphSubscription,
   useSyncStatus,
   useThreadForks,
   useThreadSync,
@@ -22,6 +23,8 @@ import { ChatDropzone } from "./composer";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./origin-notice";
 import { JumpBar, Outline } from "./outline";
+import { ThreadCrumbs, useThreadPath } from "./thread-crumbs";
+import { composerPlaceholder } from "./thread-header";
 import { Transcript } from "./transcript";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
 
@@ -88,6 +91,8 @@ function ChatBody({
   const banner = composerBanner(groups);
   const origin = useOriginNotice(threadId);
   const thread = useThreadItem(threadId);
+  const path = useThreadPath(useGraphSubscription(rootId), threadId);
+  const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -108,6 +113,7 @@ function ChatBody({
             above={<JumpBar store={sync.store} />}
             banner={banner === null ? undefined : formatComposerBanner(banner)}
             startable={canStartBranch(thread)}
+            placeholder={composerPlaceholder(mode)}
             slots={{
               leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
               // On a phone Build and Done move into ⋯ (spec, Responsive).
@@ -139,6 +145,7 @@ function ChatBody({
                 )
               }
             />
+            <ThreadCrumbs path={path} />
             <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
           </ChatDropzone>
         </div>

@@ -36,7 +36,7 @@ const parent: ChatListItem = {
 
 /** The status chip in the chat's top bar. */
 function header() {
-  return within(screen.getByRole("heading", { level: 1 }).parentElement!);
+  return within(screen.getByRole("heading", { level: 1 }).closest<HTMLElement>("[data-top-bar]")!);
 }
 
 describe("chat header status", () => {

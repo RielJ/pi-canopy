@@ -54,7 +54,9 @@ async function openBranch(branch: ChatListItem) {
 
 /** The status chip in the chat's top bar. */
 function headerChip(name: string) {
-  return within(screen.getByRole("heading", { level: 1 }).parentElement!).findByText(name);
+  return within(
+    screen.getByRole("heading", { level: 1 }).closest<HTMLElement>("[data-top-bar]")!,
+  ).findByText(name);
 }
 
 describe("Start a draft branch (W5.1)", () => {

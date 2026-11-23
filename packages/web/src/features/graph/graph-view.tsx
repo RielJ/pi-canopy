@@ -34,10 +34,10 @@ import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
 import { GraphFilter } from "./graph-filter";
 import { GraphViewToggle } from "./graph-view-toggle";
 import { GraphToolbar } from "./graph-toolbar";
-import { useRoots } from "./queries";
+import { useRoots } from "@/features/threads";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./thread-list";
-import { useMediaQuery } from "./use-media-query";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 

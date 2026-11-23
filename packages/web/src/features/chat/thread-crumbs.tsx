@@ -1,0 +1,112 @@
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useGraphState, type GraphSync } from "@/features/sync";
+import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
+import type { GraphNode } from "@pi-canopy/shared";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useMemo } from "react";
+import { crumbLayout, threadPath, type CrumbItem } from "./thread-header";
+
+/** Phones (< md) show only `… › Parent › Current`. */
+export const PHONE_QUERY = "(max-width: 767px)";
+
+/** The open thread's path from the root graph topic; follows renames and moves live. */
+export function useThreadPath(graph: GraphSync, threadId: string): GraphNode[] {
+  const nodes = useGraphState(graph, (state) => state.nodes);
+  return useMemo(() => threadPath(nodes, threadId), [nodes, threadId]);
+}
+
+const CRUMB_LINK =
+  "inline-flex items-center rounded-sm text-muted-foreground underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11";
+
+/**
+ * W10.1: `Root › … › Parent › Current` under the chat title, in the transcript column. Ancestors
+ * link to their chat; the current thread is bold and not a link. A root shows none.
+ */
+export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
+  const narrow = useMediaQuery(PHONE_QUERY);
+  const items = crumbLayout(path, narrow);
+  if (items.length === 0) return null;
+  const last = items.length - 1;
+  return (
+    <Breadcrumb aria-label="Thread path" className="mx-auto w-full max-w-3xl px-4 pt-3">
+      <BreadcrumbList className="gap-1 text-sm sm:gap-1.5">
+        {items.map((item, index) => (
+          <Fragment key={item.kind === "crumb" ? item.node.id : "more"}>
+            {index === 0 ? null : (
+              <BreadcrumbSeparator className="text-muted-foreground/70">›</BreadcrumbSeparator>
+            )}
+            <BreadcrumbItem className="min-w-0">
+              <Crumb item={item} current={index === last} />
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
+function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
+  if (item.kind === "more") return <MoreCrumbs nodes={item.nodes} />;
+  const { node } = item;
+  if (current)
+    return (
+      <BreadcrumbPage className="truncate font-semibold text-foreground">
+        {node.title}
+      </BreadcrumbPage>
+    );
+  return (
+    <Link
+      to="/r/$rootId/t/$threadId"
+      params={{ rootId: node.rootId, threadId: node.id }}
+      className={cn(CRUMB_LINK, "min-w-0 truncate")}
+    >
+      {node.title}
+    </Link>
+  );
+}
+
+/** The `…` button: the crumbs the row hides, as a menu of links. */
+function MoreCrumbs({ nodes }: { nodes: readonly GraphNode[] }) {
+  const label = `Show ${nodes.length} more thread${nodes.length === 1 ? "" : "s"} in the path`;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          className="text-muted-foreground pointer-coarse:size-11"
+        >
+          …
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-w-[min(20rem,calc(100vw-2rem))]">
+        <DropdownMenuGroup>
+          {nodes.map((node) => (
+            <DropdownMenuItem key={node.id} asChild className="pointer-coarse:min-h-11">
+              <Link to="/r/$rootId/t/$threadId" params={{ rootId: node.rootId, threadId: node.id }}>
+                <span className="truncate">{node.title}</span>
+              </Link>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

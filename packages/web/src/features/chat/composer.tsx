@@ -21,6 +21,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
+import { composerPlaceholder } from "./thread-header";
 
 type Draft = {
   readonly attachments: readonly Attachment[];
@@ -90,10 +91,13 @@ export function ChatDropzone({
   banner,
   slots,
   startable = false,
+  placeholder = composerPlaceholder("discuss"),
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  /** W10.6: from the thread's mode and execution, e.g. `Build (queued)…`. */
+  placeholder?: string;
   slots?: ComposerSlots;
   /** W5.1: a draft branch; an empty composer offers **Start** in place of Send. */
   startable?: boolean;
@@ -134,6 +138,7 @@ export function ChatDropzone({
         banner={banner}
         slots={slots ?? {}}
         startable={startable}
+        placeholder={placeholder}
       />
     </div>
   );
@@ -158,10 +163,12 @@ function Composer({
   banner,
   slots,
   startable,
+  placeholder,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   draft: Draft;
+  placeholder: string;
   onPickImages: () => void;
   above: ReactNode;
   banner: string | undefined;
@@ -305,7 +312,7 @@ function Composer({
           <TextareaAutosize
             ref={textbox}
             aria-label="Message text"
-            placeholder={running ? "Queue a follow-up…" : "Discuss (parallel, off-queue)…"}
+            placeholder={running ? "Queue a follow-up…" : placeholder}
             className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             minRows={1}
             value={text}
