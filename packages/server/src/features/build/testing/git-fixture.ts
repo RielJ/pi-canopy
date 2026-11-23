@@ -34,9 +34,19 @@ export async function createFixture(
 ): Promise<Fixture> {
   await mkdir(dir, { recursive: true });
   const git = (...args: string[]): string =>
-    execFileSync("git", args, { cwd: dir, env: FIXTURE_GIT_ENV, encoding: "utf8" });
-  if (options.existing !== true)
+    execFileSync("git", args, {
+      cwd: dir,
+      env: FIXTURE_GIT_ENV,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  if (options.existing !== true) {
     git("init", "--quiet", "--initial-branch=main", ...(options.bare === true ? ["--bare"] : []));
+    // Per-repository identity and signing, never global.
+    git("config", "user.name", "test");
+    git("config", "user.email", "test@example.com");
+    git("config", "commit.gpgSign", "false");
+  }
   return {
     path: dir,
     git,

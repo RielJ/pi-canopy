@@ -1,6 +1,7 @@
 /**
  * Build mode (M4). Slice M4.1: worktree and branch naming, start points, run-end commit records,
- * and worktree removal (FR-23 to FR-26, spec §6.6).
+ * worktree removal (FR-23 to FR-26, spec §6.6), and the two push blocks for the build bash tool:
+ * the command guard `checkBuildCommand` and the git environment `noPushGitEnv`.
  */
 export {
   BRANCH_PREFIX,
@@ -10,6 +11,8 @@ export {
   shortThreadId,
   threadSlug,
 } from "./naming";
+export { BLOCKED_PUSH_URL, listRemotes, type ListRemotesResult, noPushGitEnv } from "./no-push-env";
+export { checkBuildCommand, type CommandCheck } from "./push-guard";
 export {
   type BuildCommit,
   type BuildRecordResult,

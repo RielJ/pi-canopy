@@ -336,3 +336,79 @@ describe("hooks in the repository", () => {
     expect(existsSync(marker)).toBe(false);
   });
 });
+
+describe("whole lifecycle", () => {
+  it("never pushes, never moves main or a dependency branch, never deletes a pi-canopy branch", async () => {
+    const remote = await createFixture(join(root, "remote.git"), { bare: true });
+    repo.git("remote", "add", "origin", remote.path);
+    repo.git("push", "--quiet", "origin", "main");
+    await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
+    await dependencyBranch("pi-canopy/c-000003", "shared.txt", "one\nC\nthree\n");
+    await dependencyBranch("pi-canopy/d-000004", "shared.txt", "one\nD\nthree\n");
+    const refs = () => repo.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads");
+    const remoteRefs = () => remote.git("for-each-ref", "--format=%(refname) %(objectname)");
+    const before = refs();
+    const remoteBefore = remoteRefs();
+
+    const built: string[] = [];
+    const cases = [
+      { id: "20", deps: [] },
+      { id: "21", deps: ["pi-canopy/a-000001"] },
+      { id: "22", deps: ["pi-canopy/a-000001", "pi-canopy/b-000002"] },
+      { id: "23", deps: ["pi-canopy/c-000003", "pi-canopy/d-000004"] },
+    ];
+    for (const { id, deps } of cases) {
+      const { path, branch } = location(id, `Case ${id}`);
+      const input = { repoPath: repo.path, path, branch, base: "main", dependencies: deps };
+      const first = await ensureWorktree(input);
+      await ensureWorktree(input);
+      if (first.kind === "ready")
+        await recordBuildResult({ repoPath: repo.path, branch, startSha: first.startSha });
+      expect(await removeWorktree({ repoPath: repo.path, path })).toMatchObject({ kind: "ok" });
+      expect(await removeWorktree({ repoPath: repo.path, path })).toEqual({
+        kind: "ok",
+        removed: false,
+      });
+      built.push(branch);
+    }
+
+    const after = refs();
+    // Every ref that existed is unchanged, and every build branch still exists.
+    for (const line of before.trim().split("\n")) expect(after).toContain(line);
+    for (const branch of built) expect(after).toContain(`refs/heads/${branch} `);
+    expect(remoteRefs()).toBe(remoteBefore);
+    expect(repo.git("for-each-ref", "refs/remotes")).toBe(
+      `${tip("origin/main")} commit\trefs/remotes/origin/main\n`,
+    );
+  }, 30_000);
+});
+
+describe("paths with spaces", () => {
+  it("works when the repository and the data dir contain spaces", async () => {
+    const spaced = await createFixture(join(root, "my repo"));
+    await spaced.write("f.txt", "x");
+    const sha = spaced.commit("base");
+    const located = buildLocation({
+      dataDir: join(root, "data dir"),
+      rootId: "1",
+      threadId: "30",
+      title: "Spaced out",
+    });
+    if (located.kind !== "ok") throw new Error(located.message);
+    const ready = await ensureWorktree({
+      repoPath: spaced.path,
+      path: located.path,
+      branch: located.branch,
+      base: "main",
+      dependencies: [],
+    });
+    expect(ready).toMatchObject({ kind: "ready", startSha: sha, path: located.path });
+    expect(existsSync(join(located.path, "f.txt"))).toBe(true);
+    expect(await removeWorktree({ repoPath: spaced.path, path: located.path })).toEqual({
+      kind: "ok",
+      removed: true,
+    });
+    expect(existsSync(located.path)).toBe(false);
+  });
+});
