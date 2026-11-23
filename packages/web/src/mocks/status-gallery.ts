@@ -15,6 +15,8 @@ const GALLERY: {
     title: string;
     status: ThreadStatus;
     completion?: CompletionView;
+    /** A draft's brief (W5.1); the Ready branch is a side quest, so its page shows it. */
+    brief?: string;
   };
 } = {
   archived: { title: "Retired migration guide", status: { kind: "archived" } },
@@ -32,7 +34,12 @@ const GALLERY: {
   waiting: { title: "Restructure the guides", status: { kind: "waiting", settled: 1, total: 3 } },
   waiting_on_sibling: { title: "Publish the docs site", status: { kind: "waiting_on_sibling" } },
   behind_dep: { title: "Add search", status: { kind: "behind_dep" } },
-  ready: { title: "Write the FAQ", status: { kind: "ready" } },
+  ready: {
+    title: "Write the FAQ",
+    status: { kind: "ready" },
+    brief:
+      "Goal: a FAQ page that answers the ten questions users ask most in issues.\nContext: the docs theme is picked; reuse its callout component.\nConstraints: no new dependencies; link to the guides instead of repeating them.",
+  },
   needs_you: {
     title: "Pick the docs host",
     status: { kind: "needs_you", cause: "ask_user" },
@@ -93,7 +100,7 @@ export function statusGallery(now: number): {
     }),
   };
   const branchIds = THREAD_STATUS_PRECEDENCE.map((kind, index) => {
-    const { title, status, completion } = GALLERY[kind];
+    const { title, status, completion, brief } = GALLERY[kind];
     const id = `${rootId}-${kind}`;
     threads.push({
       id,
@@ -107,6 +114,7 @@ export function statusGallery(now: number): {
       messageCount: 2,
       status,
       ...(completion === undefined ? {} : { completion }),
+      ...(brief === undefined ? {} : { brief }),
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
     });
     threadViews[id] = threadView({

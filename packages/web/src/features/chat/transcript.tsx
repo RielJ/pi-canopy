@@ -165,10 +165,12 @@ export function Transcript({
   }
 
   if (rows.length === 0) {
+    // A draft branch is empty until Start; its origin line and brief still belong on top.
     return (
-      <p className="mx-auto w-full max-w-3xl px-4 py-10 text-center text-sm text-muted-foreground">
-        No messages yet.
-      </p>
+      <div className="mx-auto w-full max-w-3xl px-4">
+        {origin === undefined ? null : <div className="pt-4 pb-1">{origin}</div>}
+        <p className="py-10 text-center text-sm text-muted-foreground">No messages yet.</p>
+      </div>
     );
   }
 
