@@ -12,6 +12,7 @@ import {
   ThreadActionsMenu,
   ThreadActionsProvider,
 } from "@/features/thread-actions";
+import { LineagePanel, useLineagePanel } from "@/features/lineage";
 import {
   composerBanner,
   defaultRunSettingsView,
@@ -98,6 +99,7 @@ function ChatBody({
   const thread = useThreadItem(threadId);
   const path = useThreadPath(useGraphSubscription(rootId), threadId);
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
+  const lineage = useLineagePanel();
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -123,7 +125,11 @@ function ChatBody({
               thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
             )}
             slots={{
-              leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
+              leading: (
+                <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
+                  <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                </LineagePanel>
+              ),
               // On a phone Build and Done move into ⋯ (spec, Responsive).
               trailing: (
                 <>
@@ -131,7 +137,7 @@ function ChatBody({
                   <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
                 </>
               ),
-              menu: <ThreadActionsMenu thread={thread} />,
+              menu: <ThreadActionsMenu thread={thread} onOpenLineage={lineage.openFrom} />,
             }}
           >
             <ChatTopBar

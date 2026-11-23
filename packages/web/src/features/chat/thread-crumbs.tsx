@@ -14,15 +14,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useGraphState, type GraphSync } from "@/features/sync";
-import { useMediaQuery } from "@/lib/use-media-query";
+import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import type { GraphNode } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useMemo } from "react";
 import { crumbLayout, threadPath, type CrumbItem } from "./thread-header";
-
-/** Phones (< md) show only `… › Parent › Current`. */
-export const PHONE_QUERY = "(max-width: 767px)";
 
 /** The open thread's path from the root graph topic; follows renames and moves live. */
 export function useThreadPath(graph: GraphSync, threadId: string): GraphNode[] {

@@ -20,6 +20,7 @@ import {
   PlayIcon,
   XIcon,
 } from "lucide-react";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { useThreadActions } from "./actions-context";
 import { useCompleteBranch, useCompletingIds } from "./queries";
@@ -50,8 +51,19 @@ export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
  * the composer has no room for Build and Done, so this menu carries them (Done is Complete
  * branch).
  */
-export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | undefined }) {
+export function ThreadActionsMenu({
+  thread,
+  onOpenLineage,
+}: {
+  thread: ThreadActionTarget | undefined;
+  /**
+   * Opens the Lineage & dependencies panel (W10.2) with the ⋯ button to return focus to. Without
+   * it, Lineage & graph opens the root's graph focused on the thread.
+   */
+  onOpenLineage?: (trigger: HTMLElement | null) => void;
+}) {
   const actions = useThreadActions();
+  const trigger = useRef<HTMLButtonElement>(null);
   const complete = useCompleteBranch();
   const navigate = useNavigate();
   if (actions === null) return null;
@@ -62,6 +74,7 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           type="button"
           variant="ghost"
           size="icon-lg"
@@ -88,7 +101,17 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
           <CompassIcon />
           Spin off a side quest
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void navigate({ to: "/r/$rootId", params: { rootId } })}>
+        <DropdownMenuItem
+          onSelect={() =>
+            onOpenLineage === undefined
+              ? void navigate({
+                  to: "/r/$rootId",
+                  params: { rootId },
+                  search: { focus: actions.threadId },
+                })
+              : onOpenLineage(trigger.current)
+          }
+        >
           <NetworkIcon />
           Lineage &amp; graph
         </DropdownMenuItem>

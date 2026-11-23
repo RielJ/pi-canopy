@@ -1,5 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+/** Phones: below Tailwind's `md` breakpoint (768px). */
+export const PHONE_QUERY = "(max-width: 767px)";
+
 /**
  * Whether a CSS media query matches, kept current as the window changes. Server and first render
  * agree on `false` only outside the browser; in the browser the first render already has the
