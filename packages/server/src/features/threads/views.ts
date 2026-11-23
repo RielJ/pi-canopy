@@ -1,5 +1,10 @@
 /** API rows built from the projection: chat-list items (FR-33) and root summaries (W1, FR-1). */
-import type { ChatListItem, RootSummary, ThreadStatus } from "@pi-canopy/shared";
+import {
+  defaultRunSettingsView,
+  type ChatListItem,
+  type RootSummary,
+  type ThreadStatus,
+} from "@pi-canopy/shared";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 
@@ -60,6 +65,10 @@ export function chatListItem(projection: ThreadProjection, thread: ProjectedThre
     status: statusOf(projection, thread.id),
     ...withCompletion(projection.runtime(thread.id)),
     ...(doc.brief === null ? {} : { brief: doc.brief }),
+    dependsOn: doc.dependsOn,
+    // W10.2 and W10.3 fill these from the pulled-summary entries and the stored overrides.
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -101,6 +110,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     id: root.id,
     title: root.doc.title,
     repo,
+    baseShortSha: repo.baseSha.slice(0, 7),
     createdAt: root.doc.createdAt,
     lastActivityAt,
     threadCount: members.length,

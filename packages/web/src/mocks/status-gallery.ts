@@ -1,5 +1,6 @@
 import {
   THREAD_STATUS_PRECEDENCE,
+  defaultRunSettingsView,
   type ChatListItem,
   type CompletionView,
   type RootSummary,
@@ -29,6 +30,7 @@ const GALLERY: {
   },
   building: { title: "Port the examples to TypeScript", status: { kind: "building" } },
   discussing: { title: "Outline the tutorial", status: { kind: "discussing" } },
+  splitting: { title: "Plan the API reference", status: { kind: "splitting" } },
   queued: { title: "Add a changelog page", status: { kind: "queued", position: 2 } },
   failed: { title: "Screenshot the chat view", status: { kind: "failed", reason: "Timed out" } },
   waiting: { title: "Restructure the guides", status: { kind: "waiting", settled: 1, total: 3 } },
@@ -83,6 +85,9 @@ export function statusGallery(now: number): {
     messageCount: 2,
     // Done, dropped and archived have settled.
     status: { kind: "waiting", settled: 3, total: THREAD_STATUS_PRECEDENCE.length },
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: now - 3 * 24 * 60 * 60_000,
   };
   const threads: ChatListItem[] = [head];
@@ -115,6 +120,9 @@ export function statusGallery(now: number): {
       status,
       ...(completion === undefined ? {} : { completion }),
       ...(brief === undefined ? {} : { brief }),
+      dependsOn: [],
+      pulledFrom: [],
+      settings: defaultRunSettingsView(),
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
     });
     threadViews[id] = threadView({
@@ -135,6 +143,7 @@ export function statusGallery(now: number): {
     id: rootId,
     title: STATUS_GALLERY_TITLE,
     repo: { path: "/Users/dev/code/status-gallery", baseBranch: "main", baseSha: "5c3e2d1" },
+    baseShortSha: "5c3e2d1",
     createdAt: now - 4 * 24 * 60 * 60_000,
     lastActivityAt: head.lastActivityAt,
     threadCount: live.length,

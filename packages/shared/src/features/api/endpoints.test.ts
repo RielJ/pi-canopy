@@ -25,13 +25,18 @@ import {
   ListThreadsResponseSchema,
   PatchThreadRequestSchema,
   PatchThreadResponseSchema,
+  PullForkGroupRequestSchema,
+  PullSummaryRequestSchema,
+  ReopenRequestSchema,
   RequestIdSchema,
   RootSummarySchema,
   SendMessageRequestSchema,
   SideQuestRequestSchema,
+  SplitRequestSchema,
   ThreadParamsSchema,
   apiRoutes,
   chatListChips,
+  defaultRunSettingsView,
   type RequestId,
 } from "./index";
 
@@ -43,6 +48,7 @@ const root = {
   repo,
   createdAt: 1,
   lastActivityAt: 2,
+  baseShortSha: "abc123",
   threadCount: 1,
   statusCounts: { idle: 1 },
 };
@@ -57,6 +63,16 @@ const chat = {
   archived: false,
   messageCount: 4,
   status: { kind: "discussing" },
+  dependsOn: ["t0"],
+  pulledFrom: [],
+  settings: {
+    model: { provider: "anthropic", id: "claude-opus-5-5" },
+    thinkingLevel: "high",
+    needsYouMode: "ask_user",
+    buildExecution: "off_queue",
+    autoComplete: true,
+    extraInstructions: "Answer in French.",
+  },
   lastActivityAt: 2,
 };
 const model = {
@@ -97,6 +113,12 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: {},
   },
   { name: "RootSummary", schema: RootSummarySchema, valid: root, invalid: { ...root, repo: null } },
+  {
+    name: "RootSummary baseShortSha (W10.6)",
+    schema: RootSummarySchema,
+    valid: root,
+    invalid: { ...root, baseShortSha: "" },
+  },
   {
     name: "RootSummary statusCounts",
     schema: RootSummarySchema,
@@ -140,6 +162,30 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { ...chat, kind: "x" },
   },
   {
+    name: "ChatListItem default settings",
+    schema: ChatListItemSchema,
+    valid: { ...chat, settings: defaultRunSettingsView() },
+    invalid: { ...chat, settings: undefined },
+  },
+  {
+    name: "ChatListItem dependsOn",
+    schema: ChatListItemSchema,
+    valid: { ...chat, dependsOn: [] },
+    invalid: { ...chat, dependsOn: undefined },
+  },
+  {
+    name: "ChatListItem pulledFrom",
+    schema: ChatListItemSchema,
+    valid: { ...chat, pulledFrom: ["t3"] },
+    invalid: { ...chat, pulledFrom: undefined },
+  },
+  {
+    name: "ChatListItem settings.buildExecution",
+    schema: ChatListItemSchema,
+    valid: { ...chat, settings: { ...chat.settings, buildExecution: "queued" } },
+    invalid: { ...chat, settings: { ...chat.settings, buildExecution: "now" } },
+  },
+  {
     name: "ListThreadsResponse",
     schema: ListThreadsResponseSchema,
     valid: { threads: [chat] },
@@ -165,6 +211,12 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { requestId, title: "" },
   },
   {
+    name: "ForkRequest execution",
+    schema: ForkRequestSchema,
+    valid: { requestId, title: "Alt", execution: "off_queue" },
+    invalid: { requestId, title: "Alt", execution: "parallel" },
+  },
+  {
     name: "SideQuestRequest",
     schema: SideQuestRequestSchema,
     valid: { requestId, title: "Check" },
@@ -175,6 +227,42 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     schema: AddBranchRequestSchema,
     valid: { requestId, title: "B", brief: "do b", mode: "build", dependsOn: ["t2"] },
     invalid: { requestId, title: "B", brief: "do b", mode: "ship" },
+  },
+  {
+    name: "AddBranchRequest execution",
+    schema: AddBranchRequestSchema,
+    valid: { requestId, title: "B", brief: "do b", mode: "build", execution: "queued" },
+    invalid: { requestId, title: "B", brief: "do b", mode: "build", execution: "" },
+  },
+  {
+    name: "PullSummaryRequest",
+    schema: PullSummaryRequestSchema,
+    valid: { requestId, fromThreadId: "t2" },
+    invalid: { requestId, fromThreadId: "" },
+  },
+  {
+    name: "SplitRequest",
+    schema: SplitRequestSchema,
+    valid: { requestId, hint: "by router", anchorEntryId: "e1", execution: "off_queue" },
+    invalid: { requestId, hint: "   " },
+  },
+  {
+    name: "SplitRequest minimal",
+    schema: SplitRequestSchema,
+    valid: { requestId },
+    invalid: { requestId, execution: "later" },
+  },
+  {
+    name: "ReopenRequest",
+    schema: ReopenRequestSchema,
+    valid: { requestId },
+    invalid: { requestId: "" },
+  },
+  {
+    name: "PullForkGroupRequest",
+    schema: PullForkGroupRequestSchema,
+    valid: { requestId },
+    invalid: {},
   },
   {
     name: "CompleteRequest",
@@ -209,6 +297,30 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     schema: PatchThreadRequestSchema,
     valid: { requestId, settings: { needsYouMode: "text" } },
     invalid: { requestId, settings: { thinkingLevel: "extreme" } },
+  },
+  {
+    name: "PatchThreadRequest W10 settings",
+    schema: PatchThreadRequestSchema,
+    valid: {
+      requestId,
+      settings: { buildExecution: "off_queue", autoComplete: true, extraInstructions: "Be brief." },
+    },
+    invalid: { requestId, settings: { buildExecution: "eventually" } },
+  },
+  {
+    name: "PatchThreadRequest settings reset to defaults",
+    schema: PatchThreadRequestSchema,
+    valid: {
+      requestId,
+      settings: { buildExecution: null, autoComplete: null, extraInstructions: null },
+    },
+    invalid: { requestId, settings: { autoComplete: "yes" } },
+  },
+  {
+    name: "PatchThreadRequest mode alone counts as a change",
+    schema: PatchThreadRequestSchema,
+    valid: { requestId, mode: "build" },
+    invalid: { requestId, mode: "ship" },
   },
   {
     name: "PatchThreadResponse",
@@ -291,8 +403,21 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers all 17 §5.4 endpoints", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(17);
+  it("covers the 17 §5.4 endpoints and the 4 W10 ones", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(21);
+  });
+
+  it("routes the W10 endpoints", () => {
+    expect(
+      [apiRoutes.pull, apiRoutes.split, apiRoutes.reopen, apiRoutes.pullForkGroup].map(
+        (r) => `${r.method} ${r.path}`,
+      ),
+    ).toEqual([
+      "POST /threads/:id/pull",
+      "POST /threads/:id/split",
+      "POST /threads/:id/reopen",
+      "POST /forks/:groupId/pull",
+    ]);
   });
 });
 

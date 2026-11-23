@@ -32,3 +32,17 @@ export const SYNTHESIS_ENTRY_KIND = "canopy.synthesis";
 
 export const SynthesisEntryDataSchema = z.object({ groupId: z.string() });
 export type SynthesisEntryData = z.infer<typeof SynthesisEntryDataSchema>;
+
+/**
+ * A Done thread's summary pulled into this thread as context (W10.2, W10.5), without a reply. The
+ * next run sees it. At most one per source thread: pulling the same source again is a no-op.
+ */
+export const PULLED_SUMMARY_ENTRY_KIND = "canopy.pulled_summary";
+
+export const PulledSummaryEntryDataSchema = z.object({
+  fromThreadId: z.string().min(1),
+  /** The source thread's title when it was pulled. */
+  title: z.string(),
+  summary: z.string(),
+});
+export type PulledSummaryEntryData = z.infer<typeof PulledSummaryEntryDataSchema>;

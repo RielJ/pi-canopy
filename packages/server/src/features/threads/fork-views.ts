@@ -34,6 +34,10 @@ export function forkGroupViews(
         status,
         canComplete: completionBlocker(row) === null,
         ...withCompletion(projection.runtime(id)),
+        // W10.5 fills these (slice F).
+        canReopen: false,
+        pulled: false,
+        waitsOn: [],
       });
     }
     return {

@@ -13,6 +13,9 @@ export function forkBranch(id: string, overrides: Partial<ForkBranchView> = {}):
     kind: "fork",
     status: { kind: "discussing" },
     canComplete: true,
+    canReopen: false,
+    pulled: false,
+    waitsOn: [],
     ...overrides,
   };
 }
