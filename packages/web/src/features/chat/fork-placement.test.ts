@@ -1,0 +1,41 @@
+import { forkGroup } from "@/mocks/fork-fixtures";
+import { describe, expect, it } from "vitest";
+import { NO_PLACEMENT, placeGroups } from "./fork-placement";
+import type { TranscriptRow } from "./transcript-model";
+
+const rows: TranscriptRow[] = [
+  { kind: "earlier", key: "earlier" },
+  { kind: "notice", key: "3", text: "compacted" },
+  { kind: "notice", key: "5", text: "reset" },
+  { kind: "gap", key: "gap-5" },
+  { kind: "notice", key: "9", text: "reset" },
+  { kind: "live", key: "live" },
+];
+
+const group = (id: string, anchorEntryId: string) => forkGroup({ id, anchorEntryId, branches: [] });
+
+describe("placeGroups", () => {
+  it("returns the shared empty placement without groups", () => {
+    expect(placeGroups(rows, [])).toBe(NO_PLACEMENT);
+  });
+
+  it("puts a group under its anchor's row, or the last entry row before it", () => {
+    const placement = placeGroups(rows, [group("a", "5"), group("b", "7"), group("c", "5")]);
+    expect(placement.byRow.get("5")?.map((g) => g.id)).toEqual(["a", "b", "c"]);
+    expect(placement.before).toEqual([]);
+  });
+
+  it("puts a group anchored past the last entry under that entry, never under the live row", () => {
+    expect(
+      placeGroups(rows, [group("a", "40")])
+        .byRow.get("9")
+        ?.map((g) => g.id),
+    ).toEqual(["a"]);
+  });
+
+  it("puts groups anchored before the loaded window above the first row", () => {
+    const placement = placeGroups(rows, [group("a", "1"), group("b", "not-an-entry")]);
+    expect(placement.before.map((g) => g.id)).toEqual(["a", "b"]);
+    expect(placement.byRow.size).toBe(0);
+  });
+});

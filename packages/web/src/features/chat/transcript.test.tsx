@@ -1,4 +1,5 @@
 import { createThreadSync, type ThreadSync } from "@/features/sync";
+import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import {
   assistantEntry,
   assistantMessage,
@@ -9,6 +10,7 @@ import {
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Transcript } from "./transcript";
 
@@ -35,13 +37,18 @@ function toolTrigger(text: string): HTMLElement {
   return trigger;
 }
 
-async function renderTranscript(sync: ThreadSync, firstText?: string) {
-  render(
+async function renderTranscript(
+  sync: ThreadSync,
+  firstText?: string,
+  props: Omit<ComponentProps<typeof Transcript>, "sync"> = {},
+) {
+  const view = render(
     <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
-      <Transcript sync={sync} />
+      <Transcript sync={sync} {...props} />
     </VirtuosoMockContext.Provider>,
   );
   if (firstText !== undefined) await screen.findByText(firstText);
+  return view;
 }
 
 const finished = assistantMessage({
@@ -200,5 +207,38 @@ describe("Transcript", () => {
     expect(markdownRenders.get("first question")).toBeUndefined();
     expect(markdownRenders.get("Let me look.")).toBeUndefined();
     expect([...markdownRenders.keys()]).toEqual(["Stream", "Streaming", "Streaming on"]);
+  });
+
+  it("draws each fork group card under its anchor's row and redraws it on a new list", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadWithToolCall());
+    const group = (settled: boolean) =>
+      forkGroup({
+        id: "g1",
+        anchorEntryId: "3",
+        branches: [forkBranch("b1", { status: settled ? { kind: "done" } : { kind: "ready" } })],
+      });
+    const renderGroup = (g: ReturnType<typeof group>) => (
+      <p data-testid="card">{`${g.id} ${g.settled}/${g.total}`}</p>
+    );
+    const view = await renderTranscript(sync, "What is in src?", {
+      groups: [group(false)],
+      renderGroup,
+    });
+    // Entry 3 is a tool result, which joins the assistant row (entry 2).
+    expect(screen.getByTestId("card").closest("[data-row-key]")).toHaveAttribute(
+      "data-row-key",
+      "2",
+    );
+    expect(screen.getByTestId("card")).toHaveTextContent("g1 0/1");
+
+    markdownRenders.clear();
+    view.rerender(
+      <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+        <Transcript sync={sync} groups={[group(true)]} renderGroup={renderGroup} />
+      </VirtuosoMockContext.Provider>,
+    );
+    expect(screen.getByTestId("card")).toHaveTextContent("g1 1/1");
+    expect(markdownRenders.size).toBe(0);
   });
 });
