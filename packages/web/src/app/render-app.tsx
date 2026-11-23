@@ -6,6 +6,11 @@ import { setupServer } from "msw/node";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { createAppQueryClient } from "./query-client";
 import { createAppRouter } from "./router";
+// The router lazy-loads these. Importing them here transforms them when the harness loads, so a
+// test's first visit to a route does not spend its `findBy` timeout on a cold transform.
+import "./chats-route";
+import "./graph-route";
+import "./thread-route";
 
 /**
  * Test harness: the real router and query client against msw handlers. `path` may carry a

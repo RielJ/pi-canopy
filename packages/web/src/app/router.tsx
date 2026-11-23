@@ -1,5 +1,4 @@
 import { AuthGate, PairPage } from "@/features/auth";
-import { ChatListPage } from "@/features/chat-list";
 import { SyncProvider } from "@/features/sync";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -11,7 +10,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
-import { PlaceholderPanel } from "./placeholder-panel";
+import { RoutePending } from "./route-pending";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -20,6 +19,10 @@ export interface RouterContext {
 /**
  * Code-based routes (spec §5.6). Five routes do not earn the router plugin's codegen step and its
  * generated file; `createRoute` still types every path and param.
+ *
+ * The page of every route under the shell is a lazy chunk (`lazyRouteComponent`): the initial chunk
+ * holds only the shell, the session gate and sync. The chat list, the thread view and the graph each
+ * load on first visit (or on link hover, through `defaultPreload: "intent"`).
  */
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: Outlet,
@@ -51,11 +54,7 @@ const appRoute = createRoute({
 const graphRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
-  component: () => (
-    <PlaceholderPanel title="Graph" milestone="M3">
-      The root and its branches as a graph land in M3. Open the chat list for now.
-    </PlaceholderPanel>
-  ),
+  component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
 });
 
 export interface ChatsSearch {
@@ -67,31 +66,13 @@ const chatsRoute = createRoute({
   path: "/chats",
   validateSearch: (search: Record<string, unknown>): ChatsSearch =>
     search.archived === true || search.archived === "true" ? { archived: true } : {},
-  component: function ChatsRoute() {
-    const { archived } = chatsRoute.useSearch();
-    const navigate = chatsRoute.useNavigate();
-    return (
-      <ChatListPage
-        archived={archived === true}
-        onArchivedChange={(next) =>
-          void navigate({ search: next ? { archived: true } : {}, replace: true })
-        }
-      />
-    );
-  },
+  component: lazyRouteComponent(() => import("./chats-route"), "ChatsRoute"),
 });
 
 const rootDetailRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId",
-  component: function RootDetailRoute() {
-    const { rootId } = rootDetailRoute.useParams();
-    return (
-      <PlaceholderPanel title="Root graph" milestone="M3">
-        The graph for root <code className="font-mono text-foreground">{rootId}</code> lands in M3.
-      </PlaceholderPanel>
-    );
-  },
+  component: lazyRouteComponent(() => import("./graph-route"), "RootGraphRoute"),
 });
 
 const threadRoute = createRoute({
@@ -117,6 +98,7 @@ export function createAppRouter({
     context: { queryClient },
     history,
     defaultPreload: "intent",
+    defaultPendingComponent: RoutePending,
     scrollRestoration: true,
   });
 }

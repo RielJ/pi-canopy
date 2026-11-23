@@ -2,10 +2,42 @@ import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 /** The pi-canopy server (spec §5.4). Proxied in dev so the session cookie stays same-origin. */
 const SERVER_ORIGIN = "http://127.0.0.1:7420";
+
+/** Vite's default chunk-size warning threshold, in kB (1 kB = 1000 bytes, as Vite reports sizes). */
+const CHUNK_LIMIT_KB = 500;
+
+/** A module from `@shikijs/langs`: one TextMate grammar, loaded only when a fence in its language renders. */
+const SHIKI_GRAMMAR = /[\\/]node_modules[\\/]@shikijs[\\/]langs[\\/]/;
+
+/**
+ * Vite's chunk-size warning with one exemption: a chunk holding only Shiki grammars. Each such chunk
+ * is one upstream grammar file loaded on demand, and some cannot shrink below the limit
+ * (`emacs-lisp.mjs` is 792 KB on its own). Every other chunk, the initial ones and each route chunk,
+ * keeps the 500 kB limit. Vite's own check has no per-chunk exemption, so this plugin replaces it.
+ */
+function chunkSizeLimit(): Plugin {
+  return {
+    name: "pi-canopy:chunk-size-limit",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        const kb = chunk.code.length / 1000;
+        if (kb <= CHUNK_LIMIT_KB) continue;
+        if (chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => SHIKI_GRAMMAR.test(id)))
+          continue;
+        this.warn(
+          `${chunk.fileName} is ${kb.toFixed(2)} kB, over the ${CHUNK_LIMIT_KB} kB limit. Split it: lazy-load a route or add a codeSplitting group.`,
+        );
+      }
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
@@ -14,8 +46,44 @@ export default defineConfig({
     tailwindcss(),
     // Serves mockServiceWorker.js for `VITE_MSW=1` in dev only; never part of the build.
     { ...msw({ mode: "worker-only" }), apply: "serve" },
+    chunkSizeLimit(),
   ],
   resolve: { tsconfigPaths: true },
+  build: {
+    // `chunkSizeLimit()` above owns the size check; this only turns off Vite's unscoped copy of it.
+    chunkSizeWarningLimit: Number.POSITIVE_INFINITY,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Initial: react, vendor and the entry. Lazy: each route chunk, and the markdown stack the
+          // thread route pulls in, split in two so each stays under the limit.
+          groups: [
+            {
+              name: "react",
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor",
+              tags: ["$initial"],
+              test: /[\\/]node_modules[\\/]|vite\/preload-helper/,
+              priority: 20,
+            },
+            {
+              name: "streamdown-html",
+              test: /[\\/]node_modules[\\/](parse5|entities)[\\/]/,
+              priority: 11,
+            },
+            {
+              name: "streamdown",
+              test: /[\\/]node_modules[\\/](streamdown|marked|parse5|remend|micromark[^\\/]*|mdast-[^\\/]*|hast-[^\\/]*|unist-[^\\/]*|remark-[^\\/]*|rehype-[^\\/]*|unified|vfile[^\\/]*)[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     // The server trusts only its own origin (better-auth and the WS upgrade check `Origin`).
