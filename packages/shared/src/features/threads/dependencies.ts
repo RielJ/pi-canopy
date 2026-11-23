@@ -1,18 +1,29 @@
 /**
- * Write-time checks for `dependsOn` (spec FR-11): a branch may depend only on siblings in its own
- * fork group, and the dependency graph must stay acyclic. Pure functions over plain data so the
- * server runs them inside the write and tests run them without a harness.
+ * Write-time checks for `dependsOn` (spec FR-11, W10.2): a thread may depend on any live thread in
+ * its own root except itself and its descendants, and the dependency graph must stay acyclic. Pure
+ * functions over plain data so the server runs them inside the write and tests run them without a
+ * harness.
  */
 
-/** One thread as the dependency checks see it: its id and `ThreadDoc.dependsOn`. */
+/** One thread as the cycle check sees it: its id and `ThreadDoc.dependsOn`. */
 export type DependencyNode = { readonly id: string; readonly dependsOn: readonly string[] };
 
-/** Why a `dependsOn` list was rejected. */
+/** One live thread as `validateDependsOn` sees it: the cycle node plus where it sits. */
+export type DependencyThread = DependencyNode & {
+  readonly rootId: string;
+  readonly parentId: string | null;
+};
+
+/** Why a `dependsOn` list was rejected. Id lists keep `dependsOn` order. */
 export type DependsOnError =
   /** An id appears more than once, listed once each in first-repeat order. */
   | { readonly kind: "duplicate"; readonly ids: readonly string[] }
-  /** Ids that are not branches of the same fork group, in list order. */
-  | { readonly kind: "not_sibling"; readonly ids: readonly string[] }
+  /** Ids that are not live threads. */
+  | { readonly kind: "unknown"; readonly ids: readonly string[] }
+  /** Ids of threads under another root. */
+  | { readonly kind: "other_root"; readonly ids: readonly string[] }
+  /** Ids of the thread's own descendants (children, their children, ...). */
+  | { readonly kind: "descendant"; readonly ids: readonly string[] }
   /** The ids along the cycle; the first id is repeated at the end (`a → b → a`). */
   | { readonly kind: "cycle"; readonly cycle: readonly string[] };
 
@@ -55,20 +66,40 @@ export function findDependencyCycle(nodes: readonly DependencyNode[]): string[] 
   return null;
 }
 
+/** Ids of every thread below `ancestorId` in the parent tree. */
+function descendantsOf(ancestorId: string, threads: readonly DependencyThread[]): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const thread of threads) {
+    if (thread.parentId === null) continue;
+    const list = children.get(thread.parentId);
+    if (list === undefined) children.set(thread.parentId, [thread.id]);
+    else list.push(thread.id);
+  }
+  const found = new Set<string>();
+  const stack = [...(children.get(ancestorId) ?? [])];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (found.has(next)) continue;
+    found.add(next);
+    stack.push(...(children.get(next) ?? []));
+  }
+  return found;
+}
+
 /**
- * Checks a new `dependsOn` list for `threadId` before it is written (FR-11).
+ * Checks a new `dependsOn` list for `thread` before it is written (FR-11).
  *
- * `siblings` are the branches of the thread's fork group with their stored `dependsOn`. The thread
- * itself may be among them (PATCH) or not yet (a new branch); either way its list is judged as
- * `dependsOn`, not as stored. Checks run in order: duplicates, then sibling restriction, then
- * cycles. A self-dependency is reported as the cycle `[threadId, threadId]`.
+ * `threads` are the live threads (any root is fine; others are refused as `other_root`) with their
+ * stored `dependsOn`. The thread itself may be among them (PATCH) or not yet (a new branch, which
+ * has no descendants); either way its list is judged as `dependsOn`, not as stored. Checks run in
+ * order: duplicates, unknown ids, other roots, descendants, then cycles. A self-dependency is
+ * reported as the cycle `[id, id]`.
  */
 export function validateDependsOn(input: {
-  threadId: string;
+  thread: { readonly id: string; readonly rootId: string };
   dependsOn: readonly string[];
-  siblings: readonly DependencyNode[];
+  threads: readonly DependencyThread[];
 }): DependsOnCheck {
-  const { threadId, dependsOn, siblings } = input;
+  const { thread, dependsOn, threads } = input;
 
   const seen = new Set<string>();
   const duplicates = new Set<string>();
@@ -80,15 +111,22 @@ export function validateDependsOn(input: {
     return { ok: false, error: { kind: "duplicate", ids: [...duplicates] } };
   }
 
-  const groupIds = new Set(siblings.map((s) => s.id));
-  groupIds.add(threadId);
-  const outside = dependsOn.filter((id) => !groupIds.has(id));
-  if (outside.length > 0) return { ok: false, error: { kind: "not_sibling", ids: outside } };
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const others = dependsOn.filter((id) => id !== thread.id);
+  const unknown = others.filter((id) => !byId.has(id));
+  if (unknown.length > 0) return { ok: false, error: { kind: "unknown", ids: unknown } };
+  const elsewhere = others.filter((id) => byId.get(id)?.rootId !== thread.rootId);
+  if (elsewhere.length > 0) return { ok: false, error: { kind: "other_root", ids: elsewhere } };
+  const below = descendantsOf(thread.id, threads);
+  const descendants = others.filter((id) => below.has(id));
+  if (descendants.length > 0) {
+    return { ok: false, error: { kind: "descendant", ids: descendants } };
+  }
 
   // The thread first, so any new cycle (which must pass through it) is reported from its id.
   const graph: DependencyNode[] = [
-    { id: threadId, dependsOn },
-    ...siblings.filter((s) => s.id !== threadId),
+    { id: thread.id, dependsOn },
+    ...threads.filter((t) => t.id !== thread.id),
   ];
   const cycle = findDependencyCycle(graph);
   if (cycle !== null) return { ok: false, error: { kind: "cycle", cycle } };
@@ -100,8 +138,12 @@ export function formatDependsOnError(error: DependsOnError): string {
   switch (error.kind) {
     case "duplicate":
       return `dependsOn lists a thread more than once: ${error.ids.join(", ")}`;
-    case "not_sibling":
-      return `dependsOn must name siblings in the same fork group; not siblings: ${error.ids.join(", ")}`;
+    case "unknown":
+      return `dependsOn names threads that do not exist: ${error.ids.join(", ")}`;
+    case "other_root":
+      return `dependsOn must name threads under the same root; elsewhere: ${error.ids.join(", ")}`;
+    case "descendant":
+      return `dependsOn cannot name this thread's own descendants: ${error.ids.join(", ")}`;
     case "cycle":
       return `dependsOn would create a cycle: ${error.cycle.join(" → ")}`;
     default: {

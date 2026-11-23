@@ -49,6 +49,7 @@ export {
   resolveDependsOnTitles,
   validateDependsOn,
   type DependencyNode,
+  type DependencyThread,
   type DependsOnCheck,
   type DependsOnError,
   type DependsOnTitlesError,

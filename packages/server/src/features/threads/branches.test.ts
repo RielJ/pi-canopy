@@ -7,6 +7,7 @@ import {
   ApiErrorSchema,
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
+  PatchThreadResponseSchema,
 } from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
@@ -298,20 +299,130 @@ describe("POST /threads/:id/branches (Add branch, FR-11)", () => {
     expect(forks?.groups[0]?.branchIds).toEqual([first, second]);
   });
 
-  it("rejects dependencies that are not siblings in the open group", async () => {
+  it("accepts any live thread of the same root, such as the parent (FR-11)", async () => {
     const booted = await boot();
     const { rootId } = await rootWithEntries(booted);
-    const res = await call(booted, `/threads/${rootId}/branches`, {
+    const branch = await created(booted, `/threads/${rootId}/branches`, {
       requestId: "b1",
       title: "X",
       brief: "x",
       mode: "discuss",
       dependsOn: [rootId],
     });
-    expect({ status: res.status, code: errorCode(res.json) }).toEqual({
-      status: 400,
-      code: "bad_request",
+    expect(booted.threads.projection().thread(branch)?.doc.dependsOn).toEqual([rootId]);
+  });
+
+  it("rejects a thread of another root and an unknown id, and creates nothing", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const other = CreateRootResponseSchema.parse(
+      (await call(booted, "/roots", { requestId: "s", title: "S", repoPath: repo.path })).json,
+    ).root.id;
+    for (const dependsOn of [[other], ["424242"]]) {
+      const res = await call(booted, `/threads/${rootId}/branches`, {
+        requestId: `b-${dependsOn[0]}`,
+        title: "X",
+        brief: "x",
+        mode: "discuss",
+        dependsOn,
+      });
+      expect({ status: res.status, code: errorCode(res.json) }).toEqual({
+        status: 400,
+        code: "bad_request",
+      });
+    }
+    expect(booted.threads.projection().threads()).toHaveLength(2);
+  });
+});
+
+async function patch(
+  { server, token }: Booted,
+  threadId: string,
+  body: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const res = await server.app.request(`${TEST_ORIGIN}/api/threads/${threadId}`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+describe("PATCH /threads/:id dependsOn (FR-11, W10.2)", () => {
+  /** Root R with branches A and B; A1 is A's branch. S is a second root. */
+  async function tree(booted: Booted) {
+    const { rootId } = await rootWithEntries(booted);
+    const branch = (parentId: string, requestId: string) =>
+      created(booted, `/threads/${parentId}/branches`, {
+        requestId,
+        title: requestId,
+        brief: requestId,
+        mode: "discuss",
+      });
+    const a = await branch(rootId, "A");
+    const b = await branch(rootId, "B");
+    const { harness } = booted.server;
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, a),
+      text: "go",
+      timestamp: 2000,
     });
-    expect(booted.threads.projection().threads()).toHaveLength(1);
+    const a1 = await branch(a, "A1");
+    const other = CreateRootResponseSchema.parse(
+      (await call(booted, "/roots", { requestId: "s", title: "S", repoPath: repo.path })).json,
+    ).root.id;
+    return { rootId, a, b, a1, other };
+  }
+
+  it("links a non-sibling in the same root, shows it on the row, and unlinks it", async () => {
+    const booted = await boot();
+    const { b, a1 } = await tree(booted);
+    const linked = await patch(booted, b, { requestId: "p1", dependsOn: [a1] });
+    expect(linked.status).toBe(200);
+    expect(PatchThreadResponseSchema.parse(linked.json).thread).toMatchObject({
+      dependsOn: [a1],
+      status: { kind: "waiting_on_sibling" },
+    });
+    expect(booted.threads.projection().thread(b)?.doc.dependsOn).toEqual([a1]);
+
+    const cleared = await patch(booted, b, { requestId: "p2", dependsOn: [] });
+    expect(PatchThreadResponseSchema.parse(cleared.json).thread).toMatchObject({
+      dependsOn: [],
+      status: { kind: "ready" },
+    });
+  });
+
+  it("refuses itself, a descendant, a cycle, another root and an unknown id", async () => {
+    const booted = await boot();
+    const { rootId, a, b, a1, other } = await tree(booted);
+    expect((await patch(booted, b, { requestId: "p0", dependsOn: [a1] })).status).toBe(200);
+    const refused = async (threadId: string, dependsOn: string[]) => {
+      const res = await patch(booted, threadId, { requestId: "p", dependsOn });
+      return { status: res.status, code: errorCode(res.json) };
+    };
+    expect(await refused(b, [b])).toEqual({ status: 400, code: "cycle" });
+    expect(await refused(a1, [b])).toEqual({ status: 400, code: "cycle" });
+    expect(await refused(a, [a1])).toEqual({ status: 400, code: "bad_request" });
+    expect(await refused(rootId, [a])).toEqual({ status: 400, code: "bad_request" });
+    expect(await refused(b, [other])).toEqual({ status: 400, code: "bad_request" });
+    expect(await refused(b, ["424242"])).toEqual({ status: 400, code: "bad_request" });
+    const projection = booted.threads.projection();
+    expect([a, a1, b, rootId].map((id) => projection.thread(id)?.doc.dependsOn)).toEqual([
+      [],
+      [],
+      [a1],
+      [],
+    ]);
+  });
+
+  it("lets only one of two racing PATCHes that together close a cycle through", async () => {
+    const booted = await boot();
+    const { a, b } = await tree(booted);
+    const results = await Promise.all([
+      patch(booted, a, { requestId: "r1", dependsOn: [b] }),
+      patch(booted, b, { requestId: "r2", dependsOn: [a] }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
   });
 });
