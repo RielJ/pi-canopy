@@ -1,17 +1,13 @@
 import { useEffect, type RefObject } from "react";
+import { topBarsBottom } from "./top-bars";
 import type { TranscriptNav } from "./transcript-nav";
 
 /** How far past the window bottom the list may end and still count as "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
-/** The height of the sticky app header, which covers the top of the window. */
-function headerHeight(): number {
-  return document.querySelector("header")?.getBoundingClientRect().height ?? 0;
-}
-
-/** The index of the first row whose bottom shows below the header, or 0. */
+/** The index of the first row whose bottom shows below the sticky bars, or 0. */
 function topRowIn(list: HTMLElement): number {
-  const top = headerHeight();
+  const top = topBarsBottom();
   for (const row of list.querySelectorAll<HTMLElement>("[data-row-index]")) {
     if (row.getBoundingClientRect().bottom > top) return Number(row.dataset.rowIndex);
   }

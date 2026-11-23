@@ -3,7 +3,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { liveOf, type ThreadState } from "@/features/sync";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { ArrowUpIcon, ImagePlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, GitForkIcon, ImagePlusIcon, SquareIcon, XIcon } from "lucide-react";
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useDropzone } from "react-dropzone";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -68,12 +68,15 @@ export function ChatDropzone({
   store,
   children,
   above,
+  banner,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
   /** Floats just above the composer (the outline button and "↓ Latest"). */
   above?: ReactNode;
+  /** FR-10 "Waiting on N open branches" line; replying stays enabled. */
+  banner?: string;
 }) {
   const draft = useDraftAttachments();
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
@@ -98,7 +101,14 @@ export function ChatDropzone({
           </span>
         </div>
       ) : null}
-      <Composer threadId={threadId} store={store} draft={draft} onPickImages={open} above={above} />
+      <Composer
+        threadId={threadId}
+        store={store}
+        draft={draft}
+        onPickImages={open}
+        above={above}
+        banner={banner}
+      />
     </div>
   );
 }
@@ -119,12 +129,14 @@ function Composer({
   draft,
   onPickImages,
   above,
+  banner,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   draft: Draft;
   onPickImages: () => void;
   above: ReactNode;
+  banner: string | undefined;
 }) {
   const [text, setText] = useState("");
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
@@ -187,6 +199,12 @@ function Composer({
     >
       {above}
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+        {banner === undefined ? null : (
+          <p role="status" className="flex items-start gap-1.5 px-1 text-xs text-muted-foreground">
+            <GitForkIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+            {banner}
+          </p>
+        )}
         {draft.attachments.length === 0 ? null : (
           <ul className="flex flex-wrap gap-2" aria-label="Attached images">
             {draft.attachments.map((attachment) => (

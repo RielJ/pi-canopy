@@ -1,0 +1,97 @@
+import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
+import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import type { ForkGroupView, ThreadForksMessage } from "@pi-canopy/shared";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { renderApp } from "./render-app";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+const THREAD = "thread-1";
+
+async function openParent() {
+  const app = renderApp({
+    path: `/r/root-1/t/${THREAD}`,
+    api: {
+      signedIn: true,
+      threadViews: {
+        [THREAD]: threadView({
+          entries: [
+            userEntry(1, "Which router?"),
+            assistantEntry(
+              2,
+              assistantMessage({ content: [{ type: "text", text: "Two options." }] }),
+            ),
+          ],
+        }),
+      },
+    },
+  });
+  server = app.server;
+  await screen.findByText("Two options.", { selector: "[data-row-key] *" });
+  const pushForks = (groups: ForkGroupView[]) => {
+    const message: ThreadForksMessage = { type: "thread.forks", id: THREAD, groups };
+    act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
+  };
+  return { app, pushForks };
+}
+
+const group = (state: ForkGroupView["state"], settledFirst: boolean) =>
+  forkGroup({
+    id: "g1",
+    anchorEntryId: "2",
+    state,
+    branches: [
+      forkBranch("b1", {
+        title: "TanStack",
+        status: settledFirst ? { kind: "done" } : { kind: "discussing" },
+      }),
+      forkBranch("b2", { title: "React Router", status: { kind: "ready" }, canComplete: false }),
+    ],
+  });
+
+describe("fork groups in the parent chat", () => {
+  it("shows the group card at its anchor and the composer banner from thread.forks", async () => {
+    const { pushForks } = await openParent();
+    expect(screen.queryByText(/Waiting on/)).toBeNull();
+
+    pushForks([group("open", false)]);
+    const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
+    expect(card.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
+    expect(within(card).getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/r/root-1");
+    const form = screen.getByRole("form", { name: "Message" });
+    expect(
+      within(form).getByText("Waiting on 2 open branches — you can still reply here anytime"),
+    ).toBeVisible();
+    expect(within(form).getByRole("textbox", { name: "Message text" })).toBeEnabled();
+
+    pushForks([group("open", true)]);
+    await screen.findByRole("region", { name: "Fork · 1/2 settled" });
+    expect(
+      within(form).getByText("Waiting on 1 open branch — you can still reply here anytime"),
+    ).toBeVisible();
+
+    pushForks([
+      forkGroup({
+        id: "g1",
+        anchorEntryId: "2",
+        state: "settled",
+        branches: [
+          forkBranch("b1", { title: "TanStack", status: { kind: "done" }, canComplete: false }),
+          forkBranch("b2", {
+            title: "React Router",
+            status: { kind: "dropped" },
+            canComplete: false,
+          }),
+        ],
+      }),
+    ]);
+    await waitFor(() => expect(within(form).queryByText(/Waiting on/)).toBeNull());
+    expect(screen.getByRole("region", { name: "Fork · 2/2 settled" })).toBeVisible();
+  });
+});
