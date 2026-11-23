@@ -89,7 +89,7 @@ function setup() {
   const onOpenThread = vi.fn<(node: { id: string; rootId: string }) => void>();
   const onThreadActions = vi.fn<(threadId: string) => void>();
   render(
-    <div style={{ width: 1200, height: 800 }}>
+    <div style={{ display: "flex", flexDirection: "column", width: 1200, height: 800 }}>
       <GraphCanvas graph={graph} onOpenThread={onOpenThread} onThreadActions={onThreadActions} />
     </div>,
   );
@@ -97,6 +97,11 @@ function setup() {
 }
 
 const card = (name: RegExp) => screen.getByRole("button", { name });
+/** A card's x in flow coordinates, read from React Flow's node transform. */
+function xOf(name: RegExp): number {
+  const node = card(name).closest<HTMLElement>(".react-flow__node");
+  return Number(/translate\((-?[\d.]+)px/.exec(node?.style.transform ?? "")?.[1]);
+}
 
 describe("GraphCanvas", () => {
   it("renders each thread as a labelled button with its FR-14 content", async () => {
@@ -144,6 +149,14 @@ describe("GraphCanvas", () => {
         /^(Thread Alpha|Draft Beta)/,
       ),
     );
+    // Alpha and Beta share a row in either order; step sideways to Alpha if needed.
+    expect(xOf(/^Thread Alpha/)).not.toBe(xOf(/^Draft Beta/)); // both parsed, side by side
+    if (card(/^Draft Beta/) === document.activeElement) {
+      await user.keyboard(
+        xOf(/^Thread Alpha/) < xOf(/^Draft Beta/) ? "{ArrowLeft}" : "{ArrowRight}",
+      );
+    }
+    await waitFor(() => expect(card(/^Thread Alpha/)).toHaveFocus());
     await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(card(/^Thread Gamma/)).toHaveFocus());
     expect(card(/^Thread Gamma/)).toHaveAttribute("tabindex", "0");

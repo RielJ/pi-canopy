@@ -207,6 +207,8 @@ export function mockGraphPatch(rootId: string | undefined, now: number): GraphPa
     picked = [growRootGraph({ rootId, count: 500, seed: 500, now })];
   else picked = [byRoot[rootId]].filter((graph) => graph !== undefined);
   return graphPatch({
+    // The client routes a patch to its topic by `rootId`; the all-roots topic has none.
+    ...(rootId === undefined ? {} : { rootId }),
     reset: true,
     upsertNodes: picked.flatMap((graph) => graph.nodes),
     upsertEdges: picked.flatMap((graph) => graph.edges),

@@ -38,6 +38,16 @@ describe("nextInDirection", () => {
     expect(nextInDirection({ from: "b", direction: "up", positions })).toBe("a");
   });
 
+  it("prefers a card in the same row over a nearer one a row down", () => {
+    // Positions from the mock docs graph at a 280 px column and 160 px row pitch.
+    const row = new Map([
+      ["from", { x: 0, y: 0 }],
+      ["diagonal", { x: 250, y: 160 }],
+      ["same-row", { x: 600, y: 0 }],
+    ]);
+    expect(nextInDirection({ from: "from", direction: "right", positions: row })).toBe("same-row");
+  });
+
   it("stays put when nothing lies that way", () => {
     expect(nextInDirection({ from: "a", direction: "up", positions })).toBeUndefined();
     expect(nextInDirection({ from: "missing", direction: "up", positions })).toBeUndefined();

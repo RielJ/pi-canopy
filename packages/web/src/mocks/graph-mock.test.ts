@@ -18,6 +18,11 @@ describe("mockGraphPatch", () => {
     expect([...kinds].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
   });
 
+  it("addresses each patch to the topic that asked for it", () => {
+    expect(mockGraphPatch(undefined, 0).rootId).toBeUndefined();
+    expect(mockGraphPatch("root-docs", 0).rootId).toBe("root-docs");
+  });
+
   it("serves 500 nodes for the stress root and nothing for an unknown root", () => {
     expect(mockGraphPatch(STRESS_ROOT_ID, 0).upsertNodes).toHaveLength(500);
     expect(mockGraphPatch("nope", 0).upsertNodes).toHaveLength(0);

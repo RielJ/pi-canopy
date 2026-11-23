@@ -37,6 +37,21 @@ describe("layoutGraph", () => {
     expect(leftOfSecond - (rightOfFirst + CARD_WIDTH)).toBeGreaterThanOrEqual(ROOT_GAP);
   });
 
+  it("keeps a dependent sibling in its parent's row: dependency edges don't move cards", async () => {
+    const nodes = [
+      graphNode("head"),
+      graphNode("a", { parentId: "head" }),
+      graphNode("b", { parentId: "head" }),
+    ];
+    const edges = [
+      graphEdge("parent", "head", "a"),
+      graphEdge("parent", "head", "b"),
+      graphEdge("dependency", "a", "b"),
+    ];
+    const { positions } = await layoutGraph({ elk, nodes, edges });
+    expect(positions.get("b")?.y).toBe(positions.get("a")?.y);
+  });
+
   it("ignores an edge whose ends are in different roots or missing", async () => {
     const nodes = [graphNode("a"), graphNode("b", { rootId: "r2" })];
     const edges = [graphEdge("dependency", "a", "b"), graphEdge("parent", "a", "gone")];

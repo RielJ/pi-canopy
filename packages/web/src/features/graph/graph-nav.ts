@@ -68,7 +68,8 @@ export function nextInDirection({
     const dy = point.y - origin.y;
     const [along, across] = AXES[direction](dx, dy);
     if (along <= 0 || Math.abs(across) > along) continue;
-    const score = along + 2 * Math.abs(across);
+    // Off-axis distance costs more, so a card in the same row or column wins over a diagonal one.
+    const score = along + 4 * Math.abs(across);
     if (best === undefined || score < best.score) best = { id, score };
   }
   return best?.id;

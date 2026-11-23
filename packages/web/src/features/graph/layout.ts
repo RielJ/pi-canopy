@@ -33,11 +33,12 @@ export interface LayoutResult {
 
 /** What layout reads from the graph: ids and grouping only, never status. */
 export type LayoutNode = Pick<GraphNode, "id" | "rootId">;
-export type LayoutEdge = Pick<GraphEdge, "id" | "source" | "target">;
+export type LayoutEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK layered graph, then place the roots side by side in the order
- * they first appear in `nodes`. Edges that cross roots are drawn but take no part in layout.
+ * they first appear in `nodes`. Only parent edges shape the tree: a dependency edge would push its
+ * target a row below its siblings. Edges that cross roots are drawn but take no part in layout.
  */
 export async function layoutGraph({
   elk,
@@ -61,6 +62,7 @@ export async function layoutGraph({
     root.children.push({ id: node.id, width: CARD_WIDTH, height: CARD_HEIGHT });
   }
   for (const edge of edges) {
+    if (edge.kind !== "parent") continue;
     const rootId = rootOf.get(edge.source);
     if (rootId === undefined || rootId !== rootOf.get(edge.target)) continue;
     roots.get(rootId)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });

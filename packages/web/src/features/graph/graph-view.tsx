@@ -31,8 +31,8 @@ import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 
 const nodeTypes = { thread: ThreadNode };
 const edgeTypes = { thread: ThreadEdge };
-const FIT_VIEW_OPTIONS = { padding: 0.15, maxZoom: 1 };
-const PRO_OPTIONS = { hideAttribution: true };
+// React Flow 13 reads a numeric padding as pixels; a percentage scales with the viewport.
+const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
 
 export type GraphViewProps = {
   /** One root's graph; omit for every root side by side. */
@@ -91,6 +91,9 @@ export function GraphCanvas({
       data: { kind: edge.kind },
       focusable: false,
       selectable: false,
+      // Decoration only: the cards carry the structure for assistive tech.
+      ariaRole: "presentation",
+      domAttributes: { "aria-hidden": true },
     }));
     void layoutGraph({ elk: layoutEngine(), nodes: nodes.values(), edges: edges.values() }).then(
       (result) => {
@@ -104,7 +107,7 @@ export function GraphCanvas({
 
   if (error !== undefined) {
     return (
-      <Alert variant="destructive" className="m-4 w-auto">
+      <Alert variant="destructive" className="m-4 w-auto self-start">
         <AlertTitle>Couldn't load the graph</AlertTitle>
         <AlertDescription>{error}</AlertDescription>
       </Alert>
@@ -112,7 +115,7 @@ export function GraphCanvas({
   }
   if (!loaded || layout === null) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
         <Spinner />
         Laying out the graph…
       </div>
@@ -120,7 +123,7 @@ export function GraphCanvas({
   }
   if (layout.positions.size === 0) {
     return (
-      <Empty className="h-full">
+      <Empty className="min-h-0 flex-1">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <NetworkIcon />
@@ -222,38 +225,41 @@ function Canvas({
 
   return (
     <GraphContext value={context}>
-      <div className="thread-graph h-full w-full" data-layout-ms={Math.round(layout.ms)}>
-        <ReactFlow<ThreadFlowNode, ThreadFlowEdge>
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          forceColorMode="dark"
-          fitView
-          fitViewOptions={FIT_VIEW_OPTIONS}
-          minZoom={0.1}
-          maxZoom={1.5}
-          onlyRenderVisibleElements
-          nodesDraggable={false}
-          nodesConnectable={false}
-          nodesFocusable={false}
-          edgesFocusable={false}
-          elementsSelectable={false}
-          deleteKeyCode={null}
-          onPaneClick={() => view.setState({ lineage: null })}
-          proOptions={PRO_OPTIONS}
-          aria-label="Thread graph"
-        >
-          <Background gap={24} size={1} />
-          <Controls showInteractive={false} />
-          <MiniMap<ThreadFlowNode>
-            pannable
-            zoomable
-            nodeColor={(node: Node) => minimapColor(graph, node.id)}
-            nodeStrokeWidth={0}
-            ariaLabel="Graph overview"
-          />
-        </ReactFlow>
+      {/* The shell gives `main` only a min-height, so React Flow's `height: 100%` needs a box
+          with a definite height: an absolute one inside a flex-1 relative one. */}
+      <div className="relative min-h-0 flex-1">
+        <div className="thread-graph absolute inset-0" data-layout-ms={Math.round(layout.ms)}>
+          <ReactFlow<ThreadFlowNode, ThreadFlowEdge>
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            forceColorMode="dark"
+            fitView
+            fitViewOptions={FIT_VIEW_OPTIONS}
+            minZoom={0.1}
+            maxZoom={1.5}
+            onlyRenderVisibleElements
+            nodesDraggable={false}
+            nodesConnectable={false}
+            nodesFocusable={false}
+            edgesFocusable={false}
+            elementsSelectable={false}
+            deleteKeyCode={null}
+            onPaneClick={() => view.setState({ lineage: null })}
+            aria-label="Thread graph"
+          >
+            <Background gap={24} size={1} />
+            <Controls showInteractive={false} />
+            <MiniMap<ThreadFlowNode>
+              pannable
+              zoomable
+              nodeColor={(node: Node) => minimapColor(graph, node.id)}
+              nodeStrokeWidth={0}
+              ariaLabel="Graph overview"
+            />
+          </ReactFlow>
+        </div>
       </div>
     </GraphContext>
   );
