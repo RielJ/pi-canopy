@@ -28,7 +28,7 @@ import { type CavemanMode, createContextEconomy } from "@/features/context-econo
 import type { ThreadProjection } from "@/features/threads";
 import { createAskUserTool } from "./ask-user";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
-import { createCanopyContextSection } from "./canopy-context";
+import { createCanopyContextSection, siblingsFromProjection } from "./canopy-context";
 import { createMessageService, type MessageService, type SendResult } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import {
@@ -165,7 +165,12 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
         tools: [...discussTools, createAskUserTool()],
-        sections: [createCanopyContextSection()],
+        // The projection exists once `routes` ran; sections render only after that.
+        sections: [
+          createCanopyContextSection((threadId, thread) =>
+            siblingsFromProjection(options.threads.projection(), threadId, thread),
+          ),
+        ],
       });
       return {
         extensions: [economy.extension, canopy],

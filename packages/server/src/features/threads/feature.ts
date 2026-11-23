@@ -3,7 +3,7 @@
  * creation (`POST /threads/:id/fork`, `/side-quest`, `/branches`; spec §5.4), the branch lifecycle
  * (`POST /threads/:id/complete`, `/drop`, `/forks/:groupId/cancel`), validated with the shared
  * `apiRoutes` schemas, served from the thread projection. Its harness extension `canopy-threads`
- * holds `write_summary` (FR-16).
+ * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
@@ -27,12 +27,17 @@ import {
   type LifecycleService,
 } from "./lifecycle-service";
 import { createThreadProjection, type ThreadProjection } from "./projection";
+import {
+  createProposeThreads,
+  createProposeThreadsTool,
+  type ProposeThreads,
+} from "./propose-threads";
 import { createRootService } from "./roots";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views";
 import { createWriteSummaryTool } from "./write-summary";
 
-/** The threads feature's harness extension (`write_summary`). */
+/** The threads feature's harness extension (`write_summary`, `propose_threads`). */
 export const THREADS_EXTENSION = "canopy-threads";
 
 /** A `ServerFeature` that also hands its projection to later features (M1.6 runs, M1.7 sync). */
@@ -110,6 +115,11 @@ export function createThreadsFeature(): ThreadsFeature {
     if (lifecycle === undefined) throw new Error("threads lifecycle is not built yet");
     return lifecycle.writeSummary;
   });
+  let propose: ProposeThreads | undefined;
+  const proposeThreadsTool = createProposeThreadsTool(() => {
+    if (propose === undefined) throw new Error("threads propose_threads is not built yet");
+    return propose;
+  });
 
   return {
     name: "threads",
@@ -119,7 +129,12 @@ export function createThreadsFeature(): ThreadsFeature {
     },
     harness() {
       return {
-        extensions: [defineExtension({ name: THREADS_EXTENSION, tools: [writeSummaryTool] })],
+        extensions: [
+          defineExtension({
+            name: THREADS_EXTENSION,
+            tools: [writeSummaryTool, proposeThreadsTool],
+          }),
+        ],
       };
     },
     routes({ api, harness, log }) {
@@ -134,6 +149,7 @@ export function createThreadsFeature(): ThreadsFeature {
         writeSummaryTool,
       });
       lifecycle = lifecycleService;
+      propose = createProposeThreads({ harness, projection: built, branches, context });
 
       api.get(apiRoutes.listRoots.path, async (c) => {
         await built.ready();

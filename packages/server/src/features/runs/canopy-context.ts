@@ -1,21 +1,21 @@
 /**
  * The `canopy.context` system prompt section (FR-19): where the agent is in the thread graph.
  *
- * M1 shows the root (title, repo, base commit), the lineage titles, the thread's kind, mode and
- * brief. Fork-group siblings with their statuses and summaries arrive in M2 through
- * {@link CanopyContextInput.siblings}; build fields (worktree, branch) arrive in M4.
+ * It shows the root (title, repo, base commit), the lineage titles, the thread's kind, mode and
+ * brief, and (M2) the fork-group siblings with their statuses and summaries
+ * ({@link siblingsFromProjection}). Build fields (worktree, branch) arrive in M4.
  *
  * Byte stability: Durable re-sends a section only when its rendered text changes
  * (`PromptInput.shown`, pi-durable `dist/harness/types.d.ts:396-418`; the section patches in
  * `dist/harness/prompt.js`), and a changed system prompt breaks the provider's cache prefix. The
  * text therefore holds only values that change on a user action (a rename, a mode switch), never
- * clocks, counts, or run state. Siblings' statuses (M2) change on their own; M2 must render them
- * so that a change is rare, or move them out of this section.
+ * clocks, counts, or run state. Siblings' statuses therefore come from their lifecycle (Draft,
+ * Active, Done, Dropped), which changes a few times per branch, never from run state.
  */
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared";
-import { ThreadDocs } from "@/features/threads";
+import { type ThreadProjection, ThreadDocs } from "@/features/threads";
 
 /**
  * The spec calls this section `canopy.context`, but Durable section keys must match
@@ -23,7 +23,7 @@ import { ThreadDocs } from "@/features/threads";
  */
 export const CANOPY_CONTEXT_SECTION_KEY = "canopy_context";
 
-/** A fork-group sibling as the section shows it. Filled in M2; M1 always passes `[]`. */
+/** A fork-group sibling as the section shows it. */
 export type CanopyContextSibling = {
   readonly title: string;
   readonly status: string;
@@ -71,6 +71,46 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   return lines.join("\n");
 }
 
+/** A sibling's status as the section shows it: its lifecycle, so it changes rarely. */
+export function siblingStatus(doc: ThreadDoc): string {
+  if (doc.deletedAt !== undefined) return "Deleted";
+  switch (doc.lifecycle) {
+    case "draft":
+      return "Draft";
+    case "active":
+      return "Active";
+    case "completed":
+      return "Done";
+    case "dropped":
+      return "Dropped";
+    default: {
+      const exhaustive: never = doc.lifecycle;
+      return exhaustive;
+    }
+  }
+}
+
+/** The other branches of `threadId`'s fork group, in group order, from the projection. */
+export function siblingsFromProjection(
+  projection: ThreadProjection,
+  threadId: string,
+  thread: ThreadDoc,
+): CanopyContextSibling[] {
+  if (thread.forkGroupId === null) return [];
+  const located = projection.forkGroup(thread.forkGroupId);
+  return (located?.group.branchIds ?? []).flatMap((id) => {
+    const sibling = id === threadId ? undefined : projection.thread(id);
+    if (sibling === undefined) return [];
+    return [
+      {
+        title: sibling.doc.title,
+        status: siblingStatus(sibling.doc),
+        summary: sibling.doc.lifecycle === "completed" ? sibling.doc.summary : null,
+      },
+    ];
+  });
+}
+
 async function readThread(
   read: DocumentReader,
   id: string,
@@ -80,10 +120,16 @@ async function readThread(
   return parsed.success ? parsed.data : undefined;
 }
 
-/** The section. Renders nothing for a conversation without a `canopy.threads` row. */
-export function createCanopyContextSection(): PromptSection {
+/**
+ * The section. Renders nothing for a conversation without a `canopy.threads` row. `siblingsOf`
+ * gives a thread's fork-group siblings; omitted, none are shown.
+ */
+export function createCanopyContextSection(
+  siblingsOf: (threadId: string, thread: ThreadDoc) => readonly CanopyContextSibling[] = () => [],
+): PromptSection {
   return section(CANOPY_CONTEXT_SECTION_KEY, async (input, context) => {
-    const thread = await readThread(input.read, String(input.conversationId), context);
+    const threadId = String(input.conversationId);
+    const thread = await readThread(input.read, threadId, context);
     if (thread === undefined) return undefined;
     const lineage: ThreadDoc[] = [];
     let parentId = thread.parentId;
@@ -93,6 +139,6 @@ export function createCanopyContextSection(): PromptSection {
       lineage.unshift(parent);
       parentId = parent.parentId;
     }
-    return renderCanopyContext({ thread, lineage, siblings: [] });
+    return renderCanopyContext({ thread, lineage, siblings: siblingsOf(threadId, thread) });
   });
 }

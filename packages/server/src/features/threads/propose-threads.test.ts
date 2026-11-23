@@ -1,0 +1,83 @@
+import type { ProposedThread } from "@pi-canopy/shared";
+import { describe, expect, it } from "vitest";
+import { planProposal } from "./propose-threads";
+
+function proposed(title: string, dependsOnTitles?: string[]): ProposedThread {
+  return {
+    title,
+    brief: `brief ${title}`,
+    mode: "discuss",
+    ...(dependsOnTitles === undefined ? {} : { dependsOnTitles }),
+  };
+}
+
+describe("planProposal (FR-15)", () => {
+  it("orders dependencies first and resolves titles to existing ids or call indexes", () => {
+    const plan = planProposal({
+      threads: [proposed("C", ["A", "Old"]), proposed("A"), proposed("B", ["C"])],
+      siblings: [{ id: "7", title: "Old", dependsOn: [] }],
+      created: new Map(),
+    });
+    expect(plan).toEqual({
+      ok: true,
+      order: [
+        { index: 1, dependsOn: [] },
+        {
+          index: 0,
+          dependsOn: [
+            { kind: "new", index: 1 },
+            { kind: "id", id: "7" },
+          ],
+        },
+        { index: 2, dependsOn: [{ kind: "new", index: 0 }] },
+      ],
+    });
+  });
+
+  it("rejects unknown and ambiguous titles, cycles, and self-dependencies", () => {
+    const none = new Map<number, string>();
+    expect(planProposal({ threads: [proposed("A", ["Z"])], siblings: [], created: none })).toEqual({
+      ok: false,
+      message: '"A": no sibling has the title "Z"',
+    });
+    const twice = [
+      { id: "1", title: "X", dependsOn: [] },
+      { id: "2", title: "X", dependsOn: [] },
+    ];
+    expect(
+      planProposal({ threads: [proposed("A", ["X"])], siblings: twice, created: none }),
+    ).toEqual({ ok: false, message: '"A": several siblings have the title "X"' });
+    const cycle = planProposal({
+      threads: [proposed("A", ["B"]), proposed("B", ["A"])],
+      siblings: [],
+      created: none,
+    });
+    expect(cycle).toMatchObject({ ok: false, message: expect.stringContaining("cycle") });
+    const self = planProposal({ threads: [proposed("A", ["A"])], siblings: [], created: none });
+    expect(self).toMatchObject({ ok: false, message: expect.stringContaining("cycle") });
+    // A cycle through an existing sibling that already depends on a new title's branch is caught
+    // by the shared validation too.
+    const through = planProposal({
+      threads: [proposed("A", ["Old"])],
+      siblings: [{ id: "7", title: "Old", dependsOn: ["7"] }],
+      created: none,
+    });
+    expect(through).toMatchObject({ ok: false });
+  });
+
+  it("on a rerun, uses the threads an earlier run created instead of treating their titles as duplicates", () => {
+    const plan = planProposal({
+      threads: [proposed("A"), proposed("B", ["A"])],
+      // The earlier run created "A" as thread 11; it is in the open group now.
+      siblings: [{ id: "11", title: "A", dependsOn: [] }],
+      created: new Map([[0, "11"]]),
+    });
+    expect(plan).toEqual({
+      ok: true,
+      order: [
+        { index: 0, dependsOn: [] },
+        { index: 1, dependsOn: [{ kind: "id", id: "11" }] },
+      ],
+    });
+  });
+});
