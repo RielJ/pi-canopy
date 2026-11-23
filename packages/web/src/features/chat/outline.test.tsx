@@ -44,15 +44,12 @@ describe("Outline", () => {
   it("lists each message and the headings under it, skipping code", () => {
     renderOutline(setup());
     const outline = screen.getByRole("navigation", { name: "Outline" });
-    expect(within(outline).getByRole("button", { name: /Make a plan/ })).toBeInTheDocument();
-    // The first heading is the message's label, so it is not repeated under it.
-    expect(within(outline).getByRole("button", { name: /Plan$/ })).toBeInTheDocument();
-    const headings = within(outline).getByRole("list", { name: "Headings in Plan" });
+    // The first heading is the reply's first line, so it is not repeated under it.
     expect(
-      within(headings)
+      within(within(outline).getByRole("list"))
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Step one", "Step two"]);
+    ).toEqual(["Make a plan", "Plan", "Step one", "Step two"]);
   });
 
   it("scrolls to a message, a heading, and the latest message", async () => {
@@ -90,13 +87,18 @@ describe("Outline", () => {
     expect(onCollapse).toHaveBeenCalledOnce();
   });
 
-  it("marks the message at the top of the transcript as it scrolls", () => {
+  it("marks the one line whose section is at the top: the message, the reply, then a heading", () => {
     const state = setup();
     renderOutline(state);
-    const current = () => screen.getByRole("button", { current: "location" }).textContent;
-    expect(current()).toContain("Make a plan");
-    act(() => state.nav.store.setState({ topRow: 1 }));
-    expect(current()).toContain("Plan");
+    const current = () =>
+      screen.getAllByRole("button", { current: "location" }).map((item) => item.textContent);
+    expect(current()).toEqual(["Make a plan"]);
+    act(() => state.nav.store.setState({ topRow: 1, headingsAbove: 0 }));
+    expect(current()).toEqual(["Plan"]);
+    act(() => state.nav.store.setState({ topRow: 1, headingsAbove: 3 }));
+    expect(current()).toEqual(["Step two"]);
+    act(() => state.nav.store.setState({ topRow: 1, headingsAbove: 2 }));
+    expect(current()).toEqual(["Step one"]);
   });
 
   it("lexes no streamed token, and lists a message's headings once it finishes", () => {

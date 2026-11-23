@@ -7,6 +7,11 @@ import { topBarsBottom } from "./top-bars";
 export type NavState = {
   /** The topmost row in view. */
   readonly topRow: number;
+  /**
+   * How many of the top row's markdown headings have reached the top of the view: the outline
+   * marks the last of them, or the row itself when none has.
+   */
+  readonly headingsAbove: number;
   readonly atBottom: boolean;
 };
 
@@ -26,7 +31,18 @@ export type TranscriptNav = {
   readonly scrollToLatest: () => void;
 };
 
-const HEADINGS = "h1, h2, h3, h4, h5, h6";
+/**
+ * A message's markdown headings, in the order the outline numbers them. Scoped to the markdown,
+ * so a fork card's own heading in the same row is never counted.
+ */
+export const MARKDOWN_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+  .map((tag) => `.chat-markdown ${tag}`)
+  .join(", ");
+
+/** A heading scrolled to sits this far below the sticky bars. */
+const HEADING_GAP = 8;
+/** A heading this close below the bars counts as reached, so a heading just jumped to is marked. */
+export const HEADING_REACHED_PX = HEADING_GAP * 3;
 /** Frames to wait for a row scrolled to by index to render its headings. */
 const MAX_FRAMES = 30;
 
@@ -35,7 +51,7 @@ function rowElement(key: string): Element | null {
 }
 
 export function createTranscriptNav(): TranscriptNav {
-  const store = createStore<NavState>(() => ({ topRow: 0, atBottom: true }));
+  const store = createStore<NavState>(() => ({ topRow: 0, headingsAbove: 0, atBottom: true }));
   const handle: { current: VirtuosoHandle | null } = { current: null };
 
   const scrollToRow = (row: number) => {
@@ -58,9 +74,10 @@ export function createTranscriptNav(): TranscriptNav {
       scrollToRow(row);
       let frames = 0;
       const find = () => {
-        const heading = rowElement(key)?.querySelectorAll(HEADINGS)[index];
+        const heading = rowElement(key)?.querySelectorAll(MARKDOWN_HEADINGS)[index];
         if (heading !== undefined) {
-          const top = heading.getBoundingClientRect().top + window.scrollY - topBarsBottom() - 8;
+          const top =
+            heading.getBoundingClientRect().top + window.scrollY - topBarsBottom() - HEADING_GAP;
           window.scrollTo({ top });
           return;
         }

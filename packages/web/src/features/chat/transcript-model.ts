@@ -261,14 +261,17 @@ export function describeFailure(failure: Pick<RunFailure, "reason" | "detail">):
 /** A markdown heading of one message: `index` is its position among the message's headings. */
 export type Heading = { readonly level: number; readonly text: string; readonly index: number };
 
-/** One outline line: a user or assistant message, by its transcript row. */
+/** One message in the outline, by its transcript row. */
 export type OutlineEntry = {
   readonly key: string;
   /** The row's position in the transcript list. */
   readonly row: number;
   readonly role: "user" | "assistant";
+  /** A user's message, or the first line of a reply. */
   readonly label: string;
   readonly headings: readonly Heading[];
+  /** The reply's first line is its first heading, so the outline lists that heading once. */
+  readonly labelIsHeading: boolean;
 };
 
 /** The plain text of inline tokens: emphasis, code and links lose their markup. */
@@ -326,11 +329,26 @@ function messageHeadings(message: AssistantMessage): readonly Heading[] {
   return headings;
 }
 
-/** A one-line label for a message in the outline. */
+/** Inline markdown marks dropped from outline labels: code ticks, bold and underscores. */
+const INLINE_MARKS = /`|\*\*|__/g;
+
+/** A one-line label for a reply in the outline: its first non-empty line, without markup. */
 export function outlineLabel(text: string): string {
   const line = text.split("\n").find((each) => each.trim() !== "") ?? "";
-  const plain = line.replace(/^\s*#+\s*/, "").trim();
-  return plain.length > 80 ? `${plain.slice(0, 79)}…` : plain;
+  const plain = line
+    .replace(/^\s*#+\s*/, "")
+    .replaceAll(INLINE_MARKS, "")
+    .trim();
+  return plain.length > 120 ? `${plain.slice(0, 119)}…` : plain;
+}
+
+/** A user's message for the outline: all of it on one line, which the outline clamps to two. */
+function userLabel(text: string): string {
+  const plain = text
+    .replaceAll(/\s+/g, " ")
+    .replace(/^#+\s*/, "")
+    .trim();
+  return plain.length > 240 ? `${plain.slice(0, 239)}…` : plain;
 }
 
 const NO_HEADINGS: readonly Heading[] = [];
@@ -341,14 +359,100 @@ export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
   rows.forEach((row, index) => {
     if (row.kind === "user") {
       const label =
-        outlineLabel(userText(row.message.content)) ||
+        userLabel(userText(row.message.content)) ||
         (userImages(row.message.content).length > 0 ? "Image" : "Message");
-      entries.push({ key: row.key, row: index, role: "user", label, headings: NO_HEADINGS });
+      entries.push({
+        key: row.key,
+        row: index,
+        role: "user",
+        label,
+        headings: NO_HEADINGS,
+        labelIsHeading: false,
+      });
     } else if (row.kind === "assistant") {
       const headings = messageHeadings(row.message);
-      const label = headings[0]?.text ?? (outlineLabel(assistantText(row.message)) || "Tool calls");
-      entries.push({ key: row.key, row: index, role: "assistant", label, headings });
+      const first = outlineLabel(assistantText(row.message));
+      const labelIsHeading = first !== "" && first === headings[0]?.text;
+      const label = first || headings[0]?.text || "Tool calls";
+      entries.push({
+        key: row.key,
+        row: index,
+        role: "assistant",
+        label,
+        headings,
+        labelIsHeading,
+      });
     }
   });
   return entries;
+}
+
+/**
+ * One line of the outline tree. `depth` counts indent steps below the user's message: the reply's
+ * first line is one step in, and its headings one more step per heading level.
+ */
+export type OutlineItem =
+  | {
+      readonly kind: "user" | "reply";
+      readonly id: string;
+      readonly key: string;
+      readonly row: number;
+      readonly label: string;
+      readonly depth: number;
+    }
+  | {
+      readonly kind: "heading";
+      readonly id: string;
+      readonly key: string;
+      readonly row: number;
+      readonly label: string;
+      readonly depth: number;
+      /** The heading's position among its message's markdown headings. */
+      readonly index: number;
+    };
+
+/** The outline as the tree's lines, in transcript order. */
+export function outlineItems(entries: readonly OutlineEntry[]): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  for (const entry of entries) {
+    const { key, row, label } = entry;
+    if (entry.role === "user") {
+      items.push({ kind: "user", id: key, key, row, label, depth: 0 });
+      continue;
+    }
+    items.push({ kind: "reply", id: key, key, row, label, depth: 1 });
+    const listed = entry.labelIsHeading ? entry.headings.slice(1) : entry.headings;
+    const top = Math.min(...listed.map((heading) => heading.level));
+    for (const heading of listed) {
+      items.push({
+        kind: "heading",
+        id: `${key}#${heading.index}`,
+        key,
+        row,
+        label: heading.text,
+        depth: 2 + heading.level - top,
+        index: heading.index,
+      });
+    }
+  }
+  return items;
+}
+
+/**
+ * The line whose section is at the top of the transcript: the last line that starts at or above
+ * it. In the top row, a heading counts once it has reached the top (`headingsAbove` of them have).
+ */
+export function activeOutlineItem(
+  items: readonly OutlineItem[],
+  place: { readonly topRow: number; readonly headingsAbove: number },
+): string | undefined {
+  let id: string | undefined;
+  for (const item of items) {
+    if (item.row > place.topRow) break;
+    if (item.row === place.topRow && item.kind === "heading" && item.index >= place.headingsAbove) {
+      break;
+    }
+    id = item.id;
+  }
+  return id ?? items[0]?.id;
 }

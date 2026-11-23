@@ -12,7 +12,9 @@ import {
   describeFailure,
   formatCount,
   formatTokens,
+  activeOutlineItem,
   headingsOf,
+  outlineItems,
   outlineOf,
   queuedRows,
   reconcileRows,
@@ -182,8 +184,8 @@ describe("outlineOf", () => {
   it("lists user and assistant messages with their row index and headings", () => {
     const outline = outlineOf(toRows(itemsOf(entries)));
     expect(outline.map(({ role, row, label }) => [role, row, label])).toEqual([
-      ["user", 0, "How do I"],
-      ["assistant", 1, "Setup"],
+      ["user", 0, "How do I set this up?"],
+      ["assistant", 1, "Intro line"],
       ["user", 2, "Image"],
       ["assistant", 3, "Tool calls"],
     ]);
@@ -201,5 +203,55 @@ describe("outlineOf", () => {
     } finally {
       lex.mockRestore();
     }
+  });
+});
+
+describe("outlineItems", () => {
+  const numbered = assistantMessage({
+    content: [
+      {
+        type: "text",
+        text: "Here is where `tasks/q.md` stands.\n\n## 1. What is built\n\n## 2. Open questions\n\n### A. Contract shape\n\n### B. Streaming\n\n## Next step",
+      },
+    ],
+  });
+  const titled = assistantMessage({
+    content: [{ type: "text", text: "## Recommendation\n\nUse it.\n\n## Risks" }],
+  });
+  const rows = toRows(
+    itemsOf([
+      userEntry(1, "Start on the design question"),
+      assistantEntry(2, numbered),
+      userEntry(3, "And the risks?"),
+      assistantEntry(4, titled),
+    ]),
+  );
+  const items = outlineItems(outlineOf(rows));
+
+  it("nests the reply line under the message and its headings by level, numbering kept", () => {
+    expect(items.map(({ kind, depth, label }) => [kind, depth, label])).toEqual([
+      ["user", 0, "Start on the design question"],
+      ["reply", 1, "Here is where tasks/q.md stands."],
+      ["heading", 2, "1. What is built"],
+      ["heading", 2, "2. Open questions"],
+      ["heading", 3, "A. Contract shape"],
+      ["heading", 3, "B. Streaming"],
+      ["heading", 2, "Next step"],
+      ["user", 0, "And the risks?"],
+      // The first line is the first heading, so it is listed once, as the reply's line.
+      ["reply", 1, "Recommendation"],
+      ["heading", 2, "Risks"],
+    ]);
+  });
+
+  it("marks the heading whose section is at the top, then the reply line, then the message", () => {
+    const active = (topRow: number, headingsAbove: number) =>
+      items.find((item) => item.id === activeOutlineItem(items, { topRow, headingsAbove }))?.label;
+    expect(active(0, 0)).toBe("Start on the design question");
+    expect(active(1, 0)).toBe("Here is where tasks/q.md stands.");
+    expect(active(1, 3)).toBe("A. Contract shape");
+    expect(active(1, 5)).toBe("Next step");
+    expect(active(3, 1)).toBe("Recommendation");
+    expect(active(3, 2)).toBe("Risks");
   });
 });

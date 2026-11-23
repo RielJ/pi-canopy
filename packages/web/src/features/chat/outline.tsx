@@ -13,7 +13,7 @@ import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { rowsSelectorFor } from "./rows-selector";
-import { outlineOf, type Heading, type OutlineEntry } from "./transcript-model";
+import { activeOutlineItem, outlineItems, outlineOf, type OutlineItem } from "./transcript-model";
 import { useRequiredNav, type TranscriptNav } from "./transcript-nav";
 
 /** Runs an outline move: right away in the sidebar, after the sheet closes on a phone. */
@@ -21,33 +21,21 @@ type Navigate = (move: () => void) => void;
 
 const runNow: Navigate = (move) => move();
 
-/** The entry holding row `topRow`: the last message that starts at or above it. */
-function activeKeyOf(outline: readonly OutlineEntry[], topRow: number): string | undefined {
-  let key: string | undefined;
-  for (const entry of outline) {
-    if (entry.row > topRow) break;
-    key = entry.key;
-  }
-  return key ?? outline[0]?.key;
-}
+/** Left padding per indent step: the user's line, the reply's line, then each heading level. */
+const INDENT = ["pl-2", "pl-4", "pl-6", "pl-8", "pl-10", "pl-12", "pl-14"] as const;
 
-/** The headings listed under an entry: the first is dropped when it is already the label. */
-function nestedHeadings(entry: OutlineEntry): readonly Heading[] {
-  const [first, ...rest] = entry.headings;
-  return first !== undefined && first.text === entry.label ? rest : entry.headings;
+function indentOf(depth: number): string {
+  return INDENT[Math.min(depth, INDENT.length - 1)] ?? "pl-2";
 }
-
-/** Indent below the user's message: the reply's own line, then one step per heading level. */
-const INDENT = ["pl-3", "pl-6", "pl-9", "pl-12"] as const;
 
 const ITEM_CLASS =
-  "flex min-h-8 w-full items-center rounded-md px-2 py-1 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
+  "flex min-h-7 w-full items-center rounded-md py-1 pr-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
 
 function LatestButton({ nav, onNavigate }: { nav: TranscriptNav; onNavigate: Navigate }) {
   return (
     <button
       type="button"
-      className={cn(ITEM_CLASS, "mt-3 gap-1.5 text-muted-foreground")}
+      className={cn(ITEM_CLASS, "mt-3 gap-1.5 pl-2 text-[0.8125rem] text-muted-foreground")}
       onClick={() => onNavigate(nav.scrollToLatest)}
     >
       <ArrowDownIcon aria-hidden className="size-3.5 shrink-0" />
@@ -56,9 +44,19 @@ function LatestButton({ nav, onNavigate }: { nav: TranscriptNav; onNavigate: Nav
   );
 }
 
+/** Where an outline line takes the reader: a heading itself, or the top of its message. */
+function moveOf(nav: TranscriptNav, item: OutlineItem): () => void {
+  if (item.kind === "heading") {
+    return () => nav.scrollToHeading({ row: item.row, key: item.key, index: item.index });
+  }
+  return () => nav.scrollToRow(item.row);
+}
+
 /**
- * The thread's outline (FR-31). Each user message is a top-level line; the reply under it and the
- * reply's markdown headings nest below, muted. The message in view is marked in the accent, and
+ * The thread's outline (FR-31), a tree with no role labels: each user message is a top-level line
+ * (two lines at most), the reply's first line sits one step in, and the reply's markdown headings
+ * nest one step per heading level, numbering kept as written. The one line whose section is at the
+ * top of the transcript (a heading, a reply or a message) is marked in the accent, and
  * "↓ Latest" ends the list. It reads the same cached rows as the transcript, so a streamed token
  * (which changes no row) re-renders nothing here, and only finished messages are lexed for
  * headings.
@@ -78,9 +76,10 @@ export function Outline({
 }) {
   const nav = useRequiredNav();
   const rows = useStore(store, rowsSelectorFor(store));
-  const outline = useMemo(() => outlineOf(rows), [rows]);
+  const items = useMemo(() => outlineItems(outlineOf(rows)), [rows]);
   const topRow = useStore(nav.store, (state) => state.topRow);
-  const activeKey = activeKeyOf(outline, topRow);
+  const headingsAbove = useStore(nav.store, (state) => state.headingsAbove);
+  const activeKey = activeOutlineItem(items, { topRow, headingsAbove });
   const list = useRef<HTMLOListElement>(null);
 
   // Keep the marked entry visible as the transcript scrolls.
@@ -110,66 +109,37 @@ export function Outline({
         </div>
       ) : null}
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
-        {outline.length === 0 ? (
+        {items.length === 0 ? (
           <p className="px-2 text-muted-foreground">No messages yet.</p>
         ) : (
-          <ol ref={list} className="flex flex-col gap-px">
-            {outline.map((entry) => {
-              const active = entry.key === activeKey;
-              const user = entry.role === "user";
-              const headings = nestedHeadings(entry);
-              const top = Math.min(...headings.map((heading) => heading.level));
+          <ol ref={list} className="flex flex-col">
+            {items.map((item) => {
+              const active = item.id === activeKey;
+              const user = item.kind === "user";
               return (
                 <li
-                  key={entry.key}
-                  data-outline-key={entry.key}
-                  className={user ? "mt-2 first:mt-0" : undefined}
+                  key={item.id}
+                  data-outline-key={item.id}
+                  className={user ? "mt-2.5 first:mt-0" : undefined}
                 >
                   <button
                     type="button"
                     aria-current={active ? "location" : undefined}
-                    title={entry.label}
+                    title={item.label}
                     className={cn(
                       ITEM_CLASS,
+                      indentOf(item.depth),
                       user
-                        ? "leading-snug font-normal text-foreground/90"
-                        : cn(INDENT[0], "text-muted-foreground"),
+                        ? "text-[0.8125rem] leading-snug text-foreground/90"
+                        : "min-h-6 text-xs text-muted-foreground",
                       active && "text-primary",
                     )}
-                    onClick={() => onNavigate(() => nav.scrollToRow(entry.row))}
+                    onClick={() => onNavigate(moveOf(nav, item))}
                   >
                     <span className={cn("min-w-0", user ? "line-clamp-2" : "truncate")}>
-                      {entry.label}
+                      {item.label}
                     </span>
                   </button>
-                  {headings.length === 0 ? null : (
-                    <ol aria-label={`Headings in ${entry.label}`}>
-                      {headings.map((heading) => (
-                        <li key={heading.index}>
-                          <button
-                            type="button"
-                            title={heading.text}
-                            className={cn(
-                              ITEM_CLASS,
-                              "min-h-7 text-[0.8125rem] text-muted-foreground",
-                              INDENT[Math.min(heading.level - top + 1, INDENT.length - 1)],
-                            )}
-                            onClick={() =>
-                              onNavigate(() =>
-                                nav.scrollToHeading({
-                                  row: entry.row,
-                                  key: entry.key,
-                                  index: heading.index,
-                                }),
-                              )
-                            }
-                          >
-                            <span className="min-w-0 truncate">{heading.text}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
                 </li>
               );
             })}
