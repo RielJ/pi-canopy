@@ -123,6 +123,13 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
      - **Split with AI** asks the splitter model (`config.splitterModel`, default: the thread's model) to break the open questions at the anchor into independent branches, using the hint. Each proposal becomes a DRAFT in the open fork group, exactly like `propose_threads` (FR-15). It runs in the background, is replay-safe by `requestId`, and the fork card shows "Splitting…" until the drafts arrive. A failure shows on the card with Retry.
      - **Manual draft** creates one fork branch at the anchor; its title comes from the first line of the hint, or "Branch n".
    - **Side quest** tab: title and optional instruction (W4).
+5. **Fork card on the parent** (adds to FR-8):
+   - Header chip: "In progress" while no branch is Done, "N complete" once some are.
+   - A Done row shows Done and **Reopen**, plus a collapsed **Summary** with the branch's summary. Reopen makes the branch active again and reopens its group if it had settled (§12). On re-complete, the parent gets a new synthesis with only the changed summary.
+   - A row with dependencies shows "Waits on: A, B" (titles).
+   - Footer: Add branch, **Pull N completed now** (only when N > 0 Done branches whose summaries the parent has not pulled), Cancel fork. Pull adds those summaries to the parent as `canopy.pulled_summary` entries without a reply. The synthesis at settle lists already-pulled branches by title only.
+   - Banner (FR-10): "Waiting on N open branches — you can still reply here anytime, or work through the branches first."
+6. **Chat header and composer**: the subline is `model · Mode · execution`, and on a root it adds `about <base short SHA>`. A root has no breadcrumbs and no Done button. The composer placeholder is `Discuss (parallel, off-queue)…` or `Build (queued)…`, from the thread's mode and build execution.
 
 ## 4. Functional requirements
 
