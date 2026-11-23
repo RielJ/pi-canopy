@@ -20,6 +20,14 @@ describe("GraphViewToggle", () => {
     await user.click(toggle);
     expect(onChange).toHaveBeenLastCalledWith("graph");
   });
+
+  it("keeps the list icon in both states, so the icon and the pressed state agree", () => {
+    const { rerender } = render(<GraphViewToggle view="graph" onChange={() => {}} />);
+    const icon = () => screen.getByRole("button", { name: "List view" }).querySelector("svg");
+    expect(icon()).toHaveClass("lucide-list-tree");
+    rerender(<GraphViewToggle view="list" onChange={() => {}} />);
+    expect(icon()).toHaveClass("lucide-list-tree");
+  });
 });
 
 describe("useMediaQuery", () => {

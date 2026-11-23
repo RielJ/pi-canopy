@@ -1,11 +1,11 @@
-import { ListTreeIcon, NetworkIcon } from "lucide-react";
+import { ListTreeIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { GraphViewMode } from "./search";
 
 /**
- * Switches between the canvas and the list (W8, §8). It shows the view it switches to, and is a
- * toggle button: pressed while the list is showing.
+ * Switches between the canvas and the list (W8, §8). A toggle button with the list icon: pressed
+ * while the list is showing.
  */
 export function GraphViewToggle({
   view,
@@ -32,7 +32,7 @@ export function GraphViewToggle({
       )}
       onClick={() => onChange(list ? "graph" : "list")}
     >
-      {list ? <NetworkIcon /> : <ListTreeIcon />}
+      <ListTreeIcon />
     </Button>
   );
 }
