@@ -89,7 +89,12 @@ function BeforeRows({ context }: { context: ListContext }) {
   );
 }
 
-const COMPONENTS = { Header: BeforeRows };
+/** Room under the last row for the floating jump bar (Outline, Latest) above the composer. */
+function JumpBarClearance() {
+  return <div aria-hidden className="h-12" />;
+}
+
+const COMPONENTS = { Header: BeforeRows, Footer: JumpBarClearance };
 
 /**
  * The thread's transcript (FR-30), virtualized with the window as the scroller. Rows come from a

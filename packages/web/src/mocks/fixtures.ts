@@ -1,6 +1,7 @@
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared";
 import type { MockForkGroup } from "./fork-mock";
 import { sampleTranscripts } from "./sample-transcripts";
+import { statusGallery } from "./status-gallery";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -158,5 +159,23 @@ export function sampleData(now: number): {
     },
   ];
 
-  return { roots, threads, threadViews: sampleTranscripts(), forkGroups };
+  const gallery = statusGallery({ now, rootId: docsId, parentId: docsId, anchorEntryId: "2" });
+  forkGroups.push(gallery.group);
+  const docsThreads = [...threads, ...gallery.threads].filter(
+    (item) => item.rootId === docsId && !item.archived,
+  );
+  const docsCounts: Partial<Record<ChatListItem["status"]["kind"], number>> = {};
+  for (const { status } of docsThreads)
+    docsCounts[status.kind] = (docsCounts[status.kind] ?? 0) + 1;
+
+  return {
+    roots: roots.map((root) =>
+      root.id === docsId
+        ? { ...root, threadCount: docsThreads.length, statusCounts: docsCounts }
+        : root,
+    ),
+    threads: [...threads, ...gallery.threads],
+    threadViews: { ...sampleTranscripts(), ...gallery.threadViews },
+    forkGroups,
+  };
 }
