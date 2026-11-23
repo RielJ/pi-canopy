@@ -1,5 +1,5 @@
 /** `buildGraph` and `diffGraph` over a fake projection (FR-3, FR-13). */
-import type { ConversationId } from "@earendil-works/pi-durable";
+import type { ConversationId, ModelRef } from "@earendil-works/pi-durable";
 import type { ThreadDoc, ThreadStatus } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads";
@@ -52,15 +52,26 @@ function conversationIdOf(value: number): ConversationId {
   return value;
 }
 
-function thread(id: string, overrides: Partial<ThreadDoc>, messageCount = 1): ProjectedThread {
+function thread(
+  id: string,
+  overrides: Partial<ThreadDoc>,
+  messageCount = 1,
+  model?: ModelRef,
+): ProjectedThread {
   return {
     id,
     conversationId: conversationIdOf(Number(id)),
     doc: doc(overrides),
     messageCount,
     lastActivityAt: 0,
+    model,
   };
 }
+
+/** The FR-14 footer as the sync feature builds it: the thread's model, else the default. */
+const options = {
+  modelShortName: (model: ModelRef | undefined) => model?.modelId ?? "opus-5-5",
+};
 
 describe("buildGraph", () => {
   // 1 is the head. 4 depends on 2 and 3; 3 depends on 2 (a diamond); 5 depends on 4 but is done.
@@ -73,7 +84,7 @@ describe("buildGraph", () => {
     thread("6", { dependsOn: ["2"], deletedAt: 1 }),
     thread("7", { rootId: "7", kind: "head", parentId: null }),
   ];
-  const graph = buildGraph(projectionOf(threads), { modelShortName: "opus-5-5" });
+  const graph = buildGraph(projectionOf(threads), options);
 
   it("counts unblocks transitively, once per thread, without done or deleted threads", () => {
     const unblocks = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.unblocks]));
@@ -98,6 +109,21 @@ describe("buildGraph", () => {
       target: "3",
     });
     expect(graph.edges.get("parent:1:2")?.kind).toBe("parent");
+  });
+
+  it("names each thread's own model on its card (FR-14)", () => {
+    const models = buildGraph(
+      projectionOf([
+        thread("1", { kind: "head", parentId: null }, 1, { provider: "a", modelId: "luna" }),
+        thread("2", {}, 1, { provider: "b", modelId: "sonnet" }),
+        thread("3", {}),
+      ]),
+      options,
+    );
+    const names = Object.fromEntries(
+      [...models.nodes.values()].map((n) => [n.id, n.modelShortName]),
+    );
+    expect(names).toEqual({ "1": "luna", "2": "sonnet", "3": "opus-5-5" });
   });
 
   it("scopes to one root and diffs to a patch", () => {

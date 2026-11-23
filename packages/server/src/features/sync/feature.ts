@@ -9,9 +9,12 @@
  *   (`ws` does it).
  * - Topics: `thread` relays the Durable conversation view watch (`thread-topic.ts`); `graph` sends
  *   `graph.patch` built from projection changes, coalesced per event-loop turn (`graph.ts`).
- * - Backpressure: after every send, a socket whose `bufferedAmount` passed `maxBufferedBytes` is
- *   closed with `WS_CLOSE.slowConsumer`; the client reconnects and resumes with `from`.
- * - Heartbeat: a ping every `heartbeatMs`; a peer that missed the last pong is terminated.
+ * - Backpressure: after every send, a socket whose unwritten bytes passed `maxBufferedBytes` is
+ *   closed with `WS_CLOSE.slowConsumer`; the client reconnects and resumes with `from`. Unwritten
+ *   bytes are counted from `send` until its write callback, so the frame just sent always counts.
+ * - Heartbeat: a ping every `heartbeatMs`; a peer that missed the last pong is terminated. The
+ *   session is checked again on each beat; a revoked or expired one closes the socket with
+ *   `WS_CLOSE.unauthorized`.
  * - Shutdown (`close`): every watch stops and every socket closes with `WS_CLOSE.goingAway`;
  *   sockets still open after `closeGraceMs` are terminated.
  */
@@ -31,10 +34,11 @@ import {
 import type { Logger } from "pino";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { ServerFeature } from "@/app/feature";
+import { type CanopyAuth, getSessionFromRequest } from "@/features/auth";
 import type { ThreadProjection, ThreadsFeature } from "@/features/threads";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
-import { decideUpgrade, type UpgradeDecision } from "./upgrade";
+import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
 
 /** Client frames are subscribe/unsubscribe only; 16 KiB is far above any valid one. */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024;
@@ -75,8 +79,14 @@ type GraphSub = {
 
 type Client = {
   readonly ws: WebSocket;
+  /** The upgrade request's headers (cookie or bearer), to check the session again on each beat. */
+  readonly headers: Headers;
   readonly subs: Map<string, ThreadSub | GraphSub>;
   alive: boolean;
+  /** Bytes handed to `ws.send` whose write callback has not run yet. */
+  unwritten: number;
+  /** A session check is in flight; the next beat skips it. */
+  checking: boolean;
   /** Frames are handled one at a time, in order. */
   queue: Promise<void>;
 };
@@ -128,9 +138,12 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const projection = options.threads.projection();
       const allowedHosts = new Set(network.allowedHosts);
       const trustedOrigins = new Set(network.trustedOrigins);
-      const defaultModel = modelConfig.defaultModel;
+      const defaultModelId = modelConfig.defaultModel?.id;
       const graphOptions = {
-        modelShortName: defaultModel === undefined ? null : shortName(defaultModel.id),
+        modelShortName: (model: { readonly modelId: string } | undefined) => {
+          const id = model?.modelId ?? defaultModelId;
+          return id === undefined ? null : shortName(id);
+        },
       };
       const wss = new WebSocketServer({ noServer: true, maxPayload });
       const pendingCookies = new WeakMap<IncomingMessage, readonly string[]>();
@@ -138,7 +151,15 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         for (const cookie of pendingCookies.get(req) ?? []) headers.push(`Set-Cookie: ${cookie}`);
       });
 
-      const hub = createHub({ projection, harness, log, maxBuffered, graphOptions, clients });
+      const hub = createHub({
+        projection,
+        harness,
+        auth,
+        log,
+        maxBuffered,
+        graphOptions,
+        clients,
+      });
 
       const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
         socket.on("error", (err) => log.debug({ err }, "upgrade socket error"));
@@ -168,7 +189,8 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
           return;
         }
         pendingCookies.set(req, decision.setCookie);
-        wss.handleUpgrade(req, socket, head, (ws) => hub.accept(ws));
+        const headers = headersOf(req);
+        wss.handleUpgrade(req, socket, head, (ws) => hub.accept(ws, headers));
       }
 
       server.on("upgrade", onUpgrade);
@@ -196,6 +218,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 function createHub({
   projection,
   harness,
+  auth,
   log,
   maxBuffered,
   graphOptions,
@@ -203,6 +226,7 @@ function createHub({
 }: {
   projection: ThreadProjection;
   harness: Harness;
+  auth: CanopyAuth;
   log: Logger;
   maxBuffered: number;
   graphOptions: Parameters<typeof buildGraph>[1];
@@ -213,10 +237,33 @@ function createHub({
 
   function send(client: Client, message: ServerMessage): void {
     if (client.ws.readyState !== client.ws.OPEN) return;
-    client.ws.send(JSON.stringify(message));
-    if (client.ws.bufferedAmount > maxBuffered) {
-      log.warn({ buffered: client.ws.bufferedAmount }, "dropping a slow WebSocket client");
+    const text = JSON.stringify(message);
+    const bytes = Buffer.byteLength(text);
+    client.unwritten += bytes;
+    // The callback runs once the frame is written to the socket, or with an error when it never is.
+    client.ws.send(text, () => {
+      client.unwritten -= bytes;
+    });
+    if (client.unwritten > maxBuffered) {
+      log.warn({ unwritten: client.unwritten }, "dropping a slow WebSocket client");
       drop(client, WS_CLOSE.slowConsumer, "slow consumer");
+    }
+  }
+
+  /** Close the client with `unauthorized` if its session was revoked or expired. */
+  async function checkSession(client: Client): Promise<void> {
+    if (client.checking) return;
+    client.checking = true;
+    try {
+      const { session } = await getSessionFromRequest({ auth, headers: client.headers });
+      if (session === null && clients.has(client)) {
+        drop(client, WS_CLOSE.unauthorized, "session expired or revoked");
+      }
+    } catch (err) {
+      // A failed check (e.g. the auth database is busy) keeps the socket; the next beat retries.
+      log.warn({ err }, "WebSocket session check failed");
+    } finally {
+      client.checking = false;
     }
   }
 
@@ -346,8 +393,16 @@ function createHub({
   }
 
   return {
-    accept(ws: WebSocket): void {
-      const client: Client = { ws, subs: new Map(), alive: true, queue: Promise.resolve() };
+    accept(ws: WebSocket, headers: Headers): void {
+      const client: Client = {
+        ws,
+        headers,
+        subs: new Map(),
+        alive: true,
+        unwritten: 0,
+        checking: false,
+        queue: Promise.resolve(),
+      };
       clients.add(client);
       ws.on("pong", () => {
         client.alive = true;
@@ -389,6 +444,7 @@ function createHub({
         }
         client.alive = false;
         client.ws.ping();
+        void checkSession(client);
       }
     },
 

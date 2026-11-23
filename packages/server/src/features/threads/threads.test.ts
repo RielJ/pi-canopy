@@ -399,6 +399,46 @@ describe("thread projection", () => {
     expect(titles).toContainEqual(["Side branch", "fork", "ready"]);
     expect((await listRoots(booted))[0]?.threadCount).toBe(2);
   });
+
+  it("carries each thread's pi.agent model, and follows a later model change", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    const { repo: _headOnly, ...rootRow } = projectedDoc(booted, root.id);
+    const fork = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: { model: { provider: "other", modelId: "other-model" } },
+        init: async (tx, id) => {
+          await tx.doc(ThreadDocs, String(id), {
+            ...rootRow,
+            kind: "fork",
+            title: "Other model",
+            parentId: root.id,
+          } satisfies ThreadDoc);
+        },
+      },
+      ctx,
+    );
+    const projection = booted.threads.projection();
+    const forkId = String(fork.id);
+    await expect
+      .poll(() => projection.thread(forkId)?.model)
+      .toEqual({
+        provider: "other",
+        modelId: "other-model",
+      });
+    // No run set the root's agent yet: it follows the host default.
+    expect(projection.thread(root.id)?.model).toBeUndefined();
+
+    const changes: ProjectionChange[] = [];
+    projection.subscribe((change) => changes.push(change));
+    await fork.configure({ model: { provider: "third", modelId: "third-model" } }, ctx);
+    await expect.poll(() => projection.thread(forkId)?.model?.modelId).toBe("third-model");
+    expect(changes).toContainEqual({ kind: "upsert", threadId: forkId });
+    await fork.configure({ model: null }, ctx);
+    await expect.poll(() => projection.thread(forkId)?.model).toBeUndefined();
+  });
 });
 
 function projectedDoc(booted: Booted, id: string): ThreadDoc {

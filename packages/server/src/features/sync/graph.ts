@@ -3,6 +3,7 @@
  * projection, and the patch between two builds. Deleted threads are left out; archived ones stay,
  * flagged, so the client decides whether to show them.
  */
+import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode, GraphPatchMessage } from "@pi-canopy/shared";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads";
 
@@ -12,8 +13,11 @@ export type Graph = {
 };
 
 export type GraphOptions = {
-  /** FR-14 card footer. The projection holds no per-thread model, so this names the default. */
-  readonly modelShortName: string | null;
+  /**
+   * FR-14 card footer: the short name of a thread's model. `undefined` means the thread follows
+   * the host default; null means there is no name to show.
+   */
+  readonly modelShortName: (model: ModelRef | undefined) => string | null;
 };
 
 function labelOf(thread: ProjectedThread): GraphNode["label"] {
@@ -77,7 +81,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       lifecycle: doc.lifecycle,
       archived: doc.archived,
       status,
-      modelShortName: options.modelShortName,
+      modelShortName: options.modelShortName(thread.model),
       unblocks: unblocks.get(thread.id) ?? 0,
       lastActivityAt: thread.lastActivityAt,
     });
