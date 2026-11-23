@@ -7,9 +7,17 @@ import {
   type ForkBranchView,
   type ForkGroupState,
   type ForkGroupView,
+  type ThreadStatus,
 } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, ChevronRightIcon, NetworkIcon, PlusIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  NetworkIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { ThreadStatusChip } from "./status-chip";
 
@@ -54,8 +62,31 @@ function isSettledBranch(branch: ForkBranchView): boolean {
   return branch.status.kind === "done" || branch.status.kind === "dropped";
 }
 
+/**
+ * The row's chip (§12.3): `Completing…` while the completion turn is running, even before its run
+ * starts, and `Summary failed` (with the error as its title) once it failed.
+ */
+function rowChip(branch: ForkBranchView): { status: ThreadStatus; label?: string } {
+  switch (branch.completion?.state) {
+    case undefined:
+      return { status: branch.status };
+    case "running":
+      return { status: { kind: "completing" } };
+    case "failed":
+      return {
+        status: { kind: "failed", reason: branch.completion.error },
+        label: "Summary failed",
+      };
+    default:
+      return assertNever(branch.completion);
+  }
+}
+
 export type ForkGroupCardActions = {
-  /** Starts the branch's completion turn (FR-16). Shown per unsettled row. */
+  /**
+   * Starts the branch's completion turn (FR-16). Shown per unsettled row as Complete, or as Retry
+   * once a summary failed (a new request clears the failure).
+   */
   readonly onComplete?: (branch: ForkBranchView) => void;
   /** Asks to drop the branch (the caller confirms first). Shown per unsettled row. */
   readonly onDrop?: (branch: ForkBranchView) => void;
@@ -242,6 +273,9 @@ function BranchRow({
   pending: boolean;
 }) {
   const settled = isSettledBranch(branch);
+  const chip = rowChip(branch);
+  const summaryFailed = branch.completion?.state === "failed";
+  const summaryRunning = branch.completion?.state === "running";
   const meta = metaLine(details, titles);
   const summary = details?.summary?.trim();
   return (
@@ -259,18 +293,36 @@ function BranchRow({
           {branch.title}
         </Link>
         <span className="flex flex-wrap items-center justify-end gap-2 @md:shrink-0">
-          <ThreadStatusChip status={branch.status} />
-          {onComplete === undefined || settled ? null : (
+          <ThreadStatusChip status={chip.status} label={chip.label} />
+          {onComplete === undefined || settled || !summaryFailed ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("rounded-full", HIT.y)}
+              aria-label={`Retry summary for ${branch.title}`}
+              disabled={!branch.canComplete || pending}
+              onClick={() => onComplete(branch)}
+            >
+              {pending ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RotateCcwIcon data-icon="inline-start" />
+              )}
+              Retry
+            </Button>
+          )}
+          {onComplete === undefined || settled || summaryFailed ? null : (
             <Button
               type="button"
               variant="outline"
               size="sm"
               className={cn("rounded-full", HIT.y)}
               aria-label={`Complete ${branch.title}`}
-              disabled={!branch.canComplete || pending}
+              disabled={!branch.canComplete || pending || summaryRunning}
               onClick={() => onComplete(branch)}
             >
-              {pending ? (
+              {pending || summaryRunning ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <CheckIcon data-icon="inline-start" />

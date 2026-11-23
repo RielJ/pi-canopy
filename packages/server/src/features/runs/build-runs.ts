@@ -50,7 +50,13 @@ import {
   type Harness,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { BuildQueueItem, ImageMimeType, ThreadDoc } from "@pi-canopy/shared";
+import {
+  type BuildQueueItem,
+  CANOPY_NOTICE_KIND,
+  type CanopyNoticeData,
+  type ImageMimeType,
+  type ThreadDoc,
+} from "@pi-canopy/shared";
 import type { Logger } from "pino";
 import {
   buildLocation,
@@ -129,7 +135,7 @@ export const BuildConflicts = defineDoc<BuildConflictsDoc>({
 });
 
 /** Transcript entry kind for build notices (a merge conflict); display only, no model message. */
-export const BUILD_NOTICE_KIND = "canopy.notice";
+export const BUILD_NOTICE_KIND = CANOPY_NOTICE_KIND;
 
 export type BuildDiff =
   | {
@@ -328,7 +334,7 @@ export function createBuildRuns({
               dependency: conflict.dependency,
               branch: conflict.branch,
               files: conflict.files,
-            },
+            } satisfies CanopyNoticeData,
           },
         });
       }, context);

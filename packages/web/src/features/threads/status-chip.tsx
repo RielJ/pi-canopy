@@ -59,12 +59,17 @@ const dotVariants = cva("size-1.5 rounded-full", {
   },
 });
 
-/** The status chip used by the chat list, and later the chat header and graph cards. */
+/**
+ * The status chip used by the chat list, and later the chat header and graph cards. `label`
+ * replaces the status text where the caller knows more (a fork row's "Summary failed").
+ */
 export function ThreadStatusChip({
   status,
+  label,
   className,
 }: {
   status: ThreadStatus;
+  label?: string;
   className?: string;
 }) {
   const tone = statusTone(status);
@@ -77,7 +82,7 @@ export function ThreadStatusChip({
       className={cn(chipVariants({ tone }), className)}
     >
       <span aria-hidden className={dotVariants({ tone })} />
-      {formatThreadStatus(status)}
+      {label ?? formatThreadStatus(status)}
     </Badge>
   );
 }

@@ -12,7 +12,9 @@
  * - Settle (FR-9): an open group with at least one branch, every branch settled, becomes `settled`
  *   and the parent gets one synthesis input with `requestId = synth:<groupId>`. Durable keeps a
  *   submission's request id for good (README "After a restart: the same request ID finds the same
- *   submission"), so settling again, by a retry or after a restart, submits nothing new.
+ *   submission"), so settling again, by a retry or after a restart, submits nothing new. Durable
+ *   does not put the request id on the entry, so the input is placed as a `canopy.synthesis` entry
+ *   with `{ groupId }` (README "Input entries"); the model still sees its text as a user message.
  * - Cancel (W6.3): drops only the branches that have not settled; the group becomes `cancelled` and
  *   no synthesis is sent (the user abandoned the fork).
  *
@@ -29,7 +31,12 @@ import {
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ForkGroup, ThreadDoc } from "@pi-canopy/shared";
+import {
+  type ForkGroup,
+  SYNTHESIS_ENTRY_KIND,
+  type SynthesisEntryData,
+  type ThreadDoc,
+} from "@pi-canopy/shared";
 import { branchesToCancel, shouldSettle } from "./fork-groups";
 import { type CompletionFailureDoc, Completions, ForksDocs, ThreadDocs } from "./thread-docs";
 
@@ -236,6 +243,7 @@ export async function settleInTx(
     type: "input",
     content: synthesisText(group, rowOf),
     requestId: synthesisRequestId(group.id),
+    entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
   return true;
 }

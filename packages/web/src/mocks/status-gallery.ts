@@ -1,6 +1,7 @@
 import {
   THREAD_STATUS_PRECEDENCE,
   type ChatListItem,
+  type CompletionView,
   type RootSummary,
   type ThreadStatus,
   type ThreadStatusKind,
@@ -9,11 +10,23 @@ import type { MockForkGroup } from "./fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
 
 /** One branch per status kind, so `just mock` shows every chip on one card. */
-const GALLERY: { readonly [K in ThreadStatusKind]: { title: string; status: ThreadStatus } } = {
+const GALLERY: {
+  readonly [K in ThreadStatusKind]: {
+    title: string;
+    status: ThreadStatus;
+    completion?: CompletionView;
+    /** A draft's brief (W5.1); the Ready branch is a side quest, so its page shows it. */
+    brief?: string;
+  };
+} = {
   archived: { title: "Retired migration guide", status: { kind: "archived" } },
   dropped: { title: "Generate docs from JSDoc", status: { kind: "dropped" } },
   done: { title: "Pick a docs theme", status: { kind: "done" } },
-  completing: { title: "Fix broken links", status: { kind: "completing" } },
+  completing: {
+    title: "Fix broken links",
+    status: { kind: "completing" },
+    completion: { state: "running" },
+  },
   building: { title: "Port the examples to TypeScript", status: { kind: "building" } },
   discussing: { title: "Outline the tutorial", status: { kind: "discussing" } },
   queued: { title: "Add a changelog page", status: { kind: "queued", position: 2 } },
@@ -21,7 +34,12 @@ const GALLERY: { readonly [K in ThreadStatusKind]: { title: string; status: Thre
   waiting: { title: "Restructure the guides", status: { kind: "waiting", settled: 1, total: 3 } },
   waiting_on_sibling: { title: "Publish the docs site", status: { kind: "waiting_on_sibling" } },
   behind_dep: { title: "Add search", status: { kind: "behind_dep" } },
-  ready: { title: "Write the FAQ", status: { kind: "ready" } },
+  ready: {
+    title: "Write the FAQ",
+    status: { kind: "ready" },
+    brief:
+      "Goal: a FAQ page that answers the ten questions users ask most in issues.\nContext: the docs theme is picked; reuse its callout component.\nConstraints: no new dependencies; link to the guides instead of repeating them.",
+  },
   needs_you: {
     title: "Pick the docs host",
     status: { kind: "needs_you", cause: "ask_user" },
@@ -82,7 +100,7 @@ export function statusGallery(now: number): {
     }),
   };
   const branchIds = THREAD_STATUS_PRECEDENCE.map((kind, index) => {
-    const { title, status } = GALLERY[kind];
+    const { title, status, completion, brief } = GALLERY[kind];
     const id = `${rootId}-${kind}`;
     threads.push({
       id,
@@ -95,6 +113,8 @@ export function statusGallery(now: number): {
       archived: kind === "archived",
       messageCount: 2,
       status,
+      ...(completion === undefined ? {} : { completion }),
+      ...(brief === undefined ? {} : { brief }),
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
     });
     threadViews[id] = threadView({

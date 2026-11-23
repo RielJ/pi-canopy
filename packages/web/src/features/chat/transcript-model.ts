@@ -9,8 +9,13 @@ import type {
   RunFailureReason,
   TranscriptItem,
 } from "@earendil-works/pi-durable";
+import {
+  CANOPY_NOTICE_KIND,
+  CanopyNoticeDataSchema,
+  SYNTHESIS_ENTRY_KIND,
+} from "@pi-canopy/shared";
 import { Lexer, type Token } from "marked";
-import { parseSynthesis, type SynthesisBranch } from "./synthesis";
+import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 export type UserMessage = Extract<ModelMessage, { role: "user" }>;
@@ -33,12 +38,7 @@ export type TranscriptRow =
       /** The result of each tool call in `message.content`, by call id; missing while running. */
       readonly results: ReadonlyMap<string, ToolResultMessage>;
     }
-  | {
-      readonly kind: "notice";
-      readonly key: string;
-      readonly notice: NoticeKind;
-      readonly text: string;
-    }
+  | ({ readonly kind: "notice"; readonly key: string } & Notice)
   | { readonly kind: "gap"; readonly key: string }
   | { readonly kind: "earlier"; readonly key: string }
   /** The run in flight: its partial answer, retries and running tools (read from `pi.live`). */
@@ -59,16 +59,36 @@ export type TranscriptRow =
       readonly text: string;
     };
 
-/** The Durable bookkeeping entries a transcript shows as a system line. */
-export type NoticeKind = "compaction" | "reset";
+/**
+ * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice
+ * (`merge_conflict`, M4.2), which lists the conflicted files under its line.
+ */
+export type Notice =
+  | { readonly notice: "compaction" | "reset"; readonly text: string }
+  | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] };
 
-/** Entry kinds that only carry bookkeeping (no message): a system line each. */
-const NOTICE_KINDS: Readonly<Record<string, { notice: NoticeKind; text: string }>> = {
-  "pi.compaction": {
+export type NoticeKind = Notice["notice"];
+
+/**
+ * Entry kinds that carry no message: a system line each. A `canopy.notice` whose data this client
+ * cannot read shows nothing rather than a wrong line.
+ */
+const NOTICE_KINDS: Readonly<Record<string, (entry: EntryRecord) => Notice | undefined>> = {
+  "pi.compaction": () => ({
     notice: "compaction",
     text: "Earlier messages were summarized to fit the context window.",
+  }),
+  "pi.reset": () => ({ notice: "reset", text: "The context was reset here." }),
+  [CANOPY_NOTICE_KIND]: (entry) => {
+    const parsed = CanopyNoticeDataSchema.safeParse(entry.data);
+    if (!parsed.success) return undefined;
+    const { dependency, branch, files } = parsed.data;
+    return {
+      notice: "merge_conflict",
+      text: `Merging ${dependency} into ${branch} conflicted`,
+      files,
+    };
   },
-  "pi.reset": { notice: "reset", text: "The context was reset here." },
 };
 
 function firstMessage(entry: EntryRecord): ModelMessage | undefined {
@@ -99,15 +119,17 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     }
     const { entry } = item;
     const key = String(entry.id);
-    const notice = NOTICE_KINDS[entry.kind];
-    if (notice !== undefined) {
-      rows.push({ kind: "notice", key, ...notice });
+    const toNotice = NOTICE_KINDS[entry.kind];
+    if (toNotice !== undefined) {
+      const notice = toNotice(entry);
+      if (notice !== undefined) rows.push({ kind: "notice", key, ...notice });
       continue;
     }
     const message = firstMessage(entry);
     if (message?.role === "user") {
       const text = userText(message.content);
-      const branches = parseSynthesis(text);
+      const branches =
+        entry.kind === SYNTHESIS_ENTRY_KIND ? synthesisBranches(text) : parseSynthesis(text);
       rows.push(
         branches === undefined
           ? { kind: "user", key, message }

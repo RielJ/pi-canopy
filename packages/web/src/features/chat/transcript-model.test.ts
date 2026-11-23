@@ -2,6 +2,7 @@ import { createThreadSync, inboxOf } from "@/features/sync";
 import {
   assistantEntry,
   assistantMessage,
+  synthesisEntry,
   threadView,
   toolResultEntry,
   userEntry,
@@ -50,6 +51,31 @@ describe("toRows", () => {
     const assistant = rows[1];
     if (assistant?.kind !== "assistant") throw new Error("expected an assistant row");
     expect(assistant.results.get("c1")?.content).toEqual([{ type: "text", text: "contents" }]);
+  });
+
+  it("reads a merge-conflict notice, and skips a canopy.notice it cannot read", () => {
+    const conflict = {
+      cause: "merge_conflict",
+      text: "The build could not start.",
+      dependency: "canopy/a",
+      branch: "canopy/b",
+      files: ["x.ts"],
+    } as const;
+    const rows = toRows(
+      itemsOf([
+        { id: 1, conversationId: 1, kind: "canopy.notice", data: conflict },
+        { id: 2, conversationId: 1, kind: "canopy.notice", data: { cause: "future_cause" } },
+      ]),
+    );
+    expect(rows).toEqual([
+      {
+        kind: "notice",
+        key: "1",
+        notice: "merge_conflict",
+        text: "Merging canopy/a into canopy/b conflicted",
+        files: ["x.ts"],
+      },
+    ]);
   });
 
   it("turns missed entries into their own row", () => {
@@ -202,6 +228,16 @@ describe("outlineOf", () => {
       text,
     });
     expect(outlineOf(rows).map((entry) => entry.label)).toEqual(["go", "Fork settled"]);
+  });
+
+  it("knows a synthesis by its entry kind, whatever its text starts with", () => {
+    const text = "Every branch of this fork has finished.\n\n### A: dropped (slow)";
+    const rows = toRows(itemsOf([userEntry(1, "go"), synthesisEntry(2, text, "g1")]));
+    expect(rows[1]).toMatchObject({
+      kind: "synthesis",
+      branches: [{ title: "A", outcome: "dropped", detail: "slow" }],
+      text,
+    });
   });
 
   it("labels a reply with no text by its failure", () => {

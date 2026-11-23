@@ -83,9 +83,12 @@ export function ThreadCard({
         "flex cursor-pointer flex-col gap-1 rounded-lg border bg-card px-3 py-2 text-left text-card-foreground outline-none",
         "transition-[opacity,border-color,box-shadow] duration-150 ease-out",
         "focus-visible:ring-3 focus-visible:ring-ring/50",
-        // Needs you: an orange border, as on the edges into the card.
+        // Needs you: an orange border, as on the edges into the card. Dimmed, the border fades
+        // with the card and drops its glow, so it doesn't compete with the focused lineage.
         tone === "attention"
-          ? "border-status-attention shadow-[0_0_0_1px_var(--status-attention)]"
+          ? emphasis === "dim"
+            ? "border-status-attention/40"
+            : "border-status-attention shadow-[0_0_0_1px_var(--status-attention)]"
           : emphasis === "lit"
             ? "border-foreground/40"
             : "border-border",

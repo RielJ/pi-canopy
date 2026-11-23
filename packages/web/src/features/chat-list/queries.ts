@@ -9,14 +9,29 @@ function byLastActivity(threads: ChatListItem[]): ChatListItem[] {
   return threads.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
-export function useThreads(archived: boolean) {
+/**
+ * The thread list. `pollWhile` refetches every {@link POLL_MS} while it holds for the latest list,
+ * for a page waiting on a server-side change no socket message announces (a side quest's brief).
+ */
+export function useThreads(
+  archived: boolean,
+  { pollWhile }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean } = {},
+) {
   return useQuery({
     queryKey: threadsQueryKey(archived),
     queryFn: ({ signal }) =>
       apiRequest("listThreads", { query: archived ? { archived: "true" } : {}, signal }),
     select: (data) => byLastActivity(data.threads),
+    refetchInterval: (query) => {
+      const threads = query.state.data?.threads;
+      return pollWhile !== undefined && threads !== undefined && pollWhile(threads)
+        ? POLL_MS
+        : false;
+    },
   });
 }
+
+const POLL_MS = 2_000;
 
 export type CreateRootInput = Omit<CreateRootRequest, "requestId">;
 

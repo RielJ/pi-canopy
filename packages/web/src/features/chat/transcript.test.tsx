@@ -3,6 +3,7 @@ import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import {
   assistantEntry,
   assistantMessage,
+  canopyNoticeEntry,
   threadView,
   toolResultEntry,
   userEntry,
@@ -98,6 +99,41 @@ describe("Transcript", () => {
     expect(screen.queryByText(SYNTHESIS)).toBeNull();
     await userEvent.click(toolTrigger("Full text"));
     expect(within(row).getByTestId("markdown")).toHaveTextContent("[Fork settled] Every branch");
+  });
+
+  it("shows a merge-conflict notice as a system line listing its files (M4.2)", async () => {
+    const files = [
+      "packages/web/src/features/chat/a-very-long-file-name-without-breaks.tsx",
+      "README.md",
+    ];
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(
+        threadView({
+          entries: [
+            userEntry(1, "build it"),
+            canopyNoticeEntry(2, {
+              cause: "merge_conflict",
+              text: "The build could not start.",
+              dependency: "canopy/t-auth",
+              branch: "canopy/t-list",
+              files,
+            }),
+          ],
+          docs: {},
+        }),
+      ),
+    );
+    const line = await screen.findByText("Merging canopy/t-auth into canopy/t-list conflicted");
+    const row = line.closest("[data-row-key]");
+    if (!(row instanceof HTMLElement)) throw new Error("no notice row");
+    expect(row).toHaveAttribute("data-row-key", "2");
+    const list = within(row).getByLabelText("Conflicted files");
+    const items = within(list).getAllByRole("listitem", { hidden: true });
+    expect(items.map((item) => item.textContent)).toEqual(files);
+    // A long path wraps on a phone instead of widening the transcript.
+    expect(items[0]).toHaveClass("wrap-anywhere");
   });
 
   it("renders value plus ops as user and assistant messages", async () => {

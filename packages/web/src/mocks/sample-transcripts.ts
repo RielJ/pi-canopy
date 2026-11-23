@@ -1,5 +1,8 @@
+import type { CanopyNoticeData } from "@pi-canopy/shared";
 import {
+  canopyNoticeEntry,
   noticeEntry,
+  synthesisEntry,
   assistantEntry,
   assistantMessage,
   threadView,
@@ -41,6 +44,10 @@ interface Writer {
   result(args: Parameters<typeof toolResultEntry>[1]): void;
   /** A Durable bookkeeping entry: `pi.compaction` or `pi.reset`. */
   notice(kind: "pi.compaction" | "pi.reset"): void;
+  /** A pi-canopy notice (`canopy.notice`), such as a build's merge conflict. */
+  canopyNotice(data: CanopyNoticeData): void;
+  /** A fork's synthesis input (`canopy.synthesis`). */
+  synthesis(text: string, groupId: string): void;
 }
 
 /** A thread value from `write`'s calls; entry ids count up from 1 in call order. */
@@ -53,6 +60,8 @@ function transcript(write: (t: Writer) => void, docs?: Record<string, unknown>) 
       entries.push(assistantEntry(next(), assistantMessage({ content, usage: USAGE, ...extra }))),
     result: (args) => entries.push(toolResultEntry(next(), args)),
     notice: (kind) => entries.push(noticeEntry(next(), kind)),
+    canopyNotice: (data) => entries.push(canopyNoticeEntry(next(), data)),
+    synthesis: (value, groupId) => entries.push(synthesisEntry(next(), value, groupId)),
   });
   return threadView({ entries, ...(docs === undefined ? {} : { docs }) });
 }
@@ -176,13 +185,14 @@ export function sampleTranscripts(): Record<string, unknown> {
         text("Render through `createMemoryHistory` so each test picks its start path."),
       ]);
       // What the server submits when a fork group settles (lifecycle.ts `synthesisText`).
-      t.user(
+      t.synthesis(
         [
           "[Fork settled] Every branch of this fork has finished. Their results:",
           "### Spike: React Router data APIs: done\n\nLoaders work, but typed search params need a wrapper per route.\nSee the spike branch.",
           "### Spike: Wouter: dropped (too small for nested layouts)",
           "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
         ].join("\n\n"),
+        "g-router-spikes",
       );
       t.assistant([
         text(
@@ -247,6 +257,17 @@ export function sampleTranscripts(): Record<string, unknown> {
     "t-build-list": transcript((t) => {
       t.user("Build the chat list to match this sketch.", [IMAGE]);
       t.assistant([text("Queued. I'll start once the router thread lands.")]);
+      t.canopyNotice({
+        cause: "merge_conflict",
+        text: "The build could not start: merging canopy/t-router into canopy/t-build-list conflicted.",
+        dependency: "canopy/t-router",
+        branch: "canopy/t-build-list",
+        files: [
+          "packages/web/src/features/chat-list/chat-list-page.tsx",
+          "packages/web/src/app/router.tsx",
+          "README.md",
+        ],
+      });
     }),
     "t-theme": transcript((t) => {
       t.user("Propose dark theme tokens.");

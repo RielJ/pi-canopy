@@ -1,0 +1,81 @@
+import { threadView } from "@/mocks/thread-fixtures";
+import type { ChatListItem } from "@pi-canopy/shared";
+import { screen, within } from "@testing-library/react";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { renderApp } from "./render-app";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+const ROOT = "root-1";
+const QUEST = "quest-1";
+
+function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem {
+  return {
+    id,
+    rootId: ROOT,
+    parentId: id === ROOT ? null : ROOT,
+    kind: id === ROOT ? "head" : "side_quest",
+    title: id === ROOT ? "Web shell" : "Audit deps",
+    mode: "discuss",
+    lifecycle: id === ROOT ? "active" : "draft",
+    archived: false,
+    messageCount: 0,
+    status: id === ROOT ? { kind: "idle" } : { kind: "ready" },
+    lastActivityAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+function openBranch(branch: ChatListItem) {
+  const app = renderApp({
+    path: `/r/${ROOT}/t/${branch.id}`,
+    api: {
+      signedIn: true,
+      threads: [thread(ROOT), branch],
+      threadViews: { [branch.id]: threadView({ entries: [] }) },
+    },
+  });
+  server = app.server;
+  return app;
+}
+
+describe("a draft branch's brief (W5.1)", () => {
+  it("shows the brief under the origin line", async () => {
+    openBranch(thread(QUEST, { brief: "Goal: list unused deps.\nKeep it read-only." }));
+    const brief = await screen.findByRole("region", { name: "Brief" });
+    expect(within(brief).getByText(/Goal: list unused deps\./)).toBeVisible();
+    expect(screen.getByText("Side quest from")).toBeVisible();
+  });
+
+  it("shows a pending state while the parent agent writes a side quest's brief", async () => {
+    const app = openBranch(thread(QUEST));
+    const brief = await screen.findByRole("region", { name: "Brief" });
+    expect(within(brief).getByRole("status")).toHaveTextContent("Web shell is writing the brief…");
+
+    // The brief lands on the server; no socket message says so, so the page polls for it.
+    app.mock.state.threads = app.mock.state.threads.map((item) =>
+      item.id === QUEST ? { ...item, brief: "Goal: list unused deps." } : item,
+    );
+    expect(
+      await within(brief).findByText("Goal: list unused deps.", {}, { timeout: 4_000 }),
+    ).toBeVisible();
+    expect(within(brief).queryByRole("status")).toBeNull();
+  });
+
+  it("shows no brief once the branch started, or on a fork that never had one", async () => {
+    openBranch(thread(QUEST, { lifecycle: "active", status: { kind: "idle" }, brief: "Goal." }));
+    await screen.findByText("Side quest from");
+    expect(screen.queryByRole("region", { name: "Brief" })).toBeNull();
+  });
+
+  it("shows nothing for a draft fork without a brief", async () => {
+    openBranch(thread(QUEST, { kind: "fork" }));
+    await screen.findByText("Forked from");
+    expect(screen.queryByRole("region", { name: "Brief" })).toBeNull();
+  });
+});

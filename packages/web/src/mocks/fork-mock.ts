@@ -41,6 +41,14 @@ export type ForkRoute = "fork" | "sideQuest" | "addBranch" | "complete" | "drop"
 
 const SETTLED: ReadonlySet<ThreadStatus["kind"]> = new Set(["done", "dropped"]);
 
+/** How long the mock's parent agent takes to write a side quest's brief. */
+const SIDE_QUEST_BRIEF_MS = 3_000;
+
+function mockBrief({ title, instruction }: { title: string; instruction?: string }): string {
+  const focus = instruction === undefined ? "" : `\nFocus: ${instruction}`;
+  return `Goal: ${title}.\nContext: the parent chat settled on TanStack Router and msw.${focus}\nConstraints: stay read-only until the user starts it.`;
+}
+
 function apiError(status: number, code: ApiError["error"]["code"], message: string) {
   return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
 }
@@ -62,6 +70,7 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
             kind: thread.kind,
             status: thread.status,
             canComplete: !settled && thread.status.kind !== "completing",
+            ...(thread.completion === undefined ? {} : { completion: thread.completion }),
           },
         ];
       });
@@ -122,11 +131,12 @@ export function forkHandlers({
     status: ThreadStatus,
     lifecycle: ChatListItem["lifecycle"],
   ) => {
-    state.threads = state.threads.map((thread) =>
-      thread.id === threadId
-        ? { ...thread, status, lifecycle, lastActivityAt: Date.now() }
-        : thread,
-    );
+    // A settled branch has no completion turn left to show (the server clears it too).
+    state.threads = state.threads.map((thread) => {
+      if (thread.id !== threadId) return thread;
+      const { completion: _settled, ...rest } = thread;
+      return { ...rest, status, lifecycle, lastActivityAt: Date.now() };
+    });
   };
 
   const groupOf = (branchId: string) =>
@@ -219,15 +229,26 @@ export function forkHandlers({
       if (!body.success) return apiError(400, "bad_request", body.error.message);
       const parentId = String(params.id);
       state.forkCalls.push({ route: "sideQuest", id: parentId, body: body.data });
-      return createBranch({
+      const response = createBranch({
         parentId,
         requestId: body.data.requestId,
         kind: "side_quest",
         title: body.data.title,
-        lifecycle: "active",
-        status: { kind: "idle" },
+        lifecycle: "draft",
+        status: { kind: "ready" },
         view: threadView({ entries: [] }),
       });
+      // Like the server (W4.2), the parent agent writes the brief after the draft exists.
+      const id = created.get(body.data.requestId);
+      const { title, instruction } = body.data;
+      setTimeout(() => {
+        state.threads = state.threads.map((thread) =>
+          thread.id === id && thread.brief === undefined
+            ? { ...thread, brief: mockBrief({ title, instruction }) }
+            : thread,
+        );
+      }, SIDE_QUEST_BRIEF_MS);
+      return response;
     }),
 
     http.post("/api/threads/:id/branches", async ({ request, params }) => {
