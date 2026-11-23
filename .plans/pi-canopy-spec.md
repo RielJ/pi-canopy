@@ -148,7 +148,7 @@ Each requirement is testable. IDs are referenced in §10.
 - **FR-16** `write_summary({ summary })` is used only in the completion turn. It stores the branch result summary.
 - **FR-17** Discuss mode tools are read-only: `read` and listing/search over the root's repo. No `write`, `edit`, or `bash`.
 - **FR-18** Build mode tools are Pi Durable `CodingTools` (read, write, edit, bash) with cwd set to the thread's worktree.
-- **FR-19** A system prompt section `canopy.context` gives the agent its position: root title, lineage titles, fork group siblings with their statuses and summaries, its own brief, mode, and (for build) worktree path and branch.
+- **FR-19** A system prompt section `canopy_context` (pi-durable section keys allow no dots: `/^[a-z][a-z0-9_-]*$/`, `harness/registry.js:5`) gives the agent its position: root title, lineage titles, fork group siblings with their statuses and summaries, its own brief, mode, and (for build) worktree path and branch.
 
 ### Runs and concurrency
 
