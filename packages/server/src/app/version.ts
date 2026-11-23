@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports -- package.json is outside src/, so "@/" cannot reach it.
 import packageJson from "../../package.json" with { type: "json" };
 
 export const version: string = packageJson.version;

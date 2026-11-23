@@ -19,6 +19,18 @@
           {
             "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
             "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+          },
+          {
+            "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+            "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+          },
+          {
+            "regex": "^(src|packages)/",
+            "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+          },
+          {
+            "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+            "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
           }
         ]
       }
@@ -35,6 +47,22 @@
               {
                 "regex": "^(@|\\.{1,2})/(.*/)?features(/|$)",
                 "message": "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Parent-relative import. Use the \"@/\" alias (siblings in the same folder may stay \"./\")."
               }
             ]
           }
@@ -55,6 +83,18 @@
               {
                 "regex": "^\\.\\./",
                 "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
               }
             ]
           }
@@ -75,6 +115,18 @@
               {
                 "regex": "^(\\.\\./){2}",
                 "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
               }
             ]
           }
@@ -95,6 +147,54 @@
               {
                 "regex": "^(\\.\\./){3}",
                 "message": "Relative import leaves this feature (or nests too deep for this rule). Use the \"@/\" alias."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/{server,web}/src/{app,mocks,test}/**",
+        "packages/{server,web}/src/components/**",
+        "packages/{server,web}/src/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Parent-relative import. Use the \"@/\" alias (siblings in the same folder may stay \"./\")."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
               }
             ]
           }
@@ -115,6 +215,18 @@
               {
                 "regex": "^\\.{1,2}/(.*/)?features/[^/]+/.+",
                 "message": "Deep import into a feature. Import it through its index: \"./features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
               }
             ]
           }

@@ -9,7 +9,7 @@ Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`,
 - Put feature code in `packages/<pkg>/src/features/<name>/`: its routes, documents, tools, hooks, components, store, and colocated `*.test.ts(x)`.
 - Import another feature only through its `features/<name>/index.ts`. Never import a file inside another feature.
 - `app/` composes features. `lib/` and `components/ui/` (shadcn) hold code with no feature knowledge and never import from `features/`.
-- Use the `@/*` alias (`./src/*`) across folders. Sibling files inside one feature may import relatively.
+- Use the `@/*` alias (`./src/*`) across folders. Sibling files inside one feature may import relatively, and so may files in the same folder. oxlint rejects `../` outside features, `../` that leaves a feature, absolute paths (`/…`, `file:`, `~/`, `C:\`), bare `src/…` or `packages/…`, and relative imports into another package (use `@pi-canopy/shared`).
 - Exception: `packages/shared` uses relative imports only. It is consumed as source, so `@/` there resolves against the importing package (oxlint enforces this).
 
 ## Libraries over hand-rolled code
