@@ -1,0 +1,125 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["**/dist/**", "**/coverage/**"],
+  "rules": {
+    "no-console": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+            "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["packages/*/src/lib/**", "packages/*/src/components/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features(/|$)",
+                "message": "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/*/src/features/*/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/*/src/features/*/*/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(\\.\\./){2}",
+                "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/*/src/features/*/*/*/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(\\.\\./){3}",
+                "message": "Relative import leaves this feature (or nests too deep for this rule). Use the \"@/\" alias."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/shared/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^@/",
+                "message": "packages/shared is consumed as source, so \"@/\" resolves against the importing package. Use a relative import here."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"./features/<name>\"."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
