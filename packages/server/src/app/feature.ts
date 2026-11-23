@@ -35,6 +35,11 @@ export type FeatureBaseContext = {
 export type HarnessContribution = {
   /** Installed into the registry in feature order; every conversation selects them by default. */
   readonly extensions?: readonly Extension[];
+  /**
+   * Installed after every feature's `extensions`, but not selected by default: only conversations
+   * whose `pi.agent.extensions` names them use them (a build thread's coding tools, M4).
+   */
+  readonly optionalExtensions?: readonly Extension[];
   /** Built-in tool environment factory. At most one feature may provide it; a second one fails boot. */
   readonly env?: HarnessOptions["env"];
   /** Runs inside the commit that creates a conversation; all features' callbacks run in feature order. */

@@ -1,0 +1,191 @@
+/**
+ * The build scheduler (FR-21, AC-5): one global FIFO queue with a cap on concurrent build runs.
+ *
+ * - The queue is the `canopy.buildQueue` session document, so it survives a restart. This module is
+ *   its only writer; `items` mirrors the committed value and is re-read after every write.
+ * - A build holds a slot from its launch until the feature calls `release` (its run ended), and a
+ *   build run that was already going at boot (a resumed run) holds one through `runningBuilds`.
+ * - `pump` starts queued items while slots are free. Calls are serialized: a pump requested while
+ *   one runs makes that one go around again, so no request is lost and no two launches race.
+ * - `launch` removes the item from the queue in the same commit that submits the run
+ *   (`removeInTx`), so a crash leaves either the item queued or the run admitted, never neither.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
+import type { BuildQueueItem } from "@pi-canopy/shared";
+import type { Logger } from "pino";
+import { BuildQueue, enqueueDecision, itemsToStart, queuePosition } from "./queue";
+
+export type LaunchOutcome =
+  /** The run was submitted; the slot is held until `release`. */
+  | { readonly kind: "started" }
+  /** The item left the queue without a run (the thread is gone, a merge conflict, a failure). */
+  | { readonly kind: "removed" };
+
+export type EnqueueResult =
+  | { readonly kind: "queued"; readonly position: number }
+  | { readonly kind: "duplicate" }
+  | { readonly kind: "already_queued" };
+
+export type BuildScheduler = {
+  /** Load the committed queue. Call before anything else. */
+  load(): Promise<void>;
+  /**
+   * Queue a build. Idempotent on `requestId`: a retried request adds nothing. `within` runs in the
+   * same commit, only when the item is added.
+   */
+  enqueue(item: BuildQueueItem, within?: (tx: Tx) => Promise<void>): Promise<EnqueueResult>;
+  /** Take a thread out of the queue (Drop, Delete). No-op when it is not queued. */
+  remove(threadId: string): Promise<void>;
+  /** 1-based `Queued #n` position, or null. */
+  position(threadId: string): number | null;
+  /** The thread's run ended: free its slot and start what fits. */
+  release(threadId: string): void;
+  /** Start queued items while slots are free. Resolves when this pump finished. */
+  pump(): Promise<void>;
+  /** `pump` without waiting; a failure is logged. */
+  kick(): void;
+  /** Number of slots in use. */
+  active(): number;
+  /** Threads in queue order. */
+  queued(): readonly string[];
+};
+
+export function createBuildScheduler({
+  harness,
+  context,
+  log,
+  cap,
+  runningBuilds,
+  canStart,
+  launch,
+  positionsChanged,
+}: {
+  harness: Harness;
+  context: Context;
+  log: Logger;
+  /** Read at every pump, so a config change applies to the next start. */
+  cap: () => number;
+  /** Thread ids of build runs in progress (the run tracker's view; covers resumed runs). */
+  runningBuilds: () => Iterable<string>;
+  /** False while the thread's conversation is busy: its item waits without losing its place. */
+  canStart: (threadId: string) => boolean;
+  /** Start one item. Must call `removeInTx` in the commit that submits the run. */
+  launch: (item: BuildQueueItem, removeInTx: (tx: Tx) => Promise<void>) => Promise<LaunchOutcome>;
+  /** Threads whose `Queued #n` position changed (added, moved, or removed). */
+  positionsChanged: (threadIds: readonly string[]) => void;
+}): BuildScheduler {
+  let items: readonly BuildQueueItem[] = [];
+  /** Launched and not yet released. */
+  const holding = new Set<string>();
+  let pumping: Promise<void> | undefined;
+  let again = false;
+
+  function slotsInUse(): number {
+    const busy = new Set(holding);
+    for (const threadId of runningBuilds()) busy.add(threadId);
+    return busy.size;
+  }
+
+  function mirror(next: readonly BuildQueueItem[]): void {
+    const before = items;
+    items = next;
+    const changed = new Set<string>();
+    for (const item of [...before, ...next]) {
+      if (queuePosition(before, item.threadId) !== queuePosition(next, item.threadId)) {
+        changed.add(item.threadId);
+      }
+    }
+    if (changed.size > 0) positionsChanged([...changed]);
+  }
+
+  async function refresh(): Promise<void> {
+    const doc = await harness.snapshot(BuildQueue, context);
+    mirror(doc?.items ?? []);
+  }
+
+  async function removeInTx(tx: Tx, threadId: string): Promise<void> {
+    const queue = await tx.doc(BuildQueue);
+    const index = queue.items.findIndex((item) => item.threadId === threadId);
+    if (index !== -1) queue.items.splice(index, 1);
+  }
+
+  async function pumpOnce(): Promise<void> {
+    const picked = itemsToStart({
+      items,
+      cap: cap(),
+      active: slotsInUse(),
+      canStart: (item) => !holding.has(item.threadId) && canStart(item.threadId),
+    });
+    for (const item of picked) {
+      holding.add(item.threadId);
+      let outcome: LaunchOutcome;
+      try {
+        outcome = await launch(item, (tx) => removeInTx(tx, item.threadId));
+      } catch (err) {
+        // Kept queued: the next pump (a run ending, a new item, the next boot) tries again.
+        holding.delete(item.threadId);
+        log.error({ err, threadId: item.threadId }, "could not start a build");
+        continue;
+      } finally {
+        await refresh();
+      }
+      if (outcome.kind === "removed") holding.delete(item.threadId);
+    }
+  }
+
+  function pump(): Promise<void> {
+    if (pumping !== undefined) {
+      again = true;
+      return pumping;
+    }
+    pumping = (async () => {
+      try {
+        do {
+          again = false;
+          await pumpOnce();
+        } while (again);
+      } finally {
+        pumping = undefined;
+      }
+    })();
+    return pumping;
+  }
+
+  /** A pump nobody awaits: a failure (the Harness closing under it) is logged, not thrown. */
+  function kick(): void {
+    pump().catch((err: unknown) => log.error({ err }, "build queue pump failed"));
+  }
+
+  return {
+    load: refresh,
+    async enqueue(item, within) {
+      const result = await harness.commit(async (tx): Promise<EnqueueResult> => {
+        const queue = await tx.doc(BuildQueue);
+        const decision = enqueueDecision(queue.items, item);
+        if (decision.kind === "duplicate") return { kind: "duplicate" };
+        if (decision.kind === "already_queued") return { kind: "already_queued" };
+        queue.items.push({ ...item });
+        await within?.(tx);
+        return { kind: "queued", position: queue.items.length };
+      }, context);
+      await refresh();
+      return result;
+    },
+    async remove(threadId) {
+      if (queuePosition(items, threadId) === null) return;
+      await harness.commit((tx) => removeInTx(tx, threadId), context);
+      await refresh();
+      kick();
+    },
+    position: (threadId) => queuePosition(items, threadId),
+    release(threadId) {
+      holding.delete(threadId);
+      kick();
+    },
+    pump,
+    kick,
+    active: slotsInUse,
+    queued: () => items.map((item) => item.threadId),
+  };
+}

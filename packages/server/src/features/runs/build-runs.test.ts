@@ -1,0 +1,448 @@
+/**
+ * Slice M4.2 B: build-mode runs through a real server and Harness on temp SQLite, the scripted faux
+ * provider, and a temp git repository (spec §11.2, FR-18 to FR-21).
+ */
+import { access, mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  CreatedThreadResponseSchema,
+  CreateRootResponseSchema,
+  DiffResponseSchema,
+} from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  answer,
+  callTools,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+  toolResultTexts,
+} from "@/lib/durable/testing/scripted-provider";
+import { BuildQueue, buildLocation, ensureWorktree } from "@/features/build";
+import { ThreadDocs } from "@/features/threads";
+import { BUILD_EXTENSION } from "./build-tools";
+import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
+import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
+import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TempRepo;
+let provider: ScriptedProvider;
+const open: RunsServer[] = [];
+
+beforeEach(async () => {
+  dir = await tempDir("pi-canopy-build-");
+  await mkdir(join(dir, "data"), { recursive: true });
+  repo = await createTempRepo(join(dir, "repo"));
+  await repo.write("README.md", "hello canopy\n");
+  repo.commit("initial");
+  provider = createScriptedProvider();
+});
+
+afterEach(async () => {
+  for (const booted of open.splice(0)) await booted.server.close();
+  await removeDir(dir);
+});
+
+async function boot(options: Partial<Parameters<typeof bootRunsServer>[0]> = {}) {
+  const booted = await bootRunsServer({ dir, provider: provider.provider, ...options });
+  open.push(booted);
+  return booted;
+}
+
+async function shutdown(booted: RunsServer): Promise<void> {
+  await booted.server.close();
+  open.splice(open.indexOf(booted), 1);
+}
+
+let requestCount = 0;
+function nextRequestId(): string {
+  requestCount += 1;
+  return `build-req-${requestCount}`;
+}
+
+async function createRoot(booted: RunsServer, title = "Add login"): Promise<string> {
+  const res = await callApi(booted, "POST", "/roots", {
+    requestId: nextRequestId(),
+    title,
+    repoPath: repo.path,
+  });
+  expect(res.status).toBe(201);
+  return CreateRootResponseSchema.parse(res.json).root.id;
+}
+
+async function sendBuild(booted: RunsServer, threadId: string, text: string) {
+  return callApi(booted, "POST", `/threads/${threadId}/messages`, {
+    requestId: nextRequestId(),
+    text,
+    mode: "build",
+  });
+}
+
+function thread(booted: RunsServer, threadId: string) {
+  const found = booted.threads.projection().thread(threadId);
+  if (found === undefined) throw new Error(`no thread ${threadId}`);
+  return found;
+}
+
+async function conversationOf(booted: RunsServer, threadId: string) {
+  const conversation = await booted.server.harness.conversation(
+    thread(booted, threadId).conversationId,
+    ctx,
+  );
+  if (conversation === undefined) throw new Error(`no conversation ${threadId}`);
+  return conversation;
+}
+
+/** Waits until the build launched (the thread has its worktree) and its run went idle. */
+async function waitBuildDone(booted: RunsServer, threadId: string) {
+  await vi.waitFor(() => expect(thread(booted, threadId).doc.build).toBeDefined(), {
+    timeout: 10_000,
+  });
+  await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+  return thread(booted, threadId).doc.build!;
+}
+
+function worktreeCount(): number {
+  return repo
+    .git("worktree", "list", "--porcelain")
+    .split("\n")
+    .filter((line) => line.startsWith("worktree ")).length;
+}
+
+async function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+describe("POST /threads/:id/messages mode build", () => {
+  it("creates the worktree, records it on the thread and runs with coding tools in it", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      callTools(toolCall("write", { path: "feature.txt", content: "built\n" })),
+      answer("done"),
+    );
+    const res = await sendBuild(booted, threadId, "write feature.txt");
+    expect(res.status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+
+    expect(thread(booted, threadId).doc.mode).toBe("build");
+    expect(build.branch).toMatch(/^pi-canopy\/add-login-/);
+    expect(build.startSha).toBe(repo.git("rev-parse", "HEAD").trim());
+    expect(await readFile(join(build.worktree, "feature.txt"), "utf8")).toBe("built\n");
+    expect(await exists(join(repo.path, "feature.txt"))).toBe(false);
+
+    const agent = await (await conversationOf(booted, threadId)).agent(ctx);
+    expect(agent.cwd).toBe(build.worktree);
+    expect(agent.extensions.map((e) => e.name)).toContain(BUILD_EXTENSION);
+    expect(agent.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["read", "write", "edit", "bash", "ask_user"]),
+    );
+    expect(agent.tools.map((t) => t.name)).not.toContain("run");
+    const context = provider.requests[0]!.messages.flatMap((m) =>
+      m.role === "system" && m.sections !== undefined ? [m.sections["canopy_context"]] : [],
+    );
+    expect(context.join("\n")).toContain(
+      `Build worktree: ${build.worktree}, branch ${build.branch}`,
+    );
+    expect(context.join("\n")).toContain("Never push");
+    expect(provider.pending()).toBe(0);
+  });
+
+  it("refuses git push from the bash tool", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      callTools(toolCall("bash", { command: "git push origin HEAD" })),
+      answer("ok"),
+    );
+    expect((await sendBuild(booted, threadId, "push it")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+    const results = toolResultTexts(provider.requests[1]!).join("\n");
+    expect(results).toMatch(/push/i);
+    expect(results).toMatch(/refused|blocked|not allowed/i);
+  });
+
+  it("refuses a write outside the worktree", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const outside = join(repo.path, "escaped.txt");
+    provider.enqueue(
+      callTools(toolCall("write", { path: outside, content: "nope\n" })),
+      answer("ok"),
+    );
+    expect((await sendBuild(booted, threadId, "escape")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+    expect(await exists(outside)).toBe(false);
+    const results = toolResultTexts(provider.requests[1]!).join("\n");
+    expect(results).toMatch(/may only write inside the worktree/);
+  });
+});
+
+describe("build launch recovery", () => {
+  it("a crash between worktree creation and submit recovers without a second worktree", async () => {
+    // First boot without the runs feature: nothing launches. Write the state a crash after
+    // launch step 2 leaves: the queue item, the pending build with its location, the worktree.
+    const first = await boot({ withRuns: false });
+    const threadId = await createRoot(first);
+    const doc = thread(first, threadId).doc;
+    const location = buildLocation({
+      dataDir: first.dataDir,
+      rootId: doc.rootId,
+      threadId,
+      title: doc.title,
+    });
+    if (location.kind !== "ok") throw new Error(location.message);
+    const requestId = nextRequestId();
+    await first.server.harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, threadId, doc);
+      row.mode = "build";
+      // A rename after the location was chosen: the launch must keep the stored path and branch.
+      row.title = "Renamed login";
+      const queue = await tx.doc(BuildQueue);
+      queue.items.push({ threadId, requestId, enqueuedAt: Date.now() });
+      await tx.doc(PendingBuilds, threadId, {
+        requestId,
+        text: "after the crash",
+        location: { path: location.path, branch: location.branch },
+      });
+    }, ctx);
+    const made = await ensureWorktree({
+      repoPath: repo.path,
+      path: location.path,
+      branch: location.branch,
+      base: "main",
+      dependencies: [],
+      context: ctx,
+    });
+    expect(made.kind).toBe("ready");
+    expect(worktreeCount()).toBe(2);
+    await shutdown(first);
+
+    provider.enqueue(answer("resumed"));
+    const second = await boot();
+    const build = await waitBuildDone(second, threadId);
+    expect(build.worktree).toBe(location.path);
+    expect(build.branch).toBe(location.branch);
+    expect(worktreeCount()).toBe(2);
+    expect(provider.requests).toHaveLength(1);
+    expect(await second.server.harness.snapshot(PendingBuilds, threadId, ctx)).toBeUndefined();
+    expect((await second.server.harness.snapshot(BuildQueue, ctx))?.items ?? []).toEqual([]);
+  });
+});
+
+function gitOk(...args: string[]): boolean {
+  try {
+    repo.git(...args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
+  it("AC-6: a build commits on its pi-canopy branch, the thread records it, the base stays", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const baseHead = repo.git("rev-parse", "main").trim();
+    const commit =
+      "git add login.ts && git -c user.name=Agent -c user.email=agent@example.com commit --no-gpg-sign -q -m 'Add login form'";
+    provider.enqueue(
+      callTools(toolCall("write", { path: "login.ts", content: "export const login = 1;\n" })),
+      callTools(toolCall("bash", { command: commit })),
+      answer("committed"),
+    );
+    expect((await sendBuild(booted, threadId, "add a login form")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+
+    await vi.waitFor(() => expect(thread(booted, threadId).doc.build?.headSha).toBeDefined(), {
+      timeout: 10_000,
+    });
+    const build = thread(booted, threadId).doc.build!;
+    expect(build.branch).toMatch(/^pi-canopy\/add-login-[0-9a-z]{6}$/);
+    const branchHead = repo.git("rev-parse", `refs/heads/${build.branch}`).trim();
+    expect(build.headSha).toBe(branchHead);
+    expect(build.commits).toEqual([branchHead]);
+    expect(repo.git("log", "-1", "--format=%s", branchHead).trim()).toBe("Add login form");
+    expect(repo.git("rev-parse", "main").trim()).toBe(baseHead);
+    expect(await exists(join(repo.path, "login.ts"))).toBe(false);
+    expect(booted.threads.projection().status(threadId)).toEqual({ kind: "idle" });
+  });
+
+  it("a dependency merge conflict on start shows Needs you with the files and a notice", async () => {
+    // Two dependencies, so the worktree starts at main and merges each (FR-24). `dep` and `main`
+    // both change README.md, so the first merge conflicts.
+    repo.git("checkout", "-q", "-b", "dep");
+    await repo.write("README.md", "from dep\n");
+    const depSha = repo.commit("dep change");
+    repo.git("checkout", "-q", "-b", "dep2", "main");
+    await repo.write("other.txt", "clean\n");
+    const dep2Sha = repo.commit("dep2 change");
+    repo.git("checkout", "-q", "main");
+    await repo.write("README.md", "from main\n");
+    const mainHead = repo.commit("main change");
+
+    const booted = await boot();
+    const depId = await createRoot(booted, "Dependency");
+    const dep2Id = await createRoot(booted, "Second dependency");
+    const threadId = await createRoot(booted, "Stacked");
+    await booted.server.harness.commit(async (tx) => {
+      const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
+      dep.mode = "build";
+      dep.lifecycle = "completed";
+      dep.build = { branch: "dep", worktree: join(dir, "nowhere"), startSha: depSha };
+      const dep2 = await tx.doc(ThreadDocs, dep2Id, thread(booted, dep2Id).doc);
+      dep2.mode = "build";
+      dep2.lifecycle = "completed";
+      dep2.build = { branch: "dep2", worktree: join(dir, "nowhere2"), startSha: dep2Sha };
+      const row = await tx.doc(ThreadDocs, threadId, thread(booted, threadId).doc);
+      row.dependsOn = [depId, dep2Id];
+    }, ctx);
+
+    expect((await sendBuild(booted, threadId, "build on dep")).status).toBe(202);
+    const projection = booted.threads.projection();
+    await vi.waitFor(
+      () =>
+        expect(projection.status(threadId)).toEqual({ kind: "needs_you", cause: "merge_conflict" }),
+      { timeout: 10_000 },
+    );
+    const conflict = (await booted.server.harness.snapshot(BuildConflicts, ctx))?.threads[threadId];
+    expect(conflict).toMatchObject({ dependency: "dep", files: ["README.md"] });
+    const conversation = await conversationOf(booted, threadId);
+    const list = (await conversation.entries({ order: "ascending" }, 100, undefined, ctx)).items;
+    const notice = list.find((entry) => entry.kind === BUILD_NOTICE_KIND);
+    expect(notice?.data).toMatchObject({ cause: "merge_conflict", files: ["README.md"] });
+    expect(provider.requests).toHaveLength(0);
+    expect(thread(booted, threadId).doc.build).toBeUndefined();
+    // The FR-24 abort: the worktree is clean at the base, and main did not move.
+    expect(repo.git("rev-parse", `refs/heads/${conflict!.branch}`).trim()).toBe(mainHead);
+    expect(repo.git("rev-parse", "main").trim()).toBe(mainHead);
+    expect(await readFile(join(conflict!.location.path, "README.md"), "utf8")).toBe("from main\n");
+
+    // The conflict survives a restart.
+    await shutdown(booted);
+    const again = await boot();
+    await vi.waitFor(() =>
+      expect(again.threads.projection().status(threadId)).toEqual({
+        kind: "needs_you",
+        cause: "merge_conflict",
+      }),
+    );
+  });
+
+  it("Drop removes the worktree and keeps the branch", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("root answer"));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: nextRequestId(),
+      title: "Root",
+      repoPath: repo.path,
+      message: "start",
+    });
+    expect(res.status).toBe(201);
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    await (await conversationOf(booted, rootId)).waitForIdle(ctx);
+    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: nextRequestId(),
+      title: "Try it",
+    });
+    expect(fork.status).toBe(201);
+    const branchId = CreatedThreadResponseSchema.parse(fork.json).threadId;
+
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, branchId, "build it")).status).toBe(202);
+    const build = await waitBuildDone(booted, branchId);
+    expect(await exists(build.worktree)).toBe(true);
+    // The run end is handled (its result recorded) before the drop, so only the drop removes it.
+    await vi.waitFor(() => expect(thread(booted, branchId).doc.build?.headSha).toBeDefined());
+
+    const dropped = await callApi(booted, "POST", `/threads/${branchId}/drop`, {
+      requestId: nextRequestId(),
+      reason: "not needed",
+    });
+    expect(dropped.status).toBe(200);
+    await vi.waitFor(() => expect(worktreeCount()).toBe(1), { timeout: 10_000 });
+    expect(await exists(build.worktree)).toBe(false);
+    expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
+  });
+});
+
+describe("GET /threads/:id/diff and Behind dep (§12.4)", () => {
+  it("returns the build's committed diff against its start point", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const commit =
+      "git add login.ts && git -c user.name=Agent -c user.email=agent@example.com commit --no-gpg-sign -q -m 'Add login'";
+    provider.enqueue(
+      callTools(toolCall("write", { path: "login.ts", content: "export const login = 1;\n" })),
+      callTools(toolCall("bash", { command: commit })),
+      answer("committed"),
+    );
+    const before = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(before.status).toBe(409);
+    expect((await sendBuild(booted, threadId, "add login")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+
+    const res = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(res.status).toBe(200);
+    const diff = DiffResponseSchema.parse(res.json);
+    const build = thread(booted, threadId).doc.build!;
+    expect(diff.branch).toBe(build.branch);
+    expect(diff.startSha).toBe(build.startSha);
+    expect(diff.headSha).toBe(repo.git("rev-parse", `refs/heads/${build.branch}`).trim());
+    expect(diff.patch).toContain("diff --git a/login.ts b/login.ts");
+    expect(diff.patch).toContain("+export const login = 1;");
+    expect((await callApi(booted, "GET", "/threads/999/diff")).status).toBe(404);
+  });
+
+  it("shows Behind dep when a dependency's head moves past the start point", async () => {
+    repo.git("checkout", "-q", "-b", "dep");
+    await repo.write("dep.txt", "one\n");
+    const depStart = repo.commit("dep work");
+    repo.git("checkout", "-q", "main");
+
+    const booted = await boot();
+    const depId = await createRoot(booted, "Dependency");
+    const threadId = await createRoot(booted, "Stacked");
+    await booted.server.harness.commit(async (tx) => {
+      const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
+      dep.mode = "build";
+      dep.lifecycle = "completed";
+      dep.build = {
+        branch: "dep",
+        worktree: join(dir, "nowhere"),
+        startSha: depStart,
+        headSha: depStart,
+        commits: [],
+      };
+      const row = await tx.doc(ThreadDocs, threadId, thread(booted, threadId).doc);
+      row.dependsOn = [depId];
+    }, ctx);
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, threadId, "stack on dep")).status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+    // One dependency: the build starts at its tip (FR-24).
+    expect(build.startSha).toBe(depStart);
+    const projection = booted.threads.projection();
+    await vi.waitFor(() => expect(projection.status(threadId)).toEqual({ kind: "idle" }));
+
+    repo.git("checkout", "-q", "dep");
+    await repo.write("dep.txt", "two\n");
+    const moved = repo.commit("more dep work");
+    repo.git("checkout", "-q", "main");
+    await booted.server.harness.commit(async (tx) => {
+      const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
+      if (dep.build !== undefined) dep.build.headSha = moved;
+    }, ctx);
+
+    await vi.waitFor(() => expect(projection.status(threadId)).toEqual({ kind: "behind_dep" }));
+    // Nothing updates automatically.
+    expect(thread(booted, threadId).doc.build?.startSha).toBe(depStart);
+  });
+});

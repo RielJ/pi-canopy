@@ -142,6 +142,16 @@ describe("loadModelConfig", () => {
     });
   });
 
+  it("reads maxConcurrentBuilds from the pi-canopy config and rejects zero", async () => {
+    await write(paths.canopyConfigJson, { maxConcurrentBuilds: 3 });
+    expect((await loadModelConfig({ paths })).maxConcurrentBuilds).toBe(3);
+    await write(paths.canopyConfigJson, { maxConcurrentBuilds: 0 });
+    await expect(loadModelConfig({ paths })).rejects.toMatchObject({
+      kind: "invalid_shape",
+      issues: ["maxConcurrentBuilds"],
+    });
+  });
+
   it("rejects a pi-canopy override key that is not provider/modelId", async () => {
     await write(paths.canopyConfigJson, {
       modelOverrides: { "claude-opus-5": { contextWindow: 1 } },

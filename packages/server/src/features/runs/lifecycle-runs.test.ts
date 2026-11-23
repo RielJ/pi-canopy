@@ -144,7 +144,11 @@ describe("completion turn (W6.1, FR-16)", () => {
       }),
     );
     expect(duringTurn).toContain(WRITE_SUMMARY_TOOL_NAME);
+    // The parent's synthesis request runs on the parent after the branch's commit, so a loaded
+    // machine can get here first: wait for it, then for both conversations to settle.
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(3));
     await waitIdle(booted, branchId);
+    await waitIdle(booted, rootId);
     // `control.terminate` ended the run: one request for the completion turn, no answer after it.
     expect(provider.requests).toHaveLength(3);
     expect(await offeredTools(booted, branchId)).not.toContain(WRITE_SUMMARY_TOOL_NAME);

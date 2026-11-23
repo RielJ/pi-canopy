@@ -3,7 +3,9 @@
  *
  * It shows the root (title, repo, base commit), the lineage titles, the thread's kind, mode and
  * brief, and (M2) the fork-group siblings with their statuses and summaries
- * ({@link siblingsFromProjection}). Build fields (worktree, branch) arrive in M4.
+ * ({@link siblingsFromProjection}). For a build thread (M4.2) it adds the worktree path, the
+ * branch and the start commit, and says what the run's tools may do: the `canopy` extension's
+ * read-only discuss tools, or the build extension's coding tools ({@link ContextTools}).
  *
  * Byte stability: Durable re-sends a section only when its rendered text changes
  * (`PromptInput.shown`, pi-durable `dist/harness/types.d.ts:396-418`; the section patches in
@@ -30,8 +32,13 @@ export type CanopyContextSibling = {
   readonly summary: string | null;
 };
 
+/** Which tool set the conversation has: the discuss tools or the build coding tools. */
+export type ContextTools = "discuss" | "build";
+
 export type CanopyContextInput = {
   readonly thread: ThreadDoc;
+  /** Default `discuss`. */
+  readonly tools?: ContextTools;
   /** Root first, the thread's parent last; empty for a root. */
   readonly lineage: readonly ThreadDoc[];
   readonly siblings: readonly CanopyContextSibling[];
@@ -42,6 +49,7 @@ const MAX_LINEAGE = 32;
 /** Pure: the section text for one thread. */
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, siblings } = input;
+  const tools = input.tools ?? "discuss";
   const root = lineage[0] ?? thread;
   const lines = [`You are working in a pi-canopy thread: "${thread.title}".`];
   lines.push(`Thread kind: ${thread.kind}. Mode: ${thread.mode}.`);
@@ -61,7 +69,27 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       lines.push(`- "${sibling.title}" (${sibling.status})${summary}`);
     }
   }
-  if (thread.mode === "discuss") {
+  const build = thread.build;
+  if (build !== undefined) {
+    lines.push(
+      `Build worktree: ${build.worktree}, branch ${build.branch}, started from ${build.startSha}.`,
+    );
+  }
+  if (tools === "build") {
+    lines.push(
+      "Build mode: read, write, edit and bash work in the build worktree, which is the working directory. " +
+        "Commit your work on the build branch as you go, with descriptive commit messages. " +
+        "Never push, never add or change remotes, and never check out, reset or move the base branch " +
+        "or another branch; write and edit outside the worktree are refused. " +
+        "Call ask_user when you need the user's decision.",
+    );
+  } else if (build !== undefined) {
+    lines.push(
+      "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
+        "run executes allowlisted commands in a scratch checkout of that commit. " +
+        "Call ask_user when you need the user's decision.",
+    );
+  } else {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the repository at the base commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
@@ -126,6 +154,7 @@ async function readThread(
  */
 export function createCanopyContextSection(
   siblingsOf: (threadId: string, thread: ThreadDoc) => readonly CanopyContextSibling[] = () => [],
+  tools: ContextTools = "discuss",
 ): PromptSection {
   return section(CANOPY_CONTEXT_SECTION_KEY, async (input, context) => {
     const threadId = String(input.conversationId);
@@ -139,6 +168,11 @@ export function createCanopyContextSection(
       lineage.unshift(parent);
       parentId = parent.parentId;
     }
-    return renderCanopyContext({ thread, lineage, siblings: siblingsOf(threadId, thread) });
+    return renderCanopyContext({
+      thread,
+      lineage,
+      siblings: siblingsOf(threadId, thread),
+      tools,
+    });
   });
 }

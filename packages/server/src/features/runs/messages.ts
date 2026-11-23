@@ -45,7 +45,16 @@ export type SendResult =
   | { readonly kind: "conflict"; readonly message: string };
 
 export type MessageService = {
-  send(threadId: string, input: SendInput): Promise<SendResult>;
+  /** `within` runs in the submitting commit, before the submit (a build thread's discuss settings). */
+  send(
+    threadId: string,
+    input: SendInput,
+    within?: (tx: Tx, conversation: Conversation) => Promise<void>,
+  ): Promise<SendResult>;
+  /** The user content of `input` for `conversation`: text, then images fitted to its model. */
+  content(conversation: Conversation, input: SendInput): Promise<UserInput>;
+  /** The `threadDefaults` fields the conversation's agent does not have yet; `undefined` when none. */
+  missingDefaults(conversation: Conversation): Promise<AgentChange | undefined>;
   abort(threadId: string): Promise<SendResult>;
   /** Send and retire the thread's pending first message, if it has one. Idempotent. */
   sendPendingFirstMessage(threadId: string): Promise<void>;
@@ -147,11 +156,14 @@ export function createMessageService({
   const inFlight = new Map<string, Promise<void>>();
 
   return {
-    async send(threadId, input) {
+    content,
+    missingDefaults,
+    async send(threadId, input, within) {
       const found = await target(threadId);
       if (found.kind !== "ok") return found;
       const draft = await content(found.conversation, input);
       await submitWithDefaults(found.conversation, async (tx) => {
+        await within?.(tx, found.conversation);
         await found.conversation.submit(tx, {
           type: "input",
           content: draft,

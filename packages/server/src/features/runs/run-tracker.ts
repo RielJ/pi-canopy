@@ -8,6 +8,9 @@
  *   `runFailure` says why the newest run ended without an answer and is removed when a run starts.
  * - Transcript entries (`dist/entries.d.ts`): a `pi.user` entry is placed user input; an `ask_user`
  *   tool result means the agent asked; a final assistant answer finishes a turn.
+ * - `canopy.completions` (session doc, W6.1): a branch with an entry is in its completion turn. It
+ *   shows `completing` while that turn's run is active (§12.3); a turn that ended without
+ *   `write_summary` falls back to the run's own status.
  * - One session-wide `observeCommits` observer (`dist/types.d.ts:1040-1046`, `:1135`) carries both,
  *   as the projection does (spec §5.3): no observer per conversation.
  *
@@ -29,6 +32,7 @@ import type { NeedsYouMode } from "@pi-canopy/shared";
 import type { Logger } from "pino";
 import { z } from "zod";
 import {
+  Completions,
   IDLE_RUNTIME,
   type NeedsYouCause,
   type ThreadProjection,
@@ -97,6 +101,8 @@ export type RunTracker = {
   ready(): Promise<void>;
   /** The projection's runtime source. */
   runtime(threadId: string): ThreadRuntime;
+  /** Thread ids whose run is active now. */
+  activeRuns(): string[];
   stop(): void;
 };
 
@@ -107,12 +113,23 @@ type Pending = {
   readonly entries: EntryRecord[];
   /** The newest `pi.live` value seen while booting, per conversation. */
   readonly live: Map<string, unknown>;
+  /** The newest `canopy.completions` value seen while booting. */
+  completions?: unknown;
 };
+
+const CompletionsValueSchema = z.object({ active: z.record(z.string(), z.string()) });
+
+/** Pure: the thread ids in their completion turn, from a `canopy.completions` value. */
+export function completingFrom(value: unknown): Set<string> {
+  const parsed = CompletionsValueSchema.safeParse(value);
+  return new Set(parsed.success ? Object.keys(parsed.data.active) : []);
+}
 
 export function createRunTracker({
   harness,
   projection,
   needsYouMode,
+  runEnded,
   log,
   context,
 }: {
@@ -120,6 +137,11 @@ export function createRunTracker({
   projection: ThreadProjection;
   /** The global Needs-you mode (§12.3). Root and thread overrides come with thread settings. */
   needsYouMode: () => NeedsYouMode;
+  /**
+   * A run this process saw active went idle (finished, failed, or aborted). Called after the
+   * projection heard of it. A run that ended while the server was down calls nothing.
+   */
+  runEnded?: (threadId: string) => void;
   log: Logger;
   context: Context;
 }): RunTracker {
@@ -128,12 +150,24 @@ export function createRunTracker({
   const lastEntry = new Map<string, number>();
   let pending: Pending | undefined = { entries: [], live: new Map() };
   const liveKind = LiveDoc.definition.kind;
+  const completionsKind = Completions.definition.kind;
+  let completing = new Set<string>();
+
+  function applyCompletions(value: unknown): void {
+    const next = completingFrom(value);
+    const before = completing;
+    completing = next;
+    for (const id of new Set([...before, ...next])) {
+      if (before.has(id) !== next.has(id)) projection.runtimeChanged(id);
+    }
+  }
 
   function set(key: string, next: RunState): void {
     const before = states.get(key) ?? IDLE_RUN_STATE;
     if (sameState(before, next)) return;
     states.set(key, next);
     projection.runtimeChanged(key);
+    if (before.run === "active" && next.run === "idle") runEnded?.(key);
   }
 
   function applyLive(key: string, value: unknown): void {
@@ -163,6 +197,10 @@ export function createRunTracker({
         const key = String(change.conversationId);
         if (pending === undefined) applyLive(key, change.value);
         else pending.live.set(key, change.value);
+      } else if (change.type === "document" && change.record.kind === completionsKind) {
+        const value = change.kind === "change" ? change.value : undefined;
+        if (pending === undefined) applyCompletions(value);
+        else pending.completions = value;
       }
     }
   }
@@ -199,6 +237,11 @@ export function createRunTracker({
 
   const booted = (async () => {
     await projection.ready();
+    try {
+      applyCompletions(await harness.snapshot(Completions, context));
+    } catch (err) {
+      log.error({ err }, "run tracker could not read the completions");
+    }
     for (const thread of projection.threads()) {
       if (thread.doc.deletedAt !== undefined) continue;
       try {
@@ -213,14 +256,22 @@ export function createRunTracker({
     for (const entry of buffered.entries) applyEntry(entry);
     // Observed publications arrive in commit order, so the newest one seen is the current value.
     for (const [key, value] of buffered.live) applyLive(key, value);
+    if ("completions" in buffered) applyCompletions(buffered.completions);
   })();
   booted.catch((err: unknown) => log.error({ err }, "run tracker boot failed"));
 
   return {
     ready: () => booted,
     runtime(threadId) {
-      const state = states.get(threadId);
-      return state === undefined ? IDLE_RUNTIME : { ...IDLE_RUNTIME, ...state };
+      const state = states.get(threadId) ?? IDLE_RUN_STATE;
+      return {
+        ...IDLE_RUNTIME,
+        ...state,
+        completing: state.run === "active" && completing.has(threadId),
+      };
+    },
+    activeRuns() {
+      return [...states].flatMap(([key, state]) => (state.run === "active" ? [key] : []));
     },
     stop() {
       observation.detach();
