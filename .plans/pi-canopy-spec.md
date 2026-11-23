@@ -232,7 +232,7 @@ The build queue is a session-scoped document `canopy.buildQueue` (`{ items: { th
 
 ### 5.3 Server projection
 
-The server keeps an in-memory **graph projection** (`Map<threadId, ThreadDoc>` + fork groups + runtime run state). It is built at startup by scanning conversations and kept current with `harness.observeDoc` / `observeConversation`. `deriveStatus` and `unblocks` are computed from this projection. Clients never compute status themselves.
+The server keeps an in-memory **graph projection** (`Map<threadId, ThreadDoc>` + fork groups + runtime run state). It is built at startup by scanning conversations (`tx.scanConversations`) and kept current with `observeDoc` per thread row plus one session-wide `observeCommits` observer for entries and new conversations. One observer per conversation was rejected: each would hold that thread's live documents in memory (M1.3). `deriveStatus` and `unblocks` are computed from this projection. Clients never compute status themselves.
 
 ### 5.4 HTTP API (Hono, all under `/api`, bearer token required)
 
