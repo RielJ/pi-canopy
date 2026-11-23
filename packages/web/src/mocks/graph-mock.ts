@@ -193,7 +193,10 @@ export const STRESS_ROOT_ID = "stress-500";
 /** Root id of a head with one branch per status kind (`/r/status-gallery`), for chip checks. */
 export const STATUS_ROOT_ID = "status-gallery";
 
-/** A head with one fork per status kind, each in the same fork group. */
+/**
+ * A head with one fork per status kind, each in the same fork group. Served for `STATUS_ROOT_ID`
+ * only while the fixtures have no root with that id; delete it once they do.
+ */
 function statusGallery(now: number): MockGraph {
   const head = graphNode(STATUS_ROOT_ID, {
     rootId: STATUS_ROOT_ID,
@@ -222,22 +225,28 @@ function statusGallery(now: number): MockGraph {
 }
 
 /**
- * The graph `just mock` serves: the small sample roots from `./fixtures` (the same threads the
- * chat list shows), 500 nodes for `STRESS_ROOT_ID`, or one branch per status for `STATUS_ROOT_ID`.
- * `rootId` undefined is the all-roots graph.
+ * Dependency edges between fixture threads. `ChatListItem` carries no dependencies, so the mock
+ * names them here; a pair whose threads are not in the fixtures is skipped.
+ */
+const FIXTURE_DEPENDENCIES: readonly (readonly [string, string])[] = [
+  // The chat list waits on the router pick before building ("Queued" behind "Discussing").
+  ["t-router", "t-build-list"],
+];
+
+/**
+ * The graph `just mock` serves: every root in `./fixtures` (the same threads the chat list
+ * shows), 500 nodes for `STRESS_ROOT_ID`, and one branch per status for `STATUS_ROOT_ID` (from the
+ * fixtures when they have that root, else synthetic and off the all-roots graph). `rootId`
+ * undefined is the all-roots graph.
  */
 export function mockGraphPatch(rootId: string | undefined, now: number): GraphPatchMessage {
   const graphs = mockGraphs(now);
-  const byRoot: Record<string, MockGraph> = {
-    "root-canopy": graphs.canopy,
-    "root-docs": graphs.docs,
-  };
   let picked: MockGraph[];
-  if (rootId === undefined) picked = [graphs.canopy, graphs.docs];
+  if (rootId === undefined) picked = [...graphs.values()];
   else if (rootId === STRESS_ROOT_ID)
     picked = [growRootGraph({ rootId, count: 500, seed: 500, now })];
-  else if (rootId === STATUS_ROOT_ID) picked = [statusGallery(now)];
-  else picked = [byRoot[rootId]].filter((graph) => graph !== undefined);
+  else if (rootId === STATUS_ROOT_ID && !graphs.has(rootId)) picked = [statusGallery(now)];
+  else picked = [graphs.get(rootId)].filter((graph) => graph !== undefined);
   return graphPatch({
     // The client routes a patch to its topic by `rootId`; the all-roots topic has none.
     ...(rootId === undefined ? {} : { rootId }),
@@ -247,7 +256,8 @@ export function mockGraphPatch(rootId: string | undefined, now: number): GraphPa
   });
 }
 
-function mockGraphs(now: number): { canopy: MockGraph; docs: MockGraph } {
+/** One graph per fixture root, in fixture order, so the graph matches the chat list. */
+function mockGraphs(now: number): Map<string, MockGraph> {
   const seeds = sampleData(now).threads.map((thread): GraphNode =>
     graphNode(thread.id, {
       rootId: thread.rootId,
@@ -264,19 +274,22 @@ function mockGraphs(now: number): { canopy: MockGraph; docs: MockGraph } {
       lastActivityAt: thread.lastActivityAt,
     }),
   );
-  const rootGraph = (rootId: string, dependencies: GraphEdge[] = []): MockGraph => {
-    const nodes = seeds.filter((node) => node.rootId === rootId);
+  const ids = new Set(seeds.map((node) => node.id));
+  const dependencies = FIXTURE_DEPENDENCIES.filter(
+    ([source, target]) => ids.has(source) && ids.has(target),
+  ).map(([source, target]) => graphEdge("dependency", source, target));
+  const byRoot = new Map<string, GraphNode[]>();
+  for (const node of seeds) byRoot.set(node.rootId, [...(byRoot.get(node.rootId) ?? []), node]);
+  const graphs = new Map<string, MockGraph>();
+  for (const [rootId, nodes] of byRoot) {
+    const inRoot = new Set(nodes.map((node) => node.id));
     const edges = [
       ...nodes.flatMap((node) =>
         node.parentId === null ? [] : [graphEdge("parent", node.parentId, node.id)],
       ),
-      ...dependencies,
+      ...dependencies.filter((edge) => inRoot.has(edge.target)),
     ];
-    return { nodes: withUnblocks(nodes, edges), edges };
-  };
-  return {
-    // The chat list waits on the router pick before building ("Queued" behind "Discussing").
-    canopy: rootGraph("root-canopy", [graphEdge("dependency", "t-router", "t-build-list")]),
-    docs: rootGraph("root-docs"),
-  };
+    graphs.set(rootId, { nodes: withUnblocks(nodes, edges), edges });
+  }
+  return graphs;
 }

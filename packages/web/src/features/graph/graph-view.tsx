@@ -26,6 +26,9 @@ import { GraphContext, createGraphViewStore, type GraphContextValue } from "./gr
 import { lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
+import { GraphToolbar } from "./graph-toolbar";
+import { useRoots } from "./queries";
+import type { GraphSearch } from "./search";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 
@@ -37,27 +40,53 @@ const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
 export type GraphViewProps = {
   /** One root's graph; omit for every root side by side. */
   rootId?: string;
+  /** The route's search params: thread filter, view and focus (W8). */
+  search?: GraphSearch;
   /** Right-click (or the context-menu key) on a card. Thread actions menu, filled in by M2. */
   onThreadActions?: (threadId: string) => void;
 };
 
-/** The graph of one root, or of all roots (spec §6.7). Click opens the chat. */
-export function GraphView({ rootId, onThreadActions }: GraphViewProps) {
+/** The graph page (spec §6.7, W8): the toolbar over one root's graph, or all roots. */
+export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewProps) {
   const navigate = useNavigate();
   const graph = useGraphSubscription(rootId);
+  const roots = useRoots();
+  const headTitle = useGraphState(graph, (s) =>
+    rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
+  );
+
+  /** Another root keeps the filter and the view; focus belongs to one root's thread. */
+  const showRoot = (target: string | undefined) => {
+    const { focus: _focus, ...kept } = search;
+    void (target === undefined
+      ? navigate({ to: "/", search: kept })
+      : navigate({ to: "/r/$rootId", params: { rootId: target }, search: kept }));
+  };
+
   return (
-    <GraphCanvas
-      // A new root gets a fresh canvas, so it fits the view again.
-      key={graph.key}
-      graph={graph}
-      onOpenThread={(node) =>
-        void navigate({
-          to: "/r/$rootId/t/$threadId",
-          params: { rootId: node.rootId, threadId: node.id },
-        })
-      }
-      onThreadActions={onThreadActions}
-    />
+    <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
+      <GraphToolbar
+        rootId={rootId}
+        roots={roots.data}
+        currentRootTitle={headTitle}
+        onSelectRoot={showRoot}
+        onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
+      />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+        <GraphCanvas
+          // A new root gets a fresh canvas, so it fits the view again.
+          key={graph.key}
+          graph={graph}
+          onOpenThread={(node) =>
+            void navigate({
+              to: "/r/$rootId/t/$threadId",
+              params: { rootId: node.rootId, threadId: node.id },
+            })
+          }
+          onThreadActions={onThreadActions}
+        />
+      </div>
+    </div>
   );
 }
 

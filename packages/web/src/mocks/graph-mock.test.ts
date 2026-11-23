@@ -1,5 +1,6 @@
 import { ServerMessageSchema, THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
+import { sampleData } from "./fixtures";
 import { STATUS_ROOT_ID, STRESS_ROOT_ID, mockGraphPatch } from "./graph-mock";
 
 describe("mockGraphPatch", () => {
@@ -25,6 +26,12 @@ describe("mockGraphPatch", () => {
   it("shows every status kind on the status gallery root", () => {
     const kinds = new Set(mockGraphPatch(STATUS_ROOT_ID, 0).upsertNodes.map((n) => n.status.kind));
     expect([...kinds].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
+  });
+
+  it("serves every fixture root on the all-roots graph, and nothing else", () => {
+    const roots = new Set(mockGraphPatch(undefined, 0).upsertNodes.map((n) => n.rootId));
+    const fixtureRoots = new Set(sampleData(0).threads.map((t) => t.rootId));
+    expect([...roots].toSorted()).toEqual([...fixtureRoots].toSorted());
   });
 
   it("addresses each patch to the topic that asked for it", () => {
