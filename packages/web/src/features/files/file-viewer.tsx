@@ -30,21 +30,18 @@ export function fileQueryKey(threadId: string, path: string) {
 
 /**
  * The open file (spec W10.7): header with the repo-relative path, Copy path and close, then the
- * file with line numbers, the selected lines marked and scrolled into view. `heading` lets the
- * phone sheet use its dialog title as the heading.
+ * file with line numbers, the selected lines marked and scrolled into view.
  */
 export function FileViewerPanel({
   threadId,
   fileRef,
   onOpen,
   onClose,
-  renderHeading = (text) => <h2 className="truncate font-mono text-sm">{text}</h2>,
 }: {
   threadId: string;
   fileRef: FileRef;
   onOpen: (fileRef: FileRef) => void;
   onClose: () => void;
-  renderHeading?: (text: string) => ReactNode;
 }) {
   const query = useQuery({
     queryKey: fileQueryKey(threadId, fileRef.path),
@@ -58,7 +55,7 @@ export function FileViewerPanel({
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-[max(0.5rem,env(safe-area-inset-right))] pl-4">
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          {renderHeading(shownPath)}
+          <h2 className="truncate font-mono text-sm">{shownPath}</h2>
           {fileRef.lines !== undefined && (
             <span className="shrink-0 text-xs text-muted-foreground">
               {rangeLabel(fileRef.lines)}

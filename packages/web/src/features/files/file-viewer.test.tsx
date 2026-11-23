@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse, delay } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
@@ -79,27 +79,11 @@ let server: SetupServer | undefined;
 afterEach(() => {
   server?.close();
   server = undefined;
-  vi.unstubAllGlobals();
 });
-
-/** `window.matchMedia` answering `matches` for every query (md+ when true). */
-function stubDesktop(matches: boolean) {
-  vi.stubGlobal("matchMedia", (query: string): MediaQueryList => {
-    const list = new EventTarget();
-    return Object.assign(list, {
-      matches,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-    });
-  });
-}
 
 beforeEach(() => {
   server = setupServer(...handlers);
   server.listen({ onUnhandledFrame: "error" });
-  stubDesktop(true);
 });
 
 function link(fileRef: FileRef, label = fileRef.path) {
@@ -266,18 +250,5 @@ describe("FileViewer", () => {
     await within(viewer).findAllByTestId("file-line");
     await userEvent.click(within(viewer).getByRole("button", { name: "Copy path" }));
     expect(writeText).toHaveBeenCalledWith("src/app.ts");
-  });
-
-  it("is a full-screen dialog below md", async () => {
-    stubDesktop(false);
-    renderLinks({ path: "src/app.ts", lines: { start: 2, end: 2 } });
-    await userEvent.click(screen.getByRole("button", { name: "src/app.ts" }));
-    const dialog = await screen.findByRole("dialog", { name: "src/app.ts" });
-    expect(await within(dialog).findAllByTestId("file-line")).toHaveLength(5);
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await act(async () => {});
-    expect(screen.getByRole("button", { name: "src/app.ts" })).toHaveFocus();
   });
 });

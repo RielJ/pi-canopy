@@ -1,17 +1,13 @@
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileViewerPanel } from "./file-viewer";
 import { FileViewerContext, type FileViewerApi } from "./file-viewer-context";
 import type { FileRef } from "./parse-file-ref";
-import { useMediaQuery } from "./use-media-query";
-
-/** Below this the viewer is a full-screen sheet; from it, a column beside the chat. */
-const DESKTOP_QUERY = "(min-width: 48rem)";
 
 /**
  * Hosts the file viewer of one thread (spec W10.7) and gives file links `open()`. On md+ the
  * viewer is a sticky column to the right of `children`, so it never covers the composer; below md
- * it is a full-screen sheet. One file at a time: opening another link replaces it. Escape or the
+ * it covers the screen. CSS picks the layout, so the first render is already right. One file at a time: opening another link replaces it. Escape or the
  * close button closes it and gives focus back to the link that opened it.
  */
 export function FileViewerProvider({
@@ -23,7 +19,6 @@ export function FileViewerProvider({
 }) {
   const [fileRef, setFileRef] = useState<FileRef | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const desktop = useMediaQuery(DESKTOP_QUERY);
 
   const api = useMemo<FileViewerApi>(
     () => ({
@@ -35,16 +30,11 @@ export function FileViewerProvider({
     [],
   );
 
-  const restoreFocus = useCallback(() => {
+  const close = useCallback(() => {
+    setFileRef(null);
     const target = trigger.current;
     if (target?.isConnected === true) target.focus();
   }, []);
-
-  const close = useCallback(() => {
-    setFileRef(null);
-    // The phone sheet restores focus itself, after its exit (`onCloseAutoFocus`).
-    if (desktop) restoreFocus();
-  }, [desktop, restoreFocus]);
 
   // A new thread starts with the viewer closed.
   const [shownThread, setShownThread] = useState(threadId);
@@ -53,50 +43,24 @@ export function FileViewerProvider({
     setFileRef(null);
   }
 
+  const open = fileRef !== null;
   return (
     <FileViewerContext value={api}>
       <div className="flex min-w-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        {desktop && fileRef !== null && (
-          <DesktopViewer
-            threadId={threadId}
-            fileRef={fileRef}
-            onOpen={setFileRef}
-            onClose={close}
-          />
+        {/* Below md the viewer covers the chat; hiding it keeps its scroll and takes it out of
+            the tab order and the accessibility tree. */}
+        <div className={cn("flex min-w-0 flex-1 flex-col", open && "max-md:invisible")}>
+          {children}
+        </div>
+        {open && (
+          <Viewer threadId={threadId} fileRef={fileRef} onOpen={setFileRef} onClose={close} />
         )}
       </div>
-      {!desktop && (
-        <Sheet open={fileRef !== null} onOpenChange={(open) => !open && close()}>
-          <SheetContent
-            side="right"
-            showCloseButton={false}
-            aria-describedby={undefined}
-            className="w-full gap-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-none"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              restoreFocus();
-            }}
-          >
-            {fileRef !== null && (
-              <FileViewerPanel
-                threadId={threadId}
-                fileRef={fileRef}
-                onOpen={setFileRef}
-                onClose={close}
-                renderHeading={(text) => (
-                  <SheetTitle className="truncate font-mono text-sm font-normal">{text}</SheetTitle>
-                )}
-              />
-            )}
-          </SheetContent>
-        </Sheet>
-      )}
     </FileViewerContext>
   );
 }
 
-function DesktopViewer({
+function Viewer({
   threadId,
   fileRef,
   onOpen,
@@ -130,7 +94,7 @@ function DesktopViewer({
       ref={panel}
       tabIndex={-1}
       aria-label="File viewer"
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-[min(640px,45vw)] shrink-0 self-start border-l border-border bg-background outline-none"
+      className="fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none md:sticky md:inset-auto md:top-[calc(3.5rem+env(safe-area-inset-top))] md:z-auto md:h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] md:w-[min(640px,45vw)] md:shrink-0 md:self-start md:border-l md:border-border md:pt-0 md:pb-0"
     >
       <FileViewerPanel threadId={threadId} fileRef={fileRef} onOpen={onOpen} onClose={onClose} />
     </aside>
