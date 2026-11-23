@@ -91,23 +91,40 @@ describe("crumbLayout", () => {
 
 describe("headerSubline", () => {
   it("is model · Mode · execution", () => {
-    expect(headerSubline({ model: "gemini-4-neon", mode: "discuss" })).toBe(
-      "gemini-4-neon · Discuss · parallel",
+    expect(
+      headerSubline({ model: "gemini-4-neon", mode: "discuss", buildExecution: "queued" }),
+    ).toBe("gemini-4-neon · Discuss · parallel");
+    expect(headerSubline({ model: "opus", mode: "build", buildExecution: "queued" })).toBe(
+      "opus · Build · queued",
     );
-    expect(headerSubline({ model: "opus", mode: "build" })).toBe("opus · Build · queued");
+    expect(headerSubline({ model: "opus", mode: "build", buildExecution: "off_queue" })).toBe(
+      "opus · Build · off-queue",
+    );
+    expect(headerSubline({ model: "opus", mode: "discuss", buildExecution: "off_queue" })).toBe(
+      "opus · Discuss · parallel",
+    );
   });
 
   it("adds about <short SHA> on a root and leaves out a missing model", () => {
     expect(
-      headerSubline({ model: "gemini-4-neon", mode: "discuss", baseSha: "6df2a91c0ffee" }),
+      headerSubline({
+        model: "gemini-4-neon",
+        mode: "discuss",
+        buildExecution: "queued",
+        baseShortSha: "6df2a91",
+      }),
     ).toBe("gemini-4-neon · Discuss · parallel · about 6df2a91");
-    expect(headerSubline({ model: null, mode: "discuss" })).toBe("Discuss · parallel");
+    expect(headerSubline({ model: null, mode: "discuss", buildExecution: "queued" })).toBe(
+      "Discuss · parallel",
+    );
   });
 });
 
 describe("composerPlaceholder", () => {
   it("follows the mode and execution", () => {
-    expect(composerPlaceholder("discuss")).toBe("Discuss (parallel, off-queue)…");
-    expect(composerPlaceholder("build")).toBe("Build (queued)…");
+    expect(composerPlaceholder("discuss", "queued")).toBe("Discuss (parallel, off-queue)…");
+    expect(composerPlaceholder("discuss", "off_queue")).toBe("Discuss (parallel, off-queue)…");
+    expect(composerPlaceholder("build", "queued")).toBe("Build (queued)…");
+    expect(composerPlaceholder("build", "off_queue")).toBe("Build (off-queue)…");
   });
 });

@@ -1,7 +1,7 @@
 import { useThreads } from "@/features/chat-list";
 import { useGraphNode, useGraphSubscription } from "@/features/sync";
 import { BranchChip, ThreadStatusChip, useRoots } from "@/features/threads";
-import type { ChatListItem, GraphNode } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem, type GraphNode } from "@pi-canopy/shared";
 import type { ReactNode } from "react";
 import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
@@ -62,7 +62,7 @@ export function ChatTopBar({
 }
 
 /**
- * W10.6: `model · Mode · execution`, plus `about <sha>` on a root. Model and mode come from the
+ * W10.6: `model · Mode · execution`, plus `about <short sha>` on a root. Model and mode come from the
  * live graph node; the list item fills in the mode until the graph lists the thread.
  */
 function useSubline(
@@ -73,12 +73,13 @@ function useSubline(
   const { data: roots } = useRoots({ enabled: isRoot });
   const mode = live?.mode ?? thread?.mode;
   if (mode === undefined) return undefined;
-  const baseSha = isRoot
-    ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.repo.baseSha
+  const baseShortSha = isRoot
+    ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
     : undefined;
   return headerSubline({
     model: live?.modelShortName ?? null,
     mode,
-    ...(baseSha === undefined ? {} : { baseSha }),
+    buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+    ...(baseShortSha === undefined ? {} : { baseShortSha }),
   });
 }

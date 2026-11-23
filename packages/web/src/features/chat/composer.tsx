@@ -91,7 +91,7 @@ export function ChatDropzone({
   banner,
   slots,
   startable = false,
-  placeholder = composerPlaceholder("discuss"),
+  placeholder = composerPlaceholder("discuss", "queued"),
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;

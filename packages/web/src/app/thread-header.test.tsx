@@ -1,11 +1,17 @@
 /**
  * W10.1 and W10.6: the chat header's breadcrumbs (`Root › … › Parent › Current`, from the root
- * graph topic), its subline (`model · Mode · execution`, `about <sha>` on a root) and the
+ * graph topic), its subline (`model · Mode · execution`, `about <short sha>` on a root) and the
  * composer placeholder.
  */
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ChatListItem, GraphNode, RootSummary, ServerMessage } from "@pi-canopy/shared";
+import {
+  defaultRunSettingsView,
+  type ChatListItem,
+  type GraphNode,
+  type RootSummary,
+  type ServerMessage,
+} from "@pi-canopy/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -33,6 +39,9 @@ function item(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem {
     archived: false,
     messageCount: 1,
     status: { kind: "idle" },
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: 1_700_000_000_000,
     ...overrides,
   };
@@ -44,6 +53,12 @@ const threads: ChatListItem[] = [
   item("match", { parentId: "syntax", title: "Map pattern matching in match" }),
   item("guards", { parentId: "match", title: "Guards in map patterns", mode: "build" }),
   item("leaf", { parentId: "guards", title: "Guard evaluation order" }),
+  item("hotfix", {
+    parentId: ROOT,
+    title: "Hotfix",
+    mode: "build",
+    settings: { ...defaultRunSettingsView(), buildExecution: "off_queue" },
+  }),
 ];
 
 function nodeOf(thread: ChatListItem, overrides: Partial<GraphNode> = {}): GraphNode {
@@ -63,6 +78,7 @@ const root: RootSummary = {
   id: ROOT,
   title: "Maps and sets in Std",
   repo: { path: "/home/u/ship", baseBranch: "main", baseSha: "6df2a91c0ffee" },
+  baseShortSha: "6df2a91",
   createdAt: 1_700_000_000_000,
   lastActivityAt: 1_700_000_000_000,
   threadCount: threads.length,
@@ -250,5 +266,15 @@ describe("thread header", () => {
     );
     expect(await screen.findByText("gemini-4-neon · Build · queued")).toBeVisible();
     expect(screen.getByPlaceholderText("Build (queued)…")).toBeVisible();
+  });
+
+  it("says Build (off-queue) for a build thread set to run off the queue", async () => {
+    const app = open("hotfix");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+    expect(await screen.findByText("gemini-4-neon · Build · off-queue")).toBeVisible();
+    expect(screen.getByPlaceholderText("Build (off-queue)…")).toBeVisible();
   });
 });

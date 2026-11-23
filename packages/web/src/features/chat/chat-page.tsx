@@ -12,7 +12,12 @@ import {
   ThreadActionsMenu,
   ThreadActionsProvider,
 } from "@/features/thread-actions";
-import { composerBanner, formatComposerBanner, type ForkGroupView } from "@pi-canopy/shared";
+import {
+  composerBanner,
+  defaultRunSettingsView,
+  formatComposerBanner,
+  type ForkGroupView,
+} from "@pi-canopy/shared";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
@@ -113,7 +118,10 @@ function ChatBody({
             above={<JumpBar store={sync.store} />}
             banner={banner === null ? undefined : formatComposerBanner(banner)}
             startable={canStartBranch(thread)}
-            placeholder={composerPlaceholder(mode)}
+            placeholder={composerPlaceholder(
+              mode,
+              thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+            )}
             slots={{
               leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
               // On a phone Build and Done move into ⋯ (spec, Responsive).

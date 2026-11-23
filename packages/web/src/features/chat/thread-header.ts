@@ -1,4 +1,4 @@
-import type { GraphNode, ThreadMode } from "@pi-canopy/shared";
+import type { BuildExecution, GraphNode, ThreadMode } from "@pi-canopy/shared";
 
 /**
  * The open thread's ancestry from the root's HEAD down to the thread itself (W10.1), from the root
@@ -53,19 +53,15 @@ export function crumbLayout(path: readonly GraphNode[], narrow: boolean): CrumbI
 export type Execution = "parallel" | "queued" | "off-queue";
 
 /**
- * The thread's execution label (W10.6). Discuss is always `parallel`. Build is `queued` until the
- * thread's build-execution setting exists (Phase 2 of W10), then follows it.
+ * The thread's execution label (W10.6). Discuss is always `parallel`. Build follows the thread's
+ * effective `buildExecution` setting (W10.3).
  */
-export function executionOf(mode: ThreadMode): Execution {
-  return mode === "build" ? "queued" : "parallel";
+export function executionOf(mode: ThreadMode, buildExecution: BuildExecution): Execution {
+  if (mode === "discuss") return "parallel";
+  return buildExecution === "off_queue" ? "off-queue" : "queued";
 }
 
 const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
-
-/** The SHA's first 7 characters, git's default abbreviation. */
-export function shortSha(sha: string): string {
-  return sha.slice(0, 7);
-}
 
 /**
  * The header subline (W10.6): `model · Mode · execution`, plus `about <short SHA>` on a root.
@@ -74,15 +70,17 @@ export function shortSha(sha: string): string {
 export function headerSubline({
   model,
   mode,
-  baseSha,
+  buildExecution,
+  baseShortSha,
 }: {
   model: string | null;
   mode: ThreadMode;
-  /** The root's base commit; only a root passes it. */
-  baseSha?: string;
+  buildExecution: BuildExecution;
+  /** The root's abbreviated base commit; only a root passes it. */
+  baseShortSha?: string;
 }): string {
-  const parts = [model, MODE_LABEL[mode], executionOf(mode)];
-  if (baseSha !== undefined && baseSha !== "") parts.push(`about ${shortSha(baseSha)}`);
+  const parts = [model, MODE_LABEL[mode], executionOf(mode, buildExecution)];
+  if (baseShortSha !== undefined && baseShortSha !== "") parts.push(`about ${baseShortSha}`);
   return parts.filter((part) => part !== null && part !== "").join(" · ");
 }
 
@@ -90,8 +88,8 @@ export function headerSubline({
  * The composer's placeholder (W10.6), from the thread's mode and execution: Discuss runs are
  * parallel and never queue; Build says whether it waits for a slot.
  */
-export function composerPlaceholder(mode: ThreadMode): string {
+export function composerPlaceholder(mode: ThreadMode, buildExecution: BuildExecution): string {
   return mode === "build"
-    ? `Build (${executionOf(mode)})…`
-    : `Discuss (${executionOf(mode)}, off-queue)…`;
+    ? `Build (${executionOf(mode, buildExecution)})…`
+    : `Discuss (${executionOf(mode, buildExecution)}, off-queue)…`;
 }
