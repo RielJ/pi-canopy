@@ -55,6 +55,11 @@ export const ChatListItemSchema = z.object({
   status: ThreadStatusSchema,
   /** The branch's completion turn; absent when none is running or failed. */
   completion: CompletionViewSchema.optional(),
+  /**
+   * The thread's brief (W4.3, W5.1): a side quest's, once its parent agent wrote it, or a
+   * proposal's. Absent while none exists, including while a side quest's brief is being written.
+   */
+  brief: z.string().optional(),
   /** Newest entry time (epoch ms). */
   lastActivityAt: z.number(),
 });

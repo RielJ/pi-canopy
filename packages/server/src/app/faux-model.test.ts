@@ -17,7 +17,12 @@ import {
   nextRequestId,
   pairOverHttp,
 } from "./acceptance/acceptance-server";
-import { createFauxModel, FAUX_SUMMARY_PREFIX } from "./faux-model";
+import {
+  createFauxModel,
+  FAUX_BRIEF_PREFIX,
+  FAUX_NO_SUMMARY,
+  FAUX_SUMMARY_PREFIX,
+} from "./faux-model";
 
 let dir: string;
 let booted: AcceptanceServer;
@@ -47,12 +52,18 @@ async function waitIdle(threadId: string): Promise<void> {
   await conversation?.waitForIdle(BACKGROUND_CONTEXT);
 }
 
-/** A root that answered "start", and one fork of it that answered `message`. */
-async function branch(message: string): Promise<string> {
+/** A root that answered "start". */
+async function root(): Promise<string> {
   const repoPath = await createRepo(join(dir, "repo"));
   const rootId = await createRoot({ booted, cookie, repoPath, message: "start" });
   await vi.waitFor(() => expect(booted.threads.projection().thread(rootId)).toBeDefined());
   await waitIdle(rootId);
+  return rootId;
+}
+
+/** A root that answered "start", and one fork of it that answered `message`. */
+async function branch(message: string): Promise<string> {
+  const rootId = await root();
   const fork = await api(booted, cookie, "POST", `/threads/${rootId}/fork`, {
     requestId: nextRequestId("fork"),
     title: "Option A",
@@ -81,6 +92,44 @@ describe("faux model (just start-faux)", () => {
           lifecycle: "completed",
           summary: `${FAUX_SUMMARY_PREFIX} Last topic: "pick option A".`,
         }),
+      { timeout: 5_000 },
+    );
+  }, 20_000);
+
+  it(`fails the completion turn after ${FAUX_NO_SUMMARY}, and Retry completes`, async () => {
+    const branchId = await branch(`pick option B ${FAUX_NO_SUMMARY}`);
+    const projection = booted.threads.projection();
+    const first = await api(booted, cookie, "POST", `/threads/${branchId}/complete`, {
+      requestId: nextRequestId("complete"),
+    });
+    expect(first.status).toBe(200);
+    await vi.waitFor(() => expect(projection.status(branchId)?.kind).toBe("failed"), {
+      timeout: 5_000,
+    });
+    expect(projection.thread(branchId)?.doc.lifecycle).toBe("active");
+    const retry = await api(booted, cookie, "POST", `/threads/${branchId}/complete`, {
+      requestId: nextRequestId("complete"),
+    });
+    expect(retry.status).toBe(200);
+    await vi.waitFor(() => expect(projection.thread(branchId)?.doc.lifecycle).toBe("completed"), {
+      timeout: 5_000,
+    });
+  }, 20_000);
+
+  it("writes a side quest's brief", async () => {
+    const rootId = await root();
+    const res = await api(booted, cookie, "POST", `/threads/${rootId}/side-quest`, {
+      requestId: nextRequestId("quest"),
+      title: "Eviction policy",
+      instruction: "Compare LRU and LFU",
+    });
+    expect(res.status).toBe(201);
+    const questId = CreatedThreadResponseSchema.parse(res.json).threadId;
+    await vi.waitFor(
+      () =>
+        expect(booted.threads.projection().thread(questId)?.doc.brief).toBe(
+          `${FAUX_BRIEF_PREFIX} Goal: Eviction policy. Compare LRU and LFU`,
+        ),
       { timeout: 5_000 },
     );
   }, 20_000);

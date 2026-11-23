@@ -8,7 +8,7 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
 } from "@pi-canopy/shared";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -254,12 +254,15 @@ describe("POST /threads/:id/side-quest (W4)", () => {
       await harness.conversation(quest?.conversationId ?? conversationId, ctx)
     )?.context(ctx);
     expect(view?.messages).toEqual([]);
-    expect(await harness.snapshot(SideQuestBriefs, questId, ctx)).toEqual({
-      parentId: rootId,
-      title: "Check the API",
-      instruction: "Focus on auth",
-      writerId: null,
-    });
+    // The brief is asked for in the creating commit; the writer (`side-quest-briefs.ts`) takes it
+    // from there. This server runs no models, so the writer fails and the brief falls back to the
+    // user's words (the model path is in `runs/side-quest-brief.test.ts`).
+    await vi.waitFor(() =>
+      expect(booted.threads.projection().thread(questId)?.doc.brief).toBe(
+        "Goal: Check the API. Focus on auth",
+      ),
+    );
+    expect(await harness.snapshot(SideQuestBriefs, questId, ctx)).toBeUndefined();
     const forks = await harness.snapshot(ForksDocs, conversationId, ctx);
     expect(forks?.groups[0]?.branchIds).toEqual([forkId, questId]);
   });

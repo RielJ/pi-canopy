@@ -36,6 +36,7 @@ export {
 export { createThreadsFeature, type ThreadsFeature } from "./feature";
 export { forkGroupViews } from "./fork-views";
 export { COMPLETION_PROMPT } from "./lifecycle";
+export { SIDE_QUEST_BRIEF_HEADER } from "./side-quest-briefs";
 export {
   type LocatedForkGroup,
   type ProjectedThread,
@@ -53,5 +54,6 @@ export {
   PendingFirstMessages,
   type RootRequestDoc,
   RootRequests,
+  SideQuestBriefs,
   ThreadDocs,
 } from "./thread-docs";

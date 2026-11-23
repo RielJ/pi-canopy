@@ -14,7 +14,7 @@
  *   `init` copies the parent's `pi.provider` `sessionId`, so a Codex fork reuses the parent's prompt
  *   cache (spike M0.4, spec §11 "Spike results" 10b); Anthropic ignores it.
  * - Side quest: a fresh draft conversation. A `canopy.sideQuestBriefs` member in the same commit
- *   asks for its brief; the runs feature has the parent agent write it in the background (W4).
+ *   asks for its brief; `side-quest-briefs.ts` has the parent agent write it in a hidden fork (W4).
  *   Add branch: a fresh draft with the user's brief.
  */
 import type { Context } from "@earendil-works/chord/context";

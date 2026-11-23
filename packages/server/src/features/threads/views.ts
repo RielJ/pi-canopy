@@ -59,6 +59,7 @@ export function chatListItem(projection: ThreadProjection, thread: ProjectedThre
     messageCount: thread.messageCount,
     status: statusOf(projection, thread.id),
     ...withCompletion(projection.runtime(thread.id)),
+    ...(doc.brief === null ? {} : { brief: doc.brief }),
     lastActivityAt: thread.lastActivityAt,
   };
 }
