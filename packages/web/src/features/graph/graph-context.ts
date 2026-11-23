@@ -14,6 +14,8 @@ export type GraphViewState = {
   readonly focusPending: boolean;
   /** The URL's thread filter; cards that don't match it are dimmed. Empty means no filter. */
   readonly filter: ThreadFilter;
+  /** The lineage of the URL's `focus` thread; cards outside it are dimmed. Null: no focus. */
+  readonly focus: ReadonlySet<string> | null;
 };
 
 export function createGraphViewStore(): StoreApi<GraphViewState> {
@@ -22,6 +24,7 @@ export function createGraphViewStore(): StoreApi<GraphViewState> {
     activeId: null,
     focusPending: false,
     filter: {},
+    focus: null,
   }));
 }
 
@@ -47,37 +50,33 @@ export type Emphasis = "normal" | "lit" | "dim";
 
 /**
  * A card's emphasis. A highlighted lineage wins: its cards are lit and the rest dim. Otherwise a
- * card the filter doesn't match is dim. `matched` comes from the caller, which has the thread.
+ * card outside the focused lineage, or one the filter doesn't match, is dim. `matched` comes from
+ * the caller, which has the thread.
  */
 export function useNodeEmphasis(
   view: StoreApi<GraphViewState>,
   id: string,
   matched: boolean,
 ): Emphasis {
-  return useStore(view, (s) => emphasis(s.lineage, s.lineage?.has(id) ?? false, matched));
+  return useStore(view, (s) => emphasis(s, (set) => set.has(id), matched));
 }
 
-/** An edge is lit when both ends are in the lineage, and matched when both ends match the filter. */
+/** An edge is in a lineage when both ends are, and matched when both ends match the filter. */
 export function useEdgeEmphasis(
   view: StoreApi<GraphViewState>,
   source: string,
   target: string,
   matched: boolean,
 ): Emphasis {
-  return useStore(view, (s) =>
-    emphasis(
-      s.lineage,
-      (s.lineage?.has(source) ?? false) && (s.lineage?.has(target) ?? false),
-      matched,
-    ),
-  );
+  return useStore(view, (s) => emphasis(s, (set) => set.has(source) && set.has(target), matched));
 }
 
 function emphasis(
-  lineage: ReadonlySet<string> | null,
-  inLineage: boolean,
+  { lineage, focus }: Pick<GraphViewState, "lineage" | "focus">,
+  within: (set: ReadonlySet<string>) => boolean,
   matched: boolean,
 ): Emphasis {
-  if (lineage !== null) return inLineage ? "lit" : "dim";
+  if (lineage !== null) return within(lineage) ? "lit" : "dim";
+  if (focus !== null && !within(focus)) return "dim";
   return matched ? "normal" : "dim";
 }

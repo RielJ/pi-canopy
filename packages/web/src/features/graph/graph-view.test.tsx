@@ -45,7 +45,7 @@ vi.mock("./layout-engine", () => {
   return { layoutEngine: () => elk };
 });
 
-function setup(filter: ThreadFilter = {}) {
+function setup(filter: ThreadFilter = {}, focus?: string) {
   const graph = createGraphSync("r1");
   //       head
   //     a      b      (b depends on a)
@@ -90,24 +90,29 @@ function setup(filter: ThreadFilter = {}) {
   const onOpenThread = vi.fn<(node: { id: string; rootId: string }) => void>();
   const onThreadActions = vi.fn<(threadId: string) => void>();
   const onClearFilter = vi.fn<() => void>();
-  const ui = (current: ThreadFilter) => (
+  const onClearFocus = vi.fn<() => void>();
+  const ui = (current: ThreadFilter, currentFocus: string | undefined) => (
     <div style={{ display: "flex", flexDirection: "column", width: 1200, height: 800 }}>
       <GraphCanvas
         graph={graph}
         filter={current}
         onClearFilter={onClearFilter}
+        focus={currentFocus}
+        onClearFocus={onClearFocus}
         onOpenThread={onOpenThread}
         onThreadActions={onThreadActions}
       />
     </div>
   );
-  const { rerender } = render(ui(filter));
+  const { rerender } = render(ui(filter, focus));
   return {
     graph,
     onOpenThread,
     onThreadActions,
     onClearFilter,
-    setFilter: (next: ThreadFilter) => rerender(ui(next)),
+    onClearFocus,
+    setFilter: (next: ThreadFilter) => rerender(ui(next, focus)),
+    setFocus: (next: string | undefined) => rerender(ui(filter, next)),
   };
 }
 
@@ -213,6 +218,32 @@ describe("GraphCanvas", () => {
     await waitFor(() => expect(card(/Delta/)).toBeInTheDocument());
     expect(spy.mock.calls.length).toBeGreaterThan(calls);
     spy.mockRestore();
+  });
+
+  describe("focus", () => {
+    it("dims everything outside the focused thread's lineage, and names it with a way out", async () => {
+      const user = userEvent.setup();
+      const { onClearFocus, setFocus } = setup({}, "c");
+      await waitFor(() => expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "dim"));
+      // Gamma's ancestors stay; its sibling branch dims.
+      for (const name of [/^Head Root/, /^Thread Alpha/, /^Thread Gamma/]) {
+        expect(card(name)).toHaveAttribute("data-emphasis", "normal");
+      }
+      expect(screen.getByText(/^Lineage of/).parentElement).toHaveTextContent("Lineage of Gamma");
+      await user.click(screen.getByRole("button", { name: "Show the whole graph" }));
+      expect(onClearFocus).toHaveBeenCalledOnce();
+
+      setFocus(undefined);
+      await waitFor(() => expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal"));
+      expect(screen.queryByRole("button", { name: "Show the whole graph" })).toBeNull();
+    });
+
+    it("ignores a focus id that isn't on the graph", async () => {
+      setup({}, "gone");
+      await waitFor(() => expect(card(/^Draft Beta/)).toBeInTheDocument());
+      expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
+      expect(screen.queryByRole("button", { name: "Show the whole graph" })).toBeNull();
+    });
   });
 
   describe("thread filter", () => {

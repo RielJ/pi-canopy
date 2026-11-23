@@ -5,13 +5,17 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
   type Node,
 } from "@xyflow/react";
+import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphState, useGraphSubscription, type GraphSync } from "@/features/sync";
 import {
@@ -107,6 +111,8 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             graph={graph}
             filter={filter}
             onClearFilter={() => setFilter({})}
+            focus={focus}
+            onClearFocus={() => setSearch({ ...search, focus: undefined })}
             onOpenThread={(node) =>
               void navigate({
                 to: "/r/$rootId/t/$threadId",
@@ -132,6 +138,8 @@ export function GraphCanvas({
   graph,
   filter = NO_FILTER,
   onClearFilter,
+  focus,
+  onClearFocus,
   onOpenThread,
   onThreadActions,
 }: {
@@ -139,6 +147,9 @@ export function GraphCanvas({
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
   onClearFilter?: () => void;
+  /** A thread id: fit its ancestors and descendants and dim the rest (W8 "Lineage & graph"). */
+  focus?: string;
+  onClearFocus?: () => void;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
@@ -212,6 +223,8 @@ export function GraphCanvas({
         graph={graph}
         layout={layout}
         filter={filter}
+        focus={focus}
+        onClearFocus={onClearFocus}
         onOpenThread={onOpenThread}
         onThreadActions={onThreadActions}
       />
@@ -223,12 +236,16 @@ function Canvas({
   graph,
   layout,
   filter,
+  focus,
+  onClearFocus,
   onOpenThread,
   onThreadActions,
 }: {
   graph: GraphSync;
   layout: Layout;
   filter: ThreadFilter;
+  focus: string | undefined;
+  onClearFocus: (() => void) | undefined;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
@@ -244,6 +261,36 @@ function Canvas({
       view.setState({ filter });
     }
   }, [filter, view]);
+  // `focus`: the thread's lineage among the laid-out cards. An id that isn't on this graph is no
+  // focus, so a stale link never dims everything.
+  const focusLineage = useMemo(
+    () =>
+      focus !== undefined && layout.positions.has(focus) ? lineageOf(focus, layout.edges) : null,
+    [focus, layout],
+  );
+  useEffect(() => {
+    view.setState({ focus: focusLineage });
+  }, [focusLineage, view]);
+  const focusTitle = useGraphState(graph, (s) =>
+    focusLineage === null || focus === undefined ? undefined : s.nodes.get(focus)?.title,
+  );
+  // The first fit already frames the focus, so a deep link doesn't jump on load.
+  const [initialFit] = useState(() =>
+    focusLineage === null
+      ? FIT_VIEW_OPTIONS
+      : { ...FIT_VIEW_OPTIONS, nodes: [...focusLineage].map((id) => ({ id })) },
+  );
+  // Fit the focused lineage once the cards are measured, and again when the focus changes.
+  const initialized = useNodesInitialized();
+  useEffect(() => {
+    if (!initialized || focusLineage === null) return;
+    void flow.fitView({
+      ...FIT_VIEW_OPTIONS,
+      nodes: [...focusLineage].map((id) => ({ id })),
+      duration: reducedMotion() ? 0 : 200,
+    });
+  }, [initialized, focusLineage, flow]);
+
   // Latest props for the stable context callbacks below.
   const latest = useRef({ layout, onOpenThread, onThreadActions, flow });
   useEffect(() => {
@@ -321,7 +368,7 @@ function Canvas({
             edgeTypes={edgeTypes}
             forceColorMode="dark"
             fitView
-            fitViewOptions={FIT_VIEW_OPTIONS}
+            fitViewOptions={initialFit}
             minZoom={0.1}
             maxZoom={1.5}
             onlyRenderVisibleElements
@@ -335,6 +382,28 @@ function Canvas({
             aria-label="Thread graph"
           >
             <Background gap={24} size={1} />
+            {focusTitle === undefined ? null : (
+              <Panel position="top-left" className="!m-2">
+                <div className="flex max-w-[min(28rem,calc(100vw-4rem))] items-center gap-1 rounded-lg border bg-card py-1 pr-1 pl-3 text-xs shadow-sm">
+                  <span className="truncate">
+                    <span className="text-muted-foreground">Lineage of </span>
+                    <span className="font-medium">{focusTitle}</span>
+                  </span>
+                  {onClearFocus === undefined ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Show the whole graph"
+                      onClick={onClearFocus}
+                      className="shrink-0"
+                    >
+                      <XIcon />
+                    </Button>
+                  )}
+                </div>
+              </Panel>
+            )}
             <Controls showInteractive={false} />
             <MiniMap<ThreadFlowNode>
               pannable
@@ -352,7 +421,10 @@ function Canvas({
 
 function minimapColor(graph: GraphSync, id: string): string {
   const tone = edgeTone(graph.store.getState().nodes.get(id)?.status);
-  return tone === "neutral" ? "var(--muted-foreground)" : `var(--status-${tone})`;
+  // Neutral cards stay quiet on the dark minimap so the coloured ones stand out.
+  return tone === "neutral"
+    ? "color-mix(in oklab, var(--foreground) 22%, transparent)"
+    : `var(--status-${tone})`;
 }
 
 function reducedMotion(): boolean {

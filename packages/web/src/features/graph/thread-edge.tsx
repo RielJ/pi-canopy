@@ -25,7 +25,10 @@ const STROKE: Record<EdgeTone, string> = {
   neutral: "var(--status-neutral)",
 };
 
-/** Parent edges solid, dependency edges dashed; running edges get a moving dash (graph.css). */
+/**
+ * Parent edges are solid and take the target's status colour; a running target gets a moving
+ * dash (graph.css). Dependency edges are always a grey dash, so they never read as a status.
+ */
 export function ThreadEdge({
   id,
   target,
@@ -39,7 +42,10 @@ export function ThreadEdge({
   targetPosition,
 }: EdgeProps<ThreadFlowEdge>) {
   const { graph, view } = useGraphContext();
-  const tone = useGraphState(graph, (s) => edgeTone(s.nodes.get(target)?.status));
+  const dependency = data?.kind === "dependency";
+  const tone = useGraphState(graph, (s) =>
+    dependency ? "neutral" : edgeTone(s.nodes.get(target)?.status),
+  );
   const filter = useStore(view, (s) => s.filter);
   const matched = useGraphState(graph, (s) =>
     edgeMatchesFilter(s.nodes, { source, target }, filter),
@@ -53,7 +59,6 @@ export function ThreadEdge({
     targetY,
     targetPosition,
   });
-  const dependency = data?.kind === "dependency";
   return (
     <BaseEdge
       id={id}
