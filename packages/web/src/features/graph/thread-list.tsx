@@ -138,11 +138,17 @@ export function ThreadList({
                     }}
                   />
                 ) : null}
-                <span aria-hidden className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 text-[10px] font-semibold tracking-wider text-muted-foreground">
+                <span aria-hidden className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 pt-0.5 text-[10px] leading-4 font-semibold tracking-wider text-muted-foreground">
                     {node.label}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium" title={node.title}>
+                  {/* Two lines, as on the canvas; `dir="auto"` clamps a right-to-left title
+                      from its own start. */}
+                  <span
+                    dir="auto"
+                    className="line-clamp-2 min-w-0 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
+                    title={node.title}
+                  >
                     {node.title}
                   </span>
                   <ThreadStatusChip

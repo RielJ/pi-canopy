@@ -62,6 +62,13 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const headTitle = useGraphState(graph, (s) =>
     rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
   );
+  const graphLoaded = useGraphState(graph, (s) => s.loaded);
+  const rootMissing =
+    rootId !== undefined &&
+    graphLoaded &&
+    headTitle === undefined &&
+    roots.data !== undefined &&
+    !roots.data.some((root) => root.id === rootId);
 
   /** Another root keeps the filter and the view; focus belongs to one root's thread. */
   const showRoot = (target: string | undefined) => {
@@ -95,6 +102,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         rootId={rootId}
         roots={roots.data}
         currentRootTitle={headTitle}
+        rootMissing={rootMissing}
         onSelectRoot={showRoot}
         onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
       >
@@ -387,7 +395,9 @@ function Canvas({
                 <div className="flex max-w-[min(28rem,calc(100vw-4rem))] items-center gap-1 rounded-lg border bg-card py-1 pr-1 pl-3 text-xs shadow-sm">
                   <span className="truncate">
                     <span className="text-muted-foreground">Lineage of </span>
-                    <span className="font-medium">{focusTitle}</span>
+                    <span dir="auto" className="font-medium">
+                      {focusTitle}
+                    </span>
                   </span>
                   {onClearFocus === undefined ? null : (
                     <Button

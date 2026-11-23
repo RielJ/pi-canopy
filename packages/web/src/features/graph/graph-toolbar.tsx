@@ -31,6 +31,7 @@ export function GraphToolbar({
   rootId,
   roots,
   currentRootTitle,
+  rootMissing = false,
   onSelectRoot,
   onRootCreated,
   children,
@@ -40,6 +41,8 @@ export function GraphToolbar({
   roots: readonly RootSummary[] | undefined;
   /** The open root's title when `roots` does not list it (still loading, or a root not in the list). */
   currentRootTitle: string | undefined;
+  /** The roots and the graph have both loaded, and neither has `rootId`: a stale or mistyped link. */
+  rootMissing?: boolean;
   onSelectRoot(rootId: string | undefined): void;
   onRootCreated(rootId: string): void;
   children?: ReactNode;
@@ -50,7 +53,7 @@ export function GraphToolbar({
   const triggerLabel =
     rootId === undefined
       ? allRootsLabel(roots)
-      : (current?.title ?? currentRootTitle ?? "Loading root…");
+      : (current?.title ?? currentRootTitle ?? (rootMissing ? "Root not found" : "Loading root…"));
 
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -62,7 +65,9 @@ export function GraphToolbar({
           aria-label="Root"
           className="h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate"
         >
-          <SelectValue>{triggerLabel}</SelectValue>
+          <SelectValue>
+            <span dir="auto">{triggerLabel}</span>
+          </SelectValue>
         </SelectTrigger>
         <SelectContent
           position="popper"
@@ -79,7 +84,7 @@ export function GraphToolbar({
               textValue={root.title}
               className="*:[span]:last:min-w-0 *:[span]:last:flex-1"
             >
-              <span className="min-w-0 flex-1 truncate" title={root.title}>
+              <span dir="auto" className="min-w-0 flex-1 truncate text-start" title={root.title}>
                 {root.title}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -90,7 +95,9 @@ export function GraphToolbar({
           ))}
           {listed || rootId === undefined ? null : (
             <SelectItem value={rootId} textValue={triggerLabel}>
-              <span className="min-w-0 flex-1 truncate">{triggerLabel}</span>
+              <span dir="auto" className="min-w-0 flex-1 truncate text-start">
+                {triggerLabel}
+              </span>
             </SelectItem>
           )}
         </SelectContent>

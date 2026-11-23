@@ -103,7 +103,11 @@ export function ThreadCard({
           {formatThreadStatus(node.status)}
         </span>
       </span>
-      <span className="line-clamp-2 min-h-0 text-[13px] leading-[18px] font-semibold text-foreground">
+      {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
+      <span
+        dir="auto"
+        className="line-clamp-2 min-h-0 text-start text-[13px] leading-[18px] font-semibold text-foreground"
+      >
         {node.title}
       </span>
       <span className="mt-auto flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground">

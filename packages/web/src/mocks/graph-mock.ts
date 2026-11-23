@@ -224,6 +224,94 @@ function statusGallery(now: number): MockGraph {
   return { nodes: withUnblocks(nodes, edges), edges };
 }
 
+/** Root id of the worst-case graph (`/r/worst-case`): real limits, not demo data. */
+export const WORST_ROOT_ID = "worst-case";
+
+/** A 200-character title: the server's limit (`Title` in shared `endpoints.ts`). */
+const LONGEST_TITLE =
+  "Migrate billing reconciliation from the nightly cron batch to event-driven Durable Objects without double-charging customers whose invoices straddle the month boundary (INC-4821, INC-4907, FIN-112045)";
+
+/**
+ * The worst case the graph should survive: a 200-character HEAD, a thread twelve others depend on,
+ * one waiting on twelve, a chain thirteen deep, a one-letter title, German, Japanese and Arabic
+ * titles, emoji, a long model id, queue position 128, and every status that carries text.
+ */
+function worstCase(now: number): MockGraph {
+  const id = WORST_ROOT_ID;
+  const base = { rootId: id, lifecycle: "active" as const, lastActivityAt: now };
+  const head = graphNode(id, {
+    ...base,
+    title: LONGEST_TITLE,
+    status: { kind: "waiting", settled: 3, total: 40 },
+  });
+  const schema = graphNode(`${id}-schema`, {
+    ...base,
+    parentId: id,
+    kind: "fork",
+    label: "THREAD",
+    title: "Pick the ledger schema",
+    status: { kind: "needs_you", cause: "ask_user" },
+    modelShortName: "claude-sonnet-4-5-20250929-thinking",
+  });
+  const waiters = Array.from({ length: 12 }, (_, n) =>
+    graphNode(`${id}-dep-${n}`, {
+      ...base,
+      parentId: `${id}-schema`,
+      kind: "fork",
+      label: n % 3 === 0 ? "DRAFT" : "THREAD",
+      mode: n % 2 === 0 ? "build" : "discuss",
+      title: [
+        "x",
+        "Überprüfung der Zahlungsabgleich-Logik für Rechnungen über Monatsgrenzen hinweg",
+        "請求書の月境界での二重請求を防ぐ",
+        "مطابقة الفواتير عبر حدود الشهر",
+        "🚀 Ship it 🎉",
+        LONGEST_TITLE,
+      ][n % 6],
+      status: [
+        { kind: "queued", position: 128 } as const,
+        {
+          kind: "failed",
+          reason: "Provider returned 529 overloaded after 6 retries; giving up",
+        } as const,
+        { kind: "waiting_on_sibling" } as const,
+        { kind: "behind_dep" } as const,
+      ][n % 4],
+      modelShortName: n % 4 === 3 ? null : "gpt-5-codex-high",
+    }),
+  );
+  const gate = graphNode(`${id}-gate`, {
+    ...base,
+    parentId: id,
+    kind: "fork",
+    label: "THREAD",
+    title: "Cut over once every check is green",
+    status: { kind: "waiting", settled: 0, total: 12 },
+  });
+  const chain: GraphNode[] = [];
+  for (let n = 0; n < 13; n += 1) {
+    chain.push(
+      graphNode(`${id}-deep-${n}`, {
+        ...base,
+        parentId: n === 0 ? id : `${id}-deep-${n - 1}`,
+        kind: "side_quest",
+        label: "THREAD",
+        title: `Side quest, level ${n + 1}: ${n % 2 === 0 ? "why is the ledger off by one cent" : "a"}`,
+        status: n === 12 ? { kind: "building" } : { kind: "idle" },
+      }),
+    );
+  }
+  const nodes = [head, schema, ...waiters, gate, ...chain];
+  const edges = [
+    ...nodes.flatMap((node) =>
+      node.parentId === null ? [] : [graphEdge("parent", node.parentId, node.id)],
+    ),
+    ...waiters.map((waiter) => graphEdge("dependency", schema.id, waiter.id)),
+    ...waiters.map((waiter) => graphEdge("dependency", waiter.id, gate.id)),
+  ];
+  return { nodes: withUnblocks(nodes, edges), edges };
+}
+
 /**
  * Dependency edges between fixture threads. `ChatListItem` carries no dependencies, so the mock
  * names them here; a pair whose threads are not in the fixtures is skipped.
@@ -235,7 +323,7 @@ const FIXTURE_DEPENDENCIES: readonly (readonly [string, string])[] = [
 
 /**
  * The graph `just mock` serves: every root in `./fixtures` (the same threads the chat list
- * shows), 500 nodes for `STRESS_ROOT_ID`, and one branch per status for `STATUS_ROOT_ID` (from the
+ * shows), 500 nodes for `STRESS_ROOT_ID`, the worst case for `WORST_ROOT_ID`, and one branch per status for `STATUS_ROOT_ID` (from the
  * fixtures when they have that root, else synthetic and off the all-roots graph). `rootId`
  * undefined is the all-roots graph.
  */
@@ -246,6 +334,7 @@ export function mockGraphPatch(rootId: string | undefined, now: number): GraphPa
   else if (rootId === STRESS_ROOT_ID)
     picked = [growRootGraph({ rootId, count: 500, seed: 500, now })];
   else if (rootId === STATUS_ROOT_ID && !graphs.has(rootId)) picked = [statusGallery(now)];
+  else if (rootId === WORST_ROOT_ID) picked = [worstCase(now)];
   else picked = [graphs.get(rootId)].filter((graph) => graph !== undefined);
   return graphPatch({
     // The client routes a patch to its topic by `rootId`; the all-roots topic has none.

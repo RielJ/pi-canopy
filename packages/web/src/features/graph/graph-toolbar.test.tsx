@@ -103,6 +103,31 @@ describe("GraphToolbar", () => {
     expect(screen.getByRole("combobox", { name: "Root" })).toHaveTextContent("Stress test");
   });
 
+  it("says Root not found for a root that neither the list nor the graph has", async () => {
+    const { ui } = toolbar({ rootId: "gone", rootMissing: true });
+    await renderInApp(ui);
+    expect(screen.getByRole("combobox", { name: "Root" })).toHaveTextContent("Root not found");
+  });
+
+  it.each([
+    { count: 0, label: "All roots (0)" },
+    { count: 1, label: "All roots (1)" },
+    { count: 40, label: "All roots (40)" },
+  ])("lists $count roots as $label", async ({ count, label }) => {
+    const roots = Array.from({ length: count }, (_, n) => root(`r${n}`, `Root ${n + 1}`, n));
+    const { ui } = toolbar({ roots });
+    await renderInApp(ui);
+    const trigger = screen.getByRole("combobox", { name: "Root" });
+    expect(trigger).toHaveTextContent(label);
+    await userEvent.click(trigger);
+    const options = await screen.findAllByRole("option");
+    expect(options).toHaveLength(count + 1);
+    // No separator under "All roots" when there is nothing below it.
+    expect(document.querySelectorAll("[data-slot=select-separator]")).toHaveLength(
+      count > 0 ? 1 : 0,
+    );
+  });
+
   it("says All roots without a count while the roots load", async () => {
     const { ui } = toolbar({ roots: undefined });
     await renderInApp(ui);

@@ -1,7 +1,7 @@
 import { ServerMessageSchema, THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "./fixtures";
-import { STATUS_ROOT_ID, STRESS_ROOT_ID, mockGraphPatch } from "./graph-mock";
+import { STATUS_ROOT_ID, STRESS_ROOT_ID, WORST_ROOT_ID, mockGraphPatch } from "./graph-mock";
 
 describe("mockGraphPatch", () => {
   it("serves both small sample roots on the all-roots graph, valid per the wire schema", () => {
@@ -32,6 +32,15 @@ describe("mockGraphPatch", () => {
     const roots = new Set(mockGraphPatch(undefined, 0).upsertNodes.map((n) => n.rootId));
     const fixtureRoots = new Set(sampleData(0).threads.map((t) => t.rootId));
     expect([...roots].toSorted()).toEqual([...fixtureRoots].toSorted());
+  });
+
+  it("serves a worst case at the real limits, valid per the wire schema", () => {
+    const patch = mockGraphPatch(WORST_ROOT_ID, 0);
+    expect(ServerMessageSchema.safeParse(patch).success).toBe(true);
+    const titles = patch.upsertNodes.map((node) => node.title.length);
+    expect(Math.max(...titles)).toBe(200);
+    expect(Math.min(...titles)).toBe(1);
+    expect(Math.max(...patch.upsertNodes.map((node) => node.unblocks))).toBe(13);
   });
 
   it("addresses each patch to the topic that asked for it", () => {
