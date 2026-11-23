@@ -31,6 +31,7 @@ function root(id: string, title: string, threadCount: number): RootSummary {
     id,
     title,
     repo: { path: "/code/app", baseBranch: "main", baseSha: "abc1234" },
+    baseShortSha: "abc1234",
     createdAt: 0,
     lastActivityAt: 0,
     threadCount,

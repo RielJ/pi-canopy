@@ -3,7 +3,7 @@
  * message; a branch waiting on a sibling asks "Start anyway?" and resends with `startAnyway`.
  */
 import { threadView } from "@/mocks/thread-fixtures";
-import type { ChatListItem } from "@pi-canopy/shared";
+import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -32,6 +32,9 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
     messageCount: 0,
     status: id === ROOT ? { kind: "idle" } : { kind: "ready" },
     brief: id === ROOT ? undefined : "Goal: define the table.",
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
     lastActivityAt: 1_700_000_000_000,
     ...overrides,
   };

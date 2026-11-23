@@ -1,5 +1,10 @@
 import type { BranchDetails } from "@/features/threads";
-import type { ChatListItem, RootSummary, ThreadStatus } from "@pi-canopy/shared";
+import {
+  defaultRunSettingsView,
+  type ChatListItem,
+  type RootSummary,
+  type ThreadStatus,
+} from "@pi-canopy/shared";
 import type { MockForkGroup } from "./fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
 
@@ -62,6 +67,9 @@ export function worstCase(now: number): {
       archived: false,
       messageCount: 2,
       status: { kind: "waiting", settled: 10, total: BRANCH_COUNT },
+      dependsOn: [],
+      pulledFrom: [],
+      settings: defaultRunSettingsView(),
       lastActivityAt: now - 60_000,
     },
   ];
@@ -97,6 +105,9 @@ export function worstCase(now: number): {
       archived: false,
       messageCount: 2,
       status,
+      dependsOn: [],
+      pulledFrom: [],
+      settings: defaultRunSettingsView(),
       lastActivityAt: now - (index + 2) * 60_000,
     });
     threadViews[id] = threadView({
@@ -128,6 +139,7 @@ export function worstCase(now: number): {
       baseBranch: "feature/very-long-branch-name-for-the-session-rework",
       baseSha: "9f8e7d6",
     },
+    baseShortSha: "9f8e7d6",
     createdAt: now - 2 * 60 * 60_000,
     lastActivityAt: now - 60_000,
     threadCount: threads.length,
