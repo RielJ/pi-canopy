@@ -1,0 +1,408 @@
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  ApiErrorSchema,
+  CreateRootResponseSchema,
+  ListRootsResponseSchema,
+  ListThreadsResponseSchema,
+  PatchThreadResponseSchema,
+  type ThreadDoc,
+} from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import type { ProjectionChange } from "./projection";
+import { resolveRepo } from "./repo";
+import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
+import { PendingFirstMessages, ThreadDocs } from "./thread-docs";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TestRepo;
+const open: CanopyServer[] = [];
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "pi-canopy-threads-")));
+  repo = await createTestRepo(join(dir, "repo"));
+});
+
+afterEach(async () => {
+  for (const server of open.splice(0)) await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Booted = { server: CanopyServer; threads: ThreadsFeature; token: string };
+
+async function boot(): Promise<Booted> {
+  const threads = createThreadsFeature();
+  const server = await bootTestServer({ dir, features: [modelsFeature, threads] });
+  open.push(server);
+  const { token } = await pair(server);
+  return { server, threads, token };
+}
+
+async function closeServer(server: CanopyServer): Promise<void> {
+  await server.close();
+  open.splice(open.indexOf(server), 1);
+}
+
+async function call(
+  { server, token }: Pick<Booted, "server" | "token">,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method,
+    headers: {
+      ...(token === "" ? {} : { authorization: `Bearer ${token}` }),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+let requests = 0;
+function createBody(overrides: Record<string, unknown> = {}) {
+  requests += 1;
+  return { requestId: `req-${requests}`, title: "My root", repoPath: repo.path, ...overrides };
+}
+
+async function createRoot(booted: Booted, overrides: Record<string, unknown> = {}) {
+  const res = await call(booted, "POST", "/roots", createBody(overrides));
+  expect(res.status).toBe(201);
+  return CreateRootResponseSchema.parse(res.json).root;
+}
+
+async function listThreads(booted: Booted, query = "") {
+  const res = await call(booted, "GET", `/threads${query}`);
+  expect(res.status).toBe(200);
+  return ListThreadsResponseSchema.parse(res.json).threads;
+}
+
+async function listRoots(booted: Booted) {
+  const res = await call(booted, "GET", "/roots");
+  expect(res.status).toBe(200);
+  return ListRootsResponseSchema.parse(res.json).roots;
+}
+
+function apiErrorCode(json: unknown): string {
+  return ApiErrorSchema.parse(json).error.code;
+}
+
+describe("auth", () => {
+  it("every threads route returns 401 without a session", async () => {
+    const booted = await boot();
+    const anonymous = { server: booted.server, token: "" };
+    const routes: [string, string, unknown?][] = [
+      ["GET", "/roots"],
+      ["POST", "/roots", createBody()],
+      ["GET", "/threads"],
+      ["PATCH", "/threads/1", { requestId: "r", title: "x" }],
+    ];
+    for (const [method, path, body] of routes) {
+      const res = await call(anonymous, method, path, body);
+      expect({ method, path, status: res.status }).toEqual({ method, path, status: 401 });
+      expect(apiErrorCode(res.json)).toBe("unauthorized");
+    }
+  });
+});
+
+describe("POST /roots (FR-1)", () => {
+  it("creates a HEAD on the current branch with its short SHA, and stores the first message", async () => {
+    const booted = await boot();
+    const sha = repo.git("rev-parse", "--short", "main");
+    const root = await createRoot(booted, { requestId: "first", message: "Plan the refactor" });
+
+    expect(root).toMatchObject({
+      title: "My root",
+      repo: { path: repo.path, baseBranch: "main", baseSha: sha },
+      threadCount: 1,
+      statusCounts: { idle: 1 },
+    });
+    expect(await listThreads(booted)).toEqual([
+      {
+        id: root.id,
+        rootId: root.id,
+        parentId: null,
+        kind: "head",
+        title: "My root",
+        mode: "discuss",
+        lifecycle: "active",
+        archived: false,
+        messageCount: 0,
+        status: { kind: "idle" },
+        lastActivityAt: root.createdAt,
+      },
+    ]);
+    expect(await listRoots(booted)).toEqual([root]);
+    // No model ran: the message waits for M1.6.
+    expect(await booted.server.harness.snapshot(PendingFirstMessages, root.id, ctx)).toEqual({
+      requestId: "first",
+      text: "Plan the refactor",
+    });
+  });
+
+  it("uses an explicit base branch", async () => {
+    const booted = await boot();
+    repo.git("branch", "feature");
+    const root = await createRoot(booted, { baseBranch: "feature" });
+    expect(root.repo.baseBranch).toBe("feature");
+    expect(root.repo.baseSha).toBe(repo.git("rev-parse", "--short", "feature"));
+  });
+
+  it("rejects a relative repo path as repo_invalid", async () => {
+    const booted = await boot();
+    const res = await call(booted, "POST", "/roots", createBody({ repoPath: "relative/repo" }));
+    expect(res.status).toBe(400);
+    expect(apiErrorCode(res.json)).toBe("repo_invalid");
+    expect(await resolveRepo({ repoPath: "relative/repo" })).toEqual({
+      kind: "invalid",
+      message: "repoPath must be absolute",
+    });
+  });
+
+  it("rejects a directory with no .git as repo_invalid", async () => {
+    const booted = await boot();
+    const plain = join(dir, "plain");
+    await mkdir(plain);
+    const res = await call(booted, "POST", "/roots", createBody({ repoPath: plain }));
+    expect(res.status).toBe(400);
+    expect(ApiErrorSchema.parse(res.json).error).toEqual({
+      code: "repo_invalid",
+      message: `${plain} has no .git`,
+    });
+    expect(await listRoots(booted)).toEqual([]);
+  });
+
+  it("rejects an unknown base branch as repo_invalid and creates nothing", async () => {
+    const booted = await boot();
+    const res = await call(booted, "POST", "/roots", createBody({ baseBranch: "nope" }));
+    expect(res.status).toBe(400);
+    expect(ApiErrorSchema.parse(res.json).error).toEqual({
+      code: "repo_invalid",
+      message: "base branch nope not found or has no commits",
+    });
+    expect(await listRoots(booted)).toEqual([]);
+    expect(await listThreads(booted)).toEqual([]);
+  });
+
+  it("returns bad_request for a body with no title", async () => {
+    const booted = await boot();
+    const res = await call(booted, "POST", "/roots", { requestId: "x", repoPath: repo.path });
+    expect(res.status).toBe(400);
+    expect(apiErrorCode(res.json)).toBe("bad_request");
+  });
+
+  it("is idempotent on requestId, also when two requests race", async () => {
+    const booted = await boot();
+    const body = createBody();
+    const [a, b] = await Promise.all([
+      call(booted, "POST", "/roots", body),
+      call(booted, "POST", "/roots", body),
+    ]);
+    const again = await call(booted, "POST", "/roots", { ...body, title: "Changed" });
+    expect([a.status, b.status].toSorted()).toEqual([200, 201]);
+    expect(again.status).toBe(200);
+    const ids = [a, b, again].map((res) => CreateRootResponseSchema.parse(res.json).root.id);
+    expect(new Set(ids).size).toBe(1);
+    const roots = await listRoots(booted);
+    expect(roots).toHaveLength(1);
+    expect(roots[0]?.title).toBe("My root");
+  });
+});
+
+describe("GET /threads (FR-33)", () => {
+  it("sorts by last activity, newest first, and hides archived threads unless asked", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const older = await createRoot(booted, { title: "Older" });
+    const newer = await createRoot(booted, { title: "Newer" });
+    const base = Math.max(older.createdAt, newer.createdAt);
+
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, newer.id),
+      text: "hi",
+      timestamp: base + 1_000,
+    });
+    expect((await listThreads(booted)).map((t) => [t.title, t.messageCount])).toEqual([
+      ["Newer", 1],
+      ["Older", 0],
+    ]);
+
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, older.id),
+      text: "later",
+      timestamp: base + 2_000,
+    });
+    const listed = await listThreads(booted);
+    expect(listed.map((t) => t.title)).toEqual(["Older", "Newer"]);
+    expect(listed[0]?.lastActivityAt).toBe(base + 2_000);
+
+    await call(booted, "PATCH", `/threads/${older.id}`, { requestId: "a1", archived: true });
+    expect((await listThreads(booted)).map((t) => t.title)).toEqual(["Newer"]);
+    expect((await listThreads(booted, "?archived=true")).map((t) => [t.title, t.status])).toEqual([
+      ["Older", { kind: "archived" }],
+      ["Newer", { kind: "idle" }],
+    ]);
+    expect(await listThreads(booted, `?rootId=${newer.id}`)).toHaveLength(1);
+    expect(await listThreads(booted, "?rootId=999999")).toEqual([]);
+  });
+
+  it("rejects a bad archived flag", async () => {
+    const booted = await boot();
+    const res = await call(booted, "GET", "/threads?archived=maybe");
+    expect(res.status).toBe(400);
+    expect(apiErrorCode(res.json)).toBe("bad_request");
+  });
+});
+
+describe("PATCH /threads/:id", () => {
+  it("changes the title and the archived flag", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+
+    const renamed = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "p1",
+      title: "Renamed",
+    });
+    expect(renamed.status).toBe(200);
+    expect(PatchThreadResponseSchema.parse(renamed.json).thread).toMatchObject({
+      id: root.id,
+      title: "Renamed",
+      archived: false,
+    });
+
+    const archived = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "p2",
+      archived: true,
+    });
+    expect(PatchThreadResponseSchema.parse(archived.json).thread).toMatchObject({
+      title: "Renamed",
+      archived: true,
+      status: { kind: "archived" },
+    });
+    expect((await listRoots(booted))[0]).toMatchObject({
+      title: "Renamed",
+      statusCounts: { archived: 1 },
+    });
+
+    const restored = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "p3",
+      archived: false,
+    });
+    expect(PatchThreadResponseSchema.parse(restored.json).thread.status).toEqual({ kind: "idle" });
+  });
+
+  it("404s an unknown thread and 400s fields this slice does not handle", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const missing = await call(booted, "PATCH", "/threads/999999", { requestId: "x", title: "y" });
+    expect(missing.status).toBe(404);
+    expect(apiErrorCode(missing.json)).toBe("not_found");
+    const deps = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "x",
+      dependsOn: [],
+    });
+    expect(deps.status).toBe(400);
+    expect(apiErrorCode(deps.json)).toBe("bad_request");
+    const empty = await call(booted, "PATCH", `/threads/${root.id}`, { requestId: "x" });
+    expect(empty.status).toBe(400);
+  });
+});
+
+describe("thread projection", () => {
+  it("survives a restart: the lists are identical after reopening the same SQLite", async () => {
+    const first = await boot();
+    const a = await createRoot(first, { title: "A", message: "first message" });
+    await createRoot(first, { title: "B" });
+    const { harness } = first.server;
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, a.id),
+      text: "hello",
+      timestamp: a.createdAt + 5_000,
+    });
+    await call(first, "PATCH", `/threads/${a.id}`, { requestId: "r1", title: "A renamed" });
+    const before = {
+      threads: await listThreads(first, "?archived=true"),
+      roots: await listRoots(first),
+    };
+    expect(before.threads).toHaveLength(2);
+    await closeServer(first.server);
+
+    const second = await boot();
+    const after = {
+      threads: await listThreads(second, "?archived=true"),
+      roots: await listRoots(second),
+    };
+    expect(after).toEqual(before);
+    expect(after.threads[0]).toMatchObject({ title: "A renamed", messageCount: 1 });
+  });
+
+  it("applies an observeDoc change without rescanning", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const projection = booted.threads.projection();
+    const { harness } = booted.server;
+    const changes: ProjectionChange[] = [];
+    projection.subscribe((change) => changes.push(change));
+    const observeDoc = vi.spyOn(harness, "observeDoc");
+    const conversation = vi.spyOn(harness, "conversation");
+
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, root.id, projectedDoc(booted, root.id));
+      row.title = "Written elsewhere";
+      row.lifecycle = "completed";
+    }, ctx);
+
+    // Applied by the time the commit resolves, with no new scan or observer.
+    expect(projection.thread(root.id)?.doc.title).toBe("Written elsewhere");
+    expect(projection.status(root.id)).toEqual({ kind: "done" });
+    expect(changes).toContainEqual({ kind: "upsert", threadId: root.id });
+    expect(observeDoc).not.toHaveBeenCalled();
+    expect(conversation).not.toHaveBeenCalled();
+    expect((await listThreads(booted))[0]?.title).toBe("Written elsewhere");
+  });
+
+  it("picks up a thread created by any commit that writes its row (e.g. a later fork)", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    // Documents hold strict JSON: an absent optional field is omitted, never `undefined`.
+    const { repo: _headOnly, ...rootRow } = projectedDoc(booted, root.id);
+    const fork = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, id) => {
+          await tx.doc(ThreadDocs, String(id), {
+            ...rootRow,
+            kind: "fork",
+            title: "Side branch",
+            parentId: root.id,
+            lifecycle: "draft",
+          } satisfies ThreadDoc);
+        },
+      },
+      ctx,
+    );
+    const projection = booted.threads.projection();
+    await expect.poll(() => projection.thread(String(fork.id))?.doc.title).toBe("Side branch");
+    const titles = (await listThreads(booted)).map((t) => [t.title, t.kind, t.status.kind]);
+    expect(titles).toContainEqual(["Side branch", "fork", "ready"]);
+    expect((await listRoots(booted))[0]?.threadCount).toBe(2);
+  });
+});
+
+function projectedDoc(booted: Booted, id: string): ThreadDoc {
+  const thread = booted.threads.projection().thread(id);
+  if (thread === undefined) throw new Error(`no thread ${id}`);
+  return thread.doc;
+}

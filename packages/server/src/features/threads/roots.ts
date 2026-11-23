@@ -1,0 +1,89 @@
+/**
+ * Create a root (FR-1): one HEAD thread, i.e. a new ownerless conversation whose creating commit
+ * also writes its `canopy.threads` row, the `requestId` record, and the optional first message
+ * (`Harness.createConversation` with `init`, `pi-durable/dist/harness/types.d.ts:577-583`).
+ */
+import type { Context } from "@earendil-works/chord/context";
+import type { Harness } from "@earendil-works/pi-durable";
+import type { CreateRootRequest, ThreadDoc } from "@pi-canopy/shared";
+import type { ThreadProjection } from "./projection";
+import { resolveRepo } from "./repo";
+import { PendingFirstMessages, RootRequests, ThreadDocs } from "./thread-docs";
+
+export type CreateRootResult =
+  | { readonly kind: "created"; readonly rootId: string }
+  /** The same `requestId` already created this root; nothing new was written. */
+  | { readonly kind: "existing"; readonly rootId: string }
+  | { readonly kind: "repo_invalid"; readonly message: string };
+
+export type RootService = {
+  createRoot(input: CreateRootRequest): Promise<CreateRootResult>;
+};
+
+export function createRootService({
+  harness,
+  projection,
+  context,
+  now = Date.now,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  context: Context;
+  now?: () => number;
+}): RootService {
+  async function createOnce(input: CreateRootRequest): Promise<CreateRootResult> {
+    const earlier = await harness.snapshot(RootRequests, input.requestId, context);
+    if (earlier !== undefined) return { kind: "existing", rootId: earlier.threadId };
+
+    const check = await resolveRepo({ repoPath: input.repoPath, baseBranch: input.baseBranch });
+    if (check.kind === "invalid") return { kind: "repo_invalid", message: check.message };
+
+    const conversation = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, conversationId) => {
+          const threadId = String(conversationId);
+          const row: ThreadDoc = {
+            kind: "head",
+            title: input.title,
+            rootId: threadId,
+            parentId: null,
+            forkGroupId: null,
+            anchorEntryId: null,
+            brief: null,
+            mode: "discuss",
+            lifecycle: "active",
+            archived: false,
+            dependsOn: [],
+            summary: null,
+            dropReason: null,
+            createdAt: now(),
+            repo: check.repo,
+          };
+          await tx.doc(ThreadDocs, threadId, row);
+          await tx.doc(RootRequests, input.requestId, { threadId });
+          if (input.message !== undefined) {
+            await tx.doc(PendingFirstMessages, threadId, {
+              requestId: input.requestId,
+              text: input.message,
+            });
+          }
+        },
+      },
+      context,
+    );
+    await projection.track(conversation.id);
+    return { kind: "created", rootId: String(conversation.id) };
+  }
+
+  // One create at a time: the `requestId` check and the create must not interleave. This process is
+  // the only writer of its harness.sqlite, so an in-process queue is enough.
+  let queue: Promise<unknown> = Promise.resolve();
+  return {
+    createRoot(input) {
+      const run = queue.then(() => createOnce(input));
+      queue = run.catch(() => undefined);
+      return run;
+    },
+  };
+}

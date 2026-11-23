@@ -2,6 +2,7 @@ import { join } from "node:path";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models";
+import { createThreadsFeature } from "@/features/threads";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
 import { modelsFeature } from "./models-feature";
@@ -32,7 +33,7 @@ const server = await createServer({
   // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
   modelsPaths: { ...defaultModelsPaths(), canopyConfigJson: paths.configJson },
   network,
-  features: [modelsFeature],
+  features: [modelsFeature, createThreadsFeature()],
   log,
 });
 

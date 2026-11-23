@@ -1,0 +1,193 @@
+import {
+  THREAD_STATUS_PRECEDENCE,
+  type ThreadDoc,
+  ThreadStatusSchema,
+  type ThreadStatus,
+} from "@pi-canopy/shared";
+import { describe, expect, it } from "vitest";
+import {
+  deriveStatus,
+  type ForkGroupProgress,
+  IDLE_RUNTIME,
+  type ThreadGraph,
+  type ThreadRuntime,
+} from "./derive-status";
+
+function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
+  return {
+    kind: "fork",
+    title: "Branch",
+    rootId: "1",
+    parentId: "1",
+    forkGroupId: null,
+    anchorEntryId: null,
+    brief: null,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    dependsOn: [],
+    summary: null,
+    dropReason: null,
+    createdAt: 1,
+    ...overrides,
+  };
+}
+
+function graph({
+  threads = {},
+  openGroup = null,
+}: {
+  threads?: Record<string, ThreadDoc>;
+  openGroup?: ForkGroupProgress | null;
+} = {}): ThreadGraph {
+  return {
+    thread: (id) => threads[id],
+    openForkGroup: () => openGroup,
+  };
+}
+
+function status(
+  thread: Partial<ThreadDoc>,
+  runtime: Partial<ThreadRuntime> = {},
+  g: ThreadGraph = graph(),
+): ThreadStatus {
+  return deriveStatus({ id: "t", doc: doc(thread) }, g, { ...IDLE_RUNTIME, ...runtime });
+}
+
+const doneDep = doc({ lifecycle: "completed" });
+const openDep = doc({ lifecycle: "active" });
+
+describe("deriveStatus precedence source", () => {
+  it("THREAD_STATUS_PRECEDENCE lists every status kind exactly once", () => {
+    const kinds = ThreadStatusSchema.options.map((option) => option.shape.kind.value);
+    expect([...THREAD_STATUS_PRECEDENCE].toSorted()).toEqual(kinds.toSorted());
+    expect(new Set(THREAD_STATUS_PRECEDENCE).size).toBe(THREAD_STATUS_PRECEDENCE.length);
+  });
+});
+
+describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", () => {
+  it("Archived: archived flag set", () => {
+    expect(status({ archived: true })).toEqual({ kind: "archived" });
+  });
+  it("Dropped: lifecycle dropped", () => {
+    expect(status({ lifecycle: "dropped" })).toEqual({ kind: "dropped" });
+  });
+  it("Done: lifecycle completed", () => {
+    expect(status({ lifecycle: "completed" })).toEqual({ kind: "done" });
+  });
+  it("Completing: the completion summary runs (§12.3)", () => {
+    expect(status({}, { completing: true })).toEqual({ kind: "completing" });
+  });
+  it("Building: build mode and a run is active", () => {
+    expect(status({ mode: "build" }, { run: "active" })).toEqual({ kind: "building" });
+  });
+  it("Discussing: discuss mode and a run is active", () => {
+    expect(status({ mode: "discuss" }, { run: "active" })).toEqual({ kind: "discussing" });
+  });
+  it("Queued #n: in the build queue at position n", () => {
+    expect(status({}, { queuePosition: 3 })).toEqual({ kind: "queued", position: 3 });
+  });
+  it("Failed: the last run ended with runFailure, with its reason", () => {
+    expect(status({}, { lastRunFailure: "rate limited" })).toEqual({
+      kind: "failed",
+      reason: "rate limited",
+    });
+  });
+  it("Waiting n/m: has an open fork group", () => {
+    expect(status({}, {}, graph({ openGroup: { settled: 1, total: 3 } }))).toEqual({
+      kind: "waiting",
+      settled: 1,
+      total: 3,
+    });
+  });
+  it("Waiting on sibling: a dependency is not Done", () => {
+    const g = graph({ threads: { a: doneDep, b: openDep } });
+    expect(status({ dependsOn: ["a", "b"] }, {}, g)).toEqual({ kind: "waiting_on_sibling" });
+  });
+  it("Waiting on sibling: a dependency missing from the graph is not Done", () => {
+    expect(status({ dependsOn: ["gone"] })).toEqual({ kind: "waiting_on_sibling" });
+  });
+  it("Behind dep: a dependency got new commits (§12.4)", () => {
+    expect(status({}, { behindDep: true })).toEqual({ kind: "behind_dep" });
+  });
+  it("Ready: draft with all dependencies Done", () => {
+    const g = graph({ threads: { a: doneDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["a"] }, {}, g)).toEqual({ kind: "ready" });
+  });
+  it("Needs you: carries its cause (§12.3)", () => {
+    expect(status({}, { needsYou: "ask_user" })).toEqual({ kind: "needs_you", cause: "ask_user" });
+    expect(status({}, { needsYou: "merge_conflict" })).toEqual({
+      kind: "needs_you",
+      cause: "merge_conflict",
+    });
+  });
+  it("Idle: active, idle, and not needs you (§12.3)", () => {
+    expect(status({})).toEqual({ kind: "idle" });
+  });
+});
+
+describe("deriveStatus: precedence conflicts, first match wins", () => {
+  it("archived beats building", () => {
+    expect(status({ archived: true, mode: "build" }, { run: "active" })).toEqual({
+      kind: "archived",
+    });
+  });
+  it("archived beats dropped and done", () => {
+    expect(status({ archived: true, lifecycle: "dropped" })).toEqual({ kind: "archived" });
+    expect(status({ archived: true, lifecycle: "completed" })).toEqual({ kind: "archived" });
+  });
+  it("done beats completing (a stale completing flag after Done)", () => {
+    expect(status({ lifecycle: "completed" }, { completing: true })).toEqual({ kind: "done" });
+  });
+  it("completing beats discussing", () => {
+    expect(status({}, { completing: true, run: "active" })).toEqual({ kind: "completing" });
+  });
+  it("building beats queued and failed", () => {
+    expect(
+      status({ mode: "build" }, { run: "active", queuePosition: 1, lastRunFailure: "x" }),
+    ).toEqual({ kind: "building" });
+  });
+  it("queued beats failed", () => {
+    expect(status({}, { queuePosition: 2, lastRunFailure: "boom" })).toEqual({
+      kind: "queued",
+      position: 2,
+    });
+  });
+  it("failed beats waiting n/m", () => {
+    const g = graph({ openGroup: { settled: 0, total: 2 } });
+    expect(status({}, { lastRunFailure: "boom" }, g)).toEqual({ kind: "failed", reason: "boom" });
+  });
+  it("waiting n/m beats waiting on sibling", () => {
+    const g = graph({ threads: { b: openDep }, openGroup: { settled: 0, total: 2 } });
+    expect(status({ dependsOn: ["b"] }, {}, g)).toEqual({ kind: "waiting", settled: 0, total: 2 });
+  });
+  it("waiting on sibling beats behind dep and ready", () => {
+    const g = graph({ threads: { b: openDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["b"] }, { behindDep: true }, g)).toEqual({
+      kind: "waiting_on_sibling",
+    });
+  });
+  it("behind dep beats ready and needs you", () => {
+    expect(status({ lifecycle: "draft" }, { behindDep: true })).toEqual({ kind: "behind_dep" });
+    expect(status({}, { behindDep: true, needsYou: "ask_user" })).toEqual({ kind: "behind_dep" });
+  });
+  it("ready beats needs you", () => {
+    expect(status({ lifecycle: "draft" }, { needsYou: "turn_finished" })).toEqual({
+      kind: "ready",
+    });
+  });
+  it("needs you beats idle", () => {
+    expect(status({}, { needsYou: "turn_finished" })).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+  });
+  it("every result parses as a ThreadStatus", () => {
+    const results = [
+      status({}, { queuePosition: 1 }),
+      status({}, {}, graph({ openGroup: { settled: 2, total: 2 } })),
+      status({}, { lastRunFailure: "" }),
+    ];
+    for (const result of results) expect(ThreadStatusSchema.parse(result)).toEqual(result);
+  });
+});

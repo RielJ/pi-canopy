@@ -1,0 +1,117 @@
+/** API rows built from the projection: chat-list items (FR-33) and root summaries (W1, FR-1). */
+import type { ChatListItem, RootSummary, ThreadStatus } from "@pi-canopy/shared";
+import type { ProjectedThread, ThreadProjection } from "./projection";
+
+function isLive(thread: ProjectedThread): boolean {
+  return thread.doc.deletedAt === undefined;
+}
+
+/** Archive hides a thread and its subtree (spec §3): archived itself or under an archived ancestor. */
+function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread): boolean {
+  const seen = new Set<string>();
+  let current: ProjectedThread | undefined = thread;
+  while (current !== undefined && !seen.has(current.id)) {
+    if (current.doc.archived) return true;
+    seen.add(current.id);
+    const parentId: string | null = current.doc.parentId;
+    current = parentId === null ? undefined : projection.thread(parentId);
+  }
+  return false;
+}
+
+/**
+ * Newest activity first; ties by newest creation, then by newest id (ids are increasing decimal
+ * strings), so the order is total.
+ */
+function byLastActivity<T extends { lastActivityAt: number; createdAt: number; id: string }>(
+  a: T,
+  b: T,
+): number {
+  return (
+    b.lastActivityAt - a.lastActivityAt ||
+    b.createdAt - a.createdAt ||
+    b.id.localeCompare(a.id, "en", { numeric: true })
+  );
+}
+
+function activityOf(thread: ProjectedThread) {
+  return { id: thread.id, createdAt: thread.doc.createdAt, lastActivityAt: thread.lastActivityAt };
+}
+
+function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
+  const status = projection.status(id);
+  if (status === undefined) throw new Error(`thread ${id} left the projection`);
+  return status;
+}
+
+export function chatListItem(projection: ThreadProjection, thread: ProjectedThread): ChatListItem {
+  const { doc } = thread;
+  return {
+    id: thread.id,
+    rootId: doc.rootId,
+    parentId: doc.parentId,
+    kind: doc.kind,
+    title: doc.title,
+    mode: doc.mode,
+    lifecycle: doc.lifecycle,
+    archived: doc.archived,
+    messageCount: thread.messageCount,
+    status: statusOf(projection, thread.id),
+    lastActivityAt: thread.lastActivityAt,
+  };
+}
+
+/** `GET /threads` (FR-33): live threads, archived subtrees only on request, newest activity first. */
+export function listThreads(
+  projection: ThreadProjection,
+  { rootId, archived = false }: { rootId?: string | undefined; archived?: boolean | undefined },
+): ChatListItem[] {
+  return projection
+    .threads()
+    .filter(
+      (thread) =>
+        isLive(thread) &&
+        (rootId === undefined || thread.doc.rootId === rootId) &&
+        (archived || !isArchivedInTree(projection, thread)),
+    )
+    .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
+    .map((thread) => chatListItem(projection, thread));
+}
+
+/** One root with its summary counts. Undefined when `rootId` is not a live HEAD. */
+export function rootSummary(projection: ThreadProjection, rootId: string): RootSummary | undefined {
+  const root = projection.thread(rootId);
+  if (root === undefined || !isLive(root) || root.doc.kind !== "head") return undefined;
+  const repo = root.doc.repo;
+  if (repo === undefined) return undefined;
+  const members = projection
+    .threads()
+    .filter((thread) => isLive(thread) && thread.doc.rootId === rootId);
+  const statusCounts: RootSummary["statusCounts"] = {};
+  let lastActivityAt = root.lastActivityAt;
+  for (const member of members) {
+    const kind = statusOf(projection, member.id).kind;
+    statusCounts[kind] = (statusCounts[kind] ?? 0) + 1;
+    lastActivityAt = Math.max(lastActivityAt, member.lastActivityAt);
+  }
+  return {
+    id: root.id,
+    title: root.doc.title,
+    repo,
+    createdAt: root.doc.createdAt,
+    lastActivityAt,
+    threadCount: members.length,
+    statusCounts,
+  };
+}
+
+/** `GET /roots`: live roots, newest activity first. */
+export function listRoots(projection: ThreadProjection): RootSummary[] {
+  return projection
+    .threads()
+    .flatMap((thread) => {
+      const summary = rootSummary(projection, thread.id);
+      return summary === undefined ? [] : [summary];
+    })
+    .toSorted(byLastActivity);
+}
