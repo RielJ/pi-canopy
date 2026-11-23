@@ -137,9 +137,12 @@ Each requirement is testable. IDs are referenced in §10.
 | `Waiting n/m` | has an open fork group; n = settled branches, m = total |
 | `Waiting on sibling` | has at least one dependency that is not Done |
 | `Ready` | draft with all dependencies Done |
+
+Dependencies that are dropped, deleted, or missing from the projection are ignored in both rows above: they never block. Ready is only a status; the user still starts the branch.
+
 | `Needs you` | active, idle, and the newest entry is an assistant answer |
 
-- **FR-13** `unblocks N` is the number of distinct threads whose dependencies transitively include this thread and are not Done. It appears on a card only when N > 0 and the thread is not Done.
+- **FR-13** `unblocks N` is the number of distinct threads whose dependencies transitively include this thread and are not Done. It appears on a card only when N > 0 and the thread is not Done. Dropped or deleted threads are not counted and unblock nothing (their `unblocks` is 0), matching FR-12.
 - **FR-14** Each thread's card shows: kind label, status chip, title (2-line clamp), and footer `<mode> · <model short name>` (or `Thread`/`TaskCard` for drafts per the reference), plus `unblocks N`.
 
 ### Agent tools (pi-canopy extension)
