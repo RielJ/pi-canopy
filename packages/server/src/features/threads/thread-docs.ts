@@ -4,8 +4,8 @@
  * `SessionDocFamilyToken` at `dist/types.d.ts:98`): written with `tx.doc(token, key, seed)`
  * (`dist/types.d.ts:1000`), which creates the member from `initial(seed)` when it is absent.
  */
-import { defineDocFamily } from "@earendil-works/pi-durable";
-import type { ThreadDoc } from "@pi-canopy/shared";
+import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
+import type { ForksDoc, ThreadDoc } from "@pi-canopy/shared";
 
 /** Every write is a complete base, never a delta: thread rows are small and change rarely. */
 const alwaysCheckpoint = (): boolean => true;
@@ -49,3 +49,72 @@ export const PendingFirstMessages = defineDocFamily<PendingFirstMessageDoc, Pend
     checkpointWhen: alwaysCheckpoint,
   },
 );
+
+/**
+ * `canopy.forks` (spec §5.2): the fork groups of one parent conversation, in creation order.
+ * Conversation-scoped with `fork: "initial"`, so a fork of the parent starts with no groups
+ * (`pi-durable/dist/types.d.ts:34-45`, copy logic `dist/session/forks.js:19`). FR-7 (at most one
+ * open group) is kept by `joinOpenGroup`, the only writer that adds groups.
+ */
+export const ForksDocs = defineDoc<ForksDoc>({
+  kind: "canopy.forks",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  initial: () => ({ groups: [] }),
+  checkpointWhen: alwaysCheckpoint,
+});
+
+/**
+ * Branch-creating request idempotency (`POST /threads/:id/fork`, `/side-quest`, `/branches`),
+ * keyed by `requestId`: the thread the request created. Written in the creating commit.
+ */
+export type BranchRequestDoc = { threadId: string };
+
+export const BranchRequests = defineDocFamily<BranchRequestDoc, BranchRequestDoc>({
+  kind: "canopy.branchRequests",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (seed) => seed,
+  checkpointWhen: alwaysCheckpoint,
+});
+
+/**
+ * A side quest whose brief the parent agent has not written yet (W4), keyed by the side quest's
+ * thread id. Written in the side quest's creating commit and retired in the commit that stores the
+ * brief. `writerId` is the hidden fork of the parent that writes it, once made.
+ */
+export type SideQuestBriefDoc = {
+  parentId: string;
+  title: string;
+  instruction: string | null;
+  writerId: string | null;
+};
+
+export const SideQuestBriefs = defineDocFamily<SideQuestBriefDoc, SideQuestBriefDoc>({
+  kind: "canopy.sideQuestBriefs",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (seed) => seed,
+  checkpointWhen: alwaysCheckpoint,
+});
+
+/**
+ * Completion turns in progress (W6.1, FR-16): branch thread id → the request id of the completion
+ * input. One session doc, so a commit can ask "is this thread completing?" without creating a
+ * family member, and a fork of a completing branch does not inherit the entry (conversation docs
+ * are copied into forks). Set in the commit that submits the completion input; removed in the commit
+ * that completes or drops the branch. `write_summary` works only while its thread has an entry.
+ */
+export type CompletionsDoc = { active: Record<string, string> };
+
+export const Completions = defineDoc<CompletionsDoc>({
+  kind: "canopy.completions",
+  version: 1,
+  scope: "session",
+  initial: () => ({ active: {} }),
+  checkpointWhen: alwaysCheckpoint,
+});

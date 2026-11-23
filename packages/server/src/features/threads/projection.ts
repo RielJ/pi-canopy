@@ -33,11 +33,19 @@ import {
   type Harness,
   type ModelRef,
 } from "@earendil-works/pi-durable";
-import { type ThreadDoc, ThreadDocSchema, type ThreadStatus } from "@pi-canopy/shared";
+import {
+  type ForkGroup,
+  type ForksDoc,
+  ForksDocSchema,
+  type ThreadDoc,
+  ThreadDocSchema,
+  type ThreadStatus,
+} from "@pi-canopy/shared";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { deriveStatus, IDLE_RUNTIME, type ThreadGraph, type ThreadRuntime } from "./derive-status";
-import { ThreadDocs } from "./thread-docs";
+import { groupProgress, openGroup } from "./fork-groups";
+import { ForksDocs, ThreadDocs } from "./thread-docs";
 
 /** One thread as the projection holds it. Immutable: a change replaces the object. */
 export type ProjectedThread = {
@@ -63,8 +71,8 @@ export type ProjectionListener = (change: ProjectionChange) => void;
 /** M1.6 seam: run state per thread. The default reports every thread idle (`IDLE_RUNTIME`). */
 export type ThreadRuntimeSource = (threadId: string) => ThreadRuntime;
 
-/** M1.7 seam (fork groups, M2): the open fork group of a thread. The default reports none. */
-export type ForkGroupSource = ThreadGraph["openForkGroup"];
+/** A fork group and the parent thread it belongs to. */
+export type LocatedForkGroup = { readonly parentId: string; readonly group: ForkGroup };
 
 export type ThreadProjection = {
   /** Resolves once the startup scan is done; rejects if it failed. */
@@ -79,8 +87,10 @@ export type ThreadProjection = {
   subscribe(listener: ProjectionListener): () => void;
   /** Install the run-state source (M1.6). */
   setRuntimeSource(source: ThreadRuntimeSource): void;
-  /** Install the fork-group source (M2). */
-  setForkGroupSource(source: ForkGroupSource): void;
+  /** The thread's fork groups (`canopy.forks`) in creation order; empty when it has none. */
+  forkGroups(threadId: string): readonly ForkGroup[];
+  /** A fork group by id, with its parent. */
+  forkGroup(groupId: string): LocatedForkGroup | undefined;
   /** Tell listeners that a thread's runtime changed, so its status may have. */
   runtimeChanged(threadId: string): void;
   /** Track a conversation now, e.g. right after creating it. Idempotent. */
@@ -105,6 +115,8 @@ type Tracked =
       readonly buffer: EntryRecord[];
       /** The newest `pi.agent` model committed while loading; it beats the loaded one. */
       readonly agent: { latest?: { readonly model: ModelRef | undefined } };
+      /** The newest `canopy.forks` value committed while loading; it beats the loaded one. */
+      readonly forks: { latest?: ForksDoc };
     }
   /** The conversation has no `canopy.threads` row (yet). */
   | {
@@ -165,14 +177,20 @@ export function createThreadProjection({
   const docs = new Map<string, { conversationId: ConversationId; doc: ThreadDoc }>();
   const stats = new Map<string, MessageStats>();
   const models = new Map<string, ModelRef>();
+  const forks = new Map<string, ForksDoc>();
   const listeners = new Set<ProjectionListener>();
   let runtimeOf: ThreadRuntimeSource = () => IDLE_RUNTIME;
-  let forkGroupOf: ForkGroupSource = () => null;
   let stopped = false;
 
   const graph: ThreadGraph = {
     thread: (id) => docs.get(id)?.doc,
-    openForkGroup: (id) => forkGroupOf(id),
+    openForkGroup: (id) => {
+      const doc = forks.get(id);
+      const group = doc === undefined ? undefined : openGroup(doc);
+      return group === undefined
+        ? null
+        : groupProgress(group, (branchId) => docs.get(branchId)?.doc);
+    },
   };
 
   function emit(change: ProjectionChange): void {
@@ -185,9 +203,14 @@ export function createThreadProjection({
     }
   }
 
-  /** A row change can change the status of the threads that depend on it (FR-12). */
+  /**
+   * A row change can change the status of the threads that depend on it (FR-12), and of its parent,
+   * whose `Waiting n/m` counts its fork group's settled branches.
+   */
   function emitUpsert(threadId: string): void {
     emit({ kind: "upsert", threadId });
+    const parentId = docs.get(threadId)?.doc.parentId ?? null;
+    if (parentId !== null && docs.has(parentId)) emit({ kind: "upsert", threadId: parentId });
     for (const [id, row] of docs) {
       if (id !== threadId && row.doc.dependsOn.includes(threadId)) {
         emit({ kind: "upsert", threadId: id });
@@ -219,6 +242,31 @@ export function createThreadProjection({
     if (after === before) return;
     stats.set(key, after);
     emit({ kind: "upsert", threadId: key });
+  }
+
+  function parseForks(key: string, value: unknown): ForksDoc | undefined {
+    if (value === undefined) return undefined;
+    const parsed = ForksDocSchema.safeParse(value);
+    if (parsed.success) return parsed.data;
+    log.error({ threadId: key, issues: parsed.error.issues }, "invalid canopy.forks; skipped");
+    return undefined;
+  }
+
+  function setForks(key: string, doc: ForksDoc | undefined): void {
+    if (doc === undefined) forks.delete(key);
+    else forks.set(key, doc);
+  }
+
+  function applyForks(key: string, doc: ForksDoc | undefined): void {
+    const state = tracked.get(key);
+    if (state === undefined) return;
+    if (state.kind === "loading") {
+      if (doc !== undefined) state.forks.latest = doc;
+      return;
+    }
+    if (state.kind !== "thread") return;
+    setForks(key, doc);
+    if (docs.has(key)) emit({ kind: "upsert", threadId: key });
   }
 
   function setModel(key: string, model: ModelRef | undefined): void {
@@ -256,6 +304,7 @@ export function createThreadProjection({
     conversationId: ConversationId,
     buffer: EntryRecord[],
     agent: Extract<Tracked, { kind: "loading" }>["agent"],
+    forksLatest: Extract<Tracked, { kind: "loading" }>["forks"],
   ) {
     // Rows from observer calls that land before `observeDoc` resolves are newer than its `value`.
     let latest: { readonly doc: ThreadDoc | undefined } | undefined;
@@ -293,14 +342,23 @@ export function createThreadProjection({
       return { kind: "absent" as const };
     }
     const doc = latest === undefined ? parseRow(key, observation.value) : latest.doc;
-    const [loadedAgent, loadedCount] = await Promise.all([
+    const [loadedAgent, loadedCount, loadedForks] = await Promise.all([
       harness.snapshot(AgentDoc, conversationId, context),
       countMessages(conversationId),
+      harness.snapshot(ForksDocs, conversationId, context),
     ]);
     let counted = loadedCount;
     for (const entry of buffer) counted = addMessages(counted, entry);
     const model = agent.latest === undefined ? modelOf(loadedAgent) : agent.latest.model;
-    return { kind: "thread" as const, doc, counted, model, detach: () => observation.detach() };
+    const forkGroups = forksLatest.latest ?? parseForks(key, loadedForks);
+    return {
+      kind: "thread" as const,
+      doc,
+      counted,
+      model,
+      forkGroups,
+      detach: () => observation.detach(),
+    };
   }
 
   function track(conversationId: ConversationId): Promise<void> {
@@ -309,8 +367,9 @@ export function createThreadProjection({
     if (existing !== undefined) return existing.done;
     const buffer: EntryRecord[] = [];
     const agent: Extract<Tracked, { kind: "loading" }>["agent"] = {};
+    const forksLatest: Extract<Tracked, { kind: "loading" }>["forks"] = {};
     // Set synchronously so entries committed from now on are buffered, never lost.
-    const done = load(key, conversationId, buffer, agent).then(
+    const done = load(key, conversationId, buffer, agent, forksLatest).then(
       (result) => {
         if (result.kind === "absent") {
           tracked.set(key, { kind: "absent", conversationId, done });
@@ -319,6 +378,7 @@ export function createThreadProjection({
         tracked.set(key, { kind: "thread", conversationId, done, detach: result.detach });
         stats.set(key, result.counted);
         setModel(key, result.model);
+        setForks(key, result.forkGroups);
         if (result.doc !== undefined) {
           docs.set(key, { conversationId, doc: result.doc });
           emitUpsert(key);
@@ -329,7 +389,7 @@ export function createThreadProjection({
         throw err;
       },
     );
-    tracked.set(key, { kind: "loading", conversationId, done, buffer, agent });
+    tracked.set(key, { kind: "loading", conversationId, done, buffer, agent, forks: forksLatest });
     return done;
   }
 
@@ -364,6 +424,14 @@ export function createThreadProjection({
         change.conversationId !== undefined
       ) {
         applyAgent(String(change.conversationId), modelOf(change.value));
+      } else if (
+        change.type === "document" &&
+        change.kind === "change" &&
+        change.record.kind === ForksDocs.definition.kind &&
+        change.conversationId !== undefined
+      ) {
+        const key = String(change.conversationId);
+        applyForks(key, parseForks(key, change.value));
       } else if (
         change.type === "document" &&
         change.kind === "change" &&
@@ -464,8 +532,15 @@ export function createThreadProjection({
     setRuntimeSource(source) {
       runtimeOf = source;
     },
-    setForkGroupSource(source) {
-      forkGroupOf = source;
+    forkGroups(threadId) {
+      return forks.get(threadId)?.groups ?? [];
+    },
+    forkGroup(groupId) {
+      for (const [parentId, doc] of forks) {
+        const group = doc.groups.find((g) => g.id === groupId);
+        if (group !== undefined) return { parentId, group };
+      }
+      return undefined;
     },
     runtimeChanged(threadId) {
       if (docs.has(threadId)) emit({ kind: "upsert", threadId });

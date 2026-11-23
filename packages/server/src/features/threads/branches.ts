@@ -1,0 +1,382 @@
+/**
+ * Branch creation (spec W3, W4, FR-2, FR-3, FR-7, FR-11): `POST /threads/:id/fork`, `/side-quest`
+ * and `/branches`.
+ *
+ * Every branch is one creating commit (`Conversation.fork` or `Harness.createConversation` with
+ * `init`, `pi-durable/dist/harness/types.d.ts:577-583,901`) that also writes the branch's
+ * `canopy.threads` row, adds it to the parent's open fork group in `canopy.forks` (`joinOpenGroup`),
+ * and records the `requestId` in `canopy.branchRequests`. A crash leaves either all of it or none.
+ *
+ * - Idempotency (§5.4): a retried `requestId` returns the thread it created and writes nothing.
+ *   Requests run one at a time in this process (the only writer of its harness.sqlite), so the
+ *   check and the create cannot interleave.
+ * - Fork: shares the parent's history up to the anchor (default: the latest entry). The fork's
+ *   `init` copies the parent's `pi.provider` `sessionId`, so a Codex fork reuses the parent's prompt
+ *   cache (spike M0.4, spec §11 "Spike results" 10b); Anthropic ignores it.
+ * - Side quest: a fresh draft conversation. A `canopy.sideQuestBriefs` member in the same commit
+ *   asks for its brief; the runs feature has the parent agent write it in the background (W4).
+ *   Add branch: a fresh draft with the user's brief.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import {
+  type Conversation,
+  type EntryId,
+  type Harness,
+  ProviderDoc,
+  type Tx,
+} from "@earendil-works/pi-durable";
+import {
+  formatDependsOnError,
+  type ThreadDoc,
+  type ThreadMode,
+  validateDependsOn,
+} from "@pi-canopy/shared";
+import { joinOpenGroup, openGroup } from "./fork-groups";
+import type { ProjectedThread, ThreadProjection } from "./projection";
+import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "./thread-docs";
+
+export type BranchResult =
+  | { readonly kind: "created"; readonly threadId: string }
+  /** The same `requestId` already created this branch; nothing new was written. */
+  | { readonly kind: "existing"; readonly threadId: string }
+  | { readonly kind: "not_found"; readonly message: string }
+  | { readonly kind: "conflict"; readonly message: string }
+  | { readonly kind: "bad_request"; readonly message: string }
+  | { readonly kind: "cycle"; readonly message: string };
+
+export type ForkInput = {
+  readonly parentId: string;
+  readonly requestId: string;
+  readonly title: string;
+  readonly anchorEntryId?: string;
+};
+
+export type SideQuestInput = {
+  readonly parentId: string;
+  readonly requestId: string;
+  readonly title: string;
+  readonly instruction?: string;
+};
+
+export type AddBranchInput = {
+  readonly parentId: string;
+  readonly requestId: string;
+  readonly title: string;
+  readonly brief: string;
+  readonly mode: ThreadMode;
+  readonly dependsOn?: readonly string[];
+};
+
+export type BranchService = {
+  fork(input: ForkInput): Promise<BranchResult>;
+  sideQuest(input: SideQuestInput): Promise<BranchResult>;
+  addBranch(input: AddBranchInput): Promise<BranchResult>;
+};
+
+/** Durable ids are positive safe integers minted by storage (`Storage.mintId`). */
+function isEntryId(value: number): value is EntryId {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+/** An entry id from its decimal string form, or undefined. */
+export function parseEntryId(text: string): EntryId | undefined {
+  if (!/^[0-9]+$/.test(text)) return undefined;
+  const id = Number(text);
+  return isEntryId(id) ? id : undefined;
+}
+
+/** Thrown inside a creating commit to roll it back with a client-facing conflict. */
+class BranchConflict extends Error {}
+
+type Parent = {
+  readonly thread: ProjectedThread;
+  readonly conversation: Conversation;
+  readonly latestEntryId: EntryId;
+};
+
+/** The fields every new branch row shares. */
+export function branchRow(input: {
+  parent: ThreadDoc;
+  parentId: string;
+  kind: "fork" | "side_quest";
+  title: string;
+  forkGroupId: string;
+  anchorEntryId: string | null;
+  brief: string | null;
+  mode: ThreadMode;
+  lifecycle: "draft" | "active";
+  dependsOn: string[];
+  now: number;
+}): ThreadDoc {
+  return {
+    kind: input.kind,
+    title: input.title,
+    rootId: input.parent.rootId,
+    parentId: input.parentId,
+    forkGroupId: input.forkGroupId,
+    anchorEntryId: input.anchorEntryId,
+    brief: input.brief,
+    mode: input.mode,
+    lifecycle: input.lifecycle,
+    archived: false,
+    dependsOn: input.dependsOn,
+    summary: null,
+    dropReason: null,
+    createdAt: input.now,
+  };
+}
+
+/**
+ * In a creating commit: add the new branch to the parent's open group and write its row. When
+ * `expectGroupId` is set, the branch must join that group (its `dependsOn` was checked against it).
+ */
+export async function writeBranch(
+  tx: Tx,
+  input: {
+    parent: ProjectedThread;
+    branchId: string;
+    latestEntryId: EntryId;
+    expectGroupId?: string;
+    now: number;
+    row: (forkGroupId: string) => ThreadDoc;
+  },
+): Promise<string> {
+  const forks = await tx.doc(ForksDocs, input.parent.conversationId);
+  const group = joinOpenGroup(forks, {
+    parentId: input.parent.id,
+    branchId: input.branchId,
+    latestEntryId: String(input.latestEntryId),
+    now: input.now,
+  });
+  if (input.expectGroupId !== undefined && group.id !== input.expectGroupId) {
+    throw new BranchConflict("The fork group changed; check dependsOn and retry");
+  }
+  await tx.doc(ThreadDocs, input.branchId, input.row(group.id));
+  return group.id;
+}
+
+export function createBranchService({
+  harness,
+  projection,
+  context,
+  now = Date.now,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  context: Context;
+  now?: () => number;
+}): BranchService {
+  async function parentOf(
+    parentId: string,
+  ): Promise<Parent | Exclude<BranchResult, { kind: "created" | "existing" }>> {
+    await projection.ready();
+    const thread = projection.thread(parentId);
+    if (thread === undefined || thread.doc.deletedAt !== undefined) {
+      return { kind: "not_found", message: "No such thread" };
+    }
+    const conversation = await harness.conversation(thread.conversationId, context);
+    if (conversation === undefined) return { kind: "not_found", message: "No such thread" };
+    const latestEntryId = await harness.commit(
+      (tx) => tx.latestEntryId(thread.conversationId),
+      context,
+    );
+    if (latestEntryId === undefined) {
+      return { kind: "conflict", message: "The thread has no entries to branch from yet" };
+    }
+    return { thread, conversation, latestEntryId };
+  }
+
+  async function earlier(requestId: string): Promise<BranchResult | undefined> {
+    const found = await harness.snapshot(BranchRequests, requestId, context);
+    return found === undefined ? undefined : { kind: "existing", threadId: found.threadId };
+  }
+
+  /** Run `create`, turning a `BranchConflict` thrown in its commit into a result. */
+  async function guarded(create: () => Promise<BranchResult>): Promise<BranchResult> {
+    try {
+      return await create();
+    } catch (err) {
+      if (err instanceof BranchConflict) return { kind: "conflict", message: err.message };
+      throw err;
+    }
+  }
+
+  async function forkOnce(input: ForkInput): Promise<BranchResult> {
+    const seen = await earlier(input.requestId);
+    if (seen !== undefined) return seen;
+    const parent = await parentOf(input.parentId);
+    if (!("conversation" in parent)) return parent;
+    let at = parent.latestEntryId;
+    if (input.anchorEntryId !== undefined) {
+      const anchor = parseEntryId(input.anchorEntryId);
+      const visible =
+        anchor !== undefined &&
+        (await parent.conversation.context(context, { at: anchor }).then(
+          () => true,
+          () => false,
+        ));
+      if (anchor === undefined || !visible) {
+        return { kind: "bad_request", message: "anchorEntryId is not an entry of this thread" };
+      }
+      at = anchor;
+    }
+    const provider = await harness.snapshot(ProviderDoc, parent.thread.conversationId, context);
+    const created = now();
+    const fork = await parent.conversation.fork(
+      at,
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, conversationId) => {
+          const branchId = String(conversationId);
+          await writeBranch(tx, {
+            parent: parent.thread,
+            branchId,
+            latestEntryId: parent.latestEntryId,
+            now: created,
+            row: (forkGroupId) =>
+              branchRow({
+                parent: parent.thread.doc,
+                parentId: parent.thread.id,
+                kind: "fork",
+                title: input.title,
+                forkGroupId,
+                anchorEntryId: String(at),
+                brief: null,
+                mode: parent.thread.doc.mode,
+                lifecycle: "active",
+                dependsOn: [],
+                now: created,
+              }),
+          });
+          await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
+          if (provider !== undefined) {
+            const copy = await tx.doc(ProviderDoc, conversationId);
+            copy.sessionId = provider.sessionId;
+          }
+        },
+      },
+      context,
+    );
+    await projection.track(fork.id);
+    return { kind: "created", threadId: String(fork.id) };
+  }
+
+  async function sideQuestOnce(input: SideQuestInput): Promise<BranchResult> {
+    const seen = await earlier(input.requestId);
+    if (seen !== undefined) return seen;
+    const parent = await parentOf(input.parentId);
+    if (!("conversation" in parent)) return parent;
+    const created = now();
+    const conversation = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, conversationId) => {
+          const branchId = String(conversationId);
+          await writeBranch(tx, {
+            parent: parent.thread,
+            branchId,
+            latestEntryId: parent.latestEntryId,
+            now: created,
+            row: (forkGroupId) =>
+              branchRow({
+                parent: parent.thread.doc,
+                parentId: parent.thread.id,
+                kind: "side_quest",
+                title: input.title,
+                forkGroupId,
+                anchorEntryId: null,
+                brief: null,
+                mode: "discuss",
+                lifecycle: "draft",
+                dependsOn: [],
+                now: created,
+              }),
+          });
+          await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
+          await tx.doc(SideQuestBriefs, branchId, {
+            parentId: parent.thread.id,
+            title: input.title,
+            instruction: input.instruction ?? null,
+            writerId: null,
+          });
+        },
+      },
+      context,
+    );
+    await projection.track(conversation.id);
+    return { kind: "created", threadId: String(conversation.id) };
+  }
+
+  async function addBranchOnce(input: AddBranchInput): Promise<BranchResult> {
+    const seen = await earlier(input.requestId);
+    if (seen !== undefined) return seen;
+    const parent = await parentOf(input.parentId);
+    if (!("conversation" in parent)) return parent;
+    const dependsOn = [...(input.dependsOn ?? [])];
+    const group = openGroup({ groups: [...projection.forkGroups(parent.thread.id)] });
+    let expectGroupId: string | undefined;
+    if (dependsOn.length > 0) {
+      const siblings = (group?.branchIds ?? []).flatMap((id) => {
+        const row = projection.thread(id);
+        return row === undefined ? [] : [{ id, dependsOn: row.doc.dependsOn }];
+      });
+      // A new branch has no id yet and nothing depends on it; any non-id placeholder works.
+      const check = validateDependsOn({ threadId: "(new branch)", dependsOn, siblings });
+      if (!check.ok) {
+        return {
+          kind: check.error.kind === "cycle" ? "cycle" : "bad_request",
+          message: formatDependsOnError(check.error),
+        };
+      }
+      expectGroupId = group?.id;
+    }
+    const created = now();
+    const conversation = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        init: async (tx, conversationId) => {
+          const branchId = String(conversationId);
+          await writeBranch(tx, {
+            parent: parent.thread,
+            branchId,
+            latestEntryId: parent.latestEntryId,
+            now: created,
+            ...(expectGroupId === undefined ? {} : { expectGroupId }),
+            row: (forkGroupId) =>
+              branchRow({
+                parent: parent.thread.doc,
+                parentId: parent.thread.id,
+                kind: "side_quest",
+                title: input.title,
+                forkGroupId,
+                anchorEntryId: null,
+                brief: input.brief,
+                mode: input.mode,
+                lifecycle: "draft",
+                dependsOn,
+                now: created,
+              }),
+          });
+          await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
+        },
+      },
+      context,
+    );
+    await projection.track(conversation.id);
+    return { kind: "created", threadId: String(conversation.id) };
+  }
+
+  // One request at a time: the `requestId` check and the create must not interleave.
+  let queue: Promise<unknown> = Promise.resolve();
+  function serial(run: () => Promise<BranchResult>): Promise<BranchResult> {
+    const next = queue.then(() => guarded(run));
+    queue = next.catch(() => undefined);
+    return next;
+  }
+
+  return {
+    fork: (input) => serial(() => forkOnce(input)),
+    sideQuest: (input) => serial(() => sideQuestOnce(input)),
+    addBranch: (input) => serial(() => addBranchOnce(input)),
+  };
+}

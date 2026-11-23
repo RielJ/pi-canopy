@@ -1,0 +1,217 @@
+/**
+ * Slice M2-D: `thread.forks` on the `thread` topic (FR-8, FR-10, `ThreadForksMessageSchema`). A
+ * real listening server on temp SQLite, the scripted faux provider, and `ws` as the client.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { CreatedThreadResponseSchema, type ServerMessage } from "@pi-canopy/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  answer,
+  createScriptedProvider,
+  type ScriptedProvider,
+} from "@/lib/durable/testing/scripted-provider";
+import {
+  bootSyncServer,
+  callApi,
+  createRoot,
+  nextRequestId,
+  open,
+  sendMessage,
+  type SyncServer,
+  type TestClient,
+} from "./testing/sync-server";
+
+let dir: string;
+let provider: ScriptedProvider;
+const servers: SyncServer[] = [];
+const clients: TestClient[] = [];
+const ctx = BACKGROUND_CONTEXT;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "pi-canopy-forks-"));
+  provider = createScriptedProvider();
+});
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) await client.close();
+  for (const booted of servers.splice(0)) await booted.server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function boot(): Promise<SyncServer> {
+  const booted = await bootSyncServer({ dir, provider: provider.provider, sync: {} });
+  servers.push(booted);
+  return booted;
+}
+
+async function client(booted: SyncServer): Promise<TestClient> {
+  const opened = await open({ port: booted.port, cookie: booted.cookie });
+  clients.push(opened);
+  return opened;
+}
+
+type ForksMessage = Extract<ServerMessage, { type: "thread.forks" }>;
+
+function forksOf(id: string, match: (message: ForksMessage) => boolean = () => true) {
+  return (message: ServerMessage): message is ForksMessage =>
+    message.type === "thread.forks" && message.id === id && match(message);
+}
+
+function subscribeThread(ws: TestClient, id: string): void {
+  ws.send({ type: "subscribe", subscription: { topic: "thread", id } });
+}
+
+async function waitIdle(booted: SyncServer, threadId: string): Promise<void> {
+  const thread = booted.threads.projection().thread(threadId);
+  if (thread === undefined) throw new Error(`no thread ${threadId}`);
+  const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
+  await conversation?.waitForIdle(ctx);
+}
+
+/** A root that answered one message, so it has an entry to fork at. */
+async function answeredRoot(booted: SyncServer): Promise<string> {
+  const rootId = await createRoot(booted, "Forks root");
+  provider.enqueue(answer("root answer"));
+  expect((await sendMessage(booted, rootId, "start")).status).toBe(202);
+  await waitIdle(booted, rootId);
+  return rootId;
+}
+
+async function fork(booted: SyncServer, rootId: string, title: string): Promise<string> {
+  const res = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+    requestId: nextRequestId(),
+    title,
+  });
+  expect(res.status).toBe(201);
+  return CreatedThreadResponseSchema.parse(res.json).threadId;
+}
+
+/** A scripted answer that waits for `release()`: the run stays in flight until then. */
+function gatedAnswer(text: string) {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const step = async (): Promise<AssistantMessage> => {
+    await gate;
+    return answer(text);
+  };
+  return { step, release: () => release() };
+}
+
+/** The status kind of `branchId` in a `thread.forks` message, if it lists the branch. */
+function branchStatus(message: ForksMessage, branchId: string): string | undefined {
+  return message.groups.flatMap((group) => group.branches).find((branch) => branch.id === branchId)
+    ?.status.kind;
+}
+
+describe("thread.forks (M2-D)", () => {
+  it("sends an empty array right after the first thread.value of a thread with no groups", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted, "No forks");
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    const forks = await ws.next(forksOf(rootId));
+    expect(forks).toEqual({ type: "thread.forks", id: rootId, groups: [] });
+
+    const types = ws.frames.map((frame) => frame.message.type);
+    const firstValue = types.indexOf("thread.value");
+    const firstForks = types.indexOf("thread.forks");
+    expect(firstValue).toBeGreaterThanOrEqual(0);
+    expect(firstForks).toBe(firstValue + 1);
+  });
+
+  it("lists the open group after the first thread.value, and a new fork updates the list", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    const first = await fork(booted, rootId, "Option A");
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    const initial = await ws.next(forksOf(rootId));
+    const types = ws.frames.map((frame) => frame.message.type);
+    expect(types.indexOf("thread.forks")).toBe(types.indexOf("thread.value") + 1);
+    expect(initial.groups).toEqual([
+      {
+        id: expect.any(String),
+        anchorEntryId: expect.any(String),
+        state: "open",
+        settled: 0,
+        total: 1,
+        branches: [
+          {
+            id: first,
+            title: "Option A",
+            kind: "fork",
+            status: { kind: "idle" },
+            canComplete: true,
+          },
+        ],
+      },
+    ]);
+
+    const mark = ws.frames.length;
+    const second = await fork(booted, rootId, "Option B");
+    const updated = await ws.next(
+      forksOf(rootId, (m) => m.groups[0]?.branches.length === 2),
+      { start: mark },
+    );
+    expect(updated.groups).toHaveLength(1);
+    expect(updated.groups[0]).toMatchObject({ total: 2, settled: 0 });
+    expect(updated.groups[0]?.branches.map((branch) => branch.id)).toEqual([first, second]);
+  });
+
+  it("updates the parent's list when a branch's status changes, and on drop", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    const branchId = await fork(booted, rootId, "Busy branch");
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    await ws.next(forksOf(rootId));
+
+    const gated = gatedAnswer("branch answer");
+    provider.enqueue(gated.step);
+    expect((await sendMessage(booted, branchId, "work")).status).toBe(202);
+    const busy = await ws.next(forksOf(rootId, (m) => branchStatus(m, branchId) === "discussing"));
+    expect(busy.groups[0]?.branches[0]?.canComplete).toBe(true);
+
+    const mark = ws.frames.length;
+    gated.release();
+    await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "idle"),
+      { start: mark },
+    );
+    await waitIdle(booted, branchId);
+
+    const dropMark = ws.frames.length;
+    const dropped = await callApi(booted, "POST", `/threads/${branchId}/drop`, {
+      requestId: nextRequestId(),
+      reason: "not needed",
+    });
+    expect(dropped.status).toBe(200);
+    const settled = await ws.next(
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "dropped"),
+      { start: dropMark },
+    );
+    expect(settled.groups[0]).toMatchObject({ settled: 1, total: 1 });
+    expect(settled.groups[0]?.branches[0]?.canComplete).toBe(false);
+  });
+
+  it("does not repeat an unchanged list", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    await fork(booted, rootId, "Quiet branch");
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    await ws.next(forksOf(rootId));
+    // A run on the root changes the root's status but not its group list.
+    provider.enqueue(answer("second answer"));
+    await sendMessage(booted, rootId, "again");
+    await waitIdle(booted, rootId);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ws.frames.filter((frame) => forksOf(rootId)(frame.message))).toHaveLength(1);
+  });
+});

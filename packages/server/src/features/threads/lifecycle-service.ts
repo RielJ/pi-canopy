@@ -1,0 +1,186 @@
+/**
+ * The branch lifecycle endpoints and `write_summary` over `lifecycle.ts` (spec W6, FR-5, FR-9,
+ * FR-16, FR-22):
+ *
+ * - `complete` without a summary starts the completion turn; with one, it completes the branch (or
+ *   edits a Done branch's summary). Retrying with the same `requestId` changes nothing.
+ * - `drop` and `cancelFork` commit first, then abort each dropped branch's run with
+ *   `conversation.abort()` (FR-22). A retried request aborts again, which covers a crash between
+ *   the commit and the abort; aborting an idle conversation does nothing.
+ *
+ * Handles are fetched before a commit: Harness reads inside the callback wait for the commit
+ * holding the line (`ConversationHandle.submit(tx, …)`, `dist/harness/types.d.ts:870-878`).
+ */
+import type { Context } from "@earendil-works/chord/context";
+import type { ConversationHandle, Harness, ToolRegistration } from "@earendil-works/pi-durable";
+import {
+  cancelGroupInTx,
+  completeInTx,
+  dropInTx,
+  type Known,
+  type LifecycleDeps,
+  type LifecycleOutcome,
+  type ParentHandle,
+  startCompletionInTx,
+} from "./lifecycle";
+import type { ThreadProjection } from "./projection";
+import type { WriteSummaryHandler } from "./write-summary";
+
+export type LifecycleResult =
+  | LifecycleOutcome
+  | { readonly kind: "not_found"; readonly message: string };
+
+export type LifecycleService = {
+  complete(input: {
+    threadId: string;
+    requestId: string;
+    summary: string | undefined;
+  }): Promise<LifecycleResult>;
+  drop(input: { threadId: string; reason: string | null }): Promise<LifecycleResult>;
+  cancelFork(input: { groupId: string }): Promise<LifecycleResult>;
+  /** `write_summary`'s handler. */
+  writeSummary: WriteSummaryHandler;
+};
+
+const NO_THREAD: LifecycleResult = { kind: "not_found", message: "No such thread" };
+
+/** Reads a conversation handle: the Harness outside a tool, the call's api inside one. */
+type HandleSource = (id: ConversationHandle["id"]) => Promise<ConversationHandle | undefined>;
+
+export function createLifecycleService({
+  harness,
+  projection,
+  context,
+  writeSummaryTool,
+  now = Date.now,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  context: Context;
+  writeSummaryTool: ToolRegistration;
+  now?: () => number;
+}): LifecycleService {
+  const known: Known = (id) => projection.thread(id);
+  const deps = (): LifecycleDeps => ({ known, writeSummaryTool, now: now() });
+  const fromHarness: HandleSource = (id) => harness.conversation(id, context);
+
+  function liveThread(threadId: string) {
+    const thread = projection.thread(threadId);
+    return thread === undefined || thread.doc.deletedAt !== undefined ? undefined : thread;
+  }
+
+  /** The conversation of the parent of `threadId`'s fork group; undefined when it has none. */
+  async function parentOf(
+    threadId: string,
+    handles: HandleSource,
+  ): Promise<ParentHandle | undefined> {
+    const groupId = projection.thread(threadId)?.doc.forkGroupId ?? null;
+    if (groupId === null) return undefined;
+    const located = projection.forkGroup(groupId);
+    const parent = located === undefined ? undefined : projection.thread(located.parentId);
+    return parent === undefined ? undefined : handles(parent.conversationId);
+  }
+
+  async function abortRun(threadId: string): Promise<void> {
+    const thread = projection.thread(threadId);
+    if (thread === undefined) return;
+    const conversation = await harness.conversation(thread.conversationId, context);
+    await conversation?.abort(context);
+  }
+
+  async function complete(
+    threadId: string,
+    summary: string,
+    requireCompletion: boolean,
+    commit: (change: Parameters<Harness["commit"]>[0]) => Promise<unknown>,
+    handles: HandleSource,
+  ): Promise<LifecycleResult> {
+    if (liveThread(threadId) === undefined) return NO_THREAD;
+    const parent = await parentOf(threadId, handles);
+    let outcome: LifecycleOutcome = { kind: "unchanged" };
+    await commit(async (tx) => {
+      outcome = await completeInTx(tx, {
+        threadId,
+        parent,
+        deps: deps(),
+        summary,
+        requireCompletion,
+      });
+    });
+    return outcome;
+  }
+
+  return {
+    async complete({ threadId, requestId, summary }) {
+      if (summary !== undefined) {
+        return complete(
+          threadId,
+          summary,
+          false,
+          (change) => harness.commit(change, context),
+          fromHarness,
+        );
+      }
+      const thread = liveThread(threadId);
+      if (thread === undefined) return NO_THREAD;
+      const branch = await harness.conversation(thread.conversationId, context);
+      if (branch === undefined) return NO_THREAD;
+      return harness.commit(
+        (tx) => startCompletionInTx(tx, { branch, threadId, requestId, deps: deps() }),
+        context,
+      );
+    },
+
+    async drop({ threadId, reason }) {
+      if (liveThread(threadId) === undefined) return NO_THREAD;
+      const parent = await parentOf(threadId, fromHarness);
+      const outcome = await harness.commit(
+        (tx) => dropInTx(tx, { threadId, parent, deps: deps(), reason }),
+        context,
+      );
+      if (outcome.kind !== "conflict") await abortRun(threadId);
+      return outcome;
+    },
+
+    async cancelFork({ groupId }) {
+      const located = projection.forkGroup(groupId);
+      const parent = located === undefined ? undefined : liveThread(located.parentId);
+      if (parent === undefined) return { kind: "not_found", message: "No such fork group" };
+      const outcome = await harness.commit(
+        (tx) => cancelGroupInTx(tx, { parentId: parent.conversationId, groupId, known }),
+        context,
+      );
+      if (outcome.kind === "conflict") return outcome;
+      // A retry aborts again: the first attempt may have crashed between its commit and the aborts.
+      const branchIds =
+        outcome.kind === "changed" ? outcome.dropped : (located?.group.branchIds ?? []);
+      for (const id of branchIds) {
+        if (projection.thread(id)?.doc.lifecycle === "completed") continue;
+        await abortRun(id);
+      }
+      return outcome.kind === "changed" ? { kind: "changed" } : outcome;
+    },
+
+    async writeSummary({ threadId, summary, api }) {
+      const result = await complete(
+        threadId,
+        summary,
+        true,
+        (change) => api.commit(change, context),
+        (id) => api.conversation(id, context),
+      );
+      switch (result.kind) {
+        case "changed":
+        case "unchanged":
+          return { ok: true };
+        case "conflict":
+        case "not_found":
+          return { ok: false, message: result.message };
+        default: {
+          const exhaustive: never = result;
+          return exhaustive;
+        }
+      }
+    },
+  };
+}

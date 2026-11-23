@@ -15,7 +15,8 @@
  *   Await `ready()` before the first read; it resolves once the startup scan is done.
  * - Runtime (M1.6): `setRuntimeSource((threadId) => ThreadRuntime)` installs run state (default
  *   {@link IDLE_RUNTIME}); call `runtimeChanged(threadId)` whenever it changes so listeners re-read.
- * - Fork groups (M2): `setForkGroupSource` (default: no open group).
+ * - Fork groups (M2): `forkGroups(threadId)` and `forkGroup(groupId)` read each thread's
+ *   `canopy.forks` document ({@link ForksDocs}); `deriveStatus` reads the open group from it.
  * - First message (M1.6): `POST /roots` stores `message` in {@link PendingFirstMessages}, keyed by
  *   root thread id. Send it with its `requestId` as the submission request id, then retire it.
  * - New threads (forks, side quests) need no call here: writing the `canopy.threads` row with
@@ -33,8 +34,9 @@ export {
   type ThreadRuntime,
 } from "./derive-status";
 export { createThreadsFeature, type ThreadsFeature } from "./feature";
+export { forkGroupViews } from "./fork-views";
 export {
-  type ForkGroupSource,
+  type LocatedForkGroup,
   type ProjectedThread,
   type ProjectionChange,
   type ProjectionListener,
@@ -42,6 +44,9 @@ export {
   type ThreadRuntimeSource,
 } from "./projection";
 export {
+  type BranchRequestDoc,
+  BranchRequests,
+  ForksDocs,
   type PendingFirstMessageDoc,
   PendingFirstMessages,
   type RootRequestDoc,
