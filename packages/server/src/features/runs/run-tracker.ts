@@ -6,7 +6,8 @@
  * Sources, all public pi-durable API:
  * - `pi.live` (`LiveDoc`, `dist/harness/live.d.ts:144-183`): `run` is present exactly while busy;
  *   `runFailure` says why the newest run ended without an answer and is removed when a run starts.
- * - Transcript entries (`dist/entries.d.ts`): a `pi.user` entry is placed user input; an `ask_user`
+ * - Transcript entries (`dist/entries.d.ts`): a user message is placed input (`pi.user`, or the
+ *   `canopy.synthesis` kind a synthesis is placed as); an `ask_user`
  *   tool result means the agent asked; a final assistant answer finishes a turn.
  * - `canopy.completions` (session doc, W6.1): a branch with an `active` entry is in its completion
  *   turn and shows `completing` while that turn's run is active (§12.3). A turn that ended without
@@ -27,7 +28,6 @@ import {
   type Harness,
   LiveDoc,
   ToolResultEntry,
-  UserEntry,
 } from "@earendil-works/pi-durable";
 import type { NeedsYouMode } from "@pi-canopy/shared";
 import type { Logger } from "pino";
@@ -70,22 +70,23 @@ export function runFromLive(value: unknown): Pick<RunState, "run" | "lastRunFail
 }
 
 /**
- * Pure: `needsYou` after one more transcript entry (§12.3). User input clears it; an `ask_user`
- * result sets `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it.
+ * Pure: `needsYou` after one more transcript entry (§12.3). User input clears it, whatever kind it
+ * was placed as (`pi.user`, or `canopy.synthesis` for a fork's synthesis); an `ask_user` result sets
+ * `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it.
  */
 export function needsYouAfter(
   current: NeedsYouCause | null,
-  entry: EntryRecord,
+  entry: Pick<EntryRecord, "kind" | "model">,
   mode: NeedsYouMode,
 ): NeedsYouCause | null {
-  if (UserEntry.is(entry)) return null;
   const message = entry.model?.[0];
-  if (ToolResultEntry.is(entry)) {
+  if (message?.role === "user") return null;
+  if (entry.kind === ToolResultEntry.kind) {
     return message?.role === "toolResult" && message.toolName === ASK_USER_TOOL_NAME
       ? "ask_user"
       : current;
   }
-  if (AssistantEntry.is(entry) && mode === "text" && current === null) {
+  if (entry.kind === AssistantEntry.kind && mode === "text" && current === null) {
     return message?.role === "assistant" && message.stopReason === "stop"
       ? "turn_finished"
       : current;

@@ -22,3 +22,13 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
   }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;
+
+/**
+ * The parent's synthesis input when its fork group settles (W6.4). Durable places it as this kind
+ * instead of `pi.user`; the model still sees the text as a user message. Before this marker the
+ * entry was a plain `pi.user` whose text starts with `[Fork settled]`.
+ */
+export const SYNTHESIS_ENTRY_KIND = "canopy.synthesis";
+
+export const SynthesisEntryDataSchema = z.object({ groupId: z.string() });
+export type SynthesisEntryData = z.infer<typeof SynthesisEntryDataSchema>;

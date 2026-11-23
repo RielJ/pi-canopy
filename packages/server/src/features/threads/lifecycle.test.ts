@@ -13,6 +13,7 @@ import {
   ApiErrorSchema,
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
+  SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
@@ -98,15 +99,19 @@ async function group(harness: Harness, parent: ConversationId, groupId: string) 
   return forks?.groups.find((candidate) => candidate.id === groupId);
 }
 
-/** User inputs of a conversation whose text starts with `prefix`, after its runs settle. */
-async function inputsStartingWith(harness: Harness, id: ConversationId, prefix: string) {
+/** A conversation's entries, oldest first, after its runs settle. */
+async function settledEntries(harness: Harness, id: ConversationId) {
   const conversation = await harness.conversation(id, ctx);
   if (conversation === undefined) throw new Error(`no conversation ${id}`);
   await conversation.waitForIdle(ctx);
-  const page = await conversation.entries({ order: "ascending" }, 500, undefined, ctx);
-  return page.items.flatMap((entry: EntryRecord) => {
+  return (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;
+}
+
+/** User inputs (any entry kind) of a conversation whose text starts with `prefix`. */
+async function inputsStartingWith(harness: Harness, id: ConversationId, prefix: string) {
+  return (await settledEntries(harness, id)).flatMap((entry: EntryRecord) => {
     const message = entry.model?.[0];
-    if (entry.kind !== "pi.user" || message?.role !== "user") return [];
+    if (message?.role !== "user") return [];
     const text =
       typeof message.content === "string"
         ? message.content
@@ -143,6 +148,11 @@ describe("settling a fork group (FR-9, AC-4)", () => {
     expect(synthesis).toHaveLength(1);
     expect(synthesis[0]).toContain("### A: done\n\nA done");
     expect(synthesis[0]).toContain("### B: dropped (dead end)");
+    // The entry carries its own marker, so a client need not match the text (W6.4).
+    const marked = (await settledEntries(harness, rootConversation)).filter(
+      (entry) => entry.kind === SYNTHESIS_ENTRY_KIND,
+    );
+    expect(marked.map((entry) => entry.data)).toEqual([{ groupId }]);
     const submission = await harness.commit(
       (tx) => tx.submissionByRequest(rootConversation, synthesisRequestId(groupId)),
       ctx,

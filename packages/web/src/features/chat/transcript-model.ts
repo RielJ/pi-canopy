@@ -9,9 +9,13 @@ import type {
   RunFailureReason,
   TranscriptItem,
 } from "@earendil-works/pi-durable";
-import { CANOPY_NOTICE_KIND, CanopyNoticeDataSchema } from "@pi-canopy/shared";
+import {
+  CANOPY_NOTICE_KIND,
+  CanopyNoticeDataSchema,
+  SYNTHESIS_ENTRY_KIND,
+} from "@pi-canopy/shared";
 import { Lexer, type Token } from "marked";
-import { parseSynthesis, type SynthesisBranch } from "./synthesis";
+import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 export type UserMessage = Extract<ModelMessage, { role: "user" }>;
@@ -124,7 +128,8 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     const message = firstMessage(entry);
     if (message?.role === "user") {
       const text = userText(message.content);
-      const branches = parseSynthesis(text);
+      const branches =
+        entry.kind === SYNTHESIS_ENTRY_KIND ? synthesisBranches(text) : parseSynthesis(text);
       rows.push(
         branches === undefined
           ? { kind: "user", key, message }

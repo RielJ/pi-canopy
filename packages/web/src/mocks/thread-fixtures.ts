@@ -3,7 +3,7 @@
  * loosely on purpose; the client parses them through `parseThreadValue` like a real frame.
  */
 
-import { CANOPY_NOTICE_KIND, type CanopyNoticeData } from "@pi-canopy/shared";
+import { CANOPY_NOTICE_KIND, type CanopyNoticeData, SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared";
 
 export const CONVERSATION_ID = 1;
 
@@ -77,6 +77,11 @@ export function assistantEntry(id: number, message: ReturnType<typeof assistantM
 /** A Durable bookkeeping entry with no message (`pi.compaction`, `pi.reset`). */
 export function noticeEntry(id: number, kind: "pi.compaction" | "pi.reset") {
   return { id, conversationId: CONVERSATION_ID, kind };
+}
+
+/** A fork's synthesis input as the server places it: a user message of kind `canopy.synthesis`. */
+export function synthesisEntry(id: number, text: string, groupId: string) {
+  return { ...userEntry(id, text), kind: SYNTHESIS_ENTRY_KIND, data: { groupId } };
 }
 
 /** A pi-canopy system notice (`canopy.notice`, M4.2): display only, no model message. */

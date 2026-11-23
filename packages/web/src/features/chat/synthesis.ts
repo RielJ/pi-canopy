@@ -1,9 +1,9 @@
 /**
  * The synthesis input a parent gets when its fork group settles (server `synthesisText`, W6.4).
  *
- * Stopgap detection: the server submits it with `requestId = synth:<groupId>`, but Durable keeps
- * the request id on the submission, not on the transcript entry, so the web sees only the text.
- * Until the entry carries a marker, the `[Fork settled]` prefix identifies it.
+ * The server places it as a `canopy.synthesis` entry (`SYNTHESIS_ENTRY_KIND`), so the entry kind
+ * identifies it: {@link synthesisBranches}. Entries written before that marker are plain `pi.user`
+ * input; for them the `[Fork settled]` prefix is the fallback: {@link parseSynthesis}.
  */
 const SYNTHESIS_PREFIX = "[Fork settled]";
 
@@ -20,11 +20,15 @@ export type SynthesisBranch = {
 const CLOSING = /\n\nSynthesize these results for the user:[\s\S]*$/;
 const SECTION_HEAD = /^### (.+): (done|dropped|deleted)(?: \((.*)\))?$/;
 
-/** The branches of a synthesis input, or undefined when `text` is not one. */
+/** The branches of a plain user input's text, or undefined when it is not a synthesis. */
 export function parseSynthesis(text: string): SynthesisBranch[] | undefined {
-  if (!text.startsWith(SYNTHESIS_PREFIX)) return undefined;
+  return text.startsWith(SYNTHESIS_PREFIX) ? synthesisBranches(text) : undefined;
+}
+
+/** The branches named in a synthesis input's text; sections this client cannot read are skipped. */
+export function synthesisBranches(text: string): SynthesisBranch[] {
   const body = text.replace(CLOSING, "");
-  const sections = body.split(/\n\n(?=### )/).slice(1);
+  const sections = body.split(/\n\n(?=### )/).filter((section) => section.startsWith("### "));
   return sections.flatMap((section) => {
     const [head = "", ...rest] = section.split("\n");
     const match = SECTION_HEAD.exec(head);

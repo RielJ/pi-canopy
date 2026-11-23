@@ -2,6 +2,7 @@ import { createThreadSync, inboxOf } from "@/features/sync";
 import {
   assistantEntry,
   assistantMessage,
+  synthesisEntry,
   threadView,
   toolResultEntry,
   userEntry,
@@ -227,6 +228,16 @@ describe("outlineOf", () => {
       text,
     });
     expect(outlineOf(rows).map((entry) => entry.label)).toEqual(["go", "Fork settled"]);
+  });
+
+  it("knows a synthesis by its entry kind, whatever its text starts with", () => {
+    const text = "Every branch of this fork has finished.\n\n### A: dropped (slow)";
+    const rows = toRows(itemsOf([userEntry(1, "go"), synthesisEntry(2, text, "g1")]));
+    expect(rows[1]).toMatchObject({
+      kind: "synthesis",
+      branches: [{ title: "A", outcome: "dropped", detail: "slow" }],
+      text,
+    });
   });
 
   it("labels a reply with no text by its failure", () => {
