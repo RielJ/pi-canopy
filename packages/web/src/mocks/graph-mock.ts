@@ -190,10 +190,41 @@ function withUnblocks(nodes: GraphNode[], edges: GraphEdge[]): GraphNode[] {
 /** Root id of the 500-node graph used for the §6.7 performance check (`/r/stress-500/graph`). */
 export const STRESS_ROOT_ID = "stress-500";
 
+/** Root id of a head with one branch per status kind (`/r/status-gallery`), for chip checks. */
+export const STATUS_ROOT_ID = "status-gallery";
+
+/** A head with one fork per status kind, each in the same fork group. */
+function statusGallery(now: number): MockGraph {
+  const head = graphNode(STATUS_ROOT_ID, {
+    rootId: STATUS_ROOT_ID,
+    title: "Every status",
+    lastActivityAt: now,
+  });
+  const branches = STATUSES.map((status, n) => {
+    const draft = status.kind === "ready" || status.kind === "waiting_on_sibling";
+    return graphNode(`${STATUS_ROOT_ID}-${status.kind}`, {
+      rootId: STATUS_ROOT_ID,
+      parentId: STATUS_ROOT_ID,
+      forkGroupId: `fg-${STATUS_ROOT_ID}`,
+      kind: "fork",
+      label: draft ? "DRAFT" : "THREAD",
+      title: TOPICS[n % TOPICS.length] ?? "Thread",
+      lifecycle: lifecycleFor(status, draft),
+      archived: status.kind === "archived",
+      status,
+      modelShortName: MODELS[n % MODELS.length] ?? null,
+      lastActivityAt: now - n * 60_000,
+    });
+  });
+  const nodes = [head, ...branches];
+  const edges = branches.map((branch) => graphEdge("parent", STATUS_ROOT_ID, branch.id));
+  return { nodes: withUnblocks(nodes, edges), edges };
+}
+
 /**
- * The graph `just mock` serves: the sample roots from `./fixtures` grown into realistic graphs
- * (root-canopy to about 60 threads), or 500 nodes for `STRESS_ROOT_ID`. `rootId` undefined is the
- * all-roots graph.
+ * The graph `just mock` serves: the small sample roots from `./fixtures` (the same threads the
+ * chat list shows), 500 nodes for `STRESS_ROOT_ID`, or one branch per status for `STATUS_ROOT_ID`.
+ * `rootId` undefined is the all-roots graph.
  */
 export function mockGraphPatch(rootId: string | undefined, now: number): GraphPatchMessage {
   const graphs = mockGraphs(now);
@@ -205,6 +236,7 @@ export function mockGraphPatch(rootId: string | undefined, now: number): GraphPa
   if (rootId === undefined) picked = [graphs.canopy, graphs.docs];
   else if (rootId === STRESS_ROOT_ID)
     picked = [growRootGraph({ rootId, count: 500, seed: 500, now })];
+  else if (rootId === STATUS_ROOT_ID) picked = [statusGallery(now)];
   else picked = [byRoot[rootId]].filter((graph) => graph !== undefined);
   return graphPatch({
     // The client routes a patch to its topic by `rootId`; the all-roots topic has none.
@@ -232,20 +264,19 @@ function mockGraphs(now: number): { canopy: MockGraph; docs: MockGraph } {
       lastActivityAt: thread.lastActivityAt,
     }),
   );
+  const rootGraph = (rootId: string, dependencies: GraphEdge[] = []): MockGraph => {
+    const nodes = seeds.filter((node) => node.rootId === rootId);
+    const edges = [
+      ...nodes.flatMap((node) =>
+        node.parentId === null ? [] : [graphEdge("parent", node.parentId, node.id)],
+      ),
+      ...dependencies,
+    ];
+    return { nodes: withUnblocks(nodes, edges), edges };
+  };
   return {
-    canopy: growRootGraph({
-      rootId: "root-canopy",
-      count: 60,
-      seed: 60,
-      now,
-      seedNodes: seeds.filter((node) => node.rootId === "root-canopy"),
-    }),
-    docs: growRootGraph({
-      rootId: "root-docs",
-      count: 9,
-      seed: 9,
-      now,
-      seedNodes: seeds.filter((node) => node.rootId === "root-docs"),
-    }),
+    // The chat list waits on the router pick before building ("Queued" behind "Discussing").
+    canopy: rootGraph("root-canopy", [graphEdge("dependency", "t-router", "t-build-list")]),
+    docs: rootGraph("root-docs"),
   };
 }

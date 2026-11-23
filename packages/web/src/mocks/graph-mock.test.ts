@@ -1,20 +1,29 @@
 import { ServerMessageSchema, THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
-import { STRESS_ROOT_ID, mockGraphPatch } from "./graph-mock";
+import { STATUS_ROOT_ID, STRESS_ROOT_ID, mockGraphPatch } from "./graph-mock";
 
 describe("mockGraphPatch", () => {
-  it("serves both sample roots on the all-roots graph, valid per the wire schema", () => {
+  it("serves both small sample roots on the all-roots graph, valid per the wire schema", () => {
     const patch = mockGraphPatch(undefined, 0);
     expect(ServerMessageSchema.safeParse(patch).success).toBe(true);
     const inRoot = (rootId: string) => patch.upsertNodes.filter((n) => n.rootId === rootId);
-    expect(inRoot("root-canopy")).toHaveLength(60);
-    expect(inRoot("root-docs").length).toBeGreaterThan(3);
+    // The head plus five threads, the same threads the chat list shows.
+    expect(inRoot("root-canopy").map((n) => n.id)).toEqual([
+      "root-canopy",
+      "t-router",
+      "t-auth",
+      "t-build-list",
+      "t-theme",
+      "t-msw",
+    ]);
+    expect(inRoot("root-docs").length).toBeGreaterThanOrEqual(3);
     expect(patch.upsertEdges.some((edge) => edge.kind === "dependency")).toBe(true);
     expect(patch.upsertNodes.some((node) => node.forkGroupId !== null)).toBe(true);
+    expect(patch.upsertNodes.find((n) => n.id === "t-router")?.unblocks).toBe(1);
   });
 
-  it("shows every status kind", () => {
-    const kinds = new Set(mockGraphPatch(undefined, 0).upsertNodes.map((n) => n.status.kind));
+  it("shows every status kind on the status gallery root", () => {
+    const kinds = new Set(mockGraphPatch(STATUS_ROOT_ID, 0).upsertNodes.map((n) => n.status.kind));
     expect([...kinds].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
   });
 
