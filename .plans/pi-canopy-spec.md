@@ -101,6 +101,29 @@ Single user (the owner), possibly on several devices or browser tabs at once.
 - **Archive**: hides the thread and its subtree from default views. Runs stop and nothing is deleted. Reversible.
 - **Delete**: hard-deletes the thread subtree after a typed confirmation. Worktrees are removed, git branches are kept.
 
+### W10 — Chat panels (reference screenshots, 2026-11-24)
+
+Four chat-view surfaces. Each opens as an anchored popover on desktop and a bottom sheet on phones.
+
+1. **Breadcrumbs.** Under the chat title, the path from the root's HEAD to the current thread: `Root › … › Parent › **Current**`. Every crumb except the current one links to that thread's chat. When the path does not fit, the middle crumbs collapse into a `…` button that lists them. On phones only the parent and the current thread show beside `…`. The header subline shows `model · Mode`.
+2. **Lineage & dependencies** (⋯ → Lineage & graph, or the fork-count chip):
+   - **Path**: the same crumbs, wrapped.
+   - **Siblings · n/m done**: one chip per branch of this thread's fork group, with a status icon. A chip opens that branch.
+   - **Pull prompt**: for each Done sibling or dependency whose summary this thread has not pulled: "\"X\" finished — pull its summary?" with Pull and Dismiss. **Pull** adds the summary to this thread as a context entry (`canopy.pulled_summary`) without starting a reply. The next reply sees it. It is idempotent per source thread. Synthesis still runs when the fork settles.
+   - **Waits on**: this thread's `dependsOn` as removable chips, then **Link a thread this waits on…**, a search box over every live thread in the same root except this thread and its descendants. Cycles are refused (FR-11).
+   - A **Graph** button opens the graph focused on this thread (W8).
+3. **Run settings** (⋯ → Run settings, or the mode chip in the composer):
+   - **Phase**: Discuss or Build. Discuss is read-only; Build edits files in the thread's worktree. Changing it records a mode change (FR-4).
+   - **Build execution**: **Queued** waits for a build slot (W7.2). **Off-queue** starts at once and does not count against the cap. Every build runs in its own worktree either way.
+   - **Auto-complete branch when build succeeds**: when a build run ends without a failure, the server starts the completion turn (W6.1) itself. Branches only.
+   - **Advanced** (collapsed): model, thinking level, Needs-you mode, extra instructions.
+   - The primary button is **Save**. With Build selected on an idle thread it is **Start build**, which saves and sends `Start.` in build mode.
+4. **Fork conversation** (⋯ → Fork conversation; replaces the separate Fork and Side quest dialogs):
+   - **Multi-branch** tab: an optional **Focus / split hint**, **Branch execution** (Queued, Off-queue; applies to branches that build), and collapsed **Options** (anchor message, default mode, the inherited-token hint from §12).
+     - **Split with AI** asks the splitter model (`config.splitterModel`, default: the thread's model) to break the open questions at the anchor into independent branches, using the hint. Each proposal becomes a DRAFT in the open fork group, exactly like `propose_threads` (FR-15). It runs in the background, is replay-safe by `requestId`, and the fork card shows "Splitting…" until the drafts arrive. A failure shows on the card with Retry.
+     - **Manual draft** creates one fork branch at the anchor; its title comes from the first line of the hint, or "Branch n".
+   - **Side quest** tab: title and optional instruction (W4).
+
 ## 4. Functional requirements
 
 Each requirement is testable. IDs are referenced in §10.
@@ -123,7 +146,7 @@ Each requirement is testable. IDs are referenced in §10.
 
 ### Dependencies and status
 
-- **FR-11** A branch has `dependsOn: threadId[]`, restricted to siblings in the same fork group. Cycles are rejected at write time.
+- **FR-11** A thread has `dependsOn: threadId[]`: any live thread in the same root except itself and its descendants (W10.2). Cycles are rejected at write time. Build merges (§12.4) work for any dependency because a root has one repo. Add branch still offers siblings only.
 - **FR-12** Status is computed by one pure function, `deriveStatus(thread, graph, runtime)`, and is never stored. Precedence, first match wins:
 
 | Status | Condition |
