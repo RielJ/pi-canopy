@@ -1,0 +1,127 @@
+/**
+ * Wire-shaped thread values for tests and msw: plain JSON as the server relays it. They are typed
+ * loosely on purpose; the client parses them through `parseThreadValue` like a real frame.
+ */
+
+export const CONVERSATION_ID = 1;
+
+const ZERO_USAGE = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+export type WireUsage = Partial<Omit<typeof ZERO_USAGE, "cost">>;
+
+export function userEntry(
+  id: number,
+  text: string,
+  images: readonly { data: string; mimeType: string }[] = [],
+) {
+  return {
+    id,
+    conversationId: CONVERSATION_ID,
+    kind: "pi.user",
+    model: [
+      {
+        role: "user",
+        content: [{ type: "text", text }, ...images.map((image) => ({ type: "image", ...image }))],
+        timestamp: 1_700_000_000_000 + id,
+      },
+    ],
+  };
+}
+
+export type WireAssistantPart =
+  | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string }
+  | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
+
+export function assistantMessage({
+  content,
+  usage = {},
+  model = "claude-test",
+  provider = "anthropic",
+  stopReason = "stop",
+  errorMessage,
+}: {
+  content: readonly WireAssistantPart[];
+  usage?: WireUsage;
+  model?: string;
+  provider?: string;
+  stopReason?: string;
+  errorMessage?: string;
+}) {
+  return {
+    role: "assistant",
+    content,
+    api: "anthropic-messages",
+    provider,
+    model,
+    usage: { ...ZERO_USAGE, ...usage },
+    stopReason,
+    ...(errorMessage === undefined ? {} : { errorMessage }),
+    timestamp: 1_700_000_000_000,
+  };
+}
+
+export function assistantEntry(id: number, message: ReturnType<typeof assistantMessage>) {
+  return { id, conversationId: CONVERSATION_ID, kind: "pi.assistant", model: [message] };
+}
+
+export function toolResultEntry(
+  id: number,
+  {
+    toolCallId,
+    toolName,
+    text,
+    images = [],
+    isError = false,
+  }: {
+    toolCallId: string;
+    toolName: string;
+    text: string;
+    images?: readonly { data: string; mimeType: string }[];
+    isError?: boolean;
+  },
+) {
+  return {
+    id,
+    conversationId: CONVERSATION_ID,
+    kind: "pi.tool-result",
+    model: [
+      {
+        role: "toolResult",
+        toolCallId,
+        toolName,
+        content: [{ type: "text", text }, ...images.map((image) => ({ type: "image", ...image }))],
+        isError,
+        timestamp: 1_700_000_000_000 + id,
+      },
+    ],
+  };
+}
+
+export function threadView({
+  entries,
+  docs = {},
+  before,
+}: {
+  entries: readonly unknown[];
+  docs?: Record<string, unknown>;
+  before?: number;
+}) {
+  return {
+    conversation: { id: CONVERSATION_ID },
+    entries,
+    ...(before === undefined ? {} : { before }),
+    docs,
+  };
+}
+
+/** A 1×1 transparent PNG, base64. */
+export const TINY_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";

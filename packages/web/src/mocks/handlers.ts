@@ -1,4 +1,5 @@
 import {
+  ClientMessageSchema,
   CreateRootRequestSchema,
   CreateRootResponseSchema,
   ListRootsResponseSchema,
@@ -8,7 +9,7 @@ import {
   type ChatListItem,
   type RootSummary,
 } from "@pi-canopy/shared";
-import { http, HttpResponse, delay, type AnyHandler } from "msw";
+import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
@@ -25,6 +26,16 @@ export interface MockApiOptions {
   threads?: ChatListItem[];
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
+  /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
+  threadViews?: Record<string, unknown>;
+}
+
+/** One mocked `/ws` connection. */
+export interface MockSocket {
+  /** Client frames, parsed. */
+  received: unknown[];
+  send(message: unknown): void;
+  close(code: number, reason?: string): void;
 }
 
 export interface MockApi {
@@ -38,6 +49,9 @@ export interface MockApi {
     verifyCalls: string[];
     /** Every `requestId` posted to `POST /api/roots`. */
     createRootRequestIds: string[];
+    threadViews: Record<string, unknown>;
+    /** Every `/ws` connection, oldest first. */
+    sockets: MockSocket[];
   };
 }
 
@@ -69,11 +83,48 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     threads: [...(options.threads ?? [])],
     verifyCalls: [],
     createRootRequestIds: [],
+    threadViews: { ...options.threadViews },
+    sockets: [],
   };
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
 
+  const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
+
   const handlers: AnyHandler[] = [
+    // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.
+    sync.addEventListener("connection", ({ client }) => {
+      if (!state.signedIn) {
+        client.close(4401, "unauthorized");
+        return;
+      }
+      const socket: MockSocket = {
+        received: [],
+        send: (message) => client.send(JSON.stringify(message)),
+        close: (code, reason) => client.close(code, reason),
+      };
+      state.sockets.push(socket);
+      client.addEventListener("message", (event) => {
+        if (typeof event.data !== "string") return;
+        const message = ClientMessageSchema.safeParse(JSON.parse(event.data));
+        if (!message.success) return;
+        socket.received.push(message.data);
+        const { type, subscription } = message.data;
+        if (type !== "subscribe" || subscription.topic !== "thread") return;
+        const value = state.threadViews[subscription.id];
+        if (value === undefined) {
+          socket.send({
+            type: "error",
+            code: "not_found",
+            message: "No such thread",
+            subscription,
+          });
+        } else {
+          socket.send({ type: "thread.value", id: subscription.id, value });
+        }
+      });
+    }),
+
     http.get("/api/auth/get-session", async () => {
       await wait();
       return HttpResponse.json(state.signedIn ? MOCK_SESSION : null);

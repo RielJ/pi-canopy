@@ -1,5 +1,6 @@
 import { AuthGate, PairPage } from "@/features/auth";
 import { ChatListPage } from "@/features/chat-list";
+import { SyncProvider } from "@/features/sync";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -36,9 +37,11 @@ const appRoute = createRoute({
   component: function AppLayout() {
     return (
       <AuthGate>
-        <AppShell>
-          <Outlet />
-        </AppShell>
+        <SyncProvider>
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        </SyncProvider>
       </AuthGate>
     );
   },

@@ -232,6 +232,228 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/lib/**", "packages/web/src/components/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features(/|$)",
+                "message": "lib/ and components/ui/ hold code with no feature knowledge and must not import from features/. Move the shared code into lib/, or move this file into the feature."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Parent-relative import. Use the \"@/\" alias (siblings in the same folder may stay \"./\")."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/features/*/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/features/*/*/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(\\.\\./){2}",
+                "message": "Relative import leaves this feature. Use the \"@/\" alias, and import other features through \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/features/*/*/*/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^(\\.\\./){3}",
+                "message": "Relative import leaves this feature (or nests too deep for this rule). Use the \"@/\" alias."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/web/src/{app,mocks,test}/**",
+        "packages/web/src/components/**",
+        "packages/web/src/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@|\\.{1,2})/(.*/)?features/[^/]+/.+",
+                "message": "Deep import into a feature. Import it through its index: \"@/features/<name>\"."
+              },
+              {
+                "regex": "^\\.\\./",
+                "message": "Parent-relative import. Use the \"@/\" alias (siblings in the same folder may stay \"./\")."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or the package name (\"@pi-canopy/shared\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared\"."
+              },
+              {
+                "regex": "^@earendil-works/pi-durable/",
+                "allowTypeImports": true,
+                "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
