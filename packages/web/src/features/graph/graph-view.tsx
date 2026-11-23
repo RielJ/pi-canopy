@@ -8,12 +8,13 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
-  useNodesInitialized,
   useReactFlow,
+  useReactFlowStoreApi,
   type Node,
 } from "@xyflow/react";
 import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -26,7 +27,7 @@ import {
   type ThreadFilter,
 } from "./filter";
 import { GraphContext, createGraphViewStore, type GraphContextValue } from "./graph-context";
-import { lineageOf, nextInDirection, type Direction } from "./graph-nav";
+import { focusViewport, lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
 import { NoThreadsMatch, NoThreadsYet } from "./graph-empty";
@@ -277,27 +278,15 @@ function Canvas({
     [focus, layout],
   );
   useEffect(() => {
-    view.setState({ focus: focusLineage });
-  }, [focusLineage, view]);
+    view.setState({ focus: focusLineage, focusId: focusLineage === null ? null : (focus ?? null) });
+  }, [focusLineage, focus, view]);
   const focusTitle = useGraphState(graph, (s) =>
     focusLineage === null || focus === undefined ? undefined : s.nodes.get(focus)?.title,
   );
-  // The first fit already frames the focus, so a deep link doesn't jump on load.
-  const [initialFit] = useState(() =>
-    focusLineage === null
-      ? FIT_VIEW_OPTIONS
-      : { ...FIT_VIEW_OPTIONS, nodes: [...focusLineage].map((id) => ({ id })) },
-  );
-  // Fit the focused lineage once the cards are measured, and again when the focus changes.
-  const initialized = useNodesInitialized();
-  useEffect(() => {
-    if (!initialized || focusLineage === null) return;
-    void flow.fitView({
-      ...FIT_VIEW_OPTIONS,
-      nodes: [...focusLineage].map((id) => ({ id })),
-      duration: reducedMotion() ? 0 : 200,
-    });
-  }, [initialized, focusLineage, flow]);
+  // A deep link with `?focus=` skips the mount fit: `useFocusCamera` places the camera, and a
+  // late fit would undo it.
+  const [fitOnMount] = useState(() => focusLineage === null);
+  useFocusCamera({ focus, lineage: focusLineage, positions: layout.positions });
 
   // Latest props for the stable context callbacks below.
   const latest = useRef({ layout, onOpenThread, onThreadActions, flow });
@@ -375,8 +364,8 @@ function Canvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             forceColorMode="dark"
-            fitView
-            fitViewOptions={initialFit}
+            fitView={fitOnMount}
+            fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.1}
             maxZoom={1.5}
             onlyRenderVisibleElements
@@ -427,6 +416,36 @@ function Canvas({
       </div>
     </GraphContext>
   );
+}
+
+/**
+ * `?focus=`: once the canvas has a size, centre the focused card at the zoom that fits its
+ * lineage, and again when the focus changes. The first move is instant, so a deep link doesn't
+ * drift on load. It waits on the size, not `useNodesInitialized`: with
+ * `onlyRenderVisibleElements` the off-screen cards are never measured, so that never turns true.
+ */
+function useFocusCamera({
+  focus,
+  lineage,
+  positions,
+}: {
+  focus: string | undefined;
+  lineage: ReadonlySet<string> | null;
+  positions: LayoutResult["positions"];
+}) {
+  const flow = useReactFlow();
+  const flowStore = useReactFlowStoreApi();
+  const sized = useStore(flowStore.viewportStore, (s) => s.width > 0 && s.height > 0);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!sized || lineage === null || focus === undefined) return;
+    const { width, height } = flowStore.viewportStore.getState();
+    const target = focusViewport({ focus, lineage, positions, width, height });
+    if (target === null) return;
+    const animate = moved.current && !reducedMotion();
+    moved.current = true;
+    void flow.setCenter(target.x, target.y, { zoom: target.zoom, duration: animate ? 200 : 0 });
+  }, [sized, lineage, focus, positions, flow, flowStore]);
 }
 
 function minimapColor(graph: GraphSync, id: string): string {

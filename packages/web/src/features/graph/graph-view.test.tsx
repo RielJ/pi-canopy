@@ -229,6 +229,9 @@ describe("GraphCanvas", () => {
       for (const name of [/^Head Root/, /^Thread Alpha/, /^Thread Gamma/]) {
         expect(card(name)).toHaveAttribute("data-emphasis", "normal");
       }
+      // The focused thread itself is marked, not only its lineage.
+      expect(card(/^Thread Gamma/)).toHaveAttribute("aria-current", "true");
+      expect(card(/^Thread Alpha/)).not.toHaveAttribute("aria-current");
       expect(screen.getByText(/^Lineage of/).parentElement).toHaveTextContent("Lineage of Gamma");
       await user.click(screen.getByRole("button", { name: "Show the whole graph" }));
       expect(onClearFocus).toHaveBeenCalledOnce();
@@ -236,12 +239,14 @@ describe("GraphCanvas", () => {
       setFocus(undefined);
       await waitFor(() => expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal"));
       expect(screen.queryByRole("button", { name: "Show the whole graph" })).toBeNull();
+      expect(card(/^Thread Gamma/)).not.toHaveAttribute("aria-current");
     });
 
     it("ignores a focus id that isn't on the graph", async () => {
       setup({}, "gone");
       await waitFor(() => expect(card(/^Draft Beta/)).toBeInTheDocument());
       expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
+      expect(document.querySelector("[aria-current]")).toBeNull();
       expect(screen.queryByRole("button", { name: "Show the whole graph" })).toBeNull();
     });
   });

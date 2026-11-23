@@ -19,6 +19,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const filter = useStore(view, (s) => s.filter);
   const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
   const active = useStore(view, (s) => s.activeId === id);
+  const focused = useStore(view, (s) => s.focusId === id);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -52,6 +53,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         node={node}
         emphasis={emphasis}
         tabbable={active}
+        focused={focused}
         buttonRef={buttonRef}
         onOpen={() => open(id)}
         onActions={() => actions(id)}

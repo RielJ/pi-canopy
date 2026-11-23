@@ -16,6 +16,8 @@ export type GraphViewState = {
   readonly filter: ThreadFilter;
   /** The lineage of the URL's `focus` thread; cards outside it are dimmed. Null: no focus. */
   readonly focus: ReadonlySet<string> | null;
+  /** The URL's `focus` thread itself, ringed on the canvas. Null: no focus. */
+  readonly focusId: string | null;
 };
 
 export function createGraphViewStore(): StoreApi<GraphViewState> {
@@ -25,6 +27,7 @@ export function createGraphViewStore(): StoreApi<GraphViewState> {
     focusPending: false,
     filter: {},
     focus: null,
+    focusId: null,
   }));
 }
 

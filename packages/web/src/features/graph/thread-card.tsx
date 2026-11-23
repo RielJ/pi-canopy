@@ -39,6 +39,7 @@ export function ThreadCard({
   node,
   emphasis,
   tabbable,
+  focused = false,
   buttonRef,
   onOpen,
   onActions,
@@ -48,6 +49,8 @@ export function ThreadCard({
   node: GraphNode;
   emphasis: Emphasis;
   tabbable: boolean;
+  /** The URL's `?focus=` thread: ringed and `aria-current`. */
+  focused?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   onOpen(): void;
   onActions(): void;
@@ -67,6 +70,7 @@ export function ThreadCard({
       tabIndex={tabbable ? 0 : -1}
       aria-label={threadAriaLabel(node)}
       data-emphasis={emphasis}
+      aria-current={focused ? "true" : undefined}
       onClick={onOpen}
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
@@ -86,6 +90,8 @@ export function ThreadCard({
             ? "border-foreground/40"
             : "border-border",
         emphasis === "dim" && "opacity-35",
+        // `?focus=`: a primary ring outside the border, so a Needs-you border still shows.
+        focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
     >
       <span className="flex h-4 items-center justify-between gap-2 text-[10px] leading-4">

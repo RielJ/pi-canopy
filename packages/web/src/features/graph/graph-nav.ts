@@ -1,5 +1,6 @@
 import type { GraphEdge } from "@pi-canopy/shared";
-import type { Point } from "./layout";
+import { getViewportForBounds } from "@xyflow/react";
+import { CARD_HEIGHT, CARD_WIDTH, type Point } from "./layout";
 
 /**
  * A thread's lineage: itself, everything upstream (parents and dependencies, transitively) and
@@ -73,4 +74,48 @@ export function nextInDirection({
     if (best === undefined || score < best.score) best = { id, score };
   }
   return best?.id;
+}
+
+/** `?focus=`'s zoom bounds: the canvas floor, and no closer than 1:1. */
+export const FOCUS_ZOOM = { min: 0.1, max: 1, padding: "8%" } as const;
+
+/**
+ * Where `?focus=<id>` puts the camera: the focused card at the centre, at the zoom that fits its
+ * whole lineage. Null until the canvas has a size, or when the card has no position.
+ */
+export function focusViewport({
+  focus,
+  lineage,
+  positions,
+  width,
+  height,
+}: {
+  focus: string;
+  lineage: ReadonlySet<string>;
+  positions: ReadonlyMap<string, Point>;
+  width: number;
+  height: number;
+}): { x: number; y: number; zoom: number } | null {
+  const center = positions.get(focus);
+  if (center === undefined || width <= 0 || height <= 0) return null;
+  const points = [...lineage].flatMap((id) => positions.get(id) ?? []);
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const bounds = {
+    x,
+    y,
+    width: Math.max(...xs) + CARD_WIDTH - x,
+    height: Math.max(...ys) + CARD_HEIGHT - y,
+  };
+  const { zoom } = getViewportForBounds(
+    bounds,
+    width,
+    height,
+    FOCUS_ZOOM.min,
+    FOCUS_ZOOM.max,
+    FOCUS_ZOOM.padding,
+  );
+  return { x: center.x + CARD_WIDTH / 2, y: center.y + CARD_HEIGHT / 2, zoom };
 }
