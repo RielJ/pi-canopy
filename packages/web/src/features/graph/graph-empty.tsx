@@ -1,4 +1,4 @@
-import { NetworkIcon, SearchXIcon } from "lucide-react";
+import { NetworkIcon, SearchXIcon, UnlinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -38,6 +38,24 @@ export function NoThreadsMatch({ onClear }: { onClear?: () => void }) {
           Clear filter
         </Button>
       )}
+    </Empty>
+  );
+}
+
+/** `/r/<id>` for a root that neither the roots list nor the graph has. */
+export function RootNotFound({ onShowAll }: { onShowAll: () => void }) {
+  return (
+    <Empty className="min-h-0 flex-1">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <UnlinkIcon />
+        </EmptyMedia>
+        <EmptyTitle>Root not found</EmptyTitle>
+        <EmptyDescription>It may have been deleted, or the link is wrong.</EmptyDescription>
+      </EmptyHeader>
+      <Button type="button" variant="outline" onClick={onShowAll}>
+        Show all roots
+      </Button>
     </Empty>
   );
 }

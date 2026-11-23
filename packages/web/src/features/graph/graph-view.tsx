@@ -30,7 +30,7 @@ import { GraphContext, createGraphViewStore, type GraphContextValue } from "./gr
 import { focusViewport, lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
-import { NoThreadsMatch, NoThreadsYet } from "./graph-empty";
+import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
 import { GraphFilter } from "./graph-filter";
 import { GraphViewToggle } from "./graph-view-toggle";
 import { GraphToolbar } from "./graph-toolbar";
@@ -111,7 +111,9 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         <GraphFilter filter={filter} onChange={setFilter} />
       </GraphToolbar>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
-        {view === "list" ? (
+        {rootMissing ? (
+          <RootNotFound onShowAll={() => showRoot(undefined)} />
+        ) : view === "list" ? (
           <ThreadList graph={graph} filter={filter} onClearFilter={() => setFilter({})} />
         ) : (
           <GraphCanvas
