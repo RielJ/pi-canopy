@@ -53,8 +53,8 @@ User decision (2026-11-23): React Query and shadcn/ui are required; zustand only
 | Image drop / paste / picker | `react-dropzone` | 20.2.1 | 20.6M | pick (M1.9) | Drop zone, picker and paste: v20 handles `paste` on its root with the same accept checks, so the composer has no paste listener of its own |
 | Image full-size view | shadcn `Dialog` | n/a | n/a | pick (M1.9) | No lightbox library needed |
 | Dates | `date-fns` | 4.4.0 | 127.2M | pick (M1.8) | "last activity" labels; `Intl.RelativeTimeFormat` may be enough |
-| Graph | `@xyflow/react` | 13.0.2 | 22.8M | later (M3) | Per spec |
-| Layout | `elkjs` | 0.12.1 | 22.1M | later (M3) | Runs in a worker |
+| Graph | `@xyflow/react` | 13.0.2 | 22.8M | installed (M3) | Per spec |
+| Layout | `elkjs` | 0.12.1 | 22.1M | installed (M3) | Runs in a worker |
 | Chat UI kit | `@assistant-ui/react` | 0.15 | 3.6M | rejected | Brings its own runtime and state model; ours is Durable's watch stream |
 
 ## Tests
