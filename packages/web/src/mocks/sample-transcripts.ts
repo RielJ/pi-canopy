@@ -175,6 +175,20 @@ export function sampleTranscripts(): Record<string, unknown> {
       t.assistant([
         text("Render through `createMemoryHistory` so each test picks its start path."),
       ]);
+      // What the server submits when a fork group settles (lifecycle.ts `synthesisText`).
+      t.user(
+        [
+          "[Fork settled] Every branch of this fork has finished. Their results:",
+          "### Spike: React Router data APIs: done\n\nLoaders work, but typed search params need a wrapper per route.\nSee the spike branch.",
+          "### Spike: Wouter: dropped (too small for nested layouts)",
+          "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
+        ].join("\n\n"),
+      );
+      t.assistant([
+        text(
+          "Both spikes point to TanStack Router: React Router needs a wrapper per route for typed search params, and Wouter was dropped for nested layouts.",
+        ),
+      ]);
     }),
     "t-auth": transcript((t) => {
       t.user("Wire cookie sessions with better-auth one-time tokens.");

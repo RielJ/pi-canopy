@@ -4,13 +4,16 @@ import {
   CircleAlertIcon,
   ChevronRightIcon,
   ClockIcon,
+  GitMergeIcon,
   RotateCcwIcon,
   UnplugIcon,
   type LucideIcon,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Fragment, memo, type ReactNode } from "react";
 import { InlineImages } from "./inline-images";
 import { Markdown } from "./markdown";
+import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
 import { ToolBlock } from "./tool-block";
 import {
   formatCount,
@@ -197,6 +200,60 @@ function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string })
   );
 }
 
+const OUTCOME: Record<SynthesisOutcome, { label: string; className: string }> = {
+  done: { label: "Done", className: "text-status-done" },
+  dropped: { label: "Dropped", className: "text-status-neutral" },
+  deleted: { label: "Deleted", className: "text-status-neutral" },
+};
+
+/**
+ * The parent's synthesis input after a fork settled: a quiet system row with one line per branch
+ * (title, outcome, first summary line), expandable to the full text the model received.
+ */
+function SynthesisRow({ branches, text }: { branches: readonly SynthesisBranch[]; text: string }) {
+  return (
+    <Collapsible
+      data-role="synthesis"
+      className="group/synth rounded-xl border border-dashed px-3 py-2.5 text-xs text-muted-foreground sm:px-4"
+    >
+      <div className="flex items-center gap-2">
+        <GitMergeIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="font-medium text-foreground/90">Fork settled</span>
+        <CollapsibleTrigger className="ml-auto flex min-h-8 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11 [@media(hover:hover)]:hover:text-foreground">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-3.5 transition-transform group-data-[state=open]/synth:rotate-90 motion-reduce:transition-none"
+          />
+          Full text
+        </CollapsibleTrigger>
+      </div>
+      {branches.length === 0 ? null : (
+        <ul aria-label="Settled branches" className="mt-1.5 flex flex-col gap-1 pl-5.5">
+          {branches.map((branch, index) => {
+            const outcome = OUTCOME[branch.outcome];
+            return (
+              <li key={`${index}-${branch.title}`} className="min-w-0 leading-relaxed">
+                <span className="font-medium text-foreground/90 [overflow-wrap:anywhere]">
+                  {branch.title}
+                </span>
+                <span className={cn("ml-1.5 whitespace-nowrap", outcome.className)}>
+                  · {outcome.label}
+                </span>
+                {branch.detail === "" ? null : (
+                  <span className="block truncate sm:ml-1.5 sm:inline">{branch.detail}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">
+        <Markdown text={text} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /** Every row kind except `live` (the run in flight reads its own store slice). */
 export const StaticRow = memo(function StaticRow({
   row,
@@ -218,6 +275,8 @@ export const StaticRow = memo(function StaticRow({
       return <QueuedRow mode={row.mode} text={row.text} />;
     case "failure":
       return <FailureRow>{row.text}</FailureRow>;
+    case "synthesis":
+      return <SynthesisRow branches={row.branches} text={row.text} />;
     default: {
       const exhaustive: never = row;
       return exhaustive;

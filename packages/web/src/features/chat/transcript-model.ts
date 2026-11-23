@@ -10,6 +10,7 @@ import type {
   TranscriptItem,
 } from "@earendil-works/pi-durable";
 import { Lexer, type Token } from "marked";
+import { parseSynthesis, type SynthesisBranch } from "./synthesis";
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 export type UserMessage = Extract<ModelMessage, { role: "user" }>;
@@ -49,7 +50,14 @@ export type TranscriptRow =
       readonly mode: "followUp" | "steer";
       readonly text: string;
     }
-  | { readonly kind: "failure"; readonly key: string; readonly text: string };
+  | { readonly kind: "failure"; readonly key: string; readonly text: string }
+  /** The parent's synthesis input after its fork group settled: a system row, not a bubble. */
+  | {
+      readonly kind: "synthesis";
+      readonly key: string;
+      readonly branches: readonly SynthesisBranch[];
+      readonly text: string;
+    };
 
 /** The Durable bookkeeping entries a transcript shows as a system line. */
 export type NoticeKind = "compaction" | "reset";
@@ -98,7 +106,13 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     }
     const message = firstMessage(entry);
     if (message?.role === "user") {
-      rows.push({ kind: "user", key, message });
+      const text = userText(message.content);
+      const branches = parseSynthesis(text);
+      rows.push(
+        branches === undefined
+          ? { kind: "user", key, message }
+          : { kind: "synthesis", key, branches, text },
+      );
     } else if (message?.role === "assistant") {
       const own = new Map<string, ToolResultMessage>();
       for (const part of message.content) {
@@ -150,6 +164,8 @@ export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
       return b.kind === "queued" && a.mode === b.mode && a.text === b.text;
     case "failure":
       return b.kind === "failure" && a.text === b.text;
+    case "synthesis":
+      return b.kind === "synthesis" && a.text === b.text;
     case "gap":
     case "earlier":
     case "live":
@@ -386,6 +402,15 @@ export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
         row: index,
         role: "user",
         label,
+        headings: NO_HEADINGS,
+        labelIsHeading: false,
+      });
+    } else if (row.kind === "synthesis") {
+      entries.push({
+        key: row.key,
+        row: index,
+        role: "user",
+        label: "Fork settled",
         headings: NO_HEADINGS,
         labelIsHeading: false,
       });

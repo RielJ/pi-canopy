@@ -192,6 +192,18 @@ describe("outlineOf", () => {
     expect(outline[1]?.headings.map((heading) => heading.text)).toEqual(["Setup", "Result"]);
   });
 
+  it("turns a fork synthesis input into one Fork settled line, not the message text", () => {
+    const text =
+      "[Fork settled] Every branch of this fork has finished. Their results:\n\n### A: done\n\nOk.";
+    const rows = toRows(itemsOf([userEntry(1, "go"), userEntry(2, text)]));
+    expect(rows[1]).toMatchObject({
+      kind: "synthesis",
+      branches: [{ title: "A", outcome: "done", detail: "Ok." }],
+      text,
+    });
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual(["go", "Fork settled"]);
+  });
+
   it("labels a reply with no text by its failure", () => {
     const failed = assistantMessage({ content: [], stopReason: "error", errorMessage: "529" });
     const outline = outlineOf(toRows(itemsOf([userEntry(1, "go"), assistantEntry(2, failed)])));

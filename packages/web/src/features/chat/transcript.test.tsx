@@ -7,7 +7,7 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 import type { ComponentProps } from "react";
@@ -71,7 +71,35 @@ function threadWithToolCall() {
   });
 }
 
+const SYNTHESIS = [
+  "[Fork settled] Every branch of this fork has finished. Their results:",
+  "### Branch A: done\n\nBranch A result: chose option A.",
+  "### Branch B: dropped",
+  "Synthesize these results for the user: what was decided, where branches disagree, and what to do next.",
+].join("\n\n");
+
 describe("Transcript", () => {
+  it("shows a fork synthesis input as a system row, not a bubble, with the text on demand", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(
+        threadView({ entries: [userEntry(1, "hi"), userEntry(2, SYNTHESIS)], docs: {} }),
+      ),
+    );
+    const row = (await screen.findByText("Fork settled")).closest("[data-role=synthesis]");
+    if (!(row instanceof HTMLElement)) throw new Error("no synthesis row");
+    expect(row.closest("[data-role=user]")).toBeNull();
+    const lines = within(row).getAllByRole("listitem", { hidden: true });
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Branch A· DoneBranch A result: chose option A.",
+      "Branch B· Dropped",
+    ]);
+    expect(screen.queryByText(SYNTHESIS)).toBeNull();
+    await userEvent.click(toolTrigger("Full text"));
+    expect(within(row).getByTestId("markdown")).toHaveTextContent("[Fork settled] Every branch");
+  });
+
   it("renders value plus ops as user and assistant messages", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);
