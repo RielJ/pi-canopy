@@ -3,6 +3,7 @@ import { ThreadModeSchema } from "../threads";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
 import {
+  BuildExecutionSchema,
   ChatListItemSchema,
   GraphEdgeSchema,
   GraphNodeSchema,
@@ -17,13 +18,16 @@ import {
  * HTTP API contracts (spec §5.4). Every path is under `/api` and needs `Authorization: Bearer`.
  * Every mutating body carries `requestId`. Schemas exist for every endpoint so later milestones
  * only implement them. M1 implements: GET/POST /roots, GET /threads, POST /threads/:id/messages,
- * POST /threads/:id/abort, PATCH /threads/:id, GET /models.
+ * POST /threads/:id/abort, PATCH /threads/:id, GET /models. W10 adds pull, split, reopen and the
+ * fork-group pull.
  */
 
 // ---- shared pieces ----
 
 const Text = z.string().trim().min(1);
 const Title = z.string().trim().min(1).max(200);
+/** Free text the agent reads (extra instructions, a split hint); bounded so it cannot flood the context. */
+const Instructions = z.string().trim().min(1).max(8000);
 
 /** `:id` path parameter. */
 export const ThreadParamsSchema = z.object({ id: z.string().min(1) });
@@ -135,11 +139,15 @@ export type SendMessageRequest = z.infer<typeof SendMessageRequestSchema>;
 export const SendMessageResponseSchema = AckResponseSchema;
 export type SendMessageResponse = AckResponse;
 
-/** POST /threads/:id/fork. No `anchorEntryId` means the latest entry. */
+/**
+ * POST /threads/:id/fork. No `anchorEntryId` means the latest entry. `execution` is written into
+ * the new branch's run settings (W10.4); without it the branch inherits.
+ */
 export const ForkRequestSchema = z.object({
   requestId: RequestIdSchema,
   anchorEntryId: z.string().min(1).optional(),
   title: Title,
+  execution: BuildExecutionSchema.optional(),
 });
 export type ForkRequest = z.infer<typeof ForkRequestSchema>;
 
@@ -157,8 +165,13 @@ export const AddBranchRequestSchema = z.object({
   title: Title,
   brief: Text,
   mode: ThreadModeSchema,
-  /** Sibling thread ids in the same fork group (FR-11). */
+  /**
+   * Thread ids the branch waits on. The dialog offers siblings in the same fork group only; the
+   * server accepts any FR-11 target (a live thread in the same root, not the branch's descendant).
+   */
   dependsOn: z.array(z.string().min(1)).optional(),
+  /** Written into the branch's run settings (W10.4); without it the branch inherits. */
+  execution: BuildExecutionSchema.optional(),
 });
 export type AddBranchRequest = z.infer<typeof AddBranchRequestSchema>;
 
@@ -181,6 +194,49 @@ export const CancelForkRequestSchema = z.object({ requestId: RequestIdSchema });
 export type CancelForkRequest = z.infer<typeof CancelForkRequestSchema>;
 
 /**
+ * POST /threads/:id/pull (W10.2): add `fromThreadId`'s summary to `:id` as one
+ * `canopy.pulled_summary` entry, without starting a run. Idempotent per source thread, also with a
+ * new `requestId`. 404 when either thread is unknown; 409 `conflict` when the source is not Done,
+ * has no summary, or is in another root.
+ */
+export const PullSummaryRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  fromThreadId: z.string().min(1),
+});
+export type PullSummaryRequest = z.infer<typeof PullSummaryRequestSchema>;
+
+/**
+ * POST /threads/:id/split (W10.4): Split with AI. Acknowledged at once; the splitter runs in the
+ * background and its proposals arrive by push as DRAFTs in the open fork group (one is created when
+ * none is open). Progress and failure show as `ForkGroupView.split`. Replay-safe by `requestId`;
+ * Retry sends a new one. No `anchorEntryId` means the latest entry. `execution` goes into every
+ * created branch's run settings.
+ */
+export const SplitRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  hint: Instructions.optional(),
+  anchorEntryId: z.string().min(1).optional(),
+  execution: BuildExecutionSchema.optional(),
+});
+export type SplitRequest = z.infer<typeof SplitRequestSchema>;
+
+/**
+ * POST /threads/:id/reopen (W10.5): make a Done branch active again, and reopen its fork group if
+ * it had settled (§12). When it completes again the parent gets a synthesis with only its changed
+ * summary. 404 unknown thread; 409 `conflict` when `ForkBranchView.canReopen` is false.
+ */
+export const ReopenRequestSchema = z.object({ requestId: RequestIdSchema });
+export type ReopenRequest = z.infer<typeof ReopenRequestSchema>;
+
+/**
+ * POST /forks/:groupId/pull (W10.5, "Pull N completed now"): pull every Done branch summary the
+ * parent has not pulled yet, as `canopy.pulled_summary` entries, without a reply. A no-op when
+ * there is none. 404 unknown group.
+ */
+export const PullForkGroupRequestSchema = z.object({ requestId: RequestIdSchema });
+export type PullForkGroupRequest = z.infer<typeof PullForkGroupRequestSchema>;
+
+/**
  * Per-thread run settings. `null` clears the thread override so the value inherits
  * root → global again.
  */
@@ -188,14 +244,24 @@ export const RunSettingsPatchSchema = z.object({
   model: ModelRefSchema.nullable().optional(),
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
   needsYouMode: NeedsYouModeSchema.nullable().optional(),
+  /** W10.3: Queued or Off-queue builds. */
+  buildExecution: BuildExecutionSchema.nullable().optional(),
+  /** W10.3: start the completion turn when a build run succeeds. Branches only. */
+  autoComplete: z.boolean().nullable().optional(),
+  /** W10.3: added to the agent's system context. */
+  extraInstructions: Instructions.nullable().optional(),
 });
 export type RunSettingsPatch = z.infer<typeof RunSettingsPatchSchema>;
 
-/** M1. PATCH /threads/:id. At least one field besides `requestId`. */
+/**
+ * M1. PATCH /threads/:id. At least one field besides `requestId`. A `mode` change records a
+ * mode-change entry (FR-4); the same mode is a no-op.
+ */
 export const PatchThreadRequestSchema = z
   .object({
     requestId: RequestIdSchema,
     title: Title.optional(),
+    mode: ThreadModeSchema.optional(),
     dependsOn: z.array(z.string().min(1)).optional(),
     archived: z.boolean().optional(),
     settings: RunSettingsPatchSchema.optional(),
@@ -203,6 +269,7 @@ export const PatchThreadRequestSchema = z
   .refine(
     (b) =>
       b.title !== undefined ||
+      b.mode !== undefined ||
       b.dependsOn !== undefined ||
       b.archived !== undefined ||
       b.settings !== undefined,
@@ -336,6 +403,38 @@ export const apiRoutes = {
     path: "/forks/:groupId/cancel",
     params: ForkGroupParamsSchema,
     body: CancelForkRequestSchema,
+    response: AckResponseSchema,
+  },
+  pull: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/pull",
+    params: ThreadParamsSchema,
+    body: PullSummaryRequestSchema,
+    response: AckResponseSchema,
+  },
+  split: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/split",
+    params: ThreadParamsSchema,
+    body: SplitRequestSchema,
+    response: AckResponseSchema,
+  },
+  reopen: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/reopen",
+    params: ThreadParamsSchema,
+    body: ReopenRequestSchema,
+    response: AckResponseSchema,
+  },
+  pullForkGroup: {
+    milestone: "later",
+    method: "POST",
+    path: "/forks/:groupId/pull",
+    params: ForkGroupParamsSchema,
+    body: PullForkGroupRequestSchema,
     response: AckResponseSchema,
   },
   patchThread: {

@@ -13,6 +13,7 @@ export function statusTone(status: ThreadStatus): StatusTone {
   switch (status.kind) {
     case "building":
     case "discussing":
+    case "splitting":
     case "completing":
       return "running";
     case "needs_you":
