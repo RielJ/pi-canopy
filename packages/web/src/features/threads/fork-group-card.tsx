@@ -108,7 +108,7 @@ export function ForkGroupCard({
       data-fork-group={group.id}
       className="@container flex flex-col gap-3 rounded-xl border border-accent-border bg-card p-3 text-card-foreground sm:p-4"
     >
-      <header className="flex min-w-0 items-center gap-2 pl-1">
+      <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-1">
         <h3 id={headingId} className="text-sm font-semibold tabular-nums">
           Fork · {group.settled}/{group.total} settled
         </h3>
@@ -208,7 +208,7 @@ function BranchRow({
         >
           {branch.title}
         </Link>
-        <span className="flex shrink-0 items-center justify-end gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2 @md:shrink-0">
           <ThreadStatusChip status={branch.status} />
           {onComplete === undefined || settled ? null : (
             <Button

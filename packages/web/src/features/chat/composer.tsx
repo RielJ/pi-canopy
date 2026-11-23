@@ -263,7 +263,7 @@ function Composer({
             {error}
           </p>
         )}
-        <div className="flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
+        <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             aria-label="Message text"
             placeholder={running ? "Queue a follow-up…" : "Discuss (parallel, off-queue)…"}
@@ -274,7 +274,7 @@ function Composer({
             onKeyDown={onKeyDown}
             enterKeyHint="send"
           />
-          <div className="flex items-center gap-1 p-1.5">
+          <div className="flex min-w-0 items-center gap-1 p-1.5">
             <Button
               type="button"
               variant="ghost"
@@ -285,13 +285,17 @@ function Composer({
             >
               <ImagePlusIcon />
             </Button>
-            {/* The only mode until build mode lands (M4.2), so a label, not a switch. */}
-            <span className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground">
+            {/* The only mode until build mode lands (M4.2), so a label, not a switch. A narrow
+                composer keeps the icon only, so Stop, Send and ⋯ never get pushed out. */}
+            <span
+              title="Discuss mode"
+              className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
+            >
               <SlidersHorizontalIcon aria-hidden className="size-4" />
-              Discuss
+              <span className="sr-only @sm:not-sr-only">Discuss</span>
             </span>
             {slots.leading}
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ml-auto flex shrink-0 items-center gap-1.5">
               {slots.trailing}
               {running ? (
                 <Button

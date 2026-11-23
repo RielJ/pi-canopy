@@ -136,7 +136,12 @@ export function Outline({
                     )}
                     onClick={() => onNavigate(moveOf(nav, item))}
                   >
-                    <span className={cn("min-w-0", user ? "line-clamp-2" : "truncate")}>
+                    <span
+                      className={cn(
+                        "min-w-0",
+                        user ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate",
+                      )}
+                    >
                       {item.label}
                     </span>
                   </button>
