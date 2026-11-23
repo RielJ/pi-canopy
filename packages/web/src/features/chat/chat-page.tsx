@@ -5,15 +5,21 @@ import {
   type SyncStatus,
   type ThreadSync,
 } from "@/features/sync";
-import { ForkGroupCardWithActions, ThreadActionsProvider } from "@/features/thread-actions";
+import {
+  CompleteBranchButton,
+  ForkGroupCardWithActions,
+  ThreadActionsMenu,
+  ThreadActionsProvider,
+} from "@/features/thread-actions";
 import { composerBanner, formatComposerBanner, type ForkGroupView } from "@pi-canopy/shared";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ChatTopBar } from "./chat-top-bar";
+import { ChatTopBar, useThreadItem } from "./chat-top-bar";
 import { ChatDropzone } from "./composer";
+import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 import { useOriginNotice } from "./origin-notice";
 import { JumpBar, Outline } from "./outline";
 import { Transcript } from "./transcript";
@@ -81,6 +87,7 @@ function ChatBody({
   const groups = useThreadForks(threadId);
   const banner = composerBanner(groups);
   const origin = useOriginNotice(threadId);
+  const thread = useThreadItem(threadId);
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -100,6 +107,17 @@ function ChatBody({
             store={sync.store}
             above={<JumpBar store={sync.store} />}
             banner={banner === null ? undefined : formatComposerBanner(banner)}
+            slots={{
+              leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
+              // On a phone Build and Done move into ⋯ (spec, Responsive).
+              trailing: (
+                <>
+                  <BuildButton className="hidden sm:inline-flex" />
+                  <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
+                </>
+              ),
+              menu: <ThreadActionsMenu thread={thread} />,
+            }}
           >
             <ChatTopBar
               threadId={threadId}
