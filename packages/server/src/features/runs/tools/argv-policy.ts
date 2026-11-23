@@ -1,0 +1,238 @@
+/**
+ * The `run` tool's argv allowlist (spec §8, §12.2). A command is allowed when it is:
+ *
+ * - a configured command (the root's `test` / `typecheck` argv), exactly, or with appended args
+ *   when the config says so;
+ * - `git <read subcommand> …` with no option before the subcommand and no option that writes a
+ *   file, runs a program, or reads outside the repo;
+ * - `rg …` with no option that runs a program, follows symlinks, or reads a file of patterns.
+ *
+ * argv goes to `execFile`-style spawn with no shell, so metacharacters (`;`, `|`, `$(…)`) reach the
+ * program as literal arguments. This check is the gate; `run-tool.ts` adds a real-path check for
+ * arguments that name existing files.
+ *
+ * Generic argv parsers (yargs-parser, minimist) are not used: they do not know which git or rg
+ * options take values or that git accepts abbreviated long options, so they would classify tokens
+ * wrongly. The checks below are conservative instead: they match option prefixes and every letter
+ * of a short-option cluster, and may reject an unusual but harmless spelling.
+ */
+import { posix } from "node:path";
+
+export type ConfiguredCommand = {
+  /** Shown to the model, e.g. "test". */
+  readonly name: string;
+  readonly argv: readonly [string, ...string[]];
+  /** `append`: the model may add arguments after `argv` (e.g. one test file). */
+  readonly extraArgs: "none" | "append";
+};
+
+export type RunAllowlist = {
+  readonly commands: readonly ConfiguredCommand[];
+};
+
+export type ArgvDecision =
+  | {
+      readonly ok: true;
+      readonly argv: readonly [string, ...string[]];
+      /** Arguments that may name a path; `run` checks the existing ones resolve inside the worktree. */
+      readonly pathArgs: readonly string[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
+export const GIT_SUBCOMMANDS = [
+  "log",
+  "show",
+  "diff",
+  "status",
+  "blame",
+  "ls-files",
+  "rev-parse",
+  "grep",
+] as const;
+type GitSubcommand = (typeof GIT_SUBCOMMANDS)[number];
+
+function isGitSubcommand(input: string): input is GitSubcommand {
+  return GIT_SUBCOMMANDS.some((name) => name === input);
+}
+
+type OptionRules = {
+  /** Long option names (without `--`) that are rejected, including any abbreviation of them. */
+  readonly long: readonly string[];
+  /** Short option letters rejected anywhere in a `-abc` cluster. */
+  readonly short: string;
+};
+
+/** Options every allowed git subcommand rejects. */
+const GIT_COMMON: OptionRules = {
+  long: [
+    "output", // log/show/diff: write the diff to a file
+    "ext-diff", // run diff.external
+    "no-index", // diff/grep: compare or search files outside the repository
+  ],
+  short: "",
+};
+
+const GIT_EXTRA: Readonly<Record<GitSubcommand, OptionRules>> = {
+  log: { long: [], short: "" },
+  show: { long: [], short: "" },
+  diff: { long: [], short: "" },
+  status: { long: [], short: "" },
+  "rev-parse": { long: [], short: "" },
+  blame: {
+    long: ["contents", "ignore-revs-file"], // read an arbitrary file
+    short: "S", // -S <revs-file>
+  },
+  "ls-files": { long: ["exclude-from"], short: "X" }, // read an arbitrary file
+  grep: {
+    long: ["open-files-in-pager", "file"], // run a pager program; read patterns from a file
+    short: "Of",
+  },
+};
+
+const RG_RULES: OptionRules = {
+  long: [
+    "pre", // run a preprocessor program per file
+    "pre-glob",
+    "hostname-bin", // run a program
+    "follow", // follow symlinks out of the worktree
+    "file", // read patterns from a file
+    "ignore-file", // read an arbitrary file
+  ],
+  short: "Lf",
+};
+
+/** Options whose next argument is a pattern, not a path. */
+const PATTERN_OPTIONS = new Set(["-e", "--regexp"]);
+
+function deniedOption(token: string, rules: OptionRules): string | undefined {
+  if (token.startsWith("--")) {
+    const name = token.slice(2).split("=", 1)[0] ?? "";
+    if (name === "") return undefined;
+    const hit = rules.long.find((denied) => denied.startsWith(name));
+    return hit === undefined ? undefined : `--${hit}`;
+  }
+  if (token.startsWith("-") && token.length > 1) {
+    const hit = Array.from(token.slice(1)).find((letter) => rules.short.includes(letter));
+    return hit === undefined ? undefined : `-${hit}`;
+  }
+  return undefined;
+}
+
+/** True when `token` is absolute or `..` climbs out of the working directory. */
+function escapesLexically(token: string): boolean {
+  if (token.startsWith("/") || token.startsWith("~") || token.includes("\\")) return true;
+  const normalized = posix.normalize(token);
+  return normalized === ".." || normalized.startsWith("../");
+}
+
+/**
+ * Walk `args`: reject denied options before `--`, reject positional arguments that are absolute or
+ * escape with `..`, and collect positional arguments as path candidates.
+ */
+function checkArgs(
+  args: readonly string[],
+  rules: OptionRules,
+):
+  | { readonly ok: true; readonly pathArgs: string[] }
+  | { readonly ok: false; readonly reason: string } {
+  const pathArgs: string[] = [];
+  let optionsEnded = false;
+  let nextIsPattern = false;
+  for (const token of args) {
+    if (nextIsPattern) {
+      nextIsPattern = false;
+      continue;
+    }
+    if (!optionsEnded && token === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && token.startsWith("-") && token !== "-") {
+      const denied = deniedOption(token, rules);
+      if (denied !== undefined)
+        return { ok: false, reason: `Option ${denied} is not allowed (${token}).` };
+      if (PATTERN_OPTIONS.has(token)) nextIsPattern = true;
+      continue;
+    }
+    if (escapesLexically(token)) {
+      return {
+        ok: false,
+        reason: `Argument "${token}" is an absolute path or leaves the worktree. Use repo-relative paths; pass a pattern starting with / via -e.`,
+      };
+    }
+    pathArgs.push(token);
+  }
+  return { ok: true, pathArgs };
+}
+
+function describeAllowlist(allowlist: RunAllowlist): string {
+  const configured = allowlist.commands.map(
+    (c) => `"${c.argv.join(" ")}"${c.extraArgs === "append" ? " [args]" : ""}`,
+  );
+  return [`git ${GIT_SUBCOMMANDS.join("|")}`, "rg", ...configured].join(", ");
+}
+
+export { describeAllowlist };
+
+function matchConfigured(
+  argv: readonly [string, ...string[]],
+  allowlist: RunAllowlist,
+): ArgvDecision | undefined {
+  for (const command of allowlist.commands) {
+    const prefixMatches = command.argv.every((part, index) => argv[index] === part);
+    if (!prefixMatches) continue;
+    if (argv.length === command.argv.length) return { ok: true, argv, pathArgs: [] };
+    if (command.extraArgs !== "append") continue;
+    const extra = checkArgs(argv.slice(command.argv.length), { long: [], short: "" });
+    if (!extra.ok) return extra;
+    return { ok: true, argv, pathArgs: extra.pathArgs };
+  }
+  return undefined;
+}
+
+/** Decide whether `run` may execute `argv`. */
+export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): ArgvDecision {
+  const [program, ...args] = argv;
+  if (program === undefined) return { ok: false, reason: "argv is empty." };
+  const full: readonly [string, ...string[]] = [program, ...args];
+  if (argv.some((token) => token.includes("\0")))
+    return { ok: false, reason: "argv contains a NUL byte." };
+
+  const configured = matchConfigured(full, allowlist);
+  if (configured !== undefined) return configured;
+
+  if (program === "git") {
+    const [subcommand, ...rest] = args;
+    if (subcommand === undefined) return { ok: false, reason: "git needs a subcommand." };
+    if (subcommand.startsWith("-")) {
+      return {
+        ok: false,
+        reason: `git options before the subcommand are not allowed (${subcommand}).`,
+      };
+    }
+    if (!isGitSubcommand(subcommand)) {
+      return {
+        ok: false,
+        reason: `git ${subcommand} is not allowed. Allowed: git ${GIT_SUBCOMMANDS.join(", ")}.`,
+      };
+    }
+    const extra = GIT_EXTRA[subcommand];
+    const checked = checkArgs(rest, {
+      long: [...GIT_COMMON.long, ...extra.long],
+      short: GIT_COMMON.short + extra.short,
+    });
+    if (!checked.ok) return checked;
+    return { ok: true, argv: full, pathArgs: checked.pathArgs };
+  }
+
+  if (program === "rg") {
+    const checked = checkArgs(args, RG_RULES);
+    if (!checked.ok) return checked;
+    return { ok: true, argv: full, pathArgs: checked.pathArgs };
+  }
+
+  return {
+    ok: false,
+    reason: `"${program}" is not allowed. Allowed: ${describeAllowlist(allowlist)}.`,
+  };
+}

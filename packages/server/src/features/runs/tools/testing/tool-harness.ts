@@ -1,0 +1,74 @@
+/**
+ * Drive the discuss tools through a real pi-durable harness on SQLite with the scripted provider:
+ * each `call` makes the model call one tool, then returns the stored tool-result message.
+ */
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import {
+  type Conversation,
+  createRegistry,
+  defineExtension,
+  type Harness,
+  type ToolRegistration,
+} from "@earendil-works/pi-durable";
+import { openSqliteHarness } from "@/lib/durable";
+import {
+  answer,
+  callTools,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+} from "@/lib/durable/testing/scripted-provider";
+
+const ctx = BACKGROUND_CONTEXT;
+
+type ToolArgs = Parameters<typeof toolCall>[1];
+
+export type ToolHarness = {
+  readonly harness: Harness;
+  readonly provider: ScriptedProvider;
+  readonly conversation: Conversation;
+  /** The model calls `name` with `args`; resolves to the stored tool result. */
+  readonly call: (name: string, args: ToolArgs) => Promise<ToolResultMessage>;
+  readonly close: () => Promise<void>;
+};
+
+export function resultText(message: ToolResultMessage): string {
+  return message.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("");
+}
+
+export async function openToolHarness(input: {
+  readonly dir: string;
+  readonly tools: readonly ToolRegistration[];
+}): Promise<ToolHarness> {
+  const provider = createScriptedProvider();
+  const registry = createRegistry();
+  registry.install(defineExtension({ name: "discuss-test", tools: [...input.tools] }));
+  const { harness } = await openSqliteHarness({
+    path: join(input.dir, "harness.sqlite"),
+    options: { models: provider.models, registry },
+    context: ctx,
+  });
+  harness.resume();
+  const conversation = await harness.root(ctx, { agent: { model: provider.model } });
+  let calls = 0;
+
+  async function call(name: string, args: ToolArgs): Promise<ToolResultMessage> {
+    calls += 1;
+    const callId = `call-${calls}`;
+    provider.enqueue(callTools(toolCall(name, args, callId)), answer("ok"));
+    const submission = await conversation.submit({ type: "input", content: `call ${name}` }, ctx);
+    const settled = await submission.wait(ctx);
+    if (settled.status !== "done")
+      throw new Error(`run did not finish: ${JSON.stringify(settled)}`);
+    const page = await conversation.entries({ order: "descending" }, 20, undefined, ctx);
+    for (const entry of page.items) {
+      const message = entry.model?.[0];
+      if (message?.role === "toolResult" && message.toolCallId === callId) return message;
+    }
+    throw new Error(`no tool result for ${callId}`);
+  }
+
+  return { harness, provider, conversation, call, close: () => harness.close(ctx) };
+}

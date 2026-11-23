@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { checkRunArgv, type RunAllowlist } from "./argv-policy";
+
+const allowlist: RunAllowlist = {
+  commands: [
+    { name: "test", argv: ["npm", "test", "--"], extraArgs: "append" },
+    { name: "typecheck", argv: ["npm", "run", "typecheck"], extraArgs: "none" },
+  ],
+};
+
+function reason(argv: string[]): string {
+  const decision = checkRunArgv(argv, allowlist);
+  if (decision.ok) throw new Error(`expected ${JSON.stringify(argv)} to be rejected`);
+  return decision.reason;
+}
+
+describe("checkRunArgv", () => {
+  it.each([
+    [["git", "log", "-5", "--oneline"]],
+    [["git", "show", "HEAD~1:src/a.ts"]],
+    [["git", "diff", "--stat", "HEAD~1"]],
+    [["git", "status", "--short"]],
+    [["git", "blame", "-L", "1,5", "src/a.ts"]],
+    [["git", "ls-files"]],
+    [["git", "rev-parse", "HEAD"]],
+    [["git", "grep", "-n", "-e", "/abs/pattern"]],
+    [["git", "log", "--follow", "--", "src/a.ts"]],
+    [["rg", "-n", "hello", "src"]],
+    [["rg", "--files"]],
+    [["npm", "test", "--"]],
+    [["npm", "test", "--", "src/a.test.ts"]],
+    [["npm", "run", "typecheck"]],
+  ])("allows %j", (argv) => {
+    expect(checkRunArgv(argv, allowlist)).toMatchObject({ ok: true, argv });
+  });
+
+  it.each([
+    [["rm", "-rf", "x"], "is not allowed"],
+    [["bash", "-c", "ls"], "is not allowed"],
+    [["/usr/bin/git", "log"], "is not allowed"],
+    [["npx", "vitest"], "is not allowed"],
+    [["git", "push"], "git push is not allowed"],
+    [["git", "commit", "-m", "x"], "git commit is not allowed"],
+    [["git", "checkout", "main"], "git checkout is not allowed"],
+    [["git", "config", "core.pager", "sh"], "git config is not allowed"],
+    [["git", "-c", "core.sshCommand=touch /tmp/pwned", "log"], "options before the subcommand"],
+    [["git", "-C", "/", "log"], "options before the subcommand"],
+    [["git", "--git-dir=/tmp/x", "log"], "options before the subcommand"],
+    [["git", "--exec-path=/tmp", "log"], "options before the subcommand"],
+    [["git", "log", "--output=/tmp/out"], "--output"],
+    [["git", "diff", "--output", "x.patch"], "--output"],
+    [["git", "log", "--out=/tmp/out"], "--output"],
+    [["git", "show", "--ext-diff"], "--ext-diff"],
+    [["git", "diff", "--no-index", "/etc/passwd", "x"], "--no-index"],
+    [["git", "grep", "-O", "x"], "-O"],
+    [["git", "grep", "--open-files-in-pager=sh", "x"], "--open-files-in-pager"],
+    [["git", "grep", "-f", "patterns.txt"], "-f"],
+    [["git", "blame", "--contents", "/etc/passwd", "a"], "--contents"],
+    [["git", "ls-files", "-X", "/etc/passwd"], "-X"],
+    [["git", "log", "--", "/etc/passwd"], "absolute path"],
+    [["git", "show", "../other-repo/file"], "leaves the worktree"],
+    [["rg", "--pre", "sh", "x"], "--pre"],
+    [["rg", "--pre=sh", "x"], "--pre"],
+    [["rg", "-L", "x"], "-L"],
+    [["rg", "-nL", "x"], "-L"],
+    [["rg", "--follow", "x"], "--follow"],
+    [["rg", "x", "/etc"], "absolute path"],
+    [["rg", "x", "~"], "absolute path"],
+    [["npm", "run", "typecheck", "--", "--watch"], "is not allowed"],
+    [["npm", "test", "--", "../../etc/passwd"], "leaves the worktree"],
+    [["npm", "install"], "is not allowed"],
+    [[], "empty"],
+  ])("rejects %j", (argv, message) => {
+    expect(reason(argv)).toContain(message);
+  });
+
+  it("treats shell metacharacters as literal arguments to the allowed program", () => {
+    // No shell: git receives ";", "rm", "-rf", "x" as arguments. `-rf` is a git-log option clash,
+    // not a second command; `run` proves end to end that nothing is removed.
+    const decision = checkRunArgv(["git", "log", ";", "rm", "-rf", "x"], allowlist);
+    expect(decision).toMatchObject({ ok: true, argv: ["git", "log", ";", "rm", "-rf", "x"] });
+  });
+});

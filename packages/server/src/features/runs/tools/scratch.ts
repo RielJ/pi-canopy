@@ -1,0 +1,148 @@
+/**
+ * Scratch worktrees for discuss threads (spec §12.2): one detached `git worktree` per thread at
+ * `<dataDir>/scratch/<rootId>/<threadId>`, created on the first `run` and removed when the thread
+ * settles. `run` works here so tests and builds never touch the user's checkout.
+ *
+ * Create is idempotent and survives a restart: an existing, registered worktree is reused as is.
+ */
+import { mkdir, rm, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import { capture } from "./exec";
+import type { CommitSha } from "./git-tree";
+
+export type ScratchTarget = {
+  /** The root repo the worktree belongs to. */
+  readonly repoPath: string;
+  readonly rootId: string;
+  readonly threadId: string;
+  /** Where a new worktree is checked out: the nearest build ancestor or the base. Ignored on reuse. */
+  readonly commit: CommitSha;
+};
+
+export type ScratchResult =
+  | { readonly ok: true; readonly path: string; readonly created: boolean }
+  | { readonly ok: false; readonly reason: string };
+
+export type ScratchWorktrees = {
+  readonly pathFor: (target: Pick<ScratchTarget, "rootId" | "threadId">) => string;
+  readonly ensure: (target: ScratchTarget, context: Context) => Promise<ScratchResult>;
+  readonly remove: (
+    target: Pick<ScratchTarget, "repoPath" | "rootId" | "threadId">,
+    context: Context,
+  ) => Promise<ScratchResult>;
+};
+
+const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const GIT_TIMEOUT_MS = 120_000;
+
+async function git(
+  repoPath: string,
+  args: readonly string[],
+  context: Context,
+): Promise<{ ok: boolean; out: string }> {
+  const result = await capture({
+    argv: ["git", ...args],
+    cwd: repoPath,
+    maxStdoutBytes: 4 * 1024 * 1024,
+    timeoutMs: GIT_TIMEOUT_MS,
+    context,
+  });
+  if (result.kind === "failed") return { ok: false, out: result.message };
+  return {
+    ok: result.exitCode === 0,
+    out: result.exitCode === 0 ? result.stdout.toString("utf8") : result.stderr,
+  };
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Paths of the worktrees `repoPath` has registered, from `git worktree list --porcelain -z`. */
+async function registeredWorktrees(repoPath: string, context: Context): Promise<Set<string>> {
+  const listed = await git(repoPath, ["worktree", "list", "--porcelain", "-z"], context);
+  const paths = new Set<string>();
+  if (!listed.ok) return paths;
+  for (const field of listed.out.split("\0")) {
+    if (field.startsWith("worktree ")) paths.add(resolve(field.slice("worktree ".length)));
+  }
+  return paths;
+}
+
+export function createScratchWorktrees(input: { readonly dataDir: string }): ScratchWorktrees {
+  const scratchRoot = resolve(input.dataDir, "scratch");
+  /** In-flight `ensure` per worktree path, so concurrent first `run`s create it once. */
+  const pending = new Map<string, Promise<ScratchResult>>();
+
+  function pathFor(target: Pick<ScratchTarget, "rootId" | "threadId">): string {
+    return join(scratchRoot, target.rootId, target.threadId);
+  }
+
+  function checkIds(target: Pick<ScratchTarget, "rootId" | "threadId">): string | undefined {
+    if (!SAFE_SEGMENT.test(target.rootId))
+      return `Invalid root id for a scratch path: "${target.rootId}".`;
+    if (!SAFE_SEGMENT.test(target.threadId))
+      return `Invalid thread id for a scratch path: "${target.threadId}".`;
+    return undefined;
+  }
+
+  async function create(
+    target: ScratchTarget,
+    path: string,
+    context: Context,
+  ): Promise<ScratchResult> {
+    const registered = await registeredWorktrees(target.repoPath, context);
+    if (registered.has(path) && (await isDirectory(path)))
+      return { ok: true, path, created: false };
+    // A registration without its directory, or a directory without a registration, is left over
+    // from a crash or a manual delete: clear both and create it fresh.
+    await git(target.repoPath, ["worktree", "prune"], context);
+    if (await isDirectory(path)) await rm(path, { recursive: true, force: true });
+    await mkdir(join(scratchRoot, target.rootId), { recursive: true });
+    const added = await git(
+      target.repoPath,
+      ["worktree", "add", "--detach", "--quiet", path, target.commit],
+      context,
+    );
+    if (!added.ok) return { ok: false, reason: `git worktree add failed: ${added.out.trim()}` };
+    return { ok: true, path, created: true };
+  }
+
+  async function ensure(target: ScratchTarget, context: Context): Promise<ScratchResult> {
+    const invalid = checkIds(target);
+    if (invalid !== undefined) return { ok: false, reason: invalid };
+    const path = pathFor(target);
+    const inFlight = pending.get(path);
+    if (inFlight !== undefined) return inFlight;
+    const created = create(target, path, context).finally(() => pending.delete(path));
+    pending.set(path, created);
+    return created;
+  }
+
+  async function remove(
+    target: Pick<ScratchTarget, "repoPath" | "rootId" | "threadId">,
+    context: Context,
+  ): Promise<ScratchResult> {
+    const invalid = checkIds(target);
+    if (invalid !== undefined) return { ok: false, reason: invalid };
+    const path = pathFor(target);
+    await pending.get(path)?.catch(() => undefined);
+    const registered = await registeredWorktrees(target.repoPath, context);
+    if (registered.has(path)) {
+      const removed = await git(target.repoPath, ["worktree", "remove", "--force", path], context);
+      if (!removed.ok)
+        return { ok: false, reason: `git worktree remove failed: ${removed.out.trim()}` };
+    }
+    // Cleanup must finish even if the caller's request was cancelled.
+    await rm(path, { recursive: true, force: true });
+    await git(target.repoPath, ["worktree", "prune"], BACKGROUND_CONTEXT);
+    return { ok: true, path, created: false };
+  }
+
+  return { pathFor, ensure, remove };
+}
