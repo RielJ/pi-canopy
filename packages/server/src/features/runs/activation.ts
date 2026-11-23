@@ -40,8 +40,8 @@ export function sendBlocker(
   if (thread.doc.archived) return { kind: "conflict", message: "The thread is archived" };
   const open = openDependencies(projection, thread).length;
   if (open > 0 && !startAnyway) {
-    const noun = open === 1 ? "dependency is" : "dependencies are";
-    return { kind: "waiting_on_sibling", message: `${open} ${noun} not Done` };
+    const noun = open === 1 ? "dependency isn't" : "dependencies aren't";
+    return { kind: "waiting_on_sibling", message: `${open} ${noun} Done` };
   }
   return null;
 }

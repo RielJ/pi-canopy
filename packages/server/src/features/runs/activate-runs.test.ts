@@ -236,7 +236,7 @@ describe("start anyway (W5.2)", () => {
     expect(refused.status).toBe(409);
     expect(ApiErrorSchema.parse(refused.json).error).toMatchObject({
       code: "waiting_on_sibling",
-      message: expect.stringContaining("1 dependency"),
+      message: "1 dependency isn't Done",
     });
     expect(projection.thread(apiId)?.doc.lifecycle).toBe("draft");
 

@@ -256,6 +256,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (!body.success) return apiError(400, "bad_request", body.error.message);
       state.sentMessages.push({ ...body.data, threadId: String(params.id) });
       if (state.failSends) return apiError(500, "internal", "The model provider is unavailable.");
+      // W5.1/W5.2 like the server: the first send activates a draft, unless it waits on a sibling.
+      const index = state.threads.findIndex((thread) => thread.id === String(params.id));
+      const target = state.threads[index];
+      if (target?.lifecycle === "draft") {
+        if (target.status.kind === "waiting_on_sibling" && body.data.startAnyway !== true) {
+          return apiError(409, "waiting_on_sibling", "1 dependency isn't Done");
+        }
+        state.threads[index] = { ...target, lifecycle: "active", status: { kind: "idle" } };
+      }
       if (options.fakeReplies !== undefined) {
         const threadId = String(params.id);
         void streamFakeReply({
