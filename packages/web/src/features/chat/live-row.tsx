@@ -1,0 +1,36 @@
+import { Spinner } from "@/components/ui/spinner";
+import { RotateCwIcon } from "lucide-react";
+import { AssistantParts } from "./message-rows";
+import { useLiveGeneration } from "./thread-context";
+import type { ToolResultMessage } from "./transcript-model";
+
+const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
+
+/**
+ * The run in flight: the partial answer as it streams, a retry notice, or a working indicator. It
+ * is the only row that reads `pi.live.generation`, so a token re-renders this row alone.
+ */
+export function LiveRow() {
+  const generation = useLiveGeneration();
+  const content = generation?.message?.content ?? [];
+  const retry = generation?.retry;
+  const streamingText = content.some((part) => part.type === "text" && part.text !== "");
+
+  return (
+    <article className="flex min-w-0 flex-col gap-3" data-role="assistant" aria-busy="true">
+      <AssistantParts content={content} results={NO_RESULTS} streaming />
+      {retry === undefined ? null : (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
+          <RotateCwIcon aria-hidden className="size-3.5" />
+          Retrying after an error (attempt {(generation?.attempt ?? 0) + 1}): {retry.error}
+        </p>
+      )}
+      {streamingText ? null : (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+          <Spinner className="size-3.5" />
+          Working…
+        </p>
+      )}
+    </article>
+  );
+}

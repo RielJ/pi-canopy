@@ -1,1 +1,1 @@
-export {};
+export { ChatPage } from "./chat-page";

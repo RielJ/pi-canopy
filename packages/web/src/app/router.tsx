@@ -6,6 +6,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   type RouterHistory,
 } from "@tanstack/react-router";
@@ -96,15 +97,7 @@ const rootDetailRoute = createRoute({
 const threadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId/t/$threadId",
-  component: function ThreadRoute() {
-    const { threadId } = threadRoute.useParams();
-    return (
-      <PlaceholderPanel title="Chat" milestone="M1.9">
-        The chat for thread <code className="font-mono text-foreground">{threadId}</code> lands in
-        M1.9.
-      </PlaceholderPanel>
-    );
-  },
+  component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 
 const routeTree = rootRoute.addChildren([

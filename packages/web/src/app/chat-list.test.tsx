@@ -138,6 +138,6 @@ describe("create root dialog", () => {
     expect(app.router.state.location.pathname).toBe(`/r/${root!.id}/t/${root!.id}`);
     expect(app.mock.state.createRootRequestIds).toHaveLength(1);
     expect(app.mock.state.createRootRequestIds[0]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await screen.findByText("Chat")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Conversation" })).toBeInTheDocument();
   });
 });

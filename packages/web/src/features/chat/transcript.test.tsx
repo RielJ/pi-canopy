@@ -1,0 +1,204 @@
+import { createThreadSync, type ThreadSync } from "@/features/sync";
+import {
+  assistantEntry,
+  assistantMessage,
+  threadView,
+  toolResultEntry,
+  userEntry,
+} from "@/mocks/thread-fixtures";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { VirtuosoMockContext } from "react-virtuoso";
+import { describe, expect, it, vi } from "vitest";
+import { Transcript } from "./transcript";
+
+/** Markdown renders per text, so a test can tell which message re-rendered. */
+const markdownRenders = vi.hoisted(() => new Map<string, number>());
+
+vi.mock("./markdown", () => ({
+  Markdown: ({ text }: { text: string }) => {
+    markdownRenders.set(text, (markdownRenders.get(text) ?? 0) + 1);
+    return <div data-testid="markdown">{text}</div>;
+  },
+}));
+
+/**
+ * Renders the transcript and waits for Virtuoso's first paint: it lists rows
+ * only after its timer-driven scroll to the last row. jsdom has no layout, so
+ * that scroll never "lands" and the list keeps `visibility: hidden`; role
+ * queries below pass `hidden: true` for that reason only.
+ */
+/** The tool block's trigger, found by its visible text (see renderTranscript). */
+function toolTrigger(text: string): HTMLElement {
+  const trigger = screen.getByText(text).closest("button");
+  if (trigger === null) throw new Error(`no tool trigger contains "${text}"`);
+  return trigger;
+}
+
+async function renderTranscript(sync: ThreadSync, firstText?: string) {
+  render(
+    <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+      <Transcript sync={sync} />
+    </VirtuosoMockContext.Provider>,
+  );
+  if (firstText !== undefined) await screen.findByText(firstText);
+}
+
+const finished = assistantMessage({
+  content: [
+    { type: "text", text: "Let me look." },
+    { type: "toolCall", id: "call-1", name: "bash", arguments: { command: "ls -la src" } },
+  ],
+  usage: { input: 1234, cacheWrite: 56, cacheRead: 78_900, output: 321 },
+  model: "claude-sonnet-test",
+});
+
+function threadWithToolCall() {
+  return threadView({
+    entries: [
+      userEntry(1, "What is in src?"),
+      assistantEntry(2, finished),
+      toolResultEntry(3, { toolCallId: "call-1", toolName: "bash", text: "app\nfeatures\nlib" }),
+    ],
+    docs: { "pi.live": {}, "pi.inbox": { items: [] } },
+  });
+}
+
+describe("Transcript", () => {
+  it("renders value plus ops as user and assistant messages", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    expect(screen.getByText("Loading the conversation…")).toBeInTheDocument();
+
+    act(() => sync.applyValue(threadView({ entries: [userEntry(1, "hi")], docs: {} })));
+    expect(await screen.findByText("hi")).toBeInTheDocument();
+
+    const reply = assistantMessage({ content: [{ type: "text", text: "Hello **there**" }] });
+    act(() => sync.applyOps([["p", ["entries"], 1, 0, [assistantEntry(2, reply)]]]));
+    const texts = screen.getAllByTestId("markdown").map((node) => node.textContent);
+    expect(texts).toEqual(["hi", "Hello **there**"]);
+  });
+
+  it("shows a usage footer with the model and token counts", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadWithToolCall());
+    await renderTranscript(sync, "Let me look.");
+
+    const footer = within(screen.getByLabelText("Usage"));
+    expect(footer.getByText("claude-sonnet-test")).toBeInTheDocument();
+    const figure = (label: string) => footer.getByText(label).nextElementSibling?.textContent;
+    expect(figure("Input")).toBe("1,234");
+    expect(figure("Cache write")).toBe("56");
+    expect(figure("Cache read")).toBe("78,900");
+    expect(figure("Output")).toBe("321");
+  });
+
+  it("collapses tool blocks by default and expands them on click", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadWithToolCall());
+    await renderTranscript(sync, "Let me look.");
+
+    const trigger = toolTrigger("ls -la src");
+    expect(trigger).toHaveTextContent(/bash\s*ls -la src\s*done/i);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Result")).toHaveTextContent(/app\s+features\s+lib/);
+    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"command": "ls -la src"');
+
+    await user.click(trigger);
+    expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
+  });
+
+  it("streams a running tool's output into its open block", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [userEntry(1, "go"), assistantEntry(2, finished)],
+        docs: {
+          "pi.live": {
+            run: { taskId: "task-1", inputs: [], turns: 1 },
+            tools: [{ callId: "call-1", name: "bash", status: "running", output: "app\n" }],
+          },
+        },
+      }),
+    );
+    await renderTranscript(sync, "Let me look.");
+
+    const trigger = toolTrigger("ls -la src");
+    expect(trigger).toHaveTextContent(/running/i);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Output so far")).toHaveTextContent("app");
+
+    act(() => sync.applyOps([["a", ["docs", "pi.live", "tools", 0, "output"], "features\n"]]));
+    expect(screen.getByLabelText("Output so far")).toHaveTextContent(/app\s+features/);
+  });
+
+  it("shows a failed run's reason, queued follow-ups and missed entries", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadView({ entries: [userEntry(1, "a"), userEntry(2, "b")] }));
+    sync.applyValue(
+      threadView({
+        entries: [userEntry(9, "after the gap")],
+        before: 8,
+        docs: {
+          "pi.live": {
+            runFailure: {
+              taskId: "task-2",
+              inputs: [],
+              reason: "model_error",
+              detail: "429 rate limited",
+            },
+          },
+          "pi.inbox": {
+            items: [
+              { id: 5, mode: "followUp", content: "and then?", createdAt: 1, submissionId: "s1" },
+            ],
+          },
+        },
+      }),
+    );
+    await renderTranscript(sync, "after the gap");
+
+    expect(screen.getByText("Some messages were missed while offline.")).toBeInTheDocument();
+    expect(screen.getByRole("alert", { hidden: true })).toHaveTextContent(
+      "The model request failed. 429 rate limited",
+    );
+    expect(screen.getByText("and then?")).toBeInTheDocument();
+    expect(screen.getByText("Queued follow-up")).toBeInTheDocument();
+  });
+
+  it("re-renders only the live row when a token arrives", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [userEntry(1, "first question"), assistantEntry(2, finished)],
+        docs: { "pi.live": { run: { taskId: "task-3", inputs: [], turns: 1 } } },
+      }),
+    );
+    await renderTranscript(sync, "first question");
+    const partial = assistantMessage({ content: [{ type: "text", text: "Stre" }] });
+    act(() =>
+      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+    );
+    expect(screen.getByText("Stre")).toBeInTheDocument();
+
+    markdownRenders.clear();
+    for (const token of ["am", "ing", " on"]) {
+      act(() =>
+        sync.applyOps([
+          ["a", ["docs", "pi.live", "generation", "message", "content", 0, "text"], token],
+        ]),
+      );
+    }
+
+    expect(screen.getByText("Streaming on")).toBeInTheDocument();
+    expect(markdownRenders.get("first question")).toBeUndefined();
+    expect(markdownRenders.get("Let me look.")).toBeUndefined();
+    expect([...markdownRenders.keys()]).toEqual(["Stream", "Streaming", "Streaming on"]);
+  });
+});

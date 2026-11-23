@@ -43,7 +43,7 @@ User decision (2026-11-23): React Query and shadcn/ui are required; zustand only
 | UI kit | shadcn/ui | n/a | n/a | pick (M1.8) | Per spec §6.8 |
 | Toasts | `sonner` | 2.0.8 | 61.9M | pick (M1.8) | shadcn's toast |
 | Markdown | `streamdown` | 2.8.0 | 12.1M | pick (M1.9) | Vercel's drop-in `react-markdown` replacement built for streaming LLM output (unterminated blocks, GFM, Shiki). Fallback: `react-markdown` 10.1 (61.6M) + `remark-gfm` (76.9M) + `@shikijs/rehype` (1.4M) |
-| Highlighting | `shiki` | 4.6.0 | 42.6M | pick (M1.9) | Comes with streamdown |
+| Highlighting | `shiki` + `@streamdown/code` | 4.6.0 + 2.0.1 | 42.6M + 3.76M | pick (M1.9) | streamdown 2.8 highlights only through a `plugins.code` plugin; `@streamdown/code` is Vercel's official one (deps: `shiki` ^4.6.0 only; peer React 18/19). Loaded on the first closed fence; Shiki loads each grammar and theme on first use |
 | Long transcript | `react-virtuoso` | 4.18 | 5.4M | pick (M1.9) | Built for chat: reverse scroll and stick-to-bottom. `@tanstack/react-virtual` (47.3M) is the headless alternative |
 | Stick to bottom | `use-stick-to-bottom` | 1.1.6 | 7.0M | alternative | Used by shadcn's AI Elements; only if not using virtuoso |
 | Autosize composer | `react-textarea-autosize` | 8.5.9 | 13.5M | pick (M1.9) | |
