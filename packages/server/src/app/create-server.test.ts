@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { Agent, type IncomingMessage, request } from "node:http";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
@@ -47,6 +48,94 @@ describe("boot and shutdown", () => {
 
     const second = await boot({ port: 0 });
     expect(second.owner).toBe(first.owner);
+  });
+
+  it("close() ends a keep-alive connection whose response is still streaming", async () => {
+    // A response that never ends, like a live run stream.
+    const endless: ServerFeature = {
+      name: "endless",
+      routes: ({ api }) => {
+        api.get("/endless", () => {
+          const body = new ReadableStream<Uint8Array>({
+            start: (controller) => controller.enqueue(new TextEncoder().encode("data: 1\n\n")),
+          });
+          return new Response(body, { headers: { "content-type": "text/event-stream" } });
+        });
+      },
+    };
+    const server = await boot({ port: 0, features: [endless] });
+    const { port } = await server.listen();
+    const { token } = await pair(server);
+    const agent = new Agent({ keepAlive: true });
+    const req = request({
+      host: "127.0.0.1",
+      port,
+      agent,
+      path: "/api/endless",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    req.on("error", () => {});
+    const responded = new Promise<IncomingMessage>((resolve) => req.once("response", resolve));
+    req.end();
+    const res = await responded;
+    expect(res.statusCode).toBe(200);
+    res.on("error", () => {});
+    res.resume();
+    // The connection is active, not idle: `http.Server.close()` alone waits for the response forever.
+
+    const started = Date.now();
+    const timedOut = Symbol("timed out");
+    let timer: NodeJS.Timeout | undefined;
+    const result = await Promise.race([
+      server.close(),
+      new Promise<typeof timedOut>((resolve) => {
+        timer = setTimeout(() => resolve(timedOut), 1000);
+      }),
+    ]);
+    clearTimeout(timer);
+    agent.destroy();
+    expect(result).not.toBe(timedOut);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  const SQLITE_FILES = [
+    "auth.sqlite",
+    "harness.sqlite",
+    "harness.sqlite-wal",
+    "harness.sqlite-shm",
+  ] as const;
+
+  /** Mode bits of every `*.sqlite*` file in the data dir, after checking the expected ones exist. */
+  async function sqliteModes(): Promise<{ modes: Record<string, number>; files: string[] }> {
+    const dataDir = join(dir, "data");
+    const files = (await readdir(dataDir)).filter((name) => name.includes(".sqlite"));
+    expect(files).toEqual(expect.arrayContaining([...SQLITE_FILES]));
+    const modes = Object.fromEntries(
+      await Promise.all(
+        files.map(async (name) => [name, (await stat(join(dataDir, name))).mode & 0o777] as const),
+      ),
+    );
+    return { modes, files };
+  }
+
+  it("creates every SQLite file (database, -wal, -shm) owner-only", async () => {
+    const server = await boot();
+    await pair(server);
+    const { modes, files } = await sqliteModes();
+    expect(modes).toEqual(Object.fromEntries(files.map((name) => [name, 0o600])));
+  });
+
+  it("makes SQLite files an older build left 0644 owner-only", async () => {
+    const dataDir = join(dir, "data");
+    await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    for (const name of SQLITE_FILES) {
+      await writeFile(join(dataDir, name), "");
+      await chmod(join(dataDir, name), 0o644);
+    }
+    const server = await boot();
+    await pair(server);
+    const { modes, files } = await sqliteModes();
+    expect(modes).toEqual(Object.fromEntries(files.map((name) => [name, 0o600])));
   });
 
   it("refuses two features that both provide the harness env", async () => {

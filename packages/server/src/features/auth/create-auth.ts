@@ -14,6 +14,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { bearer } from "better-auth/plugins/bearer";
 import { oneTimeToken } from "better-auth/plugins/one-time-token";
 import type { Logger } from "pino";
+import { preparePrivateSqliteFile } from "@/lib/private-sqlite-file";
 import type { AuthSecret } from "./secret";
 
 /** better-auth routes live under this path; `/api/*` session checks skip it. */
@@ -82,10 +83,11 @@ export type OpenedAuth = {
   readonly close: () => void;
 };
 
-/** Open `auth.sqlite` at `path`, run better-auth's migrations, and build the auth instance. */
+/** Open `auth.sqlite` at `path` (owner-only, 0600), run better-auth's migrations, and build the auth instance. */
 export async function openAuth(
   input: Omit<AuthOptionsInput, "database"> & { readonly path: string },
 ): Promise<OpenedAuth> {
+  await preparePrivateSqliteFile(input.path);
   const database = new DatabaseSync(input.path);
   try {
     const options = authOptions({ ...input, database });
