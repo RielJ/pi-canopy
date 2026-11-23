@@ -34,6 +34,7 @@ export {
   type ThreadRuntime,
 } from "./derive-status";
 export { createThreadsFeature, type ThreadsFeature } from "./feature";
+export { forkGroupViews } from "./fork-views";
 export {
   type LocatedForkGroup,
   type ProjectedThread,

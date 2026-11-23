@@ -7,8 +7,12 @@
  * - Frames: JSON text validated with `ClientMessageSchema`. A bad frame gets a `bad_message` error
  *   and the socket stays open. A frame over `maxPayloadBytes` closes it with `WS_CLOSE.messageTooBig`
  *   (`ws` does it).
- * - Topics: `thread` relays the Durable conversation view watch (`thread-topic.ts`); `graph` sends
- *   `graph.patch` built from projection changes, coalesced per event-loop turn (`graph.ts`).
+ * - Topics: `thread` relays the Durable conversation view watch (`thread-topic.ts`), and sends
+ *   `thread.forks` (the thread's fork group views, `forkGroupViews`) right after the first
+ *   `thread.value`, then after any projection change that alters them (each flush recomputes every
+ *   thread sub and sends only a list whose JSON differs from the last one sent, so a `remove`
+ *   change, which no longer knows its parent, cannot be missed); `graph` sends `graph.patch` built
+ *   from projection changes (`graph.ts`). Both are coalesced per event-loop turn.
  * - Backpressure: after every send, a socket whose unwritten bytes passed `maxBufferedBytes` is
  *   closed with `WS_CLOSE.slowConsumer`; the client reconnects and resumes with `from`. Unwritten
  *   bytes are counted from `send` until its write callback, so the frame just sent always counts.
@@ -35,7 +39,7 @@ import type { Logger } from "pino";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { ServerFeature } from "@/app/feature";
 import { type CanopyAuth, getSessionFromRequest } from "@/features/auth";
-import type { ThreadProjection, ThreadsFeature } from "@/features/threads";
+import { forkGroupViews, type ThreadProjection, type ThreadsFeature } from "@/features/threads";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
@@ -68,6 +72,8 @@ type ThreadSub = {
   /** Set once the watch is open; a sub removed before that stops the watch when it arrives. */
   handle: ConversationWatch | undefined;
   removed: boolean;
+  /** The JSON of the last `thread.forks` groups sent; undefined until the first one. */
+  forksSent: string | undefined;
 };
 
 type GraphSub = {
@@ -194,7 +200,10 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       }
 
       server.on("upgrade", onUpgrade);
-      const unsubscribe = projection.subscribe(() => hub.graphChanged());
+      const unsubscribe = projection.subscribe(() => {
+        hub.graphChanged();
+        hub.forksChanged();
+      });
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
 
@@ -234,6 +243,7 @@ function createHub({
 }) {
   const context = BACKGROUND_CONTEXT;
   let graphFlush: NodeJS.Immediate | undefined;
+  let forksFlush: NodeJS.Immediate | undefined;
 
   function send(client: Client, message: ServerMessage): void {
     if (client.ws.readyState !== client.ws.OPEN) return;
@@ -305,7 +315,13 @@ function createHub({
       client.subs.delete(key);
       return;
     }
-    const sub: ThreadSub = { kind: "thread", topic, handle: undefined, removed: false };
+    const sub: ThreadSub = {
+      kind: "thread",
+      topic,
+      handle: undefined,
+      removed: false,
+      forksSent: undefined,
+    };
     client.subs.set(key, sub);
     const handle = await openThreadRelay({
       harness,
@@ -314,7 +330,9 @@ function createHub({
       context,
       sink: {
         value: (value) => {
-          if (!sub.removed) send(client, { type: "thread.value", id: topic.id, value });
+          if (sub.removed) return;
+          send(client, { type: "thread.value", id: topic.id, value });
+          sendForks(client, sub);
         },
         ops: (ops) => {
           if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
@@ -337,6 +355,15 @@ function createHub({
     }
     sub.handle = handle;
     if (sub.removed) void handle.stop();
+  }
+
+  /** Send the sub's `thread.forks` if it differs from the last one sent (always, the first time). */
+  function sendForks(client: Client, sub: ThreadSub): void {
+    const groups = forkGroupViews(projection, sub.topic.id);
+    const json = JSON.stringify(groups);
+    if (json === sub.forksSent) return;
+    sub.forksSent = json;
+    send(client, { type: "thread.forks", id: sub.topic.id, groups });
   }
 
   async function subscribeGraph(client: Client, topic: GraphTopic): Promise<void> {
@@ -435,6 +462,20 @@ function createHub({
       });
     },
 
+    forksChanged(): void {
+      if (forksFlush !== undefined) return;
+      forksFlush = setImmediate(() => {
+        forksFlush = undefined;
+        for (const client of clients) {
+          for (const sub of client.subs.values()) {
+            // Before its first thread.value a sub has sent nothing; that value sends the first list.
+            if (sub.kind !== "thread" || sub.removed || sub.forksSent === undefined) continue;
+            sendForks(client, sub);
+          }
+        }
+      });
+    },
+
     heartbeat(): void {
       for (const client of clients) {
         if (!client.alive) {
@@ -450,6 +491,7 @@ function createHub({
 
     async closeAll(graceMs: number): Promise<void> {
       if (graphFlush !== undefined) clearImmediate(graphFlush);
+      if (forksFlush !== undefined) clearImmediate(forksFlush);
       const sockets = [...clients].map((client) => client.ws);
       const closed = sockets.map(
         (ws) =>

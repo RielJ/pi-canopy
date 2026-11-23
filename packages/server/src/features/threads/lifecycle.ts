@@ -93,6 +93,16 @@ export async function completionRequestInTx(tx: Tx, threadId: string): Promise<s
 }
 
 /**
+ * Why `POST /threads/:id/complete` cannot start a completion turn for `row` now, or null when it
+ * can. The one rule behind both `startCompletionInTx` and `ForkBranchView.canComplete`.
+ */
+export function completionBlocker(row: ThreadDoc | undefined): string | null {
+  if (row === undefined || row.deletedAt !== undefined) return "No such thread";
+  if (row.lifecycle !== "active") return `A ${row.lifecycle} branch cannot be completed`;
+  return null;
+}
+
+/**
  * Start (or restart, after a failed summary) the completion turn of an active branch. Returns
  * `unchanged` when a turn with this `requestId` is already in progress (a retried request).
  */
@@ -105,13 +115,8 @@ export async function startCompletionInTx(
     readonly deps: LifecycleDeps;
   },
 ): Promise<LifecycleOutcome> {
-  const row = await readRow(tx, input.deps.known, input.threadId);
-  if (row === undefined || row.deletedAt !== undefined) {
-    return { kind: "conflict", message: "No such thread" };
-  }
-  if (row.lifecycle !== "active") {
-    return { kind: "conflict", message: `A ${row.lifecycle} branch cannot be completed` };
-  }
+  const blocker = completionBlocker(await readRow(tx, input.deps.known, input.threadId));
+  if (blocker !== null) return { kind: "conflict", message: blocker };
   const completions = await tx.doc(Completions);
   if (completions.active[input.threadId] === input.requestId) return { kind: "unchanged" };
   completions.active[input.threadId] = input.requestId;

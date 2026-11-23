@@ -1,0 +1,45 @@
+/**
+ * `ForkGroupView`s of a parent thread for `thread.forks` (FR-8, FR-10): its `canopy.forks` groups in
+ * creation order, each with one row per branch in group order.
+ *
+ * - `status` is the projection's `deriveStatus` (FR-12).
+ * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
+ *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
+ * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
+ *   and `total` count the rows shown, so the view always satisfies `ForkGroupViewSchema`.
+ */
+import { type ForkBranchView, type ForkGroupView, isSettledLifecycle } from "@pi-canopy/shared";
+import { completionBlocker } from "./lifecycle";
+import type { ThreadProjection } from "./projection";
+
+export function forkGroupViews(
+  projection: Pick<ThreadProjection, "forkGroups" | "thread" | "status">,
+  threadId: string,
+): ForkGroupView[] {
+  return projection.forkGroups(threadId).map((group) => {
+    const branches: ForkBranchView[] = [];
+    let settled = 0;
+    for (const id of group.branchIds) {
+      const row = projection.thread(id)?.doc;
+      const status = projection.status(id);
+      if (row === undefined || row.deletedAt !== undefined || status === undefined) continue;
+      if (row.kind === "head") continue;
+      if (isSettledLifecycle(row.lifecycle)) settled += 1;
+      branches.push({
+        id,
+        title: row.title,
+        kind: row.kind,
+        status,
+        canComplete: completionBlocker(row) === null,
+      });
+    }
+    return {
+      id: group.id,
+      anchorEntryId: group.anchorEntryId,
+      state: group.state,
+      settled,
+      total: branches.length,
+      branches,
+    };
+  });
+}
