@@ -1,6 +1,7 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { GraphView } from "@/features/graph";
 
+const allRootsRoute = getRouteApi("/app/");
 const rootDetailRoute = getRouteApi("/app/r/$rootId");
 
 /** Right-click on a card. M2's thread actions menu replaces this no-op. */
@@ -11,10 +12,12 @@ function onThreadActions(_threadId: string) {}
  * the graph feature, so they never reach the initial chunk or the chat view.
  */
 export function GraphRoute() {
-  return <GraphView onThreadActions={onThreadActions} />;
+  const search = allRootsRoute.useSearch();
+  return <GraphView search={search} onThreadActions={onThreadActions} />;
 }
 
 export function RootGraphRoute() {
   const { rootId } = rootDetailRoute.useParams();
-  return <GraphView rootId={rootId} onThreadActions={onThreadActions} />;
+  const search = rootDetailRoute.useSearch();
+  return <GraphView rootId={rootId} search={search} onThreadActions={onThreadActions} />;
 }

@@ -2,11 +2,39 @@
 
 .thread-graph {
   --xy-background-color: var(--background);
-  --xy-minimap-background-color: var(--card);
+  /* A faint dot grid: the text colour at 11%. */
+  --xy-background-pattern-dots-color-default: color-mix(
+    in oklab,
+    var(--foreground) 14%,
+    transparent
+  );
+  --xy-minimap-background-color: var(--background);
+  --xy-minimap-mask-background-color: color-mix(in oklab, var(--background) 70%, transparent);
+  --xy-minimap-mask-stroke-color: var(--border);
   --xy-controls-button-background-color: var(--card);
   --xy-controls-button-background-color-hover: var(--muted);
   --xy-controls-button-color: var(--foreground);
   --xy-controls-button-border-color: var(--border);
+}
+
+.thread-graph .react-flow__minimap {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.thread-graph .react-flow__controls {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+/* Below a tablet's width the minimap covers cards; pan and pinch instead. */
+@media (max-width: 767px) {
+  .thread-graph .react-flow__minimap {
+    display: none;
+  }
 }
 
 /* Cards move to their new layout position; React Flow sets the transform. */

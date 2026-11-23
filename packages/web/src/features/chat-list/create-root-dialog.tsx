@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { apiErrorCode, errorMessage } from "@/lib/api";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CreateRootRequestSchema } from "@pi-canopy/shared";
+import { CreateRootRequestSchema, type CreateRootResponse } from "@pi-canopy/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -51,9 +51,12 @@ function toRequest(values: CreateRootFormValues): CreateRootInput {
 export function CreateRootDialog({
   open,
   onOpenChange,
+  onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Runs after a root is created, instead of opening its HEAD chat. */
+  onCreated?: (root: CreateRootResponse) => void;
 }) {
   const navigate = useNavigate();
   const createRoot = useCreateRoot();
@@ -73,9 +76,14 @@ export function CreateRootDialog({
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const { root } = await createRoot.mutateAsync(toRequest(values));
+      const created = await createRoot.mutateAsync(toRequest(values));
+      const { root } = created;
       close(false);
       toast.success(`Started “${root.title}”`);
+      if (onCreated !== undefined) {
+        onCreated(created);
+        return;
+      }
       // The HEAD thread's id is the root id (spec §5.2).
       await navigate({
         to: "/r/$rootId/t/$threadId",

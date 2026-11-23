@@ -2,6 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { useGraphNode } from "@/features/sync";
+import { matchesFilter } from "./filter";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { ThreadCard } from "./thread-card";
@@ -15,8 +16,10 @@ const HANDLE_CLASS = "!pointer-events-none !opacity-0";
 export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const { graph, view, highlight, open, actions, move } = useGraphContext();
   const node = useGraphNode(graph, id);
-  const emphasis = useNodeEmphasis(view, id);
+  const filter = useStore(view, (s) => s.filter);
+  const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
   const active = useStore(view, (s) => s.activeId === id);
+  const focused = useStore(view, (s) => s.focusId === id);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -50,6 +53,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         node={node}
         emphasis={emphasis}
         tabbable={active}
+        focused={focused}
         buttonRef={buttonRef}
         onOpen={() => open(id)}
         onActions={() => actions(id)}

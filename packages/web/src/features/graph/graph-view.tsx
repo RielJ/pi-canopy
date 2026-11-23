@@ -5,27 +5,39 @@ import {
   Background,
   Controls,
   MiniMap,
+  Panel,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useReactFlowStoreApi,
   type Node,
 } from "@xyflow/react";
-import { NetworkIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphState, useGraphSubscription, type GraphSync } from "@/features/sync";
+import {
+  activeFilterCount,
+  keptKey,
+  keptThreadIds,
+  matchesFilter,
+  type ThreadFilter,
+} from "./filter";
 import { GraphContext, createGraphViewStore, type GraphContextValue } from "./graph-context";
-import { lineageOf, nextInDirection, type Direction } from "./graph-nav";
+import { focusViewport, lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
+import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
+import { GraphFilter } from "./graph-filter";
+import { GraphViewToggle } from "./graph-view-toggle";
+import { GraphToolbar } from "./graph-toolbar";
+import { useRoots } from "./queries";
+import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
+import { ThreadList } from "./thread-list";
+import { useMediaQuery } from "./use-media-query";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 
@@ -37,53 +49,147 @@ const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
 export type GraphViewProps = {
   /** One root's graph; omit for every root side by side. */
   rootId?: string;
+  /** The route's search params: thread filter, view and focus (W8). */
+  search?: GraphSearch;
   /** Right-click (or the context-menu key) on a card. Thread actions menu, filled in by M2. */
   onThreadActions?: (threadId: string) => void;
 };
 
-/** The graph of one root, or of all roots (spec §6.7). Click opens the chat. */
-export function GraphView({ rootId, onThreadActions }: GraphViewProps) {
+/** The graph page (spec §6.7, W8): the toolbar over one root's graph, or all roots. */
+export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewProps) {
   const navigate = useNavigate();
   const graph = useGraphSubscription(rootId);
+  const roots = useRoots();
+  const headTitle = useGraphState(graph, (s) =>
+    rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
+  );
+  const graphLoaded = useGraphState(graph, (s) => s.loaded);
+  const rootMissing =
+    rootId !== undefined &&
+    graphLoaded &&
+    headTitle === undefined &&
+    roots.data !== undefined &&
+    !roots.data.some((root) => root.id === rootId);
+
+  /** Another root keeps the filter and the view; focus belongs to one root's thread. */
+  const showRoot = (target: string | undefined) => {
+    const { focus: _focus, ...kept } = search;
+    void (target === undefined
+      ? navigate({ to: "/", search: kept })
+      : navigate({ to: "/r/$rootId", params: { rootId: target }, search: kept }));
+  };
+
+  const { view: viewParam, focus, ...filter } = search;
+  // Phones default to the list (W8); `view=graph` or `view=list` in the URL wins.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const defaultView: GraphViewMode = phone ? "list" : "graph";
+  const view = viewParam ?? defaultView;
+
+  /** Search changes replace the history entry: a reload keeps them, Back skips each keystroke. */
+  const setSearch = (next: GraphSearch) => {
+    const search = compactSearch(next);
+    void (rootId === undefined
+      ? navigate({ to: "/", search, replace: true })
+      : navigate({ to: "/r/$rootId", params: { rootId }, search, replace: true }));
+  };
+  const setFilter = (next: ThreadFilter) => setSearch({ ...next, view: viewParam, focus });
+  // Only a view that differs from this screen's default goes in the URL.
+  const setView = (next: GraphViewMode) =>
+    setSearch({ ...search, view: next === defaultView ? undefined : next });
+
   return (
-    <GraphCanvas
-      // A new root gets a fresh canvas, so it fits the view again.
-      key={graph.key}
-      graph={graph}
-      onOpenThread={(node) =>
-        void navigate({
-          to: "/r/$rootId/t/$threadId",
-          params: { rootId: node.rootId, threadId: node.id },
-        })
-      }
-      onThreadActions={onThreadActions}
-    />
+    <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
+      <GraphToolbar
+        rootId={rootId}
+        roots={roots.data}
+        currentRootTitle={headTitle}
+        rootMissing={rootMissing}
+        onSelectRoot={showRoot}
+        onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
+      >
+        <GraphViewToggle view={view} onChange={setView} />
+        <GraphFilter filter={filter} onChange={setFilter} />
+      </GraphToolbar>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+        {rootMissing ? (
+          <RootNotFound onShowAll={() => showRoot(undefined)} />
+        ) : view === "list" ? (
+          <ThreadList graph={graph} filter={filter} onClearFilter={() => setFilter({})} />
+        ) : (
+          <GraphCanvas
+            // A new root gets a fresh canvas, so it fits the view again.
+            key={graph.key}
+            graph={graph}
+            filter={filter}
+            onClearFilter={() => setFilter({})}
+            focus={focus}
+            onClearFocus={() => setSearch({ ...search, focus: undefined })}
+            onOpenThread={(node) =>
+              void navigate({
+                to: "/r/$rootId/t/$threadId",
+                params: { rootId: node.rootId, threadId: node.id },
+              })
+            }
+            onThreadActions={onThreadActions}
+          />
+        )}
+      </div>
+    </div>
   );
 }
+
+const NO_FILTER: ThreadFilter = {};
+/** W8: below this width the list is the default view. */
+const PHONE_QUERY = "(max-width: 640px)";
 
 type Layout = LayoutResult & { readonly edges: ThreadFlowEdge[] };
 
 /** The canvas for one graph subscription, without routing; tests render this. */
 export function GraphCanvas({
   graph,
+  filter = NO_FILTER,
+  onClearFilter,
+  focus,
+  onClearFocus,
   onOpenThread,
   onThreadActions,
 }: {
   graph: GraphSync;
+  /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
+  filter?: ThreadFilter;
+  onClearFilter?: () => void;
+  /** A thread id: fit its ancestors and descendants and dim the rest (W8 "Lineage & graph"). */
+  focus?: string;
+  onClearFocus?: () => void;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
   const topology = useGraphState(graph, (s) => s.topology);
+  const hideSettled = filter.hideSettled === true;
+  // "Hide settled" is the one filter that changes topology: a thread settling under it is a
+  // layout change, so the kept set (as a string) is a layout input. Off, this is always "".
+  const kept = useGraphState(graph, (s) => keptKey(keptThreadIds(s.nodes, { hideSettled })));
+  const anyMatch = useGraphState(graph, (s) => {
+    if (activeFilterCount(filter) === 0) return true;
+    for (const node of s.nodes.values()) if (matchesFilter(node, filter)) return true;
+    return s.nodes.size === 0;
+  });
   const [layout, setLayout] = useState<Layout | null>(null);
 
-  // Layout runs on topology changes only (spec §6.7): a status change never moves a card.
+  // Layout runs on topology changes only (spec §6.7): a status change never moves a card, and
+  // the dimming filters never rerun it.
   useEffect(() => {
     if (!loaded) return;
     let current = true;
-    const { nodes, edges } = graph.store.getState();
-    const flowEdges = [...edges.values()].map((edge): ThreadFlowEdge => ({
+    const state = graph.store.getState();
+    const keep = keptThreadIds(state.nodes, { hideSettled });
+    const nodes = [...state.nodes.values()].filter((node) => keep?.has(node.id) ?? true);
+    const edges = [...state.edges.values()].filter(
+      (edge) => (keep?.has(edge.source) ?? true) && (keep?.has(edge.target) ?? true),
+    );
+    const flowEdges = edges.map((edge): ThreadFlowEdge => ({
       id: edge.id,
       type: "thread",
       source: edge.source,
@@ -95,15 +201,14 @@ export function GraphCanvas({
       ariaRole: "presentation",
       domAttributes: { "aria-hidden": true },
     }));
-    void layoutGraph({ elk: layoutEngine(), nodes: nodes.values(), edges: edges.values() }).then(
-      (result) => {
-        if (current) setLayout({ ...result, edges: flowEdges });
-      },
-    );
+    void layoutGraph({ elk: layoutEngine(), nodes, edges }).then((result) => {
+      if (current) setLayout({ ...result, edges: flowEdges });
+    });
     return () => {
       current = false;
     };
-  }, [graph, loaded, topology]);
+    // `kept` is read through `keep`; it is here so a change to the kept set reruns the layout.
+  }, [graph, loaded, topology, hideSettled, kept]);
 
   if (error !== undefined) {
     return (
@@ -121,24 +226,16 @@ export function GraphCanvas({
       </div>
     );
   }
-  if (layout.positions.size === 0) {
-    return (
-      <Empty className="min-h-0 flex-1">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <NetworkIcon />
-          </EmptyMedia>
-          <EmptyTitle>No threads yet</EmptyTitle>
-          <EmptyDescription>Threads you fork appear here as a graph.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
+  if (!anyMatch) return <NoThreadsMatch onClear={onClearFilter} />;
+  if (layout.positions.size === 0) return <NoThreadsYet />;
   return (
     <ReactFlowProvider>
       <Canvas
         graph={graph}
         layout={layout}
+        filter={filter}
+        focus={focus}
+        onClearFocus={onClearFocus}
         onOpenThread={onOpenThread}
         onThreadActions={onThreadActions}
       />
@@ -149,16 +246,50 @@ export function GraphCanvas({
 function Canvas({
   graph,
   layout,
+  filter,
+  focus,
+  onClearFocus,
   onOpenThread,
   onThreadActions,
 }: {
   graph: GraphSync;
   layout: Layout;
+  filter: ThreadFilter;
+  focus: string | undefined;
+  onClearFocus: (() => void) | undefined;
   onOpenThread(node: { id: string; rootId: string }): void;
   onThreadActions?: (threadId: string) => void;
 }) {
   const flow = useReactFlow<ThreadFlowNode, ThreadFlowEdge>();
-  const [view] = useState(createGraphViewStore);
+  const [view] = useState(() => {
+    const store = createGraphViewStore();
+    store.setState({ filter });
+    return store;
+  });
+  // The route hands over a fresh object each render; only a different filter re-renders the cards.
+  useEffect(() => {
+    if (JSON.stringify(view.getState().filter) !== JSON.stringify(filter)) {
+      view.setState({ filter });
+    }
+  }, [filter, view]);
+  // `focus`: the thread's lineage among the laid-out cards. An id that isn't on this graph is no
+  // focus, so a stale link never dims everything.
+  const focusLineage = useMemo(
+    () =>
+      focus !== undefined && layout.positions.has(focus) ? lineageOf(focus, layout.edges) : null,
+    [focus, layout],
+  );
+  useEffect(() => {
+    view.setState({ focus: focusLineage, focusId: focusLineage === null ? null : (focus ?? null) });
+  }, [focusLineage, focus, view]);
+  const focusTitle = useGraphState(graph, (s) =>
+    focusLineage === null || focus === undefined ? undefined : s.nodes.get(focus)?.title,
+  );
+  // A deep link with `?focus=` skips the mount fit: `useFocusCamera` places the camera, and a
+  // late fit would undo it.
+  const [fitOnMount] = useState(() => focusLineage === null);
+  useFocusCamera({ focus, lineage: focusLineage, positions: layout.positions });
+
   // Latest props for the stable context callbacks below.
   const latest = useRef({ layout, onOpenThread, onThreadActions, flow });
   useEffect(() => {
@@ -235,7 +366,7 @@ function Canvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             forceColorMode="dark"
-            fitView
+            fitView={fitOnMount}
             fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.1}
             maxZoom={1.5}
@@ -250,6 +381,30 @@ function Canvas({
             aria-label="Thread graph"
           >
             <Background gap={24} size={1} />
+            {focusTitle === undefined ? null : (
+              <Panel position="top-left" className="!m-2">
+                <div className="flex max-w-[min(28rem,calc(100vw-4rem))] items-center gap-1 rounded-lg border bg-card py-1 pr-1 pl-3 text-xs shadow-sm">
+                  <span className="truncate">
+                    <span className="text-muted-foreground">Lineage of </span>
+                    <span dir="auto" className="font-medium">
+                      {focusTitle}
+                    </span>
+                  </span>
+                  {onClearFocus === undefined ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Show the whole graph"
+                      onClick={onClearFocus}
+                      className="shrink-0"
+                    >
+                      <XIcon />
+                    </Button>
+                  )}
+                </div>
+              </Panel>
+            )}
             <Controls showInteractive={false} />
             <MiniMap<ThreadFlowNode>
               pannable
@@ -265,9 +420,42 @@ function Canvas({
   );
 }
 
+/**
+ * `?focus=`: once the canvas has a size, centre the focused card at the zoom that fits its
+ * lineage, and again when the focus changes. The first move is instant, so a deep link doesn't
+ * drift on load. It waits on the size, not `useNodesInitialized`: with
+ * `onlyRenderVisibleElements` the off-screen cards are never measured, so that never turns true.
+ */
+function useFocusCamera({
+  focus,
+  lineage,
+  positions,
+}: {
+  focus: string | undefined;
+  lineage: ReadonlySet<string> | null;
+  positions: LayoutResult["positions"];
+}) {
+  const flow = useReactFlow();
+  const flowStore = useReactFlowStoreApi();
+  const sized = useStore(flowStore.viewportStore, (s) => s.width > 0 && s.height > 0);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!sized || lineage === null || focus === undefined) return;
+    const { width, height } = flowStore.viewportStore.getState();
+    const target = focusViewport({ focus, lineage, positions, width, height });
+    if (target === null) return;
+    const animate = moved.current && !reducedMotion();
+    moved.current = true;
+    void flow.setCenter(target.x, target.y, { zoom: target.zoom, duration: animate ? 200 : 0 });
+  }, [sized, lineage, focus, positions, flow, flowStore]);
+}
+
 function minimapColor(graph: GraphSync, id: string): string {
   const tone = edgeTone(graph.store.getState().nodes.get(id)?.status);
-  return tone === "neutral" ? "var(--muted-foreground)" : `var(--status-${tone})`;
+  // Neutral cards stay quiet on the dark minimap so the coloured ones stand out.
+  return tone === "neutral"
+    ? "color-mix(in oklab, var(--foreground) 22%, transparent)"
+    : `var(--status-${tone})`;
 }
 
 function reducedMotion(): boolean {

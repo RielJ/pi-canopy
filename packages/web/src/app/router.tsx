@@ -1,4 +1,5 @@
 import { AuthGate, PairPage } from "@/features/auth";
+import type { GraphSearch, StatusGroup } from "@/features/graph";
 import { SyncProvider } from "@/features/sync";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -11,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
 import { RoutePending } from "./route-pending";
+import { z } from "zod";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -51,9 +53,54 @@ const appRoute = createRoute({
   },
 });
 
+/**
+ * The graph routes' search params (W8): thread filter, view and focus. The values are listed here
+ * rather than imported, because a runtime import of `@/features/graph` would pull React Flow and
+ * ELK into the initial chunk. The type checks below keep the two lists equal.
+ */
+const STATUS_GROUP_VALUES = [
+  "needs_you",
+  "running",
+  "queued",
+  "waiting",
+  "ready",
+  "idle",
+  "done",
+  "dropped",
+  "archived",
+  "failed",
+] as const satisfies readonly StatusGroup[];
+type MissingStatusGroup = Exclude<StatusGroup, (typeof STATUS_GROUP_VALUES)[number]>;
+const everyStatusGroupListed: [MissingStatusGroup] extends [never] ? true : never = true;
+
+/** A hand-typed `?status=running` means a list of one. */
+const oneOrMany = <T extends z.ZodType>(item: T) =>
+  z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(item));
+
+/** A bad value drops that one param instead of failing the route. */
+const GraphSearchSchema = z.object({
+  q: z.string().optional().catch(undefined),
+  status: oneOrMany(z.enum(STATUS_GROUP_VALUES)).optional().catch(undefined),
+  mode: oneOrMany(z.enum(["discuss", "build"]))
+    .optional()
+    .catch(undefined),
+  hideSettled: z.literal(true).optional().catch(undefined),
+  view: z.enum(["graph", "list"]).optional().catch(undefined),
+  focus: z.string().min(1).optional().catch(undefined),
+});
+
+function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
+  void everyStatusGroupListed;
+  const { q, status, mode, hideSettled, view, focus } = GraphSearchSchema.parse(search);
+  // Every key, even when undefined: the router spreads this over the raw params, so a key left
+  // out here would keep its unvalidated value. The URL drops undefined keys when it serializes.
+  return { q, status, mode, hideSettled, view, focus };
+}
+
 const graphRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
+  validateSearch: validateGraphSearch,
   component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
 });
 
@@ -72,6 +119,7 @@ const chatsRoute = createRoute({
 const rootDetailRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId",
+  validateSearch: validateGraphSearch,
   component: lazyRouteComponent(() => import("./graph-route"), "RootGraphRoute"),
 });
 
