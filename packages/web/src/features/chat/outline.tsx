@@ -211,13 +211,20 @@ export function OutlineSheet({
 
 /**
  * Floating over the transcript, just above the composer: the phone's outline button and, while
- * the reader is scrolled up, "↓ Latest".
+ * the reader is scrolled up, "↓ Latest". While Latest shows, the bar sits on a band of page
+ * colour that fades upward, so scrolled text passes under the band, never under a button.
  */
 export function JumpBar({ store }: { store: StoreApi<ThreadState> }) {
   const nav = useRequiredNav();
   const atBottom = useStore(nav.store, (state) => state.atBottom);
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-full mx-auto flex w-full max-w-3xl items-center justify-between px-4 pb-2 [&>*]:pointer-events-auto">
+    <div
+      data-band={atBottom ? undefined : ""}
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-full mx-auto flex w-full max-w-3xl items-center justify-between px-4 pb-2 [&>*]:pointer-events-auto",
+        !atBottom && "bg-linear-to-t from-background from-65% to-transparent pt-5",
+      )}
+    >
       <OutlineSheet store={store} className="lg:hidden" />
       {atBottom ? null : (
         <Button

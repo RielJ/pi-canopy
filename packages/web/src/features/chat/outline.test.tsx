@@ -4,7 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
-import { Outline, OutlineSheet } from "./outline";
+import { JumpBar, Outline, OutlineSheet } from "./outline";
 import { createTranscriptNav, TranscriptNavContext, type TranscriptNav } from "./transcript-nav";
 
 const plan = assistantMessage({
@@ -156,5 +156,30 @@ describe("OutlineSheet", () => {
     await user.click(within(dialog).getByRole("button", { name: /Just an answer/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(state.nav.scrollToRow).toHaveBeenCalledWith(1));
+  });
+});
+
+describe("JumpBar", () => {
+  it("puts Latest on an opaque band while the reader is scrolled up, and drops both at the bottom", async () => {
+    const user = userEvent.setup();
+    const state = setup();
+    render(
+      <TranscriptNavContext value={state.nav}>
+        <JumpBar store={state.sync.store} />
+      </TranscriptNavContext>,
+    );
+    expect(screen.queryByRole("button", { name: "Latest" })).toBeNull();
+
+    act(() => state.nav.store.setState({ atBottom: false }));
+    const latest = screen.getByRole("button", { name: "Latest" });
+    const bar = latest.parentElement;
+    expect(bar).toHaveAttribute("data-band");
+    expect(bar).toHaveClass("from-background");
+    await user.click(latest);
+    expect(state.nav.scrollToLatest).toHaveBeenCalled();
+
+    act(() => state.nav.store.setState({ atBottom: true }));
+    expect(screen.queryByRole("button", { name: "Latest" })).toBeNull();
+    expect(bar).not.toHaveAttribute("data-band");
   });
 });
