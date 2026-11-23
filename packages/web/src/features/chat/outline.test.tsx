@@ -157,6 +157,25 @@ describe("OutlineSheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(state.nav.scrollToRow).toHaveBeenCalledWith(1));
   });
+
+  it("scrolls only the list, so the title and close button stay in view", async () => {
+    const user = userEvent.setup();
+    const state = setup();
+    render(
+      <TranscriptNavContext value={state.nav}>
+        <OutlineSheet store={state.sync.store} />
+      </TranscriptNavContext>,
+    );
+    await user.click(screen.getByRole("button", { name: "Outline" }));
+    const dialog = await screen.findByRole("dialog", { name: "Outline" });
+    const scroller = dialog.querySelector("[data-outline-scroller]");
+    if (!(scroller instanceof HTMLElement)) throw new Error("no outline scroller");
+    expect(dialog).not.toHaveClass("overflow-y-auto");
+    expect(scroller).toHaveClass("overflow-y-auto");
+    expect(within(scroller).getByRole("button", { name: /Make a plan/ })).toBeVisible();
+    expect(scroller).not.toContainElement(within(dialog).getByRole("heading", { name: "Outline" }));
+    expect(scroller).not.toContainElement(within(dialog).getByRole("button", { name: "Close" }));
+  });
 });
 
 describe("JumpBar", () => {

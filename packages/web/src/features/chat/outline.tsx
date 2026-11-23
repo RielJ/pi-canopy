@@ -183,7 +183,7 @@ export function OutlineSheet({
       </SheetTrigger>
       <SheetContent
         side="left"
-        className="w-[85%] max-w-xs gap-2 overflow-y-auto bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        className="w-[85%] max-w-xs gap-2 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         onCloseAutoFocus={() => {
           const move = pending.current;
           pending.current = null;
@@ -194,7 +194,12 @@ export function OutlineSheet({
           <SheetTitle className="text-sm font-normal text-muted-foreground">Outline</SheetTitle>
           <SheetDescription className="sr-only">Jump to a message or heading.</SheetDescription>
         </SheetHeader>
-        <div className="px-2">
+        {/* Only the list scrolls: the title and the close button stay put while the sheet
+            scrolls the active item into view. */}
+        <div
+          data-outline-scroller=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2"
+        >
           <Outline
             store={store}
             title={false}

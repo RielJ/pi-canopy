@@ -36,7 +36,7 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
       <InlineImages images={userImages(message.content)} label="from you" />
       {text === "" ? null : (
         <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
-          <Markdown text={text} />
+          <Markdown text={text} typed />
         </div>
       )}
     </div>
