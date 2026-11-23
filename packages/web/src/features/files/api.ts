@@ -1,28 +1,5 @@
 import { API_BASE, ApiRequestError } from "@/lib/api";
-import { z } from "zod";
-
-// TODO(shared): replace both schemas with `FileViewSchema` and `ApiErrorSchema` from
-// `@pi-canopy/shared` once the files contract (W10.7) is merged.
-
-/** GET /threads/:id/files?path= (W10.7): a file read from the thread's tool directory. */
-export const FileViewSchema = z.object({
-  path: z.string(),
-  content: z.string(),
-  truncated: z.boolean(),
-  binary: z.boolean(),
-  size: z.int().min(0),
-  source: z.enum(["worktree", "repo"]),
-});
-export type FileView = z.infer<typeof FileViewSchema>;
-
-/** The error body of the files route: `ambiguous` lists the matching repo-relative paths. */
-const FileErrorSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    candidates: z.array(z.string()).optional(),
-  }),
-});
+import { ApiErrorSchema, FileViewSchema, type FileView } from "@pi-canopy/shared";
 
 /** What the viewer shows for a path: the file, or why there is none. */
 export type FileResult =
@@ -79,7 +56,7 @@ export async function fetchFile({
     });
   }
 
-  const failure = FileErrorSchema.safeParse(json);
+  const failure = ApiErrorSchema.safeParse(json);
   if (failure.success) {
     const { code, message, candidates } = failure.data.error;
     if (response.status === 404 && code === "not_found") return { kind: "not_found", message };
