@@ -1,6 +1,6 @@
 /**
  * M1.6 live smoke: one real discuss turn on Anthropic through the full server (auth, models,
- * threads, runs) with the user's pi credentials. Skipped unless `PI_CANOPY_LIVE=1`, so `npm test`
+ * threads, runs) with the user's pi credentials. Skipped unless `PI_CANOPY_LIVE=1`, so `pnpm test`
  * stays offline. Prints usage numbers only; never prints credentials.
  *
  * Budget: one short turn. The test fails if the turn read more than `PROMPT_TOKEN_CAP` prompt

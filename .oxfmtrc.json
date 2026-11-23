@@ -2,5 +2,5 @@
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 100,
   "sortPackageJson": false,
-  "ignorePatterns": [".plans/**", ".agents/**", ".pi/**", "AGENTS.md", "package-lock.json"]
+  "ignorePatterns": [".plans/**", ".agents/**", ".pi/**", "AGENTS.md", "pnpm-lock.yaml"]
 }

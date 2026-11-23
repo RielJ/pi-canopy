@@ -16,7 +16,9 @@ Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`,
 
 If a proven, widely used library does the job, use it instead of writing your own. Check weekly downloads and recent releases with `npm view <pkg>` (or the npm page) and name the numbers in your report. Node built-ins count as proven. Write your own only when no such library fits, and say why. Checked picks per area are in `.plans/libraries.md`; start there and update it when a choice changes.
 
-Subagents never edit `package.json` while others run in parallel: ask the orchestrator to add the dependency.
+The package manager is pnpm (workspaces in `pnpm-workspace.yaml`, lockfile `pnpm-lock.yaml`). Node stays at 24 via fnm.
+
+Subagents never edit `package.json` while others run in parallel: ask the orchestrator to add the dependency. The orchestrator runs `pnpm add --filter @pi-canopy/<pkg> <dep>@<version>` (add `-D` for a dev dependency) and declares every package a workspace imports in that workspace's own `package.json`: pnpm does not hoist, so an undeclared import fails.
 
 ## Skills per area
 
@@ -41,10 +43,10 @@ Full layout: spec §6.1. oxlint `no-restricted-imports` enforces the import boun
 
 The user asked for this (2026-11-23). It overrides the global "never commit unless asked" rule for slice work in this repo. Pushing still needs an explicit ask.
 
-- Commit each slice once its checks pass: `npm run typecheck`, `npm run lint`, `npm test`, and `npx oxfmt --check <your paths>`.
+- Commit each slice once its checks pass: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and `pnpm exec oxfmt --check <your paths>` (or `just check`).
 - Commit only the paths your slice owns. Other agents work in the same tree, so never run `git add -A`, `git add .` or `git commit -a`. Use `git add <paths> && git commit -m "<msg>" -- <paths>`.
 - Name the folders your slice created, never a shared parent: `packages/web/src/features/chat-list`, not `packages/web/src/features`. A parent folder sweeps in other agents' unfinished files. After committing, run `git show --stat HEAD` and check that every file listed is yours.
-- Include your package's `package.json` and the root `package-lock.json` if you changed dependencies. The lockfile can also carry another agent's in-flight dependencies; that is fine.
+- Include your package's `package.json` and the root `pnpm-lock.yaml` if you changed dependencies. The lockfile can also carry another agent's in-flight dependencies; that is fine.
 - If `.git/index.lock` exists, another commit is running. Wait 2 seconds and retry, up to 5 times. Never delete the lock file.
 - Message format: Conventional Commits with the package as scope, plus a `Slice:` trailer.
 

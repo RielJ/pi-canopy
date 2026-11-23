@@ -277,7 +277,7 @@ Server → client:
 
 ```text
 pi-canopy/
-  package.json            # npm workspaces
+  package.json            # root scripts; pnpm-workspace.yaml lists packages/*
   packages/
     server/               # Node 24, Hono, ws, pi-durable, pi-ai
       src/
@@ -315,7 +315,7 @@ pi-canopy/
 
 ### 6.2 Tooling
 
-- Node 24 LTS via fnm. npm workspaces.
+- Node 24 LTS via fnm. pnpm workspaces (`pnpm-workspace.yaml`, `pnpm-lock.yaml`).
 - Lint: **oxlint**. Format: **oxfmt**. No Biome or ESLint/Prettier.
 - Tests: **Vitest** (server, shared, web units). Playwright for E2E is a stretch goal for v1.
 - TypeScript strict. Zod schemas in `shared/` are the single source for request/response types.
