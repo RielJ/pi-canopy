@@ -222,7 +222,18 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         context,
       });
       tracker = runTracker;
-      projection.setRuntimeSource(runTracker.runtime);
+      // Run state from the tracker; queue position, start failures and conflicts from the builds.
+      projection.setRuntimeSource((threadId) => {
+        const run = runTracker.runtime(threadId);
+        const build = builds?.runtime(threadId);
+        if (build === undefined) return run;
+        return {
+          ...run,
+          queuePosition: build.queuePosition,
+          lastRunFailure: run.lastRunFailure ?? build.lastRunFailure,
+          needsYou: run.needsYou ?? build.needsYou,
+        };
+      });
       const messages: MessageService = createMessageService({
         harness,
         projection,

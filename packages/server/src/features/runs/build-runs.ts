@@ -18,14 +18,27 @@
  * default extensions again (the discuss tools, which read the branch head) in its own commit, and is
  * refused while a build is queued or running.
  *
- * A build that cannot start (no repository, a git failure, a merge conflict) leaves the queue and
- * shows `Failed` with the reason until the thread's next build is queued.
+ * A build that cannot start (no repository, a git failure) leaves the queue and shows `Failed` with
+ * the reason until the thread's next build is queued.
+ *
+ * Results and cleanup (FR-24 to FR-26):
+ * - A dependency merge conflict on start (FR-24 abort; `ensureWorktree` leaves the worktree clean
+ *   at the base) leaves the queue, records the conflict in {@link BuildConflicts} and appends a
+ *   `canopy.notice` entry, in one commit. The thread shows `Needs you` (`merge_conflict`) until its
+ *   next build is queued. The §12.4 mid-merge flow ("Let agent resolve" / "I resolved it") needs
+ *   endpoints the shared contract does not have yet.
+ * - A run end in a build thread records the branch head and the commits since the start point on
+ *   the thread (`recordBuildResult`). Boot records them again for idle build threads, which covers
+ *   a run that ended while the server was down.
+ * - A dropped or deleted build thread loses its worktree once its run is idle
+ *   (`removeWorktree`); the branch stays. Boot repeats it for retired threads (idempotent).
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
   configure,
   type Conversation,
+  defineDoc,
   defineDocFamily,
   type Extension,
   type Harness,
@@ -39,8 +52,16 @@ import {
   createBuildScheduler,
   ensureWorktree,
   type LaunchOutcome,
+  recordBuildResult,
+  removeWorktree,
 } from "@/features/build";
-import { isRetired, type ThreadProjection, ThreadDocs } from "@/features/threads";
+import {
+  isRetired,
+  type ThreadProjection,
+  type ThreadRuntime,
+  ThreadDocs,
+} from "@/features/threads";
+import { isCommitSha } from "@/lib/git";
 import type { MessageService, SendInput, SendResult } from "./messages";
 
 /** Spend cap for a build run (spec §6.9). */
@@ -76,6 +97,32 @@ export const BuildRequests = defineDocFamily<BuildRequestDoc, BuildRequestDoc>({
   checkpointWhen: () => true,
 });
 
+/** A build start that hit a dependency merge conflict (FR-24). */
+export type BuildConflict = {
+  /** The dependency branch whose merge conflicted. */
+  dependency: string;
+  /** The thread's build branch. */
+  branch: string;
+  /** Conflicted paths, relative to the worktree root. */
+  files: string[];
+  /** The worktree location, so the next build reuses it (it is not on the thread yet). */
+  location: { path: string; branch: string };
+};
+
+/** Open conflicts by thread id. One document: there are few, and boot reads them all. */
+export type BuildConflictsDoc = { threads: Record<string, BuildConflict> };
+
+export const BuildConflicts = defineDoc<BuildConflictsDoc>({
+  kind: "canopy.buildConflicts",
+  version: 1,
+  scope: "session",
+  initial: () => ({ threads: {} }),
+  checkpointWhen: () => true,
+});
+
+/** Transcript entry kind for build notices (a merge conflict); display only, no model message. */
+export const BUILD_NOTICE_KIND = "canopy.notice";
+
 export type BuildRuns = {
   /** Queue a build (`mode: "build"`). */
   send(threadId: string, input: SendInput): Promise<SendResult>;
@@ -94,9 +141,11 @@ export type BuildRuns = {
   start(): Promise<void>;
   /** The tracker saw `threadId`'s run end. */
   runEnded(threadId: string): void;
-  queuePosition(threadId: string): number | null;
-  /** Why the thread's last build could not start; null when nothing failed. */
-  failure(threadId: string): string | null;
+  /**
+   * The build part of the thread's runtime: queue position, why its last build could not start,
+   * and an open merge conflict.
+   */
+  runtime(threadId: string): Pick<ThreadRuntime, "queuePosition" | "lastRunFailure" | "needsYou">;
   readonly scheduler: BuildScheduler;
   stop(): void;
 };
@@ -129,6 +178,9 @@ export function createBuildRuns({
   context: Context;
 }): BuildRuns {
   const failures = new Map<string, string>();
+  const conflicts = new Map<string, BuildConflict>();
+  /** Retired threads whose worktree is removed (or being removed) in this process. */
+  const cleaned = new Set<string>();
 
   function changed(threadId: string): void {
     projection.runtimeChanged(threadId);
@@ -187,7 +239,7 @@ export function createBuildRuns({
     // Step 1: the location, from the thread, the pending build, or the title (first launch).
     let location = thread.doc.build
       ? { path: thread.doc.build.worktree, branch: thread.doc.build.branch }
-      : pending.location;
+      : (pending.location ?? conflicts.get(item.threadId)?.location);
     if (location === undefined) {
       const named = buildLocation({
         dataDir,
@@ -225,11 +277,34 @@ export function createBuildRuns({
       return { kind: "removed" };
     }
     if (ready.kind === "conflict") {
-      await drop(item, removeInTx, pending);
-      fail(
-        item.threadId,
-        `Merge conflict merging ${ready.dependency} into ${ready.branch}: ${ready.files.join(", ")}`,
-      );
+      const conflict: BuildConflict = {
+        dependency: ready.dependency,
+        branch: ready.branch,
+        files: [...ready.files],
+        location: { path: ready.path, branch: ready.branch },
+      };
+      await harness.commit(async (tx) => {
+        await removeInTx(tx);
+        await tx.retireDoc(PendingBuilds, item.threadId);
+        const doc = await tx.doc(BuildConflicts);
+        doc.threads[item.threadId] = conflict;
+        await conversation.submit(tx, {
+          type: "write",
+          entry: {
+            kind: BUILD_NOTICE_KIND,
+            data: {
+              cause: "merge_conflict",
+              text: conflictText(conflict),
+              dependency: conflict.dependency,
+              branch: conflict.branch,
+              files: conflict.files,
+            },
+          },
+        });
+      }, context);
+      conflicts.set(item.threadId, conflict);
+      log.warn({ threadId: item.threadId, files: conflict.files }, "a build start conflicted");
+      changed(item.threadId);
       return { kind: "removed" };
     }
 
@@ -252,10 +327,71 @@ export function createBuildRuns({
       await configure(tx, conversation.id, settings);
       await conversation.submit(tx, { type: "input", content, requestId: pending.requestId });
       await tx.retireDoc(PendingBuilds, item.threadId);
+      await clearConflictInTx(tx, item.threadId);
       await removeInTx(tx);
     }, context);
+    if (conflicts.delete(item.threadId)) changed(item.threadId);
     log.info({ threadId: item.threadId, branch: ready.branch }, "build started");
     return { kind: "started" };
+  }
+
+  async function clearConflictInTx(tx: Tx, threadId: string): Promise<void> {
+    if (!conflicts.has(threadId)) return;
+    const doc = await tx.doc(BuildConflicts);
+    delete doc.threads[threadId];
+  }
+
+  /** FR-25: the branch head and the commits since the start point, onto the thread. */
+  async function recordResult(threadId: string): Promise<void> {
+    const thread = projection.thread(threadId);
+    const build = thread?.doc.build;
+    const repo = thread === undefined ? undefined : projection.thread(thread.doc.rootId)?.doc.repo;
+    if (thread === undefined || build === undefined || repo === undefined) return;
+    if (!isCommitSha(build.startSha)) return;
+    const result = await recordBuildResult({
+      repoPath: repo.path,
+      branch: build.branch,
+      startSha: build.startSha,
+      context,
+    });
+    if (result.kind === "failed") {
+      log.warn({ threadId, message: result.message }, "could not record a build result");
+      return;
+    }
+    const commits = result.commits.map((commit) => commit.sha);
+    const same =
+      build.headSha === result.headSha &&
+      build.commits !== undefined &&
+      build.commits.length === commits.length &&
+      build.commits.every((sha, index) => sha === commits[index]);
+    if (same) return;
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+      if (row.build === undefined) return;
+      row.build.headSha = result.headSha;
+      row.build.commits = commits;
+    }, context);
+  }
+
+  /** FR-26: a retired build thread loses its worktree once its run is idle; the branch stays. */
+  async function cleanUp(threadId: string): Promise<void> {
+    const thread = projection.thread(threadId);
+    if (thread === undefined || !isRetired(thread.doc) || cleaned.has(threadId)) return;
+    const location = thread.doc.build?.worktree ?? conflicts.get(threadId)?.location.path;
+    const repo = projection.thread(thread.doc.rootId)?.doc.repo;
+    if (location === undefined || repo === undefined || isRunActive(threadId)) return;
+    cleaned.add(threadId);
+    const removed = await removeWorktree({ repoPath: repo.path, path: location, context });
+    if (removed.kind === "failed") {
+      cleaned.delete(threadId);
+      log.warn({ threadId, message: removed.message }, "could not remove a build worktree");
+      return;
+    }
+    if (removed.removed) log.info({ threadId, path: location }, "build worktree removed");
+  }
+
+  function background(task: Promise<void>, what: string, threadId: string): void {
+    task.catch((err: unknown) => log.error({ err, threadId }, what));
   }
 
   /** FR-24: the branches of the thread's build dependencies, in `dependsOn` order. */
@@ -289,6 +425,7 @@ export function createBuildRuns({
         log.error({ err, threadId: change.threadId }, "could not unqueue a build");
       });
     }
+    if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
   });
 
   return {
@@ -322,6 +459,7 @@ export function createBuildRuns({
           const row = await tx.doc(ThreadDocs, threadId, thread.doc);
           row.mode = "build";
           await tx.doc(BuildRequests, input.requestId, { threadId });
+          // A conflict stays until the launch: its location is where the next worktree goes.
           const doc = await tx.doc(PendingBuilds, threadId, pending);
           // A member left by a build that never started (its item was dropped) is replaced.
           doc.requestId = pending.requestId;
@@ -372,14 +510,38 @@ export function createBuildRuns({
       };
     },
     async start() {
+      await projection.ready();
+      const stored = await harness.snapshot(BuildConflicts, context);
+      for (const [threadId, conflict] of Object.entries(stored?.threads ?? {})) {
+        conflicts.set(threadId, conflict);
+        changed(threadId);
+      }
       await scheduler.load();
       await scheduler.pump();
+      for (const thread of projection.threads()) {
+        if (thread.doc.mode !== "build" || isRunActive(thread.id)) continue;
+        if (isRetired(thread.doc)) await cleanUp(thread.id);
+        else await recordResult(thread.id);
+      }
     },
     runEnded(threadId) {
       scheduler.release(threadId);
+      if (projection.thread(threadId)?.doc.mode !== "build") return;
+      background(
+        recordResult(threadId).then(() => cleanUp(threadId)),
+        "could not finish a build run",
+        threadId,
+      );
     },
-    queuePosition: (threadId) => scheduler.position(threadId),
-    failure: (threadId) => failures.get(threadId) ?? null,
+    runtime: (threadId) => {
+      const conflict = conflicts.has(threadId);
+      return {
+        queuePosition: scheduler.position(threadId),
+        // A queued retry hides the conflict; the launch clears it or sets it again.
+        needsYou: conflict && scheduler.position(threadId) === null ? "merge_conflict" : null,
+        lastRunFailure: failures.get(threadId) ?? null,
+      };
+    },
     stop() {
       unsubscribe();
     },
@@ -388,3 +550,7 @@ export function createBuildRuns({
 
 /** The discuss turn cap a build thread goes back to (spec §6.9; `DISCUSS_MAX_TURNS`). */
 const DISCUSS_TURNS_AFTER_BUILD = 30;
+
+function conflictText(conflict: BuildConflict): string {
+  return `The build could not start: merging ${conflict.dependency} into ${conflict.branch} conflicted in ${conflict.files.join(", ")}. The worktree is back at its start point. Resolve the conflict on the dependency, or remove the dependency, then build again.`;
+}
