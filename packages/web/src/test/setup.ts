@@ -6,6 +6,8 @@ import { afterEach } from "vitest";
 window.scrollTo = () => {};
 // Nor element scrolling; streamdown's code blocks and the transcript list call it.
 Element.prototype.scrollTo = () => {};
+// Nor `scrollIntoView`; the outline keeps its marked entry in view with it.
+Element.prototype.scrollIntoView = () => {};
 
 afterEach(() => {
   cleanup();

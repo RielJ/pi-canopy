@@ -46,8 +46,13 @@ async function openThread(view: unknown = threadView({ entries: [userEntry(1, "h
   });
   server = app.server;
   const textbox = await screen.findByRole("textbox", { name: "Message text" });
-  await screen.findByText("hi");
+  await inTranscript("hi");
   return { app, textbox };
+}
+
+/** `text` in a transcript row; the outline lists the same message, outside the drop area. */
+function inTranscript(text: string) {
+  return screen.findByText(text, { selector: "[data-row-key] *" });
 }
 
 const runningView = threadView({
@@ -172,7 +177,7 @@ describe("composer images", () => {
   it("adds images dropped anywhere on the chat", async () => {
     await openThread();
     const dataTransfer = fileTransfer([png("dropped.png")]);
-    const target = screen.getByText("hi");
+    const target = await inTranscript("hi");
     await act(async () => {
       fireEvent.dragEnter(target, { dataTransfer });
       fireEvent.drop(target, { dataTransfer });

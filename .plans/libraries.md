@@ -44,11 +44,12 @@ User decision (2026-11-23): React Query and shadcn/ui are required; zustand only
 | Toasts | `sonner` | 2.0.8 | 61.9M | pick (M1.8) | shadcn's toast |
 | Markdown | `streamdown` | 2.8.0 | 12.1M | pick (M1.9) | Vercel's drop-in `react-markdown` replacement built for streaming LLM output (unterminated blocks, GFM, Shiki). Fallback: `react-markdown` 10.1 (61.6M) + `remark-gfm` (76.9M) + `@shikijs/rehype` (1.4M) |
 | Highlighting | `shiki` + `@streamdown/code` | 4.6.0 + 2.0.1 | 42.6M + 3.76M | pick (M1.9) | streamdown 2.8 highlights only through a `plugins.code` plugin; `@streamdown/code` is Vercel's official one (deps: `shiki` ^4.6.0 only; peer React 18/19). Loaded on the first closed fence; Shiki loads each grammar and theme on first use |
+| Outline headings | `marked` | 18.2.1 | 138.2M | pick (M1.9) | `Lexer.lex` on finished assistant messages only (memoized per message), so `#` lines in code fences and setext headings come out right. Shared with streamdown 2.8.0, which depends on it: pinned to the same version so npm dedupes it (`npm ls marked` shows one copy) and the bundle does not grow |
 | Long transcript | `react-virtuoso` | 4.18 | 5.4M | pick (M1.9) | Built for chat: reverse scroll and stick-to-bottom. `@tanstack/react-virtual` (47.3M) is the headless alternative |
 | Stick to bottom | `use-stick-to-bottom` | 1.1.6 | 7.0M | alternative | Used by shadcn's AI Elements; only if not using virtuoso |
 | Autosize composer | `react-textarea-autosize` | 8.5.9 | 13.5M | pick (M1.9) | |
 | Hotkeys | `react-hotkeys-hook` | 5.4.0 | 7.2M | pick (M1.9) | Esc to abort, M5 keyboard pass |
-| Image drop / paste / picker | `react-dropzone` | 20.2.1 | 20.6M | pick (M1.9) | Drop zone and picker; paste is a `paste` listener on the composer reading `clipboardData.files` |
+| Image drop / paste / picker | `react-dropzone` | 20.2.1 | 20.6M | pick (M1.9) | Drop zone, picker and paste: v20 handles `paste` on its root with the same accept checks, so the composer has no paste listener of its own |
 | Image full-size view | shadcn `Dialog` | n/a | n/a | pick (M1.9) | No lightbox library needed |
 | Dates | `date-fns` | 4.4.0 | 127.2M | pick (M1.8) | "last activity" labels; `Intl.RelativeTimeFormat` may be enough |
 | Graph | `@xyflow/react` | 13.0.2 | 22.8M | later (M3) | Per spec |

@@ -1,14 +1,19 @@
-import { useSyncStatus, useThreadSync, type SyncStatus } from "@/features/sync";
+import { useSyncStatus, useThreadSync, type SyncStatus, type ThreadSync } from "@/features/sync";
+import { useState } from "react";
 import { ChatDropzone } from "./composer";
+import { JumpBar, Outline } from "./outline";
 import { Transcript } from "./transcript";
+import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
   reconnecting: "Reconnecting… new messages will appear when the connection is back.",
   failed: "Live updates stopped.",
 };
 
-/** The chat for one thread (spec §1): its transcript, kept live over the sync
- * socket, and the composer. Keyed by thread so a switch drops the draft and the list's scroll. */
+/**
+ * The chat for one thread (spec §1): the outline, the transcript kept live over the sync socket,
+ * and the composer.
+ */
 export function ChatPage({ threadId }: { threadId: string }) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
@@ -24,9 +29,27 @@ export function ChatPage({ threadId }: { threadId: string }) {
           {status === "failed" && error !== undefined ? `${notice} ${error}` : notice}
         </p>
       )}
-      <ChatDropzone key={threadId} threadId={threadId} store={sync.store}>
-        <Transcript sync={sync} />
-      </ChatDropzone>
+      <ChatBody key={threadId} threadId={threadId} sync={sync} />
     </section>
+  );
+}
+
+/**
+ * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position. On a
+ * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the jump bar.
+ */
+function ChatBody({ threadId, sync }: { threadId: string; sync: ThreadSync }) {
+  const [nav] = useState(createTranscriptNav);
+  return (
+    <TranscriptNavContext value={nav}>
+      <div className="flex flex-1 lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start overflow-y-auto border-r px-2 py-4 lg:block">
+          <Outline store={sync.store} />
+        </aside>
+        <ChatDropzone threadId={threadId} store={sync.store} above={<JumpBar store={sync.store} />}>
+          <Transcript sync={sync} />
+        </ChatDropzone>
+      </div>
+    </TranscriptNavContext>
   );
 }

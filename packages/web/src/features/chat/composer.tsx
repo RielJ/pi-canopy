@@ -67,10 +67,13 @@ export function ChatDropzone({
   threadId,
   store,
   children,
+  above,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  /** Floats just above the composer (the outline button and "↓ Latest"). */
+  above?: ReactNode;
 }) {
   const draft = useDraftAttachments();
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
@@ -82,7 +85,7 @@ export function ChatDropzone({
   });
 
   return (
-    <div {...getRootProps({ className: "relative flex flex-1 flex-col" })}>
+    <div {...getRootProps({ className: "relative flex min-w-0 flex-1 flex-col" })}>
       <input {...getInputProps({ "aria-label": "Image files" })} />
       {children}
       {isDragActive ? (
@@ -95,7 +98,7 @@ export function ChatDropzone({
           </span>
         </div>
       ) : null}
-      <Composer threadId={threadId} store={store} draft={draft} onPickImages={open} />
+      <Composer threadId={threadId} store={store} draft={draft} onPickImages={open} above={above} />
     </div>
   );
 }
@@ -115,11 +118,13 @@ function Composer({
   store,
   draft,
   onPickImages,
+  above,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   draft: Draft;
   onPickImages: () => void;
+  above: ReactNode;
 }) {
   const [text, setText] = useState("");
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
@@ -180,6 +185,7 @@ function Composer({
         submit();
       }}
     >
+      {above}
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         {draft.attachments.length === 0 ? null : (
           <ul className="flex flex-wrap gap-2" aria-label="Attached images">

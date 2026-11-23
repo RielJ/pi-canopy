@@ -6,10 +6,13 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import { describe, expect, it } from "vitest";
+import { Lexer } from "marked";
+import { describe, expect, it, vi } from "vitest";
 import {
   describeFailure,
   formatCount,
+  headingsOf,
+  outlineOf,
   queuedRows,
   reconcileRows,
   toRows,
@@ -104,5 +107,75 @@ describe("formatting", () => {
     expect(describeFailure({ reason: "model_error", detail: "boom" })).toBe(
       "The model request failed. boom",
     );
+  });
+});
+
+describe("headingsOf", () => {
+  it("skips a # line inside a fenced code block", () => {
+    const text = "# Real\n\n```sh\n# a shell comment\n```\n\n~~~\n## also code\n~~~\n";
+    expect(headingsOf([text]).map((heading) => heading.text)).toEqual(["Real"]);
+  });
+
+  it("finds a setext heading", () => {
+    expect(headingsOf(["Title\n===\n\nSub\n---\n"])).toEqual([
+      { level: 1, text: "Title", index: 0 },
+      { level: 2, text: "Sub", index: 1 },
+    ]);
+  });
+
+  it("strips inline markdown from the heading text", () => {
+    expect(headingsOf(["## **Bold** `code` [link](https://x.test) \\*esc\\*"])).toEqual([
+      { level: 2, text: "Bold code link *esc*", index: 0 },
+    ]);
+  });
+
+  it("numbers headings across text parts in render order, nested ones included", () => {
+    const headings = headingsOf(["# One\n\n> ## Quoted", "- ### In a list\n\n# Two"]);
+    expect(headings.map(({ text, index }) => [text, index])).toEqual([
+      ["One", 0],
+      ["Quoted", 1],
+      ["In a list", 2],
+      ["Two", 3],
+    ]);
+  });
+});
+
+describe("outlineOf", () => {
+  const answer = assistantMessage({
+    content: [
+      { type: "text", text: "Intro line\n\n## Setup\n\ntext" },
+      { type: "toolCall", id: "c1", name: "read", arguments: {} },
+      { type: "text", text: "## Result" },
+    ],
+  });
+  const entries = [
+    userEntry(1, "# How do I\nset this up?"),
+    assistantEntry(2, answer),
+    userEntry(3, "", [{ data: "AAAA", mimeType: "image/png" }]),
+    assistantEntry(4, call),
+  ];
+
+  it("lists user and assistant messages with their row index and headings", () => {
+    const outline = outlineOf(toRows(itemsOf(entries)));
+    expect(outline.map(({ role, row, label }) => [role, row, label])).toEqual([
+      ["user", 0, "How do I"],
+      ["assistant", 1, "Setup"],
+      ["user", 2, "Image"],
+      ["assistant", 3, "Tool calls"],
+    ]);
+    expect(outline[1]?.headings.map((heading) => heading.text)).toEqual(["Setup", "Result"]);
+  });
+
+  it("lexes each finished message once and returns the same headings after", () => {
+    const rows = toRows(itemsOf(entries));
+    const first = outlineOf(rows);
+    const lex = vi.spyOn(Lexer, "lex");
+    try {
+      const second = outlineOf(rows);
+      expect(lex).not.toHaveBeenCalled();
+      expect(second[1]?.headings).toBe(first[1]?.headings);
+    } finally {
+      lex.mockRestore();
+    }
   });
 });

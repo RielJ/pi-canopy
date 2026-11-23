@@ -9,6 +9,7 @@ import type {
   RunFailureReason,
   TranscriptItem,
 } from "@earendil-works/pi-durable";
+import { Lexer, type Token } from "marked";
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 export type UserMessage = Extract<ModelMessage, { role: "user" }>;
@@ -240,49 +241,97 @@ export function describeFailure(failure: Pick<RunFailure, "reason" | "detail">):
 
 // ---- outline (FR-31) ----
 
-export type Heading = { readonly level: number; readonly text: string; readonly slug: string };
+/** A markdown heading of one message: `index` is its position among the message's headings. */
+export type Heading = { readonly level: number; readonly text: string; readonly index: number };
 
-const FENCE = /^\s{0,3}(```|~~~)/;
-const ATX = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
+/** One outline line: a user or assistant message, by its transcript row. */
+export type OutlineEntry = {
+  readonly key: string;
+  /** The row's position in the transcript list. */
+  readonly row: number;
+  readonly role: "user" | "assistant";
+  readonly label: string;
+  readonly headings: readonly Heading[];
+};
 
-/** The ATX headings of `markdown`, skipping fenced code. Slugs are unique per message. */
-export function headingsOf(markdown: string): Heading[] {
-  const headings: Heading[] = [];
-  const seen = new Map<string, number>();
-  let fence: string | undefined;
-  for (const line of markdown.split("\n")) {
-    const fenceMatch = FENCE.exec(line);
-    if (fenceMatch !== null) {
-      const marker = fenceMatch[1];
-      if (fence === undefined) fence = marker;
-      else if (marker === fence) fence = undefined;
-      continue;
-    }
-    if (fence !== undefined) continue;
-    const match = ATX.exec(line);
-    if (match === null) continue;
-    const level = match[1]?.length ?? 1;
-    const text = (match[2] ?? "").replaceAll(/[*_`]/g, "");
-    const base = slugify(text);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    headings.push({ level, text, slug: count === 0 ? base : `${base}-${count}` });
-  }
-  return headings;
+/** The plain text of inline tokens: emphasis, code and links lose their markup. */
+function plainText(tokens: readonly Token[]): string {
+  return tokens
+    .map((token) => {
+      if ("tokens" in token && Array.isArray(token.tokens)) return plainText(token.tokens);
+      if (token.type === "html" || token.type === "br") return " ";
+      return "text" in token && typeof token.text === "string" ? token.text : "";
+    })
+    .join("");
 }
 
-export function slugify(text: string): string {
-  return (
-    text
-      .toLowerCase()
-      .replaceAll(/[^\p{L}\p{N}]+/gu, "-")
-      .replaceAll(/^-|-$/g, "") || "section"
-  );
+/** Headings in document order, including those nested in quotes and lists (they render too). */
+function collectHeadings(tokens: readonly Token[], into: Omit<Heading, "index">[]): void {
+  for (const token of tokens) {
+    if (token.type === "heading" && "depth" in token && typeof token.depth === "number") {
+      const text = plainText("tokens" in token && Array.isArray(token.tokens) ? token.tokens : [])
+        .replaceAll(/\s+/g, " ")
+        .trim();
+      if (text !== "") into.push({ level: token.depth, text });
+      continue;
+    }
+    if (token.type === "list" && "items" in token && Array.isArray(token.items)) {
+      collectHeadings(token.items, into);
+    } else if (token.type === "blockquote" && "tokens" in token && Array.isArray(token.tokens)) {
+      collectHeadings(token.tokens, into);
+    } else if (token.type === "list_item" && "tokens" in token && Array.isArray(token.tokens)) {
+      collectHeadings(token.tokens, into);
+    }
+  }
+}
+
+/** The headings of markdown `texts` (a message's text parts, each rendered on its own). */
+export function headingsOf(texts: readonly string[]): Heading[] {
+  const found: Omit<Heading, "index">[] = [];
+  for (const text of texts) collectHeadings(Lexer.lex(text, { gfm: true }), found);
+  return found.map((heading, index) => ({ ...heading, index }));
+}
+
+/**
+ * Headings per finished assistant message. Finished messages never change and keep their object
+ * identity across updates, so each is lexed once; the run in flight is never lexed.
+ */
+const headingCache = new WeakMap<AssistantMessage, readonly Heading[]>();
+
+function messageHeadings(message: AssistantMessage): readonly Heading[] {
+  let headings = headingCache.get(message);
+  if (headings === undefined) {
+    headings = headingsOf(
+      message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+    );
+    headingCache.set(message, headings);
+  }
+  return headings;
 }
 
 /** A one-line label for a message in the outline. */
 export function outlineLabel(text: string): string {
   const line = text.split("\n").find((each) => each.trim() !== "") ?? "";
-  const plain = line.replace(/^#+\s*/, "").trim();
+  const plain = line.replace(/^\s*#+\s*/, "").trim();
   return plain.length > 80 ? `${plain.slice(0, 79)}…` : plain;
+}
+
+const NO_HEADINGS: readonly Heading[] = [];
+
+/** The outline of a transcript: its finished user and assistant messages, with headings. */
+export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
+  const entries: OutlineEntry[] = [];
+  rows.forEach((row, index) => {
+    if (row.kind === "user") {
+      const label =
+        outlineLabel(userText(row.message.content)) ||
+        (userImages(row.message.content).length > 0 ? "Image" : "Message");
+      entries.push({ key: row.key, row: index, role: "user", label, headings: NO_HEADINGS });
+    } else if (row.kind === "assistant") {
+      const headings = messageHeadings(row.message);
+      const label = headings[0]?.text ?? (outlineLabel(assistantText(row.message)) || "Tool calls");
+      entries.push({ key: row.key, row: index, role: "assistant", label, headings });
+    }
+  });
+  return entries;
 }

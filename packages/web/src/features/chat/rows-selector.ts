@@ -1,5 +1,6 @@
 import { inboxOf, liveOf, type ThreadState } from "@/features/sync";
 import type { InboxItem } from "@earendil-works/pi-durable";
+import type { StoreApi } from "zustand";
 import {
   describeFailure,
   queuedRows,
@@ -51,4 +52,24 @@ export function createRowsSelector(): (state: ThreadState) => readonly Transcrip
     rows = reconcileRows(rows, next);
     return rows;
   };
+}
+
+/**
+ * The rows selector for `store`, one per store and shared by the transcript and the outline: each
+ * caches its last answer, so stores never share one and both views get the same array.
+ */
+const selectors = new WeakMap<
+  StoreApi<ThreadState>,
+  (state: ThreadState) => readonly TranscriptRow[]
+>();
+
+export function rowsSelectorFor(
+  store: StoreApi<ThreadState>,
+): (state: ThreadState) => readonly TranscriptRow[] {
+  let selector = selectors.get(store);
+  if (selector === undefined) {
+    selector = createRowsSelector();
+    selectors.set(store, selector);
+  }
+  return selector;
 }
