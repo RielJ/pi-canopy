@@ -102,19 +102,30 @@ export const SideQuestBriefs = defineDocFamily<SideQuestBriefDoc, SideQuestBrief
   checkpointWhen: alwaysCheckpoint,
 });
 
+/** A completion turn that ended without `write_summary` (§12.3), until Retry, Complete, or Drop. */
+export type CompletionFailureDoc = { requestId: string; error: string };
+
 /**
- * Completion turns in progress (W6.1, FR-16): branch thread id → the request id of the completion
- * input. One session doc, so a commit can ask "is this thread completing?" without creating a
- * family member, and a fork of a completing branch does not inherit the entry (conversation docs
- * are copied into forks). Set in the commit that submits the completion input; removed in the commit
- * that completes or drops the branch. `write_summary` works only while its thread has an entry.
+ * Completion turns (W6.1, FR-16, §12.3), keyed by branch thread id. One session doc, so a commit
+ * can ask "is this thread completing?" without creating a family member, and a fork of a completing
+ * branch does not inherit the entry (conversation docs are copied into forks).
+ *
+ * - `active`: thread id → the request id of the completion input in progress. Set in the commit
+ *   that submits the input; removed in the commit that completes, drops, or fails the branch.
+ *   `write_summary` works only while its thread has an entry.
+ * - `failed`: the turn's input settled while it was still `active` (the turn answered without
+ *   `write_summary`, failed, or was aborted). Removed by the next completion turn, Complete with a
+ *   summary, or Drop. Absent in documents written before it existed.
  */
-export type CompletionsDoc = { active: Record<string, string> };
+export type CompletionsDoc = {
+  active: Record<string, string>;
+  failed?: Record<string, CompletionFailureDoc>;
+};
 
 export const Completions = defineDoc<CompletionsDoc>({
   kind: "canopy.completions",
   version: 1,
   scope: "session",
-  initial: () => ({ active: {} }),
+  initial: () => ({ active: {}, failed: {} }),
   checkpointWhen: alwaysCheckpoint,
 });

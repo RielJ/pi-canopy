@@ -26,6 +26,7 @@ import {
   type LifecycleResult,
   type LifecycleService,
 } from "./lifecycle-service";
+import { watchCompletions } from "./completion-watch";
 import { createThreadProjection, type ThreadProjection } from "./projection";
 import {
   createProposeThreads,
@@ -110,6 +111,7 @@ export function createThreadsFeature(): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
+  let completionWatch: { stop(): void } | undefined;
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => {
     if (lifecycle === undefined) throw new Error("threads lifecycle is not built yet");
@@ -149,6 +151,13 @@ export function createThreadsFeature(): ThreadsFeature {
         writeSummaryTool,
       });
       lifecycle = lifecycleService;
+      completionWatch = watchCompletions({
+        harness,
+        lifecycle: lifecycleService,
+        ready: () => built.ready(),
+        log,
+        context,
+      });
       propose = createProposeThreads({ harness, projection: built, branches, context });
 
       api.get(apiRoutes.listRoots.path, async (c) => {
@@ -348,6 +357,7 @@ export function createThreadsFeature(): ThreadsFeature {
       );
     },
     close() {
+      completionWatch?.stop();
       projection?.stop();
     },
   };

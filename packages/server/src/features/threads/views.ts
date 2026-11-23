@@ -1,5 +1,6 @@
 /** API rows built from the projection: chat-list items (FR-33) and root summaries (W1, FR-1). */
 import type { ChatListItem, RootSummary, ThreadStatus } from "@pi-canopy/shared";
+import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 
 function isLive(thread: ProjectedThread): boolean {
@@ -57,6 +58,7 @@ export function chatListItem(projection: ThreadProjection, thread: ProjectedThre
     archived: doc.archived,
     messageCount: thread.messageCount,
     status: statusOf(projection, thread.id),
+    ...withCompletion(projection.runtime(thread.id)),
     lastActivityAt: thread.lastActivityAt,
   };
 }

@@ -17,6 +17,7 @@ import {
   cancelGroupInTx,
   completeInTx,
   dropInTx,
+  failCompletionInTx,
   type Known,
   type LifecycleDeps,
   type LifecycleOutcome,
@@ -38,6 +39,11 @@ export type LifecycleService = {
   }): Promise<LifecycleResult>;
   drop(input: { threadId: string; reason: string | null }): Promise<LifecycleResult>;
   cancelFork(input: { groupId: string }): Promise<LifecycleResult>;
+  /**
+   * Fail `threadId`'s completion turn `requestId` if its input settled without `write_summary`
+   * (§12.3). Idempotent; does nothing for any other request.
+   */
+  failCompletion(input: { threadId: string; requestId: string }): Promise<LifecycleResult>;
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
 };
@@ -159,6 +165,12 @@ export function createLifecycleService({
         await abortRun(id);
       }
       return outcome.kind === "changed" ? { kind: "changed" } : outcome;
+    },
+
+    async failCompletion({ threadId, requestId }) {
+      const thread = projection.thread(threadId);
+      if (thread === undefined) return NO_THREAD;
+      return harness.commit((tx) => failCompletionInTx(tx, { thread, requestId }), context);
     },
 
     async writeSummary({ threadId, summary, api }) {

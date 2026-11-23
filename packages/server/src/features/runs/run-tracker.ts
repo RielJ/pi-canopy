@@ -8,9 +8,10 @@
  *   `runFailure` says why the newest run ended without an answer and is removed when a run starts.
  * - Transcript entries (`dist/entries.d.ts`): a `pi.user` entry is placed user input; an `ask_user`
  *   tool result means the agent asked; a final assistant answer finishes a turn.
- * - `canopy.completions` (session doc, W6.1): a branch with an entry is in its completion turn. It
- *   shows `completing` while that turn's run is active (§12.3); a turn that ended without
- *   `write_summary` falls back to the run's own status.
+ * - `canopy.completions` (session doc, W6.1): a branch with an `active` entry is in its completion
+ *   turn and shows `completing` while that turn's run is active (§12.3). A turn that ended without
+ *   `write_summary` moves to `failed` (`threads/completion-watch.ts`); the runtime carries its error
+ *   as `completionFailure` until Retry, Complete, or Drop.
  * - One session-wide `observeCommits` observer (`dist/types.d.ts:1040-1046`, `:1135`) carries both,
  *   as the projection does (spec §5.3): no observer per conversation.
  *
@@ -117,12 +118,22 @@ type Pending = {
   completions?: unknown;
 };
 
-const CompletionsValueSchema = z.object({ active: z.record(z.string(), z.string()) });
+const CompletionsValueSchema = z.object({
+  active: z.record(z.string(), z.string()),
+  failed: z.record(z.string(), z.object({ error: z.string() })).optional(),
+});
 
 /** Pure: the thread ids in their completion turn, from a `canopy.completions` value. */
 export function completingFrom(value: unknown): Set<string> {
   const parsed = CompletionsValueSchema.safeParse(value);
   return new Set(parsed.success ? Object.keys(parsed.data.active) : []);
+}
+
+/** Pure: thread id → why its completion turn failed, from a `canopy.completions` value. */
+export function completionFailuresFrom(value: unknown): Map<string, string> {
+  const parsed = CompletionsValueSchema.safeParse(value);
+  const failed = parsed.success ? (parsed.data.failed ?? {}) : {};
+  return new Map(Object.entries(failed).map(([id, failure]) => [id, failure.error]));
 }
 
 export function createRunTracker({
@@ -152,13 +163,24 @@ export function createRunTracker({
   const liveKind = LiveDoc.definition.kind;
   const completionsKind = Completions.definition.kind;
   let completing = new Set<string>();
+  let completionFailures = new Map<string, string>();
 
   function applyCompletions(value: unknown): void {
     const next = completingFrom(value);
+    const nextFailures = completionFailuresFrom(value);
     const before = completing;
+    const failuresBefore = completionFailures;
     completing = next;
-    for (const id of new Set([...before, ...next])) {
-      if (before.has(id) !== next.has(id)) projection.runtimeChanged(id);
+    completionFailures = nextFailures;
+    for (const id of new Set([
+      ...before,
+      ...next,
+      ...failuresBefore.keys(),
+      ...nextFailures.keys(),
+    ])) {
+      if (before.has(id) !== next.has(id) || failuresBefore.get(id) !== nextFailures.get(id)) {
+        projection.runtimeChanged(id);
+      }
     }
   }
 
@@ -268,6 +290,7 @@ export function createRunTracker({
         ...IDLE_RUNTIME,
         ...state,
         completing: state.run === "active" && completing.has(threadId),
+        completionFailure: completionFailures.get(threadId) ?? null,
       };
     },
     activeRuns() {

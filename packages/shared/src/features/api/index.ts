@@ -16,6 +16,7 @@ export {
 } from "./image-attachment";
 export {
   ChatListItemSchema,
+  CompletionViewSchema,
   ForkBranchViewSchema,
   ForkGroupViewSchema,
   GraphEdgeSchema,
@@ -29,6 +30,7 @@ export {
   composerBanner,
   formatComposerBanner,
   type ChatListItem,
+  type CompletionView,
   type ComposerBanner,
   type ForkBranchView,
   type ForkGroupView,

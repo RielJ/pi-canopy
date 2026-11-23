@@ -13,6 +13,19 @@ import {
 /** Status kinds keyed to counts. Missing keys mean 0. */
 const StatusCountsSchema = z.partialRecord(z.enum(THREAD_STATUS_PRECEDENCE), z.int().min(0));
 
+/**
+ * A branch's completion turn (W6.1, §12.3), on the fork branch row and the chat-list row. Absent
+ * when no completion turn is running or failed.
+ * - `running`: the summary runs in the background (the status is `completing` while its run works).
+ * - `failed`: the turn ended without `write_summary` (or errored, or was aborted). The row offers
+ *   Retry, which is `POST /threads/:id/complete` with a new `requestId`; it clears the failure.
+ */
+export const CompletionViewSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("running") }),
+  z.object({ state: z.literal("failed"), error: z.string() }),
+]);
+export type CompletionView = z.infer<typeof CompletionViewSchema>;
+
 /** One root in `GET /roots` (W1, FR-1), with summary counts. */
 export const RootSummarySchema = z.object({
   id: z.string(),
@@ -40,6 +53,8 @@ export const ChatListItemSchema = z.object({
   /** User and assistant messages. */
   messageCount: z.int().min(0),
   status: ThreadStatusSchema,
+  /** The branch's completion turn; absent when none is running or failed. */
+  completion: CompletionViewSchema.optional(),
   /** Newest entry time (epoch ms). */
   lastActivityAt: z.number(),
 });
@@ -95,6 +110,8 @@ export const ForkBranchViewSchema = z.object({
    * start a completion turn now. The server decides; the client only renders it.
    */
   canComplete: z.boolean(),
+  /** The branch's completion turn; absent when none is running or failed. */
+  completion: CompletionViewSchema.optional(),
 });
 export type ForkBranchView = z.infer<typeof ForkBranchViewSchema>;
 

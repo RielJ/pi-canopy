@@ -3,17 +3,19 @@
  * creation order, each with one row per branch in group order.
  *
  * - `status` is the projection's `deriveStatus` (FR-12).
+ * - `completion` is the branch's running or failed completion turn ({@link completionView}).
  * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
  *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
  * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
  *   and `total` count the rows shown, so the view always satisfies `ForkGroupViewSchema`.
  */
 import { type ForkBranchView, type ForkGroupView, isSettledLifecycle } from "@pi-canopy/shared";
+import { withCompletion } from "./completion-view";
 import { completionBlocker } from "./lifecycle";
 import type { ThreadProjection } from "./projection";
 
 export function forkGroupViews(
-  projection: Pick<ThreadProjection, "forkGroups" | "thread" | "status">,
+  projection: Pick<ThreadProjection, "forkGroups" | "thread" | "status" | "runtime">,
   threadId: string,
 ): ForkGroupView[] {
   return projection.forkGroups(threadId).map((group) => {
@@ -31,6 +33,7 @@ export function forkGroupViews(
         kind: row.kind,
         status,
         canComplete: completionBlocker(row) === null,
+        ...withCompletion(projection.runtime(id)),
       });
     }
     return {

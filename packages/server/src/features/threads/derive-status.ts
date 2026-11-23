@@ -29,6 +29,11 @@ export type ThreadRuntime = {
   readonly queuePosition: number | null;
   /** The completion summary runs in the background (§12.3). */
   readonly completing: boolean;
+  /**
+   * Why the branch's last completion turn failed (no `write_summary`, an error, or an abort), until
+   * Retry, Complete with a summary, or Drop clears it (§12.3); null when none failed.
+   */
+  readonly completionFailure: string | null;
   readonly needsYou: NeedsYouCause | null;
   /** A dependency got new commits after this worktree started (§12.4). */
   readonly behindDep: boolean;
@@ -40,6 +45,7 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   lastRunFailure: null,
   queuePosition: null,
   completing: false,
+  completionFailure: null,
   needsYou: null,
   behindDep: false,
 };
@@ -100,8 +106,11 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     runtime.run === "active" && thread.mode === "discuss" ? { kind: "discussing" } : null,
   queued: ({ runtime }) =>
     runtime.queuePosition === null ? null : { kind: "queued", position: runtime.queuePosition },
-  failed: ({ runtime }) =>
-    runtime.lastRunFailure === null ? null : { kind: "failed", reason: runtime.lastRunFailure },
+  // A failed completion is the actionable failure (Retry), so it wins over the run's own failure.
+  failed: ({ runtime }) => {
+    const reason = runtime.completionFailure ?? runtime.lastRunFailure;
+    return reason === null ? null : { kind: "failed", reason };
+  },
   waiting: ({ id, graph }) => {
     const group = graph.openForkGroup(id);
     return group === null ? null : { kind: "waiting", settled: group.settled, total: group.total };
