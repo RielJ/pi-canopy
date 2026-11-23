@@ -13,6 +13,7 @@
  *   retired in one commit (`submit(tx, draft)`, `dist/harness/types.d.ts:881-891`), so a crash
  *   either sends it or leaves it pending for the next boot, and its `requestId` keeps a retry from
  *   sending it twice.
+ * - A send to a DRAFT branch activates it in the submitting commit (W5.1, `activation.ts`).
  * - Threads made before this feature existed have no model and no `maxTurns` (`conversationCreated`
  *   never ran for them). Before a send, the fields still unset get `threadDefaults`.
  */
@@ -31,18 +32,25 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { ImageAttachment } from "@pi-canopy/shared";
 import type { Logger } from "pino";
-import { PendingFirstMessages, type ThreadProjection } from "@/features/threads";
+import {
+  PendingFirstMessages,
+  type ProjectedThread,
+  type ThreadProjection,
+} from "@/features/threads";
+import { activateInTx, type SendBlocker, sendBlocker } from "./activation";
 
 export type SendInput = {
   readonly requestId: string;
   readonly text: string;
   readonly images?: readonly ImageAttachment[];
+  /** W5.2: start a draft whose dependencies are not Done. */
+  readonly startAnyway?: boolean;
 };
 
 export type SendResult =
   | { readonly kind: "accepted" }
   | { readonly kind: "not_found" }
-  | { readonly kind: "conflict"; readonly message: string };
+  | SendBlocker;
 
 export type MessageService = {
   /** `within` runs in the submitting commit, before the submit (a build thread's discuss settings). */
@@ -79,18 +87,23 @@ export function createMessageService({
   let images: Promise<ImageProcessor> | undefined;
 
   type Target =
-    | { readonly kind: "ok"; readonly conversation: Conversation }
+    | {
+        readonly kind: "ok";
+        readonly thread: ProjectedThread;
+        readonly conversation: Conversation;
+      }
     | Exclude<SendResult, { kind: "accepted" }>;
 
-  async function target(threadId: string): Promise<Target> {
+  async function target(threadId: string, startAnyway: boolean): Promise<Target> {
     await projection.ready();
     const thread = projection.thread(threadId);
     if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
-    if (thread.doc.lifecycle !== "active") {
-      return { kind: "conflict", message: `The thread is ${thread.doc.lifecycle}` };
-    }
+    const blocker = sendBlocker(projection, thread, startAnyway);
+    if (blocker !== null) return blocker;
     const conversation = await harness.conversation(thread.conversationId, context);
-    return conversation === undefined ? { kind: "not_found" } : { kind: "ok", conversation };
+    return conversation === undefined
+      ? { kind: "not_found" }
+      : { kind: "ok", thread, conversation };
   }
 
   /** The `threadDefaults` fields the conversation's agent does not have yet; `undefined` when none. */
@@ -159,10 +172,11 @@ export function createMessageService({
     content,
     missingDefaults,
     async send(threadId, input, within) {
-      const found = await target(threadId);
+      const found = await target(threadId, input.startAnyway === true);
       if (found.kind !== "ok") return found;
       const draft = await content(found.conversation, input);
       await submitWithDefaults(found.conversation, async (tx) => {
+        await activateInTx(tx, found.thread);
         await within?.(tx, found.conversation);
         await found.conversation.submit(tx, {
           type: "input",

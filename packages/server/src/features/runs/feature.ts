@@ -110,6 +110,8 @@ function failure(result: Exclude<SendResult, { kind: "accepted" }>): Response {
       return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
     case "conflict":
       return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
+    case "waiting_on_sibling":
+      return apiErrorResponse({ status: 409, code: "waiting_on_sibling", message: result.message });
     default: {
       const exhaustive: never = result;
       return exhaustive;
@@ -303,6 +305,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
             requestId: body.requestId,
             text: body.text,
             ...(body.images === undefined ? {} : { images: body.images }),
+            ...(body.startAnyway === undefined ? {} : { startAnyway: body.startAnyway }),
           };
           if (body.mode === "build") {
             const result = await buildRuns.send(id, input);
