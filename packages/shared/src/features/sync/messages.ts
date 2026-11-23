@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { GraphEdgeSchema, GraphNodeSchema } from "../api";
+
+/**
+ * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the
+ * upgrade: the server checks `Origin` against better-auth's trusted origins, then the session
+ * cookie, and refuses the upgrade otherwise (AC-8). No token is sent in frames or the URL.
+ */
+
+// ---- client → server ----
+
+/** Graph topic. No `rootId` means every root. */
+export const GraphTopicSchema = z.object({
+  topic: z.literal("graph"),
+  rootId: z.string().min(1).optional(),
+});
+export type GraphTopic = z.infer<typeof GraphTopicSchema>;
+
+/**
+ * Thread topic. `from` is a Durable `EntryId`: the window starts there, such as right after the
+ * newest entry the client has (`ConversationTranscript.resume`). Omitted means the newest window.
+ */
+export const ThreadTopicSchema = z.object({
+  topic: z.literal("thread"),
+  id: z.string().min(1),
+  from: z.string().min(1).optional(),
+});
+export type ThreadTopic = z.infer<typeof ThreadTopicSchema>;
+
+export const SyncTopicSchema = z.discriminatedUnion("topic", [GraphTopicSchema, ThreadTopicSchema]);
+export type SyncTopic = z.infer<typeof SyncTopicSchema>;
+
+export const SubscribeMessageSchema = z.object({
+  type: z.literal("subscribe"),
+  subscription: SyncTopicSchema,
+});
+export type SubscribeMessage = z.infer<typeof SubscribeMessageSchema>;
+
+/** Ends a subscription. `from` is ignored for matching: one thread topic per id. */
+export const UnsubscribeMessageSchema = z.object({
+  type: z.literal("unsubscribe"),
+  subscription: SyncTopicSchema,
+});
+export type UnsubscribeMessage = z.infer<typeof UnsubscribeMessageSchema>;
+
+export const ClientMessageSchema = z.discriminatedUnion("type", [
+  SubscribeMessageSchema,
+  UnsubscribeMessageSchema,
+]);
+export type ClientMessage = z.infer<typeof ClientMessageSchema>;
+
+// ---- server → client ----
+
+/**
+ * Graph changes with derived status. Upserts replace whole nodes or edges by id. A first
+ * `graph.patch` after `subscribe` carries the full graph with `reset: true`.
+ */
+export const GraphPatchMessageSchema = z.object({
+  type: z.literal("graph.patch"),
+  rootId: z.string().min(1).optional(),
+  reset: z.boolean(),
+  upsertNodes: z.array(GraphNodeSchema),
+  removeNodeIds: z.array(z.string()),
+  upsertEdges: z.array(GraphEdgeSchema),
+  removeEdgeIds: z.array(z.string()),
+});
+export type GraphPatchMessage = z.infer<typeof GraphPatchMessageSchema>;
+
+/**
+ * A full Durable `watch()` value for one thread's conversation view.
+ * `value` is Durable's `ConversationView`, relayed unchanged; the client feeds it to
+ * `ConversationTranscript.merge`. Typed `unknown` here so shared does not depend on pi-durable.
+ */
+export const ThreadValueMessageSchema = z.object({
+  type: z.literal("thread.value"),
+  id: z.string().min(1),
+  value: z.unknown(),
+});
+export type ThreadValueMessage = z.infer<typeof ThreadValueMessageSchema>;
+
+/**
+ * Chord ops that advance the last `thread.value`, relayed unchanged from Durable's `WatchCall`.
+ * Typed `unknown` for the same reason as `thread.value`.
+ */
+export const ThreadOpsMessageSchema = z.object({
+  type: z.literal("thread.ops"),
+  id: z.string().min(1),
+  ops: z.unknown(),
+});
+export type ThreadOpsMessage = z.infer<typeof ThreadOpsMessageSchema>;
+
+/** A protocol or subscription error. Auth failures close the socket instead. */
+export const ServerErrorMessageSchema = z.object({
+  type: z.literal("error"),
+  code: z.enum(["bad_message", "unknown_topic", "not_found", "internal"]),
+  message: z.string(),
+  /** The subscription the error is about, when there is one. */
+  subscription: SyncTopicSchema.optional(),
+});
+export type ServerErrorMessage = z.infer<typeof ServerErrorMessageSchema>;
+
+export const ServerMessageSchema = z.discriminatedUnion("type", [
+  GraphPatchMessageSchema,
+  ThreadValueMessageSchema,
+  ThreadOpsMessageSchema,
+  ServerErrorMessageSchema,
+]);
+export type ServerMessage = z.infer<typeof ServerMessageSchema>;
+
+/** WebSocket close codes the server uses (4000–4999 is the application range). */
+export const WS_CLOSE = {
+  /** The session expired or was revoked while the socket was open. */
+  unauthorized: 4401,
+  /** `Origin` did not match the served origin (§8). */
+  forbiddenOrigin: 4403,
+} as const;

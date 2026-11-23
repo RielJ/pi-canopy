@@ -1,0 +1,307 @@
+import { describe, expect, expectTypeOf, it } from "vitest";
+import type { z } from "zod";
+import {
+  AbortRequestSchema,
+  AckResponseSchema,
+  AddBranchRequestSchema,
+  ApiErrorSchema,
+  CancelForkRequestSchema,
+  ChatListItemSchema,
+  CompactRequestSchema,
+  CompleteRequestSchema,
+  CreateRootRequestSchema,
+  CreateRootResponseSchema,
+  CreatedThreadResponseSchema,
+  DeleteThreadRequestSchema,
+  DiffResponseSchema,
+  DropRequestSchema,
+  ForkGroupParamsSchema,
+  ForkRequestSchema,
+  GraphQuerySchema,
+  GraphResponseSchema,
+  ListModelsResponseSchema,
+  ListRootsResponseSchema,
+  ListThreadsQuerySchema,
+  ListThreadsResponseSchema,
+  PatchThreadRequestSchema,
+  PatchThreadResponseSchema,
+  RequestIdSchema,
+  RootSummarySchema,
+  SendMessageRequestSchema,
+  SideQuestRequestSchema,
+  ThreadParamsSchema,
+  apiRoutes,
+  chatListChips,
+  type RequestId,
+} from "./index";
+
+const requestId = "req-1";
+const repo = { path: "/home/u/repo", baseBranch: "main", baseSha: "abc123" };
+const root = {
+  id: "r1",
+  title: "Root",
+  repo,
+  createdAt: 1,
+  lastActivityAt: 2,
+  threadCount: 1,
+  statusCounts: { idle: 1 },
+};
+const chat = {
+  id: "t1",
+  rootId: "r1",
+  parentId: null,
+  kind: "head",
+  title: "Root",
+  mode: "discuss",
+  lifecycle: "active",
+  archived: false,
+  messageCount: 4,
+  status: { kind: "discussing" },
+  lastActivityAt: 2,
+};
+const model = {
+  provider: "anthropic",
+  id: "claude-opus-5-5",
+  name: "Claude Opus",
+  shortName: "opus",
+  contextWindow: 200_000,
+  maxTokens: 32_000,
+  reasoning: true,
+};
+
+const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown }[] = [
+  {
+    name: "RequestId",
+    schema: RequestIdSchema,
+    valid: requestId,
+    invalid: "",
+  },
+  {
+    name: "ApiError",
+    schema: ApiErrorSchema,
+    valid: { error: { code: "not_found", message: "no" } },
+    invalid: { error: { code: "nope", message: "no" } },
+  },
+  { name: "Ack", schema: AckResponseSchema, valid: { ok: true }, invalid: { ok: false } },
+  {
+    name: "CreatedThread",
+    schema: CreatedThreadResponseSchema,
+    valid: { threadId: "t2" },
+    invalid: {},
+  },
+  { name: "ThreadParams", schema: ThreadParamsSchema, valid: { id: "t1" }, invalid: { id: "" } },
+  {
+    name: "ForkGroupParams",
+    schema: ForkGroupParamsSchema,
+    valid: { groupId: "g1" },
+    invalid: {},
+  },
+  { name: "RootSummary", schema: RootSummarySchema, valid: root, invalid: { ...root, repo: null } },
+  {
+    name: "RootSummary statusCounts",
+    schema: RootSummarySchema,
+    valid: { ...root, statusCounts: {} },
+    invalid: { ...root, statusCounts: { sleeping: 1 } },
+  },
+  {
+    name: "ListRootsResponse",
+    schema: ListRootsResponseSchema,
+    valid: { roots: [root] },
+    invalid: { roots: [{ id: "r1" }] },
+  },
+  {
+    name: "CreateRootRequest",
+    schema: CreateRootRequestSchema,
+    valid: { requestId, title: "Plan", repoPath: "/home/u/repo", message: "hi" },
+    invalid: { requestId, title: "Plan", repoPath: "repo" },
+  },
+  {
+    name: "CreateRootRequest requestId",
+    schema: CreateRootRequestSchema,
+    valid: { requestId, title: "Plan", repoPath: "/r" },
+    invalid: { title: "Plan", repoPath: "/r" },
+  },
+  {
+    name: "CreateRootResponse",
+    schema: CreateRootResponseSchema,
+    valid: { root },
+    invalid: { root: {} },
+  },
+  {
+    name: "ListThreadsQuery",
+    schema: ListThreadsQuerySchema,
+    valid: { rootId: "r1", archived: "true" },
+    invalid: { archived: "maybe" },
+  },
+  {
+    name: "ChatListItem",
+    schema: ChatListItemSchema,
+    valid: chat,
+    invalid: { ...chat, kind: "x" },
+  },
+  {
+    name: "ListThreadsResponse",
+    schema: ListThreadsResponseSchema,
+    valid: { threads: [chat] },
+    invalid: { threads: [{ ...chat, messageCount: -1 }] },
+  },
+  { name: "GraphQuery", schema: GraphQuerySchema, valid: {}, invalid: { rootId: "" } },
+  {
+    name: "GraphResponse",
+    schema: GraphResponseSchema,
+    valid: { nodes: [], edges: [{ id: "e", kind: "dependency", source: "a", target: "b" }] },
+    invalid: { nodes: [], edges: [{ id: "e", kind: "sibling", source: "a", target: "b" }] },
+  },
+  {
+    name: "SendMessageRequest",
+    schema: SendMessageRequestSchema,
+    valid: { requestId, text: "hello", mode: "build" },
+    invalid: { requestId, text: "   " },
+  },
+  {
+    name: "ForkRequest",
+    schema: ForkRequestSchema,
+    valid: { requestId, title: "Alt", anchorEntryId: "e1" },
+    invalid: { requestId, title: "" },
+  },
+  {
+    name: "SideQuestRequest",
+    schema: SideQuestRequestSchema,
+    valid: { requestId, title: "Check" },
+    invalid: { title: "Check" },
+  },
+  {
+    name: "AddBranchRequest",
+    schema: AddBranchRequestSchema,
+    valid: { requestId, title: "B", brief: "do b", mode: "build", dependsOn: ["t2"] },
+    invalid: { requestId, title: "B", brief: "do b", mode: "ship" },
+  },
+  {
+    name: "CompleteRequest",
+    schema: CompleteRequestSchema,
+    valid: { requestId, summary: "done" },
+    invalid: { requestId: 1 },
+  },
+  {
+    name: "DropRequest",
+    schema: DropRequestSchema,
+    valid: { requestId },
+    invalid: { requestId, reason: "" },
+  },
+  {
+    name: "CancelForkRequest",
+    schema: CancelForkRequestSchema,
+    valid: { requestId },
+    invalid: {},
+  },
+  {
+    name: "PatchThreadRequest",
+    schema: PatchThreadRequestSchema,
+    valid: {
+      requestId,
+      archived: true,
+      settings: { model: { provider: "openai", id: "gpt" }, thinkingLevel: null },
+    },
+    invalid: { requestId },
+  },
+  {
+    name: "PatchThreadRequest settings",
+    schema: PatchThreadRequestSchema,
+    valid: { requestId, settings: { needsYouMode: "text" } },
+    invalid: { requestId, settings: { thinkingLevel: "extreme" } },
+  },
+  {
+    name: "PatchThreadResponse",
+    schema: PatchThreadResponseSchema,
+    valid: { thread: chat },
+    invalid: { thread: null },
+  },
+  {
+    name: "CompactRequest",
+    schema: CompactRequestSchema,
+    valid: { requestId, instructions: "keep the plan" },
+    invalid: { instructions: "x" },
+  },
+  { name: "AbortRequest", schema: AbortRequestSchema, valid: { requestId }, invalid: {} },
+  {
+    name: "DeleteThreadRequest",
+    schema: DeleteThreadRequestSchema,
+    valid: { requestId, confirm: "Root" },
+    invalid: { requestId },
+  },
+  {
+    name: "DiffResponse",
+    schema: DiffResponseSchema,
+    valid: { branch: "pi-canopy/x", startSha: "a", headSha: null, patch: "" },
+    invalid: { branch: "pi-canopy/x", patch: "" },
+  },
+  {
+    name: "ListModelsResponse",
+    schema: ListModelsResponseSchema,
+    valid: { models: [model], defaultModel: { provider: "anthropic", id: "claude-opus-5-5" } },
+    invalid: { models: [{ ...model, contextWindow: 0 }], defaultModel: null },
+  },
+];
+
+describe("api schemas", () => {
+  it.each(cases)("$name accepts a valid sample", ({ schema, valid }) => {
+    expect(schema.safeParse(valid).success).toBe(true);
+  });
+
+  it.each(cases)("$name rejects an invalid sample", ({ schema, invalid }) => {
+    expect(schema.safeParse(invalid).success).toBe(false);
+  });
+
+  it("brands requestId only through parsing", () => {
+    const body = AbortRequestSchema.parse({ requestId });
+    expectTypeOf(body.requestId).toEqualTypeOf<RequestId>();
+    // @ts-expect-error a plain string is not a RequestId
+    const raw: RequestId = "req-2";
+    expect(raw).toBe("req-2");
+  });
+
+  it("parses ?archived=false as false", () => {
+    expect(ListThreadsQuerySchema.parse({ archived: "false" }).archived).toBe(false);
+  });
+});
+
+describe("apiRoutes", () => {
+  it("has a body with requestId on every mutating route", () => {
+    for (const route of Object.values(apiRoutes)) {
+      if (route.method === "GET") continue;
+      expect(route.body.safeParse({}).success).toBe(false);
+    }
+  });
+
+  it("marks exactly the M1 endpoints", () => {
+    const m1 = Object.values(apiRoutes)
+      .filter((r) => r.milestone === "M1")
+      .map((r) => `${r.method} ${r.path}`)
+      .sort();
+    expect(m1).toEqual(
+      [
+        "GET /models",
+        "GET /roots",
+        "GET /threads",
+        "PATCH /threads/:id",
+        "POST /roots",
+        "POST /threads/:id/abort",
+        "POST /threads/:id/messages",
+      ].sort(),
+    );
+  });
+
+  it("covers all 17 §5.4 endpoints", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(17);
+  });
+});
+
+describe("chatListChips", () => {
+  it("adds Branch for non-roots", () => {
+    expect(chatListChips({ kind: "head", status: { kind: "discussing" } })).toEqual(["Discussing"]);
+    expect(chatListChips({ kind: "fork", status: { kind: "building" } })).toEqual([
+      "Branch",
+      "Building",
+    ]);
+  });
+});

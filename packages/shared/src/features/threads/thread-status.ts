@@ -1,0 +1,116 @@
+import { z } from "zod";
+
+/**
+ * Derived thread status (spec FR-12, extended by §12.3 and §12.4). The server computes it with
+ * `deriveStatus` from the graph projection; it is never stored, and clients never compute it.
+ *
+ * The union is complete for v1 so later milestones only produce more variants, not new shapes.
+ * M1 produces a subset (for example `discussing`, `failed`, `idle`, `archived`).
+ */
+export const ThreadStatusSchema = z.discriminatedUnion("kind", [
+  /** Archived flag set. Hidden by default. */
+  z.object({ kind: z.literal("archived") }),
+  /** Lifecycle `dropped`. */
+  z.object({ kind: z.literal("dropped") }),
+  /** Lifecycle `completed`. */
+  z.object({ kind: z.literal("done") }),
+  /** §12.3: the completion summary runs in the background. Shown as `Completing…`. */
+  z.object({ kind: z.literal("completing") }),
+  /** Build mode and a run is active. */
+  z.object({ kind: z.literal("building") }),
+  /** Discuss mode and a run is active. */
+  z.object({ kind: z.literal("discussing") }),
+  /** In the build queue. `position` is 1-based (`Queued #n`). */
+  z.object({ kind: z.literal("queued"), position: z.int().min(1) }),
+  /** The last run ended with `runFailure`, or a completion summary failed. */
+  z.object({ kind: z.literal("failed"), reason: z.string() }),
+  /** Has an open fork group (`Waiting n/m`): `settled` of `total` branches settled. */
+  z
+    .object({ kind: z.literal("waiting"), settled: z.int().min(0), total: z.int().min(1) })
+    .refine((s) => s.settled <= s.total, { message: "settled must not exceed total" }),
+  /** At least one dependency is not Done. */
+  z.object({ kind: z.literal("waiting_on_sibling") }),
+  /** §12.4: a dependency got new commits after this worktree started. Offers Update. */
+  z.object({ kind: z.literal("behind_dep") }),
+  /** Draft with all dependencies Done. */
+  z.object({ kind: z.literal("ready") }),
+  /**
+   * The user must act. `cause`:
+   * - `ask_user`: the agent called `ask_user` (§12.3 default mode).
+   * - `turn_finished`: a turn finished and the thread uses the `text` Needs-you mode (§12.3).
+   * - `merge_conflict`: a stacked dependency merge conflicted (FR-24, §12.4).
+   */
+  z.object({
+    kind: z.literal("needs_you"),
+    cause: z.enum(["ask_user", "turn_finished", "merge_conflict"]),
+  }),
+  /** §12.3: active and idle, and not `needs_you`. */
+  z.object({ kind: z.literal("idle") }),
+]);
+
+export type ThreadStatus = z.infer<typeof ThreadStatusSchema>;
+export type ThreadStatusKind = ThreadStatus["kind"];
+
+/**
+ * Every status kind in `deriveStatus` precedence order, first match wins (FR-12).
+ * The spec rows keep their FR-12 order. Placement of the §12 additions:
+ * `completing` sits after `done` (it is a run, more specific than `discussing`), `behind_dep`
+ * after `waiting_on_sibling`, and `idle` last (it replaces "not needs you").
+ */
+export const THREAD_STATUS_PRECEDENCE = [
+  "archived",
+  "dropped",
+  "done",
+  "completing",
+  "building",
+  "discussing",
+  "queued",
+  "failed",
+  "waiting",
+  "waiting_on_sibling",
+  "behind_dep",
+  "ready",
+  "needs_you",
+  "idle",
+] as const satisfies readonly ThreadStatusKind[];
+
+/** Compile-time exhaustiveness check for `switch` default arms. */
+export function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${JSON.stringify(value)}`);
+}
+
+/** The chip text for a status, as the UI shows it. */
+export function formatThreadStatus(status: ThreadStatus): string {
+  switch (status.kind) {
+    case "archived":
+      return "Archived";
+    case "dropped":
+      return "Dropped";
+    case "done":
+      return "Done";
+    case "completing":
+      return "Completing…";
+    case "building":
+      return "Building";
+    case "discussing":
+      return "Discussing";
+    case "queued":
+      return `Queued #${status.position}`;
+    case "failed":
+      return "Failed";
+    case "waiting":
+      return `Waiting ${status.settled}/${status.total}`;
+    case "waiting_on_sibling":
+      return "Waiting on sibling";
+    case "behind_dep":
+      return "Behind dep";
+    case "ready":
+      return "Ready";
+    case "needs_you":
+      return "Needs you";
+    case "idle":
+      return "Idle";
+    default:
+      return assertNever(status);
+  }
+}
