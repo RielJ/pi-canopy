@@ -1,0 +1,157 @@
+/**
+ * Where pi-canopy keeps its files and which addresses it serves (spec §5.1, §8). Every value is
+ * injectable so tests never touch the real home directory.
+ */
+import { mkdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+
+export type ServerPaths = {
+  /** `~/.local/share/pi-canopy`, or `$PI_CANOPY_DATA_DIR`. */
+  readonly dataDir: string;
+  /** `~/.config/pi-canopy`. */
+  readonly configDir: string;
+  /** `<dataDir>/harness.sqlite`: the Pi Durable session. */
+  readonly harnessDb: string;
+  /** `<dataDir>/auth.sqlite`: better-auth tables, separate from the harness. */
+  readonly authDb: string;
+  /** `<dataDir>/logs`. */
+  readonly logsDir: string;
+  /** `<configDir>/auth-secret`. */
+  readonly authSecret: string;
+  /** `<configDir>/config.json`. */
+  readonly configJson: string;
+};
+
+export function serverPathsFor({
+  dataDir,
+  configDir,
+}: {
+  dataDir: string;
+  configDir: string;
+}): ServerPaths {
+  return {
+    dataDir,
+    configDir,
+    harnessDb: join(dataDir, "harness.sqlite"),
+    authDb: join(dataDir, "auth.sqlite"),
+    logsDir: join(dataDir, "logs"),
+    authSecret: join(configDir, "auth-secret"),
+    configJson: join(configDir, "config.json"),
+  };
+}
+
+export function defaultServerPaths({
+  home = homedir(),
+  env = process.env,
+}: { home?: string; env?: NodeJS.ProcessEnv } = {}): ServerPaths {
+  const fromEnv = env["PI_CANOPY_DATA_DIR"];
+  const dataDir =
+    fromEnv !== undefined && fromEnv !== "" ? fromEnv : join(home, ".local", "share", "pi-canopy");
+  return serverPathsFor({ dataDir, configDir: join(home, ".config", "pi-canopy") });
+}
+
+const DIR_MODE = 0o700;
+
+/** Create the data, logs and config directories (0700; an existing directory keeps its mode). */
+export async function ensureServerDirs(paths: ServerPaths): Promise<void> {
+  for (const dir of [paths.dataDir, paths.logsDir, paths.configDir]) {
+    await mkdir(dir, { recursive: true, mode: DIR_MODE });
+  }
+}
+
+export const DEFAULT_BIND = "127.0.0.1";
+export const DEFAULT_PORT = 7420;
+
+/** Network settings. `allowedHosts` are the Host header names the server answers to. */
+export type NetworkConfig = {
+  readonly bind: string;
+  readonly port: number;
+  /** Hostnames accepted in the Host header: loopback names, `bind`, and `config.json` `allowedHosts`. */
+  readonly allowedHosts: readonly string[];
+  /** Origins the web app is served from (better-auth `trustedOrigins`, WS Origin check). */
+  readonly trustedOrigins: readonly string[];
+};
+
+const LOOPBACK_HOSTS = ["127.0.0.1", "localhost"] as const;
+
+/** The pi-canopy fields of `config.json` this module reads. Other keys belong to other features. */
+const NetworkFileSchema = z.looseObject({
+  bind: z.string().min(1).optional(),
+  port: z.int().min(0).max(65_535).optional(),
+  /** Extra Host names, e.g. a Tailscale MagicDNS name. */
+  allowedHosts: z.array(z.string().min(1)).optional(),
+  /** Extra origins, e.g. the Vite dev server `http://127.0.0.1:5173`. */
+  trustedOrigins: z.array(z.url()).optional(),
+});
+
+export class ServerConfigError extends Error {
+  override readonly name = "ServerConfigError";
+}
+
+async function readNetworkFile(path: string): Promise<z.infer<typeof NetworkFileSchema>> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
+    throw error;
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new ServerConfigError(`${path} is not valid JSON`);
+  }
+  const parsed = NetworkFileSchema.safeParse(json);
+  if (!parsed.success) {
+    const keys = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+    throw new ServerConfigError(`${path} has invalid values for: ${keys}`);
+  }
+  return parsed.data;
+}
+
+/** Build the network config from explicit values. Used by {@link loadNetworkConfig} and tests. */
+export function networkConfigFor({
+  bind = DEFAULT_BIND,
+  port = DEFAULT_PORT,
+  allowedHosts = [],
+  trustedOrigins = [],
+}: {
+  bind?: string;
+  port?: number;
+  allowedHosts?: readonly string[];
+  trustedOrigins?: readonly string[];
+}): NetworkConfig {
+  const hosts = [...new Set([...LOOPBACK_HOSTS, bind, ...allowedHosts])];
+  const served = hosts.map((host) => `http://${host}:${port}`);
+  return {
+    bind,
+    port,
+    allowedHosts: hosts,
+    trustedOrigins: [...new Set([...served, ...trustedOrigins])],
+  };
+}
+
+/** `config.json` values, with `$PI_CANOPY_PORT` winning over `port`. */
+export async function loadNetworkConfig({
+  paths,
+  env = process.env,
+}: {
+  paths: Pick<ServerPaths, "configJson">;
+  env?: NodeJS.ProcessEnv;
+}): Promise<NetworkConfig> {
+  const file = await readNetworkFile(paths.configJson);
+  const envPort = env["PI_CANOPY_PORT"];
+  const port = envPort === undefined || envPort === "" ? file.port : Number(envPort);
+  if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535)) {
+    throw new ServerConfigError(`PI_CANOPY_PORT is not a port number`);
+  }
+  return networkConfigFor({
+    ...(file.bind === undefined ? {} : { bind: file.bind }),
+    ...(port === undefined ? {} : { port }),
+    ...(file.allowedHosts === undefined ? {} : { allowedHosts: file.allowedHosts }),
+    ...(file.trustedOrigins === undefined ? {} : { trustedOrigins: file.trustedOrigins }),
+  });
+}

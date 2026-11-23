@@ -1,0 +1,65 @@
+/**
+ * How feature modules plug into the server (M1.3 runs/tools, M1.6 sync, M1.7 threads, …) without
+ * editing `app/`. `createServer` calls each hook in array order:
+ *
+ * 1. `harness(ctx)` before the Harness opens; contributions are merged into `HarnessOptions`.
+ * 2. `routes(ctx)` after it opens, on the session-checked `/api` router.
+ * 3. `listening(ctx)` once the HTTP server listens (e.g. attach the WS upgrade handler).
+ * 4. `close()` on shutdown, after the HTTP server stops and before the Harness closes, in reverse order.
+ */
+import type { Server } from "node:http";
+import type { Models } from "@earendil-works/pi-ai";
+import type { Extension, Harness, HarnessOptions } from "@earendil-works/pi-durable";
+import type { Hono } from "hono";
+import type { Logger } from "pino";
+import type { CanopyAuth, SessionVariables } from "@/features/auth";
+import type { ModelConfig } from "@/features/models";
+import type { NetworkConfig, ServerPaths } from "./config";
+
+/** Hono env of the `/api` router: `c.var.session` is the caller's better-auth session. */
+export type ApiEnv = { Variables: SessionVariables };
+
+/** What every hook can read. */
+export type FeatureBaseContext = {
+  readonly paths: ServerPaths;
+  readonly network: NetworkConfig;
+  /** Capped `Models` (pi-ai built-in providers over the pi CLI `auth.json`). */
+  readonly models: Models;
+  readonly modelConfig: ModelConfig;
+  /** A child logger named after the feature. */
+  readonly log: Logger;
+};
+
+/** A feature's part of `HarnessOptions`. */
+export type HarnessContribution = {
+  /** Installed into the registry in feature order; every conversation selects them by default. */
+  readonly extensions?: readonly Extension[];
+  /** Built-in tool environment factory. At most one feature may provide it; a second one fails boot. */
+  readonly env?: HarnessOptions["env"];
+  /** Runs inside the commit that creates a conversation; all features' callbacks run in feature order. */
+  readonly conversationCreated?: HarnessOptions["conversationCreated"];
+};
+
+export type FeatureRouteContext = FeatureBaseContext & {
+  /** Routes are relative to `/api`; every request here already has a valid session. */
+  readonly api: Hono<ApiEnv>;
+  readonly harness: Harness;
+  readonly auth: CanopyAuth;
+};
+
+export type FeatureListeningContext = FeatureBaseContext & {
+  readonly server: Server;
+  readonly harness: Harness;
+  readonly auth: CanopyAuth;
+};
+
+export type ServerFeature = {
+  /** Unique; names the feature's logger and boot errors. */
+  readonly name: string;
+  readonly harness?: (
+    ctx: FeatureBaseContext,
+  ) => HarnessContribution | Promise<HarnessContribution>;
+  readonly routes?: (ctx: FeatureRouteContext) => void;
+  readonly listening?: (ctx: FeatureListeningContext) => void | Promise<void>;
+  readonly close?: () => void | Promise<void>;
+};

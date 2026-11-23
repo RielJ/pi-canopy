@@ -10,7 +10,7 @@ Status: **installed** (in `package.json`), **pick** (install when its slice star
 |---|---|---|---|---|---|
 | HTTP | `hono` + `@hono/node-server` | 4.13 / 2.1 | 113.6M | installed | |
 | Request validation | `@hono/zod-validator` | 0.9.1 | 8.6M | pick (M1.2) | Validates against the `@pi-canopy/shared` schemas |
-| Auth | `better-auth` (kysely `node:sqlite`, `one-time-token` + `bearer` plugins) | 1.7.27 | 21.1M | installed | User asked for it if suitable. Per-device revocable cookie sessions and one-time pairing links; replaces the static token. `hono/bearer-auth` is no longer used |
+| Auth | `better-auth` (kysely `node:sqlite`, `one-time-token` + `bearer` plugins) | 1.7.27 | 21.1M | installed | User asked for it if suitable. Per-device revocable cookie sessions and one-time pairing links; replaces the static token. `hono/bearer-auth` is no longer used. **Pinned exact:** `features/auth/owner.ts` calls the undocumented `$context.internalAdapter` (`findUserByEmail`, `createUser`, `createSession` with `overrideAll`), because no public route creates the owner or a session with sign-up and logins disabled, and the `one-time-token` plugin needs a session to mint a token. Re-check the lines cited in that file before any bump; `features/auth/auth.test.ts` fails if the behaviour moves |
 | WebSocket | `ws` | 8.23 | 427M | installed | `@hono/node-ws` (2.1M) is the alternative if routing through Hono is cleaner |
 | Logging | `pino` | 10.4 | n/a | installed | |
 | File lock | `proper-lockfile` | 4.1.2 | n/a | installed | Same lock as the pi CLI |
@@ -20,7 +20,7 @@ Status: **installed** (in `package.json`), **pick** (install when its slice star
 | Git | plain `git` through execa | n/a | n/a | pick (M1.4) | `simple-git` (15.2M) wraps the CLI but its raw/option API still needs our allowlist; m1-tools reports the final call |
 | Glob | `picomatch` | 4.0.7 | 743.2M | pick (M1.4) | For `grep` glob filters |
 | Path containment | `is-path-inside` | 4.0.0 | 90.4M | pick (M1.4) | Still needs `fs.realpath` first for symlinks |
-| Shutdown | `close-with-grace` | 2.5.0 | 1.0M | pick (M1.2) | Fastify team; handles SIGINT/SIGTERM and uncaught errors with a delay |
+| Shutdown | `close-with-grace` | 2.5.0 | 1.0M | installed | Fastify team; handles SIGINT/SIGTERM and uncaught errors with a delay |
 | IDs | `crypto.randomUUID()` (built-in) | n/a | n/a | pick | Durable already uses uuidv7 internally; `nanoid` (398.9M) only if short ids are needed |
 | Slugs | `@sindresorhus/slugify` | 4.0.1 | 6.2M | later (M4) | Worktree and branch names |
 | ANSI strip | `strip-ansi` | 7.2.0 | 721.6M | pick (M1.5) | Only if the vendored filters don't already do it |

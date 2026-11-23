@@ -1,21 +1,49 @@
-import { serve } from "@hono/node-server";
+import { join } from "node:path";
+import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
-import { createApp } from "@/app/create-app";
+import { defaultModelsPaths } from "@/features/models";
+import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
+import { createServer } from "./create-server";
+import { modelsFeature } from "./models-feature";
 
-const HOST = "127.0.0.1";
-const DEFAULT_PORT = 7420;
+/** Authorization and cookie headers never reach the log, wherever they are nested. */
+const REDACT = [
+  "headers.authorization",
+  "headers.cookie",
+  'headers["set-cookie"]',
+  "*.headers.authorization",
+  "*.headers.cookie",
+  '*.headers["set-cookie"]',
+];
 
-const log = pino({ name: "pi-canopy" });
-const port = Number(process.env["PI_CANOPY_PORT"] ?? DEFAULT_PORT);
+const paths = defaultServerPaths();
+await ensureServerDirs(paths);
+const log = pino(
+  { name: "pi-canopy", redact: REDACT },
+  pino.multistream([
+    { stream: process.stdout },
+    { stream: pino.destination({ dest: join(paths.logsDir, "server.log"), mkdir: true }) },
+  ]),
+);
 
-const server = serve({ fetch: createApp().fetch, hostname: HOST, port }, (info) => {
-  log.info({ host: info.address, port: info.port }, "server listening");
+const network = await loadNetworkConfig({ paths });
+const server = await createServer({
+  paths,
+  // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
+  modelsPaths: { ...defaultModelsPaths(), canopyConfigJson: paths.configJson },
+  network,
+  features: [modelsFeature],
+  log,
 });
 
-function shutdown(signal: NodeJS.Signals): void {
-  log.info({ signal }, "shutting down");
-  server.close(() => process.exit(0));
-}
+closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+  if (err !== undefined) log.error({ err }, "shutting down after an error");
+  else log.info({ signal }, "shutting down");
+  await server.close();
+});
 
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+const { port } = await server.listen();
+log.info({ host: network.bind, port, dataDir: paths.dataDir }, "server listening");
+const link = await server.mintPairingLink({ port });
+// The one place a pairing token is printed (spec §8). It is single use and expires.
+log.info({ pairUrl: link.url, expiresAt: link.expiresAt.toISOString() }, "pair a device");
