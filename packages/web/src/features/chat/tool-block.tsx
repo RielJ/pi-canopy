@@ -1,6 +1,6 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
-import { FileLink, useFileViewer, type FileRef } from "@/features/files";
+import { CopyButton, copyText, FileLink, useFileViewer, type FileRef } from "@/features/files";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
 import { InlineImages } from "./inline-images";
@@ -166,6 +166,24 @@ function LiveToolOutput({ callId }: { callId: string }) {
   );
 }
 
+/** Copy the command a shell call ran, and its output once it has finished (W10 item 8). */
+function ShellCopyBar({
+  command,
+  result,
+}: {
+  command: string;
+  result: ToolResultMessage | undefined;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      <CopyButton label="Copy command" showLabel copy={() => copyText(command)} />
+      {result === undefined ? null : (
+        <CopyButton label="Copy output" showLabel copy={() => copyText(toolResultText(result))} />
+      )}
+    </div>
+  );
+}
+
 /**
  * One tool call (FR-30): a collapsed line, `$ <command>` for a shell tool or the tool's name and
  * first argument otherwise, with its state (running, exit code, done, error). Expanded, the line
@@ -262,6 +280,7 @@ export function ToolBlock({
         </div>
       )}
       <CollapsibleContent className="flex flex-col gap-2 border-t px-3 py-3">
+        {command === undefined ? null : <ShellCopyBar command={command} result={result} />}
         {command === undefined ? (
           <pre className={OUTPUT_CLASS} aria-label="Arguments">
             {JSON.stringify(call.arguments, null, 2)}

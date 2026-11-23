@@ -1,8 +1,8 @@
 import { FileViewerContext, type FileViewerApi } from "@/features/files";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Markdown } from "./markdown";
 
 function withViewer(children: ReactNode) {
@@ -110,4 +110,42 @@ describe("Markdown code blocks", () => {
     });
     expect(blocks()[1]).not.toHaveAttribute("data-incomplete");
   }, 20_000);
+});
+
+describe("Markdown copy and download (W10 item 8)", () => {
+  class FakeClipboardItem {
+    constructor(readonly items: Record<string, Blob | Promise<Blob>>) {}
+  }
+
+  it("copies a code block's raw code from the header button", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+    const { container } = render(<Markdown text={"```ts\nconst a = 1;\nconst b = `x`;\n```"} />);
+    const header = container.querySelector<HTMLElement>('[data-streamdown="code-block"]');
+    if (header === null) throw new Error("no code block");
+    // fireEvent, not userEvent: userEvent swaps in its own clipboard stub.
+    await act(async () => {
+      fireEvent.click(within(header).getByRole("button", { name: "Copy Code" }));
+    });
+    expect(writeText).toHaveBeenCalledWith("const a = 1;\nconst b = `x`;\n");
+  });
+
+  it("offers Copy image and Download on a Markdown image", () => {
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write: vi.fn<() => Promise<void>>() },
+      configurable: true,
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+    render(<Markdown text={"![chart](https://example.com/chart.png)"} />);
+    expect(screen.getByRole("img", { name: "chart" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy image" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download image" })).toBeInTheDocument();
+  });
 });
