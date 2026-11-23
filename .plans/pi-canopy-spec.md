@@ -121,6 +121,7 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
 4. **Fork conversation** (⋯ → Fork conversation; replaces the separate Fork and Side quest dialogs):
    - **Multi-branch** tab: an optional **Focus / split hint**, **Branch execution** (Queued, Off-queue; applies to branches that build), and collapsed **Options** (anchor message, default mode, the inherited-token hint from §12).
      - **Split with AI** asks the splitter model (`config.splitterModel`, default: the thread's model) to break the open questions at the anchor into independent branches, using the hint. Each proposal becomes a DRAFT in the open fork group, exactly like `propose_threads` (FR-15). It runs in the background, is replay-safe by `requestId`, and the fork card shows "Splitting…" until the drafts arrive. A failure shows on the card with Retry.
+     - While a split runs, the thread's status is **Splitting** (FR-12, ranked with the running statuses; running tone on the graph card and its parent edge). A failed split shows on the fork card, not as a status.
      - **Manual draft** creates one fork branch at the anchor; its title comes from the first line of the hint, or "Branch n".
    - **Side quest** tab: title and optional instruction (W4).
 5. **Fork card on the parent** (adds to FR-8):
@@ -163,6 +164,7 @@ Each requirement is testable. IDs are referenced in §10.
 | `Done` | lifecycle `completed` |
 | `Building` | build mode and a run is active |
 | `Discussing` | discuss mode and a run is active |
+| `Splitting` | a Split with AI task for this thread is running (W10.4) |
 | `Queued #n` | in the build queue at position n |
 | `Failed` | last run ended with `runFailure` (shows the reason) |
 | `Waiting n/m` | has an open fork group; n = settled branches, m = total |
