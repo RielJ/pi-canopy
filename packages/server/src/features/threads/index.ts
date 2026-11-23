@@ -35,6 +35,7 @@ export {
 } from "./derive-status";
 export { createThreadsFeature, type ThreadsFeature } from "./feature";
 export { forkGroupViews } from "./fork-views";
+export { COMPLETION_PROMPT } from "./lifecycle";
 export {
   type LocatedForkGroup,
   type ProjectedThread,
