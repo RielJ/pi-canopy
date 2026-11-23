@@ -136,9 +136,12 @@ Each requirement is testable. IDs are referenced in §10.
 | `Queued #n` | in the build queue at position n |
 | `Failed` | last run ended with `runFailure` (shows the reason) |
 | `Waiting n/m` | has an open fork group; n = settled branches, m = total |
+| `Needs you` | active and idle, and either the newest entry is an assistant answer or a dependency merge conflict is recorded (FR-24, AC-7) |
+| `Behind dep` | a dependency's recorded head is not in this thread's build start point (§12.4) |
 | `Waiting on sibling` | has at least one dependency that is not Done |
 | `Ready` | draft with all dependencies Done |
-| `Needs you` | active, idle, and the newest entry is an assistant answer |
+
+`Needs you` and `Behind dep` rank above `Waiting on sibling` because a build thread whose dependencies are still open can hit a merge conflict or fall behind, and the user has to see that.
 
 Dependencies that are dropped, deleted, or missing from the projection are ignored for `Waiting on sibling` and `Ready`: they never block. Ready is only a status; the user still starts the branch.
 
