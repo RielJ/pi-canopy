@@ -10,17 +10,8 @@ import {
   useReactFlow,
   type Node,
 } from "@xyflow/react";
-import { NetworkIcon, SearchXIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphState, useGraphSubscription, type GraphSync } from "@/features/sync";
 import {
@@ -34,10 +25,14 @@ import { GraphContext, createGraphViewStore, type GraphContextValue } from "./gr
 import { lineageOf, nextInDirection, type Direction } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
 import { layoutEngine } from "./layout-engine";
+import { NoThreadsMatch, NoThreadsYet } from "./graph-empty";
 import { GraphFilter } from "./graph-filter";
+import { GraphViewToggle } from "./graph-view-toggle";
 import { GraphToolbar } from "./graph-toolbar";
 import { useRoots } from "./queries";
-import { compactSearch, type GraphSearch } from "./search";
+import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
+import { ThreadList } from "./thread-list";
+import { useMediaQuery } from "./use-media-query";
 import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
 import { ThreadNode, type ThreadFlowNode } from "./thread-node";
 
@@ -72,14 +67,23 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
       : navigate({ to: "/r/$rootId", params: { rootId: target }, search: kept }));
   };
 
-  const { view: _view, focus: _focus, ...filter } = search;
-  /** Filter changes replace the history entry: a reload keeps them, Back skips each keystroke. */
-  const setFilter = (next: ThreadFilter) => {
-    const search = compactSearch({ ...next, view: _view, focus: _focus });
+  const { view: viewParam, focus, ...filter } = search;
+  // Phones default to the list (W8); `view=graph` or `view=list` in the URL wins.
+  const phone = useMediaQuery(PHONE_QUERY);
+  const defaultView: GraphViewMode = phone ? "list" : "graph";
+  const view = viewParam ?? defaultView;
+
+  /** Search changes replace the history entry: a reload keeps them, Back skips each keystroke. */
+  const setSearch = (next: GraphSearch) => {
+    const search = compactSearch(next);
     void (rootId === undefined
       ? navigate({ to: "/", search, replace: true })
       : navigate({ to: "/r/$rootId", params: { rootId }, search, replace: true }));
   };
+  const setFilter = (next: ThreadFilter) => setSearch({ ...next, view: viewParam, focus });
+  // Only a view that differs from this screen's default goes in the URL.
+  const setView = (next: GraphViewMode) =>
+    setSearch({ ...search, view: next === defaultView ? undefined : next });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
@@ -90,29 +94,36 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         onSelectRoot={showRoot}
         onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
       >
+        <GraphViewToggle view={view} onChange={setView} />
         <GraphFilter filter={filter} onChange={setFilter} />
       </GraphToolbar>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
-        <GraphCanvas
-          // A new root gets a fresh canvas, so it fits the view again.
-          key={graph.key}
-          graph={graph}
-          filter={filter}
-          onClearFilter={() => setFilter({})}
-          onOpenThread={(node) =>
-            void navigate({
-              to: "/r/$rootId/t/$threadId",
-              params: { rootId: node.rootId, threadId: node.id },
-            })
-          }
-          onThreadActions={onThreadActions}
-        />
+        {view === "list" ? (
+          <ThreadList graph={graph} filter={filter} onClearFilter={() => setFilter({})} />
+        ) : (
+          <GraphCanvas
+            // A new root gets a fresh canvas, so it fits the view again.
+            key={graph.key}
+            graph={graph}
+            filter={filter}
+            onClearFilter={() => setFilter({})}
+            onOpenThread={(node) =>
+              void navigate({
+                to: "/r/$rootId/t/$threadId",
+                params: { rootId: node.rootId, threadId: node.id },
+              })
+            }
+            onThreadActions={onThreadActions}
+          />
+        )}
       </div>
     </div>
   );
 }
 
 const NO_FILTER: ThreadFilter = {};
+/** W8: below this width the list is the default view. */
+const PHONE_QUERY = "(max-width: 640px)";
 
 type Layout = LayoutResult & { readonly edges: ThreadFlowEdge[] };
 
@@ -193,37 +204,8 @@ export function GraphCanvas({
       </div>
     );
   }
-  if (!anyMatch) {
-    return (
-      <Empty className="min-h-0 flex-1">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <SearchXIcon />
-          </EmptyMedia>
-          <EmptyTitle>No threads match</EmptyTitle>
-          <EmptyDescription>Change the filter or clear it to see every thread.</EmptyDescription>
-        </EmptyHeader>
-        {onClearFilter === undefined ? null : (
-          <Button type="button" variant="outline" onClick={onClearFilter}>
-            Clear filter
-          </Button>
-        )}
-      </Empty>
-    );
-  }
-  if (layout.positions.size === 0) {
-    return (
-      <Empty className="min-h-0 flex-1">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <NetworkIcon />
-          </EmptyMedia>
-          <EmptyTitle>No threads yet</EmptyTitle>
-          <EmptyDescription>Threads you fork appear here as a graph.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
+  if (!anyMatch) return <NoThreadsMatch onClear={onClearFilter} />;
+  if (layout.positions.size === 0) return <NoThreadsYet />;
   return (
     <ReactFlowProvider>
       <Canvas

@@ -24,7 +24,7 @@ export function threadFooter(node: Pick<GraphNode, "label" | "mode" | "modelShor
 }
 
 /** FR-13: shown only when N > 0 and the thread is not Done. */
-function unblocksCount(node: Pick<GraphNode, "unblocks" | "status">): number {
+export function unblocksCount(node: Pick<GraphNode, "unblocks" | "status">): number {
   return node.status.kind === "done" ? 0 : node.unblocks;
 }
 

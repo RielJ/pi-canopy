@@ -73,12 +73,15 @@ const STATUS_GROUP_VALUES = [
 type MissingStatusGroup = Exclude<StatusGroup, (typeof STATUS_GROUP_VALUES)[number]>;
 const everyStatusGroupListed: [MissingStatusGroup] extends [never] ? true : never = true;
 
+/** A hand-typed `?status=running` means a list of one. */
+const oneOrMany = <T extends z.ZodType>(item: T) =>
+  z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(item));
+
 /** A bad value drops that one param instead of failing the route. */
 const GraphSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
-  status: z.array(z.enum(STATUS_GROUP_VALUES)).optional().catch(undefined),
-  mode: z
-    .array(z.enum(["discuss", "build"]))
+  status: oneOrMany(z.enum(STATUS_GROUP_VALUES)).optional().catch(undefined),
+  mode: oneOrMany(z.enum(["discuss", "build"]))
     .optional()
     .catch(undefined),
   hideSettled: z.literal(true).optional().catch(undefined),
@@ -89,15 +92,9 @@ const GraphSearchSchema = z.object({
 function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   void everyStatusGroupListed;
   const { q, status, mode, hideSettled, view, focus } = GraphSearchSchema.parse(search);
-  // Only the keys that are set, so links and `useSearch` never carry `key: undefined`.
-  return {
-    ...(q === undefined ? {} : { q }),
-    ...(status === undefined ? {} : { status }),
-    ...(mode === undefined ? {} : { mode }),
-    ...(hideSettled === undefined ? {} : { hideSettled }),
-    ...(view === undefined ? {} : { view }),
-    ...(focus === undefined ? {} : { focus }),
-  };
+  // Every key, even when undefined: the router spreads this over the raw params, so a key left
+  // out here would keep its unvalidated value. The URL drops undefined keys when it serializes.
+  return { q, status, mode, hideSettled, view, focus };
 }
 
 const graphRoute = createRoute({
