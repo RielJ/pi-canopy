@@ -91,6 +91,20 @@ describe("buildGraph", () => {
     expect(unblocks).toEqual({ "1": 0, "2": 2, "3": 1, "4": 0, "5": 0, "7": 0 });
   });
 
+  it("gives a dropped thread unblocks 0 and does not count or pass through it (FR-13)", () => {
+    // Chain A(1)→B(2)→C(3): B depends on A, C depends on B. B is dropped.
+    const chain = [
+      thread("1", {}),
+      thread("2", { dependsOn: ["1"], lifecycle: "dropped" }),
+      thread("3", { dependsOn: ["2"], lifecycle: "draft" }),
+      // 4 depends on 1 directly and still waits on it.
+      thread("4", { dependsOn: ["1"] }),
+    ];
+    const built = buildGraph(projectionOf(chain), options);
+    const unblocks = Object.fromEntries([...built.nodes.values()].map((n) => [n.id, n.unblocks]));
+    expect(unblocks).toEqual({ "1": 1, "2": 0, "3": 0, "4": 0 });
+  });
+
   it("labels heads, drafts and threads, and leaves deleted threads and their edges out", () => {
     const labels = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.label]));
     expect(labels).toEqual({

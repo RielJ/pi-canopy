@@ -9,6 +9,7 @@ import {
   deriveStatus,
   type ForkGroupProgress,
   IDLE_RUNTIME,
+  isBlockingDependency,
   type ThreadGraph,
   type ThreadRuntime,
 } from "./derive-status";
@@ -104,8 +105,39 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
     const g = graph({ threads: { a: doneDep, b: openDep } });
     expect(status({ dependsOn: ["a", "b"] }, {}, g)).toEqual({ kind: "waiting_on_sibling" });
   });
-  it("Waiting on sibling: a dependency missing from the graph is not Done", () => {
-    expect(status({ dependsOn: ["gone"] })).toEqual({ kind: "waiting_on_sibling" });
+  it("Ready: a dropped dependency no longer blocks (FR-12 note)", () => {
+    const g = graph({ threads: { a: doc({ lifecycle: "dropped" }) } });
+    expect(status({ lifecycle: "draft", dependsOn: ["a"] }, {}, g)).toEqual({ kind: "ready" });
+  });
+  it("Ready: a deleted (tombstoned) dependency no longer blocks", () => {
+    const g = graph({ threads: { a: doc({ lifecycle: "active", deletedAt: 5 }) } });
+    expect(status({ lifecycle: "draft", dependsOn: ["a"] }, {}, g)).toEqual({ kind: "ready" });
+  });
+  it("Ready: a dependency missing from the graph no longer blocks", () => {
+    expect(status({ lifecycle: "draft", dependsOn: ["gone"] })).toEqual({ kind: "ready" });
+  });
+  it("Waiting on sibling: one blocking dependency among ignored ones still blocks", () => {
+    const g = graph({ threads: { a: doc({ lifecycle: "dropped" }), b: openDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["a", "gone", "b"] }, {}, g)).toEqual({
+      kind: "waiting_on_sibling",
+    });
+  });
+  it("chain A→B→C with B dropped: C no longer waits on B", () => {
+    // C depends on B, B depends on A; A is still open.
+    const threads = {
+      a: doc({ lifecycle: "active" }),
+      b: doc({ lifecycle: "dropped", dependsOn: ["a"] }),
+    };
+    const g = graph({ threads });
+    expect(status({ lifecycle: "draft", dependsOn: ["b"] }, {}, g)).toEqual({ kind: "ready" });
+  });
+  it("isBlockingDependency: only a present, live, not-Done dependency blocks", () => {
+    expect(isBlockingDependency(openDep)).toBe(true);
+    expect(isBlockingDependency(doc({ lifecycle: "draft" }))).toBe(true);
+    expect(isBlockingDependency(doneDep)).toBe(false);
+    expect(isBlockingDependency(doc({ lifecycle: "dropped" }))).toBe(false);
+    expect(isBlockingDependency(doc({ deletedAt: 1 }))).toBe(false);
+    expect(isBlockingDependency(undefined)).toBe(false);
   });
   it("Behind dep: a dependency got new commits (§12.4)", () => {
     expect(status({}, { behindDep: true })).toEqual({ kind: "behind_dep" });

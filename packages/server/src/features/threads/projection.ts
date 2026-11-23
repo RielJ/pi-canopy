@@ -402,6 +402,31 @@ export function createThreadProjection({
   const started = scan();
   // `ready()` reports a failed scan; this only keeps an unawaited rejection from being unhandled.
   started.catch((err: unknown) => log.error({ err }, "thread projection scan failed"));
+  // During the boot scan a dependency row may simply not be loaded yet, so warn only after it.
+  let scanned = false;
+  started.then(
+    () => (scanned = true),
+    () => undefined,
+  );
+  const warnedMissing = new Set<string>();
+
+  /**
+   * `isBlockingDependency` ignores a dependency missing from the projection; a lost row must still
+   * be visible, so warn once per dependent and missing id for the life of this projection.
+   */
+  function warnMissingDependencies(threadId: string, doc: ThreadDoc): void {
+    if (!scanned) return;
+    for (const dependencyId of doc.dependsOn) {
+      if (docs.has(dependencyId)) continue;
+      const key = `${threadId}->${dependencyId}`;
+      if (warnedMissing.has(key)) continue;
+      warnedMissing.add(key);
+      log.warn(
+        { threadId, dependencyId },
+        "dependency missing from the thread projection; ignored (FR-12)",
+      );
+    }
+  }
 
   return {
     ready: () => started,
@@ -429,6 +454,7 @@ export function createThreadProjection({
     status(id) {
       const row = docs.get(id);
       if (row === undefined) return undefined;
+      warnMissingDependencies(id, row.doc);
       return deriveStatus({ id, doc: row.doc }, graph, runtimeOf(id));
     },
     subscribe(listener) {
