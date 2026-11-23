@@ -110,7 +110,7 @@ export function createRunTool(input: {
       if (escaped !== undefined) return fail(escaped);
 
       const result = await stream({
-        argv: decision.argv,
+        argv: decision.exec,
         cwd: worktree.path,
         timeoutSeconds: limits.timeoutSeconds,
         window: api.outputWindow,

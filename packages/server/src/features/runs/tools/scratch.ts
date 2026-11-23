@@ -4,11 +4,19 @@
  * settles. `run` works here so tests and builds never touch the user's checkout.
  *
  * Create is idempotent and survives a restart: an existing, registered worktree is reused as is.
+ *
+ * Start-point policy: a worktree stays at the commit it was created at. When `ensure` is called
+ * with a newer `commit` (the base branch moved, or in M4 a build ancestor committed), the existing
+ * worktree is reused unchanged and `commit` is ignored; nothing is reset or re-checked-out under a
+ * running conversation. In M1 every discuss thread passes its root's pinned `baseSha`, which never
+ * changes, so the worktree always matches what the read tools see. Moving a thread to a newer
+ * start point is an explicit action (remove, then ensure) that a later milestone owns.
  */
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { capture } from "./exec";
+import { safeGitArgv } from "./git-safety";
 import type { CommitSha } from "./git-tree";
 
 export type ScratchTarget = {
@@ -38,11 +46,11 @@ const GIT_TIMEOUT_MS = 120_000;
 
 async function git(
   repoPath: string,
-  args: readonly string[],
+  [subcommand, ...args]: readonly [string, ...string[]],
   context: Context,
 ): Promise<{ ok: boolean; out: string }> {
   const result = await capture({
-    argv: ["git", ...args],
+    argv: safeGitArgv(subcommand, args),
     cwd: repoPath,
     maxStdoutBytes: 4 * 1024 * 1024,
     timeoutMs: GIT_TIMEOUT_MS,

@@ -5,6 +5,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import { capture } from "./exec";
+import { safeGitArgv } from "./git-safety";
 import { escapeGlob } from "./paths";
 
 /** A full 40- or 64-hex object id. Branded so a ref name cannot be passed where a fixed commit is required. */
@@ -69,7 +70,7 @@ export async function listTree(
   const result = await capture({
     // `<commit>:<dir>` names a tree object; git resolves the path inside the object database and
     // fails if any component is a symlink or missing, so nothing outside the commit is reachable.
-    argv: ["git", "ls-tree", "-z", "-l", `${tree.commit}:${dir}`],
+    argv: safeGitArgv("ls-tree", ["-z", "-l", `${tree.commit}:${dir}`]),
     cwd: tree.repoPath,
     maxStdoutBytes: 16 * 1024 * 1024,
     timeoutMs: GIT_TIMEOUT_MS,
@@ -110,7 +111,7 @@ export async function readBlob(
   context: Context,
 ): Promise<GitResult<{ readonly bytes: Buffer; readonly truncated: boolean }>> {
   const result = await capture({
-    argv: ["git", "cat-file", "blob", oid],
+    argv: safeGitArgv("cat-file", ["blob", oid]),
     cwd: tree.repoPath,
     maxStdoutBytes: maxBytes,
     timeoutMs: GIT_TIMEOUT_MS,
@@ -153,9 +154,7 @@ export async function grepTree(
 ): Promise<GitResult<{ readonly matches: GrepMatch[]; readonly truncated: boolean }>> {
   const pathspec = grepPathspec(input.dir, input.glob);
   const result = await capture({
-    argv: [
-      "git",
-      "grep",
+    argv: safeGitArgv("grep", [
       "-z",
       "-n",
       "-I",
@@ -168,7 +167,7 @@ export async function grepTree(
       tree.commit,
       "--",
       pathspec,
-    ],
+    ]),
     cwd: tree.repoPath,
     maxStdoutBytes: input.maxBytes,
     timeoutMs: GIT_TIMEOUT_MS,

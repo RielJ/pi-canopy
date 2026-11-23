@@ -17,6 +17,7 @@
  * of a short-option cluster, and may reject an unusual but harmless spelling.
  */
 import { posix } from "node:path";
+import { safeGitArgv } from "./git-safety";
 
 export type ConfiguredCommand = {
   /** Shown to the model, e.g. "test". */
@@ -34,6 +35,11 @@ export type ArgvDecision =
   | {
       readonly ok: true;
       readonly argv: readonly [string, ...string[]];
+      /**
+       * What to execute: `argv`, except that git gets the server's safety flags (`git-safety.ts`)
+       * before and right after its subcommand.
+       */
+      readonly exec: readonly [string, ...string[]];
       /** Arguments that may name a path; `run` checks the existing ones resolve inside the worktree. */
       readonly pathArgs: readonly string[];
     }
@@ -67,6 +73,7 @@ const GIT_COMMON: OptionRules = {
   long: [
     "output", // log/show/diff: write the diff to a file
     "ext-diff", // run diff.external
+    "textconv", // run a textconv filter program (also rejects the --text spelling of -a)
     "no-index", // diff/grep: compare or search files outside the repository
   ],
   short: "",
@@ -181,11 +188,11 @@ function matchConfigured(
   for (const command of allowlist.commands) {
     const prefixMatches = command.argv.every((part, index) => argv[index] === part);
     if (!prefixMatches) continue;
-    if (argv.length === command.argv.length) return { ok: true, argv, pathArgs: [] };
+    if (argv.length === command.argv.length) return { ok: true, argv, exec: argv, pathArgs: [] };
     if (command.extraArgs !== "append") continue;
     const extra = checkArgs(argv.slice(command.argv.length), { long: [], short: "" });
     if (!extra.ok) return extra;
-    return { ok: true, argv, pathArgs: extra.pathArgs };
+    return { ok: true, argv, exec: argv, pathArgs: extra.pathArgs };
   }
   return undefined;
 }
@@ -222,13 +229,18 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
       short: GIT_COMMON.short + extra.short,
     });
     if (!checked.ok) return checked;
-    return { ok: true, argv: full, pathArgs: checked.pathArgs };
+    return {
+      ok: true,
+      argv: full,
+      exec: safeGitArgv(subcommand, rest),
+      pathArgs: checked.pathArgs,
+    };
   }
 
   if (program === "rg") {
     const checked = checkArgs(args, RG_RULES);
     if (!checked.ok) return checked;
-    return { ok: true, argv: full, pathArgs: checked.pathArgs };
+    return { ok: true, argv: full, exec: full, pathArgs: checked.pathArgs };
   }
 
   return {
