@@ -1,0 +1,259 @@
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { useQuery } from "@tanstack/react-query";
+import { FileWarningIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { HighlightToken } from "streamdown";
+import { fetchFile, type FileView } from "./api";
+import { CopyButton, copyText } from "./copy-button";
+import { languageForPath } from "./file-language";
+import type { FileRef, LineRange } from "./parse-file-ref";
+import { useHighlighted } from "./use-highlighted";
+
+/** The server cuts a file at this size (`truncated`). */
+const TRUNCATE_KB = 512;
+
+function kb(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString("en-US")} KB`;
+}
+
+function rangeLabel(lines: LineRange): string {
+  return lines.start === lines.end ? `Line ${lines.start}` : `Lines ${lines.start}–${lines.end}`;
+}
+
+/** TanStack Query key of one file as a thread's agent sees it. */
+export function fileQueryKey(threadId: string, path: string) {
+  return ["threads", threadId, "files", path] as const;
+}
+
+/**
+ * The open file (spec W10.7): header with the repo-relative path, Copy path and close, then the
+ * file with line numbers, the selected lines marked and scrolled into view. `heading` lets the
+ * phone sheet use its dialog title as the heading.
+ */
+export function FileViewerPanel({
+  threadId,
+  fileRef,
+  onOpen,
+  onClose,
+  renderHeading = (text) => <h2 className="truncate font-mono text-sm">{text}</h2>,
+}: {
+  threadId: string;
+  fileRef: FileRef;
+  onOpen: (fileRef: FileRef) => void;
+  onClose: () => void;
+  renderHeading?: (text: string) => ReactNode;
+}) {
+  const query = useQuery({
+    queryKey: fileQueryKey(threadId, fileRef.path),
+    queryFn: ({ signal }) => fetchFile({ threadId, path: fileRef.path, signal }),
+  });
+  const result = query.data;
+  const file = result?.kind === "file" ? result.file : null;
+  const shownPath = file?.path ?? fileRef.path;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-[max(0.5rem,env(safe-area-inset-right))] pl-4">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2">
+          {renderHeading(shownPath)}
+          {fileRef.lines !== undefined && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {rangeLabel(fileRef.lines)}
+            </span>
+          )}
+        </div>
+        <CopyButton label="Copy path" copy={() => copyText(shownPath)} size="icon-sm" />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close file"
+          title="Close (Esc)"
+          onClick={onClose}
+        >
+          <XIcon aria-hidden />
+        </Button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+        {query.isPending ? (
+          <LoadingFile />
+        ) : query.isError ? (
+          <Notice
+            title="Couldn't load the file"
+            detail={errorMessage(query.error)}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void query.refetch()}
+              >
+                Retry
+              </Button>
+            }
+          />
+        ) : result === undefined ? null : result.kind === "not_found" ? (
+          <Notice title="File not found" detail={result.message} />
+        ) : result.kind === "invalid" ? (
+          <Notice title="Can't open this path" detail={result.message} />
+        ) : result.kind === "ambiguous" ? (
+          <Candidates
+            path={fileRef.path}
+            candidates={result.candidates}
+            onPick={(path) => onOpen({ path, lines: fileRef.lines })}
+          />
+        ) : (
+          <FileBody file={result.file} lines={fileRef.lines} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LoadingFile() {
+  return (
+    <div role="status" aria-label="Loading file" className="flex flex-col gap-2 p-4">
+      {[72, 54, 88, 40, 64, 80, 36].map((width, index) => (
+        <Skeleton key={index} className="h-4" style={{ width: `${width}%` }} />
+      ))}
+    </div>
+  );
+}
+
+function Notice({ title, detail, action }: { title: string; detail?: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2 p-4 text-sm">
+      <p className="flex items-center gap-2 font-medium">
+        <FileWarningIcon aria-hidden className="size-4 text-muted-foreground" />
+        {title}
+      </p>
+      {detail !== undefined && <p className="text-muted-foreground">{detail}</p>}
+      {action}
+    </div>
+  );
+}
+
+function Candidates({
+  path,
+  candidates,
+  onPick,
+}: {
+  path: string;
+  candidates: readonly string[];
+  onPick: (path: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 p-4 text-sm">
+      <p className="text-muted-foreground">
+        {candidates.length} files match <code className="font-mono text-foreground">{path}</code>.
+        Pick one:
+      </p>
+      <ul aria-label="Matching files" className="flex flex-col">
+        {candidates.map((candidate) => (
+          <li key={candidate}>
+            <button
+              type="button"
+              className="w-full rounded-md px-2 py-2.5 text-left font-mono text-[0.8125rem] break-all text-primary outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              onClick={() => onPick(candidate)}
+            >
+              {candidate}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function FileBody({ file, lines }: { file: FileView; lines: LineRange | undefined }) {
+  if (file.binary) return <Notice title={`Binary file, ${kb(file.size)}`} />;
+  return (
+    <>
+      {file.truncated && (
+        <p className="border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          Showing the first {TRUNCATE_KB} KB of {kb(file.size)}.
+        </p>
+      )}
+      <CodeLines code={file.content} path={file.path} lines={lines} />
+    </>
+  );
+}
+
+/** The token styles streamdown's code blocks use, so both read the same in light and dark. */
+function tokenStyle(token: HighlightToken): Record<string, string> {
+  const style: Record<string, string> = {};
+  if (token.color !== undefined) style["--sdm-c"] = token.color;
+  for (const [key, value] of Object.entries(token.htmlStyle ?? {})) {
+    if (key === "color") style["--sdm-c"] = value;
+    else if (key !== "background-color") style[key] = value;
+  }
+  return style;
+}
+
+function CodeLines({
+  code,
+  path,
+  lines,
+}: {
+  code: string;
+  path: string;
+  lines: LineRange | undefined;
+}) {
+  const highlighted = useHighlighted(code, languageForPath(path));
+  const firstSelected = useRef<HTMLDivElement>(null);
+  const start = lines?.start;
+  useEffect(() => {
+    firstSelected.current?.scrollIntoView({ block: "center" });
+  }, [path, start]);
+
+  const total = highlighted.tokens.length;
+  const gutter = `${String(total).length + 1}ch`;
+  return (
+    <pre className="min-w-max py-2 font-mono text-[0.8125rem] leading-5">
+      <code>
+        {highlighted.tokens.map((tokens, index) => {
+          const number = index + 1;
+          const selected = lines !== undefined && number >= lines.start && number <= lines.end;
+          return (
+            <div
+              key={number}
+              ref={number === lines?.start ? firstSelected : undefined}
+              data-testid="file-line"
+              data-selected={selected ? "true" : undefined}
+              className={cn(
+                "flex pr-4",
+                selected && "bg-primary/12 shadow-[inset_2px_0_0_var(--color-primary)]",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "shrink-0 pr-4 pl-2 text-right text-muted-foreground/70 select-none",
+                  selected && "text-primary",
+                )}
+                style={{ width: gutter, boxSizing: "content-box" }}
+              >
+                {number}
+              </span>
+              <span className="whitespace-pre">
+                {tokens.map((token, tokenIndex) => (
+                  <span
+                    key={tokenIndex}
+                    className="text-[var(--sdm-c,inherit)] dark:text-[var(--shiki-dark,var(--sdm-c,inherit))]"
+                    style={tokenStyle(token)}
+                  >
+                    {token.content}
+                  </span>
+                ))}
+                {tokens.length === 0 && "\n"}
+              </span>
+            </div>
+          );
+        })}
+      </code>
+    </pre>
+  );
+}
