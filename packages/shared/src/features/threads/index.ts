@@ -1,5 +1,10 @@
 export { ThreadDocSchema, type ThreadDoc } from "./thread-doc";
 export {
+  CANOPY_NOTICE_KIND,
+  CanopyNoticeDataSchema,
+  type CanopyNoticeData,
+} from "./transcript-entries";
+export {
   RepoSchema,
   ThreadKindSchema,
   ThreadLifecycleSchema,

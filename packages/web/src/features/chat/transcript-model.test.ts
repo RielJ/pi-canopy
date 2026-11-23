@@ -52,6 +52,31 @@ describe("toRows", () => {
     expect(assistant.results.get("c1")?.content).toEqual([{ type: "text", text: "contents" }]);
   });
 
+  it("reads a merge-conflict notice, and skips a canopy.notice it cannot read", () => {
+    const conflict = {
+      cause: "merge_conflict",
+      text: "The build could not start.",
+      dependency: "canopy/a",
+      branch: "canopy/b",
+      files: ["x.ts"],
+    } as const;
+    const rows = toRows(
+      itemsOf([
+        { id: 1, conversationId: 1, kind: "canopy.notice", data: conflict },
+        { id: 2, conversationId: 1, kind: "canopy.notice", data: { cause: "future_cause" } },
+      ]),
+    );
+    expect(rows).toEqual([
+      {
+        kind: "notice",
+        key: "1",
+        notice: "merge_conflict",
+        text: "Merging canopy/a into canopy/b conflicted",
+        files: ["x.ts"],
+      },
+    ]);
+  });
+
   it("turns missed entries into their own row", () => {
     const sync = synced([userEntry(4, "x")]);
     sync.applyValue(threadView({ entries: [userEntry(9, "y")], before: 8 }));

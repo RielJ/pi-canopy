@@ -23,6 +23,7 @@ import {
   userText,
   type AssistantMessage,
   type AssistantPart,
+  type Notice,
   type NoticeKind,
   type ToolResultMessage,
   type TranscriptRow,
@@ -184,7 +185,29 @@ function FailureRow({ children }: { children: string }) {
 const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   compaction: ArchiveIcon,
   reset: RotateCcwIcon,
+  merge_conflict: GitMergeIcon,
 };
+
+/** A notice row; a merge conflict lists its files under the line, each path free to wrap. */
+function NoticeRow({ notice }: { notice: Notice }) {
+  const line = <NoticeLine icon={NOTICE_ICON[notice.notice]}>{notice.text}</NoticeLine>;
+  if (notice.notice !== "merge_conflict") return line;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {line}
+      <ul
+        aria-label="Conflicted files"
+        className="mx-auto flex max-w-[85%] min-w-0 flex-wrap justify-center gap-x-3 gap-y-1 font-mono text-xs text-foreground"
+      >
+        {notice.files.map((file) => (
+          <li key={file} className="min-w-0 text-center wrap-anywhere">
+            {file}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string }) {
   return (
@@ -266,7 +289,7 @@ export const StaticRow = memo(function StaticRow({
     case "assistant":
       return <AssistantRow message={row.message} results={row.results} />;
     case "notice":
-      return <NoticeLine icon={NOTICE_ICON[row.notice]}>{row.text}</NoticeLine>;
+      return <NoticeRow notice={row} />;
     case "gap":
       return <NoticeLine icon={UnplugIcon}>Some messages were missed while offline.</NoticeLine>;
     case "earlier":

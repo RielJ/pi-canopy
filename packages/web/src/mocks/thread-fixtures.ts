@@ -3,6 +3,8 @@
  * loosely on purpose; the client parses them through `parseThreadValue` like a real frame.
  */
 
+import { CANOPY_NOTICE_KIND, type CanopyNoticeData } from "@pi-canopy/shared";
+
 export const CONVERSATION_ID = 1;
 
 const ZERO_USAGE = {
@@ -75,6 +77,11 @@ export function assistantEntry(id: number, message: ReturnType<typeof assistantM
 /** A Durable bookkeeping entry with no message (`pi.compaction`, `pi.reset`). */
 export function noticeEntry(id: number, kind: "pi.compaction" | "pi.reset") {
   return { id, conversationId: CONVERSATION_ID, kind };
+}
+
+/** A pi-canopy system notice (`canopy.notice`, M4.2): display only, no model message. */
+export function canopyNoticeEntry(id: number, data: CanopyNoticeData) {
+  return { id, conversationId: CONVERSATION_ID, kind: CANOPY_NOTICE_KIND, data };
 }
 
 export function toolResultEntry(
