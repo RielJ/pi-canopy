@@ -1,11 +1,13 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { CircleAlertIcon, ChevronRightIcon, ClockIcon } from "lucide-react";
 import { memo } from "react";
+import { InlineImages } from "./inline-images";
 import { Markdown } from "./markdown";
 import { ToolBlock } from "./tool-block";
 import {
   formatCount,
   usageOf,
+  userImages,
   userText,
   type AssistantMessage,
   type AssistantPart,
@@ -15,11 +17,15 @@ import {
 } from "./transcript-model";
 
 export const UserRow = memo(function UserRow({ message }: { message: UserMessage }) {
+  const text = userText(message.content);
   return (
-    <div className="flex justify-end" data-role="user">
-      <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
-        <Markdown text={userText(message.content)} />
-      </div>
+    <div className="flex flex-col items-end gap-2" data-role="user">
+      <InlineImages images={userImages(message.content)} label="from you" />
+      {text === "" ? null : (
+        <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
+          <Markdown text={text} />
+        </div>
+      )}
     </div>
   );
 });

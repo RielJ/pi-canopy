@@ -3,12 +3,14 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { setupServer } from "msw/node";
+import { VirtuosoMockContext } from "react-virtuoso";
 import { createAppQueryClient } from "./query-client";
 import { createAppRouter } from "./router";
 
 /**
  * Test harness: the real router and query client against msw handlers. `path` may carry a
  * fragment; jsdom's `location` is set to it too, because the pair page reads `window.location`.
+ * jsdom has no layout, so Virtuoso gets fixed sizes; without them the transcript lists no rows.
  */
 export function renderApp({ path, api }: { path: string; api?: MockApiOptions }) {
   const mock = createMockApi(api);
@@ -20,9 +22,11 @@ export function renderApp({ path, api }: { path: string; api?: MockApiOptions })
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createAppRouter({ queryClient, history });
   const view = render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </VirtuosoMockContext.Provider>,
   );
   return { ...view, mock, server, router, queryClient };
 }

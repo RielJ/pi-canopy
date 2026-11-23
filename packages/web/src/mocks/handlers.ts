@@ -1,13 +1,16 @@
 import {
+  AbortRequestSchema,
   ClientMessageSchema,
   CreateRootRequestSchema,
   CreateRootResponseSchema,
   ListRootsResponseSchema,
   ListThreadsQuerySchema,
   ListThreadsResponseSchema,
+  SendMessageRequestSchema,
   type ApiError,
   type ChatListItem,
   type RootSummary,
+  type SendMessageRequest,
 } from "@pi-canopy/shared";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
@@ -52,6 +55,12 @@ export interface MockApi {
     threadViews: Record<string, unknown>;
     /** Every `/ws` connection, oldest first. */
     sockets: MockSocket[];
+    /** Every valid `POST /api/threads/:id/messages`, in order. */
+    sentMessages: (SendMessageRequest & { threadId: string })[];
+    /** Every valid `POST /api/threads/:id/abort`, in order. */
+    aborts: { threadId: string; requestId: string }[];
+    /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
+    failSends: boolean;
   };
 }
 
@@ -85,6 +94,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     createRootRequestIds: [],
     threadViews: { ...options.threadViews },
     sockets: [],
+    sentMessages: [],
+    aborts: [],
+    failSends: false,
   };
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
@@ -214,6 +226,23 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         lastActivityAt: now,
       });
       return HttpResponse.json(CreateRootResponseSchema.parse({ root }), { status: 201 });
+    }),
+
+    http.post("/api/threads/:id/messages", async ({ request, params }) => {
+      await wait();
+      const body = SendMessageRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      state.sentMessages.push({ ...body.data, threadId: String(params.id) });
+      if (state.failSends) return apiError(500, "internal", "The model provider is unavailable.");
+      return HttpResponse.json({ ok: true });
+    }),
+
+    http.post("/api/threads/:id/abort", async ({ request, params }) => {
+      await wait();
+      const body = AbortRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      state.aborts.push({ threadId: String(params.id), requestId: body.data.requestId });
+      return HttpResponse.json({ ok: true });
     }),
   ];
 

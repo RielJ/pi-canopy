@@ -1,4 +1,5 @@
 import { useSyncStatus, useThreadSync, type SyncStatus } from "@/features/sync";
+import { ChatDropzone } from "./composer";
 import { Transcript } from "./transcript";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
@@ -6,7 +7,8 @@ const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
   failed: "Live updates stopped.",
 };
 
-/** The chat for one thread (spec §1): its transcript, kept live over the sync socket. */
+/** The chat for one thread (spec §1): its transcript, kept live over the sync
+ * socket, and the composer. Keyed by thread so a switch drops the draft and the list's scroll. */
 export function ChatPage({ threadId }: { threadId: string }) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
@@ -22,7 +24,9 @@ export function ChatPage({ threadId }: { threadId: string }) {
           {status === "failed" && error !== undefined ? `${notice} ${error}` : notice}
         </p>
       )}
-      <Transcript key={threadId} sync={sync} />
+      <ChatDropzone key={threadId} threadId={threadId} store={sync.store}>
+        <Transcript sync={sync} />
+      </ChatDropzone>
     </section>
   );
 }

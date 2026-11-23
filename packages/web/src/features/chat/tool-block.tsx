@@ -2,8 +2,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
+import { InlineImages } from "./inline-images";
 import { useToolSlotOutput, useToolSlotStatus } from "./thread-context";
-import { toolResultText, type ToolCallPart, type ToolResultMessage } from "./transcript-model";
+import {
+  toolResultImages,
+  toolResultText,
+  type ToolCallPart,
+  type ToolResultMessage,
+} from "./transcript-model";
 
 type ToolState = "running" | "done" | "error" | "unanswered";
 
@@ -102,12 +108,15 @@ export function ToolBlock({
         {result === undefined ? (
           <LiveToolOutput callId={call.id} />
         ) : (
-          <pre
-            className={cn(OUTPUT_CLASS, result.isError && "text-destructive")}
-            aria-label="Result"
-          >
-            {toolResultText(result) || "(no text output)"}
-          </pre>
+          <>
+            <pre
+              className={cn(OUTPUT_CLASS, result.isError && "text-destructive")}
+              aria-label="Result"
+            >
+              {toolResultText(result) || "(no text output)"}
+            </pre>
+            <InlineImages images={toolResultImages(result)} label={`from ${call.name}`} />
+          </>
         )}
       </CollapsibleContent>
     </Collapsible>
