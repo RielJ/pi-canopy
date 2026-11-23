@@ -18,9 +18,11 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   server: {
     host: "127.0.0.1",
+    // The server trusts only its own origin (better-auth and the WS upgrade check `Origin`).
+    // The browser sends the Vite origin, so the dev proxy presents the server's. Dev only.
     proxy: {
-      "/api": { target: SERVER_ORIGIN },
-      "/ws": { target: SERVER_ORIGIN, ws: true },
+      "/api": { target: SERVER_ORIGIN, headers: { origin: SERVER_ORIGIN } },
+      "/ws": { target: SERVER_ORIGIN, ws: true, headers: { origin: SERVER_ORIGIN } },
     },
   },
   test: {
