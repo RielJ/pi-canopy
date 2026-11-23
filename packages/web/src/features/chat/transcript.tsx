@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import type { ThreadSync } from "@/features/sync";
 import { MessageActionsMenu } from "@/features/thread-actions";
 import type { ForkGroupView } from "@pi-canopy/shared";
@@ -7,7 +8,7 @@ import { Virtuoso } from "react-virtuoso";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
 import { LiveRow } from "./live-row";
-import { StaticRow } from "./message-rows";
+import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "./thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
@@ -50,7 +51,10 @@ function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "ass
   const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
   return (
     <div
-      className={`group/row flex gap-1 ${row.kind === "user" ? "flex-row-reverse items-start" : "items-end"}`}
+      className={cn(
+        "group/row flex gap-1",
+        row.kind === "user" ? "flex-row-reverse items-start" : cn(ASSISTANT_CARD, "items-end"),
+      )}
     >
       <div className="min-w-0 flex-1">
         <StaticRow row={row} />

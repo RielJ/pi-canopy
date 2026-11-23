@@ -218,6 +218,23 @@ export function formatCount(value: number): string {
   return COUNT.format(value);
 }
 
+/**
+ * A token count the way the usage footer shows it: `840`, `9.6k`, `128k`, `1.2M`. One decimal
+ * below 10k and above 1M, whole thousands between.
+ */
+export function formatTokens(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "0";
+  if (value < 1000) return String(Math.round(value));
+  if (value < 9950) return `${trimZero((value / 1000).toFixed(1))}k`;
+  const thousands = Math.round(value / 1000);
+  if (thousands < 1000) return `${thousands}k`;
+  return `${trimZero((value / 1_000_000).toFixed(1))}M`;
+}
+
+function trimZero(fixed: string): string {
+  return fixed.endsWith(".0") ? fixed.slice(0, -2) : fixed;
+}
+
 // ---- failures ----
 
 const FAILURE_TEXT: Record<RunFailureReason, string> = {

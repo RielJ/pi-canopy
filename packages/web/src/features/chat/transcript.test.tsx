@@ -7,7 +7,7 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 import type { ComponentProps } from "react";
@@ -91,13 +91,18 @@ describe("Transcript", () => {
     sync.applyValue(threadWithToolCall());
     await renderTranscript(sync, "Let me look.");
 
-    const footer = within(screen.getByLabelText("Usage"));
-    expect(footer.getByText("claude-sonnet-test")).toBeInTheDocument();
-    const figure = (label: string) => footer.getByText(label).nextElementSibling?.textContent;
-    expect(figure("Input")).toBe("1,234");
-    expect(figure("Cache write")).toBe("56");
-    expect(figure("Cache read")).toBe("78,900");
-    expect(figure("Output")).toBe("321");
+    const footer = screen.getByLabelText("Usage");
+    expect(footer).toHaveTextContent(
+      "claude-sonnet-test · 1.2k in · 56 cache write · 79k cache read · 321 out",
+    );
+    // Each abbreviated figure keeps its exact count.
+    const exact = [...footer.querySelectorAll("[title]")].map((node) => node.getAttribute("title"));
+    expect(exact).toEqual([
+      "Input: 1,234 tokens",
+      "Cache write: 56 tokens",
+      "Cache read: 78,900 tokens",
+      "Output: 321 tokens",
+    ]);
   });
 
   it("collapses tool blocks by default and expands them on click", async () => {

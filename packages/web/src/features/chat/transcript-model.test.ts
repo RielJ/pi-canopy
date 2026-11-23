@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   describeFailure,
   formatCount,
+  formatTokens,
   headingsOf,
   outlineOf,
   queuedRows,
@@ -101,6 +102,29 @@ describe("queuedRows", () => {
 describe("formatting", () => {
   it("groups token counts", () => {
     expect(formatCount(1234567)).toBe("1,234,567");
+  });
+
+  it("abbreviates token counts for the usage footer", () => {
+    expect(
+      [0, 412, 999, 1000, 1840, 9600, 9949, 9950, 12_288, 128_000, 471_400, 999_499, 999_500].map(
+        formatTokens,
+      ),
+    ).toEqual([
+      "0",
+      "412",
+      "999",
+      "1k",
+      "1.8k",
+      "9.6k",
+      "9.9k",
+      "10k",
+      "12k",
+      "128k",
+      "471k",
+      "999k",
+      "1M",
+    ]);
+    expect([1_250_000, 12_000_000].map(formatTokens)).toEqual(["1.3M", "12M"]);
   });
 
   it("explains a failed run in words", () => {

@@ -6,6 +6,7 @@ import { Markdown } from "./markdown";
 import { ToolBlock } from "./tool-block";
 import {
   formatCount,
+  formatTokens,
   usageOf,
   userImages,
   userText,
@@ -79,14 +80,22 @@ export function AssistantParts({
   });
 }
 
-/** FR-32: model, input, cache write, cache read and output tokens. */
+/** The assistant reply's card (shared by finished rows and the run in flight). */
+export const ASSISTANT_CARD =
+  "rounded-xl border bg-card px-4 py-4 text-card-foreground sm:px-6 sm:py-5";
+
+/**
+ * FR-32: model, input, cache write, cache read and output tokens on one muted line,
+ * `gemini-4-neon · 128k in · 0 cache write · 471k cache read · 9.6k out`. Each figure carries its
+ * exact count in a tooltip.
+ */
 export function UsageFooter({ message }: { message: AssistantMessage }) {
   const usage = usageOf(message);
   const figures = [
-    ["Input", usage.input],
-    ["Cache write", usage.cacheWrite],
-    ["Cache read", usage.cacheRead],
-    ["Output", usage.output],
+    ["in", "Input", usage.input],
+    ["cache write", "Cache write", usage.cacheWrite],
+    ["cache read", "Cache read", usage.cacheRead],
+    ["out", "Output", usage.output],
   ] as const;
   return (
     <footer className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -98,18 +107,19 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
             : `The model request failed. ${message.errorMessage ?? ""}`.trim()}
         </p>
       ) : null}
-      <dl className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" aria-label="Usage">
-        <div className="flex gap-1">
-          <dt className="sr-only">Model</dt>
-          <dd className="font-medium">{usage.model}</dd>
-        </div>
-        {figures.map(([label, value]) => (
-          <div key={label} className="flex gap-1">
-            <dt>{label}</dt>
-            <dd className="text-foreground/80">{formatCount(value)}</dd>
-          </div>
+      <p aria-label="Usage" className="tabular-nums">
+        <span>{usage.model}</span>
+        {figures.map(([suffix, label, value]) => (
+          <span
+            key={suffix}
+            className="whitespace-nowrap"
+            title={`${label}: ${formatCount(value)} tokens`}
+          >
+            <span aria-hidden> · </span>
+            {formatTokens(value)} {suffix}
+          </span>
         ))}
-      </dl>
+      </p>
     </footer>
   );
 }

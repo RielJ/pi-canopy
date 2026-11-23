@@ -8,7 +8,7 @@ const PLUGINS: PluginConfig = { code: codePlugin };
 export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   return (
     <Streamdown
-      className="min-w-0 text-sm leading-relaxed break-words"
+      className="chat-markdown min-w-0 break-words"
       mode={streaming ? "streaming" : "static"}
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}
