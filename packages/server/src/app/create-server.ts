@@ -33,7 +33,12 @@ import {
   type ModelsPaths,
 } from "@/features/models";
 import { openSqliteHarness } from "@/lib/durable";
-import { ensureServerDirs, type NetworkConfig, type ServerPaths } from "./config";
+import {
+  DEFAULT_WEB_DIST_DIR,
+  ensureServerDirs,
+  type NetworkConfig,
+  type ServerPaths,
+} from "./config";
 import { createApp } from "./create-app";
 import type { FeatureBaseContext, HarnessContribution, ServerFeature } from "./feature";
 
@@ -49,6 +54,8 @@ export type CreateServerInput = {
   /** pi-ai's ambient auth lookup (env vars, credential files). Default: pi-ai's own. Tests pass an empty one. */
   readonly authContext?: AuthContext;
   readonly context?: Context;
+  /** The built web app to serve. Default: {@link DEFAULT_WEB_DIST_DIR} (`packages/web/dist`). */
+  readonly webDistDir?: string;
 };
 
 export type CanopyServer = {
@@ -216,6 +223,7 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       auth,
       network,
       log,
+      webDistDir: input.webDistDir ?? DEFAULT_WEB_DIST_DIR,
       mountRoutes: (api) => {
         for (const feature of input.features) {
           feature.routes?.({ ...baseFor(feature), api, harness, auth });

@@ -48,3 +48,8 @@ test *args:
 # Production build of the web app.
 build:
     pnpm --filter @pi-canopy/web build
+
+# Build the web app, then run the server once (no watch) on 127.0.0.1:7420. It serves the web
+# app and prints a pairing link that opens on the same origin.
+start: build
+    pnpm --filter @pi-canopy/server start

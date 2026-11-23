@@ -2,7 +2,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AuthContext } from "@earendil-works/pi-ai";
-import { pino } from "pino";
+import { type Logger, pino } from "pino";
 import { networkConfigFor, serverPathsFor } from "./config";
 import { type CanopyServer, createServer } from "./create-server";
 import type { ServerFeature } from "./feature";
@@ -25,10 +25,15 @@ export async function bootTestServer({
   dir,
   features = [modelsFeature],
   port = 7420,
+  webDistDir = join(dir, "web-dist"),
+  log = pino({ level: "silent" }),
 }: {
   dir: string;
   features?: readonly ServerFeature[];
   port?: number;
+  /** Default: `<dir>/web-dist`, which does not exist, so tests never read the real web build. */
+  webDistDir?: string;
+  log?: Logger;
 }): Promise<CanopyServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -42,8 +47,9 @@ export async function bootTestServer({
     },
     network: networkConfigFor({ port }),
     features,
-    log: pino({ level: "silent" }),
+    log,
     authContext: EMPTY_AUTH_CONTEXT,
+    webDistDir,
   });
 }
 
