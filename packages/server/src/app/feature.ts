@@ -63,6 +63,11 @@ export type FeatureListeningContext = FeatureBaseContext & {
 export type ServerFeature = {
   /** Unique; names the feature's logger and boot errors. */
   readonly name: string;
+  /**
+   * Names of features whose hooks must run before this one's (e.g. its `routes` reads a service
+   * theirs builds). `createServer` fails boot when one is missing or listed after this feature.
+   */
+  readonly requires?: readonly string[];
   readonly harness?: (
     ctx: FeatureBaseContext,
   ) => HarnessContribution | Promise<HarnessContribution>;
@@ -70,3 +75,12 @@ export type ServerFeature = {
   readonly listening?: (ctx: FeatureListeningContext) => void | Promise<void>;
   readonly close?: () => void | Promise<void>;
 };
+
+/**
+ * The feature with more `requires` entries: an order edge only the composer knows, e.g. a
+ * middleware that must wrap another feature's route. Hooks are closures, so the copy behaves the
+ * same as the original.
+ */
+export function requiring<F extends ServerFeature>(feature: F, requires: readonly string[]): F {
+  return { ...feature, requires: [...(feature.requires ?? []), ...requires] };
+}

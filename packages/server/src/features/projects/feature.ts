@@ -25,6 +25,7 @@ import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { needsYouByProject } from "@/features/threads/views/views";
+import { late } from "@/lib/late";
 import { browseFs, gitInit } from "./fs-browse";
 import {
   type IsDriverAwake,
@@ -73,13 +74,10 @@ export function createProjectsFeature({
   /** FR-P6 "a driver is awake" blocks Remove. Wave 2 (drivers) wires it; default: never awake. */
   isDriverAwake?: IsDriverAwake;
 }): ProjectsFeature {
-  let service: ProjectService | undefined;
+  const service = late<ProjectService>("projects service");
+  const ready = service.get;
   let legacy: Promise<number> = Promise.resolve(0);
   let logger: Logger | undefined;
-  function ready(): ProjectService {
-    if (service === undefined) throw new Error("projects service is not ready");
-    return service;
-  }
   const snapshot = createSettingsSnapshot({ source: ready, log: () => logger });
   /** The first load, started in `routes`. */
   let firstLoad: Promise<void> | undefined;
@@ -121,7 +119,7 @@ export function createProjectsFeature({
             .threads()
             .filter((thread) => thread.id === thread.doc.rootId),
       });
-      service = projects;
+      service.set(projects);
       firstLoad = snapshot.refresh();
       // F28: once the projection has scanned, assign roots from before projects to a project.
       legacy = threads

@@ -3,13 +3,14 @@
  * Feature complete card, and `DELETE /threads/:id` of a driver is refused while its feature root
  * has live work, as `DELETE /projects/:id` is (FR-P6).
  *
- * List this feature before `threads`: its delete middleware must run before the threads feature's
- * delete route. It reads the projection per request, which exists by then.
+ * Its delete middleware must run before the threads feature's delete route, so the composer lists
+ * `threads` as requiring it. It reads the projection per request, which exists by then.
  *
  * With `waveCap`, `wakeFeature` runs the driver auto-wake (FR-I8, FR-I10; `driver-wake.ts`): built
  * and started in its `routes`, stopped on close. Its send hook is a middleware on
- * `POST /threads/:id/messages`, listed before the runs feature's route: an accepted user message
- * to a driver resets `waves` and turns `autoWake` back on.
+ * `POST /threads/:id/messages` that must wrap the runs feature's route (the composer lists `runs`
+ * as requiring it): an accepted user message to a driver resets `waves` and turns `autoWake` back
+ * on.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
@@ -76,10 +77,7 @@ export function completeInProcess(threads: Pick<ThreadsFeature, "complete">): St
 export type DriverFeature = ServerFeature & {
   /** The auto-wake, once `routes` built it; undefined without `waveCap` (tests). */
   readonly wake: () => DriverWake | undefined;
-  /**
-   * Runs the auto-wake and its send hook. List it after `threads`, whose `routes` builds the
-   * projection, and before `runs`, whose send route the hook wraps.
-   */
+  /** Runs the auto-wake and its send hook. Requires `threads`, whose `routes` builds the projection. */
   readonly wakeFeature: ServerFeature;
 };
 
@@ -107,6 +105,7 @@ export function createDriverFeature({
     wake: () => wake,
     wakeFeature: {
       name: "improve-driver-wake",
+      requires: ["threads"],
       routes({ api, harness, log }) {
         if (waveCap === undefined) return;
         const built = createDriverWake({

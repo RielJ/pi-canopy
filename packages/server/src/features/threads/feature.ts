@@ -28,6 +28,7 @@ import type { z } from "zod";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
+import { late } from "@/lib/late";
 import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
 import {
   createLifecycleService,
@@ -201,73 +202,45 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     base: () => globalSettings(),
     defaultModels: options.defaultModels,
   });
-  let projection: ThreadProjection | undefined;
-  let lifecycle: LifecycleService | undefined;
+  const projection = late<ThreadProjection>("threads projection");
+  const lifecycle = late<LifecycleService>("threads lifecycle");
   let completionWatch: { stop(): void } | undefined;
   let autoCompleteWatch: { stop(): void } | undefined;
   let briefWatch: { stop(): void } | undefined;
   let splitWatch: { stop(): void } | undefined;
   /** Set by `routes`; `split_threads` runs only after the Harness opened. */
-  let openHarness: Harness | undefined;
+  const openHarness = late<Harness>("threads harness");
   // Tools run only after the Harness opened, so `routes` has built the service by then.
-  const writeSummaryTool = createWriteSummaryTool(() => {
-    if (lifecycle === undefined) throw new Error("threads lifecycle is not built yet");
-    return lifecycle.writeSummary;
-  });
-  let propose: ProposeThreads | undefined;
-  let planStore: PlanStore | undefined;
-  let branchService: BranchService | undefined;
-  let proposePlan: ProposePlan | undefined;
-  const proposeThreadsTool = createProposeThreadsTool(() => {
-    if (proposePlan === undefined) throw new Error("threads propose_threads is not built yet");
-    return proposePlan;
-  });
+  const writeSummaryTool = createWriteSummaryTool(() => lifecycle.get().writeSummary);
+  const propose = late<ProposeThreads>("threads propose_threads");
+  const planStore = late<PlanStore>("threads plan store");
+  const branchService = late<BranchService>("threads branches");
+  const proposePlan = late<ProposePlan>("threads propose plan");
+  const proposeThreadsTool = createProposeThreadsTool(proposePlan.get);
   const splitThreadsTool = createSplitThreadsTool({
-    propose: () => {
-      if (propose === undefined) throw new Error("threads propose_threads is not built yet");
-      return propose;
-    },
-    harness: () => {
-      if (openHarness === undefined) throw new Error("threads split_threads is not built yet");
-      return openHarness;
-    },
+    propose: propose.get,
+    harness: openHarness.get,
     context,
   });
   const splitterExtension = createSplitterExtension(splitThreadsTool);
   const completeThread: ThreadsFeature["complete"] = async (input) => {
-    if (projection === undefined || lifecycle === undefined)
-      throw new Error("threads lifecycle is not built yet");
-    await projection.ready();
-    return lifecycle.complete(input);
+    const service = lifecycle.get();
+    await projection.get().ready();
+    return service.complete(input);
   };
-  const suggestTagsTool = createSuggestTagsTool({
-    projection: () => {
-      if (projection === undefined) throw new Error("threads projection is not built yet");
-      return projection;
-    },
-    context,
-  });
+  const suggestTagsTool = createSuggestTagsTool({ projection: projection.get, context });
 
   return {
     name: "threads",
-    projection() {
-      if (projection === undefined) throw new Error("threads projection is not built yet");
-      return projection;
-    },
+    projection: projection.get,
     settings(threadId) {
-      if (projection === undefined) throw new Error("threads projection is not built yet");
-      const thread = projection.thread(threadId);
+      const built = projection.get();
+      const thread = built.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
-      return effectiveSettings(projection, thread, defaults);
+      return effectiveSettings(built, thread, defaults);
     },
-    plans() {
-      if (planStore === undefined) throw new Error("threads plan store is not built yet");
-      return planStore;
-    },
-    branches() {
-      if (branchService === undefined) throw new Error("threads branches are not built yet");
-      return branchService;
-    },
+    plans: planStore.get,
+    branches: branchService.get,
     complete: completeThread,
     harness() {
       return {
@@ -291,7 +264,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         needsYouMode: needsYouMode(),
       });
       const built = createThreadProjection({ harness, log, context });
-      projection = built;
+      projection.set(built);
       const roots = createRootService({ harness, projection: built, context });
       const branches = createBranchService({ harness, projection: built, context });
       const lifecycleService = createLifecycleService({
@@ -300,9 +273,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         context,
         writeSummaryTool,
       });
-      lifecycle = lifecycleService;
+      lifecycle.set(lifecycleService);
       const pullService = createPullService({ harness, projection: built, context });
-      openHarness = harness;
+      openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });
       splitWatch = watchSplits({
         harness,
@@ -332,14 +305,17 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         },
         log,
       });
-      propose = createProposeThreads({ harness, projection: built, branches, context });
-      branchService = branches;
-      planStore = createPlanStore({ harness, context });
-      proposePlan = createProposePlan({
-        projection: built,
-        plans: planStore,
-        ...(options.proposeCheck === undefined ? {} : { check: options.proposeCheck }),
-      });
+      propose.set(createProposeThreads({ harness, projection: built, branches, context }));
+      branchService.set(branches);
+      const plans = createPlanStore({ harness, context });
+      planStore.set(plans);
+      proposePlan.set(
+        createProposePlan({
+          projection: built,
+          plans,
+          ...(options.proposeCheck === undefined ? {} : { check: options.proposeCheck }),
+        }),
+      );
       // §8: registered before the runs feature serves sends, so a missing folder refuses them.
       refuseSendsWhilePathMissing({ api, projection: built, projects: () => options.projects?.() });
 
@@ -659,7 +635,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       autoCompleteWatch?.stop();
       briefWatch?.stop();
       splitWatch?.stop();
-      projection?.stop();
+      projection.peek()?.stop();
     },
   };
 }

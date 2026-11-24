@@ -260,6 +260,30 @@ describe("boot and shutdown", () => {
     expect(modes).toEqual(Object.fromEntries(files.map((name) => [name, 0o600])));
   });
 
+  it("refuses a feature listed before one it requires", async () => {
+    const a: ServerFeature = { name: "a" };
+    const b: ServerFeature = { name: "b", requires: ["a"] };
+    await expect(boot({ features: [b, a] })).rejects.toThrow(
+      "server feature b requires a, so list a before b",
+    );
+    await expect(boot({ features: [b] })).rejects.toThrow(
+      "server feature b requires a, which is not in the feature list",
+    );
+  });
+
+  it("boots a feature listed after the ones it requires", async () => {
+    const ran: string[] = [];
+    const feature = (name: string, requires?: string[]): ServerFeature => ({
+      name,
+      ...(requires === undefined ? {} : { requires }),
+      routes: () => {
+        ran.push(name);
+      },
+    });
+    await boot({ features: [feature("a"), feature("b", ["a"])] });
+    expect(ran).toEqual(["a", "b"]);
+  });
+
   it("refuses two features that both provide the harness env", async () => {
     const withEnv = (name: string): ServerFeature => ({
       name,

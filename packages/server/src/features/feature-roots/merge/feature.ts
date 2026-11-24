@@ -34,10 +34,11 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { toolParameters } from "@/features/runs/tools/schema";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { late } from "@/lib/late";
 import {
   createFeatureMerge,
   type FeatureMergeProjection,
@@ -79,15 +80,6 @@ function isFailure<T extends MergeFeatureResult | CleanupFeatureResult>(
   value: T | FeatureMergeFailure,
 ): value is FeatureMergeFailure {
   return "kind" in value;
-}
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: issue?.message ?? "invalid request",
-  });
 }
 
 function mergeSummary(result: MergeFeatureResult): string {
@@ -198,11 +190,8 @@ export function createFeatureMergeFeature({
   /** Read in `routes`. */
   projection: () => FeatureMergeProjection;
 }): FeatureMergeFeature {
-  let built: FeatureMerge | undefined;
-  const service = (): FeatureMerge => {
-    if (built === undefined) throw new Error("feature merge is read before its routes hook");
-    return built;
-  };
+  const built = late<FeatureMerge>("feature merge");
+  const service = built.get;
   const extension = createFeatureMergeExtension(service);
   return {
     name: "feature-merge",
@@ -210,7 +199,7 @@ export function createFeatureMergeFeature({
     service,
     harness: () => ({ extensions: [extension] }),
     close() {
-      built?.stop();
+      built.peek()?.stop();
     },
     routes({ api, harness, paths, log }) {
       const live = projection();
@@ -221,7 +210,7 @@ export function createFeatureMergeFeature({
         notice: (threadId, data) => appendNotice({ harness, projection: live, threadId, data }),
         log,
       });
-      built = merger;
+      built.set(merger);
       merger.start().catch((err: unknown) => log.error({ err }, "feature merge did not start"));
       const merge = apiRoutes.mergeFeature;
       api.post(
