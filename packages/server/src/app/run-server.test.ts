@@ -23,6 +23,8 @@ import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
+import { writeSkill } from "@/features/skills/testing/skill-files";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { TestRepo } from "@/features/threads/testing";
 import {
   answer,
@@ -228,6 +230,95 @@ describe("the Improve driver in the live server (FR-I3, FR-I4)", { timeout: 30_0
       },
       { timeout: 10_000 },
     );
+  });
+});
+
+describe(
+  "driver launch_plan and delete in the live server (AC-I2, AC-I3)",
+  { timeout: 30_000 },
+  () => {
+    it("launches the approved plan into one feature root and refuses deleting a busy driver", async () => {
+      const booted = await boot();
+      const project = await addProject(booted);
+      provider.enqueue(proposal(), answer("Shall I launch?"));
+      const driverId = await startDriver(booted, project.id);
+      const listed = await callApi(booted, "GET", `/threads/${driverId}/plans`);
+      const [plan] = ListPlansResponseSchema.parse(listed.json).plans;
+      expect(plan?.state).toBe("pending");
+
+      // Node requests wait here, so the node stays running while the delete is tried.
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let nodeRequests = 0;
+      const route = async (request: CapturedRequest) => {
+        if (sectionOf(request, "feature_driver") !== undefined) return answer("Launched.");
+        nodeRequests += 1;
+        await held;
+        return answer("done");
+      };
+      provider.enqueue(
+        callTools(toolCall("launch_plan", { planId: plan!.id })),
+        route,
+        route,
+        route,
+      );
+      try {
+        await sendDiscuss(booted, driverId, "go");
+        expect(toolResultTexts(provider.requests.at(-1)!).join("\n")).not.toContain("approved");
+
+        const featureRootId = thread(booted, driverId).doc.featureRootId;
+        expect(featureRootId).toBeDefined();
+        const roots = booted.threads
+          .projection()
+          .threads()
+          .filter((t) => t.doc.featureBranch !== undefined && t.doc.kind === "head");
+        expect(roots.map((t) => t.id)).toEqual([featureRootId]);
+        expect(roots[0]?.doc.featureBranch).toMatch(/^canopy\/feat-/);
+
+        await vi.waitFor(() => expect(nodeRequests).toBe(1), { timeout: 10_000 });
+        const refused = await callApi(booted, "DELETE", `/threads/${driverId}`, {
+          requestId: nextRequestId(),
+          confirm: thread(booted, driverId).doc.title,
+        });
+        expect(refused.status).toBe(409);
+        expect(refused.json).toMatchObject({ error: { code: "project_busy" } });
+      } finally {
+        release();
+      }
+    });
+  },
+);
+
+describe("picked skills in the live server (FR-S5)", { timeout: 30_000 }, () => {
+  it("puts a run-first skill's block at the start of the thread's first request", async () => {
+    await writeSkill({
+      dir: join(home, ".pi", "agent", "skills"),
+      folder: "run-me",
+      description: "Run first",
+      body: "RUN FIRST BODY\n",
+    });
+    const booted = await boot();
+    const project = await addProject(booted);
+    const rootId = await createRoot(booted, project);
+    const row = thread(booted, rootId);
+    await booted.server.harness.commit(async (tx) => {
+      const doc = await tx.doc(ThreadDocs, rootId, row.doc);
+      doc.skills = { picked: ["run-me"], runFirst: ["run-me"] };
+    }, ctx);
+    await vi.waitFor(() => expect(thread(booted, rootId).doc.skills).toBeDefined());
+
+    provider.enqueue(answer("ok"));
+    await sendDiscuss(booted, rootId, "Do the task");
+    const first = provider.requests.at(-1)!.messages.find((m) => m.role === "user");
+    const text =
+      typeof first?.content === "string"
+        ? first.content
+        : (first?.content ?? []).flatMap((p) => (p.type === "text" ? [p.text] : [])).join("");
+    expect(text).toMatch(/^<skill name="run-me" /);
+    expect(text).toContain("RUN FIRST BODY");
+    expect(text.endsWith("Do the task")).toBe(true);
   });
 });
 

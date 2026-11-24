@@ -50,6 +50,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
 import type { ExtensionsFeature, RunExtensions } from "@/features/extensions/feature";
+import type { SkillsAtSend } from "@/features/skills/send-skills";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
@@ -89,6 +90,11 @@ export type RunsFeatureOptions = {
    * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
    */
   readonly skillsExtension?: Extension;
+  /**
+   * The picked skills at a thread's first send (loop factory FR-S5 run-first, FR-S7 missing-skill
+   * notice; `SkillsFeature.skillsAtSend`). Unwired: sends carry no skill blocks.
+   */
+  readonly skillsAtSend?: SkillsAtSend;
   /**
    * The pi extensions dispatcher (loop factory FR-E7), built in `harness` and installed after the
    * skills extension and before `canopy`. Unwired: no pi extensions.
@@ -356,6 +362,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
         threadDefaults: () => threadDefaults(modelConfig),
         settings: (threadId) => options.threads.settings(threadId),
+        ...(options.skillsAtSend === undefined ? {} : { skillsAtSend: options.skillsAtSend }),
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");

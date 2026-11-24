@@ -19,7 +19,7 @@ import {
 } from "@/features/feature-roots/launch/feature-launch";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
-import { createPlanService, type PlanResult } from "./plan-service";
+import { createPlanService, type PlanResult, type PlanService } from "./plan-service";
 import { planView, planViews } from "./plan-views";
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -35,6 +35,14 @@ function badRequest(error: z.core.$ZodError): Response {
 const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
   result.success || result.error === undefined ? undefined : badRequest(result.error);
 
+export type PlansFeature = ServerFeature & {
+  /**
+   * The card's Launch (`PlanService.launch`), with feature roots wired (FR-I6). The Improve
+   * driver's `launch_plan` calls it (FR-I5). Throws before `routes` built the service.
+   */
+  readonly launch: PlanService["launch"];
+};
+
 export function createPlansFeature({
   threads,
   projects,
@@ -45,9 +53,14 @@ export function createPlansFeature({
   projects?: () => Pick<ProjectService, "get">;
   /** The project's enabled extensions, stamped on each feature node (FR-E8). */
   enabledExtensions?: EnabledExtensions;
-}): ServerFeature {
+}): PlansFeature {
+  let built: PlanService | undefined;
   return {
     name: "plans",
+    launch(input) {
+      if (built === undefined) throw new Error("plans: launch called before routes");
+      return built.launch(input);
+    },
     routes({ api, harness }) {
       const plans = threads.plans();
       const projection = threads.projection();
@@ -64,6 +77,7 @@ export function createPlansFeature({
         branches: threads.branches(),
         features,
       });
+      built = service;
 
       function respond(result: PlanResult): Response {
         switch (result.kind) {

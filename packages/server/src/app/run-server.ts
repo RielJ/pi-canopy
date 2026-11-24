@@ -32,6 +32,7 @@ import {
 import { createFilesFeature } from "@/features/files/feature";
 import { driverCatalog, type DriverCatalog } from "@/features/improve/driver/catalog";
 import { createDriverExtension, createDriverProposeCheck } from "@/features/improve/driver/driver";
+import { createDriverFeature } from "@/features/improve/driver/driver-feature";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
@@ -145,9 +146,12 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   // The Improve driver (FR-I3, FR-I4): its prompt section and its plan check read one catalog.
   const catalog = (projectId: string) =>
     driverCatalogOf({ projects: projects.service(), skills, homeDir, projectId });
+  // `launch_plan` (FR-I5) calls the plans feature's own service, so a driver plan gets its
+  // feature root (FR-I6). It runs in a tool call, after `routes` built that service.
   const driverExtension = createDriverExtension({
     projection: () => threads.projection(),
     catalog,
+    tools: { plans: () => threads.plans(), launch: (input) => plans.launch(input) },
   });
   const driverCheck = createDriverProposeCheck({ projection: () => threads.projection(), catalog });
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
@@ -162,6 +166,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   const runs = createRunsFeature({
     threads,
     skillsExtension: skills.extension,
+    skillsAtSend: skills.skillsAtSend,
     piExtensions: extensions,
     featureExtensions: [driverExtension],
     // Listed after the feature-merge host, whose `routes` builds the service this wraps.
@@ -175,20 +180,23 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     get: (id) => projects.service().get(id),
     settings: (id) => projects.service().settings(id),
   };
+  const plans = createPlansFeature({
+    threads,
+    projects: () => projects.service(),
+    enabledExtensions: detectedEnabledExtensions({
+      projects: lazyProjects,
+      detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
+    }),
+  });
   const features = [
     modelsFeature,
+    // Before `threads`: its `DELETE /threads/:id` middleware refuses a busy driver (FR-I13).
+    createDriverFeature({ threads }),
     threads,
     projects,
     skills,
     extensions,
-    createPlansFeature({
-      threads,
-      projects: () => projects.service(),
-      enabledExtensions: detectedEnabledExtensions({
-        projects: lazyProjects,
-        detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
-      }),
-    }),
+    plans,
     featureMerge.feature,
     runs,
     createStatusFeature({ runs, limits: buildLimits.limits, projectOf }),

@@ -15,7 +15,10 @@ import type { ConversationId, Extension, Harness } from "@earendil-works/pi-dura
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type ListExtensionsResponse } from "@pi-canopy/shared/api/endpoints";
 import type { Project } from "@pi-canopy/shared/projects/project";
-import { CANOPY_NOTICE_KIND } from "@pi-canopy/shared/threads/transcript-entries";
+import {
+  CANOPY_NOTICE_KIND,
+  type CanopyNoticeData,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
 import type { z } from "zod";
 import type { ServerPaths } from "@/app/config";
@@ -51,16 +54,8 @@ export type ExtensionsFeatureOptions = {
   readonly idleMs?: number;
 };
 
-/**
- * `canopy.notice` data for an extension that failed in a run (FR-E10).
- * TODO(lf-skills-thread): replace with the shared `CanopyNoticeDataSchema` variant
- * `{ cause: "extension_failed", text, extensionId }` from `transcript-entries.ts` once merged.
- */
-type ExtensionFailedNotice = {
-  readonly cause: "extension_failed";
-  readonly text: string;
-  readonly extensionId: string;
-};
+/** `canopy.notice` data for an extension that failed in a run (FR-E10). */
+type ExtensionFailedNotice = Extract<CanopyNoticeData, { cause: "extension_failed" }>;
 
 /** What the runs feature needs from the dispatcher. */
 export type RunExtensions = Pick<ExtensionInstances, "runEnded" | "dispose"> & {
