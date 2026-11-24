@@ -306,7 +306,8 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
             text: body.text,
             ...(body.images === undefined ? {} : { images: body.images }),
             ...(body.startAnyway === undefined ? {} : { startAnyway: body.startAnyway }),
-            ...(body.whenBusy === undefined ? {} : { whenBusy: body.whenBusy }),
+            // FR-22a: a client that sends no `whenBusy` steers.
+            whenBusy: body.whenBusy ?? "steer",
           };
           if (body.mode === "build") {
             const result = await buildRuns.send(id, input);

@@ -145,6 +145,27 @@ describe("whenBusy (FR-22a)", () => {
     expect(await inboxModes(server, conversation)).toEqual([]);
   });
 
+  it("a send without whenBusy to a busy thread steers", async () => {
+    const { server, threadId, conversation } = await setup();
+    const hold = gate();
+    provider.enqueue(async () => {
+      await hold.promise;
+      return callTools(toolCall("read", { path: "README.md" }, "c-read"));
+    }, answer("steered"));
+
+    expect((await send(server, threadId, "start")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    expect((await send(server, threadId, "no mode")).status).toBe(202);
+    expect(await inboxModes(server, conversation)).toEqual(["steer"]);
+
+    hold.open();
+    await conversation.waitForIdle(ctx);
+
+    expect(provider.requests).toHaveLength(2);
+    expect(requestUserTexts(provider.requests[1]!.messages)).toEqual(["start", "no mode"]);
+    expect(answers(await entries(conversation))).toEqual(["steered"]);
+  });
+
   it("followUp waits for the run to end and starts the next one", async () => {
     const { server, threadId, conversation } = await setup();
     const hold = gate();

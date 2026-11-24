@@ -12,8 +12,9 @@
  *   starts the next run. `interrupt` aborts first, then submits as a follow-up under the same
  *   `requestId`. The abort is skipped when that `requestId` was already admitted
  *   (`Tx.submissionByRequest`, `dist/types.d.ts:959`), so a retried interrupt neither aborts the
- *   run it started nor sends twice. An idle conversation starts a run whatever `whenBusy` says. No
- *   `whenBusy` keeps Durable's default (`followUp`), which auto-start and the first message use.
+ *   run it started nor sends twice. An idle conversation starts a run whatever `whenBusy` says. The
+ *   HTTP route reads an absent `whenBusy` as `steer`; internal callers that pass none (the
+ *   side-quest brief, Improve's first message) keep Durable's default, a follow-up.
  * - Abort: `Conversation.abort()` (`dist/harness/types.d.ts:917-921`) withdraws queued inputs,
  *   aborts the run, and resolves once the conversation is idle.
  * - First message: `POST /roots` stores it in `PendingFirstMessages`. It is admitted and the member
