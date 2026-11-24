@@ -85,7 +85,12 @@ import {
   createBuildScheduler,
   type LaunchOutcome,
 } from "@/features/build/scheduler";
-import { ensureWorktree, recordBuildResult, removeWorktree } from "@/features/build/worktrees";
+import {
+  ensureWorktree,
+  recordBuildResult,
+  removeWorktree,
+  worktreeBase,
+} from "@/features/build/worktrees";
 import { buildDiff, isAncestor } from "@/features/build/history";
 import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ThreadProjection } from "@/features/threads/views/projection";
@@ -343,7 +348,8 @@ export function createBuildRuns({
       await drop(item, removeInTx, pending);
       return { kind: "removed" };
     }
-    const repo = projection.thread(thread.doc.rootId)?.doc.repo;
+    const rootDoc = projection.thread(thread.doc.rootId)?.doc;
+    const repo = rootDoc?.repo;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (repo === undefined || conversation === undefined) {
       await drop(item, removeInTx, pending);
@@ -382,7 +388,8 @@ export function createBuildRuns({
       repoPath: repo.path,
       path: location.path,
       branch: location.branch,
-      base: repo.baseBranch,
+      // FR-M1: a feature root's nodes start from its feature branch.
+      ...worktreeBase({ baseBranch: repo.baseBranch, featureBranch: rootDoc?.featureBranch }),
       dependencies,
       context,
     });

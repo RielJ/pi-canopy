@@ -8,6 +8,8 @@
  * - the `pi-extensions` dispatcher when `piExtensions` is wired (loop factory FR-E7): the thread's
  *   enabled pi extensions. Its `runEnded` is called after every run, failed and aborted included,
  *   and `dispose` on close;
+ * - `featureExtensions`, in the order given (loop factory: the Improve driver's `feature_driver`
+ *   section, FR-I3). Later feature extensions use the same option;
  * - the `canopy` extension: the discuss tools (`read`, `ls`, `grep`, `run`; FR-17, §12.2),
  *   `ask_user` (§12.3), and the `canopy.context` section (FR-19);
  * - `conversationCreated`: a new top-level conversation gets the default model
@@ -43,11 +45,12 @@ import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/
 import type { ModelConfig } from "@/features/models/model-config";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
-import type { ThreadProjection } from "@/features/threads/views/projection";
+import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
 import type { ExtensionsFeature, RunExtensions } from "@/features/extensions/feature";
+import type { SkillsAtSend } from "@/features/skills/send-skills";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
@@ -88,10 +91,26 @@ export type RunsFeatureOptions = {
    */
   readonly skillsExtension?: Extension;
   /**
+   * The picked skills at a thread's first send (loop factory FR-S5 run-first, FR-S7 missing-skill
+   * notice; `SkillsFeature.skillsAtSend`). Unwired: sends carry no skill blocks.
+   */
+  readonly skillsAtSend?: SkillsAtSend;
+  /**
    * The pi extensions dispatcher (loop factory FR-E7), built in `harness` and installed after the
    * skills extension and before `canopy`. Unwired: no pi extensions.
    */
   readonly piExtensions?: Pick<ExtensionsFeature, "dispatcher">;
+  /**
+   * Other features' extensions every conversation selects (the Improve driver's section, FR-I3).
+   * Installed after the pi extensions and before `canopy`, so their per-run text precedes
+   * `canopy_context`. Default: none.
+   */
+  readonly featureExtensions?: readonly Extension[];
+  /**
+   * Wraps the run-state source the projection reads (loop factory FR-M2: an open integration
+   * conflict shows Needs you). Applied once in `routes`. Default: the source as is.
+   */
+  readonly wrapRuntime?: (source: ThreadRuntimeSource) => ThreadRuntimeSource;
   /**
    * The project registry, for loop factory §8: `send` and auto-start refuse while the thread's
    * project folder is missing. Called per send, after `routes`. Unwired: no check.
@@ -288,6 +307,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           economy.extension,
           ...(options.skillsExtension === undefined ? [] : [options.skillsExtension]),
           ...(piExtensions === undefined ? [] : [piExtensions.extension]),
+          ...(options.featureExtensions ?? []),
           canopy,
         ],
         optionalExtensions: [build],
@@ -320,7 +340,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       });
       tracker = runTracker;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
-      projection.setRuntimeSource((threadId) => {
+      const runtime: ThreadRuntimeSource = (threadId) => {
         const run = runTracker.runtime(threadId);
         const build = builds?.runtime(threadId);
         if (build === undefined) return run;
@@ -332,7 +352,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           needsYou: run.needsYou ?? build.needsYou,
           behindDep: build.behindDep,
         };
-      });
+      };
+      projection.setRuntimeSource(options.wrapRuntime?.(runtime) ?? runtime);
       const messages: MessageService = createMessageService({
         harness,
         projection,
@@ -341,6 +362,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
         threadDefaults: () => threadDefaults(modelConfig),
         settings: (threadId) => options.threads.settings(threadId),
+        ...(options.skillsAtSend === undefined ? {} : { skillsAtSend: options.skillsAtSend }),
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");
