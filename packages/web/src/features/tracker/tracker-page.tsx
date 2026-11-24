@@ -347,8 +347,10 @@ function TrackerSkeleton() {
     <ul aria-label="Loading threads" aria-busy className="flex flex-col gap-px p-1.5">
       {Array.from({ length: 6 }, (_, i) => (
         <li key={i} className="flex min-h-14 items-center gap-2 px-3 py-2.5">
-          <Skeleton className="h-4 w-[9ch]" />
-          <Skeleton className="h-4 w-48 max-w-[50%]" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <Skeleton className="h-4 w-48 max-w-[60%]" />
+            <Skeleton className="h-3 w-32 max-w-[40%]" />
+          </div>
           <Skeleton className="ml-auto hidden h-5 w-20 rounded-full md:block" />
         </li>
       ))}

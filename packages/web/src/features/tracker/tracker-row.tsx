@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils";
  * whole row (`after:inset-0`), so clicking anywhere opens the chat; the meta line's links and the
  * trailing actions sit above it (`relative z-10`) and stay separate tab stops. On `md` and up the
  * status sits right-aligned before the actions; below `md` it moves under the meta line. The short
- * id has a fixed width so titles line up down the list.
+ * id leads the meta line, under the title, so titles start at the row's edge; `waits on` links name
+ * other rows by it.
  */
 export function TrackerRowLayout({
   shortId,
@@ -30,7 +31,7 @@ export function TrackerRowLayout({
   hash?: string;
   /** The row's accessible name: the full title, then what a sighted reader sees on the row. */
   label: string;
-  /** The dot-separated meta line; omitted when empty. */
+  /** The dot-separated meta line, after the short id. */
   meta?: ReactNode;
   status?: ReactNode;
   /** What opening the row does ("Open chat"), shown at the end. Decoration: `label` carries it. */
@@ -52,39 +53,36 @@ export function TrackerRowLayout({
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span
-            aria-hidden
-            title={shortId}
-            className="w-[9ch] shrink-0 truncate font-mono text-xs text-muted-foreground"
-          >
+        <Link
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
+          params={{ rootId, threadId }}
+          hash={hash}
+          data-row=""
+          aria-label={label}
+          title={title}
+          dir="auto"
+          className={cn(
+            "min-w-0 truncate text-start text-sm font-medium outline-none",
+            "after:absolute after:inset-0 after:rounded-lg after:content-['']",
+            "[-webkit-tap-highlight-color:transparent]",
+          )}
+        >
+          {title}
+        </Link>
+        {/* The padding (cancelled by the margin) keeps a `waits on` link's 24 px or 44 px hit area
+            inside the clip that `truncate` sets. */}
+        <p className="-my-1 truncate py-1 text-xs text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
+          <span aria-hidden className="font-mono">
             {shortId}
           </span>
-          <Link
-            from="/p/$projectId"
-            to="/p/$projectId/r/$rootId/t/$threadId"
-            params={{ rootId, threadId }}
-            hash={hash}
-            data-row=""
-            aria-label={label}
-            title={title}
-            dir="auto"
-            className={cn(
-              "min-w-0 truncate text-start text-sm font-medium outline-none",
-              "after:absolute after:inset-0 after:rounded-lg after:content-['']",
-              "[-webkit-tap-highlight-color:transparent]",
-            )}
-          >
-            {title}
-          </Link>
-        </div>
-        {meta === undefined ? null : (
-          // The padding (cancelled by the margin) keeps a `waits on` link's 24 px or 44 px hit
-          // area inside the clip that `truncate` sets.
-          <p className="-my-1 truncate py-1 text-xs text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
-            {meta}
-          </p>
-        )}
+          {meta === undefined ? null : (
+            <>
+              <span aria-hidden> · </span>
+              {meta}
+            </>
+          )}
+        </p>
         {status === undefined ? null : <div className="flex pt-1 md:hidden">{status}</div>}
       </div>
       {status === undefined ? null : <div className="hidden shrink-0 md:flex">{status}</div>}
