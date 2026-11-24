@@ -1,11 +1,3 @@
-import {
-  DiscardPlanRequestSchema,
-  LaunchPlanRequestSchema,
-  PlanResponseSchema,
-  RestorePlanRequestSchema,
-  UpdatePlanRequestSchema,
-  type ApiError,
-} from "@pi-canopy/shared/api/endpoints";
 import type {
   LaunchedPlanBranchView,
   PendingPlanView,
@@ -14,7 +6,8 @@ import type {
   PlanView,
 } from "@pi-canopy/shared/api/views";
 import { PlanBranchesInputSchema } from "@pi-canopy/shared/threads/plan";
-import { http, HttpResponse, type AnyHandler } from "msw";
+import { type AnyHandler } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 
 export function planBranch(overrides: Partial<PlanBranchView> & { key: string }): PlanBranchView {
   return {
@@ -70,9 +63,11 @@ export function launchPlan(plan: PlanView): PlanView {
   return { ...plan, state: "launched", branches, updatedAt: Date.now() };
 }
 
-function apiError(status: number, code: ApiError["error"]["code"], message: string) {
-  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
-}
+const noSuchPlan = () => mockError({ status: 404, code: "not_found", message: "No such plan" });
+const planLaunched = () =>
+  mockError({ status: 409, code: "plan_launched", message: "Plan already launched" });
+const planDiscarded = () =>
+  mockError({ status: 409, code: "conflict", message: "Plan is discarded" });
 
 /**
  * msw handlers for the W12 plan mutations over `threadPlans` (from `createMockApi`'s state). Each
@@ -97,7 +92,7 @@ export function plansHandlers({
     const list = threadPlans[next.threadId] ?? [];
     threadPlans[next.threadId] = list.map((plan) => (plan.id === next.id ? next : plan));
     pushPlans(next.threadId);
-    return HttpResponse.json(PlanResponseSchema.parse({ plan: next }));
+    return { plan: next };
   };
   /** A thread dependency as the card shows it; the mock knows only the ones already on the plan. */
   const threadDependency = (plan: PlanView, threadId: string): PlanDependencyView =>
@@ -111,15 +106,13 @@ export function plansHandlers({
     };
 
   return [
-    http.put("/api/plans/:id", async ({ request, params }) => {
+    mockRoute("updatePlan", async ({ body, params }) => {
       await wait();
-      const body = UpdatePlanRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const plan = find(params.id);
-      if (plan === undefined) return apiError(404, "not_found", "No such plan");
-      if (plan.state === "launched") return apiError(409, "plan_launched", "Plan already launched");
-      if (plan.state === "discarded") return apiError(409, "conflict", "Plan is discarded");
-      const branches = PlanBranchesInputSchema.parse(body.data.branches).map((branch) => ({
+      if (plan === undefined) return noSuchPlan();
+      if (plan.state === "launched") return planLaunched();
+      if (plan.state === "discarded") return planDiscarded();
+      const branches = PlanBranchesInputSchema.parse(body.branches).map((branch) => ({
         ...branch,
         dependsOn: branch.dependsOn.map((dep) =>
           dep.kind === "branch" ? dep : threadDependency(plan, dep.threadId),
@@ -127,37 +120,29 @@ export function plansHandlers({
       }));
       return replace({ ...plan, branches, updatedAt: Date.now() });
     }),
-    http.post("/api/plans/:id/launch", async ({ request, params }) => {
+    mockRoute("launchPlan", async ({ body, params }) => {
       await wait();
-      const body = LaunchPlanRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const plan = find(params.id);
-      if (plan === undefined) return apiError(404, "not_found", "No such plan");
-      if (plan.state === "discarded") return apiError(409, "conflict", "Plan is discarded");
+      if (plan === undefined) return noSuchPlan();
+      if (plan.state === "discarded") return planDiscarded();
       if (plan.state === "launched") {
-        return launches.get(plan.id) === body.data.requestId
-          ? HttpResponse.json(PlanResponseSchema.parse({ plan }))
-          : apiError(409, "plan_launched", "Plan already launched");
+        return launches.get(plan.id) === body.requestId ? { plan } : planLaunched();
       }
-      launches.set(plan.id, body.data.requestId);
+      launches.set(plan.id, body.requestId);
       return replace(launchPlan(plan));
     }),
-    ...(["discard", "restore"] as const).map((action) =>
-      http.post(`/api/plans/:id/${action}`, async ({ request, params }) => {
+    ...(
+      [
+        ["discardPlan", "discarded"],
+        ["restorePlan", "pending"],
+      ] as const
+    ).map(([name, state]) =>
+      mockRoute(name, async ({ params }) => {
         await wait();
-        const schema = action === "discard" ? DiscardPlanRequestSchema : RestorePlanRequestSchema;
-        const body = schema.safeParse(await request.json());
-        if (!body.success) return apiError(400, "bad_request", body.error.message);
         const plan = find(params.id);
-        if (plan === undefined) return apiError(404, "not_found", "No such plan");
-        if (plan.state === "launched") {
-          return apiError(409, "plan_launched", "Plan already launched");
-        }
-        return replace({
-          ...plan,
-          state: action === "discard" ? "discarded" : "pending",
-          updatedAt: Date.now(),
-        });
+        if (plan === undefined) return noSuchPlan();
+        if (plan.state === "launched") return planLaunched();
+        return replace({ ...plan, state, updatedAt: Date.now() });
       }),
     ),
   ];

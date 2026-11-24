@@ -1,12 +1,8 @@
-import {
-  ConfirmFeatureCompleteRequestSchema,
-  StartProjectImproveRequestSchema,
-  type ApiError,
-  type StartProjectImproveRequest,
-} from "@pi-canopy/shared/api/endpoints";
+import { type StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import { http, HttpResponse, type AnyHandler } from "msw";
+import { type AnyHandler } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 import { MOCK_PROJECT_ID } from "./projects-mock";
 import { threadView, userEntry } from "./thread-fixtures";
 
@@ -36,10 +32,6 @@ export const MOCK_IMPROVE_ROOT_ID = "improve-root";
 /** The Improve root id the mock gives a project. */
 export function improveRootIdFor(projectId: string): string {
   return projectId === MOCK_PROJECT_ID ? MOCK_IMPROVE_ROOT_ID : `improve-root-${projectId}`;
-}
-
-function apiError(status: number, code: ApiError["error"]["code"], message: string) {
-  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
 }
 
 /** A row under an Improve root: its HEAD, or a driver (FR-I2) that starts in Discuss. */
@@ -178,37 +170,44 @@ export function improveHandlers({
   };
 
   return [
-    http.post("/api/projects/:id/improve", async ({ request, params }) => {
-      await wait();
-      const projectId = String(params.id);
-      const body = StartProjectImproveRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      current.starts.push({ projectId, body: body.data });
-      const now = Date.now();
-      const rootId = ensureRoot(projectId, now);
-      const id = `improve-${current.starts.length}-${now}`;
-      const title = (body.data.text.split("\n")[0] ?? "").slice(0, 80);
-      state.threads.push(improveThread({ id, rootId, title, lastActivityAt: now }));
-      state.threadViews[id] = threadView({
-        entries: [userEntry(1, body.data.text, body.data.images ?? [])],
-      });
-      return HttpResponse.json({ threadId: id }, { status: 201 });
-    }),
+    mockRoute(
+      "startProjectImprove",
+      async ({ body, params }) => {
+        await wait();
+        const projectId = params.id;
+        current.starts.push({ projectId, body });
+        const now = Date.now();
+        const rootId = ensureRoot(projectId, now);
+        const id = `improve-${current.starts.length}-${now}`;
+        const title = (body.text.split("\n")[0] ?? "").slice(0, 80);
+        state.threads.push(improveThread({ id, rootId, title, lastActivityAt: now }));
+        state.threadViews[id] = threadView({
+          entries: [userEntry(1, body.text, body.images ?? [])],
+        });
+        return { threadId: id };
+      },
+      // The server answers 201 when the Start creates the driver (`improve/feature.ts`).
+      { status: 201 },
+    ),
 
-    http.post("/api/threads/:id/feature-complete", async ({ request, params }) => {
+    mockRoute("confirmFeatureComplete", async ({ params }) => {
       await wait();
-      const body = ConfirmFeatureCompleteRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const index = state.threads.findIndex((thread) => thread.id === params.id);
       const thread = state.threads[index];
-      if (thread === undefined) return apiError(404, "not_found", "No such thread.");
+      if (thread === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such thread." });
+      }
       if (thread.pendingCompletion === undefined) {
-        return apiError(409, "conflict", "This driver has no Feature complete to confirm.");
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: "This driver has no Feature complete to confirm.",
+        });
       }
       current.confirms.push(thread.id);
       const { pendingCompletion: _confirmed, ...rest } = thread;
       state.threads[index] = { ...rest, status: { kind: "done" }, lastActivityAt: Date.now() };
-      return HttpResponse.json({ ok: true });
+      return { ok: true };
     }),
   ];
 }

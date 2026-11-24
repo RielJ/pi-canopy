@@ -1,13 +1,3 @@
-import {
-  AddProjectRequestSchema,
-  GitInitRequestSchema,
-  PutGlobalSettingsRequestSchema,
-  PutProjectSettingsRequestSchema,
-  RemoveProjectRequestSchema,
-  StopAllProjectRequestSchema,
-  type ApiError,
-  type BrowseFsResponse,
-} from "@pi-canopy/shared/api/endpoints";
 import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
 import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
@@ -20,7 +10,8 @@ import {
   type ProjectSettings,
 } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
-import { http, HttpResponse, type AnyHandler } from "msw";
+import { type AnyHandler } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 
 /** One mock folder: whether it holds a git repo, and its current branch when it does. */
 export interface MockFolder {
@@ -198,17 +189,10 @@ function createSkillsAndExtensions(): Pick<
   };
 }
 
-function apiError(
-  status: number,
-  code: ApiError["error"]["code"],
-  message: string,
-  liveThreads?: LiveThreadRef[],
-) {
-  return HttpResponse.json(
-    { error: { code, message, ...(liveThreads ? { liveThreads } : {}) } } satisfies ApiError,
-    { status },
-  );
-}
+const noSuchProject = () =>
+  mockError({ status: 404, code: "not_found", message: "No such project." });
+const outsideRoots = (path: string) =>
+  mockError({ status: 403, code: "invalid", message: `${path} is outside the browse roots.` });
 
 function browseRoots(state: SettingsMockState): string[] {
   return state.global.browseRoots ?? [HOME];
@@ -273,124 +257,136 @@ function findProject(state: SettingsMockState, id: string): ProjectView | undefi
  */
 export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
   return [
-    http.post("/api/projects", async ({ request }) => {
-      const body = AddProjectRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const path = trimSlash(body.data.path);
-      if (!underRoots(state, path)) {
-        return apiError(403, "invalid", `${path} is outside the browse roots.`);
-      }
-      const folder = state.folders.get(path);
-      if (folder === undefined) return apiError(400, "repo_invalid", `${path} does not exist.`);
-      if (!folder.isGit) return apiError(400, "repo_invalid", `${path} is not a git repository.`);
-      const owner = liveProjects(state).find(
-        (project) => path === project.path || path.startsWith(`${project.path}/`),
-      );
-      if (owner !== undefined && owner.path !== path) {
-        return apiError(409, "conflict", `${path} is inside the project ${owner.name}.`);
-      }
-      if (owner !== undefined) {
-        return apiError(409, "conflict", `${path} is already the project ${owner.name}.`);
-      }
-      const removed = state.projects.find((project) => project.path === path);
-      const now = Date.now();
-      if (removed !== undefined) {
-        delete removed.removedAt;
-        removed.lastUsedAt = now;
-        return HttpResponse.json({ project: removed }, { status: 201 });
-      }
-      const project = projectView(state.folders, {
-        id: `proj-${crypto.randomUUID().slice(0, 8)}`,
-        path,
-        name: body.data.name ?? baseName(path),
-        baseBranch: body.data.baseBranch ?? folder.branch ?? "main",
-        createdAt: now,
-        lastUsedAt: now,
-      });
-      state.projects.push(project);
-      state.projectSettings.set(
-        project.id,
-        ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
-      );
-      return HttpResponse.json({ project }, { status: 201 });
-    }),
+    mockRoute(
+      "addProject",
+      ({ body }) => {
+        const path = trimSlash(body.path);
+        if (!underRoots(state, path)) return outsideRoots(path);
+        const folder = state.folders.get(path);
+        if (folder === undefined) {
+          return mockError({
+            status: 400,
+            code: "repo_invalid",
+            message: `${path} does not exist.`,
+          });
+        }
+        if (!folder.isGit) {
+          return mockError({
+            status: 400,
+            code: "repo_invalid",
+            message: `${path} is not a git repository.`,
+          });
+        }
+        const owner = liveProjects(state).find(
+          (project) => path === project.path || path.startsWith(`${project.path}/`),
+        );
+        if (owner !== undefined) {
+          const message =
+            owner.path === path
+              ? `${path} is already the project ${owner.name}.`
+              : `${path} is inside the project ${owner.name}.`;
+          return mockError({ status: 409, code: "conflict", message });
+        }
+        const removed = state.projects.find((project) => project.path === path);
+        const now = Date.now();
+        if (removed !== undefined) {
+          delete removed.removedAt;
+          removed.lastUsedAt = now;
+          return { project: removed };
+        }
+        const project = projectView(state.folders, {
+          id: `proj-${crypto.randomUUID().slice(0, 8)}`,
+          path,
+          name: body.name ?? baseName(path),
+          baseBranch: body.baseBranch ?? folder.branch ?? "main",
+          createdAt: now,
+          lastUsedAt: now,
+        });
+        state.projects.push(project);
+        state.projectSettings.set(
+          project.id,
+          ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
+        );
+        return { project };
+      },
+      // The server answers every add, a revived project too, with 201 (`projects/feature.ts`).
+      { status: 201 },
+    ),
 
-    http.delete("/api/projects/:id", async ({ params, request }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
-      const body = RemoveProjectRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
+    mockRoute("removeProject", ({ params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
       const live = state.liveThreads.get(project.id) ?? [];
       if (live.length > 0) {
-        return apiError(
-          409,
-          "project_busy",
-          `${project.name} has live work. Stop it before you remove the project.`,
-          live,
-        );
+        return mockError({
+          status: 409,
+          code: "project_busy",
+          message: `${project.name} has live work. Stop it before you remove the project.`,
+          liveThreads: live,
+        });
       }
       project.removedAt = Date.now();
-      return HttpResponse.json({ ok: true });
+      return { ok: true };
     }),
 
-    http.post("/api/projects/:id/stop-all", async ({ params, request }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
-      const body = StopAllProjectRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
+    mockRoute("stopAllProject", ({ params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
       const live = state.liveThreads.get(project.id) ?? [];
       state.liveThreads.delete(project.id);
-      return HttpResponse.json({
+      return {
         ok: true,
         aborted: live.filter((thread) => thread.reason !== "queued").map((thread) => thread.id),
         dequeued: live.filter((thread) => thread.reason === "queued").map((thread) => thread.id),
-      });
+      };
     }),
 
-    http.get("/api/projects/:id/settings", ({ params }) => {
-      const project = findProject(state, String(params.id));
+    mockRoute("getProjectSettings", ({ params }) => {
+      const project = findProject(state, params.id);
       const settings = project && state.projectSettings.get(project.id);
-      if (settings === undefined) return apiError(404, "not_found", "No such project.");
-      return HttpResponse.json({ settings });
+      if (settings === undefined) return noSuchProject();
+      return { settings };
     }),
 
-    http.put("/api/projects/:id/settings", async ({ params, request }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
-      const body = PutProjectSettingsRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const { settings } = body.data;
+    mockRoute("putProjectSettings", ({ body, params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
+      const { settings } = body;
       if (settings.buildLimit !== undefined && settings.buildLimit > state.global.buildCap) {
-        return apiError(
-          400,
-          "bad_request",
-          `Build limit ${settings.buildLimit} is above the global build cap (${state.global.buildCap}).`,
-        );
+        return mockError({
+          status: 400,
+          code: "bad_request",
+          message: `Build limit ${settings.buildLimit} is above the global build cap (${state.global.buildCap}).`,
+        });
       }
       const branch = state.folders.get(project.path)?.branch;
       if (settings.baseBranch !== project.baseBranch && settings.baseBranch !== branch) {
-        return apiError(400, "bad_request", `Branch ${settings.baseBranch} does not exist.`);
+        return mockError({
+          status: 400,
+          code: "bad_request",
+          message: `Branch ${settings.baseBranch} does not exist.`,
+        });
       }
       project.name = settings.name;
       project.baseBranch = settings.baseBranch;
       state.projectSettings.set(project.id, settings);
-      return HttpResponse.json({ settings });
+      return { settings };
     }),
 
-    http.get("/api/projects/:id/skills", ({ params }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
+    mockRoute("listSkills", ({ params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
       const settings = state.projectSettings.get(project.id);
       const skills: SkillView[] = state.skills.map((skill) => ({
         ...skill,
         enabled: isSkillEnabled({ name: skill.name, global: state.global, project: settings }),
       }));
-      return HttpResponse.json({ skills, duplicates: state.duplicates });
+      return { skills, duplicates: state.duplicates };
     }),
 
-    http.get("/api/projects/:id/extensions", ({ params }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
+    mockRoute("listExtensions", ({ params }) => {
+      const project = findProject(state, params.id);
+      if (project === undefined) return noSuchProject();
       const settings = state.projectSettings.get(project.id);
       const extensions: ExtensionView[] = state.extensions.map((extension) => ({
         ...extension,
@@ -400,60 +396,59 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
           project: settings,
         }),
       }));
-      return HttpResponse.json({ extensions });
+      return { extensions };
     }),
 
-    http.get("/api/settings", () => HttpResponse.json({ settings: state.global })),
+    mockRoute("getGlobalSettings", () => ({ settings: state.global })),
 
-    http.put("/api/settings", async ({ request }) => {
-      const body = PutGlobalSettingsRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      state.global = body.data.settings;
-      return HttpResponse.json({ settings: state.global });
+    mockRoute("putGlobalSettings", ({ body }) => {
+      state.global = body.settings;
+      return { settings: state.global };
     }),
 
-    http.get("/api/fs/browse", ({ request }) => {
-      const raw = new URL(request.url).searchParams.get("path");
-      if (raw === null) {
-        const response: BrowseFsResponse = {
+    mockRoute("browseFs", ({ query }) => {
+      if (query.path === undefined) {
+        return {
           path: null,
           parent: null,
           entries: browseRoots(state).map((root) => entry(state, root)),
         };
-        return HttpResponse.json(response);
       }
-      const path = trimSlash(raw);
-      if (!underRoots(state, path)) {
-        return apiError(403, "invalid", `${path} is outside the browse roots.`);
+      const path = trimSlash(query.path);
+      if (!underRoots(state, path)) return outsideRoots(path);
+      if (!folderExists(state, path)) {
+        return mockError({ status: 404, code: "not_found", message: `${path} does not exist.` });
       }
-      if (!folderExists(state, path)) return apiError(404, "not_found", `${path} does not exist.`);
       const parent = parentOf(path);
-      const response: BrowseFsResponse = {
+      return {
         path,
         parent: browseRoots(state).includes(path) || !underRoots(state, parent) ? null : parent,
         entries: childEntries(state, path),
       };
-      return HttpResponse.json(response);
     }),
 
-    http.post("/api/fs/git-init", async ({ request }) => {
-      const body = GitInitRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const path = trimSlash(body.data.path);
-      if (!underRoots(state, path)) {
-        return apiError(403, "invalid", `${path} is outside the browse roots.`);
-      }
+    mockRoute("gitInit", ({ body }) => {
+      const path = trimSlash(body.path);
+      if (!underRoots(state, path)) return outsideRoots(path);
       if (state.folders.get(path)?.isGit === true) {
-        return apiError(409, "conflict", `${path} is already a git repository.`);
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `${path} is already a git repository.`,
+        });
       }
       if (childEntries(state, path).length > 0) {
-        return apiError(409, "conflict", `${path} is not empty.`);
+        return mockError({ status: 409, code: "conflict", message: `${path} is not empty.` });
       }
       if (!folderExists(state, parentOf(path))) {
-        return apiError(404, "not_found", `${parentOf(path)} does not exist.`);
+        return mockError({
+          status: 404,
+          code: "not_found",
+          message: `${parentOf(path)} does not exist.`,
+        });
       }
       state.folders.set(path, { isGit: true, branch: "main" });
-      return HttpResponse.json({ entry: entry(state, path) });
+      return { entry: entry(state, path) };
     }),
   ];
 }
