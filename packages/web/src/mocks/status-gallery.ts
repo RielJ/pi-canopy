@@ -6,7 +6,47 @@ import {
   type ThreadStatusKind,
 } from "@pi-canopy/shared/threads/thread-status";
 import type { MockForkGroup } from "./fork-mock";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
+import {
+  assistantEntry,
+  assistantMessage,
+  threadView,
+  toolResultEntry,
+  userEntry,
+} from "./thread-fixtures";
+
+const DOCS_HOST_QUESTION =
+  "Should the docs live on GitHub Pages (free, deploys from the repo) or Cloudflare Pages (preview deploys per branch)?";
+
+/**
+ * The Needs-you branch's reply: Needs you in `ask_user` mode means the agent called `ask_user`
+ * (§12.3), so the transcript shows the question it waits on, as the server stores it.
+ */
+function askUserEntries(title: string) {
+  return [
+    userEntry(1, title),
+    assistantEntry(
+      2,
+      assistantMessage({
+        content: [
+          { type: "text", text: "Both hosts fit the build. I need one decision before I go on." },
+          {
+            type: "toolCall",
+            id: "ask-docs-host",
+            name: "ask_user",
+            arguments: { question: DOCS_HOST_QUESTION },
+          },
+        ],
+        stopReason: "toolUse",
+      }),
+    ),
+    toolResultEntry(3, {
+      toolCallId: "ask-docs-host",
+      toolName: "ask_user",
+      text: "The user sees your question. Stop here and do not answer it yourself; their reply arrives as the next message.",
+      details: { question: DOCS_HOST_QUESTION },
+    }),
+  ];
+}
 
 /**
  * One branch per status kind, so `just mock` shows every chip on one card. Each id is a hex string
@@ -150,13 +190,16 @@ export function statusGallery(now: number): {
       lastActivityAt: now - (3 * 24 + index) * 60 * 60_000,
     });
     threadViews[id] = threadView({
-      entries: [
-        userEntry(1, title),
-        assistantEntry(
-          2,
-          assistantMessage({ content: [{ type: "text", text: `Working on: ${title}.` }] }),
-        ),
-      ],
+      entries:
+        kind === "needs_you"
+          ? askUserEntries(title)
+          : [
+              userEntry(1, title),
+              assistantEntry(
+                2,
+                assistantMessage({ content: [{ type: "text", text: `Working on: ${title}.` }] }),
+              ),
+            ],
     });
     return id;
   });

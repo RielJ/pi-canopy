@@ -121,6 +121,14 @@ describe("groupActivity", () => {
     expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "[4,5,6,7]"]);
   });
 
+  it("never folds an ask_user question into a group", () => {
+    const rows = rowsOf([
+      ...replies(1, [call("a"), call("b"), call("c")]),
+      ...replies(4, [call("q", "ask_user", { question: "Which host?" })]),
+    ]);
+    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "4"]);
+  });
+
   it("breaks a run at a row with a fork card or a plan call", () => {
     const entries = [
       ...replies(1, [call("a"), call("b"), call("c")]),

@@ -18,6 +18,7 @@ import { useTranscriptNav, withRowIndexes } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
 import { usePlanAnchor } from "./plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
+import { OpenQuestionContext, openQuestionId } from "./ask-user";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;
@@ -302,6 +303,8 @@ export function Transcript({
   // Each plan renders as a card at its `propose_threads` call (W12.2).
   const plans = useStore(sync.store, (state) => state.plans);
   usePlanAnchor({ rows, plans, nav, hash });
+  // The `ask_user` question still waiting for an answer points to the composer (§12.3).
+  const openQuestion = useMemo(() => openQuestionId(rows), [rows]);
 
   if (!loaded) {
     if (error !== undefined) {
@@ -336,26 +339,28 @@ export function Transcript({
 
   return (
     <ThreadStoreContext value={sync.store}>
-      <PlansProvider plans={plans}>
-        {error === undefined ? null : (
-          <p role="alert" className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <div ref={list}>
-          <Virtuoso
-            ref={attach}
-            useWindowScroll
-            data={items}
-            context={context}
-            components={COMPONENTS}
-            computeItemKey={itemKey}
-            itemContent={renderItem}
-            initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-            increaseViewportBy={{ top: 600, bottom: 600 }}
-          />
-        </div>
-      </PlansProvider>
+      <OpenQuestionContext value={openQuestion}>
+        <PlansProvider plans={plans}>
+          {error === undefined ? null : (
+            <p role="alert" className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <div ref={list}>
+            <Virtuoso
+              ref={attach}
+              useWindowScroll
+              data={items}
+              context={context}
+              components={COMPONENTS}
+              computeItemKey={itemKey}
+              itemContent={renderItem}
+              initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+              increaseViewportBy={{ top: 600, bottom: 600 }}
+            />
+          </div>
+        </PlansProvider>
+      </OpenQuestionContext>
     </ThreadStoreContext>
   );
 }

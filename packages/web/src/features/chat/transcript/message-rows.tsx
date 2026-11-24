@@ -21,6 +21,7 @@ import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "./ask-user";
 import {
   formatCount,
   formatTokens,
@@ -111,7 +112,12 @@ export function AssistantParts({
         return part.thinking === "" ? null : (
           <Thinking key={index} text={part.thinking} durationMs={durationMs} />
         );
-      case "toolCall":
+      case "toolCall": {
+        const question =
+          part.name === ASK_USER_TOOL_NAME ? askedQuestion(part, results.get(part.id)) : undefined;
+        if (question !== undefined) {
+          return <AskUserQuestion key={part.id} callId={part.id} question={question} />;
+        }
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
             <ToolBlock call={part} result={results.get(part.id)} />
@@ -120,6 +126,7 @@ export function AssistantParts({
         ) : (
           <ToolBlock key={part.id} call={part} result={results.get(part.id)} />
         );
+      }
       default: {
         const exhaustive: never = part;
         return exhaustive;
