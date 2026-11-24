@@ -45,11 +45,12 @@ export function ForkCountChip({
 
 /**
  * ▷ Build (W7.1): sends the draft in build mode, which switches the thread to Build. Waits while
- * any send is in flight. Reads the composer it sits in; nothing outside one.
+ * any send is in flight. Reads the composer it sits in; nothing outside one, and nothing while the
+ * thread's build is queued.
  */
 export function BuildButton({ className }: { className?: string }) {
   const composer = useComposerActions();
-  if (composer === null) return null;
+  if (composer === null || composer.queued) return null;
   return (
     <Button
       type="button"
@@ -74,7 +75,9 @@ export function ComposerThreadActionsMenu(
     <ThreadActionsMenu
       {...props}
       build={
-        composer === null ? undefined : { onSelect: composer.build, disabled: composer.sending }
+        composer === null || composer.queued
+          ? undefined
+          : { onSelect: composer.build, disabled: composer.sending }
       }
     />
   );

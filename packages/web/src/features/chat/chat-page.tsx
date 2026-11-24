@@ -144,6 +144,8 @@ function ChatBody({
               above={<JumpBar store={sync.store} />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               startable={canStartBranch(thread)}
+              // `position` is set only while the status is `queued`.
+              queued={queued?.position !== undefined}
               placeholder={composerPlaceholder(
                 mode,
                 thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,

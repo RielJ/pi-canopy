@@ -99,6 +99,7 @@ export function ChatDropzone({
   banner,
   slots,
   startable = false,
+  queued = false,
   placeholder = composerPlaceholder("discuss", "queued"),
 }: {
   threadId: string;
@@ -109,6 +110,11 @@ export function ChatDropzone({
   slots?: ComposerSlots;
   /** W5.1: a draft branch; an empty composer offers **Start** in place of Send. */
   startable?: boolean;
+  /**
+   * W7.2: the thread's build waits for a worktree. The toolbar hides Build and the empty Send, so
+   * the queued bubble's Cancel is the only action; typing still brings Send back.
+   */
+  queued?: boolean;
   /** Floats just above the composer (the outline button and "↓ Latest"). */
   above?: ReactNode;
   /** FR-10 "Waiting on N open branches" line; replying stays enabled. */
@@ -146,6 +152,7 @@ export function ChatDropzone({
         banner={banner}
         slots={slots ?? {}}
         startable={startable}
+        queued={queued}
         placeholder={placeholder}
       />
     </div>
@@ -178,6 +185,7 @@ function Composer({
   banner,
   slots,
   startable,
+  queued,
   placeholder,
 }: {
   threadId: string;
@@ -189,6 +197,7 @@ function Composer({
   banner: string | undefined;
   slots: ComposerSlots;
   startable: boolean;
+  queued: boolean;
 }) {
   const [text, setText] = useState("");
   const textbox = useRef<HTMLTextAreaElement>(null);
@@ -203,10 +212,11 @@ function Composer({
   const trimmed = text.trim();
   const hasDraft = trimmed !== "" || draft.attachments.length > 0;
   const canSend = !send.isPending && hasDraft;
-  // While a run streams, Send becomes Stop; typing a follow-up brings Send back to queue it.
-  const showSend = !running || hasDraft || send.isPending;
+  // While a run streams, Send becomes Stop; typing a follow-up brings Send back to queue it. A
+  // queued build hides the empty Send the same way.
+  const showSend = !(running || queued) || hasDraft || send.isPending;
   // W5.1: an empty composer on a draft branch starts it with a fixed first message.
-  const showStart = startable && !running && !hasDraft && !send.isPending;
+  const showStart = startable && !running && !queued && !hasDraft && !send.isPending;
 
   const deliver = (input: SendInput) =>
     send.mutate(input, {
@@ -252,7 +262,7 @@ function Composer({
     });
   };
   const building = send.isPending && send.variables?.mode === "build";
-  const actions: ComposerActions = { build, sending: send.isPending, building };
+  const actions: ComposerActions = { build, sending: send.isPending, building, queued };
 
   const start = () => {
     if (send.isPending) return;
