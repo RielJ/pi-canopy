@@ -1,17 +1,14 @@
 /**
- * W13.3 Start: the Improve root (created on the first Start, W13.1), then a side quest of its
- * HEAD whose brief and first message are the whole text, then that message through the runs
- * send path (build → build queue). Each step is idempotent per `requestId`, and Starts run one
- * at a time, so two concurrent first Starts make one root.
- *
- * Loop factory (FR-I1, FR-I2): with a `projectId` the root is that project's Improve root, made
- * on the project's first Start with the project path and base branch, and the quest is the
- * project's Discuss driver.
+ * Improve Start (loop factory FR-I1, FR-I2): the project's Improve root, made on the project's
+ * first Start with the project path and base branch, then the project's Discuss driver (a side
+ * quest of the root's HEAD) whose brief and first message are the whole text, then that message
+ * through the runs send path. Each step is idempotent per `requestId`, and Starts run one at a
+ * time, so two concurrent first Starts make one root.
  */
 import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
-import type { StartImproveRequest } from "@pi-canopy/shared/api/endpoints";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
 import { type RequestId, RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { RunsFeature } from "@/features/runs/feature";
 import type { BranchService } from "@/features/threads/forks/branches";
@@ -30,13 +27,12 @@ export type StartResult =
       /** False for a retried request: the quest existed already. */
       readonly created: boolean;
     }
-  | { readonly kind: "not_configured" }
   | { readonly kind: "repo_invalid"; readonly message: string }
   | { readonly kind: "not_found" | "conflict" | "bad_request" | "cycle"; readonly message: string }
   | { readonly kind: "waiting_on_sibling"; readonly message: string };
 
-/** A Start. `projectId` set: a project Start (FR-I1); absent: the deprecated W13 Start. */
-export type StartInput = StartImproveRequest & { readonly projectId?: string };
+/** A project Start (FR-I1). */
+export type StartInput = StartProjectImproveRequest & { readonly projectId: string };
 
 export type ImproveStarter = (input: StartInput) => Promise<StartResult>;
 
@@ -44,9 +40,8 @@ export type ImproveStarter = (input: StartInput) => Promise<StartResult>;
 export type ImproveTarget = { readonly repoPath: string; readonly baseBranch?: string };
 
 /** The root's request id for a Start: within `RequestIdSchema`'s 200 characters for any input. */
-function rootRequestId(requestId: RequestId, projectId: string | undefined): RequestId {
-  const key = projectId === undefined ? requestId : `${projectId}\n${requestId}`;
-  const digest = createHash("sha256").update(key).digest("hex");
+function rootRequestId(requestId: RequestId, projectId: string): RequestId {
+  const digest = createHash("sha256").update(`${projectId}\n${requestId}`).digest("hex");
   return RequestIdSchema.parse(`improve-root:${digest}`);
 }
 
@@ -56,11 +51,8 @@ export function improveTitle(text: string): string {
   return Array.from(first.trim()).slice(0, IMPROVE_TITLE_MAX).join("").trimEnd();
 }
 
-/**
- * The live Improve root's id, or null before the first Start. With `projectId`, only that
- * project's root (FR-I1); without it, any Improve root (the deprecated W13 routes).
- */
-export function improveRootId(projection: ThreadProjection, projectId?: string): string | null {
+/** The project's live Improve root's id (FR-I1), or null before its first Start. */
+function improveRootId(projection: ThreadProjection, projectId: string): string | null {
   const root = projection
     .threads()
     .find(
@@ -68,7 +60,7 @@ export function improveRootId(projection: ThreadProjection, projectId?: string):
         thread.doc.kind === "head" &&
         thread.doc.system === "improve" &&
         thread.doc.deletedAt === undefined &&
-        (projectId === undefined || thread.doc.projectId === projectId),
+        thread.doc.projectId === projectId,
     );
   return root?.id ?? null;
 }
@@ -96,27 +88,27 @@ export function createImproveStarter({
   projection: ThreadProjection;
   branches: BranchService;
   send: RunsFeature["send"];
-  /** Where a new root for `projectId` (or the W13 root) points, or null when there is none. */
-  target: (projectId: string | undefined) => Promise<ImproveTarget | null>;
+  /** Where a new root for `projectId` points, or null when there is no such project. */
+  target: (projectId: string) => Promise<ImproveTarget | null>;
   context: Context;
 }): ImproveStarter {
   const roots = createRootService({ harness, projection, context });
 
   async function rootFor(
     requestId: RequestId,
-    projectId: string | undefined,
+    projectId: string,
   ): Promise<StartResult | { readonly kind: "root"; readonly rootId: string }> {
     await projection.ready();
     const existing = improveRootId(projection, projectId);
     if (existing !== null) return { kind: "root", rootId: existing };
     const found = await target(projectId);
-    if (found === null) return { kind: "not_configured" };
+    if (found === null) return { kind: "not_found", message: `No project ${projectId}` };
     // Keyed by the Start's request id: a retry finds this root even if it was deleted since.
     const created = await roots.createRoot({
       requestId: rootRequestId(requestId, projectId),
       repoPath: found.repoPath,
       ...(found.baseBranch === undefined ? {} : { baseBranch: found.baseBranch }),
-      ...(projectId === undefined ? {} : { projectId }),
+      projectId,
       title: IMPROVE_ROOT_TITLE,
       system: "improve",
     });
@@ -155,13 +147,14 @@ export function createImproveStarter({
       requestId: input.requestId,
       title: improveTitle(input.text),
       brief: input.text,
-      mode: input.mode,
+      // FR-I2: a driver always starts in Discuss.
+      mode: "discuss",
     });
     if (quest.kind !== "created" && quest.kind !== "existing") return quest;
     const sent = await send(quest.threadId, {
       requestId: input.requestId,
       text: input.text,
-      mode: input.mode,
+      mode: "discuss",
       ...(input.images === undefined ? {} : { images: input.images }),
     });
     if (sent.kind === "not_found") return { kind: "not_found", message: "No such thread" };
