@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
  * The Tracker row layout (W11.1), also used by Next (W11.2). The title is a link stretched over the
  * whole row (`after:inset-0`), so clicking anywhere opens the chat; the meta line's links and the
  * trailing actions sit above it (`relative z-10`) and stay separate tab stops. On `md` and up the
- * status sits right-aligned before the actions; below `md` it moves under the meta line.
+ * status sits right-aligned before the actions; below `md` it moves under the meta line. The short
+ * id has a fixed width so titles line up down the list.
  */
 export function TrackerRowLayout({
   shortId,
@@ -17,6 +18,7 @@ export function TrackerRowLayout({
   label,
   meta,
   status,
+  hint,
   actions,
   highlighted = false,
 }: {
@@ -31,6 +33,8 @@ export function TrackerRowLayout({
   /** The dot-separated meta line; omitted when empty. */
   meta?: ReactNode;
   status?: ReactNode;
+  /** What opening the row does ("Open chat"), shown at the end. Decoration: `label` carries it. */
+  hint?: ReactNode;
   actions?: ReactNode;
   /** A `waits on` link just jumped here. */
   highlighted?: boolean;
@@ -41,7 +45,7 @@ export function TrackerRowLayout({
       data-highlighted={highlighted ? "" : undefined}
       className={cn(
         "relative flex min-h-14 items-center gap-3 rounded-lg py-2 pr-1.5 pl-3",
-        "transition-[background-color,box-shadow] duration-200 ease-out",
+        "transition-[background-color,box-shadow] duration-150 ease-out",
         "has-[a[data-row]:focus-visible]:ring-3 has-[a[data-row]:focus-visible]:ring-ring/50",
         "data-highlighted:bg-primary/10 data-highlighted:ring-2 data-highlighted:ring-primary/40",
         "[@media(hover:hover)_and_(pointer:fine)]:not-data-highlighted:hover:bg-muted/60",
@@ -49,7 +53,11 @@ export function TrackerRowLayout({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-baseline gap-2">
-          <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground">
+          <span
+            aria-hidden
+            title={shortId}
+            className="w-[9ch] shrink-0 truncate font-mono text-xs text-muted-foreground"
+          >
             {shortId}
           </span>
           <Link
@@ -76,6 +84,11 @@ export function TrackerRowLayout({
         {status === undefined ? null : <div className="flex pt-1 md:hidden">{status}</div>}
       </div>
       {status === undefined ? null : <div className="hidden shrink-0 md:flex">{status}</div>}
+      {hint === undefined ? null : (
+        <div aria-hidden className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          {hint}
+        </div>
+      )}
       {actions === undefined ? null : (
         <div className="relative z-10 flex shrink-0 items-center gap-1">{actions}</div>
       )}

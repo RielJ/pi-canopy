@@ -1,6 +1,6 @@
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
-import { nextRowHash, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
+import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
 
 const base = { rootId: "r1", lastActivityAt: 1, meta: "" };
 const ready: NextRow = { ...base, group: "ready", threadId: "t1", shortId: "aaaa", title: "One" };
@@ -49,5 +49,10 @@ describe("next row helpers", () => {
   it("names the row by title, group and meta", () => {
     expect(nextRowLabel(failed)).toBe("Two, Failed, Tests failed");
     expect(nextRowLabel(ready)).toBe("One, Ready");
+  });
+
+  it("says what opening the row does", () => {
+    expect(nextRowHint(plan)).toBe("Review plan");
+    expect(nextRowHint(failed)).toBe("Open chat");
   });
 });

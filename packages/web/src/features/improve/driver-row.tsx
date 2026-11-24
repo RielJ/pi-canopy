@@ -13,75 +13,95 @@ export function driverProgressText({ done, total, needsYou }: DriverProgress): s
 }
 
 /**
- * One driver on the Improve page (FR-I12): title and status, then, once launched, its progress
- * and a link to the feature root's graph, then the confirm card while a completion waits (FR-I11).
- * The title link covers the row (`after:inset-0`), so the graph link and the card sit above it
- * instead of nesting inside a link.
+ * One driver on the Improve page (FR-I12). Line one: the title and the status chip, so the chips
+ * line up down the list and the title keeps the width at 390 px. Line two: the message count and,
+ * once launched, the progress and a link to the feature root's graph. Then the confirm section
+ * while a completion waits (FR-I11). The title link covers the row (`after:inset-0`) and draws
+ * the row's focus ring; the graph link and the confirm section sit above it instead of nesting
+ * inside a link. Done and Dropped rows dim the title to the muted text color, which keeps it
+ * above 4.5:1 (a row-wide opacity took the meta line under it).
  */
 export function DriverRow({ thread }: { thread: ChatListItem }) {
   const settled = isSettled(thread);
   const count = thread.messageCount;
   const driver = thread.driver;
   const featureRootId = driver?.featureRootId;
-  const hasMeta =
-    driver !== undefined &&
-    (driver.progress !== undefined || featureRootId !== undefined || !driver.autoWake);
   return (
     <div
       data-settled={settled ? "" : undefined}
-      className={cn(
-        "relative flex min-h-14 flex-col gap-1.5 px-4 py-3 transition-colors focus-within:bg-accent [@media(hover:hover)]:hover:bg-accent/60",
-        settled && "opacity-60",
-      )}
+      className="relative flex min-h-14 flex-col gap-1 px-4 py-3 transition-colors [@media(hover:hover)]:hover:bg-accent/60"
     >
-      <span className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+      <span className="flex min-w-0 items-start gap-3">
         <Link
           from="/p/$projectId"
           to="/p/$projectId/improve/t/$threadId"
           params={{ threadId: thread.id }}
-          className="line-clamp-1 min-w-0 flex-1 font-medium break-all outline-none after:absolute after:inset-0"
+          title={thread.title}
+          className={cn(
+            "line-clamp-2 min-w-0 flex-1 font-medium wrap-anywhere outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset sm:line-clamp-1",
+            settled && "text-muted-foreground",
+          )}
         >
           {thread.title}
         </Link>
-        <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-          <span className="tabular-nums">
-            {count} {count === 1 ? "message" : "messages"}
-          </span>
-          <ThreadStatusChip status={thread.status} />
-        </span>
+        <ThreadStatusChip status={thread.status} className="mt-px shrink-0" />
       </span>
-      {!hasMeta ? null : (
-        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {driver.progress === undefined ? null : (
-            <span className="tabular-nums">{driverProgressText(driver.progress)}</span>
-          )}
-          {featureRootId === undefined ? null : (
-            <Link
-              from="/p/$projectId"
-              to="/p/$projectId/r/$rootId"
-              params={{ rootId: featureRootId }}
-              className="relative z-10 -my-2 inline-flex min-h-8 items-center gap-1 font-medium text-foreground underline-offset-4 outline-none focus-visible:underline pointer-coarse:min-h-10 [@media(hover:hover)]:hover:underline"
-            >
-              <NetworkIcon aria-hidden className="size-3.5 shrink-0" />
-              Feature graph
-            </Link>
-          )}
-          {driver.autoWake ? null : (
-            <span className="flex items-center gap-1">
-              <PauseIcon aria-hidden className="size-3.5 shrink-0" />
-              Auto-wake paused
-            </span>
-          )}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="tabular-nums">
+          {count} {count === 1 ? "message" : "messages"}
         </span>
-      )}
+        {driver === undefined ? null : (
+          <DriverMeta
+            progress={driver.progress}
+            featureRootId={featureRootId}
+            autoWake={driver.autoWake}
+          />
+        )}
+      </span>
       {thread.pendingCompletion === undefined ? null : (
         <FeatureCompleteCard
           threadId={thread.id}
           summary={thread.pendingCompletion.summary}
-          className="mt-1"
+          className="mt-2"
         />
       )}
       <RestartNote thread={thread} />
     </div>
+  );
+}
+
+/** Line two after the message count, once the driver has launched (FR-I12). */
+function DriverMeta({
+  progress,
+  featureRootId,
+  autoWake,
+}: {
+  progress: DriverProgress | undefined;
+  featureRootId: string | undefined;
+  autoWake: boolean;
+}) {
+  return (
+    <>
+      {progress === undefined ? null : (
+        <span className="tabular-nums">{driverProgressText(progress)}</span>
+      )}
+      {featureRootId === undefined ? null : (
+        <Link
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId"
+          params={{ rootId: featureRootId }}
+          className="relative z-10 -my-2 inline-flex min-h-8 items-center gap-1 font-medium text-foreground underline-offset-4 outline-none focus-visible:underline pointer-coarse:min-h-10 [@media(hover:hover)]:hover:underline"
+        >
+          <NetworkIcon aria-hidden className="size-3.5 shrink-0" />
+          Feature graph
+        </Link>
+      )}
+      {autoWake ? null : (
+        <span className="flex items-center gap-1">
+          <PauseIcon aria-hidden className="size-3.5 shrink-0" />
+          Auto-wake paused
+        </span>
+      )}
+    </>
   );
 }
