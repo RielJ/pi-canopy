@@ -10,7 +10,7 @@ import { fetchFile } from "./api";
 import type { FileView } from "@pi-canopy/shared";
 import { CopyButton, copyText } from "./copy-button";
 import { languageForPath } from "./file-language";
-import type { FileRef, LineRange } from "./parse-file-ref";
+import { clampLineRange, type FileRef, type LineRange } from "./parse-file-ref";
 import { useHighlighted } from "./use-highlighted";
 
 /** The server cuts a file at this size (`truncated`). */
@@ -18,6 +18,13 @@ const TRUNCATE_KB = 512;
 
 function kb(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString("en-US")} KB`;
+}
+
+/** Lines in `content`; a final newline does not start a line. */
+function countLines(content: string): number {
+  if (content === "") return 0;
+  const parts = content.split("\n").length;
+  return content.endsWith("\n") ? parts - 1 : parts;
 }
 
 function rangeLabel(lines: LineRange): string {
@@ -51,16 +58,19 @@ export function FileViewerPanel({
   const result = query.data;
   const file = result?.kind === "file" ? result.file : null;
   const shownPath = file?.path ?? fileRef.path;
+  // Until the file arrives the range is as written; then only the lines the file has.
+  const lines =
+    file === null
+      ? fileRef.lines
+      : clampLineRange(fileRef.lines, file.binary ? 0 : countLines(file.content));
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pr-[max(0.5rem,env(safe-area-inset-right))] pl-4">
         <div className="flex min-w-0 flex-1 items-baseline gap-2">
           <h2 className="truncate font-mono text-sm">{shownPath}</h2>
-          {fileRef.lines !== undefined && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {rangeLabel(fileRef.lines)}
-            </span>
+          {lines !== undefined && (
+            <span className="shrink-0 text-xs text-muted-foreground">{rangeLabel(lines)}</span>
           )}
         </div>
         <CopyButton label="Copy path" copy={() => copyText(shownPath)} size="icon-sm" />
@@ -104,7 +114,7 @@ export function FileViewerPanel({
             onPick={(path) => onOpen({ path, lines: fileRef.lines })}
           />
         ) : (
-          <FileBody file={result.file} lines={fileRef.lines} />
+          <FileBody file={result.file} lines={lines} />
         )}
       </div>
     </div>
