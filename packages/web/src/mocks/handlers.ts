@@ -598,7 +598,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     // Plan Launch, Save, Discard and Restore (W12).
     ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
-    // Before `settingsHandlers`: msw answers with the first match.
+    // One project list: `projectsHandlers` lists and patches it, `settingsHandlers` adds and removes.
     ...projectsHandlers({
       state,
       needsYou: (projectId) =>
@@ -610,7 +610,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         queued: projectThreads(projectId).filter((t) => t.status.kind === "queued").length,
       }),
     }),
-    ...settingsHandlers(),
+    ...settingsHandlers(state.settings),
     ...improveHandlers({ improve: options.improve, state, wait }),
   ];
 

@@ -7,6 +7,7 @@ import {
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
 import { http, HttpResponse, type AnyHandler } from "msw";
+import { createSettingsMockState, type SettingsMockState } from "./settings-mock";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 24, 9, 0);
@@ -18,7 +19,7 @@ export const MOCK_PROJECT_ID = "p-canopy";
 export const MOCK_PROJECTS: ProjectView[] = [
   {
     id: MOCK_PROJECT_ID,
-    path: "/code/pi-canopy",
+    path: "/Users/dev/code/pi-canopy",
     name: "pi-canopy",
     baseBranch: "main",
     createdAt: NOW - 30 * DAY,
@@ -30,7 +31,7 @@ export const MOCK_PROJECTS: ProjectView[] = [
   },
   {
     id: "p-ship",
-    path: "/code/ship",
+    path: "/Users/dev/code/shop",
     name: "Ship",
     baseBranch: "master",
     createdAt: NOW - 10 * DAY,
@@ -43,14 +44,20 @@ export const MOCK_PROJECTS: ProjectView[] = [
 ];
 
 export interface ProjectsMockOptions {
-  /** `GET /api/projects`. Default: {@link MOCK_PROJECTS}. */
+  /** `GET /api/projects` when `settings` is not given. Default: {@link MOCK_PROJECTS}. */
   projects?: ProjectView[];
+  /**
+   * The one projects, settings and folders state that this mock and `settings-mock.ts` share.
+   * Default: {@link createSettingsMockState} with its projects replaced by `projects`.
+   */
+  settings?: SettingsMockState;
   /** `GET /api/status` counts and build info, without the project scoping. */
   status?: Partial<StatusView>;
 }
 
 export interface ProjectsMockState {
-  projects: ProjectView[];
+  /** The project list lives here, shared with `settingsHandlers`. */
+  settings: SettingsMockState;
   /** Every valid `PATCH /api/projects/:id`, in order. */
   projectPatches: { id: string; touch?: true; name?: string; baseBranch?: string }[];
   status: StatusView;
@@ -58,7 +65,10 @@ export interface ProjectsMockState {
 
 export function projectsMockState(options: ProjectsMockOptions): ProjectsMockState {
   return {
-    projects: structuredClone(options.projects ?? MOCK_PROJECTS),
+    settings: options.settings ?? {
+      ...createSettingsMockState(),
+      projects: structuredClone(options.projects ?? MOCK_PROJECTS),
+    },
     projectPatches: [],
     status: StatusViewSchema.parse({
       commit: "79027907",
@@ -74,7 +84,8 @@ export function projectsMockState(options: ProjectsMockOptions): ProjectsMockSta
 
 /**
  * `GET /api/projects`, `PATCH /api/projects/:id` and `GET /api/status`, parsed through the shared
- * schemas. `needsYou` is computed by the caller, which knows the threads.
+ * schemas, over `state.settings.projects`. `needsYou` and the counts come from the caller, which
+ * knows the threads. Add, remove and settings are in `settings-mock.ts`.
  */
 export function projectsHandlers({
   state,
@@ -93,13 +104,15 @@ export function projectsHandlers({
     http.get("/api/projects", () =>
       HttpResponse.json(
         ListProjectsResponseSchema.parse({
-          projects: state.projects.filter((p) => p.removedAt === undefined).map(view),
+          projects: state.settings.projects.filter((p) => p.removedAt === undefined).map(view),
         }),
       ),
     ),
     http.patch("/api/projects/:id", async ({ request, params }) => {
       const body = UpdateProjectRequestSchema.safeParse(await request.json());
-      const project = state.projects.find((p) => p.id === params.id);
+      const project = state.settings.projects.find(
+        (p) => p.id === params.id && p.removedAt === undefined,
+      );
       if (!body.success || project === undefined) {
         return HttpResponse.json(
           { error: { code: "not_found", message: "No such project" } },
@@ -111,6 +124,14 @@ export function projectsHandlers({
       if (patch.touch === true) project.lastUsedAt = Date.now();
       if (patch.name !== undefined) project.name = patch.name;
       if (patch.baseBranch !== undefined) project.baseBranch = patch.baseBranch;
+      const settings = state.settings.projectSettings.get(project.id);
+      if (settings !== undefined) {
+        state.settings.projectSettings.set(project.id, {
+          ...settings,
+          name: project.name,
+          baseBranch: project.baseBranch,
+        });
+      }
       return HttpResponse.json(ProjectResponseSchema.parse({ project: view(project) }));
     }),
     http.get("/api/status", ({ request }) => {

@@ -50,6 +50,10 @@ describe("project routes (FR-P4)", () => {
 
   it("offers Add project when there is no project", async () => {
     open("/", { projects: [] });
-    expect(await screen.findByRole("heading", { name: "Add your first project" })).toBeTruthy();
+    // Add project opens at once; the modal hides the page behind it.
+    expect(await screen.findByRole("dialog", { name: "Add project" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Add your first project", hidden: true }),
+    ).toBeTruthy();
   });
 });
