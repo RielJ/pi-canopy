@@ -138,12 +138,9 @@ export function FsBrowser({
                 ) : (
                   <FolderIcon aria-hidden className="text-muted-foreground" />
                 )}
-                <span className="min-w-0 truncate">{entry.name}</span>
-                {entry.isGit ? (
-                  <Badge variant="secondary" className="ml-auto">
-                    git
-                  </Badge>
-                ) : null}
+                {/* flex-1: cmdk's hidden check icon also takes `ml-auto`, which split the row. */}
+                <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                {entry.isGit ? <Badge variant="secondary">git</Badge> : null}
               </CommandItem>
             ))}
           </CommandGroup>
