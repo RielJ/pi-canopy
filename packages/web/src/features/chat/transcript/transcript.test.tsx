@@ -201,6 +201,37 @@ describe("Transcript", () => {
     expect(items[0]).toHaveClass("wrap-anywhere");
   });
 
+  it("renders the text of skill_missing and extension_failed notices (FR-S7, FR-E10)", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(
+        threadView({
+          entries: [
+            userEntry(1, "go"),
+            canopyNoticeEntry(2, {
+              cause: "skill_missing",
+              text: "Skill tdd is missing from disk; this thread runs without it.",
+              skills: ["tdd"],
+            }),
+            canopyNoticeEntry(3, {
+              cause: "extension_failed",
+              text: "Extension e1 failed to load.",
+              extensionId: "e1",
+            }),
+          ],
+          docs: {},
+        }),
+      ),
+    );
+    const skill = await screen.findByText(
+      "Skill tdd is missing from disk; this thread runs without it.",
+    );
+    expect(skill.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
+    const ext = screen.getByText("Extension e1 failed to load.");
+    expect(ext.closest("[data-row-key]")).toHaveAttribute("data-row-key", "3");
+  });
+
   it("renders value plus ops as user and assistant messages", async () => {
     const sync = createThreadSync("t1");
     await renderTranscript(sync);

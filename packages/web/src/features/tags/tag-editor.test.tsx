@@ -1,9 +1,9 @@
 import { useThreads } from "@/features/chat-list/queries";
 import { sampleData } from "@/mocks/fixtures";
 import { createMockApi } from "@/mocks/handlers";
+import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,15 +38,13 @@ async function renderEditor(patch: Partial<ChatListItem> = {}) {
   const mock = createMockApi({
     signedIn: true,
     roots,
+    // `useThreads` lists the active project's threads (FR-P4).
+    rootProjects: Object.fromEntries(roots.map((root) => [root.id, TEST_PROJECT_ID])),
     threads: threads.map((t) => (t.id === THREAD ? { ...t, ...patch } : t)),
   });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <Harness />
-    </QueryClientProvider>,
-  );
+  renderInProject(<Harness />);
   const input = await screen.findByRole("combobox", { name: "Tags" });
   return { mock, input, user: userEvent.setup() };
 }

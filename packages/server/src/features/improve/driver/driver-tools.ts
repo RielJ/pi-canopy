@@ -1,0 +1,200 @@
+/**
+ * The driver's own tools: `launch_plan` (FR-I5) and `propose_complete` (FR-I11). Both refuse any
+ * thread that is not a driver (`isDriver`).
+ *
+ * `launch_plan` launches a pending plan only when the driver's history has a user message after
+ * the `propose_threads` result that made the plan: the agent must not launch without approval. It
+ * calls the same `launch` the card's Launch calls, with one requestId per plan, so a rerun after a
+ * crash finds the launch done (`PlanService.launch` returns the launched plan for its own
+ * requestId) and creates nothing.
+ *
+ * `propose_complete` writes nothing of its own: the pending Feature complete card is its newest
+ * successful result in the driver's history while the driver is active (`pendingCompletion`).
+ */
+import type { ConversationId, Tx } from "@earendil-works/pi-durable";
+import {
+  defineTool,
+  type EntryRecord,
+  type ToolRegistration,
+  ToolResultEntry,
+  UserEntry,
+} from "@earendil-works/pi-durable";
+import {
+  LAUNCH_PLAN_TOOL_NAME,
+  LaunchPlanArgsSchema,
+  type LaunchPlanResult,
+  PROPOSE_COMPLETE_TOOL_NAME,
+  ProposeCompleteArgsSchema,
+  type ProposeCompleteResult,
+  ProposeCompleteResultSchema,
+} from "@pi-canopy/shared/threads/agent-tools";
+import type { Plan } from "@pi-canopy/shared/threads/plan";
+import { z } from "zod";
+import type { PlanResult } from "@/features/plans/plan-service";
+import type { ThreadProjection } from "@/features/threads/views/projection";
+import { isDriver } from "../start";
+
+type DriverProjection = Pick<ThreadProjection, "ready" | "thread">;
+
+/** `PlanService.launch`: the card's Launch. */
+export type LaunchPlan = (input: { planId: string; requestId: string }) => Promise<PlanResult>;
+
+export type DriverToolOptions = {
+  readonly projection: () => DriverProjection;
+  readonly plans: () => { ready(): Promise<void>; get(id: string): Plan | undefined };
+  readonly launch: LaunchPlan;
+};
+
+export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
+export const NO_APPROVAL =
+  "The user has not approved this plan. Ask the user to approve it, end your turn, and call " +
+  "launch_plan only after they reply.";
+export const PROPOSE_COMPLETE_RESULT_TEXT =
+  "The Feature complete card is shown. End your turn: the user confirms it.";
+
+/** The requestId of a driver's launch of `planId`: one per plan, so a rerun repeats it. */
+export function launchPlanRequestId(planId: string): string {
+  return `launch_plan:${planId}`;
+}
+
+const SCAN_PAGE = 100;
+
+/** Visit `conversationId`'s entries newest first until `visit` returns a value. */
+export async function findNewest<T>(
+  tx: Tx,
+  conversationId: ConversationId,
+  visit: (entry: EntryRecord) => T | undefined,
+): Promise<T | undefined> {
+  let cursor: Parameters<Tx["scanEntries"]>[2];
+  do {
+    const page = await tx.scanEntries({ conversationId, order: "descending" }, SCAN_PAGE, cursor);
+    for (const entry of page.items) {
+      const found = visit(entry);
+      if (found !== undefined) return found;
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return undefined;
+}
+
+function toolResultOf(entry: EntryRecord) {
+  if (!ToolResultEntry.is(entry)) return undefined;
+  const message = entry.model?.[0];
+  return message?.role === "toolResult" ? message : undefined;
+}
+
+/**
+ * FR-I5: whether a user message follows the `propose_threads` result `toolCallId` in the history.
+ * False when the proposal is not found.
+ */
+export async function approvedAfter(
+  tx: Tx,
+  conversationId: ConversationId,
+  toolCallId: string,
+): Promise<boolean> {
+  const found = await findNewest(tx, conversationId, (entry) => {
+    if (UserEntry.is(entry)) return true;
+    return toolResultOf(entry)?.toolCallId === toolCallId ? false : undefined;
+  });
+  return found === true;
+}
+
+/**
+ * FR-I11: the summary of the driver's pending Feature complete card: its newest successful
+ * `propose_complete` result. The caller checks that the driver is still active.
+ */
+export async function pendingCompletion(
+  tx: Tx,
+  conversationId: ConversationId,
+): Promise<ProposeCompleteResult | undefined> {
+  return findNewest(tx, conversationId, (entry) => {
+    const result = toolResultOf(entry);
+    if (result?.toolName !== PROPOSE_COMPLETE_TOOL_NAME || result.isError) return undefined;
+    const parsed = ProposeCompleteResultSchema.safeParse(result.details);
+    return parsed.success ? parsed.data : undefined;
+  });
+}
+
+function parameters(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _dropped, ...rest } = z.toJSONSchema(schema, { io: "input" });
+  return rest;
+}
+
+const failed = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
+
+export function createDriverTools({
+  projection,
+  plans,
+  launch,
+}: DriverToolOptions): ToolRegistration[] {
+  async function driver(threadId: string): Promise<boolean> {
+    const built = projection();
+    await built.ready();
+    return isDriver(built, threadId);
+  }
+
+  const launchPlan = defineTool({
+    name: LAUNCH_PLAN_TOOL_NAME,
+    description:
+      "Launch a plan you proposed with propose_threads. Drivers only. Call it only after the " +
+      "user approved the plan in a message after your proposal.",
+    parameters: parameters(LaunchPlanArgsSchema),
+    // A rerun repeats the launch's requestId, which `launch` answers with the launched plan.
+    replay: "safe",
+    execute: async (rawArgs, api, context) => {
+      const args = LaunchPlanArgsSchema.safeParse(rawArgs);
+      if (!args.success) return failed(z.prettifyError(args.error));
+      const threadId = String(api.conversationId);
+      if (!(await driver(threadId))) return failed(NOT_A_DRIVER);
+      const store = plans();
+      await store.ready();
+      const plan = store.get(args.data.planId);
+      if (plan === undefined || plan.threadId !== threadId) {
+        return failed(`No plan ${args.data.planId} of yours. Use the planId from propose_threads.`);
+      }
+      const requestId = launchPlanRequestId(plan.id);
+      const ours = plan.state === "launched" && plan.launched.requestId === requestId;
+      if (plan.state !== "pending" && !ours) {
+        return failed(`Plan ${plan.id} is ${plan.state}, not pending.`);
+      }
+      const approved = await api.commit(
+        (tx) => approvedAfter(tx, api.conversationId, plan.toolCallId),
+        context,
+      );
+      if (!approved) return failed(NO_APPROVAL);
+      const outcome = await launch({ planId: plan.id, requestId });
+      if (outcome.kind !== "ok") return failed(outcome.message);
+      if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);
+      const row = projection().thread(threadId)?.doc;
+      const details: LaunchPlanResult = {
+        planId: plan.id,
+        featureRootId: row?.featureRootId ?? row?.rootId ?? "",
+        wave: Math.max(1, row?.waves ?? 1),
+        threadIds: outcome.plan.launched.threadIds,
+      };
+      return {
+        output: [{ type: "text", text: JSON.stringify(details) }],
+        details,
+      };
+    },
+  });
+
+  const proposeComplete = defineTool({
+    name: PROPOSE_COMPLETE_TOOL_NAME,
+    description:
+      "Drivers only: when every part of the feature has shipped, show the user a Feature " +
+      "complete card with your summary, then end your turn.",
+    parameters: parameters(ProposeCompleteArgsSchema),
+    // Writes nothing: the card is this call's result.
+    replay: "safe",
+    execute: async (rawArgs, api) => {
+      const args = ProposeCompleteArgsSchema.safeParse(rawArgs);
+      if (!args.success) return failed(z.prettifyError(args.error));
+      if (!(await driver(String(api.conversationId)))) return failed(NOT_A_DRIVER);
+      const details: ProposeCompleteResult = { summary: args.data.summary };
+      return { output: [{ type: "text", text: PROPOSE_COMPLETE_RESULT_TEXT }], details };
+    },
+  });
+
+  return [launchPlan, proposeComplete];
+}
