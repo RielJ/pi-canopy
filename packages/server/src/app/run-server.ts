@@ -13,8 +13,13 @@ import { createFilesFeature } from "@/features/files/feature";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
+import { createProjectsFeature } from "@/features/projects/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createSkillsFeature } from "@/features/skills/feature";
+import { createStatusFeature } from "@/features/status/feature";
+import { projectIdOf } from "@/features/threads/views/views";
+import { createBuildLimitsCache } from "./build-limits";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
@@ -51,9 +56,35 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
-  const threads = createThreadsFeature();
+  // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
+  const threads = createThreadsFeature({ projects: () => projects.service() });
+  const projects = createProjectsFeature({ threads });
   const next = createNextFeature({ threads });
-  const runs = createRunsFeature({ threads });
+  // The projects service is created in `routes`; these callbacks run per request, after start.
+  const skills = createSkillsFeature({
+    projectFor: (rootId) => projects.service().forRoot(rootId),
+    projectById: (projectId) => projects.service().get(projectId),
+    switches: async (projectId) => {
+      const service = projects.service();
+      const global = await service.globalSettings();
+      const project =
+        projectId === undefined ? undefined : await service.projectSettings(projectId);
+      return { skills: { ...global.skills, ...project?.skills } };
+    },
+  });
+  // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
+  const buildLimits = createBuildLimitsCache(() => projects.service());
+  const projectOf = (threadId: string): string | undefined => {
+    const projection = threads.projection();
+    const thread = projection.thread(threadId);
+    return thread === undefined ? undefined : projectIdOf(projection, thread);
+  };
+  const runs = createRunsFeature({
+    threads,
+    skillsExtension: skills.extension,
+    buildLimits: buildLimits.limits,
+    projectOf,
+  });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -62,10 +93,13 @@ export async function runServer({
     features: [
       modelsFeature,
       threads,
+      projects,
+      skills,
       createPlansFeature({ threads }),
       runs,
+      createStatusFeature({ runs, limits: buildLimits.limits, projectOf }),
       next,
-      createSyncFeature({ threads, next, shortName: shortNameOf }),
+      createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
       createFilesFeature({ threads }),
       createImproveFeature({ threads, runs }),
     ],

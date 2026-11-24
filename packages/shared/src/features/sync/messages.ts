@@ -40,15 +40,15 @@ export type ThreadTopic = z.infer<typeof ThreadTopicSchema>;
 
 /**
  * Projects topic (loop factory FR-P5): the switcher's per-project `needsYou` dots. One per client.
- *
- * Not yet a member of `SyncTopicSchema`: the server's `subKey` and subscribe dispatch would stop
- * compiling. The sync builder adds it to `SyncTopicSchema` together with its handler, and
- * `ProjectsNeedsYouMessageSchema` to `ServerMessageSchema` together with the web switch arm.
  */
 export const ProjectsTopicSchema = z.object({ topic: z.literal("projects") });
 export type ProjectsTopic = z.infer<typeof ProjectsTopicSchema>;
 
-export const SyncTopicSchema = z.discriminatedUnion("topic", [GraphTopicSchema, ThreadTopicSchema]);
+export const SyncTopicSchema = z.discriminatedUnion("topic", [
+  GraphTopicSchema,
+  ThreadTopicSchema,
+  ProjectsTopicSchema,
+]);
 export type SyncTopic = z.infer<typeof SyncTopicSchema>;
 
 export const SubscribeMessageSchema = z.object({
@@ -179,6 +179,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   ThreadForksMessageSchema,
   ThreadPlansMessageSchema,
   NextRowsMessageSchema,
+  ProjectsNeedsYouMessageSchema,
   ServerErrorMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

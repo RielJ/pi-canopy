@@ -113,10 +113,23 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
   return { nodes, edges };
 }
 
-/** The part of `graph` under one root, or all of it when `rootId` is undefined. */
-export function scopeGraph(graph: Graph, rootId: string | undefined): Graph {
-  if (rootId === undefined) return graph;
-  const nodes = new Map([...graph.nodes].filter(([, node]) => node.rootId === rootId));
+/**
+ * The part of `graph` under one root, or all of it when `rootId` is undefined. `keepRoot`, when
+ * set, also drops the roots it rejects (a project scope, loop factory FR-P4).
+ */
+export function scopeGraph(
+  graph: Graph,
+  rootId: string | undefined,
+  keepRoot?: (rootId: string) => boolean,
+): Graph {
+  if (rootId === undefined && keepRoot === undefined) return graph;
+  const nodes = new Map(
+    [...graph.nodes].filter(
+      ([, node]) =>
+        (rootId === undefined || node.rootId === rootId) &&
+        (keepRoot === undefined || keepRoot(node.rootId)),
+    ),
+  );
   const edges = new Map(
     [...graph.edges].filter(([, edge]) => nodes.has(edge.source) && nodes.has(edge.target)),
   );

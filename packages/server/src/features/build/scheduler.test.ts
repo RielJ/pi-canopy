@@ -13,7 +13,13 @@ import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openSqliteHarness } from "@/lib/durable/open-harness";
 import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
-import { BuildQueue, enqueueDecision, itemsToStart, queuePosition } from "./queue";
+import {
+  type BuildLimits,
+  BuildQueue,
+  enqueueDecision,
+  itemsToStart,
+  queuePosition,
+} from "./queue";
 import { type BuildScheduler, createBuildScheduler, type LaunchOutcome } from "./scheduler";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -54,10 +60,38 @@ type Booted = {
   readonly changed: string[];
 };
 
+/** Global cap `globalCap`; `limits` maps project id to its `buildLimit`. */
+function limitsOf(globalCap: number, limits: Record<string, number> = {}): BuildLimits {
+  return { globalCap, projectLimit: (projectId) => limits[projectId] };
+}
+
+/** Thread ids are `<project>:<name>`; a thread with no colon has no project. */
+function projectOf(threadId: string): string | undefined {
+  const colon = threadId.indexOf(":");
+  return colon === -1 ? undefined : threadId.slice(0, colon);
+}
+
+/** `itemsToStart` with `active` slots held by threads with no project. */
+function pick(input: {
+  items: readonly BuildQueueItem[];
+  cap: number;
+  active: number;
+  canStart: (item: BuildQueueItem) => boolean;
+}): BuildQueueItem[] {
+  return itemsToStart({
+    items: input.items,
+    limits: limitsOf(input.cap),
+    active: Array.from({ length: input.active }, (_, i) => `held-${i}`),
+    projectOf,
+    canStart: input.canStart,
+  });
+}
+
 function schedulerOn(
   harness: Harness,
   options: {
     cap?: number;
+    limits?: () => BuildLimits;
     running?: () => string[];
     offQueueRuns?: Set<string>;
     busy?: Set<string>;
@@ -69,7 +103,8 @@ function schedulerOn(
     harness,
     context: ctx,
     log: pino({ level: "silent" }),
-    cap: () => options.cap ?? 2,
+    limits: options.limits ?? (() => limitsOf(options.cap ?? 2)),
+    projectOf,
     runningBuilds: () =>
       (options.running?.() ?? []).map((threadId) => ({
         threadId,
@@ -109,12 +144,13 @@ describe("queue rules (pure)", () => {
   it("starts at most cap minus active, FIFO, skipping threads that cannot start yet", () => {
     const items = [item("a"), item("b"), item("c")];
     const all = () => true;
+    expect(pick({ items, cap: 2, active: 0, canStart: all }).map((i) => i.threadId)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(pick({ items, cap: 2, active: 2, canStart: all })).toEqual([]);
     expect(
-      itemsToStart({ items, cap: 2, active: 0, canStart: all }).map((i) => i.threadId),
-    ).toEqual(["a", "b"]);
-    expect(itemsToStart({ items, cap: 2, active: 2, canStart: all })).toEqual([]);
-    expect(
-      itemsToStart({ items, cap: 2, active: 1, canStart: (i) => i.threadId !== "a" }).map(
+      pick({ items, cap: 2, active: 1, canStart: (i) => i.threadId !== "a" }).map(
         (i) => i.threadId,
       ),
     ).toEqual(["b"]);
@@ -123,21 +159,94 @@ describe("queue rules (pure)", () => {
   it("off-queue items start past the cap and take no position (W10.3)", () => {
     const items = [item("a"), offQueue("x"), item("b"), offQueue("y")];
     const all = () => true;
-    expect(
-      itemsToStart({ items, cap: 1, active: 1, canStart: all }).map((i) => i.threadId),
-    ).toEqual(["x", "y"]);
+    expect(pick({ items, cap: 1, active: 1, canStart: all }).map((i) => i.threadId)).toEqual([
+      "x",
+      "y",
+    ]);
     // Two free slots go to the two queued items; the off-queue ones do not use them.
+    expect(pick({ items, cap: 2, active: 0, canStart: all }).map((i) => i.threadId)).toEqual([
+      "a",
+      "x",
+      "b",
+      "y",
+    ]);
     expect(
-      itemsToStart({ items, cap: 2, active: 0, canStart: all }).map((i) => i.threadId),
-    ).toEqual(["a", "x", "b", "y"]);
-    expect(
-      itemsToStart({ items, cap: 1, active: 1, canStart: (i) => i.threadId !== "x" }).map(
+      pick({ items, cap: 1, active: 1, canStart: (i) => i.threadId !== "x" }).map(
         (i) => i.threadId,
       ),
     ).toEqual(["y"]);
     expect(queuePosition(items, "a")).toBe(1);
     expect(queuePosition(items, "x")).toBeNull();
     expect(queuePosition(items, "b")).toBe(2);
+  });
+});
+
+describe("two-level slots (loop factory FR-Q1, FR-Q2)", () => {
+  const all = () => true;
+  const ids = (picked: readonly BuildQueueItem[]) => picked.map((i) => i.threadId);
+
+  it("AC-Q1: cap 2, A limit 1: A's builds run one at a time and B's runs beside A's", () => {
+    const limits = limitsOf(2, { A: 1 });
+    const items = [item("A:1"), item("A:2"), item("B:1")];
+    expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
+      "A:1",
+      "B:1",
+    ]);
+    // A:1 still runs: A:2 waits though a global slot is free once B:1 ends.
+    const rest = [item("A:2")];
+    expect(
+      itemsToStart({ items: rest, limits, active: ["A:1"], projectOf, canStart: all }),
+    ).toEqual([]);
+    expect(
+      ids(itemsToStart({ items: rest, limits, active: ["B:1"], projectOf, canStart: all })),
+    ).toEqual(["A:2"]);
+  });
+
+  it("keeps each project FIFO", () => {
+    const limits = limitsOf(4, { A: 2 });
+    const items = [item("A:1"), item("A:2"), item("A:3")];
+    expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
+      "A:1",
+      "A:2",
+    ]);
+  });
+
+  it("starts the oldest item whose project has a free slot first", () => {
+    const limits = limitsOf(2, { A: 1 });
+    // A is full, so the oldest eligible is B:1, then C:1; the global cap stops C:2.
+    const items = [item("A:2"), item("B:1"), item("C:1"), item("C:2")];
+    expect(ids(itemsToStart({ items, limits, active: ["A:1"], projectOf, canStart: all }))).toEqual(
+      ["B:1"],
+    );
+    expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
+      "A:2",
+      "B:1",
+    ]);
+  });
+
+  it("a project limit above the global cap is capped by it", () => {
+    const limits = limitsOf(1, { A: 5 });
+    const items = [item("A:1"), item("A:2")];
+    expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
+      "A:1",
+    ]);
+  });
+
+  it("threads with no project share the global cap only", () => {
+    const limits = limitsOf(3, { A: 1 });
+    const items = [item("x"), item("y"), item("A:1")];
+    expect(ids(itemsToStart({ items, limits, active: ["z"], projectOf, canStart: all }))).toEqual([
+      "x",
+      "y",
+    ]);
+  });
+
+  it("off-queue items ignore the project limit", () => {
+    const limits = limitsOf(2, { A: 1 });
+    const items = [offQueue("A:2"), item("A:3")];
+    expect(ids(itemsToStart({ items, limits, active: ["A:1"], projectOf, canStart: all }))).toEqual(
+      ["A:2"],
+    );
   });
 });
 
@@ -188,6 +297,58 @@ describe("build scheduler (FR-21, AC-5)", () => {
     await after.scheduler.pump();
     expect(after.started).toEqual(["t1"]);
     expect(after.scheduler.position("t2")).toBe(1);
+  });
+
+  it("AC-Q1 on the scheduler: A's builds serialize while B's runs beside them", async () => {
+    const harness = await openHarness();
+    const { scheduler, started } = schedulerOn(harness, { limits: () => limitsOf(2, { A: 1 }) });
+    await scheduler.load();
+    for (const id of ["A:1", "A:2", "B:1"]) await scheduler.enqueue(item(id));
+    await scheduler.pump();
+    expect(started).toEqual(["A:1", "B:1"]);
+    expect(scheduler.running()).toEqual(["A:1", "B:1"]);
+    expect(scheduler.position("A:2")).toBe(1);
+
+    scheduler.release("B:1");
+    await scheduler.pump();
+    expect(started).toEqual(["A:1", "B:1"]);
+
+    scheduler.release("A:1");
+    await scheduler.pump();
+    expect(started).toEqual(["A:1", "B:1", "A:2"]);
+  });
+
+  it("reads the limits at every pump, so a change applies to the next start", async () => {
+    const harness = await openHarness();
+    let limits = limitsOf(2, { A: 1 });
+    const { scheduler, started } = schedulerOn(harness, { limits: () => limits });
+    await scheduler.load();
+    for (const id of ["A:1", "A:2", "A:3"]) await scheduler.enqueue(item(id));
+    await scheduler.pump();
+    expect(started).toEqual(["A:1"]);
+
+    limits = limitsOf(2, {});
+    await scheduler.pump();
+    expect(started).toEqual(["A:1", "A:2"]);
+
+    limits = limitsOf(3, {});
+    await scheduler.pump();
+    expect(started).toEqual(["A:1", "A:2", "A:3"]);
+  });
+
+  it("resumed runs hold their project's slots", async () => {
+    const harness = await openHarness();
+    const { scheduler, started } = schedulerOn(harness, {
+      limits: () => limitsOf(2, { A: 1 }),
+      running: () => ["A:0"],
+    });
+    await scheduler.load();
+    await scheduler.enqueue(item("A:1"));
+    await scheduler.enqueue(item("B:1"));
+    await scheduler.pump();
+    expect(started).toEqual(["B:1"]);
+    expect(scheduler.position("A:1")).toBe(1);
+    expect(scheduler.running()).toEqual(["B:1", "A:0"]);
   });
 
   it("runs already going at boot hold slots", async () => {

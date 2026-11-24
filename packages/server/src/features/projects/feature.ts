@@ -1,0 +1,193 @@
+/**
+ * The projects server feature (loop factory FR-P1–FR-P10): the project registry, project and global
+ * settings, and the folder browser, validated with the shared `apiRoutes` schemas. Listed after
+ * `threads`, whose projection maps a root to its project.
+ */
+import { homedir } from "node:os";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { zValidator } from "@hono/zod-validator";
+import {
+  apiRoutes,
+  type BrowseFsResponse,
+  type GitInitResponse,
+  type GlobalSettingsResponse,
+  type ListProjectsResponse,
+  type ProjectResponse,
+  type ProjectSettingsResponse,
+} from "@pi-canopy/shared/api/endpoints";
+import type { Project, ProjectNeedsYou } from "@pi-canopy/shared/projects/project";
+import type { z } from "zod";
+import { apiErrorResponse } from "@/app/errors";
+import type { ServerFeature } from "@/app/feature";
+import type { ThreadsFeature } from "@/features/threads/feature";
+import { needsYouByProject } from "@/features/threads/views/views";
+import { browseFs, gitInit } from "./fs-browse";
+import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
+
+function badRequest(error: z.core.$ZodError): Response {
+  const issue = error.issues[0];
+  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
+  return apiErrorResponse({
+    status: 400,
+    code: "bad_request",
+    message: `${where}${issue?.message ?? "invalid request"}`,
+  });
+}
+
+const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
+  result.success || result.error === undefined ? undefined : badRequest(result.error);
+
+export type ProjectsFeature = ServerFeature & {
+  /** Available from this feature's `routes` hook on; throws before that. */
+  service(): ProjectService;
+  /** The FR-P5 `needsYou` count of every project without `removedAt`, in list order. */
+  needsYou(): ProjectNeedsYou[];
+};
+
+export function createProjectsFeature({
+  threads,
+}: {
+  threads: Pick<ThreadsFeature, "projection">;
+}): ProjectsFeature {
+  let service: ProjectService | undefined;
+  function ready(): ProjectService {
+    if (service === undefined) throw new Error("projects service is not ready");
+    return service;
+  }
+  return {
+    name: "projects",
+    service: ready,
+    needsYou() {
+      const counts = needsYouByProject(threads.projection());
+      return ready()
+        .list()
+        .map((project) => ({ projectId: project.id, needsYou: counts.get(project.id) ?? 0 }));
+    },
+    routes({ api, harness, paths, log }) {
+      const projects = createProjectService({
+        harness,
+        context: BACKGROUND_CONTEXT,
+        paths,
+        log,
+        rootProject: (rootId) => threads.projection().thread(rootId)?.doc.projectId,
+      });
+      service = projects;
+
+      const view = (project: Project, counts = needsYouByProject(threads.projection())) =>
+        projects.view(project, counts.get(project.id) ?? 0);
+      const browseRoots = async () => (await projects.globalSettings()).browseRoots ?? [homedir()];
+
+      async function respond(result: ProjectResult, status: 200 | 201 = 200): Promise<Response> {
+        switch (result.kind) {
+          case "ok":
+            return Response.json(
+              { project: await view(result.project) } satisfies ProjectResponse,
+              { status },
+            );
+          case "not_found":
+            return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
+          case "repo_invalid":
+            return apiErrorResponse({ status: 400, code: "repo_invalid", message: result.message });
+          case "conflict":
+            return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
+          case "bad_request":
+            return apiErrorResponse({ status: 400, code: "bad_request", message: result.message });
+          default: {
+            const exhaustive: never = result;
+            return exhaustive;
+          }
+        }
+      }
+
+      api.get(apiRoutes.listProjects.path, async (c) => {
+        await projects.ready();
+        const counts = needsYouByProject(threads.projection());
+        const views = await Promise.all(projects.list().map((project) => view(project, counts)));
+        return c.json({ projects: views } satisfies ListProjectsResponse);
+      });
+
+      api.post(
+        apiRoutes.addProject.path,
+        zValidator("json", apiRoutes.addProject.body, invalid),
+        async (c) => respond(await projects.add(c.req.valid("json")), 201),
+      );
+
+      api.patch(
+        apiRoutes.updateProject.path,
+        zValidator("param", apiRoutes.updateProject.params, invalid),
+        zValidator("json", apiRoutes.updateProject.body, invalid),
+        async (c) => respond(await projects.update(c.req.valid("param").id, c.req.valid("json"))),
+      );
+
+      api.get(
+        apiRoutes.getProjectSettings.path,
+        zValidator("param", apiRoutes.getProjectSettings.params, invalid),
+        async (c) => {
+          const settings = await projects.projectSettings(c.req.valid("param").id);
+          if (settings === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such project" });
+          }
+          return c.json({ settings } satisfies ProjectSettingsResponse);
+        },
+      );
+
+      api.put(
+        apiRoutes.putProjectSettings.path,
+        zValidator("param", apiRoutes.putProjectSettings.params, invalid),
+        zValidator("json", apiRoutes.putProjectSettings.body, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const result = await projects.putProjectSettings(id, c.req.valid("json").settings);
+          if (result.kind !== "ok") return respond(result);
+          const settings = await projects.projectSettings(id);
+          if (settings === undefined)
+            return respond({ kind: "not_found", message: "No such project" });
+          return c.json({ settings } satisfies ProjectSettingsResponse);
+        },
+      );
+
+      api.get(apiRoutes.getGlobalSettings.path, async (c) =>
+        c.json({ settings: await projects.globalSettings() } satisfies GlobalSettingsResponse),
+      );
+
+      api.put(
+        apiRoutes.putGlobalSettings.path,
+        zValidator("json", apiRoutes.putGlobalSettings.body, invalid),
+        async (c) => {
+          const settings = await projects.putGlobalSettings(c.req.valid("json").settings);
+          return c.json({ settings } satisfies GlobalSettingsResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.browseFs.path,
+        zValidator("query", apiRoutes.browseFs.query, invalid),
+        async (c) => {
+          const result = await browseFs({
+            roots: await browseRoots(),
+            path: c.req.valid("query").path,
+          });
+          if (result.kind === "invalid") {
+            return apiErrorResponse({ status: 403, code: "invalid", message: result.message });
+          }
+          return c.json(result.value satisfies BrowseFsResponse);
+        },
+      );
+
+      api.post(
+        apiRoutes.gitInit.path,
+        zValidator("json", apiRoutes.gitInit.body, invalid),
+        async (c) => {
+          const result = await gitInit({
+            roots: await browseRoots(),
+            path: c.req.valid("json").path,
+          });
+          if (result.kind === "invalid") {
+            return apiErrorResponse({ status: 403, code: "invalid", message: result.message });
+          }
+          return c.json({ entry: result.value } satisfies GitInitResponse);
+        },
+      );
+    },
+  };
+}

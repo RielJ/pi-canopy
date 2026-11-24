@@ -1,0 +1,82 @@
+/**
+ * Switches and Settings views over a detection (loop factory FR-S2, FR-S7).
+ *
+ * Switches live only in canopy config. The injected `switches(projectId)` returns the effective map
+ * for one project (its project switches over the global ones); a name with no switch is on
+ * (`DEFAULT_SKILL_ENABLED`).
+ */
+import { DEFAULT_SKILL_ENABLED } from "@pi-canopy/shared/projects/settings";
+import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
+import type { DetectedSkill, Detection } from "./detect";
+
+/** Effective on/off switches for one project, keyed by skill name. */
+export type SkillSwitches = { readonly skills: Readonly<Record<string, boolean>> };
+
+export const NO_SWITCHES: SkillSwitches = { skills: {} };
+
+export type CatalogSkill = DetectedSkill & { readonly enabled: boolean };
+
+/** Every detected skill of a project with its switch applied, in detection order. */
+export type SkillCatalog = {
+  readonly skills: readonly CatalogSkill[];
+  readonly duplicates: readonly DuplicateSkill[];
+};
+
+export function isEnabled(switches: SkillSwitches, name: string): boolean {
+  return switches.skills[name] ?? DEFAULT_SKILL_ENABLED;
+}
+
+export function applySwitches(detection: Detection, switches: SkillSwitches): SkillCatalog {
+  return {
+    skills: detection.skills.map((skill) => ({
+      ...skill,
+      enabled: isEnabled(switches, skill.name),
+    })),
+    duplicates: detection.duplicates,
+  };
+}
+
+/** The enabled skills only, in catalog order. */
+export function enabledSkills(catalog: SkillCatalog): readonly CatalogSkill[] {
+  return catalog.skills.filter((skill) => skill.enabled);
+}
+
+/**
+ * Settings rows: every detected skill, then the missing ones (FR-S7). A skill is missing when a
+ * switch still names it and it was detected earlier (`lastSeen`) but is gone now; its row keeps
+ * the last known path, description and scope.
+ */
+export function skillViews({
+  catalog,
+  switches,
+  lastSeen,
+}: {
+  catalog: SkillCatalog;
+  switches: SkillSwitches;
+  lastSeen: ReadonlyMap<string, DetectedSkill>;
+}): SkillView[] {
+  const present = catalog.skills.map((skill): SkillView => ({
+    name: skill.name,
+    description: skill.description,
+    path: skill.path,
+    scope: skill.scope,
+    enabled: skill.enabled,
+    missing: false,
+  }));
+  const names = new Set(catalog.skills.map((skill) => skill.name));
+  const missing = Object.keys(switches.skills).flatMap((name): SkillView[] => {
+    const seen = lastSeen.get(name);
+    if (names.has(name) || seen === undefined) return [];
+    return [
+      {
+        name,
+        description: seen.description,
+        path: seen.path,
+        scope: seen.scope,
+        enabled: isEnabled(switches, name),
+        missing: true,
+      },
+    ];
+  });
+  return [...present, ...missing];
+}

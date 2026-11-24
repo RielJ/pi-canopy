@@ -4,6 +4,7 @@
  *
  * Harness contribution (spec §6.4):
  * - the `context-economy` extension (filters, caveman and condensed-milk sections, `recall`);
+ * - the `canopy-skills` extension when `skillsExtension` is wired (the `skills` section, FR-S3);
  * - the `canopy` extension: the discuss tools (`read`, `ls`, `grep`, `run`; FR-17, §12.2),
  *   `ask_user` (§12.3), and the `canopy.context` section (FR-19);
  * - `conversationCreated`: a new top-level conversation gets the default model
@@ -35,7 +36,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { DEFAULT_BUILD_CAP } from "@/features/build/queue";
+import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
@@ -76,6 +77,12 @@ export type RunsFeatureOptions = {
   /** Default `~/.config/caveman-milk-pi.json`. */
   readonly cavemanConfigPath?: string;
   /**
+   * The `skills` section's extension (loop factory FR-S3, `SkillsFeature.extension`). Installed
+   * after context-economy and before `canopy`, so its per-run text follows the constant sections
+   * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
+   */
+  readonly skillsExtension?: Extension;
+  /**
    * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
    * the default allows git read commands and `rg` only.
    */
@@ -83,6 +90,13 @@ export type RunsFeatureOptions = {
     readonly rootId: string;
     readonly repoPath: string;
   }) => RunAllowlist;
+  /**
+   * Build slot limits (loop factory FR-Q1, FR-Q2), read at every pump. Default: the global cap from
+   * `maxConcurrentBuilds` (else 2) and no project limits.
+   */
+  readonly buildLimits?: () => BuildLimits;
+  /** The project of a thread, for its project's build limit. Default: none (one bucket). */
+  readonly projectOf?: ProjectOf;
 };
 
 const NO_COMMANDS: RunAllowlist = { commands: [] };
@@ -93,6 +107,18 @@ export type RunsFeature = ServerFeature & {
    * passes the build gate first. Available from this feature's `routes` hook on; throws before.
    */
   send(threadId: string, input: SendInput & { readonly mode: ThreadMode }): Promise<SendResult>;
+  /** Runs and build slots now, for `GET /status` (FR-Q3). Available from `routes` on; throws before. */
+  activity(): RunActivity;
+};
+
+/** Thread ids by what they are doing now. */
+export type RunActivity = {
+  /** Threads whose run is active, every mode. */
+  readonly active: readonly string[];
+  /** Build threads holding a slot (off-queue builds hold none). */
+  readonly buildsRunning: readonly string[];
+  /** Build threads waiting for a slot, in queue order (off-queue items excluded). */
+  readonly buildsQueued: readonly string[];
 };
 
 /** The agent settings of a new top-level thread: the default model (§6.5) and the turn cap (§6.9). */
@@ -199,6 +225,18 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       if (sendWith === undefined) throw new Error("runs: send before routes");
       return sendWith(threadId, input);
     },
+    activity() {
+      if (tracker === undefined || builds === undefined)
+        throw new Error("runs: activity before routes");
+      const { scheduler } = builds;
+      return {
+        active: tracker.activeRuns(),
+        buildsRunning: scheduler.running(),
+        buildsQueued: scheduler
+          .queued()
+          .filter((threadId) => scheduler.position(threadId) !== null),
+      };
+    },
     async harness({ paths, modelConfig, log }) {
       const mode =
         options.cavemanMode ??
@@ -219,7 +257,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       return {
-        extensions: [economy.extension, canopy],
+        extensions: [
+          economy.extension,
+          ...(options.skillsExtension === undefined ? [] : [options.skillsExtension]),
+          canopy,
+        ],
         optionalExtensions: [build],
         // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
         // thread's worktree). Discuss conversations have none, so they get no environment.
@@ -277,7 +319,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         dataDir,
         buildExtension: extensionsFor.build,
         discussExtension: extensionsFor.canopy,
-        cap: () => modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
+        limits:
+          options.buildLimits ??
+          (() => ({
+            globalCap: modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
+            projectLimit: () => undefined,
+          })),
+        ...(options.projectOf === undefined ? {} : { projectOf: options.projectOf }),
         activeRuns: () => runTracker.activeRuns(),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
         settings: (threadId) => options.threads.settings(threadId),

@@ -1,0 +1,336 @@
+/**
+ * The project registry and settings (loop factory FR-P1, FR-P2, FR-P7, FR-P8, FR-P9). Records live
+ * in the `canopy.projects` singleton; settings files live under `<configDir>/projects/<id>.json`
+ * and `config.json` `settings`. Writes go through one in-process queue: this process is the only
+ * writer of its harness.sqlite and config files.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { basename, join, resolve, sep } from "node:path";
+import type { Context } from "@earendil-works/chord/context";
+import type { Harness } from "@earendil-works/pi-durable";
+import type { AddProjectRequest, UpdateProjectRequest } from "@pi-canopy/shared/api/endpoints";
+import type { Project, ProjectView } from "@pi-canopy/shared/projects/project";
+import {
+  effectiveBuildLimit,
+  effectiveDefaultModel,
+  type GlobalSettings,
+  isExtensionEnabled,
+  isSkillEnabled,
+  type ProjectSettings,
+  ProjectSettingsSchema,
+} from "@pi-canopy/shared/projects/settings";
+import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { Logger } from "pino";
+import writeFileAtomic from "write-file-atomic";
+import { readGlobalSettings, type ServerPaths, writeGlobalSettings } from "@/app/config";
+import { readHead, resolveRepo } from "@/features/threads/repo";
+import { isInside } from "./fs-browse";
+import { ProjectsDocs } from "./project-docs";
+
+/** Project settings merged over the global ones (FR-P8, FR-S2, FR-E2, FR-Q2). */
+export type EffectiveSettings = {
+  readonly global: GlobalSettings;
+  readonly project: ProjectSettings;
+  readonly buildLimit: number;
+  readonly defaultModel: ModelRef | null;
+  readonly defaultMode: ThreadMode;
+  readonly driverWaveCap: number;
+  isSkillEnabled(name: string): boolean;
+  isExtensionEnabled(id: string): boolean;
+};
+
+export type ProjectResult =
+  | { readonly kind: "ok"; readonly project: Project }
+  | { readonly kind: "not_found"; readonly message: string }
+  | { readonly kind: "repo_invalid"; readonly message: string }
+  | { readonly kind: "conflict"; readonly message: string }
+  | { readonly kind: "bad_request"; readonly message: string };
+
+export type ProjectListener = (projectId: string) => void;
+
+export type ProjectService = {
+  ready(): Promise<void>;
+  /** Live or removed. */
+  get(id: string): Project | undefined;
+  /** Live projects (no `removedAt`), in creation order. */
+  list(): readonly Project[];
+  /** The project a root belongs to; undefined for a pre-LF root with no `projectId`. */
+  forRoot(rootId: string): Project | undefined;
+  /** The live project whose path is `repoPath` (after realpath). */
+  forPath(repoPath: string): Promise<Project | undefined>;
+  settings(id: string): Promise<EffectiveSettings | undefined>;
+  projectSettings(id: string): Promise<ProjectSettings | undefined>;
+  putProjectSettings(id: string, settings: ProjectSettings): Promise<ProjectResult>;
+  globalSettings(): Promise<GlobalSettings>;
+  putGlobalSettings(settings: GlobalSettings): Promise<GlobalSettings>;
+  add(input: AddProjectRequest): Promise<ProjectResult>;
+  update(id: string, input: UpdateProjectRequest): Promise<ProjectResult>;
+  /** Set or clear `removedAt` (FR-P6, FR-P7). The caller checks for live work first. */
+  setRemoved(id: string, removed: boolean): Promise<ProjectResult>;
+  /** Whether the project's folder is gone (§8). Checked on each call. */
+  pathMissing(id: string): Promise<boolean>;
+  view(project: Project, needsYou: number): Promise<ProjectView>;
+  /** Called after every record or settings change with the project id. */
+  subscribe(listener: ProjectListener): () => void;
+};
+
+/** Canopy worktrees are never projects (FR-P2). */
+function isCanopyWorktree(path: string, dataDir: string): boolean {
+  return (
+    path.includes(`${sep}.pi${sep}git-worktrees${sep}`) ||
+    isInside(path, join(resolve(dataDir), "worktrees"))
+  );
+}
+
+export function createProjectService({
+  harness,
+  context,
+  paths,
+  rootProject,
+  log,
+  now = Date.now,
+}: {
+  harness: Harness;
+  context: Context;
+  paths: Pick<ServerPaths, "configJson" | "configDir" | "projectSettingsDir" | "dataDir">;
+  /** The `projectId` on a root's thread row (FR-P3); wired by the threads feature. */
+  rootProject: (rootId: string) => string | undefined;
+  log?: Logger;
+  now?: () => number;
+}): ProjectService {
+  const projects = new Map<string, Project>();
+  const listeners = new Set<ProjectListener>();
+  let loaded: Promise<void> | undefined;
+
+  function ready(): Promise<void> {
+    loaded ??= harness.snapshot(ProjectsDocs, context).then((doc) => {
+      for (const project of doc?.projects ?? []) projects.set(project.id, project);
+    });
+    return loaded;
+  }
+
+  let queue: Promise<unknown> = Promise.resolve();
+  function exclusive<R>(run: () => Promise<R>): Promise<R> {
+    const next = queue.then(async () => {
+      await ready();
+      return run();
+    });
+    queue = next.catch(() => undefined);
+    return next;
+  }
+
+  function emit(id: string): void {
+    for (const listener of listeners) listener(id);
+  }
+
+  async function save(project: Project, requestId?: string): Promise<Project> {
+    await harness.commit(async (tx) => {
+      const doc = await tx.doc(ProjectsDocs);
+      const at = doc.projects.findIndex((p) => p.id === project.id);
+      if (at === -1) doc.projects.push(project);
+      else doc.projects[at] = project;
+      if (requestId !== undefined) doc.addRequests[requestId] = project.id;
+    }, context);
+    projects.set(project.id, project);
+    emit(project.id);
+    return project;
+  }
+
+  const settingsFile = (id: string): string => join(paths.projectSettingsDir, `${id}.json`);
+
+  /** The settings file, or defaults from the record when it is absent or bad (reported in the log). */
+  async function readProjectSettings(project: Project): Promise<ProjectSettings> {
+    const defaults = ProjectSettingsSchema.parse({
+      name: project.name,
+      baseBranch: project.baseBranch,
+    });
+    let text: string;
+    try {
+      text = await readFile(settingsFile(project.id), "utf8");
+    } catch {
+      return defaults;
+    }
+    try {
+      const parsed = ProjectSettingsSchema.safeParse(JSON.parse(text));
+      if (parsed.success)
+        return { ...parsed.data, name: project.name, baseBranch: project.baseBranch };
+      log?.warn(
+        { projectId: project.id, issues: parsed.error.issues },
+        "bad project settings file",
+      );
+    } catch {
+      log?.warn({ projectId: project.id }, "project settings file is not JSON");
+    }
+    return defaults;
+  }
+
+  async function writeProjectSettings(id: string, settings: ProjectSettings): Promise<void> {
+    await mkdir(paths.projectSettingsDir, { recursive: true, mode: 0o700 });
+    const checked = ProjectSettingsSchema.parse(settings);
+    await writeFileAtomic(settingsFile(id), `${JSON.stringify(checked, null, 2)}\n`, {
+      mode: 0o600,
+    });
+  }
+
+  async function globalSettings(): Promise<GlobalSettings> {
+    const read = await readGlobalSettings({ paths });
+    if (read.kind === "invalid") log?.warn({ message: read.message }, "bad global settings");
+    return read.settings;
+  }
+
+  async function addOnce(input: AddProjectRequest): Promise<ProjectResult> {
+    const doc = await harness.snapshot(ProjectsDocs, context);
+    const earlier = doc?.addRequests[input.requestId];
+    const replayed = earlier === undefined ? undefined : projects.get(earlier);
+    if (replayed !== undefined) return { kind: "ok", project: replayed };
+
+    let path: string;
+    try {
+      path = await realpath(resolve(input.path));
+    } catch {
+      return { kind: "repo_invalid", message: `${input.path} does not exist` };
+    }
+    if (isCanopyWorktree(path, paths.dataDir)) {
+      return { kind: "conflict", message: `${path} is a canopy worktree` };
+    }
+    const check = await resolveRepo({ repoPath: path, baseBranch: input.baseBranch });
+    if (check.kind === "invalid") return { kind: "repo_invalid", message: check.message };
+
+    const all = [...projects.values()];
+    for (const other of all) {
+      if (other.removedAt !== undefined) continue;
+      if (other.path === path) {
+        return { kind: "conflict", message: `${path} is already project ${other.name}` };
+      }
+      if (isInside(path, other.path) || isInside(other.path, path)) {
+        return { kind: "conflict", message: `${path} overlaps project ${other.name}` };
+      }
+    }
+    // FR-P7: a removed project's path restores it with its old id and settings.
+    const removed = all.find((p) => p.path === path && p.removedAt !== undefined);
+    if (removed !== undefined) {
+      const { removedAt: _removedAt, ...rest } = removed;
+      return { kind: "ok", project: await save({ ...rest, lastUsedAt: now() }, input.requestId) };
+    }
+    const at = now();
+    const project: Project = {
+      id: randomUUID(),
+      path,
+      name: input.name ?? basename(path),
+      baseBranch: check.repo.baseBranch,
+      createdAt: at,
+      lastUsedAt: at,
+    };
+    await writeProjectSettings(project.id, ProjectSettingsSchema.parse(project));
+    return { kind: "ok", project: await save(project, input.requestId) };
+  }
+
+  const notFound = (id: string): ProjectResult => ({
+    kind: "not_found",
+    message: `No project ${id}`,
+  });
+
+  return {
+    ready,
+    get: (id) => projects.get(id),
+    list: () => [...projects.values()].filter((p) => p.removedAt === undefined),
+    forRoot(rootId) {
+      const id = rootProject(rootId);
+      return id === undefined ? undefined : projects.get(id);
+    },
+    async forPath(repoPath) {
+      await ready();
+      const path = await realpath(resolve(repoPath)).catch(() => resolve(repoPath));
+      return [...projects.values()].find((p) => p.removedAt === undefined && p.path === path);
+    },
+    async settings(id) {
+      await ready();
+      const project = projects.get(id);
+      if (project === undefined) return undefined;
+      const [global, own] = await Promise.all([globalSettings(), readProjectSettings(project)]);
+      return {
+        global,
+        project: own,
+        buildLimit: effectiveBuildLimit({ global, project: own }),
+        defaultModel: effectiveDefaultModel({ global, project: own }),
+        defaultMode: own.defaultMode ?? global.defaultMode,
+        driverWaveCap: own.driverWaveCap,
+        isSkillEnabled: (name) => isSkillEnabled({ name, global, project: own }),
+        isExtensionEnabled: (name) => isExtensionEnabled({ name, global, project: own }),
+      };
+    },
+    async projectSettings(id) {
+      await ready();
+      const project = projects.get(id);
+      return project === undefined ? undefined : readProjectSettings(project);
+    },
+    putProjectSettings: (id, settings) =>
+      exclusive(async () => {
+        const project = projects.get(id);
+        if (project === undefined || project.removedAt !== undefined) return notFound(id);
+        const global = await globalSettings();
+        if (settings.buildLimit !== undefined && settings.buildLimit > global.buildCap) {
+          return {
+            kind: "bad_request",
+            message: `settings.buildLimit: above the global build cap ${global.buildCap}`,
+          };
+        }
+        await writeProjectSettings(id, settings);
+        const next = { ...project, name: settings.name, baseBranch: settings.baseBranch };
+        return { kind: "ok", project: await save(next) };
+      }),
+    globalSettings,
+    putGlobalSettings: (settings) =>
+      exclusive(async () => {
+        const saved = await writeGlobalSettings({ paths, settings });
+        for (const id of projects.keys()) emit(id);
+        return saved;
+      }),
+    add: (input) => exclusive(() => addOnce(input)),
+    update: (id, input) =>
+      exclusive(async () => {
+        const project = projects.get(id);
+        if (project === undefined || project.removedAt !== undefined) return notFound(id);
+        const next: Project = {
+          ...project,
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.baseBranch === undefined ? {} : { baseBranch: input.baseBranch }),
+          ...(input.touch === true ? { lastUsedAt: now() } : {}),
+        };
+        if (input.name !== undefined || input.baseBranch !== undefined) {
+          const own = await readProjectSettings(project);
+          await writeProjectSettings(id, { ...own, name: next.name, baseBranch: next.baseBranch });
+        }
+        return { kind: "ok", project: await save(next) };
+      }),
+    setRemoved: (id, removed) =>
+      exclusive(async () => {
+        const project = projects.get(id);
+        if (project === undefined) return notFound(id);
+        const { removedAt: _removedAt, ...rest } = project;
+        return { kind: "ok", project: await save(removed ? { ...rest, removedAt: now() } : rest) };
+      }),
+    async pathMissing(id) {
+      const project = projects.get(id);
+      if (project === undefined) return true;
+      return stat(project.path).then(
+        (s) => !s.isDirectory(),
+        () => true,
+      );
+    },
+    async view(project, needsYou) {
+      const missing = await stat(project.path).then(
+        (s) => !s.isDirectory(),
+        () => true,
+      );
+      const head = missing ? { branch: null, shortSha: null } : await readHead(project.path);
+      return { ...project, ...head, needsYou, pathMissing: missing };
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

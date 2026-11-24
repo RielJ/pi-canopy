@@ -315,6 +315,11 @@ export const CreateRootRequestSchema = z.object({
   baseBranch: z.string().min(1).optional(),
   /** Optional first message, sent in the same request. */
   message: Text.optional(),
+  /**
+   * The project the root belongs to (loop factory FR-P3); `repoPath` must be its path. When absent,
+   * the server uses the project whose path is `repoPath` and refuses when there is none.
+   */
+  projectId: ProjectIdSchema.optional(),
 });
 export type CreateRootRequest = z.infer<typeof CreateRootRequestSchema>;
 
