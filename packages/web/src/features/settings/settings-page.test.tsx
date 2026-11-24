@@ -1,0 +1,155 @@
+import { createMockApi } from "@/mocks/handlers";
+import {
+  createSettingsMockState,
+  settingsHandlers,
+  type SettingsMockState,
+} from "@/mocks/settings-mock";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { setupServer, type SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { SettingsPage, type SettingsPageProps } from "./settings-page";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+function renderPage(props: Partial<SettingsPageProps> = {}) {
+  const state: SettingsMockState = createSettingsMockState();
+  server = setupServer(...settingsHandlers(state), ...createMockApi({ signedIn: true }).handlers);
+  server.listen({ onUnhandledFrame: "error" });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SettingsPage projectId="proj-shop" tab="project" {...props} />
+    </QueryClientProvider>,
+  );
+  return { state };
+}
+
+function section(name: string) {
+  return screen.getByRole("region", { name });
+}
+
+describe("SettingsPage", () => {
+  it("edits and saves the project's General fields", async () => {
+    const { state } = renderPage();
+    const name = await screen.findByLabelText("Name");
+    expect(name).toHaveValue("shop");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Shop front");
+    const limit = screen.getByLabelText("Build limit");
+    await userEvent.type(limit, "1");
+    await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(state.projectSettings.get("proj-shop")).toMatchObject({
+        name: "Shop front",
+        baseBranch: "develop",
+        buildLimit: 1,
+      }),
+    );
+  });
+
+  it("shows field errors and sends nothing for an invalid General draft", async () => {
+    const { state } = renderPage();
+    const branch = await screen.findByLabelText("Base branch");
+    await userEvent.clear(branch);
+    await userEvent.type(branch, "bad branch");
+    await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
+    expect(await within(section("General")).findByRole("alert")).toBeInTheDocument();
+    expect(state.projectSettings.get("proj-shop")?.baseBranch).toBe("develop");
+  });
+
+  it("rejects invalid JSON in the project config editor", async () => {
+    const { state } = renderPage({ section: "config" });
+    const editor = await screen.findByLabelText("Project config JSON");
+    await waitFor(() => expect(editor).toHaveFocus());
+    fireEvent.change(editor, { target: { value: "{ name: " } });
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    const errors = await screen.findByRole("alert", { name: "Config errors" });
+    expect(errors).toHaveTextContent(/^Invalid JSON/);
+    expect(state.projectSettings.get("proj-shop")?.name).toBe("shop");
+  });
+
+  it("lists schema errors with their field paths", async () => {
+    const { state } = renderPage();
+    const editor = await screen.findByLabelText("Project config JSON");
+    fireEvent.change(editor, {
+      target: {
+        value: JSON.stringify({
+          name: "shop",
+          baseBranch: "develop",
+          buildLimit: 0,
+          skills: { tdd: "yes" },
+        }),
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    const errors = await screen.findByRole("alert", { name: "Config errors" });
+    expect(errors).toHaveTextContent("buildLimit:");
+    expect(errors).toHaveTextContent("skills.tdd:");
+    expect(state.projectSettings.get("proj-shop")).not.toHaveProperty("buildLimit");
+  });
+
+  it("saves valid JSON from the project config editor", async () => {
+    const { state } = renderPage();
+    const editor = await screen.findByLabelText("Project config JSON");
+    fireEvent.change(editor, {
+      target: { value: JSON.stringify({ name: "Shop", baseBranch: "develop", driverWaveCap: 3 }) },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    await waitFor(() =>
+      expect(state.projectSettings.get("proj-shop")).toMatchObject({
+        name: "Shop",
+        driverWaveCap: 3,
+      }),
+    );
+    // The General form shows what the server saved.
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Shop"));
+  });
+
+  it("shows the server's refusal of a config", async () => {
+    renderPage();
+    const editor = await screen.findByLabelText("Project config JSON");
+    fireEvent.change(editor, {
+      target: { value: JSON.stringify({ name: "shop", baseBranch: "nope" }) },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    expect(await screen.findByText("Branch nope does not exist.")).toBeInTheDocument();
+  });
+
+  it("edits and saves the Global tab", async () => {
+    const { state } = renderPage({ tab: "global" });
+    const cap = await screen.findByLabelText("Build cap");
+    expect(cap).toHaveValue("2");
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "4");
+    await userEvent.type(screen.getByLabelText("Browse roots"), "/Users/dev/code");
+    await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(state.global).toMatchObject({ buildCap: 4, browseRoots: ["/Users/dev/code"] }),
+    );
+  });
+
+  it("rejects a relative browse root on the Global tab", async () => {
+    const { state } = renderPage({ tab: "global" });
+    await userEvent.type(await screen.findByLabelText("Browse roots"), "code");
+    await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
+    expect(
+      await within(section("General")).findByText(/Line 1: use an absolute path/),
+    ).toBeInTheDocument();
+    expect(state.global.browseRoots).toBeUndefined();
+  });
+
+  it("validates the global config editor with the global schema", async () => {
+    renderPage({ tab: "global" });
+    const editor = await screen.findByLabelText("Global config JSON");
+    fireEvent.change(editor, { target: { value: JSON.stringify({ buildCap: 0 }) } });
+    await userEvent.click(screen.getByRole("button", { name: "Save config" }));
+    expect(await screen.findByRole("alert", { name: "Config errors" })).toHaveTextContent(
+      "buildCap:",
+    );
+  });
+});
