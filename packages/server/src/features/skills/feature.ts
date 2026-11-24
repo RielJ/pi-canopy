@@ -31,7 +31,7 @@ import {
   skillViews,
 } from "./catalog";
 import { detectProjectSkills } from "./detect";
-import { createLastSeenStore } from "./last-seen";
+import { createLastSeenStore, type ForgetSeenSkill } from "./last-seen";
 import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
 import { skillRefs } from "./skill-refs";
@@ -67,6 +67,8 @@ export type SkillsFeature = ServerFeature & {
    * an id the registry does not know: global skills and global switches only.
    */
   skillCatalog(projectId: string | undefined): Promise<SkillCatalog>;
+  /** Drops an uninstalled skill from the last-seen store, so it gets no missing row (FR-28). */
+  forgetLastSeen(input: ForgetSeenSkill): Promise<void>;
   /**
    * A thread's picks at send time, read from disk now: the run-first prefix for its first user turn
    * (FR-S5) and the picks gone from disk (FR-S7).
@@ -135,6 +137,7 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     runEnded: section.runEnded,
     skillCatalog,
     skillsAtSend,
+    forgetLastSeen: (input) => lastSeen.forget(input),
     async harness(ctx) {
       log = ctx.log;
       await lastSeen.load(ctx.paths.dataDir);

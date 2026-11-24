@@ -34,7 +34,16 @@ export type LastSeenStore = {
   get(key: string): ReadonlyMap<string, SeenSkill>;
   /** Adds `skills` to `key`'s list; writes the file when anything changed and the store is loaded. */
   record(key: string, skills: readonly SeenSkill[]): Promise<void>;
+  /**
+   * Drops an uninstalled skill (install spec FR-28). A project skill leaves only `projectId`'s
+   * list; a global skill leaves every list, since each project records the global skills it sees.
+   */
+  forget(input: ForgetSeenSkill): Promise<void>;
 };
+
+export type ForgetSeenSkill =
+  | { readonly scope: "project"; readonly projectId: string; readonly name: string }
+  | { readonly scope: "global"; readonly name: string };
 
 function sameSkill(a: SeenSkill, b: SeenSkill): boolean {
   return (
@@ -110,6 +119,19 @@ export function createLastSeenStore(): LastSeenStore {
           path: skill.path,
           scope: skill.scope,
         });
+        changed = true;
+      }
+      if (!changed) return;
+      if (file === undefined) dirty = true;
+      else await write();
+    },
+    async forget(input) {
+      const keys = input.scope === "project" ? [input.projectId] : [...seen.keys()];
+      let changed = false;
+      for (const key of keys) {
+        const skills = seen.get(key);
+        if (skills?.get(input.name)?.scope !== input.scope) continue;
+        skills.delete(input.name);
         changed = true;
       }
       if (!changed) return;

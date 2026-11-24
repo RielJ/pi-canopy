@@ -19,6 +19,9 @@ import { createFeatureMergeFeature } from "@/features/feature-roots/merge/featur
 import type { FeatureMerge } from "@/features/feature-roots/merge/feature-merge";
 import { createFilesFeature } from "@/features/files/feature";
 import { createCatalogsFeature } from "@/features/installs/catalogs/feature";
+import { createInstallsFeature } from "@/features/installs/feature";
+import { createPackageInstaller } from "@/features/installs/package-installer";
+import { settingsSwitches } from "@/features/installs/settings-switches";
 import { readDriverCatalog } from "@/features/improve/driver/catalog";
 import { createDriverExtension, createDriverProposeCheck } from "@/features/improve/driver/driver";
 import { createDriverFeature } from "@/features/improve/driver/driver-feature";
@@ -249,6 +252,23 @@ export function composeFeatures({
     createImproveFeature({ threads, runs, projects, enabledExtensions }),
     // Install spec FR-1, FR-2: skills.sh and npm search.
     createCatalogsFeature(),
+    // Install spec FR-7–FR-31: preview, install, update and uninstall. The projects service and
+    // the skills store are read per request, after `routes`.
+    createInstallsFeature({
+      homeDir,
+      projectPath: (projectId) => {
+        const project = projects.service().get(projectId);
+        return project === undefined || project.removedAt !== undefined ? undefined : project.path;
+      },
+      packageInstaller: createPackageInstaller({ homeDir }),
+      switches: settingsSwitches(() => projects.service()),
+      forgetLastSeen: ({ target, name }) =>
+        skills.forgetLastSeen(
+          target.scope === "project"
+            ? { scope: "project", projectId: target.projectId, name }
+            : { scope: "global", name },
+        ),
+    }),
     // FR-29: the restart lists running threads; `runs.activity()` is read per request, after `routes`.
     createRestartFeature({
       runningThreads: () =>

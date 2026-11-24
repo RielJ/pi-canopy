@@ -702,3 +702,16 @@ describe(
     });
   },
 );
+
+describe("install routes need a known project (install spec FR-7)", { timeout: 30_000 }, () => {
+  it("answers 404 for a preview into an unknown project", async () => {
+    const booted = await boot();
+    const res = await callApi(booted, "POST", "/installs/preview", {
+      requestId: nextRequestId(),
+      kind: "skill",
+      source: "owner/repo",
+      target: { scope: "project", projectId: "no-such-project" },
+    });
+    expect(res.status).toBe(404);
+  });
+});
