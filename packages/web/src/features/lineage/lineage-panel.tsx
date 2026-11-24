@@ -18,6 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, NetworkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
+import { DOT_TONE, ThreadLink } from "./lineage-list";
 import { useDismissedPulls, usePatchDependsOn, usePullSummary } from "./queries";
 
 /** The panel's open state and the control focus returns to when it closes. */
@@ -29,7 +30,8 @@ export const useLineagePanel = usePanelState;
  * W10.2 Lineage & dependencies: the thread's path, its fork siblings, Pull prompts for finished
  * ones, the threads it waits on (removable, plus a search to link one more), and a way into the
  * graph. A popover anchored over `children` (the composer's fork chip) on a
- * wide screen; a bottom sheet on a phone. Closing returns focus to the control that opened it.
+ * wide screen, or over the control that opened it when there is no chip (the Graph section shows
+ * instead); a bottom sheet on a phone. Closing returns focus to the control that opened it.
  */
 export function LineagePanel({
   panel,
@@ -46,14 +48,14 @@ export function LineagePanel({
   path: readonly GraphNode[];
   /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
   pulledFrom: readonly string[];
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <ResponsivePanel
       panel={panel}
       title="Lineage & dependencies"
       description="Where this thread sits in its root and what it waits on."
-      anchor={children}
+      anchor={children ?? "trigger"}
     >
       <LineageBody rootId={rootId} threadId={threadId} path={path} pulledFrom={pulledFrom} />
     </ResponsivePanel>
@@ -287,22 +289,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const LINK =
-  "rounded-sm underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
-
-function ThreadLink({ node, className }: { node: GraphNode; className?: string }) {
-  return (
-    <Link
-      from="/p/$projectId"
-      to="/p/$projectId/r/$rootId/t/$threadId"
-      params={{ rootId: node.rootId, threadId: node.id }}
-      className={cn(LINK, className)}
-    >
-      {node.title}
-    </Link>
-  );
-}
-
 /** Root › … › Parent, muted links, then the current thread in bold. Wraps instead of truncating. */
 function PathList({ path }: { path: readonly GraphNode[] }) {
   const last = path.length - 1;
@@ -337,14 +323,6 @@ const SIBLING_TONE = {
   done: "border-status-done/50 text-status-done",
   failed: "border-status-failed/40 text-status-failed",
   neutral: "border-border text-foreground",
-} as const;
-
-const DOT_TONE = {
-  running: "bg-status-running",
-  attention: "bg-status-attention",
-  done: "bg-status-done",
-  failed: "bg-status-failed",
-  neutral: "bg-status-neutral",
 } as const;
 
 /** A sibling as a pill: a check when Done, else a status dot; the status is in the label too. */
