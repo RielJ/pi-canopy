@@ -44,7 +44,7 @@ export function ForkGroupCardWithActions({
       group={group}
       rootId={rootId}
       completing={completing}
-      onComplete={(branch) => complete.mutate({ threadId: branch.id, title: branch.title })}
+      onComplete={(branch) => complete.mutate({ threadId: branch.id, rootId, title: branch.title })}
       onDrop={(branch) => openDialog({ kind: "drop", branch })}
       onAddBranch={(target) => openDialog({ kind: "addBranch", group: target })}
       onCancelFork={(target) => openDialog({ kind: "cancelFork", group: target })}

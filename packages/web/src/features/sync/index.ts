@@ -15,6 +15,7 @@ export {
   useGraphNode,
   useGraphState,
   useGraphSubscription,
+  useSyncClient,
   useSyncStatus,
   useThreadForks,
   useThreadSync,

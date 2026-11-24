@@ -131,7 +131,9 @@ export function ThreadActionsMenu({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() => complete.mutate({ threadId: branch.id, title: branch.title })}
+              onSelect={() =>
+                complete.mutate({ threadId: branch.id, rootId: branch.rootId, title: branch.title })
+              }
             >
               <CheckIcon />
               Complete branch
@@ -182,7 +184,9 @@ export function CompleteBranchButton({
       )}
       aria-label="Done: complete this branch"
       disabled={pending}
-      onClick={() => complete.mutate({ threadId: thread.id, title: thread.title })}
+      onClick={() =>
+        complete.mutate({ threadId: thread.id, rootId: thread.rootId, title: thread.title })
+      }
     >
       {pending ? <Spinner /> : <CheckIcon />}
       Done

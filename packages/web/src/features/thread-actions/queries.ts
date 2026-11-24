@@ -1,3 +1,4 @@
+import { type GraphState, type SyncClient, useSyncClient } from "@/features/sync";
 import { apiRequest, errorMessage } from "@/lib/api";
 import type {
   AddBranchRequest,
@@ -119,16 +120,71 @@ export function useAddBranch(parentId: string) {
 const COMPLETE_KEY = ["complete"] as const;
 
 /** POST /threads/:id/complete without a summary: starts the branch's completion turn (W6). */
+/** Stop following a completion after this long; the toast has long gone by then. */
+const FOLLOW_COMPLETION_MS = 15 * 60_000;
+
+/**
+ * Shows "Completing …" and replaces it when the branch settles: "… is done", the failure, or
+ * nothing when it was dropped or deleted meanwhile. Follows the root's graph topic, which the
+ * server pushes every status change to. A fresh subscription starts empty (the last release
+ * deletes the store), so the first state read is never stale.
+ */
+function followCompletion(
+  client: SyncClient,
+  { threadId, rootId, title }: { threadId: string; rootId: string; title: string },
+): void {
+  const id = `complete:${threadId}`;
+  toast(`Completing “${title}”`, { id, description: "The branch is writing its summary." });
+  const { graph, release } = client.subscribeGraph(rootId);
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    unsubscribe();
+    clearTimeout(timer);
+    release();
+  };
+  const check = (state: GraphState) => {
+    if (stopped) return;
+    const node = state.nodes.get(threadId);
+    if (node === undefined) {
+      if (state.loaded) {
+        toast.dismiss(id);
+        stop();
+      }
+      return;
+    }
+    switch (node.status.kind) {
+      case "done":
+        toast.success(`“${title}” is done`, {
+          id,
+          description: "Its summary is on the fork card.",
+        });
+        return stop();
+      case "failed":
+        toast.error(`Couldn't complete “${title}”`, { id, description: node.status.reason });
+        return stop();
+      case "dropped":
+      case "archived":
+        toast.dismiss(id);
+        return stop();
+      default:
+        return;
+    }
+  };
+  const unsubscribe = graph.store.subscribe(check);
+  const timer = setTimeout(stop, FOLLOW_COMPLETION_MS);
+  check(graph.store.getState());
+}
+
 export function useCompleteBranch() {
   const invalidate = useInvalidateThreads();
+  const client = useSyncClient();
   return useMutation({
     mutationKey: COMPLETE_KEY,
-    mutationFn: ({ threadId }: { threadId: string; title: string }) =>
+    mutationFn: ({ threadId }: { threadId: string; rootId: string; title: string }) =>
       apiRequest("complete", { params: { id: threadId }, body: {} }),
-    onSuccess: (_data, { title }) => {
-      toast(`Completing “${title}”`, {
-        description: "The branch is writing its summary.",
-      });
+    onSuccess: (_data, variables) => {
+      followCompletion(client, variables);
       return invalidate();
     },
     onError: failed("complete the branch"),

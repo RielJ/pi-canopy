@@ -209,8 +209,7 @@ describe("fork group card actions", () => {
     expect(app.mock.state.forkCalls[0]).toMatchObject({ route: "complete", id: "t-a" });
   });
 
-  // Fails until the toast follows the branch: "Completing …" never changes (see the next commit).
-  it.fails("replaces the Completing toast once the branch is Done", async () => {
+  it("replaces the Completing toast once the branch is Done", async () => {
     // Sonner's Toaster reads the colour scheme; jsdom has no matchMedia.
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,
