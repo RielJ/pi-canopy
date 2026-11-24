@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/api/client";
-import type { ProjectView } from "@pi-canopy/shared/projects/project";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ListProjectsResponse } from "@pi-canopy/shared/api/endpoints";
+import type { ProjectNeedsYou, ProjectView } from "@pi-canopy/shared/projects/project";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 export const projectsQueryKey = ["projects"] as const;
 
@@ -18,6 +19,28 @@ export function useProjects() {
     queryFn: ({ signal }) => apiRequest("listProjects", { signal }),
     select: (data) => sortProjects(data.projects),
   });
+}
+
+/**
+ * A `projects.needsYou` frame (FR-P5) written into the cached project list, so the switcher's
+ * counts move without a refetch. The frame lists every project; one not listed has 0.
+ */
+export function applyProjectsNeedsYou(
+  queryClient: QueryClient,
+  counts: readonly ProjectNeedsYou[],
+): void {
+  const byId = new Map(counts.map((count) => [count.projectId, count.needsYou]));
+  queryClient.setQueryData<ListProjectsResponse>(projectsQueryKey, (data) =>
+    data === undefined
+      ? undefined
+      : {
+          ...data,
+          projects: data.projects.map((project) => {
+            const needsYou = byId.get(project.id) ?? 0;
+            return needsYou === project.needsYou ? project : { ...project, needsYou };
+          }),
+        },
+  );
 }
 
 /** One project by id, from the shared project list. */

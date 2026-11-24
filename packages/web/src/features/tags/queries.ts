@@ -1,4 +1,3 @@
-import { threadsQueryKey } from "@/features/chat-list/queries";
 import { apiRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
@@ -19,13 +18,15 @@ const FAILED: Record<TagEdit["kind"], string> = {
 
 /** Writes the server's updated row into every cached thread list, so chips change at once. */
 function storeRow(queryClient: QueryClient, row: ChatListItem) {
-  // Only the two list keys: `["threads", id, "files", …]` holds file bodies. The cache holds the
-  // raw `listThreads` body; `useThreads` sorts it in `select`.
+  // Only the list keys, in every project (`threadsQueryKey`): `["threads", id, "files", …]` holds
+  // file bodies. The cache holds the raw `listThreads` body; `useThreads` sorts it in `select`.
   for (const archived of [false, true]) {
-    queryClient.setQueryData<{ threads: ChatListItem[] }>(threadsQueryKey(archived), (data) =>
-      data === undefined
-        ? undefined
-        : { ...data, threads: data.threads.map((item) => (item.id === row.id ? row : item)) },
+    queryClient.setQueriesData<{ threads: ChatListItem[] }>(
+      { queryKey: ["threads", { archived }] },
+      (data) =>
+        data === undefined
+          ? undefined
+          : { ...data, threads: data.threads.map((item) => (item.id === row.id ? row : item)) },
     );
   }
 }
