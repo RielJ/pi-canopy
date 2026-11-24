@@ -64,9 +64,10 @@ build:
     pnpm --filter @pi-canopy/web build
 
 # Build the web app, then run the server once (no watch) on 127.0.0.1:7420. It serves the web
-# app and prints a pairing link that opens on the same origin.
+# app and prints a pairing link that opens on the same origin. NODE_ENV=production: the menu chip
+# says prod, and better-auth rate-limits its own /api/auth routes.
 start: build
-    pnpm --filter @pi-canopy/server start
+    NODE_ENV=production pnpm --filter @pi-canopy/server start
 
 # `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
 # For verification only. Refuses your real HOME; set HOME to a throwaway directory whose

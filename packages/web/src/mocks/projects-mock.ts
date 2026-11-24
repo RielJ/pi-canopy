@@ -5,7 +5,7 @@ import {
   UpdateProjectRequestSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
-import { ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
+import { effectiveDefaultModel, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
 import { http, HttpResponse, type AnyHandler } from "msw";
 import { createSettingsMockState, type SettingsMockState } from "./settings-mock";
@@ -165,7 +165,19 @@ export function projectsHandlers({
         Object.fromEntries(new URL(request.url).searchParams),
       );
       const projectId = query.success ? query.data.projectId : undefined;
-      return HttpResponse.json(StatusViewSchema.parse({ ...state.status, ...counts(projectId) }));
+      // The Model row (F31): project, then global settings, then the status state's own model.
+      const own =
+        projectId === undefined ? undefined : state.settings.projectSettings.get(projectId);
+      const model =
+        effectiveDefaultModel({ global: state.settings.global, project: own ?? {} }) ??
+        state.status.model;
+      return HttpResponse.json(
+        StatusViewSchema.parse({
+          ...state.status,
+          ...counts(projectId),
+          ...(model === undefined ? {} : { model }),
+        }),
+      );
     }),
   ];
 }

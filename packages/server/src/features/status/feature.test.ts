@@ -7,6 +7,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import { GlobalSettingsSchema, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema } from "@pi-canopy/shared/projects/status-view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -118,6 +119,7 @@ describe("GET /status", { timeout: 30_000 }, () => {
       queued: 0,
       globalRunning: 0,
       globalCap: 2,
+      model: { provider: provider.provider.id, id: "faux-1" },
     });
 
     const a1 = await createRoot(booted, "Alpha one");
@@ -153,6 +155,58 @@ describe("GET /status", { timeout: 30_000 }, () => {
         expect(await status(booted)).toMatchObject({ running: 0, queued: 0, globalRunning: 0 }),
       { timeout: 10_000 },
     );
+  });
+
+  it("reports the project model, else the global one, else the pi CLI default (F31)", async () => {
+    const projectModel = { provider: "anthropic", id: "claude-project" };
+    const globalModel = { provider: "anthropic", id: "claude-global" };
+    let global = GlobalSettingsSchema.parse({ defaultModel: globalModel });
+    const own = new Map([
+      [
+        "A",
+        ProjectSettingsSchema.parse({ name: "a", baseBranch: "main", defaultModel: projectModel }),
+      ],
+      ["B", ProjectSettingsSchema.parse({ name: "b", baseBranch: "main" })],
+    ]);
+    const booted = await bootRunsServer({
+      dir,
+      provider: provider.provider,
+      after: (runs) => [
+        createStatusFeature({
+          runs,
+          build: async () => ({ commit: "abc1234", env: "dev" }),
+          projects: () => ({
+            projectSettings: async (id) => own.get(id),
+            globalSettings: async () => global,
+          }),
+        }),
+      ],
+    });
+    open.push(booted);
+
+    expect((await status(booted, "?projectId=A")).model).toEqual(projectModel);
+    expect((await status(booted, "?projectId=B")).model).toEqual(globalModel);
+    expect((await status(booted)).model).toEqual(globalModel);
+    global = GlobalSettingsSchema.parse({});
+    expect((await status(booted, "?projectId=B")).model).toEqual({
+      provider: provider.provider.id,
+      id: "faux-1",
+    });
+  });
+
+  it("reports the pi CLI default model without a projects service", async () => {
+    const booted = await bootRunsServer({
+      dir,
+      provider: provider.provider,
+      after: (runs) => [
+        createStatusFeature({ runs, build: async () => ({ commit: "abc1234", env: "dev" }) }),
+      ],
+    });
+    open.push(booted);
+    expect((await status(booted, "?projectId=A")).model).toEqual({
+      provider: provider.provider.id,
+      id: "faux-1",
+    });
   });
 
   it("rejects an empty projectId", async () => {
