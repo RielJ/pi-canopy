@@ -1,5 +1,9 @@
 import { Badge } from "@/components/ui/badge";
-import { assertNever, formatThreadStatus, type ThreadStatus } from "@pi-canopy/shared";
+import {
+  assertNever,
+  formatThreadStatus,
+  type ThreadStatus,
+} from "@pi-canopy/shared/threads/thread-status";
 import { cva } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
