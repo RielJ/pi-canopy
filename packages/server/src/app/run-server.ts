@@ -33,6 +33,7 @@ import { createFilesFeature } from "@/features/files/feature";
 import { driverCatalog, type DriverCatalog } from "@/features/improve/driver/catalog";
 import { createDriverExtension, createDriverProposeCheck } from "@/features/improve/driver/driver";
 import { createDriverFeature } from "@/features/improve/driver/driver-feature";
+import type { DriverWake } from "@/features/improve/driver/driver-wake";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
@@ -114,6 +115,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   readonly threads: ThreadsFeature;
   readonly projects: ProjectsFeature;
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
+  /** The driver auto-wake (FR-I8), once `routes` built it. */
+  readonly driverWake: () => DriverWake | undefined;
 } {
   // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
   // FR-I4: a driver's `propose_threads` plan is checked against its project's catalog.
@@ -122,7 +125,18 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     proposeCheck: () => driverCheck,
   });
   // Stop all (FR-P6) stops threads through runs, which is created below; the thunk runs per request.
-  const projects = createProjectsFeature({ threads, work: () => runs });
+  // FR-P6: an awake driver blocks Remove; the auto-wake is built in the driver feature's `routes`.
+  const projects = createProjectsFeature({
+    threads,
+    work: () => runs,
+    isDriverAwake: (threadId) => driver.wake()?.isDriverAwake(threadId) ?? false,
+  });
+  // Before `threads`: its `DELETE /threads/:id` middleware refuses a busy driver (FR-I13). Its
+  // `wakeFeature` runs the auto-wake (FR-I8) and the send hook that resets the wave count (FR-I10).
+  const driver = createDriverFeature({
+    threads,
+    waveCap: async (projectId) => (await projects.service().settings(projectId))?.driverWaveCap,
+  });
   const next = createNextFeature({ threads });
   // The projects service is created in `routes`; these callbacks run per request, after start.
   const skills = createSkillsFeature({
@@ -190,9 +204,10 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   });
   const features = [
     modelsFeature,
-    // Before `threads`: its `DELETE /threads/:id` middleware refuses a busy driver (FR-I13).
-    createDriverFeature({ threads }),
+    driver,
     threads,
+    // After `threads` (the projection), before `runs` (the send route its hook wraps).
+    driver.wakeFeature,
     projects,
     skills,
     extensions,
@@ -205,7 +220,13 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     createFilesFeature({ threads }),
     createImproveFeature({ threads, runs, projects: () => projects.service() }),
   ];
-  return { features, threads, projects, featureMerge: featureMerge.service };
+  return {
+    features,
+    threads,
+    projects,
+    featureMerge: featureMerge.service,
+    driverWake: driver.wake,
+  };
 }
 
 /** A project's enabled skills and extensions for the driver; an unknown project has none. */
