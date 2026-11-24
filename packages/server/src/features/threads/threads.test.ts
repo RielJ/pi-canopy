@@ -9,6 +9,7 @@ import {
   ListRootsResponseSchema,
   ListThreadsResponseSchema,
   PatchThreadResponseSchema,
+  TrackerResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -133,6 +134,7 @@ describe("POST /roots (FR-1)", () => {
     expect(await listThreads(booted)).toEqual([
       {
         id: root.id,
+        shortId: root.id.slice(0, 4),
         rootId: root.id,
         parentId: null,
         kind: "head",
@@ -145,6 +147,9 @@ describe("POST /roots (FR-1)", () => {
         dependsOn: [],
         pulledFrom: [],
         settings: defaultRunSettingsView(),
+        tags: [],
+        suggestedTags: [],
+        autoStart: false,
         lastActivityAt: root.createdAt,
       },
     ]);
@@ -269,6 +274,29 @@ describe("GET /threads (FR-33)", () => {
     const res = await call(booted, "GET", "/threads?archived=maybe");
     expect(res.status).toBe(400);
     expect(apiErrorCode(res.json)).toBe("bad_request");
+  });
+});
+
+describe("GET /tracker (W11.1)", () => {
+  it("lists every root's threads in tracker order, filters by root and hides archived ones", async () => {
+    const booted = await boot();
+    const first = await createRoot(booted, { title: "First" });
+    const second = await createRoot(booted, { title: "Second" });
+    await call(booted, "PATCH", `/threads/${second.id}`, { requestId: "tr1", archived: true });
+    const rows = async (query: string) => {
+      const res = await call(booted, "GET", `/tracker${query}`);
+      expect(res.status).toBe(200);
+      return TrackerResponseSchema.parse(res.json).rows;
+    };
+    expect((await rows("")).map((row) => [row.title, row.rootTitle])).toEqual([["First", "First"]]);
+    // Settled statuses sort last: the archived root follows the idle one even though it is newer.
+    expect((await rows("?archived=true")).map((row) => row.id)).toEqual([first.id, second.id]);
+    expect((await rows(`?rootId=${second.id}&archived=true`)).map((row) => row.id)).toEqual([
+      second.id,
+    ]);
+    // An id shorter than 4 characters is its own short id.
+    expect((await rows(""))[0]?.shortId).toBe(first.id);
+    expect((await call(booted, "GET", "/tracker?archived=maybe")).status).toBe(400);
   });
 });
 
