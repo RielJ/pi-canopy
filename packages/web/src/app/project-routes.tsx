@@ -52,9 +52,13 @@ export function ProjectRedirect() {
   if (projects.isPending || target !== undefined) return <RoutePending />;
   if (projects.isError) {
     return (
-      <p role="alert" className="p-6 text-sm text-destructive">
-        Could not load projects: {projects.error.message}
-      </p>
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-lg font-semibold">Could not load projects</h1>
+        <p role="alert" className="max-w-sm text-sm text-pretty break-words text-muted-foreground">
+          {projects.error.message}
+        </p>
+        <Button onClick={() => void projects.refetch()}>Retry</Button>
+      </div>
     );
   }
 
@@ -106,7 +110,7 @@ function NotFound({ title }: { title: string }) {
       <p className="max-w-sm text-sm text-pretty text-muted-foreground">
         It was removed, or the link points to another server.
       </p>
-      <Button variant="outline" asChild>
+      <Button asChild>
         <Link to="/">Open the last project</Link>
       </Button>
     </div>
