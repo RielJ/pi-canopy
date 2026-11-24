@@ -14,7 +14,6 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 | F4 | A driver's own skills and extensions are not fixed when the driver is created, because `branches.sideQuest` has no field for them (FR-E8). Extensions get fixed at the first run instead. | `threads/forks/branches.ts`, `improve/start.ts` | lf-driver-start | Add `skills` and `extensions` to the side-quest input and set them in `improve/start.ts`. | open |
 | F5 | The driver prompt lists extensions by id only, because detected extensions have no description. | `improve/driver/driver.ts` | lf-driver-start | Read a description from the extension's package `description` or the file's header comment during detection. | open |
 | F6 | The old `/improve` routes still read `improve.repoPath`. | `server/src/features/improve/feature.ts`, `web/src/features/improve/queries.ts` | lf-driver-start, lf-scope-web | Switch the web to `POST /projects/:id/improve`, scope the Improve lists by project, then delete the old routes and the config key. | assigned (Improve web slice) |
-| F7 | A sleeping driver does not block deleting it; only running feature nodes do. | `improve/driver/driver-feature.ts` | lf-driver-tools | Supply `isDriverAwake`. | assigned (lf-driver-wake) |
 | F8 | `DELETE /threads/:driverId` returned 404 when the driver middleware was removed in a test. The threads delete route may not reach driver threads. | `threads/feature.ts` delete route | lf-wire-1 | Reproduce in `app/run-server.test.ts` without `createDriverFeature`, then trace the route. | open |
 | F9 | The `LaunchPlanResult` falls back to `rootId` when `featureRootId` is unset, and reports `wave` as `max(1, waves)`. | `improve/driver/driver-tools.ts` | lf-driver-tools | Check both values against `countWave` once wake lands; remove the fallback if every driver plan now gets a feature root. | open |
 
@@ -22,10 +21,15 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 
 | ID | Finding | Where | Found by | Suggested fix | Status |
 |---|---|---|---|---|---|
+| F43 | FR-I9 (no synthesis turn for HEAD-level groups) detects a feature root by `featureBranch` on the HEAD row, not `featureOf`. | `threads/lifecycle/lifecycle.ts:267` | lf-driver-wake | Use one predicate (`isFeatureRoot`) for both fields, shared by views, merge and lifecycle. | open |
+| F44 | At boot, every driver with `featureRootId` reads awake (blocks delete) until its first wake check runs. | `improve/driver/driver-wake.ts` | lf-driver-wake | Start with `pending` read from the stored marks instead of assuming awake. | open |
 | F10 | Integration conflicts offer only "I resolved it". "Let agent resolve" is missing, because the build-runs conflict flow keeps its state private in `runs/`. | `feature-roots/merge/feature-merge.ts`, `runs/build-runs.ts:420,733` | lf-feature-merge | Add a launch path in `runs/` that starts an agent in the integration worktree, using `integrationConflict(nodeId)` for the path and files. | open |
 | F11 | Integration conflicts are held in memory. After a restart, a worktree left mid-merge reports the conflict again, so Needs you comes back. | `feature-roots/merge/feature-merge.ts` | lf-feature-merge | Store the conflict on the thread doc, or accept the rescan and test it. | open |
 | F12 | Any git spawn failure is reported as "git timed out; nothing changed". | `feature-roots/merge/feature-git.ts` | lf-feature-merge | Report spawn errors with their own message. | open |
 | F13 | The merge-feature and cleanup routes and the `merge_feature` / `cleanup_feature` tools have no HTTP or tool-execution tests. Only the merge route is reached once through the real server. | `feature-roots/merge/feature.ts` | lf-feature-merge | Add real-server tests for both routes (refused 409, not a feature root 404, git failure 500) and for both tools. | open |
+| F40 | The graph topic uses its own builder (`GraphNode`), so graph nodes do not carry `projectId`, `feature`, `driver` or `pendingCompletion`. Only `ChatListItem` and `RootSummary` routes do. | `server/src/features/threads/views/views.ts`, `sync/graph.ts` | lf-feature-views | Add the fields to `GraphNode` if the graph needs them. | open |
+| F41 | `featureProgress` walks every projected thread once per driver row. | `threads/views/views.ts` | lf-feature-views | Index nodes by feature root if driver lists grow. | open |
+| F42 | The resolve-integration 409 gives the unmerged files only in the message text, because `apiErrorResponse` has no structured data field. | `feature-roots/merge/feature.ts` | lf-feature-views | Add an optional `details` field to the error response. | open |
 | F14 | Launch appends a hidden `canopy.feature_node_anchor` entry to a parent node that has no entries yet, so a child can branch from it. The web ignores that entry kind, but any UI that lists raw entry kinds will show it. | `feature-roots/launch/feature-launch.ts` (`anchorParent`) | lf-feature-launch | Keep it, or let `addBranch` accept an empty parent and delete the anchor. | open |
 
 ## Skills and extensions
@@ -75,6 +79,7 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 
 ## Fixed since they were found
 
+- Sleeping driver did not block its delete: `isDriverAwake` supplied by lf-driver-wake (`2a940a1`).
 - Done node with an integration conflict showed Done instead of Needs you: fixed in `d4be20b`.
 - `request_test` ran `setup: null` as a command: fixed in `~/.pi/agent/extensions/subagents/test-coordinator/child.ts` (`optionalArg`); needs `/reload`.
 - Web relative evidence path deleted screenshots with the worktree: fixed in `.pi/tasks/lf-w2-web-common.md`.

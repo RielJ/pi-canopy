@@ -5,6 +5,11 @@
  *
  * List this feature before `threads`: its delete middleware must run before the threads feature's
  * delete route. It reads the projection per request, which exists by then.
+ *
+ * With `waveCap`, `wakeFeature` runs the driver auto-wake (FR-I8, FR-I10; `driver-wake.ts`): built
+ * and started in its `routes`, stopped on close. Its send hook is a middleware on
+ * `POST /threads/:id/messages`, listed before the runs feature's route: an accepted user message
+ * to a driver resets `waves` and turns `autoWake` back on.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
@@ -26,6 +31,7 @@ import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isLive, projectIdOf } from "@/features/threads/views/views";
 import { isDriver } from "../start";
 import { pendingCompletion } from "./driver-tools";
+import { createDriverWake, type DriverWake, type WaveCap } from "./driver-wake";
 
 /**
  * Start a thread's completion turn (`LifecycleService.complete` with no summary): the
@@ -52,13 +58,15 @@ export function driverDeleteBlockers({
   isDriverAwake: IsDriverAwake;
 }): LiveThreadRef[] {
   if (!isDriver(projection, threadId)) return [];
-  const featureRootId = projection.thread(threadId)?.doc.featureRootId;
+  const driver = projection.thread(threadId);
+  const featureRootId = driver?.doc.featureRootId;
   const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
-  if (root === undefined || !isLive(root)) return [];
+  if (driver === undefined || root === undefined || !isLive(root)) return [];
   const projectId = projectIdOf(projection, root);
   if (projectId === undefined) return [];
+  // The driver's own turn, running, queued or about to wake, counts as the feature's live work.
   return liveThreads({ projection, projectId, isDriverAwake }).filter(
-    (ref) => ref.rootId === featureRootId,
+    (ref) => ref.id === threadId || ref.rootId === featureRootId,
   );
 }
 
@@ -90,10 +98,21 @@ function completeRoute(api: Hono<ApiEnv>, request: Request): StartCompletion {
   };
 }
 
+export type DriverFeature = ServerFeature & {
+  /** The auto-wake, once `routes` built it; undefined without `waveCap` (tests). */
+  readonly wake: () => DriverWake | undefined;
+  /**
+   * Runs the auto-wake and its send hook. List it after `threads`, whose `routes` builds the
+   * projection, and before `runs`, whose send route the hook wraps.
+   */
+  readonly wakeFeature: ServerFeature;
+};
+
 export function createDriverFeature({
   threads,
   startCompletion,
-  isDriverAwake = () => NO_DRIVER_AWAKE,
+  isDriverAwake: suppliedAwake,
+  waveCap,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
   /**
@@ -101,12 +120,43 @@ export function createDriverFeature({
    * with the caller's headers, so it passes the same session check.
    */
   startCompletion?: StartCompletion;
-  /** Read per request; wave 2's auto-wake supplies it. */
+  /** Read per request. Default: the auto-wake's, or no driver awake without one. */
   isDriverAwake?: () => IsDriverAwake;
-}): ServerFeature {
+  /** A project's `driverWaveCap` (FR-I10). Given: the feature runs the auto-wake (FR-I8). */
+  waveCap?: WaveCap;
+}): DriverFeature {
   const context = BACKGROUND_CONTEXT;
+  let wake: DriverWake | undefined;
+  const isDriverAwake = (): IsDriverAwake =>
+    suppliedAwake?.() ?? wake?.isDriverAwake ?? NO_DRIVER_AWAKE;
   return {
     name: "improve-driver",
+    wake: () => wake,
+    wakeFeature: {
+      name: "improve-driver-wake",
+      routes({ api, harness, log }) {
+        if (waveCap === undefined) return;
+        const built = createDriverWake({
+          harness,
+          projection: threads.projection(),
+          waveCap,
+          context,
+          log,
+        });
+        wake = built;
+        built.start().catch((err: unknown) => log.error({ err }, "driver wake did not start"));
+        // FR-I10 send hook: runs around the runs feature's send route, listed after this one.
+        api.on("POST", apiRoutes.sendMessage.path, async (c, next) => {
+          await next();
+          const threadId = c.req.param("id");
+          if (threadId !== undefined && c.res.ok) await built.userMessaged(threadId);
+          return undefined;
+        });
+      },
+      close() {
+        wake?.stop();
+      },
+    },
     routes({ api, harness }) {
       api.on("DELETE", apiRoutes.deleteThread.path, async (c, next) => {
         const threadId = c.req.param("id");

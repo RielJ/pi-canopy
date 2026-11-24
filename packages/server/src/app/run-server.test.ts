@@ -14,12 +14,18 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import { ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { PROPOSE_THREADS_RESULT_TEXT } from "@pi-canopy/shared/threads/agent-tools";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import {
+  PULLED_SUMMARY_ENTRY_KIND,
+  PulledSummaryEntryDataSchema,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { createServer, type CanopyServer } from "@/app/create-server";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
 import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
+import { DriverWakeMarks } from "@/features/improve/driver/driver-wake";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
@@ -450,5 +456,222 @@ describe("feature roots in the live server (FR-M1, FR-M2)", { timeout: 30_000 },
       { timeout: 10_000 },
     );
     expect(project.repo.git("show", `${FEATURE}:shared.txt`).trim()).toBe("one");
+  });
+});
+
+describe("driver auto-wake in the live server (FR-I8, FR-I10, AC-I4)", { timeout: 30_000 }, () => {
+  /** The user-message texts of a captured request, as one string. */
+  function userText(request: CapturedRequest): string {
+    return request.messages
+      .flatMap((message) => {
+        if (message.role !== "user") return [];
+        if (typeof message.content === "string") return [message.content];
+        return message.content.flatMap((item) => (item.type === "text" ? [item.text] : []));
+      })
+      .join("\n");
+  }
+
+  /** Driver requests made after `from` whose context holds a node event. */
+  function wakeRequests(from: number): CapturedRequest[] {
+    return provider.requests.slice(from).filter((r) => userText(r).includes("[Feature node"));
+  }
+
+  /** A driver with a feature root of `project`, and a writer for thread rows. */
+  async function featureDriver(booted: Booted, project: { id: string; repo: TestRepo }) {
+    provider.enqueue(answer("Let us plan."));
+    const driverId = await startDriver(booted, project.id);
+    const rootId = await createRoot(booted, project);
+    const write = harnessThreadWriter(booted.server.harness, booted.threads.projection());
+    await write(rootId, (row) => {
+      row.featureOf = driverId;
+      row.featureBranch = "canopy/feat-wake";
+    });
+    await write(driverId, (row) => {
+      row.featureRootId = rootId;
+      row.waves = 1;
+    });
+    await booted.server.harness.commit(async (tx) => {
+      await tx.appendEntry(thread(booted, rootId).conversationId, {
+        kind: "canopy.test.message",
+        model: [{ role: "user", content: "plan", timestamp: 1 }],
+      });
+    }, ctx);
+    return { driverId, rootId, write };
+  }
+
+  async function addNode(booted: Booted, rootId: string, title: string): Promise<string> {
+    const res = await callApi(booted, "POST", `/threads/${rootId}/branches`, {
+      requestId: nextRequestId(),
+      title,
+      brief: "Build it.",
+      mode: "discuss",
+    });
+    expect(res.status).toBe(201);
+    return CreatedThreadResponseSchema.parse(res.json).threadId;
+  }
+
+  /** The node's events posted into the driver's transcript. */
+  async function postedFor(booted: Booted, driverId: string, nodeId: string) {
+    const page = await booted.server.harness.commit(
+      (tx) => tx.scanEntries({ conversationId: thread(booted, driverId).conversationId }, 500),
+      ctx,
+    );
+    return page.items.filter(
+      (entry) =>
+        entry.kind === PULLED_SUMMARY_ENTRY_KIND &&
+        PulledSummaryEntryDataSchema.parse(entry.data).fromThreadId === nodeId,
+    );
+  }
+
+  async function settle(booted: Booted, driverId: string): Promise<void> {
+    await vi.waitFor(
+      async () => {
+        await booted.driverWake()?.idle();
+        expect(provider.pending()).toBe(0);
+        expect(booted.threads.projection().runtime(driverId).run).not.toBe("active");
+        await booted.driverWake()?.idle();
+      },
+      { timeout: 10_000 },
+    );
+    await waitIdle(booted, driverId);
+  }
+
+  const done = (summary: string) => (row: ThreadDoc) => {
+    row.lifecycle = "completed";
+    row.summary = summary;
+  };
+
+  it("posts a Done node's summary into its driver and wakes it once", async () => {
+    const booted = await boot();
+    const project = await addProject(booted);
+    const { driverId, rootId, write } = await featureDriver(booted, project);
+    const nodeId = await addNode(booted, rootId, "Node A");
+    const from = provider.requests.length;
+
+    provider.enqueue(answer("Node A is in."));
+    await write(nodeId, done("Added the login form."));
+    await settle(booted, driverId);
+
+    const woke = wakeRequests(from);
+    expect(woke).toHaveLength(1);
+    expect(userText(woke[0]!)).toContain("Added the login form.");
+    expect(await postedFor(booted, driverId, nodeId)).toHaveLength(1);
+    expect(booted.driverWake()?.isDriverAwake(driverId)).toBe(false);
+  });
+
+  it("batches events that arrive while the driver runs into one more turn", async () => {
+    const booted = await boot();
+    const project = await addProject(booted);
+    const { driverId, rootId, write } = await featureDriver(booted, project);
+    const [a, b, c] = [
+      await addNode(booted, rootId, "Node A"),
+      await addNode(booted, rootId, "Node B"),
+      await addNode(booted, rootId, "Node C"),
+    ];
+    const from = provider.requests.length;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.enqueue(async () => {
+      await gate;
+      return answer("A is in.");
+    }, answer("B and C are in."));
+    await write(a, done("A done."));
+    await vi.waitFor(() => expect(provider.requests.length).toBe(from + 1), { timeout: 10_000 });
+    await write(b, done("B done."));
+    await write(c, done("C done."));
+    // Both entries are admitted; they wait in the driver's inbox for its next boundary.
+    const marks = (id: string) => booted.server.harness.snapshot(DriverWakeMarks, id, ctx);
+    await vi
+      .waitFor(
+        async () => {
+          expect((await marks(b))?.posted).toBe("done:-");
+          expect((await marks(c))?.posted).toBe("done:-");
+        },
+        { timeout: 10_000 },
+      )
+      .finally(release);
+    await settle(booted, driverId);
+
+    const woke = wakeRequests(from);
+    expect(woke).toHaveLength(2);
+    expect(userText(woke[1]!)).toContain("B done.");
+    expect(userText(woke[1]!)).toContain("C done.");
+    expect(await postedFor(booted, driverId, b)).toHaveLength(1);
+    expect(await postedFor(booted, driverId, c)).toHaveLength(1);
+  });
+
+  it("stops waking at the wave cap and a user message turns it back on (FR-I10)", async () => {
+    const booted = await boot();
+    const project = await addProject(booted);
+    const { driverId, rootId, write } = await featureDriver(booted, project);
+    const cap = (await booted.projects.service().settings(project.id))!.driverWaveCap;
+    await write(driverId, (row) => {
+      row.waves = cap;
+    });
+    const [a, b] = [
+      await addNode(booted, rootId, "Node A"),
+      await addNode(booted, rootId, "Node B"),
+    ];
+    const from = provider.requests.length;
+
+    await write(a, done("A done."));
+    await vi.waitFor(
+      async () => {
+        await booted.driverWake()?.idle();
+        expect(await postedFor(booted, driverId, a)).toHaveLength(1);
+        expect(thread(booted, driverId).doc.autoWake).toBe(false);
+      },
+      { timeout: 10_000 },
+    );
+    await booted.driverWake()?.idle();
+    expect(provider.requests.length).toBe(from);
+
+    provider.enqueue(answer("Go on."));
+    await sendDiscuss(booted, driverId, "Carry on");
+    await vi.waitFor(() => expect(thread(booted, driverId).doc.autoWake).toBe(true), {
+      timeout: 10_000,
+    });
+    expect(thread(booted, driverId).doc.waves).toBe(0);
+
+    const before = provider.requests.length;
+    provider.enqueue(answer("B is in."));
+    await write(b, done("B done."));
+    await settle(booted, driverId);
+    expect(wakeRequests(before).map((r) => userText(r).includes("B done."))).toEqual([true]);
+  });
+
+  it("does not post an event twice when a restart cuts off its wake", async () => {
+    const booted = await boot();
+    const project = await addProject(booted);
+    const { driverId, rootId, write } = await featureDriver(booted, project);
+    const nodeId = await addNode(booted, rootId, "Node A");
+    // autoWake off: the entry and `pending` are written, the wake turn is not started.
+    await write(driverId, (row) => {
+      row.autoWake = false;
+    });
+    await write(nodeId, done("A done."));
+    await vi.waitFor(
+      async () => {
+        await booted.driverWake()?.idle();
+        expect(await postedFor(booted, driverId, nodeId)).toHaveLength(1);
+      },
+      { timeout: 10_000 },
+    );
+    await write(driverId, (row) => {
+      row.autoWake = true;
+    });
+    await booted.driverWake()?.idle();
+    const from = provider.requests.length;
+    await booted.server.close();
+    open.splice(open.indexOf(booted), 1);
+
+    provider.enqueue(answer("A is in."));
+    const second = await boot();
+    await second.threads.projection().ready();
+    await settle(second, driverId);
+    expect(wakeRequests(from)).toHaveLength(1);
+    expect(await postedFor(second, driverId, nodeId)).toHaveLength(1);
   });
 });
