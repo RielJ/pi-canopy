@@ -1,6 +1,7 @@
 /**
  * Picked skills reaching a thread (loop factory FR-S4, FR-S5, AC-S1) on a real server and Harness
- * with the scripted faux provider: the `thread_skills` section and the run-first prefix.
+ * with the scripted faux provider: the `thread_skills` section, the run-first prefix, and the
+ * `skill_missing` notice (FR-S7).
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ import {
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
 import { createSkillsFeature, type SkillsFeature } from "./feature";
-import { prefixUserInput } from "./run-first";
+import { prefixUserInput, skillMissingText } from "./send-skills";
 import { writeSkill } from "./testing/skill-files";
 import { THREAD_SKILLS_SECTION_KEY } from "./thread-skills";
 
@@ -64,7 +65,7 @@ type Booted = {
   threads: ThreadsFeature;
   skills: SkillsFeature;
   token: string;
-  /** A message service wired with the skills feature's `runFirstText`. */
+  /** A message service wired with the skills feature's `skillsAtSend`. */
   messages: MessageService;
 };
 
@@ -108,7 +109,7 @@ async function boot(): Promise<Booted> {
     context: BACKGROUND_CONTEXT,
     threadDefaults: () => ({}),
     settings: (threadId) => threads.settings(threadId),
-    runFirstText: skills.runFirstText,
+    skillsAtSend: skills.skillsAtSend,
   });
   return { server, threads, skills, token, messages };
 }
@@ -237,6 +238,68 @@ describe("picked skills in a thread (FR-S4, FR-S5)", () => {
       expect(texts).toHaveLength(2);
       expect(texts[0]).toBe(turnOne);
       expect(texts[1]).toBe("Next");
+    },
+  );
+
+  it(
+    "writes one skill_missing notice for picks gone from disk and runs without them (FR-S7)",
+    TIMEOUT,
+    async () => {
+      const globalDir = join(home, ".pi", "agent", "skills");
+      await writeSkill({
+        dir: globalDir,
+        folder: "present",
+        description: "Here",
+        body: "PRESENT BODY\n",
+      });
+      const booted = await boot();
+      const rootId = await rootWithSkills(booted, {
+        picked: ["present", "gone", "gone-first"],
+        runFirst: ["gone-first"],
+      });
+      const thread = booted.threads.projection().thread(rootId);
+      if (thread === undefined) throw new Error(`no thread ${rootId}`);
+      const conversation = await booted.server.harness.conversation(
+        thread.conversationId,
+        BACKGROUND_CONTEXT,
+      );
+      if (conversation === undefined) throw new Error("no conversation");
+
+      provider.enqueue(answer("one"));
+      expect(await booted.messages.send(rootId, { requestId: "m1", text: "Go" })).toEqual({
+        kind: "accepted",
+      });
+      await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+      await conversation.waitForIdle(BACKGROUND_CONTEXT);
+      const request = provider.requests[0]?.messages ?? [];
+      expect(sectionOf(request, THREAD_SKILLS_SECTION_KEY)).toContain("PRESENT BODY");
+      expect(sectionOf(request, THREAD_SKILLS_SECTION_KEY)).not.toContain("gone");
+      // The missing run-first skill adds no prefix.
+      expect(userTexts(request)).toEqual(["Go"]);
+
+      provider.enqueue(answer("two"));
+      await booted.messages.send(rootId, { requestId: "m2", text: "Again" });
+      await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
+      await conversation.waitForIdle(BACKGROUND_CONTEXT);
+
+      const page = await conversation.entries(
+        { order: "ascending" },
+        200,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      const notices = page.items.filter((entry) => entry.kind === "canopy.notice");
+      expect(notices.map((entry) => entry.data)).toEqual([
+        {
+          cause: "skill_missing",
+          text: skillMissingText(["gone", "gone-first"]),
+          skills: ["gone", "gone-first"],
+        },
+      ]);
+      // The notice is display only: the model never sees it.
+      for (const req of provider.requests) {
+        expect(JSON.stringify(req.messages)).not.toContain("missing from disk");
+      }
     },
   );
 });

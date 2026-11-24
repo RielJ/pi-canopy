@@ -10,7 +10,7 @@
  * - `switches(projectId)`: the effective switches (project over global). Unwired: none, all on.
  *
  * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension,
- * and its message service takes {@link SkillsFeature.runFirstText} (FR-S5).
+ * and its message service takes {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
  */
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -28,7 +28,7 @@ import {
   skillViews,
 } from "./catalog";
 import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
-import type { RunFirstText } from "./run-first";
+import { NO_SEND_SKILLS, type SkillsAtSend } from "./send-skills";
 import { createSkillsExtension } from "./section";
 import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
@@ -59,10 +59,10 @@ export type SkillsFeature = ServerFeature & {
    */
   skillCatalog(projectId: string | undefined): Promise<SkillCatalog>;
   /**
-   * FR-S5: the blocks of a thread's `runFirst` skills, read from disk now, for the start of its
-   * first user turn. Pass it to the runs feature's message service as `runFirstText`.
+   * A thread's picks at send time, read from disk now: the run-first prefix for its first user turn
+   * (FR-S5) and the picks gone from disk (FR-S7). Pass it to the runs feature as `skillsAtSend`.
    */
-  readonly runFirstText: RunFirstText;
+  readonly skillsAtSend: SkillsAtSend;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -107,19 +107,28 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
       : catalogAt(project.id, project.path);
   }
 
-  const runFirstText: RunFirstText = async ({ thread, root }) => {
-    const runFirst = thread.skills?.runFirst ?? [];
-    if (runFirst.length === 0) return undefined;
+  const skillsAtSend: SkillsAtSend = async ({ thread, root }) => {
+    const picked = thread.skills;
+    if (picked === undefined || (picked.picked.length === 0 && picked.runFirst.length === 0)) {
+      return NO_SEND_SKILLS;
+    }
     // Picks ignore the switches: a pick switched off after the thread was made still loads.
     const catalog = await catalogForRoot(thread.rootId, root);
-    return runFirstPrefix(runFirst, catalog, options.readSkillFile).text;
+    const run = runFirstPrefix(picked.runFirst, catalog, options.readSkillFile);
+    const onDisk = new Set(catalog.skills.map((skill) => skill.name));
+    const missing = new Set(run.missing);
+    for (const name of picked.picked) if (!onDisk.has(name)) missing.add(name);
+    const ordered = [...new Set([...picked.picked, ...picked.runFirst])].filter((name) =>
+      missing.has(name),
+    );
+    return { prefix: run.text, missing: ordered };
   };
 
   return {
     name: "skills",
     extension: createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile }),
     skillCatalog,
-    runFirstText,
+    skillsAtSend,
     routes({ api }) {
       const route = apiRoutes.listSkills;
       api.get(

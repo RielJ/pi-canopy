@@ -28,9 +28,9 @@
  *   (thread override, else its HEAD's, else global) are written into its `pi.agent` in the
  *   submitting commit, only the fields that differ. A root override therefore reaches every thread
  *   in the root at its next send. The agent renders `instructions` as its last system section.
- * - Run-first skills (loop factory FR-S5): with `runFirstText` wired, the thread's first user turn
- *   (a send or its pending first message) starts with its `runFirst` skill blocks, once
- *   (`skills/run-first.ts`).
+ * - Picked skills (loop factory FR-S5, FR-S7): with `skillsAtSend` wired, the thread's first user
+ *   turn (a send or its pending first message) starts with its `runFirst` skill blocks, once, and a
+ *   picked skill gone from disk gets one `skill_missing` notice (`skills/send-skills.ts`).
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Models, TextContent } from "@earendil-works/pi-ai";
@@ -50,7 +50,13 @@ import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
-import { firstTurnContent, type RunFirstText } from "@/features/skills/run-first";
+import {
+  applyRunFirst,
+  noticeMissingSkills,
+  NO_SEND_SKILLS,
+  type SendSkills,
+  type SkillsAtSend,
+} from "@/features/skills/send-skills";
 import { PendingFirstMessages } from "@/features/threads/thread-docs";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { activateInTx, type SendBlocker, sendBlocker } from "./activation";
@@ -97,7 +103,7 @@ export function createMessageService({
   context,
   threadDefaults,
   settings,
-  runFirstText,
+  skillsAtSend,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -108,20 +114,39 @@ export function createMessageService({
   threadDefaults: () => AgentChange;
   /** A thread's effective run settings (W10.3); undefined for an unknown thread. */
   settings: (threadId: string) => RunSettingsView | undefined;
-  /** FR-S5: the thread's run-first prefix. Absent: no prefix. */
-  runFirstText?: RunFirstText;
+  /** FR-S5, FR-S7: the thread's picked skills at send. Absent: no prefix and no notices. */
+  skillsAtSend?: SkillsAtSend;
 }): MessageService {
   let images: Promise<ImageProcessor> | undefined;
 
-  /** The run-first prefix of `thread`; applied by `firstTurnContent` in the submitting commit. */
-  async function runFirstOf(thread: ProjectedThread): Promise<string | undefined> {
-    if (runFirstText === undefined || (thread.doc.skills?.runFirst.length ?? 0) === 0) {
-      return undefined;
+  /** FR-S7: one notice for picks newly gone from disk, committed before the send's commit. */
+  async function noticeMissing(
+    threadId: string,
+    conversation: Conversation,
+    skills: SendSkills,
+  ): Promise<void> {
+    if (skills.missing.length === 0) return;
+    const { missing } = skills;
+    await harness.commit(
+      (tx) => noticeMissingSkills({ tx, conversation, threadId, missing }),
+      context,
+    );
+  }
+
+  /** `thread`'s picked skills, read now; the prefix is applied by `applyRunFirst` in the send. */
+  async function skillsOf(thread: ProjectedThread): Promise<SendSkills> {
+    const picked = thread.doc.skills;
+    if (
+      skillsAtSend === undefined ||
+      picked === undefined ||
+      (picked.picked.length === 0 && picked.runFirst.length === 0)
+    ) {
+      return NO_SEND_SKILLS;
     }
     const root =
       thread.doc.rootId === thread.id ? thread.doc : projection.thread(thread.doc.rootId)?.doc;
-    if (root === undefined) return undefined;
-    return runFirstText({ threadId: thread.id, thread: thread.doc, root });
+    if (root === undefined) return NO_SEND_SKILLS;
+    return skillsAtSend({ threadId: thread.id, thread: thread.doc, root });
   }
 
   type Target =
@@ -216,11 +241,18 @@ export function createMessageService({
     if (thread === undefined) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
-    const prefix = await runFirstOf(thread);
+    const skills = await skillsOf(thread);
+    await noticeMissing(threadId, conversation, skills);
     await submitWithSettings(threadId, conversation, async (tx) => {
+      const prefixed = await applyRunFirst({
+        tx,
+        threadId,
+        prefix: skills.prefix,
+        content: pending.text,
+      });
       await conversation.submit(tx, {
         type: "input",
-        content: await firstTurnContent(tx, threadId, prefix, pending.text),
+        content: prefixed,
         requestId: pending.requestId,
       });
       await tx.retireDoc(PendingFirstMessages, threadId);
@@ -247,13 +279,20 @@ export function createMessageService({
         if (seen === undefined) await conversation.abort(context);
       }
       const whenBusy = input.whenBusy === "interrupt" ? "followUp" : input.whenBusy;
-      const prefix = await runFirstOf(found.thread);
+      const skills = await skillsOf(found.thread);
+      await noticeMissing(threadId, conversation, skills);
       await submitWithSettings(threadId, conversation, async (tx) => {
         await activateInTx(tx, found.thread);
         await within?.(tx, conversation);
+        const prefixed = await applyRunFirst({
+          tx,
+          threadId,
+          prefix: skills.prefix,
+          content: draft,
+        });
         await conversation.submit(tx, {
           type: "input",
-          content: await firstTurnContent(tx, threadId, prefix, draft),
+          content: prefixed,
           requestId: input.requestId,
           ...(whenBusy === undefined ? {} : { whenBusy }),
         });

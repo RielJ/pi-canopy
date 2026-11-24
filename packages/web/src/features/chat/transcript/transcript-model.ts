@@ -70,11 +70,15 @@ export type TranscriptRow =
     };
 
 /**
- * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice
- * (`merge_conflict`, M4.2), which lists the conflicted files under its line.
+ * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice:
+ * `merge_conflict` (M4.2) lists the conflicted files under its line; `skill_missing` (FR-S7) and
+ * `extension_failed` (FR-E10) show the server's `text`.
  */
 export type Notice =
-  | { readonly notice: "compaction" | "reset"; readonly text: string }
+  | {
+      readonly notice: "compaction" | "reset" | "skill_missing" | "extension_failed";
+      readonly text: string;
+    }
   | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] };
 
 export type NoticeKind = Notice["notice"];
@@ -92,12 +96,22 @@ const NOTICE_KINDS: Readonly<Record<string, (entry: EntryRecord) => Notice | und
   [CANOPY_NOTICE_KIND]: (entry) => {
     const parsed = CanopyNoticeDataSchema.safeParse(entry.data);
     if (!parsed.success) return undefined;
-    const { dependency, branch, files } = parsed.data;
-    return {
-      notice: "merge_conflict",
-      text: `Merging ${dependency} into ${branch} conflicted`,
-      files,
-    };
+    const data = parsed.data;
+    switch (data.cause) {
+      case "merge_conflict":
+        return {
+          notice: "merge_conflict",
+          text: `Merging ${data.dependency} into ${data.branch} conflicted`,
+          files: data.files,
+        };
+      case "skill_missing":
+      case "extension_failed":
+        return { notice: data.cause, text: data.text };
+      default: {
+        const unknown: never = data;
+        return unknown;
+      }
+    }
   },
 };
 
