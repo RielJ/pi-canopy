@@ -1,6 +1,5 @@
 import {
   AckResponseSchema,
-  PULLED_SUMMARY_ENTRY_KIND,
   PullSummaryRequestSchema,
   formatDependsOnError,
   validateDependsOn,
@@ -12,7 +11,7 @@ import {
 import { http, HttpResponse } from "msw";
 import { z } from "zod";
 import { graphEdge, graphPatch } from "./graph-mock";
-import { userEntry } from "./thread-fixtures";
+import { pulledSummaryEntry } from "./thread-fixtures";
 
 /** What the W10.2 lineage routes read and write. */
 export interface LineageMockState {
@@ -92,14 +91,7 @@ export function lineageHandlers({
       title: source.title,
       summary: `“${source.title}” is done. Its findings hold; build on them rather than repeat them.`,
     };
-    const entry = {
-      ...userEntry(
-        Math.max(0, ...entries.map((e) => e.id)) + 1,
-        `[Pulled summary from ${data.title}]\n${data.summary}`,
-      ),
-      kind: PULLED_SUMMARY_ENTRY_KIND,
-      data,
-    };
+    const entry = pulledSummaryEntry(Math.max(0, ...entries.map((e) => e.id)) + 1, data);
     state.threadViews[threadId] = { ...view.data, entries: [...entries, entry] };
     broadcast(threadId, {
       type: "thread.ops",
