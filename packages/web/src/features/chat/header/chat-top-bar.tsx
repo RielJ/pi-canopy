@@ -78,10 +78,14 @@ export function ChatTopBar({
       {/* The rule spans the chat column's content edges, the same as the messages and the
           composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
-        <div className="flex min-h-12 items-center gap-2 border-b py-1.5">
-          <BackButton path={path} back={back} />
-          {leading}
-          <div className="flex min-w-0 flex-1 flex-col">
+        {/* Row 1 centres back, title + subline and status on one axis; row 2 (a note, the tags)
+            sits under the title column. */}
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b py-1.5">
+          <div className="flex items-center gap-1">
+            <BackButton path={path} back={back} />
+            {leading}
+          </div>
+          <div className="flex min-w-0 flex-col">
             {path.length > 1 ? (
               <ThreadCrumbs path={path} />
             ) : (
@@ -90,17 +94,21 @@ export function ChatTopBar({
             {subline === undefined ? null : (
               <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
             )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {thread === undefined ? null : (
+              <>
+                <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
+                <TagPanel {...tags} panel={tagPanel} />
+                <ThreadStatusChip status={live?.status ?? thread.status} />
+              </>
+            )}
+            {trailing}
+          </div>
+          <div className="col-start-2 col-end-4 flex min-w-0 flex-col empty:hidden">
             {titleNote}
             <HeaderTagRow {...tags} panel={tagPanel} />
           </div>
-          {thread === undefined ? null : (
-            <span className="flex shrink-0 items-center gap-1.5">
-              <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
-              <TagPanel {...tags} panel={tagPanel} />
-              <ThreadStatusChip status={live?.status ?? thread.status} />
-            </span>
-          )}
-          {trailing}
         </div>
       </div>
       {notice}
@@ -109,18 +117,19 @@ export function ChatTopBar({
 }
 
 /**
- * The `‹` before the crumbs: to the parent thread, else to the list the chat lives in. Centred on
- * the crumb line (the first line), 32 px, 44 px on touch.
+ * The `‹` before the title: to the parent thread, else to the list the chat lives in. Centred on
+ * the title and subline together, 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with
+ * the messages' left edge.
  */
 function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack | undefined }) {
   const target = backTarget(path, back);
-  const icon = <ChevronLeftIcon />;
+  const icon = <ChevronLeftIcon className="size-5" />;
   return (
     <Button
       asChild
       variant="ghost"
-      size="icon-sm"
-      className="-my-1.5 -ml-2 shrink-0 self-start text-muted-foreground pointer-coarse:-my-3 pointer-coarse:size-11"
+      size="icon"
+      className="-ml-2 shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:-my-1.5 pointer-coarse:size-11"
     >
       {target.kind === "thread" ? (
         <Link
