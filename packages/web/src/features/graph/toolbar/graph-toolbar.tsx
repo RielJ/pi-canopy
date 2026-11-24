@@ -1,0 +1,123 @@
+import type { RootSummary } from "@pi-canopy/shared/api/views";
+import { PlusIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
+
+/** The select's value for the all-roots graph (Radix reserves the empty string). */
+const ALL_ROOTS_ITEM = "\u0000all";
+
+function allRootsLabel(roots: readonly RootSummary[] | undefined): string {
+  return roots === undefined ? "All roots" : `All roots (${roots.length})`;
+}
+
+function threadCountLabel(count: number): string {
+  return count === 1 ? "1 thread" : `${count} threads`;
+}
+
+/**
+ * The bar above the graph (W8, W1): the root select fills the row, then the view and filter
+ * controls (`children`), then **+** for a new root.
+ */
+export function GraphToolbar({
+  rootId,
+  roots,
+  currentRootTitle,
+  rootMissing = false,
+  onSelectRoot,
+  onRootCreated,
+  children,
+}: {
+  rootId: string | undefined;
+  /** `GET /roots`; undefined while loading. */
+  roots: readonly RootSummary[] | undefined;
+  /** The open root's title when `roots` does not list it (still loading, or a root not in the list). */
+  currentRootTitle: string | undefined;
+  /** The roots and the graph have both loaded, and neither has `rootId`: a stale or mistyped link. */
+  rootMissing?: boolean;
+  onSelectRoot(rootId: string | undefined): void;
+  onRootCreated(rootId: string): void;
+  children?: ReactNode;
+}) {
+  const [creating, setCreating] = useState(false);
+  const listed = rootId === undefined || (roots?.some((root) => root.id === rootId) ?? false);
+  const current = roots?.find((root) => root.id === rootId);
+  const triggerLabel =
+    rootId === undefined
+      ? allRootsLabel(roots)
+      : (current?.title ?? currentRootTitle ?? (rootMissing ? "Root not found" : "Loading root…"));
+
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Select
+        value={rootId ?? ALL_ROOTS_ITEM}
+        onValueChange={(value) => onSelectRoot(value === ALL_ROOTS_ITEM ? undefined : value)}
+      >
+        <SelectTrigger
+          aria-label="Root"
+          className="h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate"
+        >
+          <SelectValue>
+            <span dir="auto">{triggerLabel}</span>
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent
+          position="popper"
+          className="w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)]"
+        >
+          <SelectItem value={ALL_ROOTS_ITEM} textValue="All roots">
+            {allRootsLabel(roots)}
+          </SelectItem>
+          {roots !== undefined && roots.length > 0 ? <SelectSeparator /> : null}
+          {roots?.map((root) => (
+            <SelectItem
+              key={root.id}
+              value={root.id}
+              textValue={root.title}
+              className="*:[span]:last:min-w-0 *:[span]:last:flex-1"
+            >
+              <span dir="auto" className="min-w-0 flex-1 truncate text-start" title={root.title}>
+                {root.title}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span aria-hidden>{root.threadCount}</span>
+                <span className="sr-only">, {threadCountLabel(root.threadCount)}</span>
+              </span>
+            </SelectItem>
+          ))}
+          {listed || rootId === undefined ? null : (
+            <SelectItem value={rootId} textValue={triggerLabel}>
+              <span dir="auto" className="min-w-0 flex-1 truncate text-start">
+                {triggerLabel}
+              </span>
+            </SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+      {children}
+      <Button
+        type="button"
+        size="icon-lg"
+        aria-label="New root"
+        title="New root"
+        className="size-10 rounded-full"
+        onClick={() => setCreating(true)}
+      >
+        <PlusIcon />
+      </Button>
+      <CreateRootDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={({ root }) => onRootCreated(root.id)}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,71 @@
+import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useStore } from "zustand";
+import { useGraphNode } from "@/features/sync/sync-provider";
+import { matchesFilter } from "../filter/filter";
+import { useGraphContext, useNodeEmphasis } from "./graph-context";
+import { arrowDirection } from "./graph-nav";
+import { ThreadCard } from "./thread-card";
+
+/** React Flow node: carries no data; the card reads its own thread from the graph store by id. */
+export type ThreadFlowNode = Node<Record<string, never>, "thread">;
+
+/** Handles stay in the DOM for edge anchoring but are invisible and not connectable. */
+const HANDLE_CLASS = "!pointer-events-none !opacity-0";
+
+export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
+  const { graph, view, highlight, open, actions, move } = useGraphContext();
+  const node = useGraphNode(graph, id);
+  const filter = useStore(view, (s) => s.filter);
+  const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
+  const active = useStore(view, (s) => s.activeId === id);
+  const focused = useStore(view, (s) => s.focusId === id);
+  const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  // An arrow key made this card active: focus it as soon as it is on screen (it may mount late
+  // under `onlyRenderVisibleElements` while the viewport pans to it).
+  useEffect(() => {
+    if (!focusPending) return;
+    buttonRef.current?.focus({ preventScroll: true });
+    view.setState({ focusPending: false });
+  }, [focusPending, view]);
+
+  if (node === undefined) return null;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const direction = arrowDirection(event.key);
+    if (direction === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    move(id, direction);
+  };
+
+  return (
+    <>
+      <Handle
+        type="target"
+        position={Position.Top}
+        isConnectable={false}
+        className={HANDLE_CLASS}
+      />
+      <ThreadCard
+        node={node}
+        emphasis={emphasis}
+        tabbable={active}
+        focused={focused}
+        buttonRef={buttonRef}
+        onOpen={() => open(id)}
+        onActions={() => actions(id)}
+        onKeyDown={onKeyDown}
+        onHighlight={(on) => highlight(on ? id : null)}
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        isConnectable={false}
+        className={HANDLE_CLASS}
+      />
+    </>
+  );
+}

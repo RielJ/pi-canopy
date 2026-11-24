@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useThreads } from "@/features/chat-list";
+import { useThreads } from "@/features/chat-list/queries";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ArchiveIcon, EllipsisIcon, MessagesSquareIcon, NetworkIcon } from "lucide-react";

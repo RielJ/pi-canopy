@@ -1,4 +1,4 @@
-import { ForkGroupCard } from "@/features/threads";
+import { ForkGroupCard } from "@/features/threads/fork-group-card";
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { useThreadActions } from "./actions-context";
 import {

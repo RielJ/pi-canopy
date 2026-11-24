@@ -1,20 +1,20 @@
+import type { SyncStatus } from "@/features/sync/sync-client";
 import {
   useGraphSubscription,
   useSyncStatus,
   useThreadForks,
   useThreadSync,
-  type SyncStatus,
-  type ThreadSync,
-} from "@/features/sync";
+} from "@/features/sync/sync-provider";
+import type { ThreadSync } from "@/features/sync/thread-store";
+import type { ForkContext } from "@/features/thread-actions/actions-context";
+import { ThreadActionsProvider } from "@/features/thread-actions/actions-provider";
+import { ForkGroupCardWithActions } from "@/features/thread-actions/fork-group-actions";
 import {
   CompleteBranchButton,
-  ForkGroupCardWithActions,
   ThreadActionsMenu,
-  ThreadActionsProvider,
-  type ForkContext,
-} from "@/features/thread-actions";
-import { LineagePanel, useLineagePanel } from "@/features/lineage";
-import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
+} from "@/features/thread-actions/thread-actions-menu";
+import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
+import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
 import {
   composerBanner,
@@ -23,21 +23,21 @@ import {
 } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
-import { FileViewerProvider } from "@/features/files";
+import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ChatTopBar, useThreadItem } from "./chat-top-bar";
-import { ChatDropzone } from "./composer";
-import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
-import { canStartBranch, useOriginNotice } from "./origin-notice";
-import { JumpBar, Outline } from "./outline";
-import { ThreadCrumbs, useThreadPath } from "./thread-crumbs";
-import { composerPlaceholder } from "./thread-header";
-import { Transcript } from "./transcript";
-import { inheritedTokens } from "./transcript-model";
-import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
+import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
+import { ChatDropzone } from "./composer/composer";
+import { BuildButton, ForkCountChip, openBranchCount } from "./composer/composer-toolbar";
+import { canStartBranch, useOriginNotice } from "./header/origin-notice";
+import { JumpBar, Outline } from "./transcript/outline";
+import { ThreadCrumbs, useThreadPath } from "./header/thread-crumbs";
+import { composerPlaceholder } from "./header/thread-header";
+import { Transcript } from "./transcript/transcript";
+import { inheritedTokens } from "./transcript/transcript-model";
+import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
   reconnecting: "Reconnecting… new messages will appear when the connection is back.",
