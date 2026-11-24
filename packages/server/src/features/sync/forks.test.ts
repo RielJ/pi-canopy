@@ -252,6 +252,30 @@ describe("thread.forks (M2-D)", () => {
     );
     expect(after.groups[0]?.branches.map((branch) => branch.pulled)).toEqual([true, false]);
   });
+
+  it("pushes the group's split state: running, then failed with Retry's requestId (W10.4)", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    await ws.next(forksOf(rootId));
+
+    const gated = gatedAnswer("no split");
+    provider.enqueue(gated.step);
+    const requestId = nextRequestId();
+    const res = await callApi(booted, "POST", `/threads/${rootId}/split`, { requestId });
+    expect(res.status).toBe(200);
+    const running = await ws.next(forksOf(rootId, (m) => m.groups[0]?.split !== undefined));
+    expect(running.groups[0]).toMatchObject({ total: 0, split: { state: "running" } });
+
+    const mark = ws.frames.length;
+    gated.release();
+    const failed = await ws.next(
+      forksOf(rootId, (m) => m.groups[0]?.split?.state === "failed"),
+      { start: mark },
+    );
+    expect(failed.groups[0]?.split).toMatchObject({ state: "failed", requestId });
+  });
 });
 
 describe("Draft activation (W5.1)", () => {

@@ -12,7 +12,12 @@
  * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
  *   and `total` count the rows shown, so the view always satisfies `ForkGroupViewSchema`.
  */
-import { type ForkBranchView, type ForkGroupView, isSettledLifecycle } from "@pi-canopy/shared";
+import {
+  type ForkBranchView,
+  type ForkGroup,
+  type ForkGroupView,
+  isSettledLifecycle,
+} from "@pi-canopy/shared";
 import { withCompletion } from "./completion-view";
 import { completionBlocker } from "./lifecycle";
 import type { ThreadProjection } from "./projection";
@@ -56,6 +61,14 @@ export function forkGroupViews(
       settled,
       total: branches.length,
       branches,
+      ...splitView(group.split),
     };
   });
+}
+
+/** W10.4: the stored split state as the card shows it; nothing once the latest split succeeded. */
+function splitView(split: ForkGroup["split"]): Pick<ForkGroupView, "split"> {
+  if (split === undefined) return {};
+  if (split.state === "running") return { split: { state: "running" } };
+  return { split: { state: "failed", error: split.error, requestId: split.requestId } };
 }

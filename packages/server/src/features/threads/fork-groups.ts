@@ -36,13 +36,12 @@ export function openGroup(doc: ForksDoc): ForkGroup | undefined {
 }
 
 /**
- * FR-7: add `branchId` to the open group of `doc`, creating one anchored at `latestEntryId` when
- * none is open. Mutates `doc` (a commit draft) and returns the group the branch joined.
- * Idempotent: a branch already in the open group is not added twice.
+ * FR-7: the open group of `doc`, creating an empty one anchored at `latestEntryId` when none is
+ * open. Mutates `doc` (a commit draft) and returns the draft's group.
  */
-export function joinOpenGroup(
+export function ensureOpenGroup(
   doc: ForksDoc,
-  input: { parentId: string; branchId: string; latestEntryId: string; now: number },
+  input: { parentId: string; latestEntryId: string; now: number },
 ): ForkGroup {
   let group = openGroup(doc);
   if (group === undefined) {
@@ -57,18 +56,34 @@ export function joinOpenGroup(
     // The draft hands back its own proxy for the pushed value; mutate that one.
     group = doc.groups[doc.groups.length - 1] ?? group;
   }
+  return group;
+}
+
+/**
+ * FR-7: add `branchId` to the open group of `doc` ({@link ensureOpenGroup}). Mutates `doc` and
+ * returns the group the branch joined. Idempotent: a branch already in the group is not added twice.
+ */
+export function joinOpenGroup(
+  doc: ForksDoc,
+  input: { parentId: string; branchId: string; latestEntryId: string; now: number },
+): ForkGroup {
+  const group = ensureOpenGroup(doc, input);
   if (!group.branchIds.includes(input.branchId)) group.branchIds.push(input.branchId);
   return group;
 }
 
-/** Settled and total branches of a group (FR-8). */
+/** Settled and total branches of a group (FR-8), and whether a split runs on it (W10.4). */
 export function groupProgress(
   group: ForkGroup,
   rowOf: (id: string) => ThreadDoc | undefined,
 ): ForkGroupProgress {
   let settled = 0;
   for (const id of group.branchIds) if (isSettledBranch(rowOf(id))) settled += 1;
-  return { settled, total: group.branchIds.length };
+  return {
+    settled,
+    total: group.branchIds.length,
+    splitting: group.split?.state === "running",
+  };
 }
 
 /** FR-9: the group is open, has at least one branch, and every branch has settled. */

@@ -95,7 +95,9 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
     });
   });
   it("Waiting n/m: has an open fork group", () => {
-    expect(status({}, {}, graph({ openGroup: { settled: 1, total: 3 } }))).toEqual({
+    expect(
+      status({}, {}, graph({ openGroup: { settled: 1, total: 3, splitting: false } })),
+    ).toEqual({
       kind: "waiting",
       settled: 1,
       total: 3,
@@ -194,12 +196,28 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
       position: 2,
     });
   });
+  it("Splitting: a split runs on the open group, even before it has branches (W10.4)", () => {
+    const g = graph({ openGroup: { settled: 0, total: 0, splitting: true } });
+    expect(status({}, {}, g)).toEqual({ kind: "splitting" });
+  });
+  it("an empty open group is not waiting 0/0 (a failed split leaves one)", () => {
+    const g = graph({ openGroup: { settled: 0, total: 0, splitting: false } });
+    expect(status({}, {}, g)).toEqual({ kind: "idle" });
+  });
+  it("discussing beats splitting; splitting beats queued and waiting n/m", () => {
+    const g = graph({ openGroup: { settled: 0, total: 2, splitting: true } });
+    expect(status({}, { run: "active" }, g)).toEqual({ kind: "discussing" });
+    expect(status({}, { queuePosition: 1 }, g)).toEqual({ kind: "splitting" });
+  });
   it("failed beats waiting n/m", () => {
-    const g = graph({ openGroup: { settled: 0, total: 2 } });
+    const g = graph({ openGroup: { settled: 0, total: 2, splitting: false } });
     expect(status({}, { lastRunFailure: "boom" }, g)).toEqual({ kind: "failed", reason: "boom" });
   });
   it("waiting n/m beats waiting on sibling", () => {
-    const g = graph({ threads: { b: openDep }, openGroup: { settled: 0, total: 2 } });
+    const g = graph({
+      threads: { b: openDep },
+      openGroup: { settled: 0, total: 2, splitting: false },
+    });
     expect(status({ dependsOn: ["b"] }, {}, g)).toEqual({ kind: "waiting", settled: 0, total: 2 });
   });
   it("needs you beats waiting on sibling: a merge conflict while a dependency is still open", () => {
@@ -246,7 +264,7 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
   it("every result parses as a ThreadStatus", () => {
     const results = [
       status({}, { queuePosition: 1 }),
-      status({}, {}, graph({ openGroup: { settled: 2, total: 2 } })),
+      status({}, {}, graph({ openGroup: { settled: 2, total: 2, splitting: false } })),
       status({}, { lastRunFailure: "" }),
     ];
     for (const result of results) expect(ThreadStatusSchema.parse(result)).toEqual(result);

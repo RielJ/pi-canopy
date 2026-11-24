@@ -21,6 +21,7 @@ import {
   createFauxModel,
   FAUX_BRIEF_PREFIX,
   FAUX_NO_SUMMARY,
+  FAUX_SPLIT_TITLES,
   FAUX_SUMMARY_PREFIX,
 } from "./faux-model";
 
@@ -130,6 +131,24 @@ describe("faux model (just start-faux)", () => {
         expect(booted.threads.projection().thread(questId)?.doc.brief).toBe(
           `${FAUX_BRIEF_PREFIX} Goal: Eviction policy. Compare LRU and LFU`,
         ),
+      { timeout: 5_000 },
+    );
+  }, 20_000);
+
+  it("splits a thread into DRAFTs with Split with AI", async () => {
+    const rootId = await root();
+    const projection = booted.threads.projection();
+    const res = await api(booted, cookie, "POST", `/threads/${rootId}/split`, {
+      requestId: nextRequestId("split"),
+    });
+    expect(res).toEqual({ status: 200, json: { ok: true } });
+    await vi.waitFor(
+      () => {
+        const [group] = projection.forkGroups(rootId);
+        expect(group?.split).toBeUndefined();
+        const titles = (group?.branchIds ?? []).map((id) => projection.thread(id)?.doc.title);
+        expect(titles).toEqual([...FAUX_SPLIT_TITLES]);
+      },
       { timeout: 5_000 },
     );
   }, 20_000);

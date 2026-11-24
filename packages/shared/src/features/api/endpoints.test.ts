@@ -268,6 +268,12 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { requestId, execution: "later" },
   },
   {
+    name: "SplitRequest mode",
+    schema: SplitRequestSchema,
+    valid: { requestId, mode: "discuss" },
+    invalid: { requestId, mode: "ship" },
+  },
+  {
     name: "ReopenRequest",
     schema: ReopenRequestSchema,
     valid: { requestId },
