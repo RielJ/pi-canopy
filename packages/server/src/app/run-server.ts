@@ -69,7 +69,7 @@ export async function runServer({
       createPlansFeature({ threads }),
       runs,
       next,
-      createSyncFeature({ threads, next, shortName: shortNameOf }),
+      createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
       createFilesFeature({ threads }),
       createImproveFeature({ threads, runs }),
     ],

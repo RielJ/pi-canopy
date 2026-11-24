@@ -320,10 +320,18 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       planStore = createPlanStore({ harness, context });
       proposePlan = createProposePlan({ projection: built, plans: planStore });
 
-      api.get(apiRoutes.listRoots.path, async (c) => {
-        await built.ready();
-        return c.json({ roots: listRoots(built) } satisfies ListRootsResponse);
-      });
+      api.get(
+        apiRoutes.listRoots.path,
+        zValidator("query", apiRoutes.listRoots.query, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          return c.json({
+            roots: listRoots(built, c.req.valid("query")),
+          } satisfies ListRootsResponse);
+        },
+      );
 
       api.post(
         apiRoutes.createRoot.path,

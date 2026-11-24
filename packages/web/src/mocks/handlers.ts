@@ -311,6 +311,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           }
           return;
         }
+        // The mock has no projects topic yet (lf-projects-web adds it).
+        if (subscription.topic === "projects") return;
         if (type === "unsubscribe") {
           socket.subscribed.delete(subscription.id);
           return;

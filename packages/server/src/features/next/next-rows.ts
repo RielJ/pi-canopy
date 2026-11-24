@@ -8,7 +8,13 @@
  */
 import type { ThreadProjection, ProjectedThread } from "@/features/threads/views/projection";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
-import { byLastActivity, isArchivedInTree, isLive } from "@/features/threads/views/views";
+import {
+  byLastActivity,
+  inScope,
+  isArchivedInTree,
+  isLive,
+  type ListScope,
+} from "@/features/threads/views/views";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { sortNextRows } from "@pi-canopy/shared/api/views";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
@@ -20,9 +26,7 @@ export type NextProjection = ThreadProjection;
 /** What `buildNextRows` reads from the plan store. */
 export type NextPlans = { all(): readonly Plan[] };
 
-export type NextRowsOptions = {
-  /** Only rows of threads in this root; every root when absent. */
-  readonly rootId?: string;
+export type NextRowsOptions = ListScope & {
   /** The needs-you meta line of a thread; "" when absent. */
   readonly needsYouMeta?: (threadId: string) => string | undefined;
 };
@@ -66,7 +70,7 @@ function movedDependency(
   return moved[0] ?? deps[0];
 }
 
-/** W11.2 rows for `options.rootId` (or every root), sorted with `sortNextRows`. */
+/** W11.2 rows for the scope in `options` (or every root), sorted with `sortNextRows`. */
 export function buildNextRows(
   projection: NextProjection,
   plans: NextPlans,
@@ -74,9 +78,7 @@ export function buildNextRows(
 ): NextRow[] {
   const short = liveShortIds(projection);
   const shown = (thread: ProjectedThread) =>
-    isLive(thread) &&
-    !isArchivedInTree(projection, thread) &&
-    (options.rootId === undefined || thread.doc.rootId === options.rootId);
+    isLive(thread) && !isArchivedInTree(projection, thread) && inScope(projection, thread, options);
   const base = (thread: ProjectedThread, meta: string) => ({
     threadId: thread.id,
     shortId: shortIdOf(short, thread.id),

@@ -28,6 +28,47 @@ export function isArchivedInTree(projection: ThreadProjection, thread: Projected
   return false;
 }
 
+/** The `projectId` on a thread's root row; undefined for a pre-LF root (loop factory FR-P3). */
+export function projectIdOf(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+): string | undefined {
+  return projection.thread(thread.doc.rootId)?.doc.projectId;
+}
+
+/** A list scope (FR-P4): one root, the roots of one project, or both; every thread when empty. */
+export type ListScope = {
+  readonly rootId?: string | undefined;
+  readonly projectId?: string | undefined;
+};
+
+/** Whether `thread` is inside `scope`. */
+export function inScope(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+  { rootId, projectId }: ListScope,
+): boolean {
+  return (
+    (rootId === undefined || thread.doc.rootId === rootId) &&
+    (projectId === undefined || projectIdOf(projection, thread) === projectId)
+  );
+}
+
+/**
+ * The FR-P5 "needs you" count of each project: live threads outside archived subtrees whose status
+ * is `needs_you`, the same threads the Chats badge counts. Pre-LF roots count for no project.
+ */
+export function needsYouByProject(projection: ThreadProjection): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const thread of projection.threads()) {
+    if (!isLive(thread) || isArchivedInTree(projection, thread)) continue;
+    if (projection.status(thread.id)?.kind !== "needs_you") continue;
+    const projectId = projectIdOf(projection, thread);
+    if (projectId !== undefined) counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
+  }
+  return counts;
+}
+
 /**
  * Newest activity first; ties by newest creation, then by newest id (ids are increasing decimal
  * strings), so the order is total.
@@ -93,7 +134,7 @@ export function chatListItem(
 /** `GET /threads` (FR-33): live threads, archived subtrees only on request, newest activity first. */
 export function listThreads(
   projection: ThreadProjection,
-  { rootId, archived = false }: { rootId?: string | undefined; archived?: boolean | undefined },
+  { archived = false, ...scope }: ListScope & { archived?: boolean | undefined },
   global: RunSettingsView,
 ): ChatListItem[] {
   const shortIds = liveShortIds(projection);
@@ -102,7 +143,7 @@ export function listThreads(
     .filter(
       (thread) =>
         isLive(thread) &&
-        (rootId === undefined || thread.doc.rootId === rootId) &&
+        inScope(projection, thread, scope) &&
         (archived || !isArchivedInTree(projection, thread)),
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
@@ -138,11 +179,15 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
   };
 }
 
-/** `GET /roots`: live roots, newest activity first. */
-export function listRoots(projection: ThreadProjection): RootSummary[] {
+/** `GET /roots`: live roots (of `projectId` when set), newest activity first. */
+export function listRoots(
+  projection: ThreadProjection,
+  { projectId }: { projectId?: string | undefined } = {},
+): RootSummary[] {
   return projection
     .threads()
     .flatMap((thread) => {
+      if (projectId !== undefined && thread.doc.projectId !== projectId) return [];
       const summary = rootSummary(projection, thread.id);
       return summary === undefined ? [] : [summary];
     })

@@ -30,6 +30,7 @@ import type { ConversationWatch, Harness } from "@earendil-works/pi-durable";
 import {
   ClientMessageSchema,
   type GraphTopic,
+  type ProjectsTopic,
   type ServerErrorMessage,
   type ServerMessage,
   type SyncTopic,
@@ -46,7 +47,9 @@ import { planViews } from "@/features/plans/plan-views";
 import { forkGroupViews } from "@/features/threads/forks/fork-views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { ListScope } from "@/features/threads/views/views";
 import type { NextFeature, NextSource } from "@/features/next/feature";
+import type { ProjectsFeature } from "@/features/projects/feature";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
@@ -63,6 +66,8 @@ export type SyncFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection" | "plans">;
   /** When set, graph subscriptions also get `next.rows` (W11.2). */
   readonly next?: Pick<NextFeature, "source">;
+  /** When set, the `projects` topic sends the FR-P5 needs-you counts; else it is `unknown_topic`. */
+  readonly projects?: Pick<ProjectsFeature, "service" | "needsYou">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -98,11 +103,20 @@ type GraphSub = {
   nextSeq: number;
 };
 
+type ProjectsSub = {
+  readonly kind: "projects";
+  readonly topic: ProjectsTopic;
+  /** The JSON of the last `projects.needsYou` list sent; undefined until the first one. */
+  sent: string | undefined;
+};
+
+type Sub = ThreadSub | GraphSub | ProjectsSub;
+
 type Client = {
   readonly ws: WebSocket;
   /** The upgrade request's headers (cookie or bearer), to check the session again on each beat. */
   readonly headers: Headers;
-  readonly subs: Map<string, ThreadSub | GraphSub>;
+  readonly subs: Map<string, Sub>;
   alive: boolean;
   /** Bytes handed to `ws.send` whose write callback has not run yet. */
   unwritten: number;
@@ -113,7 +127,28 @@ type Client = {
 };
 
 function subKey(topic: SyncTopic): string {
-  return topic.topic === "thread" ? `thread:${topic.id}` : `graph:${topic.rootId ?? "*"}`;
+  switch (topic.topic) {
+    case "thread":
+      return `thread:${topic.id}`;
+    case "graph":
+      return graphScopeKey(topic);
+    case "projects":
+      return "projects";
+    default: {
+      const exhaustive: never = topic;
+      return exhaustive;
+    }
+  }
+}
+
+/** The next-rows scope of a graph topic. */
+function graphScope({ rootId, projectId }: GraphTopic): ListScope {
+  return { rootId, projectId };
+}
+
+/** One key per graph scope: the root, the project, or both (`*` when absent). */
+function graphScopeKey(topic: GraphTopic): string {
+  return `graph:${topic.rootId ?? "*"}:${topic.projectId ?? "*"}`;
 }
 
 function refuseUpgrade(socket: Duplex, decision: Extract<UpgradeDecision, { kind: "refuse" }>) {
@@ -174,9 +209,11 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       });
 
       const next = options.next?.source();
+      const projects = options.projects;
       const hub = createHub({
         projection,
         next,
+        projects,
         plans,
         harness,
         auth,
@@ -222,13 +259,16 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const unsubscribeProjection = projection.subscribe(() => {
         hub.graphChanged();
         hub.threadSubsChanged();
+        hub.projectsChanged();
       });
       const unsubscribePlans = plans.subscribe(() => hub.threadSubsChanged());
       const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
+      const unsubscribeProjects = projects?.service().subscribe(() => hub.projectsChanged());
       const unsubscribe = () => {
         unsubscribeProjection();
         unsubscribePlans();
         unsubscribeNext?.();
+        unsubscribeProjects?.();
       };
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
@@ -253,6 +293,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 function createHub({
   projection,
   next,
+  projects,
   plans,
   harness,
   auth,
@@ -263,6 +304,7 @@ function createHub({
 }: {
   projection: ThreadProjection;
   next: NextSource | undefined;
+  projects: SyncFeatureOptions["projects"];
   plans: PlanStore;
   harness: Harness;
   auth: CanopyAuth;
@@ -275,6 +317,7 @@ function createHub({
   let graphFlush: NodeJS.Immediate | undefined;
   let forksFlush: NodeJS.Immediate | undefined;
   let nextFlush: NodeJS.Immediate | undefined;
+  let projectsFlush: NodeJS.Immediate | undefined;
   /** Bumped on every rows change, so a subscribe can tell its first read went stale. */
   let nextVersion = 0;
 
@@ -310,7 +353,7 @@ function createHub({
     }
   }
 
-  function stopSub(sub: ThreadSub | GraphSub): void {
+  function stopSub(sub: Sub): void {
     if (sub.kind !== "thread") return;
     sub.removed = true;
     void sub.handle?.stop();
@@ -423,7 +466,7 @@ function createHub({
     // Read the rows first so `next.rows` goes out right after the reset patch, in the same turn.
     const seq = ++sub.nextSeq;
     const version = nextVersion;
-    const rows = await next?.rows(topic.rootId);
+    const rows = await next?.rows(graphScope(topic));
     client.subs.set(key, sub);
     flushGraphSub(client, sub, buildGraph(projection, graphOptions));
     if (rows !== undefined) sendNextRows(client, sub, seq, rows);
@@ -441,10 +484,10 @@ function createHub({
       for (const client of clients) {
         for (const sub of client.subs.values()) {
           if (sub.kind !== "graph" || sub.sent === undefined) continue;
-          const scope = sub.topic.rootId ?? "*";
+          const scope = graphScopeKey(sub.topic);
           let read = reads.get(scope);
           if (read === undefined) {
-            read = next.rows(sub.topic.rootId);
+            read = next.rows(graphScope(sub.topic));
             reads.set(scope, read);
           }
           const seq = ++sub.nextSeq;
@@ -468,7 +511,14 @@ function createHub({
   }
 
   function flushGraphSub(client: Client, sub: GraphSub, graph: Graph): void {
-    const after = scopeGraph(graph, sub.topic.rootId);
+    const { projectId } = sub.topic;
+    const after = scopeGraph(
+      graph,
+      sub.topic.rootId,
+      projectId === undefined
+        ? undefined
+        : (rootId) => projection.thread(rootId)?.doc.projectId === projectId,
+    );
     const patch = diffGraph({
       before: sub.sent ?? EMPTY_GRAPH,
       after,
@@ -477,6 +527,27 @@ function createHub({
     });
     sub.sent = after;
     if (patch !== undefined) send(client, patch);
+  }
+
+  async function subscribeProjects(client: Client, topic: ProjectsTopic): Promise<void> {
+    if (projects === undefined) {
+      send(client, errorMessage("unknown_topic", "this server has no projects", topic));
+      return;
+    }
+    await Promise.all([projection.ready(), projects.service().ready()]);
+    const sub: ProjectsSub = { kind: "projects", topic, sent: undefined };
+    client.subs.set(subKey(topic), sub);
+    sendNeedsYou(client, sub);
+  }
+
+  /** Sends the FR-P5 counts unless they equal what this sub was last sent. */
+  function sendNeedsYou(client: Client, sub: ProjectsSub): void {
+    if (projects === undefined) return;
+    const list = projects.needsYou();
+    const json = JSON.stringify(list);
+    if (json === sub.sent) return;
+    sub.sent = json;
+    send(client, { type: "projects.needsYou", projects: list });
   }
 
   async function handleFrame(client: Client, text: string): Promise<void> {
@@ -505,7 +576,8 @@ function createHub({
     }
     try {
       if (subscription.topic === "thread") await subscribeThread(client, subscription);
-      else await subscribeGraph(client, subscription);
+      else if (subscription.topic === "graph") await subscribeGraph(client, subscription);
+      else await subscribeProjects(client, subscription);
     } catch (err) {
       log.error({ err, subscription }, "subscribe failed");
       send(client, errorMessage("internal", "subscribe failed", subscription));
@@ -557,6 +629,19 @@ function createHub({
 
     nextChanged,
 
+    /** A status or a project changed: re-send each projects sub's counts that differ. */
+    projectsChanged(): void {
+      if (projectsFlush !== undefined) return;
+      projectsFlush = setImmediate(() => {
+        projectsFlush = undefined;
+        for (const client of clients) {
+          for (const sub of client.subs.values()) {
+            if (sub.kind === "projects") sendNeedsYou(client, sub);
+          }
+        }
+      });
+    },
+
     /** Fork groups or plans may have changed: re-send each thread sub's lists that differ. */
     threadSubsChanged(): void {
       if (forksFlush !== undefined) return;
@@ -590,6 +675,7 @@ function createHub({
       if (graphFlush !== undefined) clearImmediate(graphFlush);
       if (nextFlush !== undefined) clearImmediate(nextFlush);
       if (forksFlush !== undefined) clearImmediate(forksFlush);
+      if (projectsFlush !== undefined) clearImmediate(projectsFlush);
       const sockets = [...clients].map((client) => client.ws);
       const closed = sockets.map(
         (ws) =>

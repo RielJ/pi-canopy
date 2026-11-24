@@ -175,6 +175,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       case "graph.patch":
         graphFor(message.rootId)?.applyPatch(message);
         return;
+      case "projects.needsYou":
+        // The project switcher (lf-projects-web) consumes this; nothing subscribes yet.
+        return;
       default: {
         const exhaustive: never = message;
         return exhaustive;
