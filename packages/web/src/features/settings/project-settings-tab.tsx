@@ -8,6 +8,7 @@ import {
 } from "@pi-canopy/shared/projects/settings";
 import { useState, type ReactNode } from "react";
 import { ConfigEditor } from "./config-editor";
+import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
 import { ProjectGeneralFields } from "./project-general-fields";
 import {
@@ -47,6 +48,7 @@ export function ProjectSettingsTab({
   const globalSwitches = global.data?.settings;
   return (
     <div className="flex flex-col">
+      <RestartBanner projectId={projectId} />
       <SettingsSection title="General">
         <ProjectGeneralForm
           key={generalVersion}

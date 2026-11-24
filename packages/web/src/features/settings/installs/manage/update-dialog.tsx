@@ -89,8 +89,8 @@ function UpdateDialogBody({
         <DialogDescription>
           <span className="font-mono">{from}</span> → <span className="font-mono">{to}</span>
           {isPackage
-            ? ". Changes to the manifest, dependencies and install scripts:"
-            : ". Changes to SKILL.md:"}{" "}
+            ? ". Below: changes to the manifest, dependencies and install scripts."
+            : ". Below: changes to SKILL.md."}{" "}
           Its switch stays as it is.
         </DialogDescription>
       </DialogHeader>

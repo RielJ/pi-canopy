@@ -11,7 +11,7 @@ function lineKind(line: string): LineKind {
 }
 
 const LINE_CLASS = {
-  add: "bg-primary/10 text-foreground",
+  add: "bg-status-done/15 text-foreground",
   remove: "bg-destructive/10 text-destructive",
   hunk: "text-muted-foreground",
   file: "font-medium text-foreground",

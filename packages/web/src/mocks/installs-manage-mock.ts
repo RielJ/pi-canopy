@@ -6,6 +6,7 @@ import type {
   InstallTarget,
   UpdatePreview,
 } from "@pi-canopy/shared/installs/install";
+import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { HttpResponse, type AnyHandler } from "msw";
 import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
@@ -84,6 +85,14 @@ export interface InstallsManageMockState {
   failCheck: Map<string, string>;
   /** Staged previews by id. */
   previews: Map<string, UpdatePreview>;
+  /** What `GET /server/restart` answers, and how many probes fail after a restart. */
+  restart: {
+    supervised: boolean;
+    runningThreads: LiveThreadRef[];
+    /** Probes that answer with a network error after `POST /server/restart` (the server is down). */
+    downProbes: number;
+    restarts: number;
+  };
   /** Every request, for tests. */
   requests: { route: string; body: unknown }[];
 }
@@ -99,6 +108,15 @@ export function createInstallsManageMockState(
     ),
     failCheck: new Map(),
     previews: new Map(),
+    restart: {
+      supervised: true,
+      runningThreads: [
+        { id: "t-run-1", rootId: "t-run-1", title: "Port the recall tool", reason: "running" },
+        { id: "t-run-2", rootId: "t-run-1", title: "Write the layout bench", reason: "running" },
+      ],
+      downProbes: 0,
+      restarts: 0,
+    },
     requests: [],
   };
 }
@@ -297,6 +315,27 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
         extension.id = `package:${preview.ref.source}@${preview.to}`;
       }
       return { installed: [], toolsNeedRestart: preview.ref.kind === "package" };
+    }),
+    mockRoute("restartStatus", () => {
+      const { restart } = state;
+      if (restart.downProbes > 0) {
+        restart.downProbes -= 1;
+        return HttpResponse.error();
+      }
+      return { supervised: restart.supervised, runningThreads: restart.runningThreads };
+    }),
+    mockRoute("restartServer", ({ body }) => {
+      state.requests.push({ route: "restartServer", body });
+      const { restart } = state;
+      if (!restart.supervised) {
+        return mockError({ status: 409, code: "conflict", message: "Not started by a recipe." });
+      }
+      restart.restarts += 1;
+      restart.downProbes = 2;
+      restart.runningThreads = [];
+      // The new server loaded every package's tools.
+      for (const extension of state.settings.extensions) delete extension.toolsNeedRestart;
+      return { ok: true };
     }),
   ];
 }
