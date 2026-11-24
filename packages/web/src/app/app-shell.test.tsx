@@ -27,7 +27,10 @@ afterEach(() => {
   server = undefined;
 });
 
-/** The page the header marks as current, by `aria-current="page"`. */
+/**
+ * The page the header marks as current, by `aria-current="page"`: each link's label without its
+ * badge (the needs-you count can load before or after the nav renders).
+ */
 async function currentNavLinks(path: string): Promise<string[]> {
   const data = sampleData(Date.now());
   const app = renderApp({
@@ -39,7 +42,7 @@ async function currentNavLinks(path: string): Promise<string[]> {
   return within(nav)
     .getAllByRole("link")
     .filter((link) => link.getAttribute("aria-current") === "page")
-    .map((link) => link.textContent);
+    .map((link) => link.textContent.replace(/^\d+\+?/, "").replace(/, .*$/, ""));
 }
 
 describe("the header nav", () => {
@@ -48,6 +51,8 @@ describe("the header nav", () => {
     ["/?view=list", "Graph"],
     ["/r/root-canopy?view=graph&focus=t-msw", "Graph"],
     ["/r/root-canopy", "Graph"],
+    ["/next", "Next"],
+    ["/tracker", "Tracker"],
     ["/chats", "Chats"],
     ["/chats?archived=true", "Chats"],
     ["/r/root-canopy/t/t-router", "Chats"],

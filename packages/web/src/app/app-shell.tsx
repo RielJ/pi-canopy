@@ -10,17 +10,35 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useThreads } from "@/features/chat-list/queries";
+import { useNextRows } from "@/features/sync/sync-provider";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ArchiveIcon, EllipsisIcon, MessagesSquareIcon, NetworkIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  EllipsisIcon,
+  InboxIcon,
+  ListTodoIcon,
+  MessagesSquareIcon,
+  NetworkIcon,
+} from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
-type Section = "graph" | "chats";
+type Section = "next" | "graph" | "tracker" | "chats";
 
-const SECTION_TITLE: Record<Section, string> = { graph: "Graph", chats: "Chats" };
+const SECTION_TITLE = {
+  next: "Next",
+  graph: "Graph",
+  tracker: "Tracker",
+  chats: "Chats",
+} as const satisfies Record<Section, string>;
 
-/** The chat list and every thread belong to Chats; the graph routes (`/`, `/r/$rootId`) to Graph. */
+/**
+ * `/next` and `/tracker` are their own sections; the chat list and every thread belong to Chats;
+ * the graph routes (`/`, `/r/$rootId`) to Graph.
+ */
 function sectionOf(pathname: string): Section {
+  if (pathname.startsWith("/next")) return "next";
+  if (pathname.startsWith("/tracker")) return "tracker";
   return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
 }
 
@@ -38,7 +56,7 @@ function NavItem({
   badge = 0,
   badgeLabel,
 }: {
-  to: "/" | "/chats";
+  to: "/" | "/chats" | "/next" | "/tracker";
   label: string;
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   active: boolean;
@@ -83,6 +101,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const section = sectionOf(pathname);
   const needsYou = useNeedsYouCount();
+  // W11.3: the Next badge counts its rows (`next.rows` on the all-roots graph topic).
+  const nextCount = useNextRows().length;
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]">
@@ -91,7 +111,21 @@ export function AppShell({ children }: { children: ReactNode }) {
             {SECTION_TITLE[section]}
           </span>
           <nav aria-label="Main" className="ml-auto flex items-center gap-1">
+            <NavItem
+              to="/next"
+              label="Next"
+              icon={InboxIcon}
+              active={section === "next"}
+              badge={nextCount}
+              badgeLabel={`${nextCount} to do`}
+            />
             <NavItem to="/" label="Graph" icon={NetworkIcon} active={section === "graph"} />
+            <NavItem
+              to="/tracker"
+              label="Tracker"
+              icon={ListTodoIcon}
+              active={section === "tracker"}
+            />
             <NavItem
               to="/chats"
               label="Chats"

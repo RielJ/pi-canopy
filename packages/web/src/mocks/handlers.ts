@@ -11,6 +11,7 @@ import {
   PatchThreadRequestSchema,
   PatchThreadResponseSchema,
   SendMessageRequestSchema,
+  StartThreadRequestSchema,
   type ApiError,
   type ListModelsResponse,
   type PatchThreadRequest,
@@ -138,6 +139,8 @@ export interface MockApi {
       sentMessages: (SendMessageRequest & { threadId: string })[];
       /** Every valid `POST /api/threads/:id/abort`, in order. */
       aborts: { threadId: string; requestId: string }[];
+      /** Every valid `POST /api/threads/:id/start`, in order. */
+      starts: { threadId: string; requestId: string }[];
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -198,6 +201,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sockets: [],
     sentMessages: [],
     aborts: [],
+    starts: [],
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -464,6 +468,31 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (options.fakeReplies !== undefined) {
         fakeReply(String(params.id), body.data, options.fakeReplies.stepMs);
       }
+      return HttpResponse.json({ ok: true });
+    }),
+
+    // W11.2 Start on a Ready row: the brief goes out as the first message, like auto-start.
+    http.post("/api/threads/:id/start", async ({ request, params }) => {
+      await wait();
+      const body = StartThreadRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      state.starts.push({ threadId, requestId: body.data.requestId });
+      const index = state.threads.findIndex((thread) => thread.id === threadId);
+      const target = state.threads[index];
+      if (target === undefined) return apiError(404, "not_found", "No such thread.");
+      if (target.status.kind !== "ready") {
+        return apiError(409, "conflict", "The thread isn't Ready.");
+      }
+      state.threads[index] = {
+        ...target,
+        lifecycle: "active",
+        autoStart: false,
+        messageCount: target.messageCount + 1,
+        status: target.mode === "build" ? { kind: "building" } : { kind: "discussing" },
+        lastActivityAt: Date.now(),
+      };
+      pushRootGraph(target.rootId);
       return HttpResponse.json({ ok: true });
     }),
 

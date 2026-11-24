@@ -159,6 +159,12 @@ const trackerRoute = createRoute({
   component: lazyRouteComponent(() => import("./tracker-route"), "TrackerRoute"),
 });
 
+const nextRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/next",
+  component: lazyRouteComponent(() => import("./next-route"), "NextRoute"),
+});
+
 const threadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId/t/$threadId",
@@ -167,7 +173,14 @@ const threadRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   pairRoute,
-  appRoute.addChildren([graphRoute, chatsRoute, rootDetailRoute, trackerRoute, threadRoute]),
+  appRoute.addChildren([
+    graphRoute,
+    chatsRoute,
+    rootDetailRoute,
+    trackerRoute,
+    nextRoute,
+    threadRoute,
+  ]),
 ]);
 
 export function createAppRouter({
