@@ -5,7 +5,10 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   draftOf,
+  hasRunningTurn,
   modelKey,
+  modelOptions,
+  modelShortName,
   settingsPatch,
   submitPlan,
   type RunSettingsThread,
@@ -69,6 +72,48 @@ describe("modelKey", () => {
     expect(modelKey({ provider: "openrouter", id: "google/gemini-3" })).toBe(
       "openrouter/google/gemini-3",
     );
+  });
+});
+
+const LISTED = [
+  {
+    provider: "anthropic",
+    id: "claude-opus-4-5",
+    name: "Claude Opus 4.5",
+    shortName: "opus-4-5",
+    contextWindow: 200_000,
+    maxTokens: 32_000,
+    reasoning: true,
+  },
+];
+
+describe("modelShortName", () => {
+  it("uses the listed short name, else drops claude- like the server", () => {
+    expect(modelShortName({ provider: "anthropic", id: "claude-opus-4-5" }, LISTED)).toBe(
+      "opus-4-5",
+    );
+    expect(modelShortName({ provider: "anthropic", id: "claude-haiku-4" }, [])).toBe("haiku-4");
+    expect(modelShortName({ provider: "openai", id: "gpt-5" }, [])).toBe("gpt-5");
+  });
+});
+
+describe("modelOptions", () => {
+  it("lists the models, and puts an unlisted current model first", () => {
+    expect(modelOptions(null, LISTED).map((o) => o.key)).toEqual(["anthropic/claude-opus-4-5"]);
+    expect(
+      modelOptions({ provider: "openai", id: "gpt-5" }, LISTED).map((o) => [o.key, o.label]),
+    ).toEqual([
+      ["openai/gpt-5", "gpt-5"],
+      ["anthropic/claude-opus-4-5", "Claude Opus 4.5"],
+    ]);
+  });
+});
+
+describe("hasRunningTurn", () => {
+  it("is true only while a turn runs", () => {
+    expect(hasRunningTurn({ kind: "discussing" })).toBe(true);
+    expect(hasRunningTurn({ kind: "building" })).toBe(true);
+    expect(hasRunningTurn({ kind: "idle" })).toBe(false);
   });
 });
 
