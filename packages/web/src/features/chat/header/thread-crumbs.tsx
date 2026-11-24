@@ -34,7 +34,8 @@ const CRUMB_LINK =
 /**
  * W10.1: the chat header's title line on a branch, `Root › … › Parent › Current`. Ancestors are
  * muted links to their chat; the current thread is the page's `h1` and not a link. On one line:
- * ancestors shrink first, then the title truncates. Null on a root, whose header shows a plain title.
+ * ancestors shrink first, then the title truncates. An ancestor never shrinks below a few letters
+ * and an ellipsis, so no separator is left bare. Null on a root, whose header shows a plain title.
  */
 export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
   const narrow = useMediaQuery(PHONE_QUERY);
@@ -51,9 +52,7 @@ export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
                 ›
               </BreadcrumbSeparator>
             )}
-            <BreadcrumbItem
-              className={index === last ? "min-w-0 shrink" : "max-w-[40%] min-w-0 shrink-[2]"}
-            >
+            <BreadcrumbItem className={itemClass(item, index === last)}>
               <Crumb item={item} current={index === last} />
             </BreadcrumbItem>
           </Fragment>
@@ -61,6 +60,15 @@ export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
       </BreadcrumbList>
     </Breadcrumb>
   );
+}
+
+/** Titles this short never shrink; longer ancestors keep at least `min-w-14` ("Impr…"). */
+const SHORT_CRUMB = 6;
+
+function itemClass(item: CrumbItem, current: boolean): string {
+  if (current) return "min-w-0 shrink";
+  if (item.kind === "more" || item.node.title.length <= SHORT_CRUMB) return "shrink-0";
+  return "max-w-[40%] min-w-14 shrink-[2]";
 }
 
 function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
@@ -77,9 +85,9 @@ function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
       from="/p/$projectId"
       to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: node.rootId, threadId: node.id }}
-      className={cn(CRUMB_LINK, "min-w-0 truncate")}
+      className={cn(CRUMB_LINK, "max-w-full min-w-0")}
     >
-      {node.title}
+      <span className="truncate">{node.title}</span>
     </Link>
   );
 }
