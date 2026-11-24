@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
 import { FeatureRootButton } from "@/features/feature-roots/feature-root-button";
+import { ToolbarTooltip } from "./toolbar-tooltip";
 
 /** The select's value for the all-roots graph (Radix reserves the empty string). */
 const ALL_ROOTS_ITEM = "\u0000all";
@@ -25,8 +26,9 @@ function threadCountLabel(count: number): string {
 }
 
 /**
- * The bar above the graph (W8, W1): the root select fills the row, then the view and filter
- * controls (`children`), then **+** for a new root.
+ * The bar above the graph (W8, W1): the root select (as wide as its label on a wide screen, the
+ * free width on a phone), then the view and filter controls (`children`) and **+** for a new root
+ * at the end of the row.
  */
 export function GraphToolbar({
   rootId,
@@ -64,7 +66,7 @@ export function GraphToolbar({
       >
         <SelectTrigger
           aria-label="Root"
-          className="h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate"
+          className="h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate sm:max-w-md sm:flex-initial"
         >
           <SelectValue>
             <span dir="auto">{triggerLabel}</span>
@@ -72,7 +74,7 @@ export function GraphToolbar({
         </SelectTrigger>
         <SelectContent
           position="popper"
-          className="w-(--radix-select-trigger-width) max-w-[calc(100vw-1.5rem)]"
+          className="w-max max-w-[min(28rem,calc(100vw-1.5rem))] min-w-(--radix-select-trigger-width)"
         >
           <SelectItem value={ALL_ROOTS_ITEM} textValue="All roots">
             {allRootsLabel(roots)}
@@ -104,17 +106,20 @@ export function GraphToolbar({
         </SelectContent>
       </Select>
       <FeatureRootButton root={current} />
-      {children}
-      <Button
-        type="button"
-        size="icon-lg"
-        aria-label="New root"
-        title="New root"
-        className="size-10 rounded-full"
-        onClick={() => setCreating(true)}
-      >
-        <PlusIcon />
-      </Button>
+      <div className="ms-auto flex shrink-0 items-center gap-2">
+        {children}
+        <ToolbarTooltip label="New root">
+          <Button
+            type="button"
+            size="icon-lg"
+            aria-label="New root"
+            className="size-10 rounded-full"
+            onClick={() => setCreating(true)}
+          >
+            <PlusIcon />
+          </Button>
+        </ToolbarTooltip>
+      </div>
       <CreateRootDialog
         open={creating}
         onOpenChange={setCreating}
