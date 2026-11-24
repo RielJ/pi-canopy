@@ -50,7 +50,7 @@ export type SendSkills = {
   /** The run-first blocks; `undefined` when it picked none or none of them is on disk. */
   readonly prefix: string | undefined;
   /**
-   * Picked or run-first skills that will not load, in pick order: `missing` when not on disk (or
+   * Picked, run-first or `/skill:`-referenced skills that will not load, in that order: `missing` when not on disk (or
    * unreadable), `switched_off` when switched off in settings (F18).
    */
   readonly missing: readonly UnloadedSkill[];
@@ -66,6 +66,11 @@ export type SkillsAtSend = (input: {
   readonly threadId: string;
   readonly thread: ThreadDoc;
   readonly root: ThreadDoc;
+  /**
+   * The message being sent (F26): its `/skill:` names that will not load are reported in
+   * `missing` like picks. Absent: picks only.
+   */
+  readonly text?: string;
 }) => Promise<SendSkills>;
 
 export const NO_SEND_SKILLS: SendSkills = { prefix: undefined, missing: [] };
