@@ -1,0 +1,256 @@
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer } from "@/app/testing";
+import { createPlanService, type PlanService } from "@/features/plans/plan-service";
+import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
+import type { BranchService } from "@/features/threads/forks/branches";
+import { createRootService } from "@/features/threads/roots";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import {
+  appendUserMessage,
+  conversationIdOf,
+  createTestRepo,
+  type TestRepo,
+} from "@/features/threads/testing";
+import { createFeatureLauncher, FEATURE_BRIEF_ENTRY } from "./feature-launch";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TestRepo;
+const open: CanopyServer[] = [];
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "pi-canopy-feature-launch-")));
+  repo = await createTestRepo(join(dir, "repo"));
+});
+
+afterEach(async () => {
+  for (const server of open.splice(0)) await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Setup = {
+  server: CanopyServer;
+  threads: ThreadsFeature;
+  driverId: string;
+  service: (branches?: Pick<BranchService, "addBranch">) => PlanService;
+};
+
+/** A server with an Improve root and one driver in it; `service` launches its plans. */
+async function setup(): Promise<Setup> {
+  const threads = createThreadsFeature();
+  const server = await bootTestServer({ dir, features: [modelsFeature, threads] });
+  open.push(server);
+  const { harness } = server;
+  const projection = threads.projection();
+  await projection.ready();
+  const roots = createRootService({ harness, projection, context: ctx });
+  const improve = await roots.createRoot({
+    requestId: RequestIdSchema.parse("improve"),
+    title: "Improve",
+    repoPath: repo.path,
+    system: "improve",
+  });
+  if (improve.kind === "repo_invalid") throw new Error(improve.message);
+  // The project's Improve root (a project id makes FR-E8's enabled set apply).
+  const improveThread = projection.thread(improve.rootId);
+  if (improveThread === undefined) throw new Error("no improve root");
+  await harness.commit(async (tx) => {
+    const row = await tx.doc(ThreadDocs, improve.rootId, improveThread.doc);
+    row.projectId = "proj";
+  }, ctx);
+  const improveConversation = await conversationIdOf(harness, improve.rootId);
+  await appendUserMessage({
+    harness,
+    conversationId: improveConversation,
+    text: "hi",
+    timestamp: 1,
+  });
+  const driver = await threads.branches().sideQuest({
+    parentId: improve.rootId,
+    requestId: "driver",
+    title: "Driver",
+    brief: "Make search faster",
+  });
+  if (driver.kind !== "created") throw new Error(driver.kind);
+  const features = createFeatureLauncher({
+    harness,
+    projection,
+    enabledExtensions: async (projectId) => (projectId === "proj" ? ["global:enabled"] : []),
+    context: ctx,
+  });
+  return {
+    server,
+    threads,
+    driverId: driver.threadId,
+    service: (branches = threads.branches()) =>
+      createPlanService({ plans: threads.plans(), projection, branches, features }),
+  };
+}
+
+function node(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
+  return {
+    key,
+    title: `Node ${key}`,
+    brief: `Do ${key}`,
+    mode: "build",
+    dependsOn: [],
+    tags: [],
+    ...extra,
+  };
+}
+
+async function proposePlan(s: Setup, id: string, branches: PlanBranch[]): Promise<Plan> {
+  return s.threads.plans().create({
+    id,
+    threadId: s.driverId,
+    toolCallId: `call-${id}`,
+    taskId: `task-${id}`,
+    branches,
+    state: "pending",
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
+
+function doc(s: Setup, id: string) {
+  const thread = s.threads.projection().thread(id);
+  if (thread === undefined) throw new Error(`no thread ${id}`);
+  return thread.doc;
+}
+
+function featureRoots(s: Setup) {
+  return s.threads
+    .projection()
+    .threads()
+    .filter((t) => t.doc.featureOf === s.driverId);
+}
+
+const BRIEF = { title: "Faster search", text: "# Faster search\n\nGoal: search under 100 ms." };
+
+describe("feature launch (FR-I6, FR-I7)", () => {
+  it("first launch creates the feature root, branch and nodes under their parents (AC-I3)", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [
+      node("b1", { skills: ["tdd", "design"], runFirst: ["tdd"], extensions: ["global:picked"] }),
+      node("b2", {
+        parent: { kind: "branch", key: "b1" },
+        dependsOn: [{ kind: "branch", key: "b1" }],
+      }),
+    ]);
+    const result = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    if (result.kind !== "ok" || result.plan.state !== "launched") {
+      throw new Error(`not launched: ${JSON.stringify(result)}`);
+    }
+
+    const driver = doc(s, s.driverId);
+    const rootId = driver.featureRootId;
+    expect(rootId).toBeDefined();
+    expect(driver.waves).toBe(1);
+    const root = doc(s, rootId ?? "");
+    expect(root).toMatchObject({
+      kind: "head",
+      title: "Faster search",
+      featureOf: s.driverId,
+      featureBranch: "canopy/feat-faster-search",
+      repo: { path: repo.path, baseBranch: "canopy/feat-faster-search" },
+    });
+    expect(featureRoots(s)).toHaveLength(1);
+
+    // The branch exists and starts at the base branch.
+    expect(repo.git("rev-parse", "canopy/feat-faster-search")).toBe(repo.git("rev-parse", "main"));
+
+    // The HEAD's first entry is the brief.
+    const { harness } = s.server;
+    const conversationId = await conversationIdOf(harness, rootId ?? "");
+    const conversation = await harness.conversation(conversationId, ctx);
+    const page = await conversation?.entries({}, 1, undefined, ctx);
+    const first = page?.items[0];
+    expect(first?.kind).toBe(FEATURE_BRIEF_ENTRY);
+    expect(first?.model?.[0]).toMatchObject({ role: "user", content: BRIEF.text });
+
+    // Nodes under their parents, with picks stamped and autoStart set after the stamp.
+    const { b1, b2 } = result.plan.launched.threadIds;
+    const n1 = doc(s, b1 ?? "");
+    const n2 = doc(s, b2 ?? "");
+    expect(n1).toMatchObject({
+      rootId,
+      parentId: rootId,
+      skills: { picked: ["tdd", "design"], runFirst: ["tdd"] },
+      extensions: ["global:enabled", "global:picked"],
+    });
+    expect(n2).toMatchObject({
+      rootId,
+      parentId: b1,
+      dependsOn: [b1],
+      skills: { picked: [], runFirst: [] },
+      extensions: ["global:enabled"],
+    });
+  }, 30_000);
+
+  it("a later launch adds nodes to the same root and counts the wave (FR-I7)", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [node("b1")]);
+    const first = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    expect(first.kind).toBe("ok");
+    const rootId = doc(s, s.driverId).featureRootId ?? "";
+    const n1 = first.kind === "ok" && first.plan.state === "launched" ? first.plan.launched : null;
+
+    await proposePlan(s, "p2", [
+      node("b1", { parent: { kind: "thread", threadId: n1?.threadIds.b1 ?? "" } }),
+      node("b2"),
+    ]);
+    const second = await s.service().launch({ planId: "p2", requestId: "r2" });
+    expect(second.kind).toBe("ok");
+    if (second.kind !== "ok" || second.plan.state !== "launched") throw new Error("not launched");
+    expect(featureRoots(s)).toHaveLength(1);
+    expect(doc(s, s.driverId).waves).toBe(2);
+    expect(doc(s, second.plan.launched.threadIds.b1 ?? "").parentId).toBe(n1?.threadIds.b1);
+    expect(doc(s, second.plan.launched.threadIds.b2 ?? "")).toMatchObject({
+      rootId,
+      parentId: rootId,
+    });
+  }, 30_000);
+
+  it("a launch retried after a crash creates nothing new", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [node("b1"), node("b2", { parent: { kind: "branch", key: "b1" } })]);
+    const real = s.threads.branches();
+    let calls = 0;
+    const crashing: Pick<BranchService, "addBranch"> = {
+      async addBranch(input) {
+        calls += 1;
+        if (calls === 2) throw new Error("crash");
+        return real.addBranch(input);
+      },
+    };
+    await expect(
+      s.service(crashing).launch({ planId: "p1", requestId: "r1", brief: BRIEF }),
+    ).rejects.toThrow("crash");
+    const rootId = doc(s, s.driverId).featureRootId;
+    expect(doc(s, s.driverId).waves).toBeUndefined();
+
+    const retry = await s.service().launch({ planId: "p1", requestId: "r2", brief: BRIEF });
+    expect(retry.kind).toBe("ok");
+    expect(featureRoots(s)).toHaveLength(1);
+    expect(doc(s, s.driverId).featureRootId).toBe(rootId);
+    expect(doc(s, s.driverId).waves).toBe(1);
+    const nodes = s.threads
+      .projection()
+      .threads()
+      .filter((t) => t.doc.planId === "p1");
+    expect(nodes).toHaveLength(2);
+
+    // A replay of the launched plan changes nothing.
+    const replay = await s.service().launch({ planId: "p1", requestId: "r2" });
+    expect(replay.kind).toBe("ok");
+    expect(doc(s, s.driverId).waves).toBe(1);
+  }, 30_000);
+});
