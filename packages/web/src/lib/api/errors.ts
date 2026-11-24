@@ -2,6 +2,9 @@ import type { ApiError } from "@pi-canopy/shared/api/endpoints";
 
 export type ApiErrorCode = ApiError["error"]["code"];
 
+/** The threads a 409 `project_busy` lists (loop factory FR-P6). */
+export type ApiLiveThreads = NonNullable<ApiError["error"]["liveThreads"]>;
+
 /**
  * Why a request failed. `api` is a typed `ApiError` body from the server; `http` is any other
  * non-2xx response (for example a better-auth error or a proxy page); `network` means no response;
@@ -9,7 +12,14 @@ export type ApiErrorCode = ApiError["error"]["code"];
  * means the client refused to send input that fails the route's schema.
  */
 export type ApiFailure =
-  | { kind: "api"; status: number; code: ApiErrorCode; message: string }
+  | {
+      kind: "api";
+      status: number;
+      code: ApiErrorCode;
+      message: string;
+      /** `project_busy` only: the threads that block the action. */
+      liveThreads?: ApiLiveThreads;
+    }
   | { kind: "http"; status: number; message: string }
   | { kind: "network"; message: string }
   | { kind: "invalid_response"; status: number; message: string }
@@ -57,6 +67,13 @@ export function apiErrorCode(error: unknown): ApiErrorCode | null {
   return error instanceof ApiRequestError && error.failure.kind === "api"
     ? error.failure.code
     : null;
+}
+
+/** The live threads of a 409 `project_busy`, or null for any other failure. */
+export function busyLiveThreads(error: unknown): ApiLiveThreads | null {
+  if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return null;
+  if (error.failure.code !== "project_busy") return null;
+  return error.failure.liveThreads ?? [];
 }
 
 /** A message safe to show the user. */
