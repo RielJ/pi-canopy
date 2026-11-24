@@ -38,7 +38,25 @@ type ListContext = {
   readonly setExpanded: (key: string, open: boolean) => void;
   /** The live row follows a running activity group, whose spinner stands for the run. */
   readonly quietLive: boolean;
+  /** Retry, drawn on the row with key `failedKey` (the failed turn). */
+  readonly retry?: ReactNode;
+  readonly failedKey?: string;
 };
+
+/**
+ * The key of the thread's failed turn: the last row, past queued messages, when it is an error
+ * reply or a run failure. A later message means the thread moved on, so there is none.
+ */
+function failedTurnKey(rows: readonly TranscriptRow[]): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row === undefined || row.kind === "queued") continue;
+    if (row.kind === "failure") return row.key;
+    if (row.kind === "assistant" && row.message.stopReason === "error") return row.key;
+    return undefined;
+  }
+  return undefined;
+}
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 
@@ -65,7 +83,13 @@ function GroupCards({
  * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble; in the reply
  * card's bottom-right corner, on the usage line, so the reply keeps the card's full width.
  */
-function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "assistant" }> }) {
+function MessageRow({
+  row,
+  action,
+}: {
+  row: Extract<TranscriptRow, { kind: "user" | "assistant" }>;
+  action: ReactNode;
+}) {
   const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
   if (row.kind === "user") {
     return (
@@ -79,7 +103,7 @@ function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "ass
   }
   return (
     <div className={cn("group/row relative", ASSISTANT_CARD)}>
-      <StaticRow row={row} />
+      <StaticRow row={row} action={action} />
       <div className="absolute right-2 bottom-2 sm:right-3 sm:bottom-3">
         <MessageActionsMenu entryId={row.key} text={text} />
       </div>
@@ -87,10 +111,20 @@ function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "ass
   );
 }
 
-function RowBody({ row, quietLive }: { row: TranscriptRow; quietLive: boolean }) {
+function RowBody({
+  row,
+  quietLive,
+  action,
+}: {
+  row: TranscriptRow;
+  quietLive: boolean;
+  action: ReactNode;
+}) {
   if (row.kind === "live") return <LiveRow quiet={quietLive} />;
-  if (row.kind === "user" || row.kind === "assistant") return <MessageRow row={row} />;
-  return <StaticRow row={row} />;
+  if (row.kind === "user" || row.kind === "assistant") {
+    return <MessageRow row={row} action={action} />;
+  }
+  return <StaticRow row={row} action={action} />;
 }
 
 /**
@@ -122,7 +156,11 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
-      <RowBody row={row} quietLive={context.quietLive} />
+      <RowBody
+        row={row}
+        quietLive={context.quietLive}
+        action={row.key === context.failedKey ? context.retry : undefined}
+      />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
   );
@@ -210,6 +248,7 @@ export function Transcript({
   origin,
   queued,
   hash = "",
+  retry,
 }: {
   sync: ThreadSync;
   groups?: readonly ForkGroupView[];
@@ -220,6 +259,8 @@ export function Transcript({
   queued?: ReactNode;
   /** The location hash; `plan-<planId>` scrolls to that plan's card (W11.2). */
   hash?: string;
+  /** Retry for a failed thread, drawn on its failed turn; undefined unless the thread failed. */
+  retry?: ReactNode;
 }) {
   const rows = useStore(sync.store, rowsSelectorFor(sync.store));
   const placement = useMemo(
@@ -248,6 +289,7 @@ export function Transcript({
     expanded,
     setExpanded,
     quietLive: followsRunningGroup(items),
+    ...(retry === undefined ? {} : { retry, failedKey: failedTurnKey(rows) }),
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
   };
   const loaded = useStore(sync.store, (state) => state.loaded);

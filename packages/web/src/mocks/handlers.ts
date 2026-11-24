@@ -170,6 +170,8 @@ export interface MockApi {
       aborts: { threadId: string; requestId: string }[];
       /** Every valid `POST /api/threads/:id/start`, in order. */
       starts: { threadId: string; requestId: string }[];
+      /** Every valid `POST /api/threads/:id/retry`, in order. */
+      retries: { threadId: string; requestId: string }[];
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -239,6 +241,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sentMessages: [],
     aborts: [],
     starts: [],
+    retries: [],
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -612,6 +615,28 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
         if (rootId !== undefined) pushRootGraph(rootId);
       }
+      return { ok: true };
+    }),
+
+    // Retry continues a failed turn: the thread is discussing again (§Error handling).
+    mockRoute("retry", async ({ body, params }) => {
+      await wait();
+      const threadId = String(params.id);
+      state.retries.push({ threadId, requestId: body.requestId });
+      const index = state.threads.findIndex((thread) => thread.id === threadId);
+      const target = state.threads[index];
+      if (target === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such thread." });
+      }
+      if (target.status.kind !== "failed") {
+        return mockError({ status: 409, code: "conflict", message: "The thread hasn't failed." });
+      }
+      state.threads[index] = {
+        ...target,
+        status: { kind: "discussing" },
+        lastActivityAt: Date.now(),
+      };
+      pushRootGraph(target.rootId);
       return { ok: true };
     }),
 

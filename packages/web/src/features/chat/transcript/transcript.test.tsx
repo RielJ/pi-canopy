@@ -448,6 +448,62 @@ describe("Transcript", () => {
     expect(screen.getByText("Queued follow-up")).toBeInTheDocument();
   });
 
+  it("puts Retry on a failed thread's last error reply only (§Error handling)", async () => {
+    const failedReply = (seq: number, text: string) =>
+      assistantEntry(
+        seq,
+        assistantMessage({
+          content: [{ type: "text", text }],
+          stopReason: "error",
+          errorMessage: "529 overloaded",
+        }),
+      );
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "first"),
+          failedReply(2, "older failure"),
+          userEntry(3, "again"),
+          failedReply(4, "latest failure"),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "latest failure", { retry: <button type="button">Retry</button> });
+
+    const alerts = screen.getAllByRole("alert", { hidden: true });
+    expect(alerts.map((a) => a.textContent)).toEqual([
+      "The model request failed. 529 overloaded",
+      "The model request failed. 529 overloaded",
+    ]);
+    // By text: the list's `visibility: hidden` (see renderTranscript) blanks accessible names.
+    const retries = screen.getAllByText("Retry");
+    expect(retries).toHaveLength(1);
+    const latest = screen.getByText("latest failure").closest("article");
+    expect(latest).toContainElement(retries[0] ?? null);
+  });
+
+  it("shows no Retry once a later message follows the failed turn", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [
+          assistantEntry(
+            1,
+            assistantMessage({
+              content: [{ type: "text", text: "failed" }],
+              stopReason: "error",
+            }),
+          ),
+          userEntry(2, "moved on"),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "moved on", { retry: <button type="button">Retry</button> });
+
+    expect(screen.queryByText("Retry")).toBeNull();
+  });
+
   it("re-renders only the live row when a token arrives", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(

@@ -107,6 +107,23 @@ describe("Next (W11.2)", () => {
     );
   });
 
+  it("retries a Failed thread, and the row leaves", async () => {
+    const app = openNext({
+      threads: [
+        ...threads,
+        thread({
+          id: "t-flaky",
+          title: "Mock the API",
+          status: { kind: "failed", reason: "Provider returned 529 overloaded" },
+        }),
+      ],
+    });
+    const failed = await screen.findByRole("region", { name: /Failed/ });
+    await userEvent.click(within(failed).getByRole("button", { name: "Retry Mock the API" }));
+    await waitFor(() => expect(app.mock.state.retries.map((r) => r.threadId)).toEqual(["t-flaky"]));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Failed/ })).toBeNull());
+  });
+
   it("says nothing needs you, with a link to Chats", async () => {
     openNext({ threads: [threads[0]!], nextPlanRows: [] });
     expect(await screen.findByText("Nothing needs you.")).toBeTruthy();

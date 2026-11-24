@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphSubscription, useNextRows } from "@/features/sync/sync-provider";
+import { RetryTurnButton } from "@/features/chat/transcript/retry-turn";
 import { MetaLine, TrackerRowLayout } from "@/features/tracker/tracker-row";
 import { apiRequest } from "@/lib/api/client";
 import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
@@ -115,7 +116,13 @@ function NextRowItem({ row }: { row: NextRow }) {
           </>
         )
       }
-      actions={row.group === "ready" ? <StartButton row={row} /> : undefined}
+      actions={
+        row.group === "ready" ? (
+          <StartButton row={row} />
+        ) : row.group === "failed" ? (
+          <RetryTurnButton threadId={row.threadId} label={`Retry ${row.title}`} />
+        ) : undefined
+      }
     />
   );
 }

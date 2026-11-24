@@ -39,6 +39,7 @@ import { JumpBar, Outline, OutlineSheet } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
+import { RetryTurnButton } from "./transcript/retry-turn";
 import { Transcript } from "./transcript/transcript";
 import { inheritedTokens } from "./transcript/transcript-model";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
@@ -267,6 +268,11 @@ function ChatBody({
                 renderGroup={renderGroup}
                 origin={origin}
                 hash={hash}
+                retry={
+                  thread?.status.kind === "failed" ? (
+                    <RetryTurnButton threadId={threadId} />
+                  ) : undefined
+                }
                 queued={
                   queued === undefined ? undefined : (
                     <QueuedBubble threadId={threadId} view={queued} />

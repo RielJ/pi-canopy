@@ -138,7 +138,14 @@ export const ASSISTANT_CARD =
  * so a reply with no counts shows the model alone. Each figure carries its exact count in a
  * tooltip.
  */
-export function UsageFooter({ message }: { message: AssistantMessage }) {
+export function UsageFooter({
+  message,
+  action,
+}: {
+  message: AssistantMessage;
+  /** Retry on a failed turn; shown beside the error. */
+  action?: ReactNode;
+}) {
   const usage = usageOf(message);
   const figures = (
     [
@@ -151,12 +158,14 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
   return (
     // Right padding clears the reply's ⋯ menu, which sits in the card's bottom-right corner.
     <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
-      {message.stopReason === "error" || message.stopReason === "aborted" ? (
+      {message.stopReason === "error" ? (
+        <FailureBox action={action}>
+          {`The model request failed. ${message.errorMessage ?? ""}`.trim()}
+        </FailureBox>
+      ) : message.stopReason === "aborted" ? (
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />
-          {message.stopReason === "aborted"
-            ? "Stopped."
-            : `The model request failed. ${message.errorMessage ?? ""}`.trim()}
+          Stopped.
         </p>
       ) : null}
       <p aria-label="Usage" className="tabular-nums">
@@ -179,14 +188,16 @@ export function UsageFooter({ message }: { message: AssistantMessage }) {
 export const AssistantRow = memo(function AssistantRow({
   message,
   results,
+  action,
 }: {
   message: AssistantMessage;
   results: ReadonlyMap<string, ToolResultMessage>;
+  action?: ReactNode;
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3" data-role="assistant">
       <AssistantParts content={message.content} results={results} durationMs={message.durationMs} />
-      <UsageFooter message={message} />
+      <UsageFooter message={message} action={action} />
     </article>
   );
 });
@@ -208,15 +219,19 @@ export function NoticeLine({ icon: Icon, children }: { icon: LucideIcon; childre
   );
 }
 
-function FailureRow({ children }: { children: string }) {
+/**
+ * A failed turn: the error on the destructive tint, with Retry at the end when the thread can
+ * retry it. The text is the alert; the button sits outside it.
+ */
+function FailureBox({ children, action }: { children: string; action?: ReactNode }) {
   return (
-    <p
-      role="alert"
-      className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-    >
-      <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-      {children}
-    </p>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <p role="alert" className="flex min-w-0 flex-1 basis-48 items-start gap-2">
+        <CircleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+      </p>
+      {action}
+    </div>
   );
 }
 
@@ -350,14 +365,17 @@ function PulledSummaryRow({ title, summary }: { title: string; summary: string }
 /** Every row kind except `live` (the run in flight reads its own store slice). */
 export const StaticRow = memo(function StaticRow({
   row,
+  action,
 }: {
   row: Exclude<TranscriptRow, { kind: "live" }>;
+  /** Retry, on the failed turn of a failed thread (an error reply or a run failure). */
+  action?: ReactNode;
 }) {
   switch (row.kind) {
     case "user":
       return <UserRow message={row.message} />;
     case "assistant":
-      return <AssistantRow message={row.message} results={row.results} />;
+      return <AssistantRow message={row.message} results={row.results} action={action} />;
     case "notice":
       return <NoticeRow notice={row} />;
     case "gap":
@@ -367,7 +385,7 @@ export const StaticRow = memo(function StaticRow({
     case "queued":
       return <QueuedRow mode={row.mode} text={row.text} />;
     case "failure":
-      return <FailureRow>{row.text}</FailureRow>;
+      return <FailureBox action={action}>{row.text}</FailureBox>;
     case "synthesis":
       return <SynthesisRow branches={row.branches} text={row.text} />;
     case "pulled":
