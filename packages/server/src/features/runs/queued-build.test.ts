@@ -172,6 +172,17 @@ describe("queued build message (W7.2)", { timeout: 20_000 }, () => {
     const booted = await boot();
     const { b, gate } = await queueBehindRunning(booted);
     provider.enqueue(answer("beta done"));
+    // Every state B passes through: the row may drop the waiting message only once the transcript
+    // holds it, or the web shows "No messages yet." in between.
+    const projection = booted.threads.projection();
+    const states: { queued: boolean; messages: number }[] = [];
+    const unsubscribe = projection.subscribe((change) => {
+      if (change.threadId !== b) return;
+      states.push({
+        queued: projection.runtime(b).queuedMessage !== null,
+        messages: projection.thread(b)?.messageCount ?? 0,
+      });
+    });
 
     gate.release();
     await vi.waitFor(() => expect(provider.requests.length).toBe(2), { timeout: 10_000 });
@@ -179,8 +190,11 @@ describe("queued build message (W7.2)", { timeout: 20_000 }, () => {
       timeout: 10_000,
     });
 
+    unsubscribe();
     expect(await userTexts(booted, b)).toEqual(["build beta"]);
     expect((await row(booted, b)).queuedMessage).toBeUndefined();
+    expect(states.some((state) => !state.queued)).toBe(true);
+    expect(states.filter((state) => !state.queued && state.messages === 0)).toEqual([]);
     expect(booted.threads.projection().thread(b)?.doc.build).toBeDefined();
   });
 

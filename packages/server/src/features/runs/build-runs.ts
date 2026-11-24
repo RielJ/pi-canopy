@@ -236,8 +236,23 @@ export function createBuildRuns({
     return { text: pending.text, imageCount: pending.images?.length ?? 0 };
   }
 
+  /**
+   * Started builds whose input is submitted but not yet in the transcript, with the thread's message
+   * count at submit. The row keeps `queuedMessage` until the count grows, so the web never sees the
+   * row without the message before the transcript has it (W7.2).
+   */
+  const handOver = new Map<string, number>();
+
   function stopWaiting(threadId: string): void {
+    handOver.delete(threadId);
     if (waiting.delete(threadId)) changed(threadId);
+  }
+
+  function handOverIfDelivered(threadId: string): void {
+    const baseline = handOver.get(threadId);
+    if (baseline === undefined) return;
+    const thread = projection.thread(threadId);
+    if (thread === undefined || thread.messageCount > baseline) stopWaiting(threadId);
   }
 
   function changed(threadId: string): void {
@@ -387,6 +402,7 @@ export function createBuildRuns({
       cwd: ready.path,
       maxTurns: BUILD_MAX_TURNS,
     };
+    const baseline = projection.thread(item.threadId)?.messageCount ?? 0;
     const submitted = await harness.commit(async (tx) => {
       // Cancel (W7.2) can land while the worktree is made: then the item is gone and nothing starts.
       const queue = await tx.doc(BuildQueue);
@@ -406,11 +422,14 @@ export function createBuildRuns({
       await removeInTx(tx);
       return true;
     }, context);
-    stopWaiting(item.threadId);
     if (!submitted) {
+      stopWaiting(item.threadId);
       log.info({ threadId: item.threadId }, "a build was cancelled before it started");
       return { kind: "removed" };
     }
+    // The waiting message stays on the row until the transcript holds it (W7.2).
+    handOver.set(item.threadId, baseline);
+    handOverIfDelivered(item.threadId);
     if (conflicts.delete(item.threadId)) changed(item.threadId);
     log.info({ threadId: item.threadId, branch: ready.branch }, "build started");
     return { kind: "started" };
@@ -551,6 +570,8 @@ export function createBuildRuns({
       });
     }
     if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
+    if (gone) stopWaiting(change.threadId);
+    else handOverIfDelivered(change.threadId);
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
   });
 
@@ -675,7 +696,8 @@ export function createBuildRuns({
       const conflict = conflicts.has(threadId);
       return {
         queuePosition: scheduler.position(threadId),
-        queuedMessage: scheduler.has(threadId) ? (waiting.get(threadId) ?? null) : null,
+        // Kept past the start until the transcript holds the message (`handOver`).
+        queuedMessage: waiting.get(threadId) ?? null,
         // A queued retry hides the conflict; the launch clears it or sets it again.
         needsYou: conflict && !scheduler.has(threadId) ? "merge_conflict" : null,
         lastRunFailure: failures.get(threadId) ?? null,
