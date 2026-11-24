@@ -32,6 +32,8 @@ export type ModelConfig = {
   readonly maxConcurrentBuilds?: number;
   /** `config.json` `splitterModel` (`"provider/modelId"`): the Split with AI model (W10.4); unset means the thread's. */
   readonly splitterModel?: { readonly provider: string; readonly id: string };
+  /** `config.json` `files.allowSecrets`: the file viewer opens secret files (spec §8); unset means false. */
+  readonly allowSecretFiles?: boolean;
 };
 
 export type ConfigFileErrorKind = "unreadable" | "invalid_json" | "invalid_shape";
@@ -114,6 +116,7 @@ const CanopyConfigSchema = z.looseObject({
   compaction: CompactionSchema.optional(),
   maxConcurrentBuilds: z.int().min(1).max(64).optional(),
   splitterModel: z.string().refine(isModelKey, "must be provider/modelId").optional(),
+  files: z.looseObject({ allowSecrets: z.boolean().optional() }).optional(),
 });
 
 type CompactionInput = z.infer<typeof CompactionSchema>;
@@ -168,6 +171,9 @@ export async function loadModelConfig({
     ...(canopy?.splitterModel === undefined
       ? {}
       : { splitterModel: splitModelKey(canopy.splitterModel) }),
+    ...(canopy?.files?.allowSecrets === undefined
+      ? {}
+      : { allowSecretFiles: canopy.files.allowSecrets }),
   };
 }
 

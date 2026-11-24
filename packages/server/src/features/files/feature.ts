@@ -47,7 +47,8 @@ export function createFilesFeature(options: FilesFeatureOptions): ServerFeature 
   const lister = options.lister ?? createFileLister();
   return {
     name: "files",
-    routes({ api, paths }) {
+    routes({ api, paths, modelConfig }) {
+      const allowSecrets = modelConfig.allowSecretFiles ?? false;
       const protectedPaths = options.protectedPaths ?? [
         paths.configDir,
         paths.dataDir,
@@ -76,7 +77,13 @@ export function createFilesFeature(options: FilesFeatureOptions): ServerFeature 
           const worktree = thread.doc.build?.worktree;
           const inWorktree = worktree !== undefined && (await isDirectory(worktree));
           const dir = inWorktree ? worktree : repo.path;
-          const result = await readThreadFile({ dir, path, lister, protectedPaths });
+          const result = await readThreadFile({
+            dir,
+            path,
+            lister,
+            protectedPaths,
+            allowSecrets,
+          });
           switch (result.kind) {
             case "ok": {
               const { kind: _kind, ...file } = result;
@@ -87,6 +94,8 @@ export function createFilesFeature(options: FilesFeatureOptions): ServerFeature 
             }
             case "invalid":
               return apiErrorResponse({ status: 400, code: "invalid", message: result.message });
+            case "secret":
+              return apiErrorResponse({ status: 403, code: "secret", message: result.message });
             case "not_found":
               return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
             case "ambiguous":

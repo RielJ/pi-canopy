@@ -4,7 +4,7 @@
  * refusal maps to the contract's error codes.
  */
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -139,6 +139,50 @@ describe("GET /threads/:id/files", () => {
       code: "ambiguous",
       candidates: ["src/a/index.ts", "src/b/index.ts"],
     });
+  });
+
+  it("answers 403 secret for secret files at any depth, but reads id_*.pub", async () => {
+    const secrets = [".env", "src/a/.env.local", "certs/server.pem", "tls.key", "id_ed25519"];
+    for (const path of [...secrets, "keys/id_rsa.pub"]) {
+      await mkdir(join(repo, path, ".."), { recursive: true });
+      await writeFile(join(repo, path), "s3cret\n");
+    }
+    const { get, rootId } = await boot();
+    const codes = await Promise.all(
+      secrets.map(async (path) => {
+        const res = await get(file(rootId, path));
+        return [path, res.status, ApiErrorSchema.parse(res.json).error.code] as const;
+      }),
+    );
+    expect(codes).toEqual(secrets.map((path) => [path, 403, "secret"]));
+    // Suffix matching resolves first, then the check runs on the resolved path.
+    expect((await get(file(rootId, "server.pem"))).status).toBe(403);
+    const pub = await get(file(rootId, "id_rsa.pub"));
+    expect(pub.status).toBe(200);
+    expect(pub.json).toMatchObject({ path: "keys/id_rsa.pub", content: "s3cret\n" });
+  });
+
+  it("refuses a link whose target is a secret file", async () => {
+    await writeFile(join(repo, ".env"), "TOKEN=x\n");
+    git(repo, "config", "core.symlinks", "true");
+    await symlink(".env", join(repo, "notes.txt"));
+    const { get, rootId } = await boot();
+    const res = await get(file(rootId, "notes.txt"));
+    expect(res.status).toBe(403);
+    expect(ApiErrorSchema.parse(res.json).error.code).toBe("secret");
+  });
+
+  it("reads secret files when config.json files.allowSecrets is true", async () => {
+    await writeFile(join(repo, ".env"), "TOKEN=x\n");
+    await mkdir(join(dir, "config"), { recursive: true });
+    await writeFile(
+      join(dir, "config", "config.json"),
+      JSON.stringify({ files: { allowSecrets: true } }),
+    );
+    const { get, rootId } = await boot();
+    const res = await get(file(rootId, ".env"));
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ path: ".env", content: "TOKEN=x\n" });
   });
 
   it("answers 404 for an unknown thread and 400 for an empty path", async () => {
