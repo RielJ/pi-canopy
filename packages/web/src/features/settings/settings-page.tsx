@@ -1,5 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useState } from "react";
+import { DangerZone } from "./danger-zone";
 import { GlobalSettingsTab } from "./global-settings-tab";
 import { ProjectSettingsTab } from "./project-settings-tab";
 import { useProjects } from "./queries";
@@ -16,7 +17,7 @@ export interface SettingsPageProps {
 type SettingsTab = SettingsPageProps["tab"];
 
 /** `/p/:id/settings` (FR-U3): Project and Global tabs. */
-export function SettingsPage({ projectId, tab, section }: SettingsPageProps) {
+export function SettingsPage({ projectId, tab, section, onRemoved }: SettingsPageProps) {
   const [active, setActive] = useState<SettingsTab>(tab);
   const projects = useProjects();
   const project = projects.data?.projects.find((candidate) => candidate.id === projectId);
@@ -47,7 +48,9 @@ export function SettingsPage({ projectId, tab, section }: SettingsPageProps) {
           <ProjectSettingsTab
             projectId={projectId}
             focusConfig={section === "config" && tab === "project"}
-            dangerZone={null}
+            dangerZone={
+              <DangerZone projectId={projectId} onRemoved={(next) => onRemoved?.(next)} />
+            }
           />
         </TabsContent>
         <TabsContent value="global">

@@ -57,6 +57,7 @@ export async function requestJson<S extends z.ZodType>({
             status: response.status,
             code: apiError.data.error.code,
             message: apiError.data.error.message,
+            liveThreads: apiError.data.error.liveThreads,
           }
         : { kind: "http", status: response.status, message: response.statusText },
     );
