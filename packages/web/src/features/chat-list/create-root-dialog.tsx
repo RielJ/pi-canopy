@@ -86,7 +86,8 @@ export function CreateRootDialog({
       }
       // The HEAD thread's id is the root id (spec §5.2).
       await navigate({
-        to: "/r/$rootId/t/$threadId",
+        from: "/p/$projectId",
+        to: "/p/$projectId/r/$rootId/t/$threadId",
         params: { rootId: root.id, threadId: root.id },
       });
     } catch (error) {

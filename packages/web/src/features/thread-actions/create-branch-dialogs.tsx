@@ -38,7 +38,11 @@ export function useAnnounceBranch(rootId: string) {
       action: {
         label: "Open",
         onClick: () =>
-          void navigate({ to: "/r/$rootId/t/$threadId", params: { rootId, threadId } }),
+          void navigate({
+            from: "/p/$projectId",
+            to: "/p/$projectId/r/$rootId/t/$threadId",
+            params: { rootId, threadId },
+          }),
       },
     });
 }

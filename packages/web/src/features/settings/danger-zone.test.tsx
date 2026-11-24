@@ -1,9 +1,5 @@
 import { createMockApi } from "@/mocks/handlers";
-import {
-  createSettingsMockState,
-  settingsHandlers,
-  type SettingsMockState,
-} from "@/mocks/settings-mock";
+import { createSettingsMockState, type SettingsMockState } from "@/mocks/settings-mock";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -21,7 +17,7 @@ afterEach(() => {
 function renderZone(projectId: string, edit?: (state: SettingsMockState) => void) {
   const state = createSettingsMockState();
   edit?.(state);
-  server = setupServer(...settingsHandlers(state), ...createMockApi({ signedIn: true }).handlers);
+  server = setupServer(...createMockApi({ signedIn: true, settings: state }).handlers);
   server.listen({ onUnhandledFrame: "error" });
   const onRemoved = vi.fn<(next: string | null) => void>();
   render(

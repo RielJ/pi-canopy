@@ -1,9 +1,5 @@
 import { createMockApi } from "@/mocks/handlers";
-import {
-  createSettingsMockState,
-  settingsHandlers,
-  type SettingsMockState,
-} from "@/mocks/settings-mock";
+import { createSettingsMockState, type SettingsMockState } from "@/mocks/settings-mock";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,7 +26,7 @@ afterEach(() => {
 
 function renderDialog() {
   const state: SettingsMockState = createSettingsMockState();
-  server = setupServer(...settingsHandlers(state), ...createMockApi({ signedIn: true }).handlers);
+  server = setupServer(...createMockApi({ signedIn: true, settings: state }).handlers);
   server.listen({ onUnhandledFrame: "error" });
   const onAdded = vi.fn<(projectId: string) => void>();
   const onOpenChange = vi.fn<(open: boolean) => void>();

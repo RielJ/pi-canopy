@@ -1,8 +1,8 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { GraphView } from "@/features/graph/graph-view";
 
-const allRootsRoute = getRouteApi("/app/");
-const rootDetailRoute = getRouteApi("/app/r/$rootId");
+const allRootsRoute = getRouteApi("/app/p/$projectId/");
+const rootDetailRoute = getRouteApi("/app/p/$projectId/r/$rootId");
 
 /** Right-click on a card. M2's thread actions menu replaces this no-op. */
 function onThreadActions(_threadId: string) {}

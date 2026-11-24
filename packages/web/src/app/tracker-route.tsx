@@ -1,9 +1,9 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { TrackerPage } from "@/features/tracker/tracker-page";
 
-const trackerRoute = getRouteApi("/app/tracker");
+const trackerRoute = getRouteApi("/app/p/$projectId/tracker");
 
-/** `/tracker` (W11.1). */
+/** `/p/$projectId/tracker` (W11.1). */
 export function TrackerRoute() {
   const search = trackerRoute.useSearch();
   return <TrackerPage search={search} />;

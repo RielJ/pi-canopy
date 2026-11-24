@@ -1,13 +1,8 @@
 import { Markdown } from "@/features/chat/content/markdown";
 import type { GraphState } from "@/features/sync/graph-store";
 import { graphNode } from "@/mocks/graph-mock";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { renderInProject, testThreadHref } from "@/test/project-router";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { parseThreadLinkTarget, resolveThreadLink } from "./thread-link-target";
@@ -33,12 +28,7 @@ vi.mock("@/features/sync/sync-provider", () => ({
 }));
 
 async function renderMarkdown(text: string) {
-  const history = createMemoryHistory({ initialEntries: ["/"] });
-  const router = createRouter({
-    routeTree: createRootRoute({ component: () => <Markdown text={text} /> }),
-    history,
-  });
-  render(<RouterProvider router={router} />);
+  const { router, history } = renderInProject(<Markdown text={text} />);
   await waitFor(() => expect(router.state.status).toBe("idle"));
   return history;
 }
@@ -69,20 +59,20 @@ describe("Markdown thread links (W12.5)", () => {
   it("opens a thread route link in the app, with the title as tooltip", async () => {
     const history = await renderMarkdown("See [the refresh branch](/r/r1/t/t2).");
     const link = await screen.findByRole("link", { name: "the refresh branch" });
-    expect(link).toHaveAttribute("href", "/r/r1/t/t2");
+    expect(link).toHaveAttribute("href", testThreadHref("r1", "t2"));
     expect(link).toHaveAttribute("data-thread-link", "found");
     // A chat icon marks it as in-app, apart from external links; screen readers skip it.
     expect(link.querySelector("svg[data-thread-link-icon]")).toHaveAttribute("aria-hidden");
     await userEvent.hover(link);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Token refresh");
     await userEvent.click(link);
-    expect(history.location.pathname).toBe("/r/r1/t/t2");
+    expect(history.location.pathname).toBe(testThreadHref("r1", "t2"));
   });
 
   it("opens a short-id link in the app", async () => {
     await renderMarkdown("Waits on [auth](thread:84a3).");
     const link = await screen.findByRole("link", { name: "auth" });
-    expect(link).toHaveAttribute("href", "/r/r1/t/h1");
+    expect(link).toHaveAttribute("href", testThreadHref("r1", "h1"));
     await userEvent.hover(link);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Auth rewrite");
   });

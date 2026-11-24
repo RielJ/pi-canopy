@@ -53,7 +53,8 @@ export function TrackerRowLayout({
             {shortId}
           </span>
           <Link
-            to="/r/$rootId/t/$threadId"
+            from="/p/$projectId"
+            to="/p/$projectId/r/$rootId/t/$threadId"
             params={{ rootId, threadId }}
             hash={hash}
             data-row=""

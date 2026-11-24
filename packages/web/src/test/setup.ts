@@ -12,6 +12,13 @@ window.scrollTo = () => {};
 Element.prototype.scrollTo = () => {};
 // Nor `scrollIntoView`; the outline keeps its marked entry in view with it.
 Element.prototype.scrollIntoView = () => {};
+// Nor `ResizeObserver`; cmdk measures its list with it (Add project opens on `/` with no project).
+// Tests that need sizes stub their own with `vi.stubGlobal`.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 afterEach(() => {
   cleanup();

@@ -151,7 +151,12 @@ function LineageBody({
       </Section>
       <div className="flex justify-end">
         <Button asChild variant="outline" className="pointer-coarse:h-11">
-          <Link to="/r/$rootId" params={{ rootId }} search={{ focus: threadId }}>
+          <Link
+            from="/p/$projectId"
+            to="/p/$projectId/r/$rootId"
+            params={{ rootId }}
+            search={{ focus: threadId }}
+          >
             <NetworkIcon data-icon="inline-start" />
             Open in graph
           </Link>
@@ -288,7 +293,8 @@ const LINK =
 function ThreadLink({ node, className }: { node: GraphNode; className?: string }) {
   return (
     <Link
-      to="/r/$rootId/t/$threadId"
+      from="/p/$projectId"
+      to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: node.rootId, threadId: node.id }}
       className={cn(LINK, className)}
     >
@@ -346,7 +352,8 @@ function SiblingChip({ node }: { node: GraphNode }) {
   const tone = statusTone(node.status);
   return (
     <Link
-      to="/r/$rootId/t/$threadId"
+      from="/p/$projectId"
+      to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: node.rootId, threadId: node.id }}
       data-tone={tone}
       className={cn(

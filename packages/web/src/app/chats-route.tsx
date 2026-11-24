@@ -1,7 +1,7 @@
 import { ChatListPage } from "@/features/chat-list/chat-list-page";
 import { getRouteApi } from "@tanstack/react-router";
 
-const route = getRouteApi("/app/chats");
+const route = getRouteApi("/app/p/$projectId/chats");
 
 /**
  * The chat list, in its own chunk: the create-root form brings react-hook-form, its resolvers and

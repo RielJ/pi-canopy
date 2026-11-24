@@ -113,7 +113,8 @@ function ChatRow({ thread, now }: { thread: ChatListItem; now: number }) {
   const count = thread.messageCount;
   return (
     <Link
-      to="/r/$rootId/t/$threadId"
+      from="/p/$projectId"
+      to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: thread.rootId, threadId: thread.id }}
       className="flex min-h-14 flex-col gap-1.5 px-4 py-3 outline-none transition-colors focus-visible:bg-accent sm:flex-row sm:items-center sm:gap-3 [@media(hover:hover)]:hover:bg-accent/60"
     >

@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
 import { LayoutPrewarm } from "./layout-prewarm";
+import { ProjectLayout, ProjectRedirect } from "./project-routes";
 import { RoutePending } from "./route-pending";
 import { z } from "zod";
 
@@ -126,8 +127,32 @@ function validateTrackerSearch(search: Record<string, unknown>): TrackerSearch {
   return { q, status, mode, hideSettled, tag, root, sort };
 }
 
-const graphRoute = createRoute({
+/**
+ * `/` and every pre-LF path (`/chats`, `/r/…`, `/tracker`, …) open the same page under the last
+ * project used on this device (FR-P4). The redirect needs the project list, so it runs in a
+ * component under the session gate rather than in `beforeLoad`.
+ */
+const startRoute = createRoute({
   getParentRoute: () => appRoute,
+  path: "/",
+  component: ProjectRedirect,
+});
+
+const legacyRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "$",
+  component: ProjectRedirect,
+});
+
+/** Every page lives under its project (FR-P4). */
+const projectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId",
+  component: ProjectLayout,
+});
+
+const graphRoute = createRoute({
+  getParentRoute: () => projectRoute,
   path: "/",
   validateSearch: validateGraphSearch,
   component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
@@ -138,7 +163,7 @@ export interface ChatsSearch {
 }
 
 const chatsRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/chats",
   validateSearch: (search: Record<string, unknown>): ChatsSearch =>
     search.archived === true || search.archived === "true" ? { archived: true } : {},
@@ -146,55 +171,73 @@ const chatsRoute = createRoute({
 });
 
 const rootDetailRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/r/$rootId",
   validateSearch: validateGraphSearch,
   component: lazyRouteComponent(() => import("./graph-route"), "RootGraphRoute"),
 });
 
 const trackerRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/tracker",
   validateSearch: validateTrackerSearch,
   component: lazyRouteComponent(() => import("./tracker-route"), "TrackerRoute"),
 });
 
 const nextRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/next",
   component: lazyRouteComponent(() => import("./next-route"), "NextRoute"),
 });
 
 const improveRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/improve",
   component: lazyRouteComponent(() => import("./improve-route"), "ImproveRoute"),
 });
 
 /** W13.4: the chat view inside the Improve tab. The same thread also opens at `/r/…/t/…`. */
 const improveChatRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/improve/t/$threadId",
   component: lazyRouteComponent(() => import("./improve-chat-route"), "ImproveChatRoute"),
 });
 
 const threadRoute = createRoute({
-  getParentRoute: () => appRoute,
+  getParentRoute: () => projectRoute,
   path: "/r/$rootId/t/$threadId",
   component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
+});
+
+export interface SettingsSearch {
+  tab?: "global";
+}
+
+/** Project settings, or global settings with `?tab=global` (FR-U1 "Project settings"). */
+const settingsRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/settings",
+  validateSearch: (search: Record<string, unknown>): SettingsSearch =>
+    search.tab === "global" ? { tab: "global" } : {},
+  component: lazyRouteComponent(() => import("./settings-route-page"), "SettingsRoutePage"),
 });
 
 const routeTree = rootRoute.addChildren([
   pairRoute,
   appRoute.addChildren([
-    graphRoute,
-    chatsRoute,
-    rootDetailRoute,
-    trackerRoute,
-    nextRoute,
-    improveRoute,
-    improveChatRoute,
-    threadRoute,
+    startRoute,
+    legacyRoute,
+    projectRoute.addChildren([
+      graphRoute,
+      chatsRoute,
+      rootDetailRoute,
+      trackerRoute,
+      nextRoute,
+      improveRoute,
+      improveChatRoute,
+      threadRoute,
+      settingsRoute,
+    ]),
   ]),
 ]);
 

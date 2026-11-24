@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -94,7 +94,7 @@ describe("Next (W11.2)", () => {
   it("links a plan row to the plan card in the chat", async () => {
     openNext();
     const link = await screen.findByRole("link", { name: /^Web shell, Plan to review/ });
-    expect(link.getAttribute("href")).toBe("/r/r-web/t/r-web#plan-plan-1");
+    expect(link.getAttribute("href")).toBe(inProject("/r/r-web/t/r-web#plan-plan-1"));
   });
 
   it("starts a Ready thread, and the row leaves", async () => {
@@ -111,7 +111,7 @@ describe("Next (W11.2)", () => {
     openNext({ threads: [threads[0]!], nextPlanRows: [] });
     expect(await screen.findByText("Nothing needs you.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the Tracker" }).getAttribute("href")).toBe(
-      "/tracker",
+      inProject("/tracker"),
     );
   });
 });

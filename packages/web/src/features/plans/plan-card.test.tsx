@@ -1,23 +1,14 @@
 import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { renderInProject, testThreadHref } from "@/test/project-router";
+import { screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { branchCount, dependencyLabel, PlanCard } from "./plan-card";
 
 /** The launched card links into the app, so it renders inside a router. */
 async function renderInRouter(ui: ReactNode) {
-  const router = createRouter({
-    routeTree: createRootRoute({ component: () => ui }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
+  renderInProject(ui);
   return screen.findByRole("region", { name: "Plan" });
 }
 
@@ -75,6 +66,6 @@ describe("PlanCard", () => {
     expect(within(card).getByText("Launched 3 branches")).toBeTruthy();
     const links = within(card).getAllByRole("link");
     expect(links).toHaveLength(3);
-    expect(links[0]?.getAttribute("href")).toBe("/r/thread-1/t/plan-1-b1");
+    expect(links[0]?.getAttribute("href")).toBe(testThreadHref("thread-1", "plan-1-b1"));
   });
 });

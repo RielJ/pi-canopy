@@ -124,7 +124,8 @@ function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; ro
   return (
     <li>
       <Link
-        to="/r/$rootId/t/$threadId"
+        from="/p/$projectId"
+        to="/p/$projectId/r/$rootId/t/$threadId"
         params={{ rootId, threadId: branch.thread.id }}
         className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 -mx-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
