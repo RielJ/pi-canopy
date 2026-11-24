@@ -79,7 +79,7 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
 import { buildLocation } from "@/features/build/naming";
-import { BuildQueue } from "@/features/build/queue";
+import { type BuildLimits, BuildQueue, type ProjectOf } from "@/features/build/queue";
 import {
   type BuildScheduler,
   createBuildScheduler,
@@ -212,7 +212,8 @@ export function createBuildRuns({
   dataDir,
   buildExtension,
   discussExtension,
-  cap,
+  limits,
+  projectOf,
   activeRuns,
   isRunActive,
   settings,
@@ -226,7 +227,10 @@ export function createBuildRuns({
   buildExtension: Extension;
   /** The extension the build extension replaces (`canopy`, the discuss tools). */
   discussExtension: Extension;
-  cap: () => number;
+  /** Slot limits, read at every pump (FR-Q1, FR-Q2). Default: cap 2, no project limits. */
+  limits?: () => BuildLimits;
+  /** The project of a thread, for its project limit. Default: none, so only the global cap applies. */
+  projectOf?: ProjectOf;
   /** Thread ids with an active run (the run tracker). */
   activeRuns: () => Iterable<string>;
   isRunActive: (threadId: string) => boolean;
@@ -569,7 +573,8 @@ export function createBuildRuns({
     harness,
     context,
     log,
-    cap,
+    ...(limits === undefined ? {} : { limits }),
+    ...(projectOf === undefined ? {} : { projectOf }),
     runningBuilds,
     canStart: (threadId) => !isRunActive(threadId),
     launch,

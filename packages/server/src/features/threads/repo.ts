@@ -47,6 +47,20 @@ async function hasDotGit(path: string): Promise<boolean> {
   }
 }
 
+/** The checked-out branch and HEAD's short SHA; each null when unreadable (detached, no commits). */
+export async function readHead(
+  path: string,
+): Promise<{ readonly branch: string | null; readonly shortSha: string | null }> {
+  const [branch, sha] = await Promise.all([
+    git(path, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+    git(path, ["rev-parse", "--verify", "--quiet", "--short", "HEAD^{commit}"]),
+  ]);
+  return {
+    branch: branch.kind === "ok" && branch.stdout !== "" ? branch.stdout : null,
+    shortSha: sha.kind === "ok" && sha.stdout !== "" ? sha.stdout : null,
+  };
+}
+
 /** Check `repoPath` and resolve the base branch and its short SHA (FR-1). */
 export async function resolveRepo({
   repoPath,
