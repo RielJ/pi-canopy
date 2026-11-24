@@ -180,6 +180,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   const runs = createRunsFeature({
     threads,
     skillsExtension: skills.extension,
+    // F15: drop a thread's skill snapshot on every run end, aborted and failed ones too.
+    skillsRunEnded: skills.runEnded,
     skillsAtSend: skills.skillsAtSend,
     piExtensions: extensions,
     featureExtensions: [driverExtension],
@@ -196,13 +198,15 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     get: (id) => projects.service().get(id),
     settings: (id) => projects.service().settings(id),
   };
+  // One reader of a project's enabled extensions: plan launches and new drivers (F4) fix theirs.
+  const enabledExtensions = detectedEnabledExtensions({
+    projects: lazyProjects,
+    detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
+  });
   const plans = createPlansFeature({
     threads,
     projects: () => projects.service(),
-    enabledExtensions: detectedEnabledExtensions({
-      projects: lazyProjects,
-      detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
-    }),
+    enabledExtensions,
   });
   const features = [
     modelsFeature,
@@ -216,11 +220,21 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     plans,
     featureMerge.feature,
     runs,
-    createStatusFeature({ runs, limits: buildLimits.limits, projectOf }),
+    createStatusFeature({
+      runs,
+      limits: buildLimits.limits,
+      projectOf,
+      projects: () => projects.service(),
+    }),
     next,
     createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
     createFilesFeature({ threads }),
-    createImproveFeature({ threads, runs, projects: () => projects.service() }),
+    createImproveFeature({
+      threads,
+      runs,
+      projects: () => projects.service(),
+      enabledExtensions,
+    }),
   ];
   return {
     features,
