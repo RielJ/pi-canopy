@@ -1,16 +1,18 @@
+import { Toaster } from "@/components/ui/sonner";
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
   server?.close();
   server = undefined;
+  vi.unstubAllGlobals();
 });
 
 const ROOT = "root-1";
@@ -46,10 +48,12 @@ async function openThread({
   threadId = ROOT,
   threads = [thread(ROOT, { title: "Web shell" })],
   forkGroups = [],
+  completeMs,
 }: {
   threadId?: string;
   threads?: ChatListItem[];
   forkGroups?: MockForkGroup[];
+  completeMs?: number;
 } = {}) {
   const app = renderApp({
     path: `/r/${ROOT}/t/${threadId}`,
@@ -58,6 +62,7 @@ async function openThread({
       threads,
       forkGroups,
       threadViews: Object.fromEntries(threads.map((item) => [item.id, VIEW])),
+      completeMs,
     },
   });
   server = app.server;
@@ -202,6 +207,34 @@ describe("fork group card actions", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Complete Branch A" }));
     expect(await screen.findByRole("region", { name: "Fork · 1/2 settled" })).toBeVisible();
     expect(app.mock.state.forkCalls[0]).toMatchObject({ route: "complete", id: "t-a" });
+  });
+
+  it("replaces the Completing toast once the branch is Done", async () => {
+    // Sonner's Toaster reads the colour scheme; jsdom has no matchMedia.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<Toaster />);
+    await openThread({
+      threads: [
+        thread(ROOT),
+        thread("t-a", { title: "Branch A" }),
+        thread("t-b", { title: "Branch B" }),
+      ],
+      forkGroups: [
+        { id: "g1", parentId: ROOT, anchorEntryId: "2", state: "open", branchIds: ["t-a", "t-b"] },
+      ],
+      completeMs: 300,
+    });
+    const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
+    await userEvent.click(within(card).getByRole("button", { name: "Complete Branch A" }));
+    expect(await screen.findByText("Completing “Branch A”")).toBeVisible();
+
+    expect(await screen.findByText("“Branch A” is done", {}, { timeout: 3_000 })).toBeVisible();
+    expect(screen.queryByText("Completing “Branch A”")).toBeNull();
   });
 
   it("reopens a Done branch: the settled group opens again", async () => {

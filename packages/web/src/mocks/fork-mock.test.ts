@@ -29,6 +29,7 @@ function state(threads: ChatListItem[], summaries: Record<string, string>): Fork
     forkCalls: [],
     splitMs: 0,
     splitFailures: 0,
+    completeMs: 0,
     summaries,
   };
 }

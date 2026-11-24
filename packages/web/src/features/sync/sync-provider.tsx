@@ -44,7 +44,8 @@ export function SyncProvider({
   return <SyncContext value={client}>{children}</SyncContext>;
 }
 
-function useSyncClient(): SyncClient {
+/** The tab's sync client, for code that subscribes outside render (a mutation's callback). */
+export function useSyncClient(): SyncClient {
   const client = use(SyncContext);
   if (client === null) throw new Error("useSyncClient needs a <SyncProvider>");
   return client;
