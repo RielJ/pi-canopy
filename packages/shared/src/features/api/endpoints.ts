@@ -948,7 +948,7 @@ export const apiRoutes = {
     response: AckResponseSchema,
   },
   retry: {
-    milestone: "M1",
+    milestone: "later",
     method: "POST",
     path: "/threads/:id/retry",
     params: ThreadParamsSchema,
