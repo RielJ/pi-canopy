@@ -7,11 +7,11 @@
  * entry, the `RootRequests` record `feature-root:<planId>`, and `featureRootId` on the driver. A
  * retry finds the record (or the driver's `featureRootId`) and creates nothing.
  *
- * The brief: `launch` takes it from its caller (the driver's `launch_plan` call) when given, else
- * from `FeatureBriefWriter`. The default writer builds it from the driver's title, its summary when
- * it has one, and the plan. A `write_summary` turn on the driver cannot be awaited here: the
- * Launch often runs inside the driver's own `launch_plan` tool call, and `write_summary` on a
- * driver completes it (W6). See the slice report.
+ * The brief: `launch` takes it from its caller when given, else from `FeatureBriefWriter`. The
+ * default writer builds it from the driver's title, its summary when it has one, and the plan. A
+ * `write_summary` turn on the driver cannot be awaited here: the Launch often runs inside the
+ * driver's own `launch_plan` tool call, and `write_summary` on a driver completes it (W6). A
+ * model-written brief therefore has to come in as a `launch_plan` argument (F3).
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
@@ -31,6 +31,11 @@ export const FEATURE_BRIEF_ENTRY = "canopy.feature_brief";
 /**
  * A bookkeeping entry (no `model`, so the model never sees it) on a node that gets a child before
  * it has run: a branch needs an entry in its parent to anchor its fork group.
+ *
+ * Kept on purpose (F14): `ForkGroup.anchorEntryId` must name a real entry. The card's Retry Split
+ * sends it back, and Split reads it through `parseEntryId` (`threads/forks/split.ts`), which
+ * refuses anything but a positive entry id. A group on an empty parent would need a nullable
+ * anchor in the shared `ForkGroup` schema, the web placement and Split.
  */
 export const FEATURE_NODE_ANCHOR_ENTRY = "canopy.feature_node_anchor";
 
