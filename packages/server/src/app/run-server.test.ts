@@ -442,6 +442,8 @@ describe("feature roots in the live server (FR-M1, FR-M2)", { timeout: 30_000 },
       async () => {
         await booted.featureMerge.idle();
         expect(booted.featureMerge.integrationConflict(second)?.files).toEqual(["shared.txt"]);
+        // The wrapped runtime source carries the cause (criterion 5).
+        expect(booted.threads.projection().runtime(second).needsYou).toBe("merge_conflict");
       },
       { timeout: 10_000 },
     );
