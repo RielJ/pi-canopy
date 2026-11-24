@@ -1,0 +1,78 @@
+import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
+import { describe, expect, it } from "vitest";
+import { checkDriverPlan, type DriverCatalog, driverCatalog } from "./catalog";
+
+const catalog: DriverCatalog = {
+  skills: [{ name: "tdd", description: "Test first" }],
+  extensions: [{ id: "global:lint" }],
+};
+
+function node(overrides: Partial<PlanBranch> = {}): PlanBranch {
+  return {
+    key: "b1",
+    title: "API",
+    brief: "b",
+    mode: "build",
+    dependsOn: [],
+    tags: [],
+    ...overrides,
+  };
+}
+
+describe("checkDriverPlan (FR-I4)", () => {
+  const featureThreads = new Set(["t-1"]);
+
+  it("accepts enabled skills and extensions and live feature parents", () => {
+    const branches = [
+      node({ skills: ["tdd"], runFirst: ["tdd"], extensions: ["global:lint"] }),
+      node({ key: "b2", title: "UI", parent: { kind: "thread", threadId: "t-1" } }),
+    ];
+    expect(checkDriverPlan({ branches, catalog, featureThreads })).toBeNull();
+  });
+
+  it("rejects an unknown skill, naming the node (AC-I1)", () => {
+    expect(
+      checkDriverPlan({ branches: [node({ skills: ["nope"] })], catalog, featureThreads }),
+    ).toBe('"API": skill "nope" is not enabled for this project');
+  });
+
+  it("rejects an unknown extension", () => {
+    expect(
+      checkDriverPlan({ branches: [node({ extensions: ["x:y"] })], catalog, featureThreads }),
+    ).toBe('"API": extension "x:y" is not enabled for this project');
+  });
+
+  it("rejects a parent or dependency outside the feature root", () => {
+    const parent = node({ parent: { kind: "thread", threadId: "t-9" } });
+    expect(checkDriverPlan({ branches: [parent], catalog, featureThreads })).toBe(
+      '"API": parent "t-9" is not a live thread of this feature',
+    );
+    const dep = node({ dependsOn: [{ kind: "thread", threadId: "t-9" }] });
+    expect(checkDriverPlan({ branches: [dep], catalog, featureThreads })).toBe(
+      '"API": dependency "t-9" is not a live thread of this feature',
+    );
+  });
+});
+
+describe("driverCatalog", () => {
+  it("keeps only skills and extensions enabled for the project", () => {
+    const skill = (name: string, enabled: boolean) => ({
+      name,
+      description: `about ${name}`,
+      enabled,
+    });
+    const extension = (id: string) => ({ id });
+    const result = driverCatalog({
+      skills: [skill("tdd", true), skill("off", false), skill("project-off", true)],
+      extensions: [extension("global:a"), extension("global:b")],
+      settings: {
+        isSkillEnabled: (name) => name !== "project-off",
+        isExtensionEnabled: (id) => id === "global:a",
+      },
+    });
+    expect(result).toEqual({
+      skills: [{ name: "tdd", description: "about tdd" }],
+      extensions: [{ id: "global:a" }],
+    });
+  });
+});
