@@ -69,7 +69,7 @@ export function ProjectGeneralFields({
         <Field>
           <FieldLabel htmlFor={`${id}-model`}>Default model</FieldLabel>
           <Select value={draft.defaultModel} onValueChange={(value) => set("defaultModel", value)}>
-            <SelectTrigger id={`${id}-model`} className="w-full">
+            <SelectTrigger id={`${id}-model`} className="w-full text-base md:text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -93,7 +93,7 @@ export function ProjectGeneralFields({
               set("defaultMode", value === "discuss" || value === "build" ? value : INHERIT)
             }
           >
-            <SelectTrigger id={`${id}-mode`} className="w-full">
+            <SelectTrigger id={`${id}-mode`} className="w-full text-base md:text-sm">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -114,7 +114,8 @@ export function ProjectGeneralFields({
           value={draft.buildLimit}
           onChange={(event) => set("buildLimit", event.target.value)}
           aria-invalid={errors.buildLimit !== undefined}
-          className="w-28 text-base tabular-nums md:text-sm"
+          // The vertical Field stretches every child (`*:w-full`); max-width still applies.
+          className="max-w-28 text-base tabular-nums md:text-sm"
         />
         <FieldDescription>
           Builds that run at once in this project. Empty uses the global cap ({buildCap}).

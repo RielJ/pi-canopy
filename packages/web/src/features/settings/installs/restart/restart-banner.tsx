@@ -31,7 +31,7 @@ export function RestartBanner({ projectId }: { projectId: string }) {
   if (!noted && !rowNeedsRestart && !open) return null;
   return (
     <>
-      <Alert className="mt-4">
+      <Alert className="mt-2 mb-4">
         <AlertTitle>Restart to load new tools</AlertTitle>
         <AlertDescription>
           The server loads extension tools when it starts. Running threads pause and resume.

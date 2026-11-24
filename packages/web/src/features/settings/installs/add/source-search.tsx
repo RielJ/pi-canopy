@@ -115,7 +115,8 @@ export function SourceSearch({
         <SearchSkeleton />
       ) : search.data.results.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No {kind === "skill" ? "skills" : "packages"} match “{q}”.
+          No {kind === "skill" ? "skills" : "packages"} match “{q}”. Try another word, or paste a
+          source.
         </p>
       ) : (
         <ul
@@ -168,8 +169,12 @@ function SkillHit({ hit, onPick }: { hit: SkillSearchResult; onPick: () => void 
   return (
     <HitButton onPick={onPick}>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium">{hit.name}</span>
-        <span className="truncate text-xs text-muted-foreground">{hit.source}</span>
+        <span className="truncate font-medium" title={hit.name}>
+          {hit.name}
+        </span>
+        <span className="truncate text-xs text-muted-foreground" title={hit.source}>
+          {hit.source}
+        </span>
       </span>
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {count.format(hit.installs)} installs
@@ -183,7 +188,9 @@ function PackageHit({ hit, onPick }: { hit: PackageSearchResult; onPick: () => v
     <HitButton onPick={onPick}>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate font-medium">{hit.name}</span>
+          <span className="truncate font-medium" title={hit.name}>
+            {hit.name}
+          </span>
           <span className="shrink-0 text-xs text-muted-foreground">{hit.version}</span>
         </span>
         {hit.description.length > 0 ? (

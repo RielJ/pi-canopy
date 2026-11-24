@@ -22,31 +22,26 @@ export function SettingsPage({ projectId, tab, section, onRemoved }: SettingsPag
   const projects = useProjects();
   const project = projects.data?.projects.find((candidate) => candidate.id === projectId);
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] md:px-6 md:pt-8">
-      <header className="flex min-w-0 flex-col gap-0.5">
-        <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
-        {project ? (
-          <p className="truncate font-mono text-xs text-muted-foreground" title={project.path}>
-            {project.path}
-          </p>
-        ) : null}
-      </header>
+    <div className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] md:pt-6">
+      {/* The top bar already shows "Settings"; this heading is for screen readers only. */}
+      <h1 className="sr-only">Settings</h1>
       <Tabs
         value={active}
         onValueChange={(value) => setActive(value === "global" ? "global" : "project")}
         className="gap-2"
       >
-        <TabsList className="w-full sm:w-fit">
-          <TabsTrigger value="project" className="h-9 sm:px-4">
+        <TabsList className="w-full group-data-[orientation=horizontal]/tabs:h-11 sm:w-fit sm:group-data-[orientation=horizontal]/tabs:h-9">
+          <TabsTrigger value="project" className="sm:px-4">
             Project
           </TabsTrigger>
-          <TabsTrigger value="global" className="h-9 sm:px-4">
+          <TabsTrigger value="global" className="sm:px-4">
             Global
           </TabsTrigger>
         </TabsList>
         <TabsContent value="project">
           <ProjectSettingsTab
             projectId={projectId}
+            projectPath={project?.path}
             focusConfig={section === "config" && tab === "project"}
             dangerZone={
               <DangerZone projectId={projectId} onRemoved={(next) => onRemoved?.(next)} />

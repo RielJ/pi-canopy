@@ -13,7 +13,7 @@ export function InstallError({ error }: { error: unknown }) {
       {tail.length > 0 ? (
         <pre
           aria-label="Install output"
-          className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground"
+          className="max-h-48 overflow-auto overscroll-contain rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-muted-foreground"
         >
           {tail.join("\n")}
         </pre>

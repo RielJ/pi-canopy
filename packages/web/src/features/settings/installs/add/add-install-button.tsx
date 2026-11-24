@@ -19,6 +19,7 @@ export function AddInstallButton({ kind, target }: { kind: InstallKind; target: 
         type="button"
         size="sm"
         variant="outline"
+        className="h-11 md:h-7"
         data-kind={kind}
         data-scope={target.scope}
         aria-haspopup="dialog"
