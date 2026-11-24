@@ -1,19 +1,28 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
-import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ExtensionSource } from "@pi-canopy/shared/extensions/extension-view";
+import type { InstallScope, InstalledBy } from "@pi-canopy/shared/installs/install";
 import { z } from "zod";
+import { packageExtensionId } from "./package-id";
+import { listScopedPackages } from "./packages";
 
 /**
  * One extension found on disk. Detection lists and reads files only; it never runs extension code
  * (FR-E1).
  */
 export interface DetectedExtension {
-  /** Stable id: `<source>:<name>` (`package:<settings source>` for packages). */
+  /**
+   * Stable id: `<source>:<name>`; for a package `package:user:<settings source>` or
+   * `package:project:<settings source>` (install FR-32).
+   */
   readonly id: string;
   readonly path: string;
   readonly source: ExtensionSource;
+  /** The settings that own it: a package's settings file, else the folder it is in. */
+  readonly scope: InstallScope;
+  /** `canopy` for a package with a canopy install record in its scope (FR-24). */
+  readonly installedBy: InstalledBy;
   /**
    * One line about the extension: its `package.json` `description`, or the first comment at the
    * top of its file (`index.ts`/`index.js` for a folder). Absent when neither exists.
@@ -127,56 +136,43 @@ async function listDir(dir: string, source: "global" | "project"): Promise<Detec
     const path = join(dir, entry.name);
     if (entry.isFile() && EXTENSION_FILE.has(extname(entry.name))) {
       const id = `${source}:${basename(entry.name, extname(entry.name))}`;
-      found.push(withDescription({ id, path, source }, await fileDescription(path)));
+      const base = { id, path, source, scope: source, installedBy: "local" } as const;
+      found.push(withDescription(base, await fileDescription(path)));
     } else if (entry.isDirectory() && isExtensionDir(path)) {
       const id = `${source}:${entry.name}`;
-      found.push(withDescription({ id, path, source }, await dirDescription(path)));
+      const base = { id, path, source, scope: source, installedBy: "local" } as const;
+      found.push(withDescription(base, await dirDescription(path)));
     }
   }
   return found.toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
-function packageSources(settings: unknown): string[] {
-  if (typeof settings !== "object" || settings === null || !("packages" in settings)) return [];
-  const { packages } = settings;
-  if (!Array.isArray(packages)) return [];
-  const sources: string[] = [];
-  for (const item of packages) {
-    if (typeof item === "string") sources.push(item);
-    else if (typeof item === "object" && item !== null && "source" in item) {
-      if (typeof item.source === "string") sources.push(item.source);
-    }
-  }
-  return sources;
-}
-
-/** The pi packages named in `<agentDir>/settings.json`, resolved by pi's own package manager. */
-async function listPackages(agentDir: string, projectPath: string): Promise<DetectedExtension[]> {
-  let settings: unknown;
-  try {
-    settings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8"));
-  } catch {
-    return [];
-  }
-  const manager = new DefaultPackageManager({
-    cwd: projectPath,
-    agentDir,
-    settingsManager: SettingsManager.inMemory(),
-    commandOutput: "capture",
-  });
-  const found: DetectedExtension[] = [];
-  for (const source of packageSources(settings)) {
-    const path = manager.getInstalledPath(source, "user");
-    if (path === undefined) continue;
-    const description = await packageDescription(path);
-    found.push(withDescription({ id: `package:${source}`, path, source: "package" }, description));
-  }
-  return found;
+/**
+ * The pi packages named in `~/.pi/agent/settings.json` and `<project>/.pi/settings.json`, resolved
+ * by pi's own package manager per scope (install FR-32).
+ */
+async function listPackages(homeDir: string, projectPath: string): Promise<DetectedExtension[]> {
+  const packages = await listScopedPackages({ homeDir, projectPath });
+  return Promise.all(
+    packages.map(async ({ scope, source, path, installedBy }) =>
+      withDescription(
+        {
+          id: packageExtensionId({ scope, source }),
+          path,
+          source: "package",
+          scope,
+          installedBy,
+        },
+        await packageDescription(path),
+      ),
+    ),
+  );
 }
 
 /**
  * Lists the extensions in `~/.pi/agent/extensions`, `<project>/.pi/extensions`, and the pi
- * packages named in `~/.pi/agent/settings.json` (FR-E1). Reads directories only.
+ * packages named in `~/.pi/agent/settings.json` and `<project>/.pi/settings.json` (FR-E1, install
+ * FR-32). Reads directories and settings only.
  */
 export async function detectExtensions({
   homeDir,
@@ -189,7 +185,7 @@ export async function detectExtensions({
   const [global, project, packages] = await Promise.all([
     listDir(join(agentDir, "extensions"), "global"),
     listDir(join(projectPath, ".pi", "extensions"), "project"),
-    listPackages(agentDir, projectPath),
+    listPackages(homeDir, projectPath),
   ]);
   return [...global, ...project, ...packages];
 }

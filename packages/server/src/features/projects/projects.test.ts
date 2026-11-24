@@ -139,6 +139,36 @@ describe("project registry", () => {
     expect(fallback.status).toBe(200);
     expect(ProjectSettingsResponseSchema.parse(fallback.json).settings.name).toBe("renamed");
   });
+
+  it("reads old `package:<source>` extension switches as `package:user:<source>` (install §9)", async () => {
+    const repo = await createTestRepo(join(dir, "repo"));
+    const { project } = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "r", path: repo.path })).json,
+    );
+    await writeFile(
+      join(dir, "config", "config.json"),
+      JSON.stringify({ settings: { extensions: { "package:npm:a": true, "global:g": true } } }),
+    );
+    await mkdir(join(dir, "config", "projects"), { recursive: true });
+    await writeFile(
+      join(dir, "config", "projects", `${project.id}.json`),
+      JSON.stringify({
+        name: "repo",
+        baseBranch: "main",
+        extensions: { "package:npm:b": false, "package:npm:c": true, "package:user:npm:c": false },
+      }),
+    );
+
+    const global = GlobalSettingsResponseSchema.parse((await call("GET", "/settings")).json);
+    expect(global.settings.extensions).toEqual({ "package:user:npm:a": true, "global:g": true });
+    const own = ProjectSettingsResponseSchema.parse(
+      (await call("GET", `/projects/${project.id}/settings`)).json,
+    );
+    expect(own.settings.extensions).toEqual({
+      "package:user:npm:b": false,
+      "package:user:npm:c": false,
+    });
+  });
 });
 
 describe("folder browser", () => {

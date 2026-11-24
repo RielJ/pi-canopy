@@ -1,0 +1,128 @@
+{
+  "objects": [
+    {
+      "downloads": {
+        "monthly": 93199,
+        "weekly": 24085
+      },
+      "dependents": "5",
+      "updated": "2026-11-24T10:08:34.021Z",
+      "searchScore": 293.32672,
+      "package": {
+        "name": "pi-memory",
+        "keywords": [
+          "pi",
+          "pi-coding-agent",
+          "pi-package",
+          "memory",
+          "search",
+          "qmd",
+          "scratchpad",
+          "daily-log"
+        ],
+        "version": "0.4.2",
+        "description": "Pi coding agent extension for memory with qmd-powered semantic search across daily logs, long-term memory, and scratchpad",
+        "sanitized_name": "pi-memory",
+        "publisher": {
+          "email": "jayzeng@jay-zeng.com",
+          "username": "jayzeng"
+        },
+        "maintainers": [
+          {
+            "email": "jayzeng@jay-zeng.com",
+            "username": "jayzeng"
+          }
+        ],
+        "license": "MIT",
+        "date": "2026-08-11T06:16:39.543Z",
+        "links": {
+          "homepage": "https://github.com/jayzeng/pi-memory#readme",
+          "repository": "git+https://github.com/jayzeng/pi-memory.git",
+          "bugs": "https://github.com/jayzeng/pi-memory/issues",
+          "npm": "https://www.npmjs.com/package/pi-memory"
+        }
+      },
+      "score": {
+        "final": 293.32672,
+        "detail": {
+          "popularity": 1,
+          "quality": 1,
+          "maintenance": 1
+        }
+      },
+      "flags": {
+        "insecure": 0
+      }
+    },
+    {
+      "downloads": {
+        "monthly": 27727,
+        "weekly": 5536
+      },
+      "dependents": "3",
+      "updated": "2026-11-24T10:05:43.936Z",
+      "searchScore": 223.6031,
+      "package": {
+        "name": "pi-hermes-memory",
+        "keywords": [
+          "pi-package",
+          "pi-extension",
+          "memory",
+          "persistent-memory",
+          "session-search",
+          "sqlite",
+          "fts5",
+          "skills",
+          "learning-loop",
+          "agent",
+          "hermes",
+          "secret-scanning",
+          "content-scanner",
+          "correction-detection",
+          "auto-consolidation",
+          "memory-aging",
+          "context-fencing",
+          "two-tier-memory"
+        ],
+        "version": "0.11.0",
+        "description": "🧠 Persistent memory + 🔍 session search + 🛡️ secret scanning for Pi. Token-aware policy-only memory by default, SQLite FTS5 search, auto-consolidation, procedural skills. 732 tests. Ported from Hermes agent.",
+        "sanitized_name": "pi-hermes-memory",
+        "publisher": {
+          "email": "npm-oidc-no-reply@github.com",
+          "trustedPublisher": {
+            "oidcConfigId": "b86e18ab-8ac9-4409-b2f2-1523f2cb514b",
+            "id": "github"
+          },
+          "username": "GitHub Actions"
+        },
+        "maintainers": [
+          {
+            "email": "dchandrateja@gmail.com",
+            "username": "chandra447"
+          }
+        ],
+        "license": "MIT",
+        "date": "2026-11-10T23:03:21.723Z",
+        "links": {
+          "homepage": "https://github.com/chandra447/pi-hermes-memory#readme",
+          "repository": "git+https://github.com/chandra447/pi-hermes-memory.git",
+          "bugs": "https://github.com/chandra447/pi-hermes-memory/issues",
+          "npm": "https://www.npmjs.com/package/pi-hermes-memory"
+        }
+      },
+      "score": {
+        "final": 223.6031,
+        "detail": {
+          "popularity": 1,
+          "quality": 1,
+          "maintenance": 1
+        }
+      },
+      "flags": {
+        "insecure": 0
+      }
+    }
+  ],
+  "total": 14305,
+  "time": "2026-11-24T17:01:26.184Z"
+}

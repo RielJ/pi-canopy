@@ -30,6 +30,7 @@ import { projectIdOf } from "@/features/threads/views/views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { buildCatalog, enabledRefs, listExtensionViews, readLiveProjectPaths } from "./catalog";
 import { detectExtensions } from "./detect";
+import { migrateExtensionId } from "./package-id";
 import {
   createExtensionInstances,
   type ExtensionInstances,
@@ -122,7 +123,8 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
       );
       stamp(harness, projection, threadId, ids);
     }
-    const wanted = new Set(ids);
+    // A row stamped before install FR-32 may name a package as `package:<source>`.
+    const wanted = new Set(ids.map(migrateExtensionId));
     return {
       cwd: thread.doc.build?.worktree ?? project.path,
       extensions: enabledRefs(detected, (id) => wanted.has(id)),
