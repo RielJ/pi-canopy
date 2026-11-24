@@ -39,7 +39,12 @@ export function ProjectSettingsTab({
   const saveConfig = usePutProjectSettings(projectId);
   const setSwitch = useSetProjectSwitch(projectId);
   if (settings.data === undefined) {
-    return <TabStatus error={settings.isError ? settings.error : null} />;
+    return (
+      <TabStatus
+        error={settings.isError ? settings.error : null}
+        onRetry={() => void settings.refetch()}
+      />
+    );
   }
   const current = settings.data.settings;
   // Remount the forms when the server's copy changes, so they show what was saved. A switch flip
@@ -171,13 +176,19 @@ export function SaveRow({
   );
 }
 
-export function TabStatus({ error }: { error: unknown }) {
+/** A tab whose settings are loading, or failed to load with Retry. */
+export function TabStatus({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   return (
-    <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+    <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
       {error ? (
-        <p role="alert" className="text-destructive">
-          {errorMessage(error)}
-        </p>
+        <>
+          <p role="alert" className="text-center wrap-break-word text-destructive">
+            {errorMessage(error)}
+          </p>
+          <Button type="button" variant="outline" className="h-11 md:h-8" onClick={onRetry}>
+            Retry
+          </Button>
+        </>
       ) : (
         <Spinner />
       )}

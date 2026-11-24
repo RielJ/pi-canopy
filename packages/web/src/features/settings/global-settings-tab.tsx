@@ -90,7 +90,12 @@ export function GlobalSettingsTab({
   const saveConfig = usePutGlobalSettings();
   const setSwitch = useSetGlobalSwitch();
   if (settings.data === undefined) {
-    return <TabStatus error={settings.isError ? settings.error : null} />;
+    return (
+      <TabStatus
+        error={settings.isError ? settings.error : null}
+        onRetry={() => void settings.refetch()}
+      />
+    );
   }
   const current = settings.data.settings;
   const version = JSON.stringify(current);
