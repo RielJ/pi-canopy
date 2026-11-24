@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   ApiErrorSchema,
-  CreatedThreadResponseSchema,
   CreateRootResponseSchema,
   ThreadRowResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
@@ -150,29 +149,6 @@ describe("tag routes and suggest_tags (FR-11a)", () => {
       const res = await callApi(booted, "PATCH", `/threads/${rootId}`, { requestId: "t2", tags });
       expect(res.status).toBe(400);
       expect(ApiErrorSchema.parse(res.json).error.code).toBe("bad_request");
-    }
-  });
-
-  it("a fork and a side quest inherit the parent's tags but not its suggestions", async () => {
-    const booted = await boot();
-    provider.enqueue(
-      callTools(toolCall(SUGGEST_TAGS_TOOL_NAME, { tags: ["later"] })),
-      answer("ok"),
-    );
-    const rootId = await createRoot(booted, "hello");
-    await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
-    await waitIdle(booted, rootId);
-    await callApi(booted, "PATCH", `/threads/${rootId}`, { requestId: "t", tags: ["api"] });
-    for (const [path, body] of [
-      ["fork", { requestId: "f", title: "Fork" }],
-      ["side-quest", { requestId: "s", title: "Quest" }],
-    ] as const) {
-      const res = await callApi(booted, "POST", `/threads/${rootId}/${path}`, body);
-      expect(res.status).toBe(201);
-      const { threadId } = CreatedThreadResponseSchema.parse(res.json);
-      const doc = booted.threads.projection().thread(threadId)?.doc;
-      expect(doc?.tags).toEqual(["api"]);
-      expect(doc?.suggestedTags).toBeUndefined();
     }
   });
 

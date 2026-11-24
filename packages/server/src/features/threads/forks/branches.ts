@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { type ThreadMode, threadTags } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
@@ -132,8 +132,6 @@ export function branchRow(input: {
     summary: null,
     dropReason: null,
     createdAt: input.now,
-    // FR-11a: forks and side quests inherit the parent's tags (not its suggestions).
-    ...(threadTags(input.parent).length === 0 ? {} : { tags: [...threadTags(input.parent)] }),
     ...(input.execution === undefined ? {} : { settings: { buildExecution: input.execution } }),
   };
 }
