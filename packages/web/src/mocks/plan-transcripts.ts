@@ -64,6 +64,8 @@ export function improvePlanTranscript(threadId: string): {
       planBranch({
         key: "hint",
         title: "Shortcut hint in the chat list",
+        brief:
+          "Decide where the `n` hint sits in the chat list header, and how it reads on a phone.",
         mode: "discuss",
         parent: { kind: "thread", threadId: "t-build-list" },
         dependsOn: [{ kind: "branch", key: "handler" }],
@@ -71,6 +73,7 @@ export function improvePlanTranscript(threadId: string): {
       planBranch({
         key: "docs",
         title: "Document the shortcut",
+        brief: "Add `n` to the keyboard shortcuts page of the docs site.",
         parent: { kind: "thread", threadId: "t-other-project-docs", title: "Docs site refresh" },
       }),
     ],
@@ -113,10 +116,16 @@ export function planTranscripts(): {
       threadId: PLAN_THREAD_ID,
       toolCallId: "call-plan-2",
       branches: [
-        planBranch({ key: "tokens", title: "Dark colour tokens", tags: ["ui"] }),
+        planBranch({
+          key: "tokens",
+          title: "Dark colour tokens",
+          brief: "Add the dark values for every colour token in `styles.css`.",
+          tags: ["ui"],
+        }),
         planBranch({
           key: "contrast",
           title: "Contrast audit for muted text",
+          brief: "Check muted text against WCAG AA on every dark surface and list the failures.",
           mode: "discuss",
           dependsOn: [{ kind: "branch", key: "tokens" }],
         }),
@@ -140,6 +149,7 @@ export function planTranscripts(): {
       planBranch({
         key: "graph",
         title: "Graph edge colours in dark mode",
+        brief: "Pick edge and handle colours that stay readable on the dark canvas.",
         mode: "discuss",
         parent: { kind: "branch", key: "toggle" },
         dependsOn: [{ kind: "branch", key: "toggle" }, authDependency],

@@ -35,10 +35,17 @@ export function pendingPlan(overrides: Partial<Omit<PendingPlanView, "state">> =
         brief: "Add the `plans` table and a migration in `packages/server/src/db.ts`.",
         tags: ["db"],
       }),
-      planBranch({ key: "b2", title: "Plan card UI", mode: "discuss", tags: ["web", "ui"] }),
+      planBranch({
+        key: "b2",
+        title: "Plan card UI",
+        brief: "Sketch the card that lists each branch with its brief, mode and tags.",
+        mode: "discuss",
+        tags: ["web", "ui"],
+      }),
       planBranch({
         key: "b3",
         title: "Wire Launch to the server",
+        brief: "Call `POST /plans/:id/launch` and open each new thread from the card.",
         dependsOn: [
           { kind: "branch", key: "b1" },
           { kind: "thread", threadId: "thread-2", shortId: "a1b2", title: "Auth refactor" },
