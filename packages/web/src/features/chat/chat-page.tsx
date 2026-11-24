@@ -44,6 +44,7 @@ import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
+import { ScrollerContext } from "./transcript/scroller";
 import { Transcript } from "./transcript/transcript";
 import { inheritedTokens } from "./transcript/transcript-model";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
@@ -115,9 +116,18 @@ export function ChatPage({
 /** A stable empty `pulledFrom` while the thread list loads. */
 const EMPTY_IDS: readonly string[] = [];
 
-/** A side column: sticky under the app bar, as tall as the screen less the page's padding. */
-const SIDE_COLUMN =
-  "sticky top-[calc(4.5rem+env(safe-area-inset-top))] h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] w-64 shrink-0 flex-col gap-6 self-start overflow-hidden";
+/**
+ * A side column (lg+ only): as tall as the page frame, which does not scroll; its sections scroll
+ * on their own.
+ */
+const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden";
+
+/**
+ * From lg up the page does not scroll: the frame is the viewport under the app header (3.5rem bar
+ * plus its 1px border), and the chat card scrolls inside it.
+ */
+const FRAME_HEIGHT =
+  "lg:h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
 
 /**
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position.
@@ -363,8 +373,13 @@ function ChatColumns({
 }) {
   const graphInLeft = graphSide === "left";
   const leftHasContent = outline !== null || graphInLeft;
+  // The card scrolls from lg up; below lg the window does (iOS collapses its address bar and a tap
+  // on the status bar goes to the top only for the document's scroll).
+  const cardScrolls = useMediaQuery(LEFT_COLUMN_QUERY);
+  const [card, setCard] = useState<HTMLDivElement | null>(null);
+  const scroller = cardScrolls ? (card ?? undefined) : null;
   return (
-    <div className={cn(PAGE_FRAME, "flex flex-1 gap-6 md:px-4 md:py-4 lg:px-6")}>
+    <div className={cn(PAGE_FRAME, FRAME_HEIGHT, "flex flex-1 gap-6 md:px-4 md:py-4 lg:px-6")}>
       <div
         data-column="left"
         className={cn(SIDE_COLUMN, leftHasContent ? "hidden lg:flex" : "hidden xl:flex")}
@@ -373,10 +388,11 @@ function ChatColumns({
         {outline}
       </div>
       <div
+        ref={setCard}
         data-chat-card=""
-        className="flex min-w-0 flex-1 flex-col md:overflow-clip md:rounded-xl md:border md:bg-card"
+        className="flex min-w-0 flex-1 flex-col md:overflow-clip md:rounded-xl md:border md:bg-card lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain"
       >
-        {children}
+        <ScrollerContext value={scroller}>{children}</ScrollerContext>
       </div>
       <div data-column="right" className={cn(SIDE_COLUMN, "hidden xl:flex")}>
         {graphSide === "right" ? graph("right") : null}
