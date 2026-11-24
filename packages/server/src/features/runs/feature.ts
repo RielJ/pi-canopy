@@ -40,6 +40,7 @@ import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
@@ -129,6 +130,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
   let tracker: RunTracker | undefined;
   let builds: BuildRuns | undefined;
   let unsubscribe: (() => void) | undefined;
+  let stopAutoStart: (() => void) | undefined;
   // Set by `harness`, read by `routes`.
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
   let dataDir = "";
@@ -319,6 +321,35 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         },
       );
 
+      // FR-12a auto-start and W11.2 Start share one start path and idempotency key.
+      const autoStart = createAutoStart({
+        harness,
+        projection,
+        log,
+        context,
+        send: async ({ threadId, mode, requestId, text }) => {
+          if (mode === "build") return buildRuns.send(threadId, { requestId, text });
+          const gate = await buildRuns.discussGate(threadId);
+          if (gate.kind !== "ok") return gate;
+          return messages.send(threadId, { requestId, text }, gate.within);
+        },
+      });
+      stopAutoStart = autoStart.stop;
+      api.post(
+        apiRoutes.startThread.path,
+        zValidator("param", apiRoutes.startThread.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.startThread.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const result = await autoStart.start(c.req.valid("param").id);
+          if (result.kind !== "accepted") return failure(result);
+          return c.json({ ok: true } satisfies AckResponse, 202);
+        },
+      );
+
       api.post(
         apiRoutes.abort.path,
         zValidator("param", apiRoutes.abort.params, (result) =>
@@ -360,6 +391,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
       );
     },
     close() {
+      stopAutoStart?.();
       unsubscribe?.();
       builds?.stop();
       tracker?.stop();

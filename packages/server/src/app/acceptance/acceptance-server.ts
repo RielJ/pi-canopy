@@ -16,6 +16,7 @@ import { pino } from "pino";
 import WebSocket from "ws";
 import { createFilesFeature } from "@/features/files/feature";
 import { createNextFeature } from "@/features/next/feature";
+import { createPlansFeature } from "@/features/plans/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
@@ -108,6 +109,7 @@ export async function bootAcceptanceServer({
     features: [
       modelsFeature,
       threads,
+      createPlansFeature({ threads }),
       createRunsFeature({ threads, cavemanMode: "off" }),
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),

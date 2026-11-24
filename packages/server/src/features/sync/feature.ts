@@ -11,7 +11,8 @@
  *   `thread.forks` (the thread's fork group views, `forkGroupViews`) right after the first
  *   `thread.value`, then after any projection change that alters them (each flush recomputes every
  *   thread sub and sends only a list whose JSON differs from the last one sent, so a `remove`
- *   change, which no longer knows its parent, cannot be missed); `graph` sends `graph.patch` built
+ *   change, which no longer knows its parent, cannot be missed). `thread.plans` (W12) follows the
+ *   same rule, flushed on projection changes and on plan store changes; `graph` sends `graph.patch` built
  *   from projection changes (`graph.ts`). Both are coalesced per event-loop turn.
  * - Backpressure: after every send, a socket whose unwritten bytes passed `maxBufferedBytes` is
  *   closed with `WS_CLOSE.slowConsumer`; the client reconnects and resumes with `from`. Unwritten
@@ -40,6 +41,8 @@ import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { ServerFeature } from "@/app/feature";
 import type { CanopyAuth } from "@/features/auth/create-auth";
 import { getSessionFromRequest } from "@/features/auth/session";
+import type { PlanStore } from "@/features/plans/plan-store";
+import { planViews } from "@/features/plans/plan-views";
 import { forkGroupViews } from "@/features/threads/forks/fork-views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -57,7 +60,7 @@ export const DEFAULT_HEARTBEAT_MS = 30_000;
 export const DEFAULT_CLOSE_GRACE_MS = 1_000;
 
 export type SyncFeatureOptions = {
-  readonly threads: Pick<ThreadsFeature, "projection">;
+  readonly threads: Pick<ThreadsFeature, "projection" | "plans">;
   /** When set, graph subscriptions also get `next.rows` (W11.2). */
   readonly next?: Pick<NextFeature, "source">;
   readonly maxPayloadBytes?: number;
@@ -81,6 +84,8 @@ type ThreadSub = {
   removed: boolean;
   /** The JSON of the last `thread.forks` groups sent; undefined until the first one. */
   forksSent: string | undefined;
+  /** The JSON of the last `thread.plans` list sent; undefined until the first one. */
+  plansSent: string | undefined;
 };
 
 type GraphSub = {
@@ -152,6 +157,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 
     listening({ server, harness, auth, network, modelConfig, log }) {
       const projection = options.threads.projection();
+      const plans = options.threads.plans();
       const allowedHosts = new Set(network.allowedHosts);
       const trustedOrigins = new Set(network.trustedOrigins);
       const defaultModelId = modelConfig.defaultModel?.id;
@@ -171,6 +177,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const hub = createHub({
         projection,
         next,
+        plans,
         harness,
         auth,
         log,
@@ -212,11 +219,17 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       }
 
       server.on("upgrade", onUpgrade);
-      const unsubscribe = projection.subscribe(() => {
+      const unsubscribeProjection = projection.subscribe(() => {
         hub.graphChanged();
-        hub.forksChanged();
+        hub.threadSubsChanged();
       });
+      const unsubscribePlans = plans.subscribe(() => hub.threadSubsChanged());
       const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
+      const unsubscribe = () => {
+        unsubscribeProjection();
+        unsubscribePlans();
+        unsubscribeNext?.();
+      };
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
 
@@ -225,7 +238,6 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         server.off("upgrade", onUpgrade);
         clearInterval(heartbeat);
         unsubscribe();
-        unsubscribeNext?.();
         await hub.closeAll(closeGraceMs);
         await new Promise<void>((resolve) => wss.close(() => resolve()));
       };
@@ -241,6 +253,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 function createHub({
   projection,
   next,
+  plans,
   harness,
   auth,
   log,
@@ -250,6 +263,7 @@ function createHub({
 }: {
   projection: ThreadProjection;
   next: NextSource | undefined;
+  plans: PlanStore;
   harness: Harness;
   auth: CanopyAuth;
   log: Logger;
@@ -325,7 +339,7 @@ function createHub({
       client.subs.delete(key);
       return;
     }
-    await projection.ready();
+    await Promise.all([projection.ready(), plans.ready()]);
     const thread = projection.thread(topic.id);
     if (thread === undefined || thread.doc.deletedAt !== undefined) {
       send(client, errorMessage("not_found", `no thread ${topic.id}`, topic));
@@ -338,6 +352,7 @@ function createHub({
       handle: undefined,
       removed: false,
       forksSent: undefined,
+      plansSent: undefined,
     };
     client.subs.set(key, sub);
     const handle = await openThreadRelay({
@@ -350,6 +365,7 @@ function createHub({
           if (sub.removed) return;
           send(client, { type: "thread.value", id: topic.id, value });
           sendForks(client, sub);
+          sendPlans(client, sub);
         },
         ops: (ops) => {
           if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
@@ -381,6 +397,15 @@ function createHub({
     if (json === sub.forksSent) return;
     sub.forksSent = json;
     send(client, { type: "thread.forks", id: sub.topic.id, groups });
+  }
+
+  /** Send the sub's `thread.plans` if it differs from the last one sent (always, the first time). */
+  function sendPlans(client: Client, sub: ThreadSub): void {
+    const list = planViews(projection, plans.list(sub.topic.id));
+    const json = JSON.stringify(list);
+    if (json === sub.plansSent) return;
+    sub.plansSent = json;
+    send(client, { type: "thread.plans", id: sub.topic.id, plans: list });
   }
 
   async function subscribeGraph(client: Client, topic: GraphTopic): Promise<void> {
@@ -524,7 +549,8 @@ function createHub({
       });
     },
 
-    forksChanged(): void {
+    /** Fork groups or plans may have changed: re-send each thread sub's lists that differ. */
+    threadSubsChanged(): void {
       if (forksFlush !== undefined) return;
       forksFlush = setImmediate(() => {
         forksFlush = undefined;
@@ -533,6 +559,7 @@ function createHub({
             // Before its first thread.value a sub has sent nothing; that value sends the first list.
             if (sub.kind !== "thread" || sub.removed || sub.forksSent === undefined) continue;
             sendForks(client, sub);
+            sendPlans(client, sub);
           }
         }
       });
