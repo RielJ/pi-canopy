@@ -13,6 +13,7 @@ import { createFilesFeature } from "@/features/files/feature";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
+import { createProjectsFeature } from "@/features/projects/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createThreadsFeature } from "@/features/threads/feature";
@@ -62,6 +63,7 @@ export async function runServer({
     features: [
       modelsFeature,
       threads,
+      createProjectsFeature({ threads }),
       createPlansFeature({ threads }),
       runs,
       next,

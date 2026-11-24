@@ -6,6 +6,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type GlobalSettings, GlobalSettingsSchema } from "@pi-canopy/shared/projects/settings";
+import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 
 /**
@@ -29,6 +31,8 @@ export type ServerPaths = {
   readonly authSecret: string;
   /** `<configDir>/config.json`. */
   readonly configJson: string;
+  /** `<configDir>/projects`: one `<projectId>.json` settings file per project (FR-P8). */
+  readonly projectSettingsDir: string;
 };
 
 export function serverPathsFor({
@@ -46,6 +50,7 @@ export function serverPathsFor({
     logsDir: join(dataDir, "logs"),
     authSecret: join(configDir, "auth-secret"),
     configJson: join(configDir, "config.json"),
+    projectSettingsDir: join(configDir, "projects"),
   };
 }
 
@@ -139,6 +144,77 @@ export function networkConfigFor({
     allowedHosts: hosts,
     trustedOrigins: [...new Set([...served, ...trustedOrigins])],
   };
+}
+
+/** The `config.json` key that holds the global settings (FR-P9). Other keys belong to other features. */
+export const GLOBAL_SETTINGS_KEY = "settings";
+
+export type GlobalSettingsRead =
+  | { readonly kind: "ok"; readonly settings: GlobalSettings }
+  /** The file or its `settings` key is unreadable; `settings` holds the defaults. */
+  | { readonly kind: "invalid"; readonly settings: GlobalSettings; readonly message: string };
+
+async function readConfigObject(path: string): Promise<Record<string, unknown>> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
+    throw error;
+  }
+  const json: unknown = JSON.parse(text);
+  const parsed = z.record(z.string(), z.unknown()).safeParse(json);
+  if (!parsed.success) throw new ServerConfigError(`${path} is not a JSON object`);
+  return parsed.data;
+}
+
+/** Global settings from `config.json` `settings`. A bad file is reported, never thrown. */
+export async function readGlobalSettings({
+  paths,
+}: {
+  paths: Pick<ServerPaths, "configJson">;
+}): Promise<GlobalSettingsRead> {
+  const defaults = GlobalSettingsSchema.parse({});
+  let config: Record<string, unknown>;
+  try {
+    config = await readConfigObject(paths.configJson);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { kind: "invalid", settings: defaults, message: `${paths.configJson}: ${message}` };
+  }
+  const parsed = GlobalSettingsSchema.safeParse(config[GLOBAL_SETTINGS_KEY] ?? {});
+  if (parsed.success) return { kind: "ok", settings: parsed.data };
+  const keys = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+  return {
+    kind: "invalid",
+    settings: defaults,
+    message: `${paths.configJson} has invalid settings: ${keys}`,
+  };
+}
+
+/**
+ * Replace `config.json` `settings`, keeping every other key. Written atomically. A file that is not
+ * a JSON object throws {@link ServerConfigError}: overwriting it would lose the user's other keys.
+ */
+export async function writeGlobalSettings({
+  paths,
+  settings,
+}: {
+  paths: Pick<ServerPaths, "configJson" | "configDir">;
+  settings: GlobalSettings;
+}): Promise<GlobalSettings> {
+  const checked = GlobalSettingsSchema.parse(settings);
+  let config: Record<string, unknown>;
+  try {
+    config = await readConfigObject(paths.configJson);
+  } catch (error) {
+    if (error instanceof ServerConfigError) throw error;
+    throw new ServerConfigError(`${paths.configJson} is not valid JSON`);
+  }
+  await mkdir(paths.configDir, { recursive: true, mode: DIR_MODE });
+  const next = { ...config, [GLOBAL_SETTINGS_KEY]: checked };
+  await writeFileAtomic(paths.configJson, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  return checked;
 }
 
 /** `config.json` values, with `$PI_CANOPY_PORT` winning over `port`. */
