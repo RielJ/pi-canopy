@@ -29,8 +29,9 @@ export function TagChip({
 }
 
 /**
- * An agent suggestion (FR-11a): a dashed chip. `+` accepts it, `×` dismisses it. Without the
- * handlers it only shows the tag (the phone header, which opens the editor instead).
+ * An agent suggestion (FR-11a): a dashed chip split in two buttons by a dashed rule. `+ tag`
+ * accepts it, `×` dismisses it. Without the handlers it only shows the tag (the phone header,
+ * which opens the editor instead).
  */
 export function SuggestionChip({
   tag,
@@ -70,6 +71,7 @@ export function SuggestionChip({
             disabled={disabled}
             onClick={onDismiss}
             hit="end"
+            className="ml-0.5 rounded-l-none border-l border-dashed border-muted-foreground/50 pl-0.5 pointer-coarse:min-w-[30px]"
           >
             <XIcon />
           </ChipButton>
@@ -86,17 +88,17 @@ export function SuggestionChip({
 
 /**
  * Where a chip button's touch area grows: every side, or every side but the one it shares with
- * the chip's other button, so the two never overlap.
+ * the chip's other button, so the two never overlap. 14 px on a 16 px button makes 44 px.
  */
 const HIT = {
-  all: "pointer-coarse:after:-inset-3",
+  all: "pointer-coarse:after:-inset-3.5",
   start:
-    "pointer-coarse:after:-inset-y-3 pointer-coarse:after:-left-3 pointer-coarse:after:right-0",
-  end: "pointer-coarse:after:-inset-y-3 pointer-coarse:after:left-0 pointer-coarse:after:-right-3",
+    "pointer-coarse:after:-inset-y-3.5 pointer-coarse:after:-left-3.5 pointer-coarse:after:right-0",
+  end: "pointer-coarse:after:-inset-y-3.5 pointer-coarse:after:left-0 pointer-coarse:after:-right-3.5",
 } as const;
 
 /**
- * A button inside a chip. On coarse pointers an `after:` box stretches its hit area by 12 px,
+ * A button inside a chip. On coarse pointers an `after:` box stretches its hit area to 44 px,
  * so the chip stays 20 px tall. The chip must not clip it (`overflow-visible`).
  */
 function ChipButton({

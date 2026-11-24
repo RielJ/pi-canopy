@@ -221,7 +221,8 @@ export function MessageActionsMenu({ entryId, text }: { entryId: string; text: s
           <EllipsisIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-52">
+      {/* Keep the menu off the screen edge when the trigger sits at a phone's right margin. */}
+      <DropdownMenuContent align="start" collisionPadding={8} className="w-52">
         <DropdownMenuItem
           onSelect={() =>
             actions.openDialog({ kind: "fork", anchor: { entryId, text } }, trigger.current)
