@@ -15,6 +15,7 @@
 import { type Plan, type PlanBranch, planBranchParent } from "@pi-canopy/shared/threads/plan";
 import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
 import type { BranchService } from "@/features/threads/forks/branches";
+import { withParentTitles } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { PlanStore } from "./plan-store";
 
@@ -240,9 +241,14 @@ export function createPlanService({
         }
         const problem = threadDependencyProblem(targetRootId(plan), next);
         if (problem !== null) return { kind: "conflict", message: problem };
+        // F52: a thread parent's title comes from the thread list, as on create, never the client.
+        const branchList = withParentTitles({
+          branches: next,
+          titleOf: (id) => projection.thread(id)?.doc.title,
+        });
         return {
           kind: "ok",
-          plan: await plans.put({ ...plan, branches: next, updatedAt: now() }),
+          plan: await plans.put({ ...plan, branches: branchList, updatedAt: now() }),
         };
       }),
 

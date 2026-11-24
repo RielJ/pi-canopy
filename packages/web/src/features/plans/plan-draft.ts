@@ -8,6 +8,12 @@ import {
   type PlanDependency,
 } from "@pi-canopy/shared/threads/plan";
 
+/**
+ * Branch fields Edit plan has no control for (F52). Save sends them back as they came; only
+ * removing a branch changes them (`removeBranch`). A field the branch did not have stays absent.
+ */
+type CarriedFields = Pick<PlanBranchInput, "parent" | "skills" | "runFirst" | "extensions">;
+
 /** One branch in Edit plan (W12.2). Tags stay as typed until Save. */
 export type BranchDraft = {
   readonly key: string;
@@ -16,7 +22,17 @@ export type BranchDraft = {
   readonly mode: ThreadMode;
   readonly dependsOn: readonly PlanDependency[];
   readonly tagsText: string;
+  readonly carried: CarriedFields;
 };
+
+function carriedFields({ parent, skills, runFirst, extensions }: PlanBranchView): CarriedFields {
+  return {
+    ...(parent === undefined ? {} : { parent }),
+    ...(skills === undefined ? {} : { skills }),
+    ...(runFirst === undefined ? {} : { runFirst }),
+    ...(extensions === undefined ? {} : { extensions }),
+  };
+}
 
 export function draftFromBranches(branches: readonly PlanBranchView[]): BranchDraft[] {
   return branches.map((branch) => ({
@@ -30,6 +46,7 @@ export function draftFromBranches(branches: readonly PlanBranchView[]): BranchDr
         : { kind: "thread", threadId: dep.threadId },
     ),
     tagsText: branch.tags.join(", "),
+    carried: carriedFields(branch),
   }));
 }
 
@@ -65,6 +82,7 @@ export function newBranch(drafts: readonly BranchDraft[]): BranchDraft {
     mode: "discuss",
     dependsOn: [],
     tagsText: "",
+    carried: {},
   };
 }
 
@@ -72,20 +90,33 @@ export function canAddBranch(drafts: readonly BranchDraft[]): boolean {
   return drafts.length < MAX_PLAN_BRANCHES;
 }
 
-/** Removes a branch, and every other branch's dependency on it. */
+/**
+ * Removes a branch, and every other branch's dependency on it. A branch whose parent was the
+ * removed one moves under the removed branch's parent (HEAD when it had none), which is earlier in
+ * the plan, so the parent check still passes.
+ */
 export function removeBranch(drafts: readonly BranchDraft[], key: string): BranchDraft[] {
   const removed: PlanDependency = { kind: "branch", key };
+  const parentOfRemoved = drafts.find((draft) => draft.key === key)?.carried.parent ?? {
+    kind: "head",
+  };
   return drafts
     .filter((draft) => draft.key !== key)
-    .map((draft) => ({
-      ...draft,
-      dependsOn: draft.dependsOn.filter((dep) => !sameDependency(dep, removed)),
-    }));
+    .map((draft) => {
+      const { parent } = draft.carried;
+      const orphaned = parent?.kind === "branch" && parent.key === key;
+      return {
+        ...draft,
+        dependsOn: draft.dependsOn.filter((dep) => !sameDependency(dep, removed)),
+        carried: orphaned ? { ...draft.carried, parent: parentOfRemoved } : draft.carried,
+      };
+    });
 }
 
 export function toInput(drafts: readonly BranchDraft[]): PlanBranchInput[] {
-  return drafts.map(({ tagsText, ...branch }) => ({
+  return drafts.map(({ tagsText, carried, ...branch }) => ({
     ...branch,
+    ...carried,
     dependsOn: [...branch.dependsOn],
     tags: splitTags(tagsText),
   }));
@@ -127,6 +158,10 @@ const FIELD_NAMES: Record<string, string> = {
   dependsOn: "dependencies",
   tags: "tags",
   key: "key",
+  parent: "parent",
+  skills: "skills",
+  runFirst: "run-first skills",
+  extensions: "extensions",
 };
 
 function capitalize(text: string): string {

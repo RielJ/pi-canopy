@@ -1,6 +1,8 @@
 import { createMockApi } from "@/mocks/handlers";
-import { pendingPlan } from "@/mocks/plans-mock";
+import { pendingPlan, planBranch } from "@/mocks/plans-mock";
+import { UpdatePlanRequestSchema } from "@pi-canopy/shared/api/endpoints";
 import type { PendingPlanView } from "@pi-canopy/shared/api/views";
+import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -41,8 +43,7 @@ const THREADS = [
   { id: "thread-3", title: "Docs pass", shortId: "c3d4" },
 ];
 
-function setup() {
-  const plan = pending();
+function setup(plan = pending()) {
   const mock = createMockApi({ signedIn: true, threadPlans: { [plan.threadId]: [plan] } });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
@@ -53,7 +54,11 @@ function setup() {
     </QueryClientProvider>,
   );
   const saved = () => mock.state.threadPlans[plan.threadId]?.[0];
-  return { onClose, saved };
+  const bodies: unknown[] = [];
+  server.events.on("request:start", async ({ request }) => {
+    if (request.method === "PUT") bodies.push(await request.clone().json());
+  });
+  return { onClose, saved, bodies };
 }
 
 const branchSet = (n: number) => screen.getByRole("group", { name: `Branch ${n}` });
@@ -115,6 +120,36 @@ describe("PlanEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/^Branch 2 brief:/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("F52: keeps each branch's parent, skills, runFirst and extensions through edit and save", async () => {
+    const branches = [
+      planBranch({
+        key: "b1",
+        title: "Under a thread",
+        parent: { kind: "thread", threadId: "thread-2", title: "Auth refactor" },
+        skills: ["tdd", "design"],
+        runFirst: ["tdd"],
+        extensions: ["npm:pi-lens"],
+      }),
+      planBranch({ key: "b2", title: "Under b1", parent: { kind: "branch", key: "b1" } }),
+      planBranch({ key: "b3", title: "Under HEAD", parent: { kind: "head" }, skills: [] }),
+    ];
+    const { onClose, saved, bodies } = setup({ ...pending(), branches });
+    await userEvent.type(within(branchSet(2)).getByLabelText("Title"), " v2");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const sent = UpdatePlanRequestSchema.parse(bodies[0]).branches;
+    const kept = ({ key, parent, skills, runFirst, extensions }: PlanBranchInput) => ({
+      key,
+      parent,
+      skills,
+      runFirst,
+      extensions,
+    });
+    expect(sent.map(kept)).toEqual(branches.map(kept));
+    expect(saved()?.branches.map(kept)).toEqual(branches.map(kept));
+    expect(sent[1]?.title).toBe("Under b1 v2");
   });
 
   it("Cancel closes without saving", async () => {

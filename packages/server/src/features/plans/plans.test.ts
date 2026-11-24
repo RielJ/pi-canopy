@@ -203,6 +203,49 @@ describe("PUT /plans/:id, discard and restore", () => {
     });
   });
 
+  it("F52: keeps parent, skills, runFirst and extensions as sent, with thread parent titles from the server", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [
+      branch("b1", { skills: ["tdd"], extensions: ["npm:pi-lens"] }),
+      branch("b2"),
+    ]);
+    const sent: PlanBranch[] = [
+      branch("b1", {
+        parent: { kind: "thread", threadId: rootId, title: "Stale name" },
+        skills: ["tdd", "design"],
+        runFirst: ["tdd"],
+        extensions: ["npm:pi-lens"],
+      }),
+      branch("b2", { parent: { kind: "branch", key: "b1" }, skills: [] }),
+      branch("b3", { parent: { kind: "thread", threadId: rootId } }),
+      branch("b4", { parent: { kind: "head" } }),
+    ];
+    const res = await call(booted, "PUT", "/plans/plan-1", { requestId: "e1", branches: sent });
+    expect(res.status).toBe(200);
+    const rootParent = { kind: "thread", threadId: rootId, title: "Root" } as const;
+    const expected: PlanBranch[] = sent.map((sentBranch) =>
+      sentBranch.parent?.kind === "thread" ? { ...sentBranch, parent: rootParent } : sentBranch,
+    );
+    expect(booted.threads.plans().get("plan-1")?.branches).toEqual(expected);
+    const carried = ({ parent, skills, runFirst, extensions }: PlanBranch) => ({
+      parent,
+      skills,
+      runFirst,
+      extensions,
+    });
+    const { plan } = PlanResponseSchema.parse(res.json);
+    expect(plan.branches.map(carried)).toEqual(expected.map(carried));
+
+    // Branches are replaced whole: a field the request leaves out is gone.
+    const bare = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e2",
+      branches: [branch("b1")],
+    });
+    expect(bare.status).toBe(200);
+    expect(booted.threads.plans().get("plan-1")?.branches).toEqual([branch("b1")]);
+  });
+
   it("discards and restores, each a no-op when repeated; a discarded plan cannot be edited", async () => {
     const booted = await boot();
     const rootId = await root(booted);
