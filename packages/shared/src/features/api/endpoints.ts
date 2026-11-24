@@ -66,6 +66,11 @@ export const ApiErrorSchema = z.object({
       "invalid",
       /** 409: a file path's suffix matches more than one file; see `candidates` (W10.7). */
       "ambiguous",
+      /**
+       * 403: the file viewer hides a secret file (§8): `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`,
+       * `*.pfx`, `id_*` (not `id_*.pub`), at any depth, unless `config.json` `files.allowSecrets`.
+       */
+      "secret",
       "internal",
     ]),
     message: z.string(),
@@ -304,7 +309,12 @@ export const CompactRequestSchema = z.object({
 });
 export type CompactRequest = z.infer<typeof CompactRequestSchema>;
 
-/** M1. POST /threads/:id/abort (FR-22). */
+/**
+ * M1. POST /threads/:id/abort (FR-22). Stops the thread's run, and also cancels its queued build
+ * (W7.2): the queue item and its waiting message (`ChatListItem.queuedMessage`) are removed, and the
+ * thread goes back to its status without the queue (idle when nothing runs). The queued message is
+ * never written to the transcript. One call does both; on a thread with neither it is a no-op.
+ */
 export const AbortRequestSchema = z.object({ requestId: RequestIdSchema });
 export type AbortRequest = z.infer<typeof AbortRequestSchema>;
 
@@ -336,7 +346,13 @@ export type FileQuery = z.infer<typeof FileQuerySchema>;
  * - `path`: the resolved repo-relative path.
  * - `content`: UTF-8 text, cut at 512 KB (`truncated`); empty when `binary`.
  * - `size`: the file's full size in bytes.
- * - `source`: `worktree` when the thread has a build worktree, else `repo` (the root's checkout).
+ * - `source`: where it was read from.
+ *   - `worktree`: the thread's build worktree.
+ *   - `repo`: the root's checkout (the thread never had a build).
+ *   - `branch`: a build thread whose worktree was removed (Done, Dropped): `git show <branch>:<path>`,
+ *     suffix matches over `git ls-tree -r <branch>`. `size` is the blob's size.
+ *   - `root`: that branch is gone too, so this is the root's checkout, the current version, not the
+ *     thread's ("Showing the current version; this thread's branch no longer exists.").
  */
 export const FileViewSchema = z.object({
   path: z.string(),
@@ -344,7 +360,7 @@ export const FileViewSchema = z.object({
   truncated: z.boolean(),
   binary: z.boolean(),
   size: z.int().min(0),
-  source: z.enum(["worktree", "repo"]),
+  source: z.enum(["worktree", "repo", "branch", "root"]),
 });
 export type FileView = z.infer<typeof FileViewSchema>;
 

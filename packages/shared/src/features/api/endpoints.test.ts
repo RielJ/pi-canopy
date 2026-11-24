@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   AbortRequestSchema,
   AckResponseSchema,
@@ -396,6 +396,31 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
       size: 0,
       source: "disk",
     },
+  },
+  {
+    name: "FileView (retired build: branch, then root)",
+    schema: z.array(FileViewSchema),
+    valid: ["branch", "root"].map((source) => ({
+      path: "a.ts",
+      content: "",
+      truncated: false,
+      binary: false,
+      size: 0,
+      source,
+    })),
+    invalid: [{ path: "a.ts", content: "", truncated: false, binary: false, size: 0 }],
+  },
+  {
+    name: "ApiError (secret)",
+    schema: ApiErrorSchema,
+    valid: { error: { code: "secret", message: "Hidden: this file may contain secrets" } },
+    invalid: { error: { code: "forbidden", message: "no" } },
+  },
+  {
+    name: "ChatListItem queuedMessage",
+    schema: ChatListItemSchema,
+    valid: { ...chat, queuedMessage: { text: "Build it", imageCount: 1 } },
+    invalid: { ...chat, queuedMessage: { text: "Build it", imageCount: -1 } },
   },
   {
     name: "ApiError (ambiguous with candidates)",

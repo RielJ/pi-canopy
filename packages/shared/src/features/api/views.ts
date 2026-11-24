@@ -41,6 +41,18 @@ export const CompletionViewSchema = z.discriminatedUnion("state", [
 ]);
 export type CompletionView = z.infer<typeof CompletionViewSchema>;
 
+/**
+ * A build message waiting for its run (W7.2): the text and how many images were attached. The chat
+ * shows it as a dimmed user bubble with "Queued #n" (the status) and Cancel (`POST
+ * /threads/:id/abort`). When the run starts the server submits it as the normal first message of the
+ * run, and the thread's row no longer carries it, so there is never a duplicate.
+ */
+export const QueuedMessageSchema = z.object({
+  text: z.string(),
+  imageCount: z.int().min(0),
+});
+export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
+
 /** One root in `GET /roots` (W1, FR-1), with summary counts. */
 export const RootSummarySchema = z.object({
   id: z.string(),
@@ -77,6 +89,12 @@ export const ChatListItemSchema = z.object({
    * proposal's. Absent while none exists, including while a side quest's brief is being written.
    */
   brief: z.string().optional(),
+  /**
+   * The build message waiting in the queue (W7.2), queued or off-queue (W10.3). Present only while
+   * the build waits; absent once its run starts, after Cancel, and on every other thread. Not on the
+   * graph topic: refetch `GET /threads` after a build send and when the live status leaves `queued`.
+   */
+  queuedMessage: QueuedMessageSchema.optional(),
   /** Threads this one waits on (FR-11): any live thread in the same root. */
   dependsOn: z.array(z.string()),
   /** Threads whose summaries this thread pulled as `canopy.pulled_summary` entries (W10.2). */
