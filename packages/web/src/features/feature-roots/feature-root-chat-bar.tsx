@@ -30,7 +30,10 @@ export function FeatureRootChatBar({ threadId, rootId }: { threadId: string; roo
   return null;
 }
 
-/** The feature root bar as a strip across the chat. */
+/**
+ * The feature root bar as one compact bordered row inside the chat column, so its edges match the
+ * header rule, the messages and the composer. No tinted band: the header's rule is the only rule.
+ */
 export function FeatureRootStrip({
   rootId,
   feature,
@@ -40,10 +43,9 @@ export function FeatureRootStrip({
 }) {
   const actions = useFeatureRootActions(rootId);
   return (
-    <section aria-label="Feature branch" className="border-b bg-card">
-      {/* The chat column's width, so the strip lines up with the top bar and the transcript. */}
-      <div className="mx-auto w-full max-w-3xl px-4 py-3">
-        <FeatureRootDetails feature={feature} actions={actions} />
+    <section aria-label="Feature branch" className="mx-auto w-full max-w-3xl px-4 pt-3">
+      <div className="rounded-xl border px-4 py-2.5">
+        <FeatureRootDetails feature={feature} actions={actions} layout="row" />
       </div>
     </section>
   );

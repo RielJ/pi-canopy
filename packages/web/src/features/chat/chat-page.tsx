@@ -260,7 +260,10 @@ function ChatBody({
               />
               <FeatureRootChatBar threadId={threadId} rootId={rootId} />
               {strip === undefined || strip === null ? null : (
-                <div className="mx-auto w-full max-w-3xl border-b px-4 py-3">{strip}</div>
+                <div className="mx-auto w-full max-w-3xl px-4">
+                  {/* The rule spans the content edges, like the header's. */}
+                  <div className="border-b py-3">{strip}</div>
+                </div>
               )}
               <Transcript
                 sync={sync}

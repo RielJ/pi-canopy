@@ -4,7 +4,6 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitForkIcon, SignpostIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import { NoticeLine } from "../transcript/message-rows";
 
 /**
  * What a draft branch shows of its brief (W5.1): the text, `pending` while the parent agent is
@@ -30,7 +29,8 @@ export function canStartBranch(thread: ChatListItem | undefined): boolean {
 
 /**
  * The system line at the top of a branch (spec §1): "Forked from <parent>" or "Side quest from
- * <parent>", the parent's title linking back to it, then a draft branch's brief (W5.1). Undefined
+ * <parent>", the parent's title linking back to it, then a draft branch's brief (W5.1). One quiet
+ * line with no divider rules, since the header's rule sits just above it. Undefined
  * for a HEAD, or while the thread list that names the parent is loading. While a brief is pending
  * the thread list is polled, because no socket message announces the brief.
  */
@@ -47,19 +47,26 @@ export function useOriginNotice(threadId: string): ReactNode {
   const parent = threads?.find((item) => item.id === parentId);
   const parentTitle = parent?.title ?? "the parent chat";
   const sideQuest = thread.kind === "side_quest";
+  const Icon = sideQuest ? SignpostIcon : GitForkIcon;
   return (
     <>
-      <NoticeLine icon={sideQuest ? SignpostIcon : GitForkIcon}>
-        {sideQuest ? "Side quest from " : "Forked from "}
-        <Link
-          from="/p/$projectId"
-          to="/p/$projectId/r/$rootId/t/$threadId"
-          params={{ rootId: thread.rootId, threadId: parentId }}
-          className="font-medium text-foreground underline-offset-3 hover:underline"
-        >
-          {parentTitle}
-        </Link>
-      </NoticeLine>
+      <p
+        data-role="origin"
+        className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground"
+      >
+        <Icon aria-hidden className="mt-px size-3.5 shrink-0" />
+        <span className="min-w-0 text-pretty wrap-anywhere">
+          {sideQuest ? "Side quest from " : "Forked from "}
+          <Link
+            from="/p/$projectId"
+            to="/p/$projectId/r/$rootId/t/$threadId"
+            params={{ rootId: thread.rootId, threadId: parentId }}
+            className="font-medium text-foreground underline-offset-3 hover:underline"
+          >
+            {parentTitle}
+          </Link>
+        </span>
+      </p>
       <BranchBrief state={briefState(thread)} parentTitle={parent?.title ?? "The parent chat"} />
     </>
   );

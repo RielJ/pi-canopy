@@ -3,7 +3,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagEditTrigger, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
-import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
+import { ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,8 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
  * topic, the live status the graph and the fork card show; the list's status (fetched once) is
  * only the fallback until the graph lists the thread. On a branch the title line is the thread's
  * path (W10.1), so the title is not repeated in a crumb row. Tags and the agent's suggestions sit
- * under the title (W11.4); the tag button opens their editor.
+ * under the title (W11.4); the tag button opens their editor. A branch carries no Branch chip: its
+ * crumbs already name the parent.
  */
 export function ChatTopBar({
   threadId,
@@ -74,44 +75,45 @@ export function ChatTopBar({
   return (
     <div
       {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background sm:px-4"
+      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background"
     >
       {/* Solid, so scrolled cards never ghost through behind the title. The rule spans the chat
-          column only, the composer's width, not the whole pane. */}
-      <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 border-b px-4 py-1.5">
-        {back === undefined ? null : (
-          <Button
-            asChild
-            variant="ghost"
-            size="icon-sm"
-            className="-ml-2 shrink-0 text-muted-foreground"
-          >
-            <Link to={back.to} aria-label={back.label}>
-              <ArrowLeftIcon />
-            </Link>
-          </Button>
-        )}
-        {leading}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {path.length > 1 ? (
-            <ThreadCrumbs path={path} />
-          ) : (
-            <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+          column's content edges, the same as the messages and the composer. */}
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <div className="flex min-h-12 items-center gap-2 border-b py-1.5">
+          {back === undefined ? null : (
+            <Button
+              asChild
+              variant="ghost"
+              size="icon-sm"
+              className="-ml-2 shrink-0 text-muted-foreground"
+            >
+              <Link to={back.to} aria-label={back.label}>
+                <ArrowLeftIcon />
+              </Link>
+            </Button>
           )}
-          {subline === undefined ? null : (
-            <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
+          {leading}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {path.length > 1 ? (
+              <ThreadCrumbs path={path} />
+            ) : (
+              <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+            )}
+            {subline === undefined ? null : (
+              <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
+            )}
+            {titleNote}
+            <HeaderTagRow {...tags} panel={tagPanel} />
+          </div>
+          {thread === undefined ? null : (
+            <span className="flex shrink-0 items-center gap-1.5">
+              <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
+              <TagPanel {...tags} panel={tagPanel} />
+              <ThreadStatusChip status={live?.status ?? thread.status} />
+            </span>
           )}
-          {titleNote}
-          <HeaderTagRow {...tags} panel={tagPanel} />
         </div>
-        {thread === undefined ? null : (
-          <span className="flex shrink-0 items-center gap-1.5">
-            <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
-            <TagPanel {...tags} panel={tagPanel} />
-            {thread.kind === "head" ? null : <BranchChip className="hidden sm:inline-flex" />}
-            <ThreadStatusChip status={live?.status ?? thread.status} />
-          </span>
-        )}
       </div>
       {notice}
     </div>

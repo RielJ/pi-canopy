@@ -1,6 +1,7 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitBranchIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -27,17 +28,24 @@ export function mergeStateLabel(feature: FeatureRootView): string {
 /**
  * The body of the feature root bar (FR-I11, FR-M3, FR-M4): the feature branch, a link back to its
  * driver, the merge state and its actions. `actions` comes from the parent so a result (the
- * branches cleanup kept) outlives a closed panel.
+ * branches cleanup kept) outlives a closed panel. `row` lays it out as one line from `sm` up (the
+ * chat's strip), with the actions at the end and file lists or errors on their own lines below;
+ * `stack` (the panel) puts each part on its own line.
  */
 export function FeatureRootDetails({
   feature,
   actions,
+  layout = "stack",
 }: {
   feature: FeatureRootView;
   actions: FeatureRootActions;
+  layout?: "stack" | "row";
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 text-sm">
+    <div
+      data-layout={layout}
+      className="group/feature flex min-w-0 flex-col gap-3 text-sm data-[layout=row]:gap-2 data-[layout=row]:sm:flex-row data-[layout=row]:sm:flex-wrap data-[layout=row]:sm:items-center data-[layout=row]:sm:gap-x-4"
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
           <GitBranchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -63,10 +71,16 @@ function DriverLink({ driverId }: { driverId: string }) {
       from="/p/$projectId"
       to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: driver.rootId, threadId: driver.id }}
-      className="min-w-0 truncate rounded-xs text-primary underline decoration-primary/50 underline-offset-[3px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-fine:hover:decoration-primary"
+      className="group/driver min-w-0 truncate rounded-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <span className="text-muted-foreground">Driver: </span>
-      <span dir="auto">{driver.title}</span>
+      {/* Only the title is underlined: it is the link's target, the label is not. */}
+      <span
+        dir="auto"
+        className="text-primary underline decoration-primary/50 underline-offset-[3px] pointer-fine:group-hover/driver:decoration-primary"
+      >
+        {driver.title}
+      </span>
     </Link>
   );
 }
@@ -94,7 +108,7 @@ function MergeStateBody({
       return (
         <>
           <p className="text-muted-foreground">Not merged into base yet.</p>
-          <div className="flex flex-wrap gap-2">{mergeButton("Merge into base")}</div>
+          <Actions>{mergeButton("Merge into base")}</Actions>
           {mergeError}
         </>
       );
@@ -113,7 +127,7 @@ function MergeStateBody({
           <p className="text-muted-foreground">
             Base was left as it was. Fix the feature branch, then merge again.
           </p>
-          <div className="flex flex-wrap gap-2">{mergeButton("Merge again")}</div>
+          <Actions>{mergeButton("Merge again")}</Actions>
           {mergeError}
         </>
       );
@@ -161,7 +175,7 @@ function MergedBody({
       return (
         <>
           <p>Merged into base. Clean up removes the feature's worktrees and merged branches.</p>
-          <div className="flex flex-wrap gap-2">
+          <Actions>
             <ActionButton
               label="Clean up"
               busy={cleanup.isPending && cleanup.variables === false}
@@ -175,7 +189,7 @@ function MergedBody({
               disabled={pending}
               onClick={() => cleanup.mutate(true)}
             />
-          </div>
+          </Actions>
           {error}
         </>
       );
@@ -190,6 +204,15 @@ function MergedBody({
       return exhaustive;
     }
   }
+}
+
+/** The buttons; in the `row` layout they sit at the line's end. */
+function Actions({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap gap-2 group-data-[layout=row]/feature:sm:ml-auto">
+      {children}
+    </div>
+  );
 }
 
 function ActionButton({
@@ -208,7 +231,6 @@ function ActionButton({
   return (
     <Button
       type="button"
-      size="lg"
       variant={variant}
       disabled={disabled}
       aria-busy={busy || undefined}
@@ -224,7 +246,11 @@ function ActionButton({
 /** A refused merge or cleanup: the server's message, then the files its 409 names (F42). */
 function ErrorNote({ error }: { error: unknown }) {
   return (
-    <Alert variant="destructive" role="alert">
+    <Alert
+      variant="destructive"
+      role="alert"
+      className="group-data-[layout=row]/feature:basis-full"
+    >
       <AlertDescription className="flex min-w-0 flex-col gap-2 break-words">
         <p>{errorMessage(error)}</p>
         <FileList label="Files" files={apiErrorFiles(error)} />
@@ -238,7 +264,7 @@ export function FileList({ label, files }: { label: string; files: readonly stri
   return (
     <ul
       aria-label={label}
-      className="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
+      className="flex max-h-40 basis-full flex-col gap-0.5 overflow-y-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
     >
       {files.map((file) => (
         <li key={file} className="break-all">

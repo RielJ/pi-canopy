@@ -339,15 +339,16 @@ function Composer({
     <form
       aria-label="Message"
       // `mt-auto` pins the composer to the bottom of a short chat; `sticky` keeps it there in a
-      // long one.
-      className="sticky bottom-0 z-10 mt-auto bg-background px-[max(0.75rem,env(safe-area-inset-left))] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
+      // long one. The side padding sits inside the chat column (`px-4`), so the composer's edges
+      // match the messages and the header rule at every width.
+      className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       {above}
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4">
         {banner === undefined ? null : (
           <p
             role="status"
