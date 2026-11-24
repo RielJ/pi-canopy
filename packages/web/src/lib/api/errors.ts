@@ -23,6 +23,8 @@ export type ApiFailure =
       /** `project_busy` only: the threads that block the action. */
       liveThreads?: ApiLiveThreads;
       details?: ApiErrorDetails;
+      /** `install_failed` only: the last lines of install output (install spec FR-31). */
+      outputTail?: readonly string[];
     }
   | { kind: "http"; status: number; message: string }
   | { kind: "network"; message: string }
@@ -71,6 +73,12 @@ export function apiErrorCode(error: unknown): ApiErrorCode | null {
   return error instanceof ApiRequestError && error.failure.kind === "api"
     ? error.failure.code
     : null;
+}
+
+/** The install output a 502 `install_failed` carries (FR-31); empty for any other failure. */
+export function apiErrorOutputTail(error: unknown): readonly string[] {
+  if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return [];
+  return error.failure.outputTail ?? [];
 }
 
 /** The live threads of a 409 `project_busy`, or null for any other failure. */
