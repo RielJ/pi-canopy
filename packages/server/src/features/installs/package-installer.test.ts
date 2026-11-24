@@ -118,6 +118,9 @@ describe("preview", () => {
       { name: "test", command: "vitest", lifecycle: false },
     ]);
     expect(staged.preview.target).toEqual({ scope: "project", projectId: "proj" });
+    // FR-5: no `pi` field, so pi's resolver falls back to the conventional folders.
+    expect(staged.preview.manifest).toBeNull();
+    expect(staged.preview.provides).toEqual({ extensions: 0, skills: 1, prompts: 0, themes: 0 });
     await staged.dispose();
   }, 60_000);
 
@@ -167,7 +170,8 @@ describe("install", () => {
     expect(result.installed[0]?.path).toBe(packageDir);
     expect(result.toolsNeedRestart).toBe(false);
     expect(await exists(join(packageDir, "ran.txt"))).toBe(false);
-    expect(await readJson(join(projectTarget.piDir, "settings.json"))).toMatchObject({
+    // The `--ignore-scripts` npm command lives in memory only, never in the settings file.
+    expect(await readJson(join(projectTarget.piDir, "settings.json"))).toEqual({
       packages: ["npm:pi-scripted@2.0.0"],
     });
 
