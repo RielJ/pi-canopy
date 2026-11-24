@@ -1,7 +1,7 @@
 // Child process for propose-crash.test.ts (FR-15), started with `node --import tsx`. It boots the
 // full server (threads + runs) on `<dir>`, creates a root whose first message makes the model call
-// `propose_threads` with three branches, and SIGKILLs itself as soon as the second branch's row is
-// published: the call has created two of three branches and has not returned.
+// `propose_threads` with three branches, and SIGKILLs itself as soon as the pending plan is
+// written: the call has committed its plan and has not returned.
 //
 // argv: <dir> <repoPath>
 import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
@@ -24,17 +24,12 @@ const provider = createScriptedProvider();
 provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSE_CRASH_ARGS)));
 
 const booted = await bootRunsServer({ dir, provider: provider.provider });
-const projection = booted.threads.projection();
-const created = new Set<string>();
-projection.subscribe((change) => {
-  if (change.kind !== "upsert") return;
-  const row = projection.thread(change.threadId)?.doc;
-  if (row === undefined || row.parentId === null) return;
-  created.add(change.threadId);
-  if (created.size === 2) {
-    process.stdout.write(`CREATED ${[...created].join(",")}\n`);
-    process.kill(process.pid, "SIGKILL");
-  }
+const plans = booted.threads.plans();
+plans.subscribe((threadId) => {
+  const plan = plans.list(threadId)[0];
+  if (plan === undefined) return;
+  process.stdout.write(`PLAN ${plan.id}\n`);
+  process.kill(process.pid, "SIGKILL");
 });
 
 const res = await callApi(booted, "POST", "/roots", {

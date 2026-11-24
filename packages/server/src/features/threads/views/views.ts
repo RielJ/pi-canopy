@@ -1,16 +1,22 @@
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import {
+  threadAutoStart,
+  threadSuggestedTags,
+  threadTags,
+} from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
+import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings } from "../run-settings";
 
-function isLive(thread: ProjectedThread): boolean {
+export function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;
 }
 
 /** Archive hides a thread and its subtree (spec §3): archived itself or under an archived ancestor. */
-function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread): boolean {
+export function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread): boolean {
   const seen = new Set<string>();
   let current: ProjectedThread | undefined = thread;
   while (current !== undefined && !seen.has(current.id)) {
@@ -26,7 +32,7 @@ function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread)
  * Newest activity first; ties by newest creation, then by newest id (ids are increasing decimal
  * strings), so the order is total.
  */
-function byLastActivity<T extends { lastActivityAt: number; createdAt: number; id: string }>(
+export function byLastActivity<T extends { lastActivityAt: number; createdAt: number; id: string }>(
   a: T,
   b: T,
 ): number {
@@ -41,22 +47,27 @@ function activityOf(thread: ProjectedThread) {
   return { id: thread.id, createdAt: thread.doc.createdAt, lastActivityAt: thread.lastActivityAt };
 }
 
-function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
+export function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
   const status = projection.status(id);
   if (status === undefined) throw new Error(`thread ${id} left the projection`);
   return status;
 }
 
-/** `global` is the global level of the run settings (W10.3); the row shows the effective values. */
+/**
+ * `global` is the global level of the run settings (W10.3); the row shows the effective values.
+ * `shortIds` is `liveShortIds(projection)`; pass it when building many rows.
+ */
 export function chatListItem(
   projection: ThreadProjection,
   thread: ProjectedThread,
   global: RunSettingsView,
+  shortIds: ReadonlyMap<string, string> = liveShortIds(projection),
 ): ChatListItem {
   const { doc } = thread;
   const { queuedMessage } = projection.runtime(thread.id);
   return {
     id: thread.id,
+    shortId: shortIdOf(shortIds, thread.id),
     rootId: doc.rootId,
     parentId: doc.parentId,
     kind: doc.kind,
@@ -72,6 +83,9 @@ export function chatListItem(
     dependsOn: doc.dependsOn,
     pulledFrom: doc.pulledFrom ?? [],
     settings: effectiveSettings(projection, thread, global),
+    tags: [...threadTags(doc)],
+    suggestedTags: [...threadSuggestedTags(doc)],
+    autoStart: threadAutoStart(doc),
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -82,6 +96,7 @@ export function listThreads(
   { rootId, archived = false }: { rootId?: string | undefined; archived?: boolean | undefined },
   global: RunSettingsView,
 ): ChatListItem[] {
+  const shortIds = liveShortIds(projection);
   return projection
     .threads()
     .filter(
@@ -91,7 +106,7 @@ export function listThreads(
         (archived || !isArchivedInTree(projection, thread)),
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
-    .map((thread) => chatListItem(projection, thread, global));
+    .map((thread) => chatListItem(projection, thread, global, shortIds));
 }
 
 /** One root with its summary counts. Undefined when `rootId` is not a live HEAD. */

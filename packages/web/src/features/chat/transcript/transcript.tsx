@@ -14,6 +14,8 @@ import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
 import { useTranscriptNav } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
+import { usePlanAnchor } from "./plan-anchor";
+import { PlansProvider } from "@/features/plans/plans-context";
 
 function rowKey(_index: number, row: TranscriptRow): string {
   return row.key;
@@ -139,6 +141,7 @@ export function Transcript({
   renderGroup,
   origin,
   queued,
+  hash = "",
 }: {
   sync: ThreadSync;
   groups?: readonly ForkGroupView[];
@@ -147,6 +150,8 @@ export function Transcript({
   origin?: ReactNode;
   /** W7.2: the waiting build message; it stands in for "No messages yet." on an empty thread. */
   queued?: ReactNode;
+  /** The location hash; `plan-<planId>` scrolls to that plan's card (W11.2). */
+  hash?: string;
 }) {
   const rows = useStore(sync.store, rowsSelectorFor(sync.store));
   const placement = renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups);
@@ -162,6 +167,9 @@ export function Transcript({
   const nav = useTranscriptNav();
   const list = useRef<HTMLDivElement>(null);
   useWindowFollow(list, nav);
+  // Each plan renders as a card at its `propose_threads` call (W12.2).
+  const plans = useStore(sync.store, (state) => state.plans);
+  usePlanAnchor({ rows, plans, nav, hash });
 
   if (!loaded) {
     if (error !== undefined) {
@@ -196,24 +204,26 @@ export function Transcript({
 
   return (
     <ThreadStoreContext value={sync.store}>
-      {error === undefined ? null : (
-        <p role="alert" className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div ref={list}>
-        <Virtuoso
-          ref={nav?.attach}
-          useWindowScroll
-          data={rows}
-          context={context}
-          components={COMPONENTS}
-          computeItemKey={rowKey}
-          itemContent={renderRow}
-          initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-          increaseViewportBy={{ top: 600, bottom: 600 }}
-        />
-      </div>
+      <PlansProvider plans={plans}>
+        {error === undefined ? null : (
+          <p role="alert" className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div ref={list}>
+          <Virtuoso
+            ref={nav?.attach}
+            useWindowScroll
+            data={rows}
+            context={context}
+            components={COMPONENTS}
+            computeItemKey={rowKey}
+            itemContent={renderRow}
+            initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+            increaseViewportBy={{ top: 600, bottom: 600 }}
+          />
+        </div>
+      </PlansProvider>
     </ThreadStoreContext>
   );
 }

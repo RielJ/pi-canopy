@@ -15,6 +15,7 @@ import {
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
+  type TrackerResponse,
   type PatchThreadResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import {
@@ -30,7 +31,8 @@ import {
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { type BranchResult, createBranchService } from "./forks/branches";
+import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
+import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import {
   createLifecycleService,
@@ -42,8 +44,10 @@ import { watchCompletions } from "./lifecycle/completion-watch";
 import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
 import { createThreadProjection, type ThreadProjection } from "./views/projection";
 import {
+  createProposePlan,
   createProposeThreads,
   createProposeThreadsTool,
+  type ProposePlan,
   type ProposeThreads,
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
@@ -55,6 +59,10 @@ import {
   watchSplits,
 } from "./forks/split";
 import { effectiveSettings } from "./run-settings";
+import { createSuggestTagsTool } from "./tags/suggest-tags";
+import { editTags } from "./tags/tag-edits";
+import { registerTagRoutes } from "./tags/tag-routes";
+import { listTracker } from "./views/tracker";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
@@ -74,6 +82,9 @@ export type ThreadsFeature = ServerFeature & {
    * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
    */
   settings(threadId: string): RunSettingsView | undefined;
+  /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
+  plans(): PlanStore;
+  branches(): BranchService;
 };
 
 export type ThreadsFeatureOptions = {
@@ -163,9 +174,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     return lifecycle.writeSummary;
   });
   let propose: ProposeThreads | undefined;
+  let planStore: PlanStore | undefined;
+  let branchService: BranchService | undefined;
+  let proposePlan: ProposePlan | undefined;
   const proposeThreadsTool = createProposeThreadsTool(() => {
-    if (propose === undefined) throw new Error("threads propose_threads is not built yet");
-    return propose;
+    if (proposePlan === undefined) throw new Error("threads propose_threads is not built yet");
+    return proposePlan;
   });
   const splitThreadsTool = createSplitThreadsTool({
     propose: () => {
@@ -179,6 +193,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     context,
   });
   const splitterExtension = createSplitterExtension(splitThreadsTool);
+  const suggestTagsTool = createSuggestTagsTool({
+    projection: () => {
+      if (projection === undefined) throw new Error("threads projection is not built yet");
+      return projection;
+    },
+    context,
+  });
 
   return {
     name: "threads",
@@ -192,12 +213,20 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
       return effectiveSettings(projection, thread, globalSettings());
     },
+    plans() {
+      if (planStore === undefined) throw new Error("threads plan store is not built yet");
+      return planStore;
+    },
+    branches() {
+      if (branchService === undefined) throw new Error("threads branches are not built yet");
+      return branchService;
+    },
     harness() {
       return {
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [writeSummaryTool, proposeThreadsTool],
+            tools: [writeSummaryTool, proposeThreadsTool, suggestTagsTool],
           }),
         ],
         optionalExtensions: [splitterExtension],
@@ -256,6 +285,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         log,
       });
       propose = createProposeThreads({ harness, projection: built, branches, context });
+      branchService = branches;
+      planStore = createPlanStore({ harness, context });
+      proposePlan = createProposePlan({ projection: built, plans: planStore });
 
       api.get(apiRoutes.listRoots.path, async (c) => {
         await built.ready();
@@ -293,6 +325,19 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           return c.json({
             threads: listThreads(built, query, globalSettings()),
           } satisfies ListThreadsResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.tracker.path,
+        zValidator("query", apiRoutes.tracker.query, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          return c.json({
+            rows: listTracker(built, c.req.valid("query")),
+          } satisfies TrackerResponse);
         },
       );
 
@@ -504,6 +549,16 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         },
       );
 
+      registerTagRoutes({
+        api,
+        harness,
+        projection: built,
+        context,
+        row: (thread) => chatListItem(built, thread, globalSettings()),
+        invalid: badRequest,
+        serial: serialPatch,
+      });
+
       api.patch(
         apiRoutes.patchThread.path,
         zValidator("param", apiRoutes.patchThread.params, (result) =>
@@ -572,7 +627,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               }
               if (body.title !== undefined) row.title = body.title;
               if (body.archived !== undefined) row.archived = body.archived;
+              // FR-12a: archiving clears auto-start.
+              if (body.archived === true) delete row.autoStart;
               if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
+              if (body.tags !== undefined) Object.assign(row, editTags(row, body.tags));
               if (settings !== undefined) {
                 row.settings = applyRunSettingsPatch(row.settings, settings);
               }

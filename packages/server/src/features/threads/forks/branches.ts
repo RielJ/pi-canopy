@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { type ThreadMode, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
@@ -75,6 +75,12 @@ export type AddBranchInput = {
   readonly execution?: BuildExecution;
   /** Split with AI's draft: created only while that split still runs on its group (W10.4). */
   readonly split?: SplitRef;
+  /** The branch's tags (FR-11a); without them the branch copies its parent's. */
+  readonly tags?: readonly string[];
+  /** W12.2 Launch: the auto-start watcher sends the brief once the branch is Ready (FR-12a). */
+  readonly autoStart?: boolean;
+  /** W12.2 Launch: the plan the branch came from. */
+  readonly planId?: string;
 };
 
 export type BranchService = {
@@ -116,7 +122,12 @@ export function branchRow(input: {
   now: number;
   /** W10.4: the new branch's `buildExecution` override; absent, it inherits. */
   execution?: BuildExecution | undefined;
+  /** FR-11a: the branch's tags; absent, it copies the parent's. Written only when not empty. */
+  tags?: readonly string[] | undefined;
+  autoStart?: boolean | undefined;
+  planId?: string | undefined;
 }): ThreadDoc {
+  const tags = [...(input.tags ?? threadTags(input.parent))];
   return {
     kind: input.kind,
     title: input.title,
@@ -133,6 +144,9 @@ export function branchRow(input: {
     dropReason: null,
     createdAt: input.now,
     ...(input.execution === undefined ? {} : { settings: { buildExecution: input.execution } }),
+    ...(tags.length === 0 ? {} : { tags }),
+    ...(input.autoStart === true ? { autoStart: true } : {}),
+    ...(input.planId === undefined ? {} : { planId: input.planId }),
   };
 }
 
@@ -348,6 +362,9 @@ export function createBranchService({
                 dependsOn,
                 now: created,
                 execution: input.execution,
+                tags: input.tags,
+                autoStart: input.autoStart,
+                planId: input.planId,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
