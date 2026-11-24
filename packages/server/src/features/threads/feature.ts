@@ -1,43 +1,30 @@
 /**
- * The threads server feature: `GET/POST /roots`, `GET /threads`, `PATCH /threads/:id`, and branch
- * creation (`POST /threads/:id/fork`, `/side-quest`, `/branches`; spec §5.4), the branch lifecycle
- * (`POST /threads/:id/complete`, `/drop`, `/forks/:groupId/cancel`), validated with the shared
- * `apiRoutes` schemas, served from the thread projection. Its harness extension `canopy-threads`
+ * The threads server feature: builds the thread projection and services, then registers each route
+ * group from the sub-feature that owns it: views and roots (`views/view-routes`), branch creation and
+ * fork groups (`forks/fork-routes`; spec §5.4), the branch lifecycle (`lifecycle/lifecycle-routes`),
+ * tags, and `PATCH /threads/:id` (`update/update-routes`). Its harness extension `canopy-threads`
  * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineExtension, type Harness } from "@earendil-works/pi-durable";
-import { zValidator } from "@hono/zod-validator";
-import {
-  type AckResponse,
-  apiRoutes,
-  type CreatedThreadResponse,
-  type CreateRootRequest,
-  type CreateRootResponse,
-  type ListRootsResponse,
-  type ListThreadsResponse,
-  type TrackerResponse,
-  type PatchThreadResponse,
-} from "@pi-canopy/shared/api/endpoints";
 import {
   defaultRunSettingsView,
   type NeedsYouMode,
   type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
-import type { z } from "zod";
-import { apiErrorResponse, badRequest } from "@/app/errors";
+import { badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
 import { late } from "@/lib/late";
-import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
+import { type BranchService, createBranchService } from "./forks/branches";
+import { registerForkRoutes } from "./forks/fork-routes";
 import {
   createLifecycleService,
   type LifecycleResult,
   type LifecycleService,
 } from "./lifecycle/lifecycle-service";
-import { watchAutoComplete } from "./lifecycle/auto-complete-watch";
-import { watchCompletions } from "./lifecycle/completion-watch";
-import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
+import { registerLifecycleRoutes } from "./lifecycle/lifecycle-routes";
+import { startThreadWatches } from "./lifecycle/thread-watches";
 import { createThreadProjection, type ThreadProjection } from "./views/projection";
 import {
   createProposePlan,
@@ -49,13 +36,8 @@ import {
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
-import { checkRootProject, createRootService, type RootProjects } from "./roots";
-import {
-  createSplitService,
-  createSplitterExtension,
-  createSplitThreadsTool,
-  watchSplits,
-} from "./forks/split";
+import { createRootService, type RootProjects } from "./roots";
+import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
 import {
   type DefaultModels,
   effectiveSettings,
@@ -65,8 +47,9 @@ import {
 import { createSuggestTagsTool } from "./tags/suggest-tags";
 import { registerTagRoutes } from "./tags/tag-routes";
 import { createThreadUpdates } from "./update/thread-update";
-import { listTracker } from "./views/tracker";
-import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
+import { registerUpdateRoutes } from "./update/update-routes";
+import { registerViewRoutes } from "./views/view-routes";
+import { chatListItem } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
 
 /** The threads feature's harness extension (`write_summary`, `propose_threads`). */
@@ -121,77 +104,6 @@ export type ThreadsFeatureOptions = {
   readonly defaultModels?: DefaultModels;
 };
 
-/** FR-1: a bad `repoPath` is `repo_invalid`, not a generic `bad_request`. */
-function createRootInvalid(error: z.core.$ZodError): Response {
-  const repoIssue = error.issues.find((issue) => issue.path[0] === "repoPath");
-  if (repoIssue === undefined) return badRequest(error);
-  return apiErrorResponse({ status: 400, code: "repo_invalid", message: repoIssue.message });
-}
-
-/**
- * FR-P3: the request with its checked `projectId`, or the refusal. Without a registry the request
- * passes unchanged.
- */
-async function withRootProject(
-  projects: RootProjects | undefined,
-  input: CreateRootRequest,
-): Promise<CreateRootRequest | Response> {
-  if (projects === undefined) return input;
-  const owner = await checkRootProject(projects, input);
-  switch (owner.kind) {
-    case "ok":
-      return { ...input, projectId: owner.projectId };
-    case "project_not_found":
-      return apiErrorResponse({ status: 404, code: "not_found", message: owner.message });
-    case "outside_project":
-      return apiErrorResponse({ status: 400, code: "bad_request", message: owner.message });
-    default: {
-      const exhaustive: never = owner;
-      return exhaustive;
-    }
-  }
-}
-
-/** A branch-creating result as a response: 201 for a new thread, 200 for a retried request. */
-function branchResponse(result: BranchResult): Response {
-  switch (result.kind) {
-    case "created":
-    case "existing":
-      return Response.json({ threadId: result.threadId } satisfies CreatedThreadResponse, {
-        status: result.kind === "created" ? 201 : 200,
-      });
-    case "not_found":
-      return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
-    case "conflict":
-      return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
-    case "bad_request":
-      return apiErrorResponse({ status: 400, code: "bad_request", message: result.message });
-    case "cycle":
-      return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
-    default: {
-      const exhaustive: never = result;
-      return exhaustive;
-    }
-  }
-}
-
-/** A lifecycle result as a response: 200 `{ ok: true }` for a change or a retried request. */
-function lifecycleResponse(result: LifecycleResult): Response {
-  switch (result.kind) {
-    case "changed":
-    case "unchanged":
-      return Response.json({ ok: true } satisfies AckResponse);
-    case "not_found":
-      return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
-    case "conflict":
-      return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
-    default: {
-      const exhaustive: never = result;
-      return exhaustive;
-    }
-  }
-}
-
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
   const needsYouMode = options.needsYouMode ?? (() => "ask_user");
@@ -204,10 +116,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   });
   const projection = late<ThreadProjection>("threads projection");
   const lifecycle = late<LifecycleService>("threads lifecycle");
-  let completionWatch: { stop(): void } | undefined;
-  let autoCompleteWatch: { stop(): void } | undefined;
-  let briefWatch: { stop(): void } | undefined;
-  let splitWatch: { stop(): void } | undefined;
+  let watches: { stop(): void } | undefined;
   /** Set by `routes`; `split_threads` runs only after the Harness opened. */
   const openHarness = late<Harness>("threads harness");
   // Tools run only after the Harness opened, so `routes` has built the service by then.
@@ -277,33 +186,22 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });
-      splitWatch = watchSplits({
-        harness,
-        projection: built,
-        extension: splitterExtension,
-        tool: splitThreadsTool,
-        splitterModel: modelConfig.splitterModel,
-        log,
-        context,
-      });
-      briefWatch = watchSideQuestBriefs({ harness, projection: built, log, context });
-      completionWatch = watchCompletions({
-        harness,
-        lifecycle: lifecycleService,
-        ready: () => built.ready(),
-        log,
-        context,
-      });
-      autoCompleteWatch = watchAutoComplete({
+      watches = startThreadWatches({
         harness,
         projection: built,
         lifecycle: lifecycleService,
-        enabled: (threadId) => {
+        splitter: {
+          extension: splitterExtension,
+          tool: splitThreadsTool,
+          splitterModel: modelConfig.splitterModel,
+        },
+        autoCompleteEnabled: (threadId) => {
           const thread = built.thread(threadId);
           if (thread === undefined || thread.doc.deletedAt !== undefined) return false;
           return effectiveSettings(built, thread, defaults).autoComplete;
         },
         log,
+        context,
       });
       propose.set(createProposeThreads({ harness, projection: built, branches, context }));
       branchService.set(branches);
@@ -319,274 +217,29 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       // §8: registered before the runs feature serves sends, so a missing folder refuses them.
       refuseSendsWhilePathMissing({ api, projection: built, projects: () => options.projects?.() });
 
-      api.get(
-        apiRoutes.listRoots.path,
-        zValidator("query", apiRoutes.listRoots.query, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          return c.json({
-            roots: listRoots(built, c.req.valid("query")),
-          } satisfies ListRootsResponse);
-        },
-      );
+      registerViewRoutes({
+        api,
+        projection: built,
+        roots,
+        projects: () => options.projects?.(),
+        defaults,
+      });
+      registerForkRoutes({
+        api,
+        branches,
+        lifecycle: lifecycleService,
+        pull: pullService,
+        split: splitService,
+        ready: () => built.ready(),
+      });
 
-      api.post(
-        apiRoutes.createRoot.path,
-        zValidator("json", apiRoutes.createRoot.body, (result) =>
-          result.success ? undefined : createRootInvalid(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const input = await withRootProject(options.projects?.(), c.req.valid("json"));
-          if (input instanceof Response) return input;
-          const result = await roots.createRoot(input);
-          if (result.kind === "repo_invalid") {
-            return apiErrorResponse({ status: 400, code: "repo_invalid", message: result.message });
-          }
-          const root = rootSummary(built, result.rootId);
-          if (root === undefined) throw new Error(`root ${result.rootId} is not in the projection`);
-          return c.json(
-            { root } satisfies CreateRootResponse,
-            result.kind === "created" ? 201 : 200,
-          );
-        },
-      );
-
-      api.get(
-        apiRoutes.listThreads.path,
-        zValidator("query", apiRoutes.listThreads.query, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const query = c.req.valid("query");
-          return c.json({
-            threads: listThreads(built, query, defaults),
-          } satisfies ListThreadsResponse);
-        },
-      );
-
-      api.get(
-        apiRoutes.tracker.path,
-        zValidator("query", apiRoutes.tracker.query, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          return c.json({
-            rows: listTracker(built, c.req.valid("query")),
-          } satisfies TrackerResponse);
-        },
-      );
-
-      api.post(
-        apiRoutes.fork.path,
-        zValidator("param", apiRoutes.fork.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.fork.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return branchResponse(
-            await branches.fork({
-              parentId: id,
-              requestId: body.requestId,
-              title: body.title,
-              ...(body.anchorEntryId === undefined ? {} : { anchorEntryId: body.anchorEntryId }),
-              ...(body.execution === undefined ? {} : { execution: body.execution }),
-              ...(body.mode === undefined ? {} : { mode: body.mode }),
-            }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.sideQuest.path,
-        zValidator("param", apiRoutes.sideQuest.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.sideQuest.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return branchResponse(
-            await branches.sideQuest({
-              parentId: id,
-              requestId: body.requestId,
-              title: body.title,
-              ...(body.instruction === undefined ? {} : { instruction: body.instruction }),
-              ...(body.mode === undefined ? {} : { mode: body.mode }),
-            }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.addBranch.path,
-        zValidator("param", apiRoutes.addBranch.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.addBranch.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return branchResponse(
-            await branches.addBranch({
-              parentId: id,
-              requestId: body.requestId,
-              title: body.title,
-              brief: body.brief,
-              mode: body.mode,
-              ...(body.dependsOn === undefined ? {} : { dependsOn: body.dependsOn }),
-              ...(body.execution === undefined ? {} : { execution: body.execution }),
-            }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.complete.path,
-        zValidator("param", apiRoutes.complete.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.complete.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return lifecycleResponse(
-            await completeThread({
-              threadId: id,
-              requestId: body.requestId,
-              summary: body.summary,
-            }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.drop.path,
-        zValidator("param", apiRoutes.drop.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.drop.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return lifecycleResponse(
-            await lifecycleService.drop({ threadId: id, reason: body.reason ?? null }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.cancelFork.path,
-        zValidator("param", apiRoutes.cancelFork.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.cancelFork.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { groupId } = c.req.valid("param");
-          return lifecycleResponse(await lifecycleService.cancelFork({ groupId }));
-        },
-      );
-
-      api.post(
-        apiRoutes.pull.path,
-        zValidator("param", apiRoutes.pull.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.pull.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const { fromThreadId } = c.req.valid("json");
-          return lifecycleResponse(await pullService.pull({ threadId: id, fromThreadId }));
-        },
-      );
-
-      api.post(
-        apiRoutes.reopen.path,
-        zValidator("param", apiRoutes.reopen.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.reopen.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const { requestId } = c.req.valid("json");
-          return lifecycleResponse(await lifecycleService.reopen({ threadId: id, requestId }));
-        },
-      );
-
-      api.post(
-        apiRoutes.pullForkGroup.path,
-        zValidator("param", apiRoutes.pullForkGroup.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.pullForkGroup.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { groupId } = c.req.valid("param");
-          return lifecycleResponse(await pullService.pullGroup({ groupId }));
-        },
-      );
-
-      api.post(
-        apiRoutes.split.path,
-        zValidator("param", apiRoutes.split.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.split.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const result = await splitService.split({ threadId: id, ...c.req.valid("json") });
-          switch (result.kind) {
-            case "accepted":
-            case "replayed":
-              return c.json({ ok: true } satisfies AckResponse);
-            case "not_found":
-              return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
-            case "bad_request":
-              return apiErrorResponse({
-                status: 400,
-                code: "bad_request",
-                message: result.message,
-              });
-            case "conflict":
-              return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
-            default: {
-              const exhaustive: never = result;
-              return exhaustive;
-            }
-          }
-        },
-      );
+      registerLifecycleRoutes({
+        api,
+        complete: completeThread,
+        lifecycle: lifecycleService,
+        pull: pullService,
+        ready: () => built.ready(),
+      });
 
       const updates = createThreadUpdates({
         harness,
@@ -596,45 +249,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         context,
       });
       registerTagRoutes({ api, updates, invalid: badRequest });
-
-      api.patch(
-        apiRoutes.patchThread.path,
-        zValidator("param", apiRoutes.patchThread.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.patchThread.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const result = await updates.update({ threadId: id, patch: c.req.valid("json") });
-          switch (result.kind) {
-            case "updated":
-              return Response.json({ thread: result.thread } satisfies PatchThreadResponse);
-            case "not_found":
-              return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
-            case "invalid_model":
-            case "invalid_dependencies":
-              return apiErrorResponse({
-                status: 400,
-                code: "bad_request",
-                message: result.message,
-              });
-            case "cycle":
-              return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
-            default: {
-              const exhaustive: never = result;
-              return exhaustive;
-            }
-          }
-        },
-      );
+      registerUpdateRoutes({ api, updates });
     },
     close() {
-      completionWatch?.stop();
-      autoCompleteWatch?.stop();
-      briefWatch?.stop();
-      splitWatch?.stop();
+      watches?.stop();
       projection.peek()?.stop();
     },
   };
