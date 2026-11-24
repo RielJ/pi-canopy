@@ -61,9 +61,9 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 | ID | Finding | Where | Found by | Suggested fix | Status |
 |---|---|---|---|---|---|
 | F27 | A thread opened under the wrong project does not redirect to its own (AC-P1), because root and chat rows carry no `projectId`. | shared views, `web/src/app/` | lf-settings-web, lf-shell-finish | Add `projectId` to rows, then redirect in the web. | assigned (lf-feature-views, then Improve web slice) |
-| F28 | Roots created before projects existed have no project. They show only in unscoped lists and count toward no project's needs-you number. | `server/src/features/projects/` | lf-projects-scope | Write a migration that assigns each root to the project whose path contains its repo path. | open |
-| F29 | Adding the first project from a legacy path skips the setup step, because the redirect closes the dialog first. The user still lands in the project. | `web/src/features/projects/` Add project dialog | lf-shell-finish | Redirect after the setup step closes. | open |
-| F30 | `gitInit` creates missing parent folders, but the contract comment says the folder already exists. | `shared/src/features/api/endpoints.ts`, `projects/` | lf-projects-server | Fix the contract comment. | open |
+| F28 | Roots created before projects existed have no project. They show only in unscoped lists and count toward no project's needs-you number. | `server/src/features/projects/` | lf-projects-scope | Write a migration that assigns each root to the project whose path contains its repo path. | fixed (`81379de`) |
+| F29 | Adding the first project from a legacy path skips the setup step, because the redirect closes the dialog first. The user still lands in the project. | `web/src/features/projects/` Add project dialog | lf-shell-finish | Redirect after the setup step closes. | fixed (`88c2b55`) |
+| F30 | `gitInit` creates missing parent folders, but the contract comment says the folder already exists. | `shared/src/features/api/endpoints.ts`, `projects/` | lf-projects-server | Fix the contract comment. | fixed (`0974907`) |
 | F31 | The status card's Model row shows the project model, then the global one, then "Global default". `/status` has no model field. | `web/src/features/app-menu/status-labels.ts` | lf-queue-server, lf-menu-web | Decided (user): add `model` to `/status`. | fixed (`69bf04c`); needs the run-server `projects` line on `createStatusFeature` |
 | F32 | `/status` reports `prod` only when `NODE_ENV=production`, and `just start` does not set it. | `justfile`, `server/src/features/status/` | lf-queue-server | Decided (user): `just start` sets `NODE_ENV=production`. | fixed (`4825703`) |
 
@@ -72,14 +72,14 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 | ID | Finding | Where | Found by | Suggested fix | Status |
 |---|---|---|---|---|---|
 | F33 | At 390 px, long skipped-call names in Settings › Extensions wrap mid-word (`registerCo` / `mmand`). | `web/src/features/settings/switches/switch-row.tsx` | lf-skills-web | Wrap at the comma between names, not inside a name. | open |
-| F34 | The browser mock uses `p-canopy` / `p-ship`; the unit-test settings mock uses `proj-canopy` / `proj-shop`. | `web/src/mocks/` | lf-skills-web | Use one set of ids. | open |
-| F35 | The Settings title test picks the first `banner` on the page, so header markup changes can break it. | `web/src/app/app-shell.test.tsx` | lf-menu-web | Select the header by an accessible name. | open |
+| F34 | The browser mock uses `p-canopy` / `p-ship`; the unit-test settings mock uses `proj-canopy` / `proj-shop`. | `web/src/mocks/` | lf-skills-web | Use one set of ids. | fixed (`0974907`) |
+| F35 | The Settings title test picks the first `banner` on the page, so header markup changes can break it. | `web/src/app/app-shell.test.tsx` | lf-menu-web | Select the header by an accessible name. | fixed (`0974907`) |
 
 ## Tests and tooling
 
 | ID | Finding | Where | Found by | Suggested fix | Status |
 |---|---|---|---|---|---|
-| F36 | `layout.bench.test.ts` ("lays out 500 nodes within budget") fails under heavy load (load average 32) and passes alone. | `web/src/features/graph/layout/layout.bench.test.ts` | lf-scope-web | Rerun when the machine is idle. If it still flakes, skip it in `just check` and run it in a perf job. | open |
+| F36 | `layout.bench.test.ts` ("lays out 500 nodes within budget") fails under heavy load (load average 32) and passes alone. | `web/src/features/graph/layout/layout.bench.test.ts` | lf-scope-web | Rerun when the machine is idle. If it still flakes, skip it in `just check` and run it in a perf job. | open: failed again under load 38 in fu-projects, passed alone (144 ms cold, 64 ms warm median) |
 | F37 | Server socket tests time out at 5 s while several agents run tests; `worktrees.test.ts` takes 6–7 s alone. | `server/src/features/build/worktrees.test.ts` and other socket suites | lf-settings-web, lf-projects-scope | Raise slow suites to 30 s, as `worktrees.test.ts:384` does, or cut their setup time. | open |
 | F38 | The journey prints a `✗ … none match name 'You Hello from the verify run'` probe line even when every step passes. | `.agents/skills/verify-pi-canopy/scripts/journey.sh` | lf-menu-web, lf-skills-web | Fix the probe in the journey rewrite. | open |
 | F39 | Complexity keeps rising in server factories: `createBuildRuns` 128, `createRunsFeature` 59, `createMessageService` 46, `createSkillsFeature` 18 (lint warns over 15). | `runs/build-runs.ts`, `runs/feature.ts`, `runs/messages.ts`, `skills/feature.ts` | lf-queue-server, lf-ext-wire, lf-skills-thread | Split each factory along its options: extensions, skills, builds, sends. | open |
