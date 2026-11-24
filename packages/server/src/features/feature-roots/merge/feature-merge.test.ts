@@ -1,0 +1,219 @@
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { CanopyNoticeData } from "@pi-canopy/shared/threads/transcript-entries";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createFixture, tempDir, type Fixture } from "@/features/build/testing/git-fixture";
+import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
+import type { ProjectedThread, ProjectionListener } from "@/features/threads/views/projection";
+import { createFeatureMerge, type FeatureMergeProjection } from "./feature-merge";
+
+const FEATURE = "canopy/feat-oauth";
+
+let root: string;
+let repo: Fixture;
+
+beforeEach(async () => {
+  root = await tempDir("canopy-fm-");
+  repo = await createFixture(join(root, "repo"));
+  await repo.write("shared.txt", "one\ntwo\nthree\n");
+  repo.commit("base");
+  repo.git("branch", FEATURE, "main");
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const tip = (ref: string) => repo.git("rev-parse", ref).trim();
+const branches = () =>
+  repo
+    .git("for-each-ref", "--format=%(refname:short)", "refs/heads")
+    .split("\n")
+    .filter((line) => line !== "")
+    .sort();
+
+/** A tiny in-memory projection: thread docs, statuses, and change listeners. */
+function fakeProjection() {
+  const docs = new Map<string, ThreadDoc>();
+  const statuses = new Map<string, ThreadStatus>();
+  const listeners = new Set<ProjectionListener>();
+  const runtimeChanges: string[] = [];
+  const thread = (id: string): ProjectedThread | undefined => {
+    const doc = docs.get(id);
+    return doc === undefined ? undefined : ({ id, doc } as unknown as ProjectedThread);
+  };
+  const projection: FeatureMergeProjection = {
+    ready: async () => {},
+    thread,
+    threads: () => [...docs.keys()].map((id) => thread(id)!),
+    status: (id) => statuses.get(id),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    runtimeChanged: (id) => runtimeChanges.push(id),
+  };
+  return {
+    projection,
+    docs,
+    runtimeChanges,
+    set(id: string, doc: ThreadDoc, status?: ThreadStatus) {
+      docs.set(id, doc);
+      if (status !== undefined) statuses.set(id, status);
+      for (const listener of listeners) listener({ kind: "upsert", threadId: id });
+    },
+    async update(id: string, patch: (row: ThreadDoc) => void) {
+      const row = structuredClone(docs.get(id)!);
+      patch(row);
+      docs.set(id, row);
+    },
+  };
+}
+
+function rootDoc(): ThreadDoc {
+  return {
+    kind: "head",
+    rootId: "1",
+    parentId: null,
+    title: "OAuth",
+    repo: { path: repo.path, baseBranch: "main", baseSha: tip("main") },
+    featureBranch: FEATURE,
+  } as unknown as ThreadDoc;
+}
+
+function nodeDoc(branch: string, worktree: string): ThreadDoc {
+  return {
+    kind: "head",
+    rootId: "1",
+    parentId: null,
+    title: branch,
+    build: { branch, worktree, startSha: tip(FEATURE) },
+  } as unknown as ThreadDoc;
+}
+
+/** A node branch off the feature branch with one commit, checked out in its own worktree. */
+async function node(name: string, file: string, content: string): Promise<string> {
+  repo.git("switch", "--quiet", "-c", name, FEATURE);
+  await repo.write(file, content);
+  repo.commit(`${name} work`);
+  repo.git("switch", "--quiet", "main");
+  const worktree = join(root, "data", "worktrees", "1", name.replace("/", "-"));
+  repo.git("worktree", "add", "--quiet", worktree, name);
+  return worktree;
+}
+
+function setup() {
+  const fake = fakeProjection();
+  const notices: { threadId: string; data: CanopyNoticeData }[] = [];
+  const service = createFeatureMerge({
+    projection: fake.projection,
+    dataDir: join(root, "data"),
+    updateThread: (id, patch) => fake.update(id, patch),
+    notice: async (threadId, data) => {
+      notices.push({ threadId, data });
+    },
+  });
+  fake.set("1", rootDoc());
+  return { fake, service, notices };
+}
+
+describe("feature merge (AC-M1, AC-M2)", () => {
+  it("integrates Done nodes, merges into base, and cleans up keeping an unmerged branch", async () => {
+    const { fake, service } = setup();
+    await service.start();
+    const wtA = await node("pi-canopy/a-000002", "a.txt", "a\n");
+    fake.set("2", nodeDoc("pi-canopy/a-000002", wtA), { kind: "building" });
+    await service.idle();
+    expect(tip(FEATURE)).toBe(tip("main"));
+
+    fake.set("2", nodeDoc("pi-canopy/a-000002", wtA), { kind: "done" });
+    await service.idle();
+    expect(repo.git("merge-base", "--is-ancestor", "pi-canopy/a-000002", FEATURE)).toBe("");
+    expect(tip("main")).not.toBe(tip(FEATURE));
+
+    // An unmerged node branch of the feature: Done never reached, so never integrated.
+    const wtB = await node("pi-canopy/b-000003", "b.txt", "b\n");
+    fake.set("3", nodeDoc("pi-canopy/b-000003", wtB), { kind: "building" });
+
+    expect(await service.cleanupFeature("1")).toMatchObject({ kind: "refused" });
+    expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
+    expect(fake.docs.get("1")).toMatchObject({ mergeState: "merged", cleanup: "offered" });
+    expect(await service.mergeFeature("1")).toEqual({ result: "already_merged" });
+
+    const cleaned = await service.cleanupFeature("1");
+    expect(cleaned).toMatchObject({
+      cleanup: "done",
+      deletedBranches: [FEATURE, "pi-canopy/a-000002"],
+      unmergedBranches: ["pi-canopy/b-000003"],
+    });
+    expect(existsSync(wtA)).toBe(false);
+    expect(existsSync(wtB)).toBe(false);
+    expect(branches()).toEqual(["main", "pi-canopy/b-000003"]);
+    expect(fake.docs.get("1")?.cleanup).toBe("done");
+    expect(await service.cleanupFeature("1")).toEqual({
+      cleanup: "done",
+      removedWorktrees: [],
+      deletedBranches: [],
+      unmergedBranches: ["pi-canopy/b-000003"],
+    });
+    service.stop();
+  });
+
+  it("puts a conflicting node in Needs you until I resolved it", async () => {
+    const { fake, service, notices } = setup();
+    await service.start();
+    const wtA = await node("pi-canopy/a-000002", "shared.txt", "one\nA\nthree\n");
+    const wtB = await node("pi-canopy/b-000003", "shared.txt", "one\nB\nthree\n");
+    fake.set("2", nodeDoc("pi-canopy/a-000002", wtA), { kind: "done" });
+    fake.set("3", nodeDoc("pi-canopy/b-000003", wtB), { kind: "done" });
+    await service.idle();
+
+    const conflict = service.integrationConflict("3");
+    expect(conflict?.files).toEqual(["shared.txt"]);
+    const runtime = service.wrapRuntime(() => IDLE_RUNTIME);
+    expect(runtime("3").needsYou).toBe("merge_conflict");
+    expect(runtime("2").needsYou).toBeNull();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ threadId: "3", data: { cause: "merge_conflict" } });
+
+    expect(await service.resolveIntegration("3")).toMatchObject({ kind: "refused" });
+    await repo.write(
+      join("..", "data", "worktrees", "1", "feat-oauth-integration", "shared.txt"),
+      "one\nAB\nthree\n",
+    );
+    repo.git("-C", conflict!.path, "add", "shared.txt");
+    expect(await service.resolveIntegration("3")).toHaveProperty("sha");
+    expect(runtime("3").needsYou).toBeNull();
+    expect(repo.git("merge-base", "--is-ancestor", "pi-canopy/b-000003", FEATURE)).toBe("");
+    service.stop();
+  });
+
+  it("records a base conflict and Keep only hides the offer", async () => {
+    const { fake, service } = setup();
+    repo.git("switch", "--quiet", FEATURE);
+    await repo.write("shared.txt", "one\nFEATURE\nthree\n");
+    repo.commit("feature work");
+    repo.git("switch", "--quiet", "main");
+    await repo.write("shared.txt", "one\nMAIN\nthree\n");
+    const mainSha = repo.commit("main work");
+
+    expect(await service.mergeFeature("1")).toEqual({ result: "conflict", files: ["shared.txt"] });
+    expect(fake.docs.get("1")).toMatchObject({
+      mergeState: "conflict",
+      mergeConflictFiles: ["shared.txt"],
+    });
+    expect(tip("main")).toBe(mainSha);
+
+    expect(await service.cleanupFeature("1", { keep: true })).toEqual({
+      cleanup: "kept",
+      removedWorktrees: [],
+      deletedBranches: [],
+      unmergedBranches: [],
+    });
+    expect(fake.docs.get("1")?.cleanup).toBe("kept");
+    expect(branches()).toContain(FEATURE);
+  });
+});
