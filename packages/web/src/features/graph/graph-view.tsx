@@ -36,6 +36,7 @@ import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
+import { trackerTags } from "@/features/tracker/tracker-rows";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -65,6 +66,9 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
     rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
   );
   const graphLoaded = useGraphState(graph, (s) => s.loaded);
+  const nodes = useGraphState(graph, (s) => s.nodes);
+  // FR-11a: the tag filter offers every tag on this graph's threads.
+  const tags = useMemo(() => trackerTags([...nodes.values()]), [nodes]);
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&
@@ -109,7 +113,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
       >
         <GraphViewToggle view={view} onChange={setView} />
-        <GraphFilter filter={filter} onChange={setFilter} />
+        <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
       </GraphToolbar>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
         {rootMissing ? (

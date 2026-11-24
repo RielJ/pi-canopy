@@ -363,6 +363,7 @@ function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
       archived: thread.archived,
       status: thread.status,
       lastActivityAt: thread.lastActivityAt,
+      ...(thread.tags === undefined ? {} : { tags: thread.tags }),
     }),
   );
   const ids = new Set(seeds.map((node) => node.id));

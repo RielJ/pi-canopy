@@ -1,0 +1,95 @@
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+/**
+ * The Tracker row layout (W11.1), also used by Next (W11.2). The title is a link stretched over the
+ * whole row (`after:inset-0`), so clicking anywhere opens the chat; the meta line's links and the
+ * trailing actions sit above it (`relative z-10`) and stay separate tab stops. On `md` and up the
+ * status sits right-aligned before the actions; below `md` it moves under the meta line.
+ */
+export function TrackerRowLayout({
+  shortId,
+  title,
+  rootId,
+  threadId,
+  hash,
+  label,
+  meta,
+  status,
+  actions,
+  highlighted = false,
+}: {
+  shortId: string;
+  title: string;
+  rootId: string;
+  threadId: string;
+  /** Scroll target in the chat, without `#` (`plan-<planId>`). */
+  hash?: string;
+  /** The row's accessible name: the full title, then what a sighted reader sees on the row. */
+  label: string;
+  /** The dot-separated meta line; omitted when empty. */
+  meta?: ReactNode;
+  status?: ReactNode;
+  actions?: ReactNode;
+  /** A `waits on` link just jumped here. */
+  highlighted?: boolean;
+}) {
+  return (
+    <li
+      data-short-id={shortId}
+      data-highlighted={highlighted ? "" : undefined}
+      className={cn(
+        "relative flex min-h-14 items-center gap-3 rounded-lg py-2 pr-1.5 pl-3",
+        "transition-[background-color,box-shadow] duration-200 ease-out",
+        "has-[a[data-row]:focus-visible]:ring-3 has-[a[data-row]:focus-visible]:ring-ring/50",
+        "data-highlighted:bg-primary/10 data-highlighted:ring-2 data-highlighted:ring-primary/40",
+        "[@media(hover:hover)_and_(pointer:fine)]:not-data-highlighted:hover:bg-muted/60",
+      )}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span aria-hidden className="shrink-0 font-mono text-xs text-muted-foreground">
+            {shortId}
+          </span>
+          <Link
+            to="/r/$rootId/t/$threadId"
+            params={{ rootId, threadId }}
+            hash={hash}
+            data-row=""
+            aria-label={label}
+            title={title}
+            dir="auto"
+            className={cn(
+              "min-w-0 truncate text-start text-sm font-medium outline-none",
+              "after:absolute after:inset-0 after:rounded-lg after:content-['']",
+              "[-webkit-tap-highlight-color:transparent]",
+            )}
+          >
+            {title}
+          </Link>
+        </div>
+        {meta === undefined ? null : (
+          <p className="truncate text-xs text-muted-foreground">{meta}</p>
+        )}
+        {status === undefined ? null : <div className="flex pt-1 md:hidden">{status}</div>}
+      </div>
+      {status === undefined ? null : <div className="hidden shrink-0 md:flex">{status}</div>}
+      {actions === undefined ? null : (
+        <div className="relative z-10 flex shrink-0 items-center gap-1">{actions}</div>
+      )}
+    </li>
+  );
+}
+
+export type MetaPart = { readonly key: string; readonly node: ReactNode };
+
+/** Join meta parts with a middle dot; parts may hold links. */
+export function MetaLine({ parts }: { parts: readonly MetaPart[] }) {
+  return parts.map((part, index) => (
+    <span key={part.key}>
+      {index > 0 ? <span aria-hidden> · </span> : null}
+      {part.node}
+    </span>
+  ));
+}

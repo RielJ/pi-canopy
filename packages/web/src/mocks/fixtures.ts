@@ -80,6 +80,9 @@ export function sampleData(now: number): {
       title: "Pick a router: TanStack vs React Router",
       messageCount: 12,
       status: { kind: "discussing" },
+      // FR-11a: user tags in the header, and agent suggestions as dashed chips.
+      tags: ["web", "routing"],
+      suggestedTags: ["tanstack", "spike"],
       lastActivityAt: now - 4 * MINUTE,
     }),
     thread({
@@ -91,6 +94,7 @@ export function sampleData(now: number): {
       messageCount: 9,
       status: { kind: "needs_you", cause: "ask_user" },
       dependsOn: ["t-router"],
+      tags: ["auth", "server"],
       lastActivityAt: now - 25 * MINUTE,
     }),
     thread({

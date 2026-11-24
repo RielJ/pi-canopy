@@ -2,6 +2,7 @@ import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
 import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
+import type { TrackerSearch, TrackerSort } from "@/features/tracker/tracker-rows";
 import { SyncProvider } from "@/features/sync/sync-provider";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -77,6 +78,14 @@ const STATUS_GROUP_VALUES = [
 type MissingStatusGroup = Exclude<StatusGroup, (typeof STATUS_GROUP_VALUES)[number]>;
 const everyStatusGroupListed: [MissingStatusGroup] extends [never] ? true : never = true;
 
+const TRACKER_SORT_VALUES = [
+  "status",
+  "activity",
+  "created",
+] as const satisfies readonly TrackerSort[];
+type MissingTrackerSort = Exclude<TrackerSort, (typeof TRACKER_SORT_VALUES)[number]>;
+const everyTrackerSortListed: [MissingTrackerSort] extends [never] ? true : never = true;
+
 /** A hand-typed `?status=running` means a list of one. */
 const oneOrMany = <T extends z.ZodType>(item: T) =>
   z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(item));
@@ -89,16 +98,32 @@ const GraphSearchSchema = z.object({
     .optional()
     .catch(undefined),
   hideSettled: z.literal(true).optional().catch(undefined),
+  tag: oneOrMany(z.string().min(1)).optional().catch(undefined),
   view: z.enum(["graph", "list"]).optional().catch(undefined),
   focus: z.string().min(1).optional().catch(undefined),
 });
 
 function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   void everyStatusGroupListed;
-  const { q, status, mode, hideSettled, view, focus } = GraphSearchSchema.parse(search);
+  const { q, status, mode, hideSettled, tag, view, focus } = GraphSearchSchema.parse(search);
   // Every key, even when undefined: the router spreads this over the raw params, so a key left
   // out here would keep its unvalidated value. The URL drops undefined keys when it serializes.
-  return { q, status, mode, hideSettled, view, focus };
+  return { q, status, mode, hideSettled, tag, view, focus };
+}
+
+/**
+ * The Tracker's search params (W11.1): the graph's thread filter in the same format (so switching
+ * between Graph and Tracker keeps it), plus the root and the sort.
+ */
+const TrackerSearchSchema = GraphSearchSchema.omit({ view: true, focus: true }).extend({
+  root: z.string().min(1).optional().catch(undefined),
+  sort: z.enum(TRACKER_SORT_VALUES).optional().catch(undefined),
+});
+
+function validateTrackerSearch(search: Record<string, unknown>): TrackerSearch {
+  void everyTrackerSortListed;
+  const { q, status, mode, hideSettled, tag, root, sort } = TrackerSearchSchema.parse(search);
+  return { q, status, mode, hideSettled, tag, root, sort };
 }
 
 const graphRoute = createRoute({
@@ -127,6 +152,19 @@ const rootDetailRoute = createRoute({
   component: lazyRouteComponent(() => import("./graph-route"), "RootGraphRoute"),
 });
 
+const trackerRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/tracker",
+  validateSearch: validateTrackerSearch,
+  component: lazyRouteComponent(() => import("./tracker-route"), "TrackerRoute"),
+});
+
+const nextRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/next",
+  component: lazyRouteComponent(() => import("./next-route"), "NextRoute"),
+});
+
 const threadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId/t/$threadId",
@@ -135,7 +173,14 @@ const threadRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   pairRoute,
-  appRoute.addChildren([graphRoute, chatsRoute, rootDetailRoute, threadRoute]),
+  appRoute.addChildren([
+    graphRoute,
+    chatsRoute,
+    rootDetailRoute,
+    trackerRoute,
+    nextRoute,
+    threadRoute,
+  ]),
 ]);
 
 export function createAppRouter({

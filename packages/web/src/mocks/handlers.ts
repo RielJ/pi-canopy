@@ -6,9 +6,12 @@ import {
   ListThreadsQuerySchema,
   ListModelsResponseSchema,
   ListThreadsResponseSchema,
+  TrackerQuerySchema,
+  TrackerResponseSchema,
   PatchThreadRequestSchema,
   PatchThreadResponseSchema,
   SendMessageRequestSchema,
+  StartThreadRequestSchema,
   type ApiError,
   type ListModelsResponse,
   type PatchThreadRequest,
@@ -22,6 +25,7 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
+import { tagHandlers, withTags, type TagAction } from "./tags-mock";
 import {
   cancelQueuedBuild,
   enqueueBuild,
@@ -33,7 +37,7 @@ import { streamFakeReply } from "./fake-reply";
 import { plansHandlers } from "./plans-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
-import { mockNextRowsMessage } from "./tracker-mock";
+import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -137,12 +141,16 @@ export interface MockApi {
       sentMessages: (SendMessageRequest & { threadId: string })[];
       /** Every valid `POST /api/threads/:id/abort`, in order. */
       aborts: { threadId: string; requestId: string }[];
+      /** Every valid `POST /api/threads/:id/start`, in order. */
+      starts: { threadId: string; requestId: string }[];
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
       failSends: boolean;
       /** Every valid `PATCH /api/threads/:id`, in order. */
       patches: (PatchThreadRequest & { threadId: string })[];
+      /** Every valid tag accept or dismiss (FR-11a), in order. */
+      tagActions: TagAction[];
       models: ListModelsResponse;
       /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
       nextPlanRows: NextRow[];
@@ -197,9 +205,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sockets: [],
     sentMessages: [],
     aborts: [],
+    starts: [],
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
+    tagActions: [],
     models: options.models ?? MOCK_MODELS,
     nextPlanRows: [...(options.nextPlanRows ?? [])],
     threadPlans: structuredClone(options.threadPlans ?? {}),
@@ -370,6 +380,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return HttpResponse.json(ListThreadsResponseSchema.parse({ threads }));
     }),
 
+    http.get("/api/tracker", async ({ request }) => {
+      await wait();
+      const url = new URL(request.url);
+      const query = TrackerQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+      if (!query.success) return apiError(400, "bad_request", query.error.message);
+      const rows = mockTrackerRows({
+        threads: state.threads,
+        roots: state.roots,
+        rootId: query.data.rootId,
+        archived: query.data.archived,
+      });
+      return HttpResponse.json(TrackerResponseSchema.parse({ rows }));
+    }),
+
     http.post("/api/roots", async ({ request }) => {
       await wait();
       const body = CreateRootRequestSchema.safeParse(await request.json());
@@ -452,6 +476,31 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return HttpResponse.json({ ok: true });
     }),
 
+    // W11.2 Start on a Ready row: the brief goes out as the first message, like auto-start.
+    http.post("/api/threads/:id/start", async ({ request, params }) => {
+      await wait();
+      const body = StartThreadRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      state.starts.push({ threadId, requestId: body.data.requestId });
+      const index = state.threads.findIndex((thread) => thread.id === threadId);
+      const target = state.threads[index];
+      if (target === undefined) return apiError(404, "not_found", "No such thread.");
+      if (target.status.kind !== "ready") {
+        return apiError(409, "conflict", "The thread isn't Ready.");
+      }
+      state.threads[index] = {
+        ...target,
+        lifecycle: "active",
+        autoStart: false,
+        messageCount: target.messageCount + 1,
+        status: target.mode === "build" ? { kind: "building" } : { kind: "discussing" },
+        lastActivityAt: Date.now(),
+      };
+      pushRootGraph(target.rootId);
+      return HttpResponse.json({ ok: true });
+    }),
+
     http.post("/api/threads/:id/abort", async ({ request, params }) => {
       await wait();
       const body = AbortRequestSchema.safeParse(await request.json());
@@ -484,8 +533,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
-      if (updated.mode !== current.mode) pushRootGraph(updated.rootId);
+      if (updated.mode !== current.mode || body.data.tags !== undefined) {
+        pushRootGraph(updated.rootId);
+      }
       return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
+    }),
+
+    // Accept or dismiss a suggested tag (FR-11a).
+    ...tagHandlers({
+      state,
+      wait,
+      apiError,
+      onChanged: (thread) => pushRootGraph(thread.rootId),
     }),
 
     http.get("/api/models", async () => {
@@ -541,7 +600,7 @@ function patchThread(thread: ChatListItem, patch: PatchThreadRequest): ChatListI
       c.extraInstructions === undefined ? t.extraInstructions : c.extraInstructions,
   };
   return {
-    ...thread,
+    ...(patch.tags === undefined ? thread : withTags(thread, patch.tags)),
     ...(patch.title === undefined ? {} : { title: patch.title }),
     ...(patch.mode === undefined ? {} : { mode: patch.mode }),
     ...(patch.dependsOn === undefined ? {} : { dependsOn: patch.dependsOn }),
