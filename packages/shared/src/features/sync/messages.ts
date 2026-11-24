@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { ForkGroupViewSchema, GraphEdgeSchema, GraphNodeSchema } from "../api/views";
+import {
+  ForkGroupViewSchema,
+  GraphEdgeSchema,
+  GraphNodeSchema,
+  NextRowSchema,
+  PlanViewSchema,
+} from "../api/views";
 
 /**
  * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the
@@ -103,6 +109,33 @@ export const ThreadForksMessageSchema = z.object({
 });
 export type ThreadForksMessage = z.infer<typeof ThreadForksMessageSchema>;
 
+/**
+ * The plans of thread `id` for its plan cards (W12.2–3). Sent on the `thread` topic like
+ * `thread.forks`: once after the subscribe's first `thread.value`, then on every change to one of
+ * its plans (created, edited, discarded, restored, launched) or to a launched branch's status.
+ * Each message replaces the whole list, in creation order; an empty `plans` array means none.
+ */
+export const ThreadPlansMessageSchema = z.object({
+  type: z.literal("thread.plans"),
+  id: z.string().min(1),
+  plans: z.array(PlanViewSchema),
+});
+export type ThreadPlansMessage = z.infer<typeof ThreadPlansMessageSchema>;
+
+/**
+ * The Next rows (W11.2) for the graph subscription's scope (`rootId`, or every root). Sent on the
+ * `graph` topic: once right after the first `graph.patch` (`reset: true`), then whenever the rows
+ * change (a status change, a pending plan created, discarded, restored or launched, `autoStart`
+ * set or cleared). Each message replaces the whole list, sorted as `sortNextRows`. The nav badge
+ * is `rows.length`.
+ */
+export const NextRowsMessageSchema = z.object({
+  type: z.literal("next.rows"),
+  rootId: z.string().min(1).optional(),
+  rows: z.array(NextRowSchema),
+});
+export type NextRowsMessage = z.infer<typeof NextRowsMessageSchema>;
+
 /** A protocol or subscription error. Auth failures close the socket instead. */
 export const ServerErrorMessageSchema = z.object({
   type: z.literal("error"),
@@ -118,6 +151,8 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   ThreadValueMessageSchema,
   ThreadOpsMessageSchema,
   ThreadForksMessageSchema,
+  ThreadPlansMessageSchema,
+  NextRowsMessageSchema,
   ServerErrorMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

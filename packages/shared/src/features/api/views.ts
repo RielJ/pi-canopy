@@ -12,6 +12,9 @@ import {
   formatThreadStatus,
 } from "../threads/thread-status";
 import { RunSettingsViewSchema } from "../threads/run-settings";
+import { PlanBranchKeySchema, PlanBranchSchema } from "../threads/plan";
+import { ShortIdSchema } from "../threads/short-id";
+import { TagSchema } from "../threads/tags";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({
@@ -103,6 +106,18 @@ export const ChatListItemSchema = z.object({
   settings: RunSettingsViewSchema,
   /** Newest entry time (epoch ms). */
   lastActivityAt: z.number(),
+  /**
+   * Shortest unique prefix of `id` across every live thread in every root, at least
+   * `MIN_SHORT_ID_LENGTH` chars (W11.1, `shortIds`). Resolves `thread:<shortId>` links (W12.5).
+   * Optional until the M5 server sets it on every row.
+   */
+  shortId: ShortIdSchema.optional(),
+  /** User-set tags (FR-11a). Absent reads as `[]`. */
+  tags: z.array(TagSchema).optional(),
+  /** Agent-suggested tags waiting for Accept or Dismiss (FR-11a). Absent reads as `[]`. */
+  suggestedTags: z.array(TagSchema).optional(),
+  /** Starts by itself when Ready (FR-12a). Absent reads as false. */
+  autoStart: z.boolean().optional(),
 });
 export type ChatListItem = z.infer<typeof ChatListItemSchema>;
 
@@ -131,6 +146,12 @@ export const GraphNodeSchema = z.object({
   /** FR-13. Shown only when > 0 and the thread is not Done. */
   unblocks: z.int().min(0),
   lastActivityAt: z.number(),
+  /** Same as `ChatListItem.shortId`. Optional until the M5 server sets it. */
+  shortId: ShortIdSchema.optional(),
+  /** User-set tags (FR-11a), for the card and the tag filter. Absent reads as `[]`. */
+  tags: z.array(TagSchema).optional(),
+  /** Starts by itself when Ready (FR-12a). Absent reads as false. */
+  autoStart: z.boolean().optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 
@@ -214,6 +235,149 @@ export const ForkGroupViewSchema = z
     path: ["settled"],
   });
 export type ForkGroupView = z.infer<typeof ForkGroupViewSchema>;
+
+// ---- W11.1 tracker ----
+
+/**
+ * One Tracker row (W11.1), from `GET /tracker`. The server computes it; the web filters it with the
+ * W8 graph filter plus root and tag, and sorts it (status rank by `THREAD_STATUS_PRECEDENCE`, then
+ * `lastActivityAt` newest first; or `lastActivityAt`; or `createdAt`).
+ */
+export const TrackerRowSchema = z.object({
+  id: z.string().min(1),
+  shortId: ShortIdSchema,
+  rootId: z.string().min(1),
+  /** Shown in the meta line when the tracker shows every root. */
+  rootTitle: z.string(),
+  parentId: z.string().nullable(),
+  kind: ThreadKindSchema,
+  title: z.string(),
+  mode: ThreadModeSchema,
+  lifecycle: ThreadLifecycleSchema,
+  archived: z.boolean(),
+  status: ThreadStatusSchema,
+  tags: z.array(TagSchema),
+  /** Short ids of this thread's dependencies that are not Done, in `dependsOn` order. */
+  waitsOn: z.array(ShortIdSchema),
+  autoStart: z.boolean(),
+  createdAt: z.number(),
+  lastActivityAt: z.number(),
+});
+export type TrackerRow = z.infer<typeof TrackerRowSchema>;
+
+// ---- W11.2 next ----
+
+/** Next groups in display order (W11.2). */
+export const NEXT_GROUPS = ["needs-you", "failed", "behind-dep", "plan", "ready"] as const;
+export const NextGroupSchema = z.enum(NEXT_GROUPS);
+export type NextGroup = z.infer<typeof NextGroupSchema>;
+
+/** The thread a Next row is about (for `plan`, the thread whose agent proposed it). */
+const NextRowBase = z.object({
+  threadId: z.string().min(1),
+  shortId: ShortIdSchema,
+  rootId: z.string().min(1),
+  title: z.string(),
+  /** Rows sort oldest first by this within a group. */
+  lastActivityAt: z.number(),
+  /** The row's meta line, written by the server. */
+  meta: z.string(),
+});
+
+/**
+ * One Next row (W11.2), discriminated by `group`. `meta` per group:
+ * - `needs-you`: first line of the last assistant message, or the recorded merge conflict.
+ * - `failed`: the failure reason.
+ * - `behind-dep`: the dependency that moved (also in `dependency`).
+ * - `plan`: "Plan: N branches". The row opens the chat at the plan card (`toolCallId`).
+ * - `ready`: the brief's first line, or "". Ready threads with `autoStart` are not listed. The row
+ *   has Start (`POST /threads/:id/start`).
+ */
+export const NextRowSchema = z.discriminatedUnion("group", [
+  NextRowBase.extend({ group: z.literal("needs-you") }),
+  NextRowBase.extend({ group: z.literal("failed") }),
+  NextRowBase.extend({
+    group: z.literal("behind-dep"),
+    dependency: z.object({ id: z.string().min(1), shortId: ShortIdSchema, title: z.string() }),
+  }),
+  NextRowBase.extend({
+    group: z.literal("plan"),
+    planId: z.string().min(1),
+    toolCallId: z.string().min(1),
+    branchCount: z.int().min(1),
+  }),
+  NextRowBase.extend({ group: z.literal("ready") }),
+]);
+export type NextRow = z.infer<typeof NextRowSchema>;
+
+/**
+ * Next rows in display order: groups in `NEXT_GROUPS` order, oldest first by `lastActivityAt`
+ * within a group. Pure; the server sends rows already sorted, this is for tests and the web store.
+ */
+export function sortNextRows(rows: readonly NextRow[]): NextRow[] {
+  return rows.toSorted(
+    (a, b) =>
+      NEXT_GROUPS.indexOf(a.group) - NEXT_GROUPS.indexOf(b.group) ||
+      a.lastActivityAt - b.lastActivityAt,
+  );
+}
+
+// ---- W12 plans ----
+
+/** A plan dependency as the card shows it: another branch of the plan, or a live thread. */
+export const PlanDependencyViewSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("branch"), key: PlanBranchKeySchema }),
+  /** `title` and `shortId` are null when the thread was deleted after the plan was made. */
+  z.object({
+    kind: z.literal("thread"),
+    threadId: z.string().min(1),
+    shortId: ShortIdSchema.nullable(),
+    title: z.string().nullable(),
+  }),
+]);
+export type PlanDependencyView = z.infer<typeof PlanDependencyViewSchema>;
+
+/** One branch of a plan card (W12.2). */
+export const PlanBranchViewSchema = PlanBranchSchema.extend({
+  dependsOn: z.array(PlanDependencyViewSchema),
+});
+export type PlanBranchView = z.infer<typeof PlanBranchViewSchema>;
+
+/**
+ * A launched branch with its live thread (W12.3). `thread` is null when the thread was deleted
+ * after Launch.
+ */
+export const LaunchedPlanBranchViewSchema = PlanBranchViewSchema.extend({
+  thread: z
+    .object({ id: z.string().min(1), shortId: ShortIdSchema, status: ThreadStatusSchema })
+    .nullable(),
+});
+export type LaunchedPlanBranchView = z.infer<typeof LaunchedPlanBranchViewSchema>;
+
+const PlanViewBase = z.object({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+  /** The card renders at this `propose_threads` tool call. */
+  toolCallId: z.string().min(1),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+/**
+ * A plan card (W12.2–3), discriminated by `state`:
+ * - `pending`: Launch N branches, Edit plan, Discard.
+ * - `discarded`: "Plan discarded (N branches)" with Restore.
+ * - `launched`: each branch with its live status.
+ */
+export const PlanViewSchema = z.discriminatedUnion("state", [
+  PlanViewBase.extend({ state: z.literal("pending"), branches: z.array(PlanBranchViewSchema) }),
+  PlanViewBase.extend({ state: z.literal("discarded"), branches: z.array(PlanBranchViewSchema) }),
+  PlanViewBase.extend({
+    state: z.literal("launched"),
+    branches: z.array(LaunchedPlanBranchViewSchema),
+  }),
+]);
+export type PlanView = z.infer<typeof PlanViewSchema>;
 
 /** FR-10 composer banner: shown while the parent has an open fork group. */
 export type ComposerBanner = {
