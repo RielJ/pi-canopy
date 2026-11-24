@@ -50,7 +50,10 @@ export function ImproveList({ rootId }: { rootId: string | null }) {
   }
 
   return (
-    <ul aria-label="Improve threads" className="flex flex-col divide-y rounded-xl border">
+    <ul
+      aria-label="Improve threads"
+      className="flex flex-col divide-y overflow-hidden rounded-xl border"
+    >
       {rows.map((thread) => (
         <li key={thread.id}>
           <DriverRow thread={thread} />

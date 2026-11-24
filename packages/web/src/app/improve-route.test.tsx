@@ -191,7 +191,7 @@ describe("Improve page", () => {
 
     const list = await screen.findByRole("list", { name: "Improve threads" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((row) => row.querySelector(".line-clamp-1")?.textContent)).toEqual([
+    expect(rows.map((row) => within(row).getAllByRole("link")[0]?.textContent)).toEqual([
       "New open change",
       "Old open change",
       "Dropped change",
