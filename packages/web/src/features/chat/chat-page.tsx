@@ -11,6 +11,8 @@ import { ThreadActionsProvider } from "@/features/thread-actions/actions-provide
 import { ForkGroupCardWithActions } from "@/features/thread-actions/fork-group-actions";
 import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-menu";
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
+import { GraphSection } from "@/features/lineage/lineage-list";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
 import {
@@ -23,11 +25,12 @@ import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { cn } from "@/lib/utils";
 import { useLocation, useParams } from "@tanstack/react-router";
-import { PanelLeftOpenIcon } from "lucide-react";
+import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ChatTopBar, useThreadItem, type ChatBack } from "./header/chat-top-bar";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
 import { ChatDropzone } from "./composer/composer";
+import { LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
 import {
   BuildButton,
   ComposerThreadActionsMenu,
@@ -76,6 +79,7 @@ export function ChatPage({
   const notice = STATUS_TEXT[status];
   // Outside the keyed body, so a hidden outline stays hidden across threads.
   const [outlineOpen, setOutlineOpen] = useState(true);
+  const [graphOpen, setGraphOpen] = useState(true);
 
   return (
     <section aria-label="Conversation" className="flex flex-1 flex-col">
@@ -90,6 +94,8 @@ export function ChatPage({
         sync={sync}
         outlineOpen={outlineOpen}
         onOutlineOpenChange={setOutlineOpen}
+        graphOpen={graphOpen}
+        onGraphOpenChange={setGraphOpen}
         notice={
           notice === undefined ? null : (
             <p
@@ -105,13 +111,20 @@ export function ChatPage({
   );
 }
 
-/**
- * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position. On a
- * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the header.
- */
 /** A stable empty `pulledFrom` while the thread list loads. */
 const EMPTY_IDS: readonly string[] = [];
 
+/** A side column: sticky under the app bar, as tall as the screen less the page's padding. */
+const SIDE_COLUMN =
+  "sticky top-[calc(4.5rem+env(safe-area-inset-top))] h-[calc(100dvh-6.5rem-env(safe-area-inset-top))] w-64 shrink-0 flex-col gap-6 self-start overflow-hidden";
+
+/**
+ * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position.
+ * Three sections in the page frame: the Outline on the left, the chat card in the centre, the Graph
+ * section (the lineage list) on the right. Below 1280 px the Graph section moves into the left
+ * column above the outline; below 1024 px the left column folds, and the outline sheet and the
+ * composer's lineage chip take over. A phone shows the chat without the card's border.
+ */
 function ChatBody({
   threadId,
   rootId: rootIdProp,
@@ -123,6 +136,8 @@ function ChatBody({
   notice,
   outlineOpen,
   onOutlineOpenChange,
+  graphOpen,
+  onGraphOpenChange,
 }: {
   threadId: string;
   rootId: string | undefined;
@@ -134,8 +149,13 @@ function ChatBody({
   notice: ReactNode;
   outlineOpen: boolean;
   onOutlineOpenChange: (open: boolean) => void;
+  graphOpen: boolean;
+  onGraphOpenChange: (open: boolean) => void;
 }) {
   const [nav] = useState(createTranscriptNav);
+  const graphSide = useGraphSide(graphOpen);
+  // The composer's lineage chip shows only while no Graph section is on screen.
+  const graphShown = graphSide !== undefined;
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const params = useParams({ strict: false });
   const rootId = rootIdProp ?? params.rootId ?? threadId;
@@ -163,21 +183,24 @@ function ChatBody({
     <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>
       <TranscriptNavContext value={nav}>
         <FileViewerProvider threadId={threadId}>
-          {/* With the outline open the chat column stays centred on the page and the outline
-              sits right beside it: the side columns share the spare width, and the left one is
-              never narrower than the outline. */}
-          <div
-            className={cn(
-              "flex flex-1",
-              outlineOpen &&
-                "lg:grid lg:grid-cols-[minmax(16rem,1fr)_minmax(0,50rem)_minmax(0,1fr)]",
+          <ChatColumns
+            graphSide={graphSide}
+            outline={
+              outlineOpen ? (
+                <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
+              ) : null
+            }
+            graph={(side, className) => (
+              <GraphSection
+                rootId={rootId}
+                threadId={threadId}
+                path={path}
+                side={side}
+                onCollapse={() => onGraphOpenChange(false)}
+                className={className}
+              />
             )}
           >
-            {outlineOpen ? (
-              <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-64 self-start justify-self-end flex-col overflow-hidden py-4 pr-2 pl-4 lg:flex">
-                <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
-              </aside>
-            ) : null}
             <ChatDropzone
               threadId={threadId}
               store={sync.store}
@@ -205,6 +228,8 @@ function ChatBody({
                     }
                   />
                 ),
+                // ⋯ → Lineage & graph still opens the panel while the section shows; it anchors
+                // to ⋯ then.
                 leading: (
                   <LineagePanel
                     panel={lineage}
@@ -213,7 +238,9 @@ function ChatBody({
                     path={path}
                     pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
                   >
-                    <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                    {graphShown ? undefined : (
+                      <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                    )}
                   </LineagePanel>
                 ),
                 // On a phone Build and Done move into ⋯ (spec, Responsive).
@@ -240,6 +267,20 @@ function ChatBody({
                 titleNote={titleNote}
                 path={path}
                 executionInSubline={executionInSubline}
+                trailing={
+                  graphOpen ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="hidden shrink-0 text-muted-foreground lg:-mr-2 lg:inline-flex"
+                      aria-label="Show graph"
+                      onClick={() => onGraphOpenChange(true)}
+                    >
+                      <PanelRightOpenIcon />
+                    </Button>
+                  )
+                }
                 leading={
                   <>
                     <OutlineSheet store={sync.store} className="lg:hidden" />
@@ -283,9 +324,62 @@ function ChatBody({
                 }
               />
             </ChatDropzone>
-          </div>
+          </ChatColumns>
         </FileViewerProvider>
       </TranscriptNavContext>
     </ThreadActionsProvider>
+  );
+}
+
+type Side = "left" | "right";
+
+/**
+ * Where the open Graph section shows: the right column from 1280 px, the left column (above the
+ * outline) from 1024 px, nowhere below that or while it is hidden.
+ */
+function useGraphSide(open: boolean): Side | undefined {
+  const left = useMediaQuery(LEFT_COLUMN_QUERY);
+  const right = useMediaQuery(RIGHT_COLUMN_QUERY);
+  if (!open || !left) return undefined;
+  return right ? "right" : "left";
+}
+
+/**
+ * The page frame's three sections around the chat card. From 1280 px both side columns always
+ * take their width, empty or not, so the card stays centred when one is hidden. Below that the
+ * left column shows only while it has something in it.
+ */
+function ChatColumns({
+  graphSide,
+  outline,
+  graph,
+  children,
+}: {
+  graphSide: Side | undefined;
+  outline: ReactNode;
+  graph: (side: Side, className?: string) => ReactNode;
+  children: ReactNode;
+}) {
+  const graphInLeft = graphSide === "left";
+  const leftHasContent = outline !== null || graphInLeft;
+  return (
+    <div className={cn(PAGE_FRAME, "flex flex-1 gap-6 md:px-4 md:py-4 lg:px-6")}>
+      <div
+        data-column="left"
+        className={cn(SIDE_COLUMN, leftHasContent ? "hidden lg:flex" : "hidden xl:flex")}
+      >
+        {graphInLeft ? graph("left", outline === null ? undefined : "max-h-[45%] shrink-0") : null}
+        {outline}
+      </div>
+      <div
+        data-chat-card=""
+        className="flex min-w-0 flex-1 flex-col md:overflow-clip md:rounded-xl md:border md:bg-card"
+      >
+        {children}
+      </div>
+      <div data-column="right" className={cn(SIDE_COLUMN, "hidden xl:flex")}>
+        {graphSide === "right" ? graph("right") : null}
+      </div>
+    </div>
   );
 }

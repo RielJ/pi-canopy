@@ -1,5 +1,6 @@
 import { AppMenu } from "@/features/app-menu/app-menu";
 import { useThreads } from "@/features/chat-list/queries";
+import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
@@ -121,7 +122,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-labelledby={titleId}
         className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
       >
-        <div className="flex h-14 w-full items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-4 lg:pr-4 lg:pl-6">
+        {/* The page frame, so the title and the last control line up with the chat page's outer
+            columns; the bottom rule stays full width. */}
+        <div
+          className={cn(
+            PAGE_FRAME,
+            "flex h-14 items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
+          )}
+        >
           <span id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
             {SECTION_TITLE[section]}
           </span>

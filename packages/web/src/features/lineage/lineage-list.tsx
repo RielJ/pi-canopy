@@ -208,8 +208,10 @@ export function GraphSection({
 }) {
   const titleId = useId();
   const CollapseIcon = side === "right" ? PanelRightCloseIcon : PanelLeftCloseIcon;
+  // A `nav`, like the outline: it lists links between threads, and it sits inside the app's
+  // `main`, where an `aside` would break axe's landmark-complementary-is-top-level.
   return (
-    <aside
+    <nav
       aria-labelledby={titleId}
       className={cn("flex min-h-0 flex-col gap-3 text-sm", className)}
     >
@@ -251,6 +253,6 @@ export function GraphSection({
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
         <LineageList rootId={rootId} threadId={threadId} path={path} />
       </div>
-    </aside>
+    </nav>
   );
 }

@@ -43,6 +43,7 @@ export function ChatTopBar({
   rootId,
   notice,
   leading,
+  trailing,
   back,
   titleNote,
   path,
@@ -55,6 +56,8 @@ export function ChatTopBar({
   notice?: ReactNode;
   /** Before the title: the phone outline button, and desktop "Show outline" while it is hidden. */
   leading?: ReactNode;
+  /** After the status: desktop "Show graph" while the Graph section is hidden. */
+  trailing?: ReactNode;
   /** A back arrow before the title, for a chat opened inside another tab (Improve). */
   back?: ChatBack;
   /** Under the title and subline, e.g. Improve's restart note. */
@@ -75,10 +78,11 @@ export function ChatTopBar({
   return (
     <div
       {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background"
+      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background md:bg-card"
     >
-      {/* Solid, so scrolled cards never ghost through behind the title. The rule spans the chat
-          column's content edges, the same as the messages and the composer. */}
+      {/* Solid, so scrolled cards never ghost through behind the title; the chat card's surface
+          from `md`. The rule spans the chat column's content edges, the same as the messages and
+          the composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
         <div className="flex min-h-12 items-center gap-2 border-b py-1.5">
           {back === undefined ? null : (
@@ -113,6 +117,7 @@ export function ChatTopBar({
               <ThreadStatusChip status={live?.status ?? thread.status} />
             </span>
           )}
+          {trailing}
         </div>
       </div>
       {notice}

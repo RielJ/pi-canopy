@@ -235,6 +235,48 @@ describe("lineage panel", () => {
     await waitFor(() => expect(chip).toHaveFocus());
   });
 
+  it("shows the Graph section beside the chat on a wide screen, and hides it on demand", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query === "(min-width: 1024px)" || query === "(min-width: 1280px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    await open("match");
+    const graph = within(await screen.findByRole("navigation", { name: "Graph" }));
+    expect(
+      within(graph.getByRole("region", { name: "Siblings 1/3 done" })).getAllByRole("link"),
+    ).toHaveLength(3);
+    expect(graph.getByRole("region", { name: "Ancestors" })).toBeInTheDocument();
+    await userEvent.click(graph.getByRole("button", { name: "Hide graph" }));
+    expect(screen.queryByRole("navigation", { name: "Graph" })).toBeNull();
+    const show = screen.getByRole("button", { name: "Show graph" });
+    await userEvent.click(show);
+    expect(await screen.findByRole("navigation", { name: "Graph" })).toBeInTheDocument();
+  });
+
+  it("hides the composer's lineage chip while the Graph section is on screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query === "(min-width: 1024px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const app = await open("syntax");
+    const message: ThreadForksMessage = {
+      type: "thread.forks",
+      id: "syntax",
+      groups: [forkGroup({ id: "g1", anchorEntryId: "1", branches: [forkBranch("match")] })],
+    };
+    act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
+    const graph = await screen.findByRole("navigation", { name: "Graph" });
+    expect(screen.queryByRole("button", { name: "1 open branch: show lineage" })).toBeNull();
+    await userEvent.click(within(graph).getByRole("button", { name: "Hide graph" }));
+    expect(
+      await screen.findByRole("button", { name: "1 open branch: show lineage" }),
+    ).toBeInTheDocument();
+  });
+
   it("opens as a bottom sheet on a phone", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,
