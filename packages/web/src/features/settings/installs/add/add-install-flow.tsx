@@ -7,11 +7,12 @@ import type {
   InstallPreview,
   InstallResponse,
   InstallTarget,
-  PackagePreview,
 } from "@pi-canopy/shared/installs/install";
 import { useEffect, useRef, useState } from "react";
+import { GlobalConfirmStep } from "./global-confirm";
 import { DoneStep, FailedStep, InstallingStep } from "./install-result";
-import { PreviewFacts, type InstallChoices } from "./preview-facts";
+import { PackagePreviewStep } from "./package-preview";
+import type { InstallChoices } from "./preview-facts";
 import { useInstall, usePreviewInstall } from "./queries";
 import { SkillPreviewStep } from "./skill-preview";
 import { SourceSearch } from "./source-search";
@@ -23,14 +24,16 @@ import { SourceSearch } from "./source-search";
 export type AddStep =
   | { step: "search"; error?: string }
   | { step: "previewing"; source: string }
-  | { step: "preview"; preview: InstallPreview }
+  /** `choices` restores what the user picked when they step back from the global confirmation. */
+  | { step: "preview"; preview: InstallPreview; choices?: InstallChoices }
+  | { step: "global-confirm"; preview: InstallPreview; choices: InstallChoices }
   | { step: "installing"; preview: InstallPreview }
   | { step: "done"; result: InstallResponse }
   | { step: "failed"; source: string; message: string; outputTail: readonly string[] };
 
 /**
- * search → previewing → preview → installing → done | failed. Retry from failed stages the
- * source again. `onClose` closes the dialog (focus returns to Add).
+ * search → previewing → preview → (global-confirm) → installing → done | failed. Retry from
+ * failed stages the source again. `onClose` closes the dialog (focus returns to Add).
  */
 export function AddInstallFlow({
   kind,
@@ -50,9 +53,9 @@ export function AddInstallFlow({
   const stepRef = useRef<HTMLDivElement>(null);
 
   // A finished step's controls unmount; move focus to the new step so the keyboard stays in the
-  // dialog. Search focuses its own field.
+  // dialog. Search focuses its own field; the global confirmation focuses Cancel.
   useEffect(() => {
-    if (step.step !== "search") stepRef.current?.focus();
+    if (step.step !== "search" && step.step !== "global-confirm") stepRef.current?.focus();
   }, [step.step]);
 
   const startPreview = (source: string) => {
@@ -106,6 +109,10 @@ export function AddInstallFlow({
   };
 
   const backToSearch = () => setStep({ step: "search" });
+  const confirmOrInstall = (preview: InstallPreview, choices: InstallChoices) => {
+    if (preview.target.scope === "global") setStep({ step: "global-confirm", preview, choices });
+    else startInstall(preview, choices);
+  };
 
   return (
     <div ref={stepRef} tabIndex={-1} className="flex min-w-0 flex-col gap-4 outline-none">
@@ -125,16 +132,27 @@ export function AddInstallFlow({
         step.preview.kind === "skill" ? (
           <SkillPreviewStep
             preview={step.preview}
+            initial={step.choices}
             onBack={backToSearch}
-            onInstall={(choices) => startInstall(step.preview, choices)}
+            onInstall={(choices) => confirmOrInstall(step.preview, choices)}
           />
         ) : (
-          <PackageSummary
+          <PackagePreviewStep
             preview={step.preview}
+            initial={step.choices}
             onBack={backToSearch}
-            onInstall={(choices) => startInstall(step.preview, choices)}
+            onInstall={(choices) => confirmOrInstall(step.preview, choices)}
           />
         )
+      ) : step.step === "global-confirm" ? (
+        <GlobalConfirmStep
+          preview={step.preview}
+          choices={step.choices}
+          onCancel={() =>
+            setStep({ step: "preview", preview: step.preview, choices: step.choices })
+          }
+          onConfirm={() => startInstall(step.preview, step.choices)}
+        />
       ) : step.step === "installing" ? (
         <InstallingStep source={step.preview.source} />
       ) : step.step === "done" ? (
@@ -161,36 +179,6 @@ function Previewing({ source, onCancel }: { source: string; onCancel: () => void
       <div className="flex justify-end">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** A package's source and target until the full package preview lands (slice C). */
-function PackageSummary({
-  preview,
-  onBack,
-  onInstall,
-}: {
-  preview: PackagePreview;
-  onBack: () => void;
-  onInstall: (choices: InstallChoices) => void;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <PreviewFacts
-        facts={[
-          { label: "Source", value: preview.source },
-          { label: "Writes", value: preview.targetPath },
-        ]}
-      />
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Button type="button" variant="outline" onClick={onBack}>
-          Back
-        </Button>
-        <Button type="button" onClick={() => onInstall({ scriptsAllowed: false })}>
-          Install
         </Button>
       </div>
     </div>

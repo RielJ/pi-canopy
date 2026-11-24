@@ -35,10 +35,13 @@ export function renameProblem(item: SkillPreviewItem, rename: string): string | 
  */
 export function SkillPreviewStep({
   preview,
+  initial,
   onBack,
   onInstall,
 }: {
   preview: SkillPreview;
+  /** Picks to restore when the user steps back from the global confirmation. */
+  initial?: InstallChoices;
   onBack: () => void;
   onInstall: (choices: InstallChoices) => void;
 }) {
@@ -47,10 +50,17 @@ export function SkillPreviewStep({
   const [picked, setPicked] = useState<ReadonlySet<string>>(
     () =>
       new Set(
-        preview.items.filter((item) => !many || item.clash !== "target").map((item) => item.name),
+        initial?.picks?.map((pick) => pick.name) ??
+          preview.items.filter((item) => !many || item.clash !== "target").map((item) => item.name),
       ),
   );
-  const [renames, setRenames] = useState<Readonly<Record<string, string>>>({});
+  const [renames, setRenames] = useState<Readonly<Record<string, string>>>(() =>
+    Object.fromEntries(
+      (initial?.picks ?? []).flatMap((pick) =>
+        pick.rename === undefined ? [] : [[pick.name, pick.rename]],
+      ),
+    ),
+  );
   const [triedInstall, setTriedInstall] = useState(false);
 
   const chosen = preview.items.filter((item) => picked.has(item.name));
