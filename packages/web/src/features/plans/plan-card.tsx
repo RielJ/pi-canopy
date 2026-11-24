@@ -7,6 +7,7 @@ import type {
   PlanDependencyView,
   PlanView,
 } from "@pi-canopy/shared/api/views";
+import { planBranchParent, type PlanParent } from "@pi-canopy/shared/threads/plan";
 import { Link, useParams } from "@tanstack/react-router";
 import { ListTreeIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -33,6 +34,32 @@ export function dependencyLabel(
   return `#${dep.shortId} ${dep.title}`;
 }
 
+/** A thread the card can name by title: a parent or a dependency picked from the root. */
+export type NamedThread = { readonly id: string; readonly title: string };
+
+/**
+ * Where a node is created (FR-I4): "HEAD", the parent thread's title, or the earlier node's
+ * title. A thread the card cannot name (not loaded, or deleted) reads "another thread".
+ */
+export function parentLabel(
+  parent: PlanParent,
+  branches: readonly Pick<PlanBranchView, "key" | "title">[],
+  threads: readonly NamedThread[],
+): string {
+  switch (parent.kind) {
+    case "head":
+      return "HEAD";
+    case "thread":
+      return threads.find((thread) => thread.id === parent.threadId)?.title ?? "another thread";
+    case "branch":
+      return branches.find((branch) => branch.key === parent.key)?.title ?? parent.key;
+    default: {
+      const exhaustive: never = parent;
+      return exhaustive;
+    }
+  }
+}
+
 /** The section every state shares: the anchor, the frame and its heading line. */
 function PlanFrame({
   plan,
@@ -56,6 +83,63 @@ function PlanFrame({
       </div>
       {children}
     </section>
+  );
+}
+
+/** One labelled row of a node's setup: "Parent", "Skills", "Extensions". */
+function SetupRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="flex min-w-0 flex-wrap items-center gap-1.5">{children}</dd>
+    </>
+  );
+}
+
+/** The node's parent, skills (run-first marked) and extensions (FR-I4). */
+function BranchSetup({
+  branch,
+  branches,
+  threads,
+}: {
+  branch: PlanBranchView;
+  branches: readonly PlanBranchView[];
+  threads: readonly NamedThread[];
+}) {
+  const skills = branch.skills ?? [];
+  const runFirst = new Set(branch.runFirst ?? []);
+  const extensions = branch.extensions ?? [];
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs">
+      <SetupRow label="Parent">
+        <span className="min-w-0 break-words">
+          {parentLabel(planBranchParent(branch), branches, threads)}
+        </span>
+      </SetupRow>
+      {skills.length === 0 ? null : (
+        <SetupRow label="Skills">
+          {skills.map((skill) => (
+            <Badge
+              key={skill}
+              variant={runFirst.has(skill) ? "default" : "outline"}
+              className="max-w-full"
+            >
+              <span className="truncate">{skill}</span>
+              {runFirst.has(skill) ? <span className="shrink-0">· run first</span> : null}
+            </Badge>
+          ))}
+        </SetupRow>
+      )}
+      {extensions.length === 0 ? null : (
+        <SetupRow label="Extensions">
+          {extensions.map((extension) => (
+            <Badge key={extension} variant="outline" className="max-w-full">
+              <span className="truncate">{extension}</span>
+            </Badge>
+          ))}
+        </SetupRow>
+      )}
+    </dl>
   );
 }
 
@@ -92,8 +176,17 @@ function BranchMeta({
   );
 }
 
-/** A pending plan's branches: title, brief as Markdown, then mode, dependencies and tags. */
-function BranchList({ branches }: { branches: readonly PlanBranchView[] }) {
+/**
+ * A pending plan's branches: title, brief as Markdown, then mode, dependencies and tags, then the
+ * parent, skills and extensions.
+ */
+function BranchList({
+  branches,
+  threads,
+}: {
+  branches: readonly PlanBranchView[];
+  threads: readonly NamedThread[];
+}) {
   return (
     <ol className="flex flex-col gap-4">
       {branches.map((branch) => (
@@ -106,6 +199,7 @@ function BranchList({ branches }: { branches: readonly PlanBranchView[] }) {
             <Markdown text={branch.brief} />
           </div>
           <BranchMeta branch={branch} branches={branches} />
+          <BranchSetup branch={branch} branches={branches} threads={threads} />
         </li>
       ))}
     </ol>
@@ -139,16 +233,19 @@ function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; ro
 /**
  * The plan card at its `propose_threads` tool call (W12.2–3). `actions` is the pending card's
  * action row, or the discarded card's Restore. `editor`, on a pending card, replaces the branch
- * list and the action row (Edit plan).
+ * list and the action row (Edit plan). `threads` names a node's parent thread; without it the
+ * parent reads "another thread".
  */
 export function PlanCard({
   plan,
   actions,
   editor,
+  threads = [],
 }: {
   plan: PlanView;
   actions?: ReactNode;
   editor?: ReactNode;
+  threads?: readonly NamedThread[];
 }) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const { rootId = plan.threadId } = useParams({ strict: false });
@@ -159,7 +256,7 @@ export function PlanCard({
         <PlanFrame plan={plan} heading={editor === undefined ? `Plan · ${count}` : "Edit plan"}>
           {editor ?? (
             <>
-              <BranchList branches={plan.branches} />
+              <BranchList branches={plan.branches} threads={threads} />
               {actions}
             </>
           )}

@@ -1,4 +1,9 @@
-import { improveMockState, MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
+import {
+  improveMockState,
+  improveRootSummary,
+  improveThread as mockImproveThread,
+  MOCK_IMPROVE_ROOT_ID,
+} from "@/mocks/improve-mock";
 import { TINY_PNG } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
@@ -71,40 +76,31 @@ const THREADS: ChatListItem[] = [
   }),
 ];
 
-function configured(rootId: string | null = null) {
-  return improveMockState({ repoPath: "/code/pi-canopy", rootId });
-}
+/** `p-canopy`'s Improve root in `GET /roots`, so the page finds its drivers. */
+const ROOTS = [improveRootSummary("p-canopy", NOW)];
 
 describe("Improve page", () => {
-  it("asks for a repo path, shows the server's error inline, then saves", async () => {
-    const improve = improveMockState();
-    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+  it("shows the composer and the empty state before the first Start, with no mode toggle", async () => {
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve: improveMockState(), roots: [] },
+    });
     server = app.server;
 
-    expect(await screen.findByText("Point Improve at a pi-canopy checkout")).toBeInTheDocument();
-    const input = screen.getByLabelText("Repo path");
-    await userEvent.type(input, "/tmp/not-a-repo");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("/tmp/not-a-repo is not a git repository.")).toBeInTheDocument();
-    expect(input).toHaveAttribute("aria-invalid", "true");
-
-    await userEvent.clear(input);
-    await userEvent.type(input, "/code/pi-canopy");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByLabelText("Change description")).toBeInTheDocument();
-    expect(improve.configs).toEqual(["/tmp/not-a-repo", "/code/pi-canopy"]);
     expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Repo path")).not.toBeInTheDocument();
   });
 
-  it("Start sends text, images and mode, then opens the new thread", async () => {
-    const improve = configured();
-    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+  it("Start sends text and images to /projects/:id/improve with no mode, then opens the driver", async () => {
+    const improve = improveMockState();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve, roots: [] } });
     server = app.server;
 
     const text = await screen.findByLabelText("Change description");
     const start = screen.getByRole("button", { name: "Start" });
     expect(start).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "Build" })).toHaveAttribute("aria-checked", "true");
 
     await userEvent.type(text, "Make the nav sticky{Shift>}{Enter}{/Shift}with a shadow");
     const png = new File([Uint8Array.from(atob(TINY_PNG), (c) => c.charCodeAt(0))], "shot.png", {
@@ -112,23 +108,29 @@ describe("Improve page", () => {
     });
     await userEvent.upload(screen.getByLabelText("Image files"), png);
     expect(await screen.findByRole("img", { name: "shot.png" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("radio", { name: "Discuss" }));
     await userEvent.click(start);
 
     await waitFor(() =>
-      expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/improve\/t\/improve-1-/),
+      expect(
+        app.router.state.location.pathname.startsWith(inProject("/improve/t/improve-1-")),
+      ).toBe(true),
     );
     expect(improve.starts).toHaveLength(1);
-    expect(improve.starts[0]).toMatchObject({
+    const [first] = improve.starts;
+    expect(first?.projectId).toBe("p-canopy");
+    expect(first?.body).toEqual({
+      requestId: expect.any(String),
       text: "Make the nav sticky\nwith a shadow",
-      mode: "discuss",
       images: [{ mimeType: "image/png", data: TINY_PNG }],
     });
-    expect(improve.rootId).toBe(MOCK_IMPROVE_ROOT_ID);
+    expect(first?.body).not.toHaveProperty("mode");
   });
 
   it("removes an attached image", async () => {
-    const app = renderApp({ path: "/improve", api: { signedIn: true, improve: configured() } });
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve: improveMockState(), roots: [] },
+    });
     server = app.server;
     await screen.findByLabelText("Change description");
     const png = new File([Uint8Array.from(atob(TINY_PNG), (c) => c.charCodeAt(0))], "a.png", {
@@ -139,9 +141,9 @@ describe("Improve page", () => {
     expect(screen.queryByRole("img", { name: "a.png" })).not.toBeInTheDocument();
   });
 
-  it("Cmd+Enter starts in Build mode by default", async () => {
-    const improve = configured();
-    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+  it("Cmd+Enter starts", async () => {
+    const improve = improveMockState();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve, roots: [] } });
     server = app.server;
 
     const text = await screen.findByLabelText("Change description");
@@ -149,41 +151,110 @@ describe("Improve page", () => {
     await waitFor(() =>
       expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/improve\/t\//),
     );
-    expect(improve.starts[0]).toMatchObject({ text: "Faster graph layout", mode: "build" });
+    expect(improve.starts[0]?.body).toMatchObject({ text: "Faster graph layout" });
   });
 
-  it("lists Improve threads open first, newest first, with Done and Dropped dimmed", async () => {
+  it("p-ship lists only its own drivers", async () => {
+    const shipRoot = improveRootSummary("p-ship", NOW);
     const app = renderApp({
-      path: "/improve",
+      path: "/p/p-ship/improve",
       api: {
         signedIn: true,
-        improve: configured(MOCK_IMPROVE_ROOT_ID),
-        threads: THREADS,
-        roots: [],
+        improve: improveMockState(),
+        roots: [...ROOTS, shipRoot],
+        rootProjects: { [shipRoot.id]: "p-ship" },
+        threads: [
+          ...THREADS,
+          mockImproveThread({ id: shipRoot.id, rootId: shipRoot.id, title: "Improve" }),
+          mockImproveThread({ id: "t-ship", rootId: shipRoot.id, title: "Ship's driver" }),
+        ],
       },
     });
     server = app.server;
 
     const list = await screen.findByRole("list", { name: "Improve threads" });
-    const rows = within(list).getAllByRole("link");
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent),
+    ).toEqual([expect.stringContaining("Ship's driver")]);
+  });
+
+  it("lists Improve threads open first, newest first, with Done and Dropped dimmed", async () => {
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve: improveMockState(), threads: THREADS, roots: ROOTS },
+    });
+    server = app.server;
+
+    const list = await screen.findByRole("list", { name: "Improve threads" });
+    const rows = within(list).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector(".line-clamp-1")?.textContent)).toEqual([
       "New open change",
       "Old open change",
       "Dropped change",
       "Done change",
     ]);
-    expect(rows.map((row) => row.hasAttribute("data-settled"))).toEqual([false, false, true, true]);
+    expect(rows.map((row) => row.querySelector("[data-settled]") !== null)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     const first = within(rows[0] ?? list);
     expect(first.getByText("1 message")).toBeInTheDocument();
     expect(first.getByText("Building")).toBeInTheDocument();
-    expect(rows[0]).toHaveAttribute("href", inProject("/improve/t/t-new"));
+    expect(first.getByRole("link", { name: "New open change" })).toHaveAttribute(
+      "href",
+      inProject("/improve/t/t-new"),
+    );
     expect(within(rows[1] ?? list).getByText("2 messages")).toBeInTheDocument();
+  });
+
+  it("Confirm feature complete on a row sends one confirm and the driver reads Done", async () => {
+    const improve = improveMockState();
+    const driver = improveThread("t-finish", {
+      title: "Finished feature",
+      kind: "side_quest",
+      mode: "discuss",
+      status: { kind: "needs_you", cause: "ask_user" },
+      driver: { waves: 1, autoWake: true, progress: { done: 4, total: 4, needsYou: 0 } },
+      pendingCompletion: { summary: "All four nodes merged." },
+    });
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve, threads: [HEAD, driver], roots: ROOTS },
+    });
+    server = app.server;
+
+    expect(await screen.findByText("All four nodes merged.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm feature complete" }));
+    const list = screen.getByRole("list", { name: "Improve threads" });
+    await waitFor(() => expect(within(list).getByText("Done")).toBeInTheDocument());
+    expect(improve.confirms).toEqual(["t-finish"]);
+    expect(screen.queryByRole("button", { name: "Confirm feature complete" })).toBeNull();
+  });
+
+  it("shows the confirm card in the driver's chat", async () => {
+    const driver = improveThread("t-finish", {
+      title: "Finished feature",
+      status: { kind: "needs_you", cause: "ask_user" },
+      driver: { waves: 1, autoWake: true },
+      pendingCompletion: { summary: "All four nodes merged." },
+    });
+    const app = renderApp({
+      path: "/improve/t/t-finish",
+      api: { signedIn: true, improve: improveMockState(), threads: [HEAD, driver], roots: ROOTS },
+    });
+    server = app.server;
+    expect(await screen.findByText("All four nodes merged.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm feature complete" })).toBeEnabled();
   });
 
   it("shows the empty state when the Improve root has no threads", async () => {
     const app = renderApp({
       path: "/improve",
-      api: { signedIn: true, improve: configured(MOCK_IMPROVE_ROOT_ID), threads: [HEAD] },
+      api: { signedIn: true, improve: improveMockState(), threads: [HEAD], roots: ROOTS },
     });
     server = app.server;
     expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
@@ -192,12 +263,7 @@ describe("Improve page", () => {
 });
 
 describe("Improve chat and nav", () => {
-  const api = {
-    signedIn: true,
-    improve: configured(MOCK_IMPROVE_ROOT_ID),
-    threads: THREADS,
-    roots: [],
-  };
+  const api = { signedIn: true, improve: improveMockState(), threads: THREADS, roots: ROOTS };
 
   it("opens the chat in the Improve tab with a back arrow and the restart note", async () => {
     const app = renderApp({ path: "/improve/t/t-done", api });

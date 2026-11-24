@@ -84,12 +84,17 @@ export function planTranscripts(): {
         title: "Theme toggle in settings",
         brief: "Add a light, dark and system toggle to `features/settings/settings-page.tsx`.",
         tags: ["web", "ui"],
+        skills: ["tdd", "design"],
+        runFirst: ["tdd"],
+        extensions: ["web-search"],
       }),
       planBranch({
         key: "graph",
         title: "Graph edge colours in dark mode",
         mode: "discuss",
+        parent: { kind: "branch", key: "toggle" },
         dependsOn: [{ kind: "branch", key: "toggle" }, authDependency],
+        skills: ["react-flow"],
       }),
     ],
   });

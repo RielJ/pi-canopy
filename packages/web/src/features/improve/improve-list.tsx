@@ -8,16 +8,12 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { errorMessage } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import { Link } from "@tanstack/react-router";
 import { WrenchIcon } from "lucide-react";
-import { isSettled, useImproveThreads } from "./queries";
-import { RestartNote } from "./restart-note";
+import { DriverRow } from "./driver-row";
+import { useImproveThreads } from "./queries";
 
-/** W13.3: the Improve threads under the composer, open ones first, Done and Dropped dimmed. */
+/** W13.3, FR-I12: the project's drivers under the composer, open ones first, Done and Dropped dimmed. */
 export function ImproveList({ rootId }: { rootId: string | null }) {
   const threads = useImproveThreads(rootId);
 
@@ -57,38 +53,10 @@ export function ImproveList({ rootId }: { rootId: string | null }) {
     <ul aria-label="Improve threads" className="flex flex-col divide-y rounded-xl border">
       {rows.map((thread) => (
         <li key={thread.id}>
-          <ImproveRow thread={thread} />
+          <DriverRow thread={thread} />
         </li>
       ))}
     </ul>
-  );
-}
-
-function ImproveRow({ thread }: { thread: ChatListItem }) {
-  const settled = isSettled(thread);
-  const count = thread.messageCount;
-  return (
-    <Link
-      from="/p/$projectId"
-      to="/p/$projectId/improve/t/$threadId"
-      params={{ threadId: thread.id }}
-      data-settled={settled ? "" : undefined}
-      className={cn(
-        "flex min-h-14 flex-col gap-1.5 px-4 py-3 outline-none transition-colors focus-visible:bg-accent [@media(hover:hover)]:hover:bg-accent/60",
-        settled && "opacity-60",
-      )}
-    >
-      <span className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-        <span className="line-clamp-1 min-w-0 flex-1 font-medium break-all">{thread.title}</span>
-        <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-          <span className="tabular-nums">
-            {count} {count === 1 ? "message" : "messages"}
-          </span>
-          <ThreadStatusChip status={thread.status} />
-        </span>
-      </span>
-      <RestartNote thread={thread} />
-    </Link>
   );
 }
 

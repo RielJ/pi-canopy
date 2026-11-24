@@ -1,17 +1,40 @@
+import { useActiveProjectId } from "@/features/projects/active-project";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
+import { rootsQueryKey } from "@/features/threads/queries";
 import { apiRequest } from "@/lib/api/client";
-import type { ImproveConfigRequest, StartImproveRequest } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
+import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
+import type { ChatListItem, GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-export const improveQueryKey = ["improve"] as const;
+/**
+ * The project's Improve root (FR-I1): the `system: "improve"` row of `GET /roots?projectId=`.
+ * Null before the project's first Start. A root that names another project is skipped.
+ */
+export function findImproveRoot(
+  roots: readonly RootSummary[],
+  projectId: string | undefined,
+): RootSummary | null {
+  return (
+    roots.find(
+      (root) =>
+        root.system === "improve" &&
+        (root.projectId === undefined || projectId === undefined || root.projectId === projectId),
+    ) ?? null
+  );
+}
 
-/** `GET /improve` (W13): the saved repo path and the Improve root, once one exists. */
-export function useImprove() {
+/**
+ * The active project's Improve root id, from the roots query the nav already holds (same key and
+ * fetch as `useRoots`): `data` is the id, or null before the first Start.
+ */
+export function useImproveRoot() {
+  const projectId = useActiveProjectId();
   return useQuery({
-    queryKey: improveQueryKey,
-    queryFn: ({ signal }) => apiRequest("improveState", { signal }),
+    queryKey: rootsQueryKey(projectId),
+    queryFn: ({ signal }) =>
+      apiRequest("listRoots", { query: projectId === undefined ? {} : { projectId }, signal }),
+    select: (data) => findImproveRoot(data.roots, projectId)?.id ?? null,
   });
 }
 
@@ -95,11 +118,11 @@ export function improveBadgeCount(
 /**
  * The nav badge (W13.5): Improve threads that are running, queued or need the user. Counted from
  * the all-roots graph topic the shell already holds for the Next badge, so it adds no socket
- * subscription and no thread-list fetch; `GET /improve` (cached, shared with the Improve page)
+ * subscription and no thread-list fetch; the project's roots query (cached, shared with the nav)
  * names the root. The selector returns a number, so the shell re-renders only when it changes.
  */
 export function useImproveBadgeCount(): number {
-  const rootId = useImprove().data?.rootId;
+  const rootId = useImproveRoot().data;
   const graph = useGraphSubscription(undefined);
   return useGraphState(graph, (state) => improveBadgeCount(state.nodes, rootId));
 }
@@ -107,26 +130,18 @@ export function useImproveBadgeCount(): number {
 /** The client adds the `requestId`; callers that retry pass the one they reuse. */
 type WithRequestId<T> = Omit<T, "requestId"> & { readonly requestId?: string };
 
-export function useSetImproveConfig() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ requestId, ...body }: WithRequestId<ImproveConfigRequest>) =>
-      apiRequest("improveConfig", { body, requestId }),
-    onSuccess: (state) => queryClient.setQueryData(improveQueryKey, state),
-  });
-}
+export type StartImproveInput = WithRequestId<StartProjectImproveRequest>;
 
-export type StartImproveInput = WithRequestId<StartImproveRequest>;
-
-export function useStartImprove() {
+/** `POST /projects/:id/improve` (FR-I1, FR-I2): starts a Discuss driver in the project. */
+export function useStartImprove(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ requestId, ...body }: StartImproveInput) =>
-      apiRequest("startImprove", { body, requestId }),
-    // The first Start creates the Improve root, so `GET /improve` gains a `rootId`.
+      apiRequest("startProjectImprove", { params: { id: projectId }, body, requestId }),
+    // The first Start creates the Improve root, so the roots list gains it.
     onSuccess: () =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: improveQueryKey }),
+        queryClient.invalidateQueries({ queryKey: ["roots"] }),
         queryClient.invalidateQueries({ queryKey: ["threads"] }),
       ]),
   });
