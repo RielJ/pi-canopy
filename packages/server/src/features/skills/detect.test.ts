@@ -1,9 +1,9 @@
-import { mkdir, rm, symlink } from "node:fs/promises";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { applySwitches, skillViews } from "./catalog";
-import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
+import { type DetectedSkill, detectProjectSkills, detectSkills, skillDirs } from "./detect";
 import { writeSkill } from "./testing/skill-files";
 
 let home: string;
@@ -167,5 +167,125 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
     await writeSkill({ dir: piGlobal(), folder: "fresh", description: "New" });
     const catalog = applySwitches(detect(), { skills: {} });
     expect(catalog.skills[0]?.enabled).toBe(true);
+  });
+});
+
+/** An npm package installed by pi under `piDir`, bundling one skill in its `skills/` folder. */
+async function writePackage(piDir: string, name: string, skill: string): Promise<string> {
+  const root = join(piDir, "npm", "node_modules", name);
+  await mkdir(root, { recursive: true });
+  await writeFile(join(root, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+  return writeSkill({ dir: join(root, "skills"), folder: skill, description: `${skill} skill` });
+}
+
+describe("package skills and install badges (install FR-16, FR-24, FR-34)", () => {
+  const projectPi = () => join(project, ".pi");
+  const agentDir = () => join(home, ".pi", "agent");
+
+  it("lists a package's skill tagged with its package, off until switched on (AC-7)", async () => {
+    const globalSkill = await writePackage(agentDir(), "pi-tools", "lint-fix");
+    const projectSkill = await writePackage(projectPi(), "pi-team", "team-style");
+    await writeFile(
+      join(agentDir(), "settings.json"),
+      JSON.stringify({ packages: ["npm:pi-tools"] }),
+    );
+    const projectSettings = JSON.stringify({ packages: ["npm:pi-team"] });
+    await writeFile(join(projectPi(), "settings.json"), projectSettings);
+    await writeFile(
+      join(projectPi(), "canopy-installs.json"),
+      JSON.stringify({
+        version: 1,
+        packages: {
+          "npm:pi-team": {
+            source: "npm:pi-team",
+            version: "1.0.0",
+            scriptsAllowed: false,
+            installedAt: 1,
+          },
+        },
+      }),
+    );
+
+    const detection = await detectProjectSkills({ homeDir: home, projectPath: project });
+    const catalog = applySwitches(detection, { skills: {} });
+
+    expect(skillViews({ catalog, switches: { skills: {} }, lastSeen: new Map() })).toEqual([
+      {
+        name: "lint-fix",
+        description: "lint-fix skill",
+        path: globalSkill,
+        scope: "global",
+        enabled: false,
+        missing: false,
+        installedBy: "local",
+        fromPackage: "npm:pi-tools",
+      },
+      {
+        name: "team-style",
+        description: "team-style skill",
+        path: projectSkill,
+        scope: "project",
+        enabled: false,
+        missing: false,
+        installedBy: "canopy",
+        fromPackage: "npm:pi-team",
+      },
+    ]);
+    const on = applySwitches(detection, { skills: { "lint-fix": true } });
+    expect(on.skills.map((skill) => [skill.name, skill.enabled])).toEqual([
+      ["lint-fix", true],
+      ["team-style", false],
+    ]);
+    // Detection never writes pi's settings.
+    expect(await readFile(join(projectPi(), "settings.json"), "utf8")).toBe(projectSettings);
+  });
+
+  it("lets a folder skill win over a package skill with the same name", async () => {
+    const pkgSkill = await writePackage(agentDir(), "pi-tools", "tdd");
+    await writeFile(
+      join(agentDir(), "settings.json"),
+      JSON.stringify({ packages: ["npm:pi-tools"] }),
+    );
+    const folder = await writeSkill({ dir: piGlobal(), folder: "tdd", description: "mine" });
+
+    const { skills, duplicates } = await detectProjectSkills({
+      homeDir: home,
+      projectPath: project,
+    });
+
+    expect(summary(skills)).toEqual([{ name: "tdd", scope: "global", path: folder }]);
+    expect(skills[0]?.fromPackage).toBeUndefined();
+    expect(duplicates).toEqual([
+      { name: "tdd", path: pkgSkill, scope: "global", keptPath: folder },
+    ]);
+  });
+
+  it("marks a hand-written skill Local and a recorded one canopy's (AC-8)", async () => {
+    await writeSkill({ dir: piProject(), folder: "mine", description: "hand-written" });
+    await writeSkill({ dir: piProject(), folder: "fetched", description: "installed" });
+    await writeFile(
+      join(piProject(), "fetched", ".canopy-install.json"),
+      JSON.stringify({
+        version: 1,
+        source: "owner/repo",
+        skill: "fetched",
+        commit: "abc123",
+        scope: "project",
+        installedAt: 1,
+      }),
+    );
+    await writeSkill({ dir: piProject(), folder: "bad-record", description: "broken record" });
+    await writeFile(join(piProject(), "bad-record", ".canopy-install.json"), "{ nope");
+
+    const { skills } = await detectProjectSkills({ homeDir: home, projectPath: project });
+
+    expect(Object.fromEntries(skills.map((skill) => [skill.name, skill.installedBy]))).toEqual({
+      mine: "local",
+      fetched: "canopy",
+      "bad-record": "local",
+    });
+    // Folder skills keep the on-by-default switch, whoever installed them.
+    const catalog = applySwitches({ skills, duplicates: [] }, { skills: {} });
+    expect(catalog.skills.every((skill) => skill.enabled)).toBe(true);
   });
 });
