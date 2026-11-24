@@ -1,4 +1,6 @@
+import { usePanelState } from "@/components/ui/responsive-panel";
 import { useThreads } from "@/features/chat-list/queries";
+import { HeaderTagRow, TagEditTrigger, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
@@ -21,7 +23,8 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
  * under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
  * the thread list, which most visits have loaded already. The status comes from the root's graph
  * topic, the live status the graph and the fork card show; the list's status (fetched once) is
- * only the fallback until the graph lists the thread.
+ * only the fallback until the graph lists the thread. Tags and the agent's suggestions sit under
+ * the title (W11.4); the tag button opens their editor.
  */
 export function ChatTopBar({
   threadId,
@@ -38,6 +41,13 @@ export function ChatTopBar({
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
   const subline = useSubline(live, thread);
+  const tagPanel = usePanelState();
+  const tags = {
+    threadId,
+    rootId,
+    tags: thread?.tags ?? [],
+    suggestedTags: thread?.suggestedTags ?? [],
+  };
   return (
     <div
       {...TOP_BAR}
@@ -50,9 +60,12 @@ export function ChatTopBar({
           {subline === undefined ? null : (
             <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
           )}
+          <HeaderTagRow {...tags} panel={tagPanel} />
         </div>
         {thread === undefined ? null : (
           <span className="flex shrink-0 items-center gap-1.5">
+            <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
+            <TagPanel {...tags} panel={tagPanel} />
             {thread.kind === "head" ? null : <BranchChip className="hidden sm:inline-flex" />}
             <ThreadStatusChip status={live?.status ?? thread.status} />
           </span>

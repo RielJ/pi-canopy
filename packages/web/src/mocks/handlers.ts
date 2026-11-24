@@ -25,6 +25,7 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
+import { tagHandlers, withTags, type TagAction } from "./tags-mock";
 import {
   cancelQueuedBuild,
   enqueueBuild,
@@ -147,6 +148,8 @@ export interface MockApi {
       failSends: boolean;
       /** Every valid `PATCH /api/threads/:id`, in order. */
       patches: (PatchThreadRequest & { threadId: string })[];
+      /** Every valid tag accept or dismiss (FR-11a), in order. */
+      tagActions: TagAction[];
       models: ListModelsResponse;
       /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
       nextPlanRows: NextRow[];
@@ -205,6 +208,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
+    tagActions: [],
     models: options.models ?? MOCK_MODELS,
     nextPlanRows: [...(options.nextPlanRows ?? [])],
     threadPlans: structuredClone(options.threadPlans ?? {}),
@@ -528,8 +532,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
-      if (updated.mode !== current.mode) pushRootGraph(updated.rootId);
+      if (updated.mode !== current.mode || body.data.tags !== undefined) {
+        pushRootGraph(updated.rootId);
+      }
       return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
+    }),
+
+    // Accept or dismiss a suggested tag (FR-11a).
+    ...tagHandlers({
+      state,
+      wait,
+      apiError,
+      onChanged: (thread) => pushRootGraph(thread.rootId),
     }),
 
     http.get("/api/models", async () => {
@@ -582,7 +596,7 @@ function patchThread(thread: ChatListItem, patch: PatchThreadRequest): ChatListI
       c.extraInstructions === undefined ? t.extraInstructions : c.extraInstructions,
   };
   return {
-    ...thread,
+    ...(patch.tags === undefined ? thread : withTags(thread, patch.tags)),
     ...(patch.title === undefined ? {} : { title: patch.title }),
     ...(patch.mode === undefined ? {} : { mode: patch.mode }),
     ...(patch.dependsOn === undefined ? {} : { dependsOn: patch.dependsOn }),
