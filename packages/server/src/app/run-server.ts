@@ -9,6 +9,7 @@ import type { Provider } from "@earendil-works/pi-ai/models";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models/paths";
+import { createExtensionsFeature } from "@/features/extensions/feature";
 import { createFilesFeature } from "@/features/files/feature";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
@@ -73,6 +74,8 @@ export async function runServer({
       return { skills: { ...global.skills, ...project?.skills } };
     },
   });
+  // pi extensions (FR-E7): the Settings route, and the dispatcher the runs feature installs.
+  const extensions = createExtensionsFeature({ projects: () => projects.service(), threads });
   // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
   const buildLimits = createBuildLimitsCache(() => projects.service());
   const projectOf = (threadId: string): string | undefined => {
@@ -83,6 +86,8 @@ export async function runServer({
   const runs = createRunsFeature({
     threads,
     skillsExtension: skills.extension,
+    piExtensions: extensions,
+    projects: () => projects.service(),
     buildLimits: buildLimits.limits,
     projectOf,
   });
@@ -96,6 +101,7 @@ export async function runServer({
       threads,
       projects,
       skills,
+      extensions,
       createPlansFeature({ threads }),
       runs,
       createStatusFeature({ runs, limits: buildLimits.limits, projectOf }),

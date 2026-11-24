@@ -5,6 +5,9 @@
  * Harness contribution (spec §6.4):
  * - the `context-economy` extension (filters, caveman and condensed-milk sections, `recall`);
  * - the `canopy-skills` extension when `skillsExtension` is wired (the `skills` section, FR-S3);
+ * - the `pi-extensions` dispatcher when `piExtensions` is wired (loop factory FR-E7): the thread's
+ *   enabled pi extensions. Its `runEnded` is called after every run, failed and aborted included,
+ *   and `dispose` on close;
  * - the `canopy` extension: the discuss tools (`read`, `ls`, `grep`, `run`; FR-17, §12.2),
  *   `ask_user` (§12.3), and the `canopy.context` section (FR-19);
  * - `conversationCreated`: a new top-level conversation gets the default model
@@ -43,6 +46,8 @@ import { createContextEconomy } from "@/features/context-economy/context-economy
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
+import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
+import type { ExtensionsFeature, RunExtensions } from "@/features/extensions/feature";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
@@ -82,6 +87,16 @@ export type RunsFeatureOptions = {
    * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
    */
   readonly skillsExtension?: Extension;
+  /**
+   * The pi extensions dispatcher (loop factory FR-E7), built in `harness` and installed after the
+   * skills extension and before `canopy`. Unwired: no pi extensions.
+   */
+  readonly piExtensions?: Pick<ExtensionsFeature, "dispatcher">;
+  /**
+   * The project registry, for loop factory §8: `send` and auto-start refuse while the thread's
+   * project folder is missing. Called per send, after `routes`. Unwired: no check.
+   */
+  readonly projects?: () => ProjectPaths;
   /**
    * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
    * the default allows git read commands and `rg` only.
@@ -180,6 +195,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let stopWith: RunsFeature["stop"] | undefined;
   // Set by `harness`, read by `routes`.
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
+  let piExtensions: RunExtensions | undefined;
   let dataDir = "";
 
   // Roots store `baseSha` short (`git rev-parse --short`); the tools need the full id. A root's
@@ -266,10 +282,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
+      piExtensions = await options.piExtensions?.dispatcher({ paths, log });
       return {
         extensions: [
           economy.extension,
           ...(options.skillsExtension === undefined ? [] : [options.skillsExtension]),
+          ...(piExtensions === undefined ? [] : [piExtensions.extension]),
           canopy,
         ],
         optionalExtensions: [build],
@@ -292,7 +310,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         harness,
         projection,
         needsYouMode,
-        runEnded: (threadId) => builds?.runEnded(threadId),
+        // Every run end, failed and aborted ones too: pi-durable skips `afterRun` for those.
+        runEnded: (threadId) => {
+          builds?.runEnded(threadId);
+          piExtensions?.runEnded(threadId);
+        },
         log,
         context,
       });
@@ -343,7 +365,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
       });
       builds = buildRuns;
+      // Loop factory §8: no model work while the project's folder is missing.
+      const refusal = async (threadId: string): Promise<SendResult | undefined> => {
+        if (options.projects === undefined) return undefined;
+        const message = await missingPathRefusal({
+          projection,
+          projects: options.projects(),
+          threadId,
+        });
+        return message === undefined ? undefined : { kind: "conflict", message };
+      };
       sendWith = async (threadId, { mode, ...input }) => {
+        const refused = await refusal(threadId);
+        if (refused !== undefined) return refused;
         if (mode === "build") return buildRuns.send(threadId, input);
         const gate = await buildRuns.discussGate(threadId);
         if (gate.kind !== "ok") return gate;
@@ -419,6 +453,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         log,
         context,
         send: async ({ threadId, mode, requestId, text }) => {
+          const refused = await refusal(threadId);
+          if (refused !== undefined) return refused;
           if (mode === "build") return buildRuns.send(threadId, { requestId, text });
           const gate = await buildRuns.discussGate(threadId);
           if (gate.kind !== "ok") return gate;
@@ -477,11 +513,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         },
       );
     },
-    close() {
+    async close() {
       stopAutoStart?.();
       unsubscribe?.();
       builds?.stop();
       tracker?.stop();
+      await piExtensions?.dispose();
     },
   };
 }
