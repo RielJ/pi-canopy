@@ -204,7 +204,10 @@ describe("pairing one-time token", () => {
 describe("production boot (F50)", () => {
   it("turns better-auth's rate limit off and logs no client-IP warning", () => {
     const fixture = fileURLToPath(new URL("./prod-boot.fixture.ts", import.meta.url));
-    const out = execFileSync(process.execPath, ["--import", "tsx", fixture], {
+    // Resolve tsx from this package: `--import tsx` resolves from the cwd, which is the repo root under `just check`.
+    const out = execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), fixture], {
+      // tsx reads `@/` from the cwd's tsconfig: run in packages/server, not the repo root.
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
       env: { ...process.env, NODE_ENV: "production", TEST: "", VITEST: "" },
       encoding: "utf8",
     });
