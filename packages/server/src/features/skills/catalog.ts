@@ -3,7 +3,7 @@
  *
  * Switches live only in canopy config. The injected `switches(projectId)` returns the effective map
  * for one project (its project switches over the global ones); a name with no switch is on
- * (`DEFAULT_SKILL_ENABLED`).
+ * (`DEFAULT_SKILL_ENABLED`), except a skill bundled in a pi package, which is off (install FR-16).
  */
 import { DEFAULT_SKILL_ENABLED } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
@@ -27,11 +27,18 @@ export function isEnabled(switches: SkillSwitches, name: string): boolean {
   return switches.skills[name] ?? DEFAULT_SKILL_ENABLED;
 }
 
+/** A package's skill is off until the user turns it on (install FR-16). */
+function isSkillOn(switches: SkillSwitches, skill: DetectedSkill): boolean {
+  return skill.fromPackage === undefined
+    ? isEnabled(switches, skill.name)
+    : (switches.skills[skill.name] ?? false);
+}
+
 export function applySwitches(detection: Detection, switches: SkillSwitches): SkillCatalog {
   return {
     skills: detection.skills.map((skill) => ({
       ...skill,
-      enabled: isEnabled(switches, skill.name),
+      enabled: isSkillOn(switches, skill),
     })),
     duplicates: detection.duplicates,
   };
@@ -72,15 +79,18 @@ export function skillViews({
   switches: SkillSwitches;
   lastSeen: ReadonlyMap<string, SeenSkill>;
 }): SkillView[] {
-  const present = catalog.skills.map((skill): SkillView => ({
-    name: skill.name,
-    description: skill.description,
-    path: skill.path,
-    scope: skill.scope,
-    enabled: skill.enabled,
-    missing: false,
-    installedBy: "local",
-  }));
+  const present = catalog.skills.map((skill): SkillView => {
+    const view: SkillView = {
+      name: skill.name,
+      description: skill.description,
+      path: skill.path,
+      scope: skill.scope,
+      enabled: skill.enabled,
+      missing: false,
+      installedBy: skill.installedBy,
+    };
+    return skill.fromPackage === undefined ? view : { ...view, fromPackage: skill.fromPackage };
+  });
   const names = new Set(catalog.skills.map((skill) => skill.name));
   const missing = Object.keys(switches.skills).flatMap((name): SkillView[] => {
     const seen = lastSeen.get(name);

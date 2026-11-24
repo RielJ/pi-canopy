@@ -30,7 +30,7 @@ import {
   type SkillSwitches,
   skillViews,
 } from "./catalog";
-import { detectSkills, skillDirs } from "./detect";
+import { detectProjectSkills } from "./detect";
 import { createLastSeenStore } from "./last-seen";
 import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
@@ -87,7 +87,7 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     projectId: string | undefined,
     projectPath: string | undefined,
   ): Promise<SkillCatalog> {
-    const detection = detectSkills(skillDirs({ homeDir, projectPath }));
+    const detection = await detectProjectSkills({ homeDir, projectPath });
     // A failed write loses only the Settings row of a skill deleted later; the catalog still works.
     await lastSeen.record(projectId ?? projectPath ?? "", detection.skills).catch((error) => {
       log?.warn({ err: error }, "could not save the last-seen skills");
