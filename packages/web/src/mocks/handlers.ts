@@ -14,8 +14,8 @@ import {
   type PatchThreadRequest,
   type SendMessageRequest,
 } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, NextRow, RootSummary } from "@pi-canopy/shared/api/views";
-import { ClientMessageSchema } from "@pi-canopy/shared/sync/messages";
+import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import { ClientMessageSchema, type ThreadPlansMessage } from "@pi-canopy/shared/sync/messages";
 import {
   defaultRunSettingsView,
   type RunSettingsView,
@@ -74,6 +74,8 @@ export interface MockApiOptions {
   buildQueueMs?: number;
   /** Plan-to-review rows for Next (W11.2); the other groups come from the threads' statuses. */
   nextPlanRows?: NextRow[];
+  /** Plan cards by thread id, pushed as `thread.plans` on subscribe and by `pushPlans`. */
+  threadPlans?: Record<string, PlanView[]>;
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -143,9 +145,13 @@ export interface MockApi {
       models: ListModelsResponse;
       /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
       nextPlanRows: NextRow[];
+      /** Plan cards by thread id; edit it, then call `pushPlans`. */
+      threadPlans: Record<string, PlanView[]>;
     };
   /** Push `next.rows` to every graph topic, as the server does when a row changes. */
   pushNextRows(): void;
+  /** Push a thread's `thread.plans` to its subscribers, as the server does when a plan changes. */
+  pushPlans(threadId: string): void;
 }
 
 const MOCK_SESSION: MockSession = {
@@ -195,6 +201,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     patches: [],
     models: options.models ?? MOCK_MODELS,
     nextPlanRows: [...(options.nextPlanRows ?? [])],
+    threadPlans: structuredClone(options.threadPlans ?? {}),
     forkGroups: structuredClone(options.forkGroups ?? []),
     forkCalls: [],
     splitMs: options.splitMs ?? 1_500,
@@ -218,6 +225,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       rootId: topic === ALL_ROOTS ? undefined : topic,
       planRows: state.nextPlanRows,
     });
+  const plansMessage = (threadId: string): ThreadPlansMessage => ({
+    type: "thread.plans",
+    id: threadId,
+    plans: state.threadPlans[threadId] ?? [],
+  });
+  const pushPlans = (threadId: string) =>
+    state.sockets
+      .filter((s) => s.subscribed.has(threadId))
+      .forEach((s) => s.send(plansMessage(threadId)));
   function pushNextRows() {
     state.sockets.forEach((socket) =>
       socket.graphTopics.forEach((topic) => socket.send(nextRowsFor(topic))),
@@ -297,6 +313,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           socket.subscribed.add(subscription.id);
           socket.send({ type: "thread.value", id: subscription.id, value });
           socket.send(forksMessage(state, subscription.id));
+          socket.send(plansMessage(subscription.id));
         }
       });
     }),
@@ -498,7 +515,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
   ];
 
-  return { handlers, state, startQueuedBuild: startBuild, pushNextRows };
+  return { handlers, state, startQueuedBuild: startBuild, pushNextRows, pushPlans };
 }
 
 /** A PATCH applied to a list row. A `null` setting clears the override: the mock's default. */
