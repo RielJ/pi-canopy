@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphEdge, GraphNode, NextRow } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
@@ -15,6 +15,8 @@ export type GraphState = {
   readonly loaded: boolean;
   /** A protocol or subscription error for this topic, readable as is. */
   readonly error: string | undefined;
+  /** The latest `next.rows` for this topic's scope (W11.2), sorted by the server; empty until one. */
+  readonly nextRows: readonly NextRow[];
 };
 
 export type GraphSync = {
@@ -25,8 +27,13 @@ export type GraphSync = {
   readonly store: StoreApi<GraphState>;
   /** Take a `graph.patch`: `reset` replaces everything, otherwise upserts then removes. */
   applyPatch(patch: GraphPatchMessage): void;
+  /** Take a `next.rows`: its rows replace the previous list. */
+  applyNextRows(rows: readonly NextRow[]): void;
   fail(message: string): void;
 };
+
+/** One empty list, so selectors on a topic without Next rows keep a stable reference. */
+const NO_NEXT_ROWS: readonly NextRow[] = [];
 
 /** The map key for a graph topic; the all-roots graph cannot collide with a root id (min 1 char). */
 export function graphKey(rootId: string | undefined): string {
@@ -67,6 +74,7 @@ export function createGraphSync(rootId: string | undefined): GraphSync {
     topology: 0,
     loaded: false,
     error: undefined,
+    nextRows: NO_NEXT_ROWS,
   }));
 
   return {
@@ -98,6 +106,9 @@ export function createGraphSync(rootId: string | undefined): GraphSync {
         loaded: true,
         error: undefined,
       });
+    },
+    applyNextRows(rows) {
+      store.setState({ nextRows: rows.length === 0 ? NO_NEXT_ROWS : rows });
     },
     fail(message) {
       store.setState({ error: message });

@@ -160,8 +160,10 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         threadFor(message.id)?.applyForks(message.groups);
         return;
       case "thread.plans":
+        threadFor(message.id)?.applyPlans(message.plans);
+        return;
       case "next.rows":
-        // M5 contract stub: the plan-card and Next builders wire these into their stores.
+        graphFor(message.rootId)?.applyNextRows(message.rows);
         return;
       case "error":
         if (message.subscription?.topic === "thread") {

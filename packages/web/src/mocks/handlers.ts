@@ -14,7 +14,7 @@ import {
   type PatchThreadRequest,
   type SendMessageRequest,
 } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, NextRow, RootSummary } from "@pi-canopy/shared/api/views";
 import { ClientMessageSchema } from "@pi-canopy/shared/sync/messages";
 import {
   defaultRunSettingsView,
@@ -32,6 +32,7 @@ import {
 import { streamFakeReply } from "./fake-reply";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
+import { mockNextRowsMessage } from "./tracker-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -71,6 +72,8 @@ export interface MockApiOptions {
   models?: ListModelsResponse;
   /** A queued build starts this many ms after its send. Default: never (call `startQueuedBuild`). */
   buildQueueMs?: number;
+  /** Plan-to-review rows for Next (W11.2); the other groups come from the threads' statuses. */
+  nextPlanRows?: NextRow[];
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -104,6 +107,8 @@ export interface MockSocket {
   received: unknown[];
   /** Thread ids this connection is subscribed to now. */
   subscribed: Set<string>;
+  /** Graph topics this connection is subscribed to now: a root id, or `"*"` for every root. */
+  graphTopics: Set<string>;
   send(message: unknown): void;
   close(code: number, reason?: string): void;
 }
@@ -136,7 +141,11 @@ export interface MockApi {
       /** Every valid `PATCH /api/threads/:id`, in order. */
       patches: (PatchThreadRequest & { threadId: string })[];
       models: ListModelsResponse;
+      /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
+      nextPlanRows: NextRow[];
     };
+  /** Push `next.rows` to every graph topic, as the server does when a row changes. */
+  pushNextRows(): void;
 }
 
 const MOCK_SESSION: MockSession = {
@@ -149,6 +158,9 @@ const MOCK_SESSION: MockSession = {
 };
 
 const VerifyBodySchema = z.object({ token: z.string() });
+
+/** The mock's key for the all-roots graph topic in {@link MockSocket.graphTopics}. */
+const ALL_ROOTS = "*";
 
 function apiError(status: number, code: ApiError["error"]["code"], message: string) {
   return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
@@ -182,6 +194,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     failSends: false,
     patches: [],
     models: options.models ?? MOCK_MODELS,
+    nextPlanRows: [...(options.nextPlanRows ?? [])],
     forkGroups: structuredClone(options.forkGroups ?? []),
     forkCalls: [],
     splitMs: options.splitMs ?? 1_500,
@@ -196,7 +209,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   const pushRootGraph = (rootId: string) => {
     const patch = mockGraphPatch(rootId, Date.now(), state.threads);
     state.sockets.forEach((socket) => socket.send(patch));
+    pushNextRows();
   };
+  /** `next.rows` for one graph topic: a root id, or `"*"` for every root. */
+  const nextRowsFor = (topic: string) =>
+    mockNextRowsMessage({
+      threads: state.threads,
+      rootId: topic === ALL_ROOTS ? undefined : topic,
+      planRows: state.nextPlanRows,
+    });
+  function pushNextRows() {
+    state.sockets.forEach((socket) =>
+      socket.graphTopics.forEach((topic) => socket.send(nextRowsFor(topic))),
+    );
+  }
 
   const fakeReply = (threadId: string, message: QueuedSend, stepMs: number) =>
     streamFakeReply({
@@ -229,11 +255,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       const socket: MockSocket = {
         received: [],
         subscribed: new Set(),
+        graphTopics: new Set(),
         send: (message) => client.send(JSON.stringify(message)),
         close: (code, reason) => client.close(code, reason),
       };
       state.sockets.push(socket);
-      client.addEventListener("close", () => socket.subscribed.clear());
+      client.addEventListener("close", () => {
+        socket.subscribed.clear();
+        socket.graphTopics.clear();
+      });
       client.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
         const message = ClientMessageSchema.safeParse(JSON.parse(event.data));
@@ -241,8 +271,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         socket.received.push(message.data);
         const { type, subscription } = message.data;
         if (subscription.topic === "graph") {
+          const topic = subscription.rootId ?? ALL_ROOTS;
           if (type === "subscribe") {
+            socket.graphTopics.add(topic);
             socket.send(mockGraphPatch(subscription.rootId, Date.now(), state.threads));
+            socket.send(nextRowsFor(topic));
+          } else {
+            socket.graphTopics.delete(topic);
           }
           return;
         }
@@ -463,7 +498,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
   ];
 
-  return { handlers, state, startQueuedBuild: startBuild };
+  return { handlers, state, startQueuedBuild: startBuild, pushNextRows };
 }
 
 /** A PATCH applied to a list row. A `null` setting clears the override: the mock's default. */

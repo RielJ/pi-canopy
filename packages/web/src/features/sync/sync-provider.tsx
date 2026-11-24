@@ -9,7 +9,13 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
-import type { ForkGroupView, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type {
+  ForkGroupView,
+  GraphEdge,
+  GraphNode,
+  NextRow,
+  PlanView,
+} from "@pi-canopy/shared/api/views";
 import type { GraphState, GraphSync } from "./graph-store";
 import type { ThreadSync } from "./thread-store";
 
@@ -69,6 +75,22 @@ export function useThreadSync(threadId: string): ThreadSync {
 export function useThreadForks(threadId: string): readonly ForkGroupView[] {
   const sync = useThreadSync(threadId);
   return useStore(sync.store, (state) => state.forks);
+}
+
+/** The thread's plans (`thread.plans`, W12) in creation order; empty until the first message. Subscribes. */
+export function useThreadPlans(threadId: string): readonly PlanView[] {
+  const sync = useThreadSync(threadId);
+  return useStore(sync.store, (state) => state.plans);
+}
+
+/**
+ * The Next rows (W11.2) for one root, or every root when `rootId` is undefined, from `next.rows` on
+ * the graph topic. Subscribes that topic while mounted. Empty until the first message; the nav
+ * badge is `rows.length`.
+ */
+export function useNextRows(rootId?: string): readonly NextRow[] {
+  const graph = useGraphSubscription(rootId);
+  return useStore(graph.store, (state) => state.nextRows);
 }
 
 /**
