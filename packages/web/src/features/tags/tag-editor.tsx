@@ -19,11 +19,14 @@ export function TagEditor({
   tags,
   suggestedTags,
   existing,
+  autoFocus = false,
 }: {
   threadId: string;
   tags: readonly string[];
   suggestedTags: readonly string[];
   existing: readonly string[];
+  /** Focus the input on mount. Off on phones: the keyboard would cover the suggestions. */
+  autoFocus?: boolean;
 }) {
   const edit = useTagEdit(threadId);
   const requestId = useRequestId();
@@ -133,6 +136,8 @@ export function TagEditor({
             autoCapitalize="none"
             spellCheck={false}
             enterKeyHint="done"
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user opened the editor to type.
+            autoFocus={autoFocus}
             placeholder={full ? "Remove a tag to add another" : "Add a tag"}
             disabled={full}
             value={query}
@@ -142,7 +147,8 @@ export function TagEditor({
               setActive(-1);
               setListOpen(true);
             }}
-            onFocus={() => setListOpen(true)}
+            // The list opens on typing or an arrow key, not on focus, so it doesn't cover the
+            // panel the moment it opens.
             onBlur={() => setListOpen(false)}
             onKeyDown={onKeyDown}
           />

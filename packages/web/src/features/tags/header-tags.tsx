@@ -129,7 +129,14 @@ function TagPanelBody({ threadId, rootId, tags, suggestedTags }: ThreadTags) {
     ],
     [nodes, rows],
   );
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
-    <TagEditor threadId={threadId} tags={tags} suggestedTags={suggestedTags} existing={existing} />
+    <TagEditor
+      threadId={threadId}
+      tags={tags}
+      suggestedTags={suggestedTags}
+      existing={existing}
+      autoFocus={!phone}
+    />
   );
 }
