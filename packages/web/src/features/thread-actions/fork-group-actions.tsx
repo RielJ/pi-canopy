@@ -1,4 +1,4 @@
-import { ForkGroupCard, mockBranchDetails } from "@/features/threads";
+import { ForkGroupCard } from "@/features/threads";
 import type { ForkGroupView } from "@pi-canopy/shared";
 import { useThreadActions } from "./actions-context";
 import { useCompleteBranch, useCompletingIds, useLastSplit, useSplit } from "./queries";
@@ -8,7 +8,6 @@ import { useCompleteBranch, useCompletingIds, useLastSplit, useSplit } from "./q
  * and Cancel fork open their dialogs. Retry split sends the last split's hint and execution again
  * under a new request id, at the group's anchor. Outside a `ThreadActionsProvider` the card has
  * no actions.
- * The branch meta and Summary lines come from the mock-only lookup, empty in production.
  */
 export function ForkGroupCardWithActions({
   group,
@@ -24,16 +23,14 @@ export function ForkGroupCardWithActions({
   const lastSplit = useLastSplit(parentId);
   const complete = useCompleteBranch();
   const completing = useCompletingIds();
-  const branchDetails = mockBranchDetails();
   if (actions === null) {
-    return <ForkGroupCard group={group} rootId={rootId} branchDetails={branchDetails} />;
+    return <ForkGroupCard group={group} rootId={rootId} />;
   }
   const { openDialog } = actions;
   return (
     <ForkGroupCard
       group={group}
       rootId={rootId}
-      branchDetails={branchDetails}
       completing={completing}
       onComplete={(branch) => complete.mutate({ threadId: branch.id, title: branch.title })}
       onDrop={(branch) => openDialog({ kind: "drop", branch })}

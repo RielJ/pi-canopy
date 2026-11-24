@@ -55,6 +55,8 @@ export interface MockApiOptions {
   splitMs?: number;
   /** How many of the next splits fail, to show the failed card and Retry. Default 0. */
   splitFailures?: number;
+  /** Done threads' summaries by thread id: fork rows' Summary and what a pull copies. */
+  summaries?: Record<string, string>;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
   models?: ListModelsResponse;
 }
@@ -160,6 +162,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     forkCalls: [],
     splitMs: options.splitMs ?? 1_500,
     splitFailures: options.splitFailures ?? 0,
+    summaries: { ...options.summaries },
     pulls: [],
   };
   const latency = options.latencyMs ?? 0;

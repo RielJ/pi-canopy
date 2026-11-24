@@ -1,4 +1,3 @@
-import type { BranchDetails } from "@/features/threads";
 import {
   defaultRunSettingsView,
   type ChatListItem,
@@ -51,7 +50,7 @@ export function worstCase(now: number): {
   threads: ChatListItem[];
   threadViews: Record<string, unknown>;
   group: MockForkGroup;
-  branchDetails: Record<string, BranchDetails>;
+  summaries: Record<string, string>;
 } {
   const rootId = WORST_CASE_ROOT_ID;
   const ids = Array.from({ length: BRANCH_COUNT }, (_, index) => `${rootId}-${index + 1}`);
@@ -89,7 +88,7 @@ export function worstCase(now: number): {
       ],
     }),
   };
-  const branchDetails: Record<string, BranchDetails> = {};
+  const summaries: Record<string, string> = {};
   ids.forEach((id, index) => {
     const title = TITLES[index] ?? `Branch ${index + 1}: check the ${index + 1}th module`;
     const status = STATUSES[index % STATUSES.length] ?? { kind: "idle" };
@@ -105,7 +104,8 @@ export function worstCase(now: number): {
       archived: false,
       messageCount: 2,
       status,
-      dependsOn: [],
+      // The first waits on twelve siblings; the third on the first.
+      dependsOn: index === 0 ? ids.slice(1, 13) : index === 2 ? ids.slice(0, 1) : [],
       pulledFrom: [],
       settings: defaultRunSettingsView(),
       lastActivityAt: now - (index + 2) * 60_000,
@@ -116,19 +116,12 @@ export function worstCase(now: number): {
         assistantEntry(2, assistantMessage({ content: [{ type: "text", text: "On it." }] })),
       ],
     });
-    if (index === 0) {
-      branchDetails[id] = {
-        waitsOn: ids.slice(1, 13),
-        touched: Array.from({ length: 27 }, (_, n) => `${PNPM_PATH.replace(".js", `-${n}.js`)}`),
-        summary: `Rotated the cookie on every pairing. ${"The old token stays valid for one reconnect so a device mid-request does not drop. ".repeat(6)}See ${PNPM_PATH}.`,
-      };
-    } else if (index === 1) {
-      branchDetails[id] = { touched: ["a"], summary: "Ok." };
-    } else if (index === 2) {
-      branchDetails[id] = {
-        waitsOn: [ids[0] ?? ""],
-        touched: ["packages/web/src/features/認証/セッション.ts"],
-      };
+    // The first two Done branches (every 8th from the second): a long summary and a short one.
+    if (index === 1) {
+      summaries[id] =
+        `Rotated the cookie on every pairing. ${"The old token stays valid for one reconnect so a device mid-request does not drop. ".repeat(6)}See ${PNPM_PATH}.`;
+    } else if (index === 9) {
+      summaries[id] = "Ok.";
     }
   });
   const root: RootSummary = {
@@ -156,6 +149,6 @@ export function worstCase(now: number): {
       state: "open",
       branchIds: ids,
     },
-    branchDetails,
+    summaries,
   };
 }

@@ -47,6 +47,8 @@ export interface ForkMockState {
   splitMs: number;
   /** How many of the next splits fail; each failure counts it down. */
   splitFailures: number;
+  /** Done threads' summaries by thread id: a branch row's Summary (W10.5). */
+  summaries: Record<string, string>;
 }
 
 export type ForkRoute =
@@ -96,6 +98,11 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
         const thread = byId.get(id);
         if (thread === undefined || thread.kind === "head") return [];
         const settled = SETTLED.has(thread.status.kind);
+        const summary = thread.status.kind === "done" ? state.summaries[id] : undefined;
+        const waitsOn = thread.dependsOn.flatMap((dep) => {
+          const target = byId.get(dep);
+          return target === undefined ? [] : [{ id: dep, title: target.title }];
+        });
         return [
           {
             id,
@@ -103,9 +110,10 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
             kind: thread.kind,
             status: thread.status,
             canComplete: !settled && thread.status.kind !== "completing",
-            canReopen: false,
-            pulled: false,
-            waitsOn: [],
+            canReopen: thread.lifecycle === "completed",
+            pulled: byId.get(parentId)?.pulledFrom.includes(id) ?? false,
+            waitsOn,
+            ...(summary === undefined ? {} : { summary }),
             ...(thread.completion === undefined ? {} : { completion: thread.completion }),
           },
         ];

@@ -10,8 +10,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { type BranchDetails, ForkGroupCard, type ForkGroupCardActions } from "./fork-group-card";
-import { mockBranchDetails } from "./mock-branch-details";
+import { ForkGroupCard, type ForkGroupCardActions } from "./fork-group-card";
 
 /** The card links into the app, so it renders inside a router. */
 async function renderInRouter(ui: ReactNode) {
@@ -74,41 +73,137 @@ describe("ForkGroupCard", () => {
     expect(screen.getByText("In progress")).toBeVisible();
   });
 
-  it("renders no meta or Summary lines when the mock lookup is unset", async () => {
-    expect(mockBranchDetails()).toEqual({});
-    await renderInRouter(
-      <ForkGroupCard group={openGroup} rootId="root-1" branchDetails={mockBranchDetails()} />,
-    );
+  it("renders no meta or Summary lines when the branches carry neither", async () => {
+    await renderInRouter(card(openGroup));
     expect(document.querySelector("[data-branch-meta]")).toBeNull();
     expect(screen.queryByText("Summary")).toBeNull();
-    expect(screen.queryByText(/Waits on|Touched/)).toBeNull();
+    expect(screen.queryByText(/Waits on/)).toBeNull();
   });
 
-  it("renders waits-on titles, touched paths past three as +N, and a closed Summary", async () => {
-    const details: Record<string, BranchDetails> = {
-      b2: {
-        waitsOn: ["b1", "unknown"],
-        touched: ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"],
-        summary: "Router chosen.",
-      },
-      b3: { touched: ["notes.md"] },
-    };
-    await renderInRouter(
-      <ForkGroupCard group={openGroup} rootId="root-1" branchDetails={details} />,
-    );
+  it("renders Waits on from waitsOn, in order, and a closed Summary from summary", async () => {
+    const group = forkGroup({
+      id: "gw",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", {
+          title: "Pick a router",
+          status: { kind: "done" },
+          summary: "Router chosen.",
+        }),
+        forkBranch("b2", {
+          title: "Build the list",
+          waitsOn: [
+            { id: "b1", title: "Pick a router" },
+            { id: "x9", title: "A thread in another group" },
+          ],
+        }),
+        forkBranch("b3", { title: "Blank summary", status: { kind: "done" }, summary: "  " }),
+      ],
+    });
+    await renderInRouter(card(group));
     const rows = screen.getAllByRole("listitem");
     expect(
-      within(rows[1]!).getByText("Waits on: Try TanStack Router · Touched: a.ts, b.ts, c.ts +2"),
+      within(rows[1]!).getByText("Waits on: Pick a router, A thread in another group"),
     ).toBeVisible();
-    expect(within(rows[2]!).getByText("Touched: notes.md")).toBeVisible();
+    expect(within(rows[0]!).queryByText(/Waits on/)).toBeNull();
+    expect(within(rows[1]!).queryByText("Summary")).toBeNull();
     expect(within(rows[2]!).queryByText("Summary")).toBeNull();
-    expect(within(rows[0]!).queryByText(/Touched/)).toBeNull();
 
-    const summary = within(rows[1]!).getByText("Summary");
+    const summary = within(rows[0]!).getByText("Summary");
     expect(summary.closest("details")).not.toHaveAttribute("open");
     await userEvent.click(summary);
     expect(summary.closest("details")).toHaveAttribute("open");
-    expect(within(rows[1]!).getByText("Router chosen.")).toBeVisible();
+    expect(within(rows[0]!).getByText("Router chosen.")).toBeVisible();
+  });
+
+  it("offers Reopen only on rows the server can reopen", async () => {
+    const onReopen = vi.fn<(branch: ForkBranchView) => void>();
+    const group = forkGroup({
+      id: "gr",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", { title: "Done one", status: { kind: "done" }, canReopen: true }),
+        forkBranch("b2", { title: "Done two", status: { kind: "done" } }),
+      ],
+    });
+    await renderInRouter(card(group, { ...actions(), onReopen }));
+    expect(screen.queryByRole("button", { name: "Reopen Done two" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Reopen Done one" }));
+    expect(onReopen).toHaveBeenCalledWith(group.branches[0]);
+  });
+
+  it("disables Reopen while its request is in flight", async () => {
+    const group = forkGroup({
+      id: "gr",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", { title: "Done one", status: { kind: "done" }, canReopen: true }),
+      ],
+    });
+    await renderInRouter(
+      card(group, {
+        ...actions(),
+        onReopen: vi.fn<(branch: ForkBranchView) => void>(),
+        reopening: new Set(["b1"]),
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Reopen Done one" })).toBeDisabled();
+  });
+
+  it("counts Done branches not yet pulled in Pull N completed now, and calls back with the group", async () => {
+    const onPullCompleted = vi.fn<(group: ForkGroupView) => void>();
+    const group = forkGroup({
+      id: "gp",
+      anchorEntryId: "4",
+      state: "settled",
+      branches: [
+        forkBranch("b1", { status: { kind: "done" } }),
+        forkBranch("b2", { status: { kind: "done" }, pulled: true }),
+        forkBranch("b3", { status: { kind: "done" } }),
+        forkBranch("b4", { status: { kind: "dropped" } }),
+      ],
+    });
+    await renderInRouter(card(group, { ...actions(), onPullCompleted }));
+    await userEvent.click(screen.getByRole("button", { name: "Pull 2 completed now" }));
+    expect(onPullCompleted).toHaveBeenCalledWith(group);
+  });
+
+  it("hides Pull when every Done branch was pulled", async () => {
+    const pulled = forkGroup({
+      id: "gp",
+      anchorEntryId: "4",
+      branches: [forkBranch("b1", { status: { kind: "done" }, pulled: true }), forkBranch("b2")],
+    });
+    await renderInRouter(
+      card(pulled, { ...actions(), onPullCompleted: vi.fn<(group: ForkGroupView) => void>() }),
+    );
+    expect(screen.queryByRole("button", { name: /^Pull/ })).toBeNull();
+  });
+
+  it("hides Pull without a handler", async () => {
+    const group = forkGroup({
+      id: "gp",
+      anchorEntryId: "4",
+      branches: [forkBranch("b1", { status: { kind: "done" } })],
+    });
+    await renderInRouter(card(group));
+    expect(screen.queryByRole("button", { name: /^Pull/ })).toBeNull();
+  });
+
+  it("disables Pull while its request is in flight", async () => {
+    const group = forkGroup({
+      id: "gp",
+      anchorEntryId: "4",
+      branches: [forkBranch("b1", { status: { kind: "done" } })],
+    });
+    await renderInRouter(
+      card(group, {
+        ...actions(),
+        onPullCompleted: vi.fn<(group: ForkGroupView) => void>(),
+        pulling: true,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Pull 1 completed now" })).toBeDisabled();
   });
 
   it("enables Complete only where the server allows it, and drops it from settled rows", async () => {

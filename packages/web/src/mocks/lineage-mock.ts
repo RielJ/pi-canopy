@@ -19,6 +19,8 @@ export interface LineageMockState {
   /** Every valid `POST /api/threads/:id/pull`, in order. */
   pulls: (PullSummaryRequest & { threadId: string })[];
   threadViews: Record<string, unknown>;
+  /** Done threads' summaries by thread id; a pull copies the source's. */
+  summaries: Record<string, string>;
 }
 
 const EntriesSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
@@ -89,7 +91,9 @@ export function lineageHandlers({
     const data = {
       fromThreadId: source.id,
       title: source.title,
-      summary: `“${source.title}” is done. Its findings hold; build on them rather than repeat them.`,
+      summary:
+        state.summaries[source.id] ??
+        `“${source.title}” is done. Its findings hold; build on them rather than repeat them.`,
     };
     const entry = pulledSummaryEntry(Math.max(0, ...entries.map((e) => e.id)) + 1, data);
     state.threadViews[threadId] = { ...view.data, entries: [...entries, entry] };
