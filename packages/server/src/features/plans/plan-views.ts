@@ -10,20 +10,10 @@ import type {
   PlanView,
 } from "@pi-canopy/shared/api/views";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
-import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { ThreadProjection } from "@/features/threads/views/projection";
+import { liveShortIds } from "@/features/threads/views/short-ids";
 
-export type PlanViewProjection = Pick<ThreadProjection, "thread" | "threads" | "status">;
-
-/** Short ids over every live thread in every root (contract: computed across roots). */
-export function liveShortIds(projection: Pick<ThreadProjection, "threads">): Map<string, string> {
-  return shortIds(
-    projection
-      .threads()
-      .filter((thread) => thread.doc.deletedAt === undefined)
-      .map((thread) => thread.id),
-  );
-}
+export type PlanViewProjection = ThreadProjection;
 
 function liveDoc(projection: PlanViewProjection, id: string) {
   const doc = projection.thread(id)?.doc;
