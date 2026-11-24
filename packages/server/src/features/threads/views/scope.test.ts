@@ -50,7 +50,7 @@ const projection = fakeProjection(
     "401": { kind: "needs_you", cause: "ask_user" },
   },
 );
-const global = defaultRunSettingsView();
+const global = () => defaultRunSettingsView();
 const ids = (rows: readonly { id: string }[]) => rows.map((row) => row.id).toSorted();
 
 describe("project scope (FR-P4)", () => {

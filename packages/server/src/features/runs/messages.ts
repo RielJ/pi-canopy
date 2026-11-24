@@ -103,6 +103,7 @@ export function createMessageService({
   context,
   threadDefaults,
   settings,
+  settingsSettled = () => Promise.resolve(),
   skillsAtSend,
 }: {
   harness: Harness;
@@ -114,6 +115,11 @@ export function createMessageService({
   threadDefaults: () => AgentChange;
   /** A thread's effective run settings (W10.3); undefined for an unknown thread. */
   settings: (threadId: string) => RunSettingsView | undefined;
+  /**
+   * Resolves once `settings` reflects every project and global default-model change (F49); awaited
+   * before each send reads `settings`. Default: settled at once.
+   */
+  settingsSettled?: () => Promise<void>;
   /** FR-S5, FR-S7: the thread's picked skills at send. Absent: no prefix and no notices. */
   skillsAtSend?: SkillsAtSend;
 }): MessageService {
@@ -175,6 +181,7 @@ export function createMessageService({
   ): Promise<AgentChange | undefined> {
     const stored = (await harness.snapshot(AgentDoc, conversation.id, context)) ?? {};
     const defaults = threadDefaults();
+    await settingsSettled();
     const effective = settings(threadId);
     const change: {
       model?: AgentChange["model"];

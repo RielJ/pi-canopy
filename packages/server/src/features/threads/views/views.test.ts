@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fakeProjection, fakeThread } from "./testing";
 import { chatListItem, listThreads } from "./views";
 
-const global = defaultRunSettingsView();
+const global = () => defaultRunSettingsView();
 
 describe("chat-list rows", () => {
   // Two roots whose ids share long prefixes across the root boundary.
