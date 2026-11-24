@@ -30,14 +30,14 @@ import {
   createReadTool,
   createWriteTool,
 } from "@earendil-works/pi-durable/tools";
-import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import { ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
-import { type CanopyContextSibling, createCanopyContextSection } from "./canopy-context";
+import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 
 export const BUILD_EXTENSION = "canopy-build";
 
@@ -60,10 +60,10 @@ export async function buildGuardTarget(
 }
 
 export function createBuildExtension({
-  siblingsOf,
+  graph,
   log,
 }: {
-  siblingsOf: (threadId: string, thread: ThreadDoc) => readonly CanopyContextSibling[];
+  graph: ThreadGraph;
   log: Logger;
 }): Extension {
   const bash = createBashTool({
@@ -90,7 +90,7 @@ export function createBuildExtension({
   return defineExtension({
     name: BUILD_EXTENSION,
     tools: [createReadTool(), createWriteTool(), createEditTool(), bash, createAskUserTool()],
-    sections: [createCanopyContextSection(siblingsOf, "build")],
+    sections: [createCanopyContextSection(graph, "build")],
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api, context) => {

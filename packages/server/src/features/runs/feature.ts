@@ -46,7 +46,7 @@ import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
-import { createCanopyContextSection, siblingsFromProjection } from "./canopy-context";
+import { createCanopyContextSection, threadGraphFromProjection } from "./canopy-context";
 import { createMessageService, type MessageService, type SendResult } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
@@ -189,15 +189,14 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         resolveTarget,
         worktrees: createScratchWorktrees({ dataDir: paths.dataDir }),
       });
-      const siblingsOf = (threadId: string, thread: Parameters<typeof siblingsFromProjection>[2]) =>
-        siblingsFromProjection(options.threads.projection(), threadId, thread);
+      const graph = threadGraphFromProjection(() => options.threads.projection());
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
         tools: [...discussTools, createAskUserTool()],
         // The projection exists once `routes` ran; sections render only after that.
-        sections: [createCanopyContextSection(siblingsOf)],
+        sections: [createCanopyContextSection(graph)],
       });
-      const build = createBuildExtension({ siblingsOf, log });
+      const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       return {
@@ -307,6 +306,8 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
             text: body.text,
             ...(body.images === undefined ? {} : { images: body.images }),
             ...(body.startAnyway === undefined ? {} : { startAnyway: body.startAnyway }),
+            // FR-22a: a client that sends no `whenBusy` steers.
+            whenBusy: body.whenBusy ?? "steer",
           };
           if (body.mode === "build") {
             const result = await buildRuns.send(id, input);

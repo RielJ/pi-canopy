@@ -13,11 +13,22 @@
  * text therefore holds only values that change on a user action (a rename, a mode switch), never
  * clocks, counts, or run state. Siblings' statuses therefore come from their lifecycle (Draft,
  * Active, Done, Dropped), which changes a few times per branch, never from run state.
+ *
+ * Short ids (W12.5): every thread the section names (itself, the root, the lineage, the
+ * dependencies, the siblings) carries `thread:<short id>`, the in-app link target (spec §8.x item 5),
+ * so the agent can link it. A short id lengthens only when a new thread shares its prefix, which
+ * changes the text; that is rare and expected.
+ *
+ * Improve (W13.7): when the root has `system: "improve"`, the section says the repository is
+ * pi-canopy's own source and, when the repository has an `AGENTS.md`, names its path.
  */
+import { access } from "node:fs/promises";
+import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "@/features/threads/views/projection";
+import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 
 /**
@@ -28,6 +39,7 @@ export const CANOPY_CONTEXT_SECTION_KEY = "canopy_context";
 
 /** A fork-group sibling as the section shows it. */
 export type CanopyContextSibling = {
+  readonly id: string;
   readonly title: string;
   readonly status: string;
   readonly summary: string | null;
@@ -36,13 +48,36 @@ export type CanopyContextSibling = {
 /** Which tool set the conversation has: the discuss tools or the build coding tools. */
 export type ContextTools = "discuss" | "build";
 
+/** A thread the section names, with its id. */
+export type ContextThread = {
+  readonly id: string;
+  readonly doc: ThreadDoc;
+};
+
+/** What the section reads from the thread graph besides `canopy.threads` documents. */
+export type ThreadGraph = {
+  /** The fork-group siblings of a thread, in group order. */
+  siblings(threadId: string, thread: ThreadDoc): readonly CanopyContextSibling[];
+  /** The short id of a thread (W12.5); the id itself when it has none. */
+  shortId(id: string): string;
+};
+
+/** No siblings, and every thread's short id is its id. */
+export const EMPTY_THREAD_GRAPH: ThreadGraph = { siblings: () => [], shortId: (id) => id };
+
 export type CanopyContextInput = {
-  readonly thread: ThreadDoc;
+  readonly thread: ContextThread;
   /** Default `discuss`. */
   readonly tools?: ContextTools;
   /** Root first, the thread's parent last; empty for a root. */
-  readonly lineage: readonly ThreadDoc[];
+  readonly lineage: readonly ContextThread[];
+  /** The thread's `dependsOn`, in its order; unreadable ones left out. */
+  readonly dependencies?: readonly ContextThread[];
   readonly siblings: readonly CanopyContextSibling[];
+  /** Default: every thread's short id is its id. */
+  readonly shortId?: (id: string) => string;
+  /** W13.7: set when the root is the Improve root. */
+  readonly improve?: { readonly agentsPath: string | null };
 };
 
 const MAX_LINEAGE = 32;
@@ -51,26 +86,45 @@ const MAX_LINEAGE = 32;
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, siblings } = input;
   const tools = input.tools ?? "discuss";
+  const shortId = input.shortId ?? ((id: string) => id);
+  const ref = (id: string): string => `thread:${shortId(id)}`;
+  const named = ({ id, doc }: ContextThread): string => `"${doc.title}" (${ref(id)})`;
   const root = lineage[0] ?? thread;
-  const lines = [`You are working in a pi-canopy thread: "${thread.title}".`];
-  lines.push(`Thread kind: ${thread.kind}. Mode: ${thread.mode}.`);
-  if (root.repo !== undefined) {
+  const lines = [`You are working in a pi-canopy thread: ${named(thread)}.`];
+  lines.push(`Thread kind: ${thread.doc.kind}. Mode: ${thread.doc.mode}.`);
+  const repo = root.doc.repo;
+  if (repo !== undefined) {
     lines.push(
-      `Root: "${root.title}", repository ${root.repo.path}, base branch ${root.repo.baseBranch} at ${root.repo.baseSha}.`,
+      `Root: ${named(root)}, repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}.`,
     );
   }
-  if (lineage.length > 0) {
-    lines.push(`Lineage: ${[...lineage, thread].map((doc) => `"${doc.title}"`).join(" > ")}.`);
+  if (input.improve !== undefined) {
+    const rules =
+      input.improve.agentsPath === null
+        ? ""
+        : ` Follow the project's rules in ${input.improve.agentsPath}.`;
+    lines.push(`Improve: this repository is pi-canopy's own source code.${rules}`);
   }
-  if (thread.brief !== null) lines.push(`Brief: ${thread.brief}`);
+  if (lineage.length > 0) {
+    lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
+  }
+  if (thread.doc.brief !== null) lines.push(`Brief: ${thread.doc.brief}`);
+  const dependencies = input.dependencies ?? [];
+  if (dependencies.length > 0) {
+    const listed = dependencies.map(
+      ({ id, doc }) => `"${doc.title}" (${ref(id)}, ${siblingStatus(doc)})`,
+    );
+    lines.push(`Depends on: ${listed.join(", ")}.`);
+  }
   if (siblings.length > 0) {
     lines.push("Fork-group siblings:");
     for (const sibling of siblings) {
       const summary = sibling.summary === null ? "" : ` — ${sibling.summary}`;
-      lines.push(`- "${sibling.title}" (${sibling.status})${summary}`);
+      lines.push(`- "${sibling.title}" (${ref(sibling.id)}, ${sibling.status})${summary}`);
     }
   }
-  const build = thread.build;
+  lines.push("To link a thread in a reply, use a Markdown link to its thread:<short id>.");
+  const build = thread.doc.build;
   if (build !== undefined) {
     lines.push(
       `Build worktree: ${build.worktree}, branch ${build.branch}, started from ${build.startSha}.`,
@@ -132,6 +186,7 @@ export function siblingsFromProjection(
     if (sibling === undefined) return [];
     return [
       {
+        id,
         title: sibling.doc.title,
         status: siblingStatus(sibling.doc),
         summary: sibling.doc.lifecycle === "completed" ? sibling.doc.summary : null,
@@ -149,31 +204,59 @@ async function readThread(
   return parsed.success ? parsed.data : undefined;
 }
 
-/**
- * The section. Renders nothing for a conversation without a `canopy.threads` row. `siblingsOf`
- * gives a thread's fork-group siblings; omitted, none are shown.
- */
+/** The thread graph from the live projection: siblings and short ids of live threads. */
+export function threadGraphFromProjection(projection: () => ThreadProjection): ThreadGraph {
+  return {
+    siblings: (threadId, thread) => siblingsFromProjection(projection(), threadId, thread),
+    shortId: (id) => shortIdOf(liveShortIds(projection()), id),
+  };
+}
+
+/** W13.7: the Improve line's input for `root`, or `undefined` when it is not the Improve root. */
+export async function improveContext(
+  root: ThreadDoc,
+): Promise<CanopyContextInput["improve"] | undefined> {
+  if (root.system !== "improve") return undefined;
+  if (root.repo === undefined) return { agentsPath: null };
+  const agentsPath = join(root.repo.path, "AGENTS.md");
+  const exists = await access(agentsPath).then(
+    () => true,
+    () => false,
+  );
+  return { agentsPath: exists ? agentsPath : null };
+}
+
+/** The section. Renders nothing for a conversation without a `canopy.threads` row. */
 export function createCanopyContextSection(
-  siblingsOf: (threadId: string, thread: ThreadDoc) => readonly CanopyContextSibling[] = () => [],
+  graph: ThreadGraph = EMPTY_THREAD_GRAPH,
   tools: ContextTools = "discuss",
 ): PromptSection {
   return section(CANOPY_CONTEXT_SECTION_KEY, async (input, context) => {
     const threadId = String(input.conversationId);
-    const thread = await readThread(input.read, threadId, context);
-    if (thread === undefined) return undefined;
-    const lineage: ThreadDoc[] = [];
-    let parentId = thread.parentId;
+    const doc = await readThread(input.read, threadId, context);
+    if (doc === undefined) return undefined;
+    const lineage: ContextThread[] = [];
+    let parentId = doc.parentId;
     while (parentId !== null && lineage.length < MAX_LINEAGE) {
       const parent = await readThread(input.read, parentId, context);
       if (parent === undefined) break;
-      lineage.unshift(parent);
+      lineage.unshift({ id: parentId, doc: parent });
       parentId = parent.parentId;
     }
+    const dependencies: ContextThread[] = [];
+    for (const id of doc.dependsOn) {
+      const dependency = await readThread(input.read, id, context);
+      if (dependency !== undefined) dependencies.push({ id, doc: dependency });
+    }
+    const improve = await improveContext(lineage[0]?.doc ?? doc);
     return renderCanopyContext({
-      thread,
+      thread: { id: threadId, doc },
       lineage,
-      siblings: siblingsOf(threadId, thread),
+      dependencies,
+      siblings: graph.siblings(threadId, doc),
+      shortId: graph.shortId,
       tools,
+      ...(improve === undefined ? {} : { improve }),
     });
   });
 }
