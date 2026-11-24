@@ -67,7 +67,7 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
             variant="ghost"
             size="icon-lg"
             aria-label="More"
-            className="text-muted-foreground pointer-coarse:size-10"
+            className="shrink-0 text-muted-foreground pointer-coarse:size-11"
           >
             <EllipsisIcon />
           </Button>

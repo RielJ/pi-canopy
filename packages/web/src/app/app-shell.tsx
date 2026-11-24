@@ -71,9 +71,9 @@ function NavItem({
       data-active={active ? "" : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-10 pointer-coarse:min-w-10 pointer-coarse:justify-center",
+        "flex h-9 min-w-9 shrink-0 items-center justify-center gap-2.5 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 max-sm:px-0 pointer-coarse:h-11 pointer-coarse:min-w-11",
         "data-active:bg-primary/12 data-active:text-primary",
-        "not-data-active:hover:text-foreground",
+        "not-data-active:hover:bg-muted/60 not-data-active:hover:text-foreground",
       )}
     >
       <span className="relative flex">
@@ -81,7 +81,7 @@ function NavItem({
         {badge > 0 ? (
           <span
             aria-hidden
-            className="absolute -top-2.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
+            className="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
           >
             {badge > 99 ? "99+" : badge}
           </span>
@@ -121,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {projectId === undefined ? (
             <div className="ml-auto" />
           ) : (
-            <nav aria-label="Main" className="ml-auto flex items-center gap-1">
+            <nav aria-label="Main" className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
               <NavItem
                 projectId={projectId}
                 to="/p/$projectId/next"
