@@ -1,7 +1,7 @@
 import { ChatPage } from "@/features/chat/chat-page";
 import { getRouteApi } from "@tanstack/react-router";
 
-const route = getRouteApi("/app/r/$rootId/t/$threadId");
+const route = getRouteApi("/app/p/$projectId/r/$rootId/t/$threadId");
 
 /**
  * The thread route's page, in its own chunk: the chat view brings the markdown pipeline and the

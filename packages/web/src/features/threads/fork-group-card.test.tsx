@@ -1,12 +1,7 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { renderInProject, TEST_PROJECT_ID, testThreadHref } from "@/test/project-router";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -14,11 +9,7 @@ import { ForkGroupCard, type ForkGroupCardActions } from "./fork-group-card";
 
 /** The card links into the app, so it renders inside a router. */
 async function renderInRouter(ui: ReactNode) {
-  const router = createRouter({
-    routeTree: createRootRoute({ component: () => ui }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
+  renderInProject(ui);
   await screen.findByRole("region");
 }
 
@@ -60,10 +51,13 @@ describe("ForkGroupCard", () => {
       "Draft notes",
     ]);
     expect(within(rows[1]!).getByText("Needs you")).toBeVisible();
-    expect(within(rows[0]!).getByRole("link")).toHaveAttribute("href", "/r/root-1/t/b1");
+    expect(within(rows[0]!).getByRole("link")).toHaveAttribute(
+      "href",
+      testThreadHref("root-1", "b1"),
+    );
     expect(within(region).getByRole("link", { name: "Graph" })).toHaveAttribute(
       "href",
-      "/r/root-1",
+      `/p/${TEST_PROJECT_ID}/r/root-1`,
     );
   });
 

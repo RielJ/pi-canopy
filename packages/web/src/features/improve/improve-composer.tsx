@@ -43,7 +43,11 @@ export function ImproveComposer() {
       { ...values, requestId: requestIdFor(values) },
       {
         onSuccess: ({ threadId }) =>
-          void navigate({ to: "/improve/t/$threadId", params: { threadId } }),
+          void navigate({
+            from: "/p/$projectId",
+            to: "/p/$projectId/improve/t/$threadId",
+            params: { threadId },
+          }),
       },
     );
   };

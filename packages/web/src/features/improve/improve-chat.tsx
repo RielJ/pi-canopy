@@ -2,7 +2,8 @@ import { ChatPage } from "@/features/chat/chat-page";
 import { useImprove, useImproveThreads } from "./queries";
 import { RestartNote } from "./restart-note";
 
-const BACK = { to: "/improve", label: "Back to Improve" } as const;
+/** `$projectId` comes from the current URL: a link without params keeps the current ones. */
+const BACK = { to: "/p/$projectId/improve", label: "Back to Improve" } as const;
 
 /**
  * W13.4: the normal chat view inside the Improve tab, with a back arrow to `/improve` and the

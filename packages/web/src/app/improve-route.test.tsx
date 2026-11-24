@@ -6,7 +6,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -116,7 +116,7 @@ describe("Improve page", () => {
     await userEvent.click(start);
 
     await waitFor(() =>
-      expect(app.router.state.location.pathname).toMatch(/^\/improve\/t\/improve-1-/),
+      expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/improve\/t\/improve-1-/),
     );
     expect(improve.starts).toHaveLength(1);
     expect(improve.starts[0]).toMatchObject({
@@ -146,7 +146,9 @@ describe("Improve page", () => {
 
     const text = await screen.findByLabelText("Change description");
     await userEvent.type(text, "Faster graph layout{Meta>}{Enter}{/Meta}");
-    await waitFor(() => expect(app.router.state.location.pathname).toMatch(/^\/improve\/t\//));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/improve\/t\//),
+    );
     expect(improve.starts[0]).toMatchObject({ text: "Faster graph layout", mode: "build" });
   });
 
@@ -174,7 +176,7 @@ describe("Improve page", () => {
     const first = within(rows[0] ?? list);
     expect(first.getByText("1 message")).toBeInTheDocument();
     expect(first.getByText("Building")).toBeInTheDocument();
-    expect(rows[0]).toHaveAttribute("href", "/improve/t/t-new");
+    expect(rows[0]).toHaveAttribute("href", inProject("/improve/t/t-new"));
     expect(within(rows[1] ?? list).getByText("2 messages")).toBeInTheDocument();
   });
 
@@ -213,7 +215,7 @@ describe("Improve chat and nav", () => {
     );
 
     await userEvent.click(screen.getByRole("link", { name: "Back to Improve" }));
-    await waitFor(() => expect(app.router.state.location.pathname).toBe("/improve"));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(inProject("/improve")));
   });
 
   it("shows no restart note on an open thread", async () => {
@@ -240,7 +242,7 @@ describe("Improve chat and nav", () => {
     // Building, Needs you and Queued; Done, Dropped, Idle and the HEAD don't count.
     expect(await within(main).findByRole("link", { name: "Improve, 3 active" })).toHaveAttribute(
       "href",
-      "/improve",
+      inProject("/improve"),
     );
   });
 });

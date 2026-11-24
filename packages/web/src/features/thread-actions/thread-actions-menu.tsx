@@ -116,7 +116,8 @@ export function ThreadActionsMenu({
           onSelect={() =>
             onOpenLineage === undefined
               ? void navigate({
-                  to: "/r/$rootId",
+                  from: "/p/$projectId",
+                  to: "/p/$projectId/r/$rootId",
                   params: { rootId },
                   search: { focus: actions.threadId },
                 })

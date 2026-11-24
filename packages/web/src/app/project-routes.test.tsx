@@ -1,0 +1,55 @@
+import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
+import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { renderApp } from "./render-app";
+
+let stop: (() => void) | undefined;
+afterEach(() => {
+  cleanup();
+  stop?.();
+  localStorage.clear();
+});
+
+function open(path: string, api: Parameters<typeof renderApp>[0]["api"] = {}) {
+  const app = renderApp({ path, api: { signedIn: true, ...api } });
+  stop = () => app.server.close();
+  return app;
+}
+
+describe("project routes (FR-P4)", () => {
+  it("redirects / to the most recently used project", async () => {
+    const { router } = open("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}`));
+  });
+
+  it("redirects / to the last project used on this device", async () => {
+    localStorage.setItem(LAST_PROJECT_KEY, "p-ship");
+    const { router } = open("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship"));
+  });
+
+  it("moves a pre-LF path under the start project, keeping its search", async () => {
+    const { router } = open("/chats?archived=true");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}/chats`));
+    expect(router.state.location.search).toEqual({ archived: true });
+  });
+
+  it("remembers the opened project and bumps its last use", async () => {
+    const { mock } = open("/p/p-ship/chats");
+    await waitFor(() => expect(localStorage.getItem(LAST_PROJECT_KEY)).toBe("p-ship"));
+    await waitFor(() =>
+      expect(mock.state.projectPatches).toContainEqual({ id: "p-ship", touch: true }),
+    );
+  });
+
+  it("shows not found for an unknown project", async () => {
+    open("/p/nope/chats");
+    expect(await screen.findByRole("heading", { name: "Project not found" })).toBeTruthy();
+  });
+
+  it("offers Add project when there is no project", async () => {
+    open("/", { projects: [] });
+    expect(await screen.findByRole("heading", { name: "Add your first project" })).toBeTruthy();
+  });
+});

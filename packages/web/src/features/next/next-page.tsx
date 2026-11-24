@@ -134,7 +134,9 @@ function NothingNeedsYou() {
       </EmptyHeader>
       <EmptyContent>
         <Button asChild variant="outline">
-          <Link to="/tracker">Open the Tracker</Link>
+          <Link from="/p/$projectId" to="/p/$projectId/tracker">
+            Open the Tracker
+          </Link>
         </Button>
       </EmptyContent>
     </Empty>

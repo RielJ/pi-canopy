@@ -37,6 +37,13 @@ import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { plansHandlers } from "./plans-mock";
 import { settingsHandlers } from "./settings-mock";
+import {
+  MOCK_PROJECT_ID,
+  projectsHandlers,
+  projectsMockState,
+  type ProjectsMockOptions,
+  type ProjectsMockState,
+} from "./projects-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
@@ -54,7 +61,9 @@ export interface MockSession {
   user: { id: string; name: string; email: string };
 }
 
-export interface MockApiOptions extends ImproveMockOptions {
+export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions {
+  /** Root id to project id. A root not listed belongs to {@link MOCK_PROJECT_ID}. */
+  rootProjects?: Record<string, string>;
   signedIn?: boolean;
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
@@ -128,6 +137,7 @@ export interface MockApi {
   /** A worktree is free: the thread's queued build starts (message first, then the status). */
   startQueuedBuild(threadId: string): void;
   state: ForkMockState &
+    ProjectsMockState &
     LineageMockState & {
       signedIn: boolean;
       oneTimeTokens: Set<string>;
@@ -223,7 +233,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     completeMs: options.completeMs ?? 0,
     summaries: { ...options.summaries },
     pulls: [],
+    ...projectsMockState(options),
   };
+  const projectOfRoot = (rootId: string) => options.rootProjects?.[rootId] ?? MOCK_PROJECT_ID;
+  const projectThreads = (projectId: string | undefined) =>
+    state.threads.filter(
+      (t) => !t.archived && (projectId === undefined || projectOfRoot(t.rootId) === projectId),
+    );
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
   /** The server pushes a node's new mode or lifecycle to its graph; the mock resends the root. */
@@ -580,6 +596,18 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     // Plan Launch, Save, Discard and Restore (W12).
     ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
+    // Before `settingsHandlers`: msw answers with the first match.
+    ...projectsHandlers({
+      state,
+      needsYou: (projectId) =>
+        projectThreads(projectId).filter((t) => t.status.kind === "needs_you").length,
+      counts: (projectId) => ({
+        running: projectThreads(projectId).filter((t) =>
+          ["building", "discussing", "splitting", "completing"].includes(t.status.kind),
+        ).length,
+        queued: projectThreads(projectId).filter((t) => t.status.kind === "queued").length,
+      }),
+    }),
     ...settingsHandlers(),
     ...improveHandlers({ improve: options.improve, state, wait }),
   ];

@@ -63,7 +63,8 @@ export function ThreadLink({
     <Tooltip>
       <TooltipTrigger asChild>
         <Link
-          to="/r/$rootId/t/$threadId"
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
           params={{ rootId: resolved.rootId, threadId: resolved.threadId }}
           data-thread-link="found"
           className="rounded-xs font-medium text-primary underline decoration-primary/50 underline-offset-[3px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-fine:hover:decoration-primary"

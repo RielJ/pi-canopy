@@ -12,7 +12,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -146,11 +146,11 @@ describe("thread header", () => {
     );
     expect(crumbs().getByRole("link", { name: "Maps and sets in Std" })).toHaveAttribute(
       "href",
-      `/r/${ROOT}/t/${ROOT}`,
+      inProject(`/r/${ROOT}/t/${ROOT}`),
     );
     expect(
       crumbs().getByRole("link", { name: "Syntax: literals and pattern matching" }),
-    ).toHaveAttribute("href", `/r/${ROOT}/t/syntax`);
+    ).toHaveAttribute("href", inProject(`/r/${ROOT}/t/syntax`));
     const current = crumbs().getByText("Map pattern matching in match");
     expect(current).toHaveAttribute("aria-current", "page");
     expect(current.closest("a")).toBeNull();
@@ -168,7 +168,9 @@ describe("thread header", () => {
     await user.click(
       await crumbs().findByRole("link", { name: "Syntax: literals and pattern matching" }),
     );
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/syntax`));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/syntax`)),
+    );
     await pushGraph(app, nodes, 2);
     await waitFor(() =>
       expect(crumbTexts()).toEqual([
@@ -178,7 +180,9 @@ describe("thread header", () => {
     );
 
     await user.click(crumbs().getByRole("link", { name: "Maps and sets in Std" }));
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/${ROOT}`));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/${ROOT}`)),
+    );
     await pushGraph(app, nodes, 3);
     expect(
       await screen.findByText("gemini-4-neon · Discuss · parallel · about 6df2a91"),
@@ -211,7 +215,9 @@ describe("thread header", () => {
         .map((entry) => entry.textContent),
     ).toEqual(["Syntax: literals and pattern matching", "Map pattern matching in match"]);
     await user.click(within(menu).getByRole("menuitem", { name: "Map pattern matching in match" }));
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/match`));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/match`)),
+    );
   });
 
   it("shows only … › parent › current on a phone", async () => {

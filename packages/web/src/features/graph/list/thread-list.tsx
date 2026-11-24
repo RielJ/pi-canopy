@@ -113,7 +113,8 @@ export function ThreadList({
           return (
             <li key={node.id}>
               <Link
-                to="/r/$rootId/t/$threadId"
+                from="/p/$projectId"
+                to="/p/$projectId/r/$rootId/t/$threadId"
                 params={{ rootId: node.rootId, threadId: node.id }}
                 data-row=""
                 data-matched={matched}

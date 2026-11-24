@@ -21,7 +21,8 @@ export function PairPage() {
     mutationFn: verifyOneTimeToken,
     onSuccess: (paired) => {
       setSession(queryClient, paired);
-      void navigate({ to: "/chats", replace: true });
+      // `/chats` is a legacy path: the app redirects it to the start project's chats (FR-P4).
+      void navigate({ to: "/$", params: { _splat: "chats" }, replace: true });
     },
   });
 
@@ -63,6 +64,6 @@ export function PairPage() {
     );
   }
 
-  if (session.data) return <Navigate to="/chats" replace />;
+  if (session.data) return <Navigate to="/$" params={{ _splat: "chats" }} replace />;
   return <PairDeviceScreen />;
 }

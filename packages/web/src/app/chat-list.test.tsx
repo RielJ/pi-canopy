@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -43,7 +43,7 @@ describe("chat list", () => {
       expect(rowQueries.getByText(formatThreadStatus(thread.status))).toBeInTheDocument();
       expect(rowQueries.getByLabelText(`${thread.messageCount} messages`)).toBeInTheDocument();
       expect(rowQueries.queryByText("Branch") !== null).toBe(thread.kind !== "head");
-      expect(row).toHaveAttribute("href", `/r/${thread.rootId}/t/${thread.id}`);
+      expect(row).toHaveAttribute("href", inProject(`/r/${thread.rootId}/t/${thread.id}`));
     }
     expect(within(list).getByText("2m")).toBeInTheDocument();
   });
@@ -132,10 +132,10 @@ describe("create root dialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
 
     await waitFor(() =>
-      expect(app.router.state.location.pathname).toMatch(/^\/r\/root-1-\d+\/t\//),
+      expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/r\/root-1-\d+\/t\//),
     );
     const [root] = app.mock.state.roots;
-    expect(app.router.state.location.pathname).toBe(`/r/${root!.id}/t/${root!.id}`);
+    expect(app.router.state.location.pathname).toBe(inProject(`/r/${root!.id}/t/${root!.id}`));
     expect(app.mock.state.createRootRequestIds).toHaveLength(1);
     expect(app.mock.state.createRootRequestIds[0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(await screen.findByRole("region", { name: "Conversation" })).toBeInTheDocument();

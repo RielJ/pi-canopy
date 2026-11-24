@@ -1,9 +1,10 @@
 import { sampleData } from "@/mocks/fixtures";
+import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
 import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -23,7 +24,7 @@ function storedValues(): string[] {
 }
 
 describe("pair flow", () => {
-  it("strips the fragment, verifies the token once, and opens /chats", async () => {
+  it("strips the fragment, verifies the token once, and opens the project's chats", async () => {
     const app = renderApp({
       path: "/pair#ott=secret-ott-123",
       api: { oneTimeTokens: ["secret-ott-123"], ...sampleData(Date.now()) },
@@ -41,10 +42,11 @@ describe("pair flow", () => {
     expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
     expect(hashAtVerify).toEqual([""]);
     expect(window.location.href).not.toContain("secret-ott-123");
-    expect(app.router.state.location.pathname).toBe("/chats");
+    expect(app.router.state.location.pathname).toBe(inProject("/chats"));
     expect(app.mock.state.verifyCalls).toEqual(["secret-ott-123"]);
     expect(storedValues().join("|")).not.toContain("secret-ott-123");
-    expect(localStorage.length).toBe(0);
+    // The only thing kept on the device is the last opened project (FR-P4).
+    expect(Object.keys(localStorage)).toEqual([LAST_PROJECT_KEY]);
   });
 
   it("shows the pair instructions and the error for a used token", async () => {

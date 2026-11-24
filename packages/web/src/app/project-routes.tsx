@@ -1,0 +1,114 @@
+import { AddProjectDialog } from "@/features/projects/add-project-dialog";
+import {
+  pickStartProject,
+  readLastProjectId,
+  writeLastProjectId,
+} from "@/features/projects/active-project";
+import { useProjects, useTouchProject } from "@/features/projects/queries";
+import { Button } from "@/components/ui/button";
+import {
+  getRouteApi,
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { RoutePending } from "./route-pending";
+
+const projectRoute = getRouteApi("/app/p/$projectId");
+
+/**
+ * The target of `/` and every pre-LF path: the same path under the start project (FR-P4).
+ * `/r/abc?view=list` becomes `/p/<id>/r/abc?view=list`.
+ */
+export function projectHref(projectId: string, pathname: string, searchStr: string): string {
+  const rest = pathname === "/" ? "" : pathname;
+  return `/p/${encodeURIComponent(projectId)}${rest}${searchStr}`;
+}
+
+/** `/` and legacy paths: redirect to the last project used here, or offer Add project. */
+export function ProjectRedirect() {
+  const projects = useProjects();
+  const { pathname, searchStr } = useLocation();
+  const navigate = useNavigate();
+  const { history } = useRouter();
+  const [addOpen, setAddOpen] = useState(true);
+  // An unknown path under `/p/` is not a legacy path: prefixing it again would never end.
+  const legacy = !pathname.startsWith("/p/");
+  const start =
+    projects.data === undefined || !legacy
+      ? undefined
+      : pickStartProject(projects.data, readLastProjectId());
+  const target = start === undefined ? undefined : projectHref(start.id, pathname, searchStr);
+
+  useEffect(() => {
+    // `navigate({ to })` needs a typed route; the legacy path is only known as text.
+    if (target !== undefined) history.replace(target);
+  }, [history, target]);
+
+  if (!legacy) return <NotFound title="Page not found" />;
+  if (projects.isPending || target !== undefined) return <RoutePending />;
+  if (projects.isError) {
+    return (
+      <p role="alert" className="p-6 text-sm text-destructive">
+        Could not load projects: {projects.error.message}
+      </p>
+    );
+  }
+
+  // No project yet (F1 step 4): Add project is the only way forward.
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <h1 className="text-lg font-semibold">Add your first project</h1>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">
+        A project is a git repository on this machine. Every chat and build runs inside one.
+      </p>
+      <Button onClick={() => setAddOpen(true)}>Add project</Button>
+      <AddProjectDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={(projectId) =>
+          void navigate({ to: "/p/$projectId", params: { projectId }, replace: true })
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * `/p/$projectId`: remembers the project as this device's last one and bumps its `lastUsedAt`
+ * (FR-U4), then renders the page. An unknown id shows a way back instead of empty pages.
+ */
+export function ProjectLayout() {
+  const { projectId } = projectRoute.useParams();
+  const projects = useProjects();
+  const { mutate: touch } = useTouchProject();
+
+  const known = projects.data?.some((project) => project.id === projectId);
+
+  useEffect(() => {
+    // Only a project that exists becomes the start project, so `/` never loops back here.
+    if (known !== true) return;
+    writeLastProjectId(projectId);
+    touch(projectId);
+  }, [known, projectId, touch]);
+
+  if (known === false) return <NotFound title="Project not found" />;
+  return <Outlet />;
+}
+
+function NotFound({ title }: { title: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <h1 className="text-lg font-semibold">{title}</h1>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">
+        It was removed, or the link points to another server.
+      </p>
+      <Button variant="outline" asChild>
+        <Link to="/">Open the last project</Link>
+      </Button>
+    </div>
+  );
+}

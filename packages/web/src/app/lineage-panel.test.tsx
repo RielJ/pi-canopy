@@ -13,7 +13,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 beforeEach(() => {
@@ -154,11 +154,11 @@ describe("lineage panel", () => {
     const path = section(panel, "Path");
     expect(path.getByRole("link", { name: "Maps and sets in Std" })).toHaveAttribute(
       "href",
-      `/r/${ROOT}/t/${ROOT}`,
+      inProject(`/r/${ROOT}/t/${ROOT}`),
     );
     expect(
       path.getByRole("link", { name: "Syntax: literals and pattern matching" }),
-    ).toHaveAttribute("href", `/r/${ROOT}/t/syntax`);
+    ).toHaveAttribute("href", inProject(`/r/${ROOT}/t/syntax`));
     expect(path.getByText("Map pattern matching in match")).toHaveAttribute("aria-current", "page");
 
     const siblings = section(panel, "Siblings · 1/2 done");
@@ -170,12 +170,12 @@ describe("lineage panel", () => {
     const waitsOn = section(panel, "Waits on");
     expect(waitsOn.getByRole("link", { name: "Docs pass" })).toHaveAttribute(
       "href",
-      `/r/${ROOT}/t/docs`,
+      inProject(`/r/${ROOT}/t/docs`),
     );
 
     expect(panel.getByRole("link", { name: "Open in graph" })).toHaveAttribute(
       "href",
-      `/r/${ROOT}?focus=match`,
+      inProject(`/r/${ROOT}?focus=match`),
     );
   });
 
@@ -196,7 +196,9 @@ describe("lineage panel", () => {
     await userEvent.click(
       section(panel, /^Siblings/).getByRole("link", { name: /Map and Set literal form/ }),
     );
-    await waitFor(() => expect(app.router.state.location.pathname).toBe(`/r/${ROOT}/t/literal`));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/literal`)),
+    );
   });
 
   it("closes on Esc and returns focus to ⋯", async () => {
@@ -320,7 +322,7 @@ describe("lineage panel", () => {
     );
     expect(await waitsOn.findByRole("link", { name: "Docs pass" })).toHaveAttribute(
       "href",
-      `/r/${ROOT}/t/docs`,
+      inProject(`/r/${ROOT}/t/docs`),
     );
     expect(waitsOn.queryByRole("combobox")).toBeNull();
   });

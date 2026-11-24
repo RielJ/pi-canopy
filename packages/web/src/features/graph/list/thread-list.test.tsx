@@ -1,15 +1,9 @@
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
+import { renderInProject, testThreadHref } from "@/test/project-router";
 import type { ThreadFilter } from "../filter/filter";
 import { ThreadList } from "./thread-list";
 
@@ -56,32 +50,14 @@ function seededGraph() {
   return graph;
 }
 
-/** Rows link into chats, so the list renders inside a router; the chat route records the visit. */
+/** Rows link into chats, so the list renders inside a project router. */
 async function renderList(filter: ThreadFilter = {}, onClearFilter?: () => void) {
   const graph = seededGraph();
-  const opened = vi.fn<(threadId: string) => void>();
-  const root = createRootRoute();
-  const listRoute = createRoute({
-    getParentRoute: () => root,
-    path: "/",
-    component: () => <ThreadList graph={graph} filter={filter} onClearFilter={onClearFilter} />,
-  });
-  const chatRoute = createRoute({
-    getParentRoute: () => root,
-    path: "/r/$rootId/t/$threadId",
-    component: function Chat() {
-      const { threadId } = chatRoute.useParams();
-      opened(threadId);
-      return <p>chat {threadId}</p>;
-    },
-  });
-  const router = createRouter({
-    routeTree: root.addChildren([listRoute, chatRoute]),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
-  render(<RouterProvider router={router} />);
+  const { router } = renderInProject(
+    <ThreadList graph={graph} filter={filter} onClearFilter={onClearFilter} />,
+  );
   await screen.findByRole("list", { name: "Threads" });
-  return { opened };
+  return { router };
 }
 
 function rowNames() {
@@ -112,7 +88,7 @@ describe("ThreadList", () => {
 
   it("moves between rows with the arrow keys, Home and End, and opens a chat with Enter", async () => {
     const user = userEvent.setup();
-    const { opened } = await renderList();
+    const { router } = await renderList();
     const links = within(screen.getByRole("list", { name: "Threads" })).getAllByRole("link");
     // One tab stop: the first row.
     expect(links.map((link) => link.tabIndex)).toEqual([0, -1, -1, -1]);
@@ -128,7 +104,7 @@ describe("ThreadList", () => {
     expect(links[0]).toHaveFocus();
     await user.keyboard("{ArrowDown}{Enter}");
     await screen.findByText("chat a");
-    expect(opened).toHaveBeenCalledWith("a");
+    expect(router.state.location.pathname).toBe(testThreadHref("r1", "a"));
   });
 
   it("leaves out non-matches but keeps muted ancestors that place a match", async () => {
@@ -144,16 +120,9 @@ describe("ThreadList", () => {
 
   it("says No threads match, with a Clear button, when nothing matches", async () => {
     const onClear = vi.fn<() => void>();
-    const root = createRootRoute({
-      component: () => (
-        <ThreadList graph={seededGraph()} filter={{ q: "zzz" }} onClearFilter={onClear} />
-      ),
-    });
-    const router = createRouter({
-      routeTree: root,
-      history: createMemoryHistory({ initialEntries: ["/"] }),
-    });
-    render(<RouterProvider router={router} />);
+    renderInProject(
+      <ThreadList graph={seededGraph()} filter={{ q: "zzz" }} onClearFilter={onClear} />,
+    );
     await screen.findByText("No threads match");
     await userEvent.setup().click(screen.getByRole("button", { name: "Clear filter" }));
     expect(onClear).toHaveBeenCalledOnce();

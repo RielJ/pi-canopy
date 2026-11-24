@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useThreads } from "@/features/chat-list/queries";
+import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { cn } from "@/lib/utils";
@@ -37,9 +38,10 @@ const SECTION_TITLE = {
 
 /**
  * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
- * the graph routes (`/`, `/r/$rootId`) to Graph.
+ * the graph routes (`/`, `/r/$rootId`) to Graph. Paths are read without their `/p/$projectId` prefix.
  */
-function sectionOf(pathname: string): Section {
+export function sectionOf(fullPath: string): Section {
+  const pathname = fullPath.replace(/^\/p\/[^/]+/, "") || "/";
   if (pathname.startsWith("/next")) return "next";
   if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";
@@ -54,13 +56,20 @@ function useNeedsYouCount(): number {
 
 function NavItem({
   to,
+  projectId,
   label,
   icon: Icon,
   active,
   badge = 0,
   badgeLabel,
 }: {
-  to: "/" | "/chats" | "/next" | "/tracker" | "/improve";
+  to:
+    | "/p/$projectId"
+    | "/p/$projectId/chats"
+    | "/p/$projectId/next"
+    | "/p/$projectId/tracker"
+    | "/p/$projectId/improve";
+  projectId: string;
   label: string;
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   active: boolean;
@@ -70,6 +79,10 @@ function NavItem({
   return (
     <Link
       to={to}
+      params={{ projectId }}
+      // `/p/$projectId` prefixes every page: fuzzy matching would mark Graph on all of them.
+      // `active` decides; exact matching only agrees with it.
+      activeOptions={{ exact: true, includeSearch: false }}
       data-active={active ? "" : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -104,6 +117,7 @@ function NavItem({
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const section = sectionOf(pathname);
+  const projectId = useActiveProjectId();
   const needsYou = useNeedsYouCount();
   // W11.3: the Next badge counts its rows (`next.rows` on the all-roots graph topic).
   const nextCount = useNextRows().length;
@@ -115,39 +129,53 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="min-w-0 truncate text-lg font-semibold tracking-tight">
             {SECTION_TITLE[section]}
           </span>
-          <nav aria-label="Main" className="ml-auto flex items-center gap-1">
-            <NavItem
-              to="/next"
-              label="Next"
-              icon={InboxIcon}
-              active={section === "next"}
-              badge={nextCount}
-              badgeLabel={`${nextCount} to do`}
-            />
-            <NavItem to="/" label="Graph" icon={NetworkIcon} active={section === "graph"} />
-            <NavItem
-              to="/tracker"
-              label="Tracker"
-              icon={ListTodoIcon}
-              active={section === "tracker"}
-            />
-            <NavItem
-              to="/improve"
-              label="Improve"
-              icon={WrenchIcon}
-              active={section === "improve"}
-              badge={improveCount}
-              badgeLabel={`${improveCount} active`}
-            />
-            <NavItem
-              to="/chats"
-              label="Chats"
-              icon={MessagesSquareIcon}
-              active={section === "chats"}
-              badge={needsYou}
-              badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
-            />
-          </nav>
+          {projectId === undefined ? (
+            <div className="ml-auto" />
+          ) : (
+            <nav aria-label="Main" className="ml-auto flex items-center gap-1">
+              <NavItem
+                projectId={projectId}
+                to="/p/$projectId/next"
+                label="Next"
+                icon={InboxIcon}
+                active={section === "next"}
+                badge={nextCount}
+                badgeLabel={`${nextCount} to do`}
+              />
+              <NavItem
+                projectId={projectId}
+                to="/p/$projectId"
+                label="Graph"
+                icon={NetworkIcon}
+                active={section === "graph"}
+              />
+              <NavItem
+                projectId={projectId}
+                to="/p/$projectId/tracker"
+                label="Tracker"
+                icon={ListTodoIcon}
+                active={section === "tracker"}
+              />
+              <NavItem
+                projectId={projectId}
+                to="/p/$projectId/improve"
+                label="Improve"
+                icon={WrenchIcon}
+                active={section === "improve"}
+                badge={improveCount}
+                badgeLabel={`${improveCount} active`}
+              />
+              <NavItem
+                projectId={projectId}
+                to="/p/$projectId/chats"
+                label="Chats"
+                icon={MessagesSquareIcon}
+                active={section === "chats"}
+                badge={needsYou}
+                badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+              />
+            </nav>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -164,8 +192,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <DropdownMenuLabel>{APP_NAME}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuItem asChild>
-                  <Link to="/chats" search={{ archived: true }}>
+                <DropdownMenuItem asChild disabled={projectId === undefined}>
+                  <Link
+                    to="/p/$projectId/chats"
+                    params={{ projectId: projectId ?? "" }}
+                    search={{ archived: true }}
+                  >
                     <ArchiveIcon aria-hidden />
                     Archived chats
                   </Link>

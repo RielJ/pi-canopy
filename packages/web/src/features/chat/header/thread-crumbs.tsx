@@ -69,7 +69,8 @@ function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
     );
   return (
     <Link
-      to="/r/$rootId/t/$threadId"
+      from="/p/$projectId"
+      to="/p/$projectId/r/$rootId/t/$threadId"
       params={{ rootId: node.rootId, threadId: node.id }}
       className={cn(CRUMB_LINK, "min-w-0 truncate")}
     >
@@ -98,7 +99,11 @@ function MoreCrumbs({ nodes }: { nodes: readonly GraphNode[] }) {
         <DropdownMenuGroup>
           {nodes.map((node) => (
             <DropdownMenuItem key={node.id} asChild className="pointer-coarse:min-h-11">
-              <Link to="/r/$rootId/t/$threadId" params={{ rootId: node.rootId, threadId: node.id }}>
+              <Link
+                from="/p/$projectId"
+                to="/p/$projectId/r/$rootId/t/$threadId"
+                params={{ rootId: node.rootId, threadId: node.id }}
+              >
                 <span className="truncate">{node.title}</span>
               </Link>
             </DropdownMenuItem>

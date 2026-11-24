@@ -80,8 +80,13 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const showRoot = (target: string | undefined) => {
     const { focus: _focus, ...kept } = search;
     void (target === undefined
-      ? navigate({ to: "/", search: kept })
-      : navigate({ to: "/r/$rootId", params: { rootId: target }, search: kept }));
+      ? navigate({ from: "/p/$projectId", to: "/p/$projectId", search: kept })
+      : navigate({
+          from: "/p/$projectId",
+          to: "/p/$projectId/r/$rootId",
+          params: { rootId: target },
+          search: kept,
+        }));
   };
 
   const { view: viewParam, focus, ...filter } = search;
@@ -94,8 +99,14 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const setSearch = (next: GraphSearch) => {
     const search = compactSearch(next);
     void (rootId === undefined
-      ? navigate({ to: "/", search, replace: true })
-      : navigate({ to: "/r/$rootId", params: { rootId }, search, replace: true }));
+      ? navigate({ from: "/p/$projectId", to: "/p/$projectId", search, replace: true })
+      : navigate({
+          from: "/p/$projectId",
+          to: "/p/$projectId/r/$rootId",
+          params: { rootId },
+          search,
+          replace: true,
+        }));
   };
   const setFilter = (next: ThreadFilter) => setSearch({ ...next, view: viewParam, focus });
   // Only a view that differs from this screen's default goes in the URL.
@@ -110,7 +121,13 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         currentRootTitle={headTitle}
         rootMissing={rootMissing}
         onSelectRoot={showRoot}
-        onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
+        onRootCreated={(id) =>
+          void navigate({
+            from: "/p/$projectId",
+            to: "/p/$projectId/r/$rootId",
+            params: { rootId: id },
+          })
+        }
       >
         <GraphViewToggle view={view} onChange={setView} />
         <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
@@ -131,7 +148,8 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             onClearFocus={() => setSearch({ ...search, focus: undefined })}
             onOpenThread={(node) =>
               void navigate({
-                to: "/r/$rootId/t/$threadId",
+                from: "/p/$projectId",
+                to: "/p/$projectId/r/$rootId/t/$threadId",
                 params: { rootId: node.rootId, threadId: node.id },
               })
             }

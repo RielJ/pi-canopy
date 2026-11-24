@@ -15,7 +15,7 @@ function graphSearch(url: string) {
 
 describe("graph route search", () => {
   it("keeps valid params", () => {
-    expect(graphSearch("/r/r1?q=sync&status=%5B%22running%22%5D&view=list")).toMatchObject({
+    expect(graphSearch("/p/p1/r/r1?q=sync&status=%5B%22running%22%5D&view=list")).toMatchObject({
       q: "sync",
       status: ["running"],
       view: "list",
@@ -23,7 +23,7 @@ describe("graph route search", () => {
   });
 
   it("reads one bare status or mode as a list of one", () => {
-    expect(graphSearch("/?status=running&mode=build")).toMatchObject({
+    expect(graphSearch("/p/p1?status=running&mode=build")).toMatchObject({
       status: ["running"],
       mode: ["build"],
     });
@@ -32,7 +32,7 @@ describe("graph route search", () => {
   // The router spreads the validator's result over the raw params, so a param the validator
   // leaves out would reach the graph unvalidated.
   it("drops bad params instead of passing the raw value through", () => {
-    const search = graphSearch("/?status=bogus&mode=7&view=grid&hideSettled=yes&focus=");
+    const search = graphSearch("/p/p1?status=bogus&mode=7&view=grid&hideSettled=yes&focus=");
     expect(search?.status).toBeUndefined();
     expect(search?.mode).toBeUndefined();
     expect(search?.view).toBeUndefined();
