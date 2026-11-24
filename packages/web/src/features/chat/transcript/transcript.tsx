@@ -27,6 +27,8 @@ type ListContext = {
   readonly renderGroup?: RenderGroup;
   /** The line above the first message ("Forked from …"); only while the thread's start is loaded. */
   readonly origin?: ReactNode;
+  /** W7.2: the build message waiting in the queue, under the last row. */
+  readonly queued?: ReactNode;
 };
 
 const NO_GROUPS: readonly ForkGroupView[] = [];
@@ -108,12 +110,22 @@ function BeforeRows({ context }: { context: ListContext }) {
   );
 }
 
-/** Room under the last row for the floating jump bar (Outline, Latest) above the composer. */
-function JumpBarClearance() {
-  return <div aria-hidden className="h-12" />;
+/**
+ * The queued build message, if any, then room under the last row for the floating jump bar
+ * (Outline, Latest) above the composer.
+ */
+function AfterRows({ context }: { context: ListContext }) {
+  return (
+    <>
+      {context.queued === undefined ? null : (
+        <div className="mx-auto w-full max-w-3xl px-4 py-3">{context.queued}</div>
+      )}
+      <div aria-hidden className="h-12" />
+    </>
+  );
 }
 
-const COMPONENTS = { Header: BeforeRows, Footer: JumpBarClearance };
+const COMPONENTS = { Header: BeforeRows, Footer: AfterRows };
 
 /**
  * The thread's transcript (FR-30), virtualized with the window as the scroller. Rows come from a
@@ -126,18 +138,22 @@ export function Transcript({
   groups = NO_GROUPS,
   renderGroup,
   origin,
+  queued,
 }: {
   sync: ThreadSync;
   groups?: readonly ForkGroupView[];
   renderGroup?: RenderGroup;
   /** A branch's "Forked from …" line, shown above the first message once it is loaded. */
   origin?: ReactNode;
+  /** W7.2: the waiting build message; it stands in for "No messages yet." on an empty thread. */
+  queued?: ReactNode;
 }) {
   const rows = useStore(sync.store, rowsSelectorFor(sync.store));
   const placement = renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups);
   const context: ListContext = {
     placement,
     renderGroup,
+    queued,
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
   };
   const loaded = useStore(sync.store, (state) => state.loaded);
@@ -169,7 +185,11 @@ export function Transcript({
     return (
       <div className="mx-auto w-full max-w-3xl px-4">
         {origin === undefined ? null : <div className="pt-4 pb-1">{origin}</div>}
-        <p className="py-10 text-center text-sm text-muted-foreground">No messages yet.</p>
+        {queued === undefined ? (
+          <p className="py-10 text-center text-sm text-muted-foreground">No messages yet.</p>
+        ) : (
+          <div className="py-3">{queued}</div>
+        )}
       </div>
     );
   }

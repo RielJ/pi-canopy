@@ -23,7 +23,7 @@ export async function streamFakeReply({
 }: {
   views: Record<string, unknown>;
   threadId: string;
-  message: SendMessageRequest;
+  message: Pick<SendMessageRequest, "text" | "images">;
   broadcast: (frame: unknown) => void;
   stepMs: number;
 }): Promise<void> {

@@ -37,6 +37,7 @@ import { canStartBranch, useOriginNotice } from "./header/origin-notice";
 import { JumpBar, Outline } from "./transcript/outline";
 import { ThreadCrumbs, useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
+import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { Transcript } from "./transcript/transcript";
 import { inheritedTokens } from "./transcript/transcript-model";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
@@ -106,6 +107,7 @@ function ChatBody({
   const groups = useThreadForks(threadId);
   const banner = composerBanner(groups);
   const origin = useOriginNotice(threadId);
+  const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
   const thread = useThreadItem(threadId);
   const path = useThreadPath(useGraphSubscription(rootId), threadId);
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
@@ -207,7 +209,17 @@ function ChatBody({
                 }
               />
               <ThreadCrumbs path={path} />
-              <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
+              <Transcript
+                sync={sync}
+                groups={groups}
+                renderGroup={renderGroup}
+                origin={origin}
+                queued={
+                  queued === undefined ? undefined : (
+                    <QueuedBubble threadId={threadId} view={queued} />
+                  )
+                }
+              />
             </ChatDropzone>
           </div>
         </FileViewerProvider>

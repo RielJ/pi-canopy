@@ -22,6 +22,13 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
+import {
+  cancelQueuedBuild,
+  enqueueBuild,
+  startQueuedBuild,
+  waitsInQueue,
+  type QueuedSend,
+} from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
@@ -62,6 +69,8 @@ export interface MockApiOptions {
   summaries?: Record<string, string>;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
   models?: ListModelsResponse;
+  /** A queued build starts this many ms after its send. Default: never (call `startQueuedBuild`). */
+  buildQueueMs?: number;
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -101,6 +110,8 @@ export interface MockSocket {
 
 export interface MockApi {
   handlers: AnyHandler[];
+  /** A worktree is free: the thread's queued build starts (message first, then the status). */
+  startQueuedBuild(threadId: string): void;
   state: ForkMockState &
     LineageMockState & {
       signedIn: boolean;
@@ -118,6 +129,8 @@ export interface MockApi {
       sentMessages: (SendMessageRequest & { threadId: string })[];
       /** Every valid `POST /api/threads/:id/abort`, in order. */
       aborts: { threadId: string; requestId: string }[];
+      /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
+      queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
       failSends: boolean;
       /** Every valid `PATCH /api/threads/:id`, in order. */
@@ -158,6 +171,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sockets: [],
     sentMessages: [],
     aborts: [],
+    queuedBuilds: new Map(),
     failSends: false,
     patches: [],
     models: options.models ?? MOCK_MODELS,
@@ -175,6 +189,27 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   const pushRootGraph = (rootId: string) => {
     const patch = mockGraphPatch(rootId, Date.now(), state.threads);
     state.sockets.forEach((socket) => socket.send(patch));
+  };
+
+  const fakeReply = (threadId: string, message: QueuedSend, stepMs: number) =>
+    streamFakeReply({
+      views: state.threadViews,
+      threadId,
+      message,
+      stepMs,
+      broadcast: (frame) =>
+        state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+    });
+  /**
+   * A worktree is free: the queued build runs. Like the server, the message lands in the
+   * transcript first, then the status leaves `queued`.
+   */
+  const startBuild = (threadId: string) => {
+    const message = startQueuedBuild(state, threadId);
+    if (message === undefined) return;
+    void fakeReply(threadId, message, options.fakeReplies?.stepMs ?? 0);
+    const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
+    if (rootId !== undefined) pushRootGraph(rootId);
   };
 
   const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
@@ -341,18 +376,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (sent !== undefined && body.data.mode !== undefined) {
         state.threads[index] = { ...sent, mode: body.data.mode };
       }
+      const queued = state.threads[index];
+      if (queued !== undefined && waitsInQueue(queued, body.data)) {
+        // W7.2: it waits for a worktree; the list row carries the message until the run starts.
+        enqueueBuild(state, index, body.data);
+        pushRootGraph(queued.rootId);
+        if (options.buildQueueMs !== undefined) {
+          setTimeout(() => startBuild(queued.id), options.buildQueueMs);
+        }
+        return HttpResponse.json({ ok: true });
+      }
       const after = state.threads[index];
       if (after !== undefined && after !== target) pushRootGraph(after.rootId);
       if (options.fakeReplies !== undefined) {
-        const threadId = String(params.id);
-        void streamFakeReply({
-          views: state.threadViews,
-          threadId,
-          message: body.data,
-          stepMs: options.fakeReplies.stepMs,
-          broadcast: (frame) =>
-            state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
-        });
+        fakeReply(String(params.id), body.data, options.fakeReplies.stepMs);
       }
       return HttpResponse.json({ ok: true });
     }),
@@ -361,7 +398,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       await wait();
       const body = AbortRequestSchema.safeParse(await request.json());
       if (!body.success) return apiError(400, "bad_request", body.error.message);
-      state.aborts.push({ threadId: String(params.id), requestId: body.data.requestId });
+      const threadId = String(params.id);
+      state.aborts.push({ threadId, requestId: body.data.requestId });
+      // On a queued thread, abort cancels the queue item and its waiting message (W7.2).
+      if (cancelQueuedBuild(state, threadId)) {
+        const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
+        if (rootId !== undefined) pushRootGraph(rootId);
+      }
       return HttpResponse.json({ ok: true });
     }),
 
@@ -415,7 +458,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
   ];
 
-  return { handlers, state };
+  return { handlers, state, startQueuedBuild: startBuild };
 }
 
 /** A PATCH applied to a list row. A `null` setting clears the override: the mock's default. */
