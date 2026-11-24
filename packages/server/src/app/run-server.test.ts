@@ -419,9 +419,7 @@ describe("feature roots in the live server (FR-M1, FR-M2)", { timeout: 30_000 },
     expect(merged.status).toBeLessThan(500);
   });
 
-  // The conflict is recorded and the runtime carries `merge_conflict`, but `done` outranks
-  // `needs_you` in THREAD_STATUS_PRECEDENCE, so the visible status stays Done (reported to
-  // lf-feature-merge's owner). This test pins the recorded conflict.
+  // The conflict is recorded, and the Done node shows Needs you (FR-M2, criterion 5).
   it("records an integration conflict and leaves the feature branch at the first node", async () => {
     const booted = await boot();
     const project = await addProject(booted);
@@ -444,6 +442,10 @@ describe("feature roots in the live server (FR-M1, FR-M2)", { timeout: 30_000 },
         expect(booted.featureMerge.integrationConflict(second)?.files).toEqual(["shared.txt"]);
         // The wrapped runtime source carries the cause (criterion 5).
         expect(booted.threads.projection().runtime(second).needsYou).toBe("merge_conflict");
+        expect(booted.threads.projection().status(second)).toEqual({
+          kind: "needs_you",
+          cause: "merge_conflict",
+        });
       },
       { timeout: 10_000 },
     );
