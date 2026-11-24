@@ -13,9 +13,10 @@ import {
   activityTargets,
   formatCallCount,
   groupActivity,
+  groupOutline,
   type ListItem,
 } from "./activity";
-import { toRows, type ToolCallPart, type TranscriptRow } from "./transcript-model";
+import { outlineOf, toRows, type ToolCallPart, type TranscriptRow } from "./transcript-model";
 
 function rowsOf(entries: readonly unknown[]): TranscriptRow[] {
   const sync = createThreadSync("t1");
@@ -47,6 +48,37 @@ function calls(...names: string[]): ToolCallPart[] {
     return { type: "toolCall", id: `c${index}`, name, arguments: args };
   });
 }
+
+describe("groupOutline", () => {
+  it("lists an activity group as one reply line with its counts, at its first row", () => {
+    const rows = rowsOf([
+      userEntry(1, "go"),
+      ...replies(2, [
+        call("a", "find", { pattern: "*.ts" }),
+        call("b", "find", { pattern: "*.tsx" }),
+        call("c", "grep", { pattern: "route" }),
+        call("d", "bash", { command: "ls" }),
+        call("e"),
+        call("f"),
+      ]),
+      assistantEntry(8, assistantMessage({ content: [{ type: "text", text: "Done." }] })),
+    ]);
+    const outline = groupOutline(outlineOf(rows), groupActivity(rows).items);
+    expect(outline.map(({ key, row, label }) => ({ key, row, label }))).toEqual([
+      { key: "1", row: 0, label: "go" },
+      { key: "2", row: 1, label: "2 globs, 1 grep, 1 command, 2 reads" },
+      { key: "8", row: 7, label: "Done." },
+    ]);
+  });
+
+  it("keeps ungrouped tool calls as their own lines", () => {
+    const rows = rowsOf([userEntry(1, "go"), ...replies(2, [call("a"), call("b")])]);
+    const labels = groupOutline(outlineOf(rows), groupActivity(rows).items).map(
+      (entry) => entry.label,
+    );
+    expect(labels).toEqual(["go", "Ran read", "Ran read"]);
+  });
+});
 
 describe("groupActivity", () => {
   it("keeps three tool calls as individual rows", () => {

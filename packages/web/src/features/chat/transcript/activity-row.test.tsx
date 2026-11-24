@@ -85,6 +85,8 @@ describe("activity row (FR-30a)", () => {
     sync.applyValue(view(reads(4), LIVE));
     await renderTranscript(sync);
     expect(screen.getByText("4 tool calls")).toBeInTheDocument();
+    // One spinner: the running group's. "Working…" stays for screen readers only.
+    expect(screen.getByText("Working…")).toHaveClass("sr-only");
     await userEvent.click(activityButton());
 
     act(() => sync.applyValue(view(reads(5), LIVE)));
@@ -97,6 +99,13 @@ describe("activity row (FR-30a)", () => {
     // The run ended: no running count.
     act(() => sync.applyValue(view(reads(5))));
     expect(screen.queryByText("5 tool calls")).not.toBeInTheDocument();
+  });
+
+  it("shows Working… when the run's last row is not a group", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(view(reads(2), LIVE));
+    await renderTranscript(sync);
+    expect(screen.getByText("Working…")).not.toHaveClass("sr-only");
   });
 
   it("shows a thinking block collapsed, with its title and the response's duration", async () => {
@@ -118,5 +127,22 @@ describe("activity row (FR-30a)", () => {
     expect(thinking).toHaveAttribute("aria-expanded", "false");
     expect(thinking).toHaveTextContent(/^Mapping the routes\s*· 12s$/);
     expect(screen.queryByText(/The router lives in app/)).not.toBeInTheDocument();
+  });
+
+  it("expands thinking to markdown without repeating the title", async () => {
+    const sync = createThreadSync("t1");
+    const thinking = "**Finding the route table**\n\nThe table is in **app.ts**.";
+    sync.applyValue(
+      view([assistantEntry(2, assistantMessage({ content: [{ type: "thinking", thinking }] }))]),
+    );
+    await renderTranscript(sync);
+
+    await userEvent.click(buttonWith("Finding the route table"));
+
+    const body = await screen.findByTestId("thinking-body");
+    expect(body).toHaveTextContent("The table is in app.ts.");
+    expect(body).not.toHaveTextContent("**");
+    expect(body).not.toHaveTextContent("Finding the route table");
+    expect(body.querySelector('[data-streamdown="strong"]')).toHaveTextContent("app.ts");
   });
 });

@@ -6,7 +6,7 @@
  */
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
-import type { ToolCallPart, TranscriptRow } from "./transcript-model";
+import type { OutlineEntry, ToolCallPart, TranscriptRow } from "./transcript-model";
 
 export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;
 
@@ -180,6 +180,40 @@ export function activityTargets(calls: readonly ToolCallPart[]): string {
     .slice(0, 2);
   const rest = calls.length - shown.length;
   return [shown.join(", "), rest > 0 ? `+${rest}` : ""].filter((part) => part !== "").join(" ");
+}
+
+/**
+ * The outline with each activity group as one reply line, labelled with the group's counts, that
+ * jumps to the group's first row (where the group renders). Grouped replies hold no text, so they
+ * have no headings to lose.
+ */
+export function groupOutline(
+  entries: readonly OutlineEntry[],
+  items: readonly ListItem[],
+): OutlineEntry[] {
+  const groupOfRow = new Map<number, ActivityItem>();
+  for (const item of items) {
+    if (item.kind !== "activity") continue;
+    for (let row = item.rowIndex; row < item.rowIndex + item.rows.length; row += 1) {
+      groupOfRow.set(row, item);
+    }
+  }
+  if (groupOfRow.size === 0) return [...entries];
+  const result: OutlineEntry[] = [];
+  for (const entry of entries) {
+    const group = groupOfRow.get(entry.row);
+    if (group === undefined) result.push(entry);
+    else if (entry.row === group.rowIndex) {
+      result.push({
+        ...entry,
+        key: group.key,
+        label: activityCounts(group.calls),
+        headings: [],
+        labelIsHeading: false,
+      });
+    }
+  }
+  return result;
 }
 
 /** "9 tool calls". */
