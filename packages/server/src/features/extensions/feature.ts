@@ -45,7 +45,7 @@ export type ExtensionsProjects = {
 
 export type ExtensionsFeatureOptions = {
   /** Called per request or run start, after `routes`. */
-  readonly projects: () => ExtensionsProjects;
+  readonly projects: { readonly service: () => ExtensionsProjects };
   readonly threads: Pick<ThreadsFeature, "projection">;
   /** Default `os.homedir()`; tests use a temp directory. */
   readonly homeDir?: string;
@@ -89,7 +89,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     const thread = projection.thread(threadId);
     if (thread === undefined) return undefined;
     const projectId = projectIdOf(projection, thread);
-    return projectId === undefined ? undefined : options.projects().get(projectId);
+    return projectId === undefined ? undefined : options.projects.service().get(projectId);
   }
 
   /** FR-E8: stamp the set on the row, outside the hook that asked, unless one is there by now. */
@@ -109,7 +109,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     await projection.ready();
     const thread = projection.thread(threadId);
     if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
-    const projects = options.projects();
+    const projects = options.projects.service();
     await projects.ready();
     const project = projectOfThread(projection, threadId);
     if (project === undefined) return undefined;
@@ -185,7 +185,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
         ),
         async (c) => {
           const { id } = c.req.valid("param");
-          const projects = options.projects();
+          const projects = options.projects.service();
           await projects.ready();
           const project = projects.get(id);
           const settings = project === undefined ? undefined : await projects.settings(id);

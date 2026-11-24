@@ -91,7 +91,7 @@ async function boot(): Promise<Booted> {
   });
   const { threads, projects } = createScopedThreads();
   const extensions = createExtensionsFeature({
-    projects: () => projects.service(),
+    projects,
     threads,
     homeDir: home,
   });
@@ -100,7 +100,7 @@ async function boot(): Promise<Booted> {
     threads,
     cavemanMode: "off",
     participants: NO_RUN_PARTICIPANTS,
-    projects: () => projects.service(),
+    projects,
     piExtensions: {
       async dispatcher(input) {
         const real = await extensions.dispatcher(input);

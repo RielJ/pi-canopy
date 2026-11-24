@@ -141,7 +141,7 @@ export type RunsFeatureOptions = {
    * The project registry, for loop factory §8: `send` and auto-start refuse while the thread's
    * project folder is missing. Called per send, after `routes`. Unwired: no check.
    */
-  readonly projects?: () => ProjectPaths;
+  readonly projects?: { readonly service: () => ProjectPaths };
   /**
    * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
    * the default allows git read commands and `rg` only.
@@ -417,7 +417,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (options.projects === undefined) return undefined;
         const message = await missingPathRefusal({
           projection,
-          projects: options.projects(),
+          projects: options.projects.service(),
           threadId,
         });
         return message === undefined ? undefined : { kind: "conflict", message };

@@ -1,7 +1,7 @@
 /**
  * The plans server feature (W12): `GET /threads/:id/plans`, `PUT /plans/:id`, and
  * `POST /plans/:id/launch`, `/discard` and `/restore`, validated with the shared `apiRoutes`
- * schemas. It is listed after `threads`, whose plan store, branch service and projection it uses.
+ * schemas. It requires `threads`, whose plan store, branch service and projection it uses.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
@@ -40,13 +40,14 @@ export function createPlansFeature({
 }: {
   threads: Pick<ThreadsFeature, "plans" | "branches" | "projection">;
   /** The project registry; feature roots read the project's base branch from it (FR-I6). */
-  projects?: () => Pick<ProjectService, "get">;
+  projects?: { readonly service: () => Pick<ProjectService, "get"> };
   /** The project's enabled extensions, stamped on each feature node (FR-E8). */
   enabledExtensions?: EnabledExtensions;
 }): PlansFeature {
   let built: PlanService | undefined;
   return {
     name: "plans",
+    requires: ["threads"],
     launch(input) {
       if (built === undefined) throw new Error("plans: launch called before routes");
       return built.launch(input);
@@ -57,7 +58,7 @@ export function createPlansFeature({
       const features = createFeatureLauncher({
         harness,
         projection,
-        projects: projects?.(),
+        projects: projects?.service(),
         enabledExtensions,
         context: BACKGROUND_CONTEXT,
       });

@@ -17,13 +17,13 @@ import { createImproveStarter, type StartResult } from "./start";
 
 export type ImproveFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection" | "branches">;
-  /** Listed before this feature: Start sends the first message through it. */
+  /** Start sends the first message through it. */
   readonly runs: Pick<RunsFeature, "send">;
   /**
    * The project registry, read per request (FR-I1). Absent: every `POST /projects/:id/improve`
    * is 404.
    */
-  readonly projects?: () => ProjectService;
+  readonly projects?: { readonly service: () => ProjectService };
   /**
    * The project's enabled extensions, fixed on each new driver (FR-E8). Absent: the extensions
    * feature stamps them when the driver's first run starts.
@@ -61,6 +61,7 @@ function startResponse(result: StartResult): Response {
 export function createImproveFeature(options: ImproveFeatureOptions): ServerFeature {
   return {
     name: "improve",
+    requires: ["threads", "runs"],
     routes({ api, harness }) {
       const start = createImproveStarter({
         harness,
@@ -68,7 +69,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
         branches: options.threads.branches(),
         send: (threadId, input) => options.runs.send(threadId, input),
         target: async (projectId) => {
-          const project = options.projects?.().get(projectId);
+          const project = options.projects?.service().get(projectId);
           return project === undefined
             ? null
             : { repoPath: project.path, baseBranch: project.baseBranch };
@@ -88,7 +89,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
         ),
         async (c) => {
           const { id } = c.req.valid("param");
-          const service = options.projects?.();
+          const service = options.projects?.service();
           await service?.ready();
           const project = service?.get(id);
           if (service === undefined || project === undefined || project.removedAt !== undefined) {

@@ -87,7 +87,7 @@ async function boot(enabledExtensions?: EnabledExtensions): Promise<Booted> {
       createImproveFeature({
         threads,
         runs,
-        projects: () => projects.service(),
+        projects,
         ...(enabledExtensions === undefined ? {} : { enabledExtensions }),
       }),
     ],

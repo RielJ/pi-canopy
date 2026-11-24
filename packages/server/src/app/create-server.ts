@@ -152,14 +152,38 @@ async function shutDown({
   if (errors.length > 1) throw new AggregateError(errors, "server close failed");
 }
 
+/**
+ * Fails on a duplicate name, or a feature listed before one it `requires` or requiring a name not
+ * in the list. Runs before anything opens.
+ */
+function checkFeatureOrder(features: readonly ServerFeature[]): void {
+  const all = new Set<string>();
+  for (const feature of features) {
+    if (all.has(feature.name)) throw new Error(`duplicate server feature: ${feature.name}`);
+    all.add(feature.name);
+  }
+  const before = new Set<string>();
+  for (const feature of features) {
+    for (const required of feature.requires ?? []) {
+      if (!all.has(required)) {
+        throw new Error(
+          `server feature ${feature.name} requires ${required}, which is not in the feature list`,
+        );
+      }
+      if (!before.has(required)) {
+        throw new Error(
+          `server feature ${feature.name} requires ${required}, so list ${required} before ${feature.name}`,
+        );
+      }
+    }
+    before.add(feature.name);
+  }
+}
+
 export async function createServer(input: CreateServerInput): Promise<CanopyServer> {
   const { paths, network, log } = input;
   const context = input.context ?? BACKGROUND_CONTEXT;
-  const names = new Set<string>();
-  for (const feature of input.features) {
-    if (names.has(feature.name)) throw new Error(`duplicate server feature: ${feature.name}`);
-    names.add(feature.name);
-  }
+  checkFeatureOrder(input.features);
 
   await ensureServerDirs(paths);
   const origin = `http://${network.bind}:${network.port}`;

@@ -35,7 +35,7 @@ import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/fe
 import { projectIdOf } from "@/features/threads/views/views";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
-import type { ServerFeature } from "./feature";
+import { requiring, type ServerFeature } from "./feature";
 import { modelsFeature, shortNameOf } from "./models-feature";
 
 /** Authorization and cookie headers never reach the log, wherever they are nested. */
@@ -123,8 +123,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     work: () => runs,
     isDriverAwake: (threadId) => driver.wake()?.isDriverAwake(threadId) ?? false,
   });
-  // Before `threads`: its `DELETE /threads/:id` middleware refuses a busy driver (FR-I13). Its
-  // `wakeFeature` runs the auto-wake (FR-I8) and the send hook that resets the wave count (FR-I10).
+  // Its `DELETE /threads/:id` middleware refuses a busy driver (FR-I13). Its `wakeFeature` runs
+  // the auto-wake (FR-I8) and the send hook that resets the wave count (FR-I10).
   const driver = createDriverFeature({
     threads,
     waveCap: async (projectId) => (await projects.service().settings(projectId))?.driverWaveCap,
@@ -139,7 +139,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   });
   // pi extensions (FR-E7): the Settings route, and the dispatcher the runs feature installs.
   const extensions = createExtensionsFeature({
-    projects: () => projects.service(),
+    projects,
     threads,
     homeDir,
   });
@@ -173,11 +173,10 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     // Each participant's `runEnded` runs on every run end, aborted and failed ones too (F15, F58).
     participants: { skills, features: [driverExtension] },
     piExtensions: extensions,
-    // Listed after the feature-merge feature, whose `routes` builds the service this wraps.
     wrapRuntime: (source) => featureMerge.service().wrapRuntime(source),
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
     integration: () => featureMerge.service(),
-    projects: () => projects.service(),
+    projects,
     buildLimits,
     projectOf,
   });
@@ -191,25 +190,23 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     projects: lazyProjects,
     detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
   });
-  const plans = createPlansFeature({
-    threads,
-    projects: () => projects.service(),
-    enabledExtensions,
-  });
+  const plans = createPlansFeature({ threads, projects, enabledExtensions });
   const features = [
     // First: holds every `/api` request until the first project settings load completed.
     projects.settingsGate,
     modelsFeature,
     driver,
-    threads,
-    // After `threads` (the projection), before `runs` (the send route its hook wraps).
+    // The driver's delete middleware runs before this feature's delete route.
+    requiring(threads, [driver.name]),
     driver.wakeFeature,
     projects,
     skills,
     extensions,
     plans,
     featureMerge,
-    runs,
+    // The driver wake's send hook wraps this feature's send route; `wrapRuntime` and `integration`
+    // read the feature-merge service.
+    requiring(runs, [driver.wakeFeature.name, featureMerge.name]),
     createStatusFeature({
       runs,
       limits: buildLimits,
@@ -219,12 +216,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     next,
     createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
     createFilesFeature({ threads }),
-    createImproveFeature({
-      threads,
-      runs,
-      projects: () => projects.service(),
-      enabledExtensions,
-    }),
+    createImproveFeature({ threads, runs, projects, enabledExtensions }),
   ];
   return {
     features,
