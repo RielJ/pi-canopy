@@ -9,6 +9,7 @@ import type { Provider } from "@earendil-works/pi-ai/models";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models";
+import { createFilesFeature } from "@/features/files";
 import { createRunsFeature } from "@/features/runs";
 import { createSyncFeature } from "@/features/sync";
 import { createThreadsFeature } from "@/features/threads";
@@ -58,6 +59,7 @@ export async function runServer({
       threads,
       createRunsFeature({ threads }),
       createSyncFeature({ threads, shortName: shortNameOf }),
+      createFilesFeature({ threads }),
     ],
     log,
     ...(providers === undefined ? {} : { providers }),

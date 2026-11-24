@@ -13,6 +13,7 @@ export {
   threadSlug,
 } from "./naming";
 export { buildDiff, type BuildDiffResult, isAncestor } from "./history";
+export { type GitResult, runGit } from "./git";
 export { BLOCKED_PUSH_URL, listRemotes, type ListRemotesResult, noPushGitEnv } from "./no-push-env";
 export { checkBuildCommand, type CommandCheck } from "./push-guard";
 export { BuildQueue, DEFAULT_BUILD_CAP } from "./queue";

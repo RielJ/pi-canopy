@@ -12,9 +12,15 @@
  * holding the line (`ConversationHandle.submit(tx, …)`, `dist/harness/types.d.ts:870-878`).
  */
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationHandle, Harness, ToolRegistration } from "@earendil-works/pi-durable";
+import type {
+  ConversationHandle,
+  ConversationId,
+  Harness,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
 import {
   cancelGroupInTx,
+  reopenInTx,
   completeInTx,
   dropInTx,
   failCompletionInTx,
@@ -40,6 +46,8 @@ export type LifecycleService = {
   }): Promise<LifecycleResult>;
   drop(input: { threadId: string; reason: string | null }): Promise<LifecycleResult>;
   cancelFork(input: { groupId: string }): Promise<LifecycleResult>;
+  /** Reopen a Done branch (W10.5); see `reopenInTx`. */
+  reopen(input: { threadId: string; requestId: string }): Promise<LifecycleResult>;
   /**
    * Fail `threadId`'s completion turn `requestId` if its input settled without `write_summary`
    * (§12.3). Idempotent; does nothing for any other request.
@@ -55,6 +63,11 @@ export type LifecycleService = {
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
 };
+
+/** Durable conversation ids are positive safe integers. */
+function isConversationId(value: number): value is ConversationId {
+  return Number.isSafeInteger(value) && value > 0;
+}
 
 const NO_THREAD: LifecycleResult = { kind: "not_found", message: "No such thread" };
 
@@ -95,11 +108,16 @@ export function createLifecycleService({
     return parent === undefined ? undefined : handles(parent.conversationId);
   }
 
+  async function abortConversation(id: number): Promise<void> {
+    if (!isConversationId(id)) return;
+    const conversation = await harness.conversation(id, context);
+    await conversation?.abort(context);
+  }
+
   async function abortRun(threadId: string): Promise<void> {
     const thread = projection.thread(threadId);
     if (thread === undefined) return;
-    const conversation = await harness.conversation(thread.conversationId, context);
-    await conversation?.abort(context);
+    await abortConversation(thread.conversationId);
   }
 
   async function complete(
@@ -161,10 +179,19 @@ export function createLifecycleService({
       const parent = located === undefined ? undefined : liveThread(located.parentId);
       if (parent === undefined) return { kind: "not_found", message: "No such fork group" };
       const outcome = await harness.commit(
-        (tx) => cancelGroupInTx(tx, { parentId: parent.conversationId, groupId, known }),
+        (tx) =>
+          cancelGroupInTx(tx, {
+            parentId: parent.conversationId,
+            parentThreadId: parent.id,
+            groupId,
+            known,
+          }),
         context,
       );
       if (outcome.kind === "conflict") return outcome;
+      if (outcome.kind === "changed" && outcome.splitWriterId !== null) {
+        await abortConversation(Number(outcome.splitWriterId));
+      }
       // A retry aborts again: the first attempt may have crashed between its commit and the aborts.
       const branchIds =
         outcome.kind === "changed" ? outcome.dropped : (located?.group.branchIds ?? []);
@@ -173,6 +200,25 @@ export function createLifecycleService({
         await abortRun(id);
       }
       return outcome.kind === "changed" ? { kind: "changed" } : outcome;
+    },
+
+    async reopen({ threadId, requestId }) {
+      const thread = liveThread(threadId);
+      const located =
+        thread?.doc.forkGroupId == null ? undefined : projection.forkGroup(thread.doc.forkGroupId);
+      const parent = located === undefined ? undefined : liveThread(located.parentId);
+      if (parent === undefined) return NO_THREAD;
+      return harness.commit(
+        (tx) =>
+          reopenInTx(tx, {
+            threadId,
+            requestId,
+            parentId: parent.conversationId,
+            parentThreadId: parent.id,
+            known,
+          }),
+        context,
+      );
     },
 
     async autoComplete({ threadId }) {

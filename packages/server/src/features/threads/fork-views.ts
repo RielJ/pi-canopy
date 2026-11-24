@@ -7,6 +7,8 @@
  * - `waitsOn` is the branch's `dependsOn` with titles, in order, without deleted or unknown ids. A
  *   dependency may sit anywhere in the root (FR-11), not only in this group.
  * - `pulled` is whether the parent's `pulledFrom` lists the branch (W10.2, W10.5).
+ * - `summary` is shown once the branch is Done; `canReopen` is `reopenBlocker(…) === null`, the
+ *   rule `POST /threads/:id/reopen` applies (W10.5).
  * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
  *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
  * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
@@ -19,7 +21,7 @@ import {
   isSettledLifecycle,
 } from "@pi-canopy/shared";
 import { withCompletion } from "./completion-view";
-import { completionBlocker } from "./lifecycle";
+import { completionBlocker, reopenBlocker } from "./lifecycle";
 import type { ThreadProjection } from "./projection";
 
 export function forkGroupViews(
@@ -27,7 +29,9 @@ export function forkGroupViews(
   threadId: string,
 ): ForkGroupView[] {
   const pulledFrom = projection.thread(threadId)?.doc.pulledFrom ?? [];
-  return projection.forkGroups(threadId).map((group) => {
+  const groups = projection.forkGroups(threadId);
+  return groups.map((group) => {
+    const otherOpenGroup = groups.some((other) => other.state === "open" && other.id !== group.id);
     const branches: ForkBranchView[] = [];
     let settled = 0;
     for (const id of group.branchIds) {
@@ -43,8 +47,8 @@ export function forkGroupViews(
         status,
         canComplete: completionBlocker(row) === null,
         ...withCompletion(projection.runtime(id)),
-        // W10.5 fills this (slice F).
-        canReopen: false,
+        ...(row.lifecycle === "completed" && row.summary !== null ? { summary: row.summary } : {}),
+        canReopen: reopenBlocker({ row, group, otherOpenGroup }) === null,
         pulled: pulledFrom.includes(id),
         waitsOn: row.dependsOn.flatMap((depId) => {
           const dep = projection.thread(depId)?.doc;

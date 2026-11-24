@@ -1,0 +1,185 @@
+/**
+ * File links (spec W10.7): resolve a path an agent wrote against a thread's tool directory and
+ * read it, read-only. Never runs a shell; the only child process is the git listing.
+ *
+ * Resolution:
+ * 1. Absolute paths must lie inside the directory and are made relative to it.
+ * 2. An exact repo-relative path wins.
+ * 3. Otherwise a relative path is a suffix of whole segments, matched over `git ls-files --cached
+ *    --others --exclude-standard`: one match resolves, several are `ambiguous`.
+ *
+ * Refused (`invalid`): paths that leave the directory (`..`, absolute paths outside it, symlinks
+ * whose target is outside it), anything under `.git`, and the protected config and secret paths
+ * (spec §8). The symlink and protected checks run on the real path, so a link cannot reach them.
+ */
+import { open, realpath, stat } from "node:fs/promises";
+import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared";
+import type { FileLister } from "./file-list";
+
+/** Text past this many bytes is cut, and the result says `truncated`. */
+export const FILE_CONTENT_MAX_BYTES = 512 * 1024;
+/** A NUL byte in this many leading bytes marks a file binary, as git's own check does. */
+const BINARY_SNIFF_BYTES = 8 * 1024;
+
+export type FileResult =
+  | {
+      readonly kind: "ok";
+      /** Repo-relative, as resolved (the link's path, not a symlink's target). */
+      readonly path: string;
+      readonly content: string;
+      readonly truncated: boolean;
+      readonly binary: boolean;
+      readonly size: number;
+    }
+  | { readonly kind: "invalid"; readonly message: string }
+  | { readonly kind: "not_found"; readonly message: string }
+  | { readonly kind: "ambiguous"; readonly message: string; readonly candidates: string[] };
+
+export type ReadThreadFileInput = {
+  /** The thread's tool directory: its build worktree, else the root's repo. */
+  readonly dir: string;
+  /** The path as the agent wrote it. */
+  readonly path: string;
+  readonly lister: FileLister;
+  /** Absolute files or directories that are never read, even through a link (spec §8). */
+  readonly protectedPaths: readonly string[];
+};
+
+const OUTSIDE = "The path is outside the thread's directory";
+
+function invalid(message: string): FileResult {
+  return { kind: "invalid", message };
+}
+
+function notFound(path: string): FileResult {
+  return { kind: "not_found", message: `No file matches ${path}` };
+}
+
+/** `child` relative to `parent`, or undefined when it is not inside it (or is `parent` itself). */
+function inside(parent: string, child: string): string | undefined {
+  const rel = relative(parent, child);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined;
+  return rel;
+}
+
+function underGit(rel: string): boolean {
+  return rel.split(sep).includes(".git");
+}
+
+async function realOrSelf(path: string): Promise<string> {
+  try {
+    return await realpath(path);
+  } catch {
+    return path;
+  }
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export async function readThreadFile(input: ReadThreadFileInput): Promise<FileResult> {
+  if (input.path.includes("\0")) return invalid("The path contains a NUL byte");
+  let root: string;
+  try {
+    root = await realpath(input.dir);
+  } catch {
+    return { kind: "not_found", message: "The thread's directory does not exist" };
+  }
+
+  let rel: string;
+  if (isAbsolute(input.path)) {
+    // Accept the directory as given or its real path (macOS `/var` is `/private/var`).
+    const found = inside(input.dir, normalize(input.path)) ?? inside(root, normalize(input.path));
+    if (found === undefined) return invalid(OUTSIDE);
+    rel = found;
+  } else {
+    const found = inside(root, join(root, input.path));
+    if (found === undefined) return invalid(OUTSIDE);
+    rel = found;
+  }
+  if (underGit(rel)) return invalid("Paths under .git are not readable");
+
+  if (await isFile(join(root, rel))) return readChecked({ root, rel, input });
+  if (isAbsolute(input.path)) return notFound(input.path);
+
+  const suffix = `${sep}${rel}`;
+  const matches = (await input.lister.list(root)).filter(
+    (file) => file === rel || file.endsWith(suffix),
+  );
+  const [only, ...rest] = matches;
+  if (only === undefined) return notFound(input.path);
+  if (rest.length > 0) {
+    return {
+      kind: "ambiguous",
+      message: `${matches.length} files match ${input.path}`,
+      candidates: matches.slice(0, FILE_AMBIGUOUS_CANDIDATES_MAX),
+    };
+  }
+  if (underGit(only)) return invalid("Paths under .git are not readable");
+  return readChecked({ root, rel: only, input });
+}
+
+/** Check the real path against the directory and the protected paths, then read it. */
+async function readChecked({
+  root,
+  rel,
+  input,
+}: {
+  root: string;
+  rel: string;
+  input: ReadThreadFileInput;
+}): Promise<FileResult> {
+  let real: string;
+  try {
+    real = await realpath(join(root, rel));
+  } catch {
+    return notFound(input.path);
+  }
+  const realRel = inside(root, real);
+  if (realRel === undefined) return invalid(`${rel} links outside the thread's directory`);
+  if (underGit(realRel)) return invalid("Paths under .git are not readable");
+  for (const path of input.protectedPaths) {
+    const guarded = await realOrSelf(path);
+    if (real === guarded || inside(guarded, real) !== undefined) {
+      return invalid(`${rel} is a protected config or secret path`);
+    }
+  }
+  return readContent(real, rel, input.path);
+}
+
+async function readContent(real: string, rel: string, asked: string): Promise<FileResult> {
+  let handle;
+  try {
+    handle = await open(real, "r");
+  } catch {
+    return notFound(asked);
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) return notFound(asked);
+    const length = Math.min(info.size, FILE_CONTENT_MAX_BYTES);
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    const bytes = buffer.subarray(0, bytesRead);
+    const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
+    // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
+    const content = binary ? "" : new StringDecoder("utf8").write(bytes);
+    return {
+      kind: "ok",
+      path: rel.split(sep).join("/"),
+      content,
+      truncated: !binary && info.size > bytesRead,
+      binary,
+      size: info.size,
+    };
+  } finally {
+    await handle.close();
+  }
+}
