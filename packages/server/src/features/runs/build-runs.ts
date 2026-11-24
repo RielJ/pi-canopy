@@ -5,6 +5,23 @@
  * mode (never back), records the request in {@link BuildRequests}, stores the message in
  * {@link PendingBuilds}, and appends the thread to the build queue. Nothing is submitted yet.
  *
+ * Busy (FR-22a), by `whenBusy` (the HTTP route reads an absent one as `steer`; internal callers
+ * that pass none queue):
+ * - `steer` while the thread's build run is active joins that run after its current tool round:
+ *   `messages.send` with `whenBusy: "steer"`, recording the request in {@link BuildRequests} in the
+ *   submitting commit, so a retry after the run ended neither queues nor sends again. A run that
+ *   ends between the check and the commit makes Durable start a run with the steer input outside
+ *   the queue (narrow race; the build extension and worktree are still selected).
+ * - `followUp` queues the message as the thread's next build, which launches once the run ends
+ *   (the scheduler starts nothing for a thread whose run is active).
+ * - `interrupt` aborts the active run (build or discuss), then queues as `followUp` under the same
+ *   request id. A retried interrupt finds the request in {@link BuildRequests} and does nothing, so
+ *   it neither aborts the run it started nor sends twice.
+ * - A thread whose build is queued but not started has nothing running: every mode, interrupt too,
+ *   gets what a second build send got before FR-22a (the same request is accepted, another one is
+ *   refused with "A build is already queued").
+ * - An idle thread queues a build whatever `whenBusy` says.
+ *
  * Launch (the scheduler dequeues the thread):
  * 1. Commit the worktree location to the pending build (`location`) unless the thread already has
  *    one, so a crash and a rename before step 3 cannot make a second worktree.
@@ -44,6 +61,7 @@ import {
   type AgentChange,
   configure,
   type Conversation,
+  type ConversationId,
   defineDoc,
   defineDocFamily,
   type Extension,
@@ -253,6 +271,14 @@ export function createBuildRuns({
     if (baseline === undefined) return;
     const thread = projection.thread(threadId);
     if (thread === undefined || thread.messageCount > baseline) stopWaiting(threadId);
+  }
+
+  /** Whether the conversation's agent has the build extension selected (its last run was a build). */
+  async function buildSelected(conversationId: ConversationId): Promise<boolean> {
+    const conversation = await harness.conversation(conversationId, context);
+    if (conversation === undefined) return false;
+    const agent = await conversation.agent(context);
+    return agent.extensions.some((extension) => extension.name === buildExtension.name);
   }
 
   function changed(threadId: string): void {
@@ -591,6 +617,15 @@ export function createBuildRuns({
         return seen.threadId === threadId
           ? { kind: "accepted" }
           : { kind: "conflict", message: "The request id was used for another thread" };
+      }
+      // FR-22a: what a send to a busy build thread does (see the module comment).
+      if (!scheduler.has(threadId) && isRunActive(threadId)) {
+        if (input.whenBusy === "steer" && (await buildSelected(thread.conversationId))) {
+          return messages.send(threadId, { ...input, whenBusy: "steer" }, async (tx) => {
+            await tx.doc(BuildRequests, input.requestId, { threadId });
+          });
+        }
+        if (input.whenBusy === "interrupt") await messages.abort(threadId);
       }
       const pending: PendingBuildDoc = {
         requestId: input.requestId,
