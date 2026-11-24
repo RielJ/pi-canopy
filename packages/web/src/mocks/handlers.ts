@@ -56,6 +56,7 @@ import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } fr
 import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
+import { featureRootsHandlers } from "./feature-roots-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -457,6 +458,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (!query.success) return apiError(400, "bad_request", query.error.message);
       const roots = state.roots
         .filter((root) => inProject(query.data.projectId, root.id))
+        .map((root) => ({ ...root, projectId: root.projectId ?? projectOfRoot(root.id) }))
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return HttpResponse.json(ListRootsResponseSchema.parse({ roots }));
     }),
@@ -685,6 +687,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
     ...settingsHandlers(state.settings),
     ...improveHandlers({ improve: options.improve, state, wait }),
+    ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
   ];
 
   return {

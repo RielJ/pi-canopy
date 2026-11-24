@@ -1,0 +1,134 @@
+import { inProject, renderApp } from "@/app/render-app";
+import { sampleData } from "@/mocks/fixtures";
+import {
+  MOCK_CONFLICT_NODE_ID,
+  MOCK_FEATURE_ROOT_IDS,
+  seedFeatureRoots,
+} from "@/mocks/feature-roots-mock";
+import type { MockApiOptions } from "@/mocks/handlers";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { underProject } from "./wrong-project-redirect";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+/** The sample app plus the three feature roots, signed in. */
+function featureApi(): MockApiOptions {
+  const now = Date.now();
+  const data = sampleData(now);
+  seedFeatureRoots(data, now);
+  return { signedIn: true, ...data };
+}
+
+function open(path: string) {
+  const app = renderApp({ path, api: featureApi() });
+  server = app.server;
+  return app;
+}
+
+const headPath = (rootId: string) => inProject(`/r/${rootId}/t/${rootId}`);
+
+async function strip() {
+  return within(await screen.findByRole("region", { name: "Feature branch" }));
+}
+
+describe("feature root bar on the HEAD chat", () => {
+  it("names the branch and the driver, then merges after a refused first try", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.ready));
+    const bar = await strip();
+    expect(bar.getByText("canopy/feat-tooltips")).toBeInTheDocument();
+    expect(await bar.findByRole("link", { name: /Driver:/ })).toHaveAttribute(
+      "href",
+      inProject("/r/root-canopy/t/root-canopy"),
+    );
+
+    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
+
+    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    expect(await bar.findByRole("button", { name: "Clean up" })).toBeEnabled();
+    expect(bar.getByRole("button", { name: "Keep" })).toBeEnabled();
+    expect(bar.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("cleans up and lists the branches it kept", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
+    const bar = await strip();
+    await userEvent.click(await bar.findByRole("button", { name: "Clean up" }));
+    expect(
+      await bar.findByText(
+        "Merged into base and cleaned up: removed 1 worktree, deleted 1 branch.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(bar.getByRole("list", { name: "Kept branches" })).getByRole("listitem"),
+    ).toHaveTextContent("canopy/feat-dark-mode-spike");
+  });
+
+  it("keeps the worktrees and branches", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
+    const bar = await strip();
+    await userEvent.click(await bar.findByRole("button", { name: "Keep" }));
+    expect(await bar.findByText("Merged into base. Worktrees and branches kept.")).toBeVisible();
+    expect(bar.queryByRole("button", { name: "Clean up" })).not.toBeInTheDocument();
+  });
+
+  it("lists the conflicting files and offers Merge again", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.conflict));
+    const bar = await strip();
+    expect(bar.getByText(/stopped on a conflict in 2 files/)).toBeInTheDocument();
+    expect(
+      within(bar.getByRole("list", { name: "Conflicting files" })).getAllByRole("listitem"),
+    ).toHaveLength(2);
+    expect(bar.getByRole("button", { name: "Merge again" })).toBeEnabled();
+  });
+
+  it("does not show on a root that is not a feature root", async () => {
+    open(headPath("root-canopy"));
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByRole("region", { name: "Feature branch" })).not.toBeInTheDocument();
+  });
+});
+
+describe("I resolved it", () => {
+  it("shows the 409 reason, then commits the merge and leaves Needs you", async () => {
+    open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));
+    const button = await screen.findByRole("button", { name: "I resolved it" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Still unmerged");
+
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Integration conflict" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe("AC-P1 wrong-project redirect", () => {
+  it("moves a root link under its own project", async () => {
+    const { router } = open("/p/p-ship/r/root-canopy/t/root-canopy");
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(inProject("/r/root-canopy/t/root-canopy")),
+    );
+  });
+
+  it("leaves a root link under its own project alone", async () => {
+    const { router } = open("/p/p-ship/r/root-docs/t/root-docs");
+    await screen.findByRole("heading", { level: 1 });
+    expect(router.state.location.pathname).toBe("/p/p-ship/r/root-docs/t/root-docs");
+  });
+
+  it("keeps the rest of the path, the search and the hash", () => {
+    expect(
+      underProject("p-canopy", { pathname: "/p/p-ship/r/x/t/y", searchStr: "?a=1", hash: "m-3" }),
+    ).toBe("/p/p-canopy/r/x/t/y?a=1#m-3");
+  });
+});

@@ -26,6 +26,7 @@ import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ChatTopBar, useThreadItem, type ChatBack } from "./header/chat-top-bar";
+import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
 import { ChatDropzone } from "./composer/composer";
 import {
   BuildButton,
@@ -243,6 +244,7 @@ function ChatBody({
                 }
               />
               <ThreadCrumbs path={path} />
+              <FeatureRootChatBar threadId={threadId} rootId={rootId} />
               <Transcript
                 sync={sync}
                 groups={groups}
