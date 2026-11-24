@@ -15,7 +15,7 @@ import { createRegistry, type Harness } from "@earendil-works/pi-durable";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
 import { createThreadProjection } from "./projection";
 import { ThreadDocs } from "./thread-docs";

@@ -32,9 +32,9 @@ import {
 } from "@earendil-works/pi-durable/tools";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
-import { listRemotes, noPushGitEnv } from "@/features/build";
-import { ThreadDocs } from "@/features/threads";
-import { scrubbedEnv } from "@/lib/git";
+import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
 import { type CanopyContextSibling, createCanopyContextSection } from "./canopy-context";

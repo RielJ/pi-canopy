@@ -1,13 +1,4 @@
-/**
- * The files a suffix match may pick from (W10.7): `git ls-files --cached --others
- * --exclude-standard`, so tracked and untracked files count and ignored ones do not. Runs through
- * the build feature's git runner (argv, no shell, scrubbed env, no hooks or fsmonitor).
- *
- * Listings are cached per directory and HEAD for a few seconds: clicking several links in one reply
- * lists the repo once, a commit gets a fresh listing at once, and an untracked file shows up after
- * at most `ttlMs`.
- */
-import { runGit } from "@/features/build";
+import { runGit } from "@/features/build/git";
 
 /** How long a listing is reused for the same directory and HEAD. */
 export const FILE_LIST_TTL_MS = 5_000;

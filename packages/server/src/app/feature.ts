@@ -13,8 +13,9 @@ import type { Models } from "@earendil-works/pi-ai";
 import type { Extension, Harness, HarnessOptions } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
-import type { CanopyAuth, SessionVariables } from "@/features/auth";
-import type { ModelConfig } from "@/features/models";
+import type { CanopyAuth } from "@/features/auth/create-auth";
+import type { SessionVariables } from "@/features/auth/session";
+import type { ModelConfig } from "@/features/models/model-config";
 import type { NetworkConfig, ServerPaths } from "./config";
 
 /** Hono env of the `/api` router: `c.var.session` is the caller's better-auth session. */

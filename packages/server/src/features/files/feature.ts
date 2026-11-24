@@ -10,8 +10,8 @@ import { type ApiError, apiRoutes, type FileView } from "@pi-canopy/shared/api/e
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { defaultModelsPaths } from "@/features/models";
-import type { ThreadsFeature } from "@/features/threads";
+import { defaultModelsPaths } from "@/features/models/paths";
+import type { ThreadsFeature } from "@/features/threads/feature";
 import { createFileLister, type FileLister } from "./file-list";
 import { readThreadFile } from "./read-file";
 

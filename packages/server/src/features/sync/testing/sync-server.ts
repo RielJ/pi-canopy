@@ -15,8 +15,8 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
-import { createRunsFeature } from "@/features/runs";
-import { createThreadsFeature, type ThreadsFeature } from "@/features/threads";
+import { createRunsFeature } from "@/features/runs/feature";
+import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createSyncFeature, type SyncFeature, type SyncFeatureOptions } from "../feature";
 
 export type SyncServer = {

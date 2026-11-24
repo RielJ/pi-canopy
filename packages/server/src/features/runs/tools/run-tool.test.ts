@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunAllowlist } from "./argv-policy";
 import type { CommitSha } from "./git-tree";
-import { createDiscussTools } from "./index";
+import { createDiscussTools } from "./discuss-tools";
 import { createScratchWorktrees, type ScratchWorktrees } from "./scratch";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 import { openToolHarness, resultText, type ToolHarness } from "./testing/tool-harness";

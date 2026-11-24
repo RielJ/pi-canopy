@@ -28,12 +28,9 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
-import {
-  COMPLETION_PROMPT,
-  SIDE_QUEST_BRIEF_HEADER,
-  SPLIT_HEADER,
-  SPLIT_THREADS_TOOL_NAME,
-} from "@/features/threads";
+import { COMPLETION_PROMPT } from "@/features/threads/lifecycle";
+import { SIDE_QUEST_BRIEF_HEADER } from "@/features/threads/side-quest-briefs";
+import { SPLIT_HEADER, SPLIT_THREADS_TOOL_NAME } from "@/features/threads/split";
 
 /** The model a throwaway HOME's settings.json must name. */
 export const FAUX_MODEL = { provider: "faux", id: "faux-1" } as const;

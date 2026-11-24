@@ -21,7 +21,7 @@ import {
   type ScriptedProvider,
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
-import { forkGroupViews } from "@/features/threads";
+import { forkGroupViews } from "@/features/threads/fork-views";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
 

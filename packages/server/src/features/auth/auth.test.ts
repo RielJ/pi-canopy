@@ -8,16 +8,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureOwner, mintPairingLink, PAIRING_SESSION_MS } from "./owner";
+import { loadOrCreateAuthSecret } from "./secret";
 import {
-  ensureOwner,
-  loadOrCreateAuthSecret,
-  mintPairingLink,
   type OpenedAuth,
   openAuth,
-  PAIRING_SESSION_MS,
   PAIRING_TOKEN_MINUTES,
   SESSION_EXPIRES_IN_SECONDS,
-} from "./index";
+} from "./create-auth";
 
 const ORIGIN = "http://127.0.0.1:7420";
 const log = pino({ level: "silent" });

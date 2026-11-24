@@ -6,12 +6,8 @@
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
-import {
-  isBlockingDependency,
-  isRetired,
-  type ProjectedThread,
-  type ThreadProjection,
-} from "@/features/threads";
+import { isBlockingDependency, isRetired } from "@/features/threads/derive-status";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads/projection";
 
 export type Graph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;

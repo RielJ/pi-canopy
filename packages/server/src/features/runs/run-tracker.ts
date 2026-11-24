@@ -32,13 +32,13 @@ import {
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { Completions } from "@/features/threads/thread-docs";
 import {
-  Completions,
   IDLE_RUNTIME,
   type NeedsYouCause,
-  type ThreadProjection,
   type ThreadRuntime,
-} from "@/features/threads";
+} from "@/features/threads/derive-status";
+import type { ThreadProjection } from "@/features/threads/projection";
 import { ASK_USER_TOOL_NAME } from "./ask-user";
 
 /** The part of `ThreadRuntime` this tracker owns. */

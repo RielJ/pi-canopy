@@ -16,24 +16,19 @@ import {
 import { getRequestListener } from "@hono/node-server";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
+import { type CanopyAuth, type OpenedAuth, openAuth } from "@/features/auth/create-auth";
 import {
-  type CanopyAuth,
   ensureOwner,
-  loadOrCreateAuthSecret,
   mintPairingLink,
-  type OpenedAuth,
-  openAuth,
   type OwnerId,
   type PairingLink,
-} from "@/features/auth";
-import {
-  createAuthFileCredentialStore,
-  createCappedModels,
-  loadModelConfig,
-  type ModelConfig,
-  type ModelsPaths,
-} from "@/features/models";
-import { openSqliteHarness } from "@/lib/durable";
+} from "@/features/auth/owner";
+import { loadOrCreateAuthSecret } from "@/features/auth/secret";
+import { createAuthFileCredentialStore } from "@/features/models/auth-file-store";
+import { createCappedModels } from "@/features/models/capped-models";
+import { loadModelConfig, type ModelConfig } from "@/features/models/model-config";
+import type { ModelsPaths } from "@/features/models/paths";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
   DEFAULT_WEB_DIST_DIR,
   ensureServerDirs,

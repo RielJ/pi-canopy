@@ -34,14 +34,11 @@ import {
   UsageDoc,
 } from "@earendil-works/pi-durable";
 import { afterAll, describe, expect, it } from "vitest";
-import {
-  createAuthFileCredentialStore,
-  createCappedModels,
-  defaultModelsPaths,
-  loadModelConfig,
-  type ModelConfig,
-} from "@/features/models";
-import { openSqliteHarness } from "@/lib/durable";
+import { createAuthFileCredentialStore } from "@/features/models/auth-file-store";
+import { createCappedModels } from "@/features/models/capped-models";
+import { defaultModelsPaths } from "@/features/models/paths";
+import { loadModelConfig, type ModelConfig } from "@/features/models/model-config";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 
 const LIVE = process.env["PI_CANOPY_LIVE"] === "1";
 const ctx = BACKGROUND_CONTEXT;

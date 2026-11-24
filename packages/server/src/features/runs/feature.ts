@@ -34,11 +34,13 @@ import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { DEFAULT_BUILD_CAP } from "@/features/build";
-import type { ModelConfig } from "@/features/models";
-import { type CavemanMode, createContextEconomy } from "@/features/context-economy";
-import type { ThreadProjection, ThreadsFeature } from "@/features/threads";
-import { scrubbedEnv } from "@/lib/git";
+import { DEFAULT_BUILD_CAP } from "@/features/build/queue";
+import type { ModelConfig } from "@/features/models/model-config";
+import type { CavemanMode } from "@/features/context-economy/sections";
+import { createContextEconomy } from "@/features/context-economy/context-economy";
+import type { ThreadProjection } from "@/features/threads/projection";
+import type { ThreadsFeature } from "@/features/threads/feature";
+import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
@@ -46,14 +48,10 @@ import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, siblingsFromProjection } from "./canopy-context";
 import { createMessageService, type MessageService, type SendResult } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
-import {
-  createDiscussTools,
-  type CommitSha,
-  createScratchWorktrees,
-  type DiscussTarget,
-  resolveCommit,
-  type RunAllowlist,
-} from "./tools";
+import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
+import { type CommitSha, resolveCommit } from "./tools/git-tree";
+import { createScratchWorktrees } from "./tools/scratch";
+import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
 

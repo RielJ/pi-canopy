@@ -17,7 +17,8 @@ import {
   type ScriptedProvider,
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
-import { forkGroupViews, SPLIT_HEADER, SPLIT_THREADS_TOOL_NAME } from "@/features/threads";
+import { forkGroupViews } from "@/features/threads/fork-views";
+import { SPLIT_HEADER, SPLIT_THREADS_TOOL_NAME } from "@/features/threads/split";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
 

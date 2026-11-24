@@ -12,7 +12,7 @@ import {
   type Harness,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
   answer,
   callTools,

@@ -7,14 +7,14 @@
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
   callTools,
   createScriptedProvider,
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
 import { isCommitSha } from "../git-tree";
-import { createDiscussTools } from "../index";
+import { createDiscussTools } from "../discuss-tools";
 import { createScratchWorktrees } from "../scratch";
 import { waitArgv } from "./run-crash-shared";
 

@@ -17,7 +17,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
-import { createThreadsFeature, ThreadDocs } from "@/features/threads";
+import { createThreadsFeature } from "@/features/threads/feature";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import { createFilesFeature } from "./feature";
 
 const GIT_ENV = {
