@@ -91,6 +91,7 @@ import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/deri
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isCommitSha } from "@/lib/git/commit-sha";
+import { createAncestryCache } from "./ancestry-cache";
 import { sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
 
@@ -238,10 +239,15 @@ export function createBuildRuns({
   const conflicts = new Map<string, BuildConflict>();
   /** Retired threads whose worktree is removed (or being removed) in this process. */
   const cleaned = new Set<string>();
-  /** `isAncestor(head, start)` by `${head} ${start}`; `pending` while git runs. */
-  const ancestry = new Map<string, boolean | "pending">();
-  /** Threads waiting on a pending ancestry answer, by key. */
-  const ancestryWaiters = new Map<string, Set<string>>();
+  /** `isAncestor(head, start)` answers for Behind dep (§12.4). */
+  const ancestry = createAncestryCache({
+    check: ({ repoPath, head, start }) => {
+      if (!isCommitSha(head) || !isCommitSha(start)) return Promise.resolve(undefined);
+      return isAncestor({ repoPath, ancestor: head, descendant: start, context });
+    },
+    notify: (threadId) => changed(threadId),
+    onError: (err, threadId) => log.error({ err, threadId }, "could not check a build dependency"),
+  });
   /** The last head seen per build thread, so its dependents re-derive only when it moves. */
   const seenHeads = new Map<string, string | undefined>();
   /**
@@ -263,6 +269,7 @@ export function createBuildRuns({
 
   function stopWaiting(threadId: string): void {
     handOver.delete(threadId);
+    ancestry.forget(threadId);
     if (waiting.delete(threadId)) changed(threadId);
   }
 
@@ -532,24 +539,8 @@ export function createBuildRuns({
       const dep = projection.thread(id)?.doc;
       const head = dep?.build?.headSha;
       if (dep === undefined || isRetired(dep) || head === undefined || !isCommitSha(head)) continue;
-      const key = `${head} ${start}`;
-      const known = ancestry.get(key);
-      if (known === false) behind = true;
-      if (known !== undefined) continue;
-      ancestry.set(key, "pending");
-      ancestryWaiters.set(key, new Set([threadId]));
-      isAncestor({ repoPath: repo.path, ancestor: head, descendant: start, context })
-        .then((contained) => {
-          // Unknown (git could not tell) counts as contained: no false Behind dep.
-          ancestry.set(key, contained ?? true);
-          for (const waiting of ancestryWaiters.get(key) ?? []) changed(waiting);
-          ancestryWaiters.delete(key);
-        })
-        .catch((err: unknown) => {
-          ancestry.delete(key);
-          ancestryWaiters.delete(key);
-          log.error({ err, threadId }, "could not check a build dependency");
-        });
+      const contained = ancestry.contained({ repoPath: repo.path, head, start, threadId });
+      if (contained === false) behind = true;
     }
     return behind;
   }
@@ -775,6 +766,7 @@ export function createBuildRuns({
     },
     stop() {
       unsubscribe();
+      ancestry.dispose();
     },
   };
 }
