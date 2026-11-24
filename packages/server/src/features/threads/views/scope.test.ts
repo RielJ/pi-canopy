@@ -114,6 +114,24 @@ describe("project scope (FR-P4)", () => {
   });
 });
 
+describe("projectId on rows (AC-P1)", () => {
+  it("carries the root's projectId on root and chat rows, and none for a pre-LF root", () => {
+    const roots = new Map(listRoots(projection).map((root) => [root.id, root.projectId]));
+    expect(Object.fromEntries(roots)).toEqual({
+      "100": "alpha",
+      "200": "beta",
+      "300": "alpha",
+      "400": undefined,
+    });
+    expect(listRoots(projection).find((root) => root.id === "400")).not.toHaveProperty("projectId");
+    const rows = listThreads(projection, {}, global);
+    const row = (id: string) => rows.find((r) => r.id === id);
+    expect(row("101")?.projectId).toBe("alpha");
+    expect(row("201")?.projectId).toBe("beta");
+    expect(row("401")).not.toHaveProperty("projectId");
+  });
+});
+
 describe("needs-you counts (FR-P5)", () => {
   it("counts live, unarchived needs_you threads per project", () => {
     expect(Object.fromEntries(needsYouByProject(projection))).toEqual({ alpha: 2, beta: 1 });

@@ -71,6 +71,8 @@ export const RootSummarySchema = z.object({
   statusCounts: StatusCountsSchema,
   /** W13.1: present only on the Improve root. */
   system: z.literal("improve").optional(),
+  /** The root's project (loop factory FR-P3, AC-P1). Absent on a root from before LF. */
+  projectId: z.string().min(1).optional(),
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 
@@ -120,6 +122,11 @@ export const ChatListItemSchema = z.object({
   suggestedTags: z.array(TagSchema).optional(),
   /** Starts by itself when Ready (FR-12a). Absent reads as false. */
   autoStart: z.boolean().optional(),
+  /**
+   * The project of the thread's root (loop factory FR-P3, AC-P1): the web redirects `/p/<other>/…`
+   * to it. Absent when the root is from before LF.
+   */
+  projectId: z.string().min(1).optional(),
 });
 export type ChatListItem = z.infer<typeof ChatListItemSchema>;
 

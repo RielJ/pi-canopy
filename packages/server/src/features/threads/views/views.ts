@@ -106,6 +106,7 @@ export function chatListItem(
 ): ChatListItem {
   const { doc } = thread;
   const { queuedMessage } = projection.runtime(thread.id);
+  const projectId = projectIdOf(projection, thread);
   return {
     id: thread.id,
     shortId: shortIdOf(shortIds, thread.id),
@@ -128,6 +129,7 @@ export function chatListItem(
     suggestedTags: [...threadSuggestedTags(doc)],
     autoStart: threadAutoStart(doc),
     lastActivityAt: thread.lastActivityAt,
+    ...(projectId === undefined ? {} : { projectId }),
   };
 }
 
@@ -176,6 +178,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     threadCount: members.length,
     statusCounts,
     ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
+    ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
   };
 }
 
