@@ -9,8 +9,10 @@
  * - `projectById(projectId)`: for `GET /projects/:id/skills`. Unwired: every id is unknown (404).
  * - `switches(projectId)`: the effective switches (project over global). Unwired: none, all on.
  *
- * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension,
- * and its message service takes {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
+ * The feature is the runs feature's skills participant (`participants.skills`): the runs feature
+ * installs {@link SkillsFeature.extension} after the context-economy extension, calls
+ * {@link SkillsFeature.runEnded} after every run, and its message service takes
+ * {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
  */
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -53,13 +55,12 @@ export type SkillsFeatureOptions = {
 export type SkillsFeature = ServerFeature & {
   /**
    * The `canopy-skills` extension: the `skills` section (enabled skills of the thread's project,
-   * one snapshot per run) and the `afterRun` hook that ends the snapshot. Pass it to the runs
-   * feature as `skillsExtension`.
+   * one snapshot per run) and the `afterRun` hook that ends the snapshot.
    */
   readonly extension: Extension;
   /**
-   * Ends a thread's run snapshot. Durable runs no `afterRun` after a failed or aborted run, so pass
-   * it to the runs feature as `skillsRunEnded`, which calls it after every run.
+   * Ends a thread's run snapshot. Durable runs no `afterRun` after a failed or aborted run, so the
+   * runs feature calls it after every run (F15).
    */
   runEnded(threadId: string): void;
   /**
@@ -69,7 +70,7 @@ export type SkillsFeature = ServerFeature & {
   skillCatalog(projectId: string | undefined): Promise<SkillCatalog>;
   /**
    * A thread's picks at send time, read from disk now: the run-first prefix for its first user turn
-   * (FR-S5) and the picks gone from disk (FR-S7). Pass it to the runs feature as `skillsAtSend`.
+   * (FR-S5) and the picks gone from disk (FR-S7).
    */
   readonly skillsAtSend: SkillsAtSend;
 };

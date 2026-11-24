@@ -4,17 +4,22 @@
  *
  * Harness contribution (spec §6.4):
  * - the `context-economy` extension (filters, caveman and condensed-milk sections, `recall`);
- * - the `canopy-skills` extension when `skillsExtension` is wired (the `skills` section, FR-S3);
+ * - the skills participant's extension when `participants.skills` is set (the `skills` section,
+ *   FR-S3);
  * - the `pi-extensions` dispatcher when `piExtensions` is wired (loop factory FR-E7): the thread's
  *   enabled pi extensions. Its `runEnded` is called after every run, failed and aborted included,
  *   and `dispose` on close;
- * - `featureExtensions`, in the order given (loop factory: the Improve driver's `feature_driver`
- *   section, FR-I3). Later feature extensions use the same option;
+ * - `participants.features`' extensions, in the order given (loop factory: the Improve driver's
+ *   `feature_driver` section, FR-I3);
  * - the `canopy` extension: the discuss tools (`read`, `ls`, `grep`, `run`; FR-17, §12.2),
  *   `ask_user` (§12.3), and the `canopy.context` section (FR-19);
  * - `conversationCreated`: a new top-level conversation gets the default model
  *   (`settings.json`, spec §6.5) and `maxTurns` 30 (§6.9). Forks and task-owned conversations keep
  *   what they inherit (`AgentState.maxTurns`, pi-durable `dist/harness/types.d.ts:515-519`).
+ *
+ * Run end: pi-durable skips `afterRun` for a failed or aborted run, so the run tracker reports every
+ * run end and this feature calls each internal `runEnded` (builds, pi extensions, agent resolve)
+ * and every participant's `runEnded` from there (F15, F58).
  *
  * Sections render in extension order, then `instructions` (`Agent.sections`,
  * `dist/harness/types.d.ts:551-575`). The constant context-economy sections come first so the
@@ -70,6 +75,7 @@ import {
   type SendResult,
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
+import type { RunParticipant } from "./run-snapshots";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
@@ -79,6 +85,36 @@ export const CANOPY_EXTENSION = "canopy";
 
 /** Spend cap for a discuss run (spec §6.9). */
 export const DISCUSS_MAX_TURNS = 30;
+
+/**
+ * The skills feature as a run participant (`SkillsFeature` fits): its extension, its run end, and
+ * the picked skills at a thread's first send (loop factory FR-S5 run-first, FR-S7 missing-skill
+ * notice). `skillsAtSend` is a required field here, so the skills section cannot be wired without
+ * it.
+ */
+export type SkillsParticipant = RunParticipant & { readonly skillsAtSend: SkillsAtSend };
+
+/**
+ * Other features' extensions that every conversation selects, by install slot. Each participant's
+ * `runEnded` is called after every run end, failed and aborted ones too. Both keys are required,
+ * so a composition states what it leaves out.
+ */
+export type RunParticipants = {
+  /**
+   * Installed after context-economy and before the pi extensions, so its per-run text follows the
+   * constant sections and precedes `canopy_context`, which changes more often. `undefined`: no
+   * skills section, and sends carry no skill blocks.
+   */
+  readonly skills: SkillsParticipant | undefined;
+  /**
+   * Installed after the pi extensions and before `canopy`, in this order (the Improve driver's
+   * section, FR-I3).
+   */
+  readonly features: readonly RunParticipant[];
+};
+
+/** For a composition with no skills and no feature participants (tests). */
+export const NO_RUN_PARTICIPANTS: RunParticipants = { skills: undefined, features: [] };
 
 export type RunsFeatureOptions = {
   /**
@@ -90,33 +126,13 @@ export type RunsFeatureOptions = {
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
   readonly cavemanConfigPath?: string;
-  /**
-   * The `skills` section's extension (loop factory FR-S3, `SkillsFeature.extension`). Installed
-   * after context-economy and before `canopy`, so its per-run text follows the constant sections
-   * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
-   */
-  readonly skillsExtension?: Extension;
-  /**
-   * The picked skills at a thread's first send (loop factory FR-S5 run-first, FR-S7 missing-skill
-   * notice; `SkillsFeature.skillsAtSend`). Unwired: sends carry no skill blocks.
-   */
-  readonly skillsAtSend?: SkillsAtSend;
-  /**
-   * Called after every run end, failed and aborted ones too (`SkillsFeature.runEnded`): drops the
-   * skills section's run snapshot, which `afterRun` alone misses for those runs (F15).
-   */
-  readonly skillsRunEnded?: (threadId: string) => void;
+  /** The skills and feature participants (see {@link RunParticipants}). */
+  readonly participants: RunParticipants;
   /**
    * The pi extensions dispatcher (loop factory FR-E7), built in `harness` and installed after the
    * skills extension and before `canopy`. Unwired: no pi extensions.
    */
   readonly piExtensions?: Pick<ExtensionsFeature, "dispatcher">;
-  /**
-   * Other features' extensions every conversation selects (the Improve driver's section, FR-I3).
-   * Installed after the pi extensions and before `canopy`, so their per-run text precedes
-   * `canopy_context`. Default: none.
-   */
-  readonly featureExtensions?: readonly Extension[];
   /**
    * Wraps the run-state source the projection reads (loop factory FR-M2: an open integration
    * conflict shows Needs you). Applied once in `routes`. Default: the source as is.
@@ -212,6 +228,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const needsYouMode = (threadId: string): NeedsYouMode =>
     options.threads.settings(threadId)?.needsYouMode ?? "ask_user";
   const allowlistFor = options.allowlistFor ?? (() => NO_COMMANDS);
+  const { skills, features } = options.participants;
+  const participants = skills === undefined ? features : [skills, ...features];
 
   // Tools of a resumed run can execute before `routes` runs (`createServer` resumes the Harness
   // first), so they wait for the projection here.
@@ -319,9 +337,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       return {
         extensions: [
           economy.extension,
-          ...(options.skillsExtension === undefined ? [] : [options.skillsExtension]),
+          ...(skills === undefined ? [] : [skills.extension]),
           ...(piExtensions === undefined ? [] : [piExtensions.extension]),
-          ...(options.featureExtensions ?? []),
+          ...features.map((participant) => participant.extension),
           canopy,
         ],
         optionalExtensions: [build],
@@ -349,7 +367,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           builds?.runEnded(threadId);
           piExtensions?.runEnded(threadId);
           agentResolve?.runEnded(threadId);
-          options.skillsRunEnded?.(threadId);
+          for (const participant of participants) participant.runEnded(threadId);
         },
         log,
         context,
@@ -380,7 +398,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         settings: (threadId) => options.threads.settings(threadId),
         // F49: a project's default model just saved reaches this send.
         settingsSettled: () => options.threads.settingsSettled(),
-        ...(options.skillsAtSend === undefined ? {} : { skillsAtSend: options.skillsAtSend }),
+        skillsAtSend: skills?.skillsAtSend,
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");

@@ -18,7 +18,7 @@ import { createFilesFeature } from "@/features/files/feature";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
-import { createRunsFeature } from "@/features/runs/feature";
+import { createRunsFeature, NO_RUN_PARTICIPANTS } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
@@ -96,7 +96,11 @@ export async function bootAcceptanceServer({
 
   const listenPort = port ?? (await freePort());
   const threads = createThreadsFeature();
-  const runs = createRunsFeature({ threads, cavemanMode: "off" });
+  const runs = createRunsFeature({
+    threads,
+    cavemanMode: "off",
+    participants: NO_RUN_PARTICIPANTS,
+  });
   const next = createNextFeature({ threads });
   const server = await createServer({
     paths,

@@ -3,16 +3,13 @@
  * skills and extensions and the feature-driver instructions. Also the driver's `propose_threads`
  * check (FR-I4), which the threads feature calls through `createProposePlan({ check })`.
  *
- * Byte stability (context-economy-port skill): as the `skills` section, the text is computed once
- * per run and dropped in `afterRun`, so a catalog change mid-run takes effect on the next run.
+ * Byte stability (context-economy-port skill): as the `skills` section, the text is a run snapshot
+ * (`createRunSnapshots`), so a catalog change mid-run takes effect on the next run. It is dropped
+ * in `afterRun` and, since a failed or aborted run has no `afterRun`, in the participant's
+ * `runEnded`, which the runs feature calls after every run (F58).
  */
-import {
-  defineExtension,
-  type Extension,
-  GenerationTask,
-  hook,
-  section,
-} from "@earendil-works/pi-durable";
+import { defineExtension, GenerationTask, hook, section } from "@earendil-works/pi-durable";
+import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-snapshots";
 import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
@@ -122,36 +119,31 @@ export function createDriverExtension({
   projection,
   catalog,
   tools,
-}: DriverExtensionOptions): Extension {
-  const snapshots = new Map<string, Promise<string | undefined>>();
+}: DriverExtensionOptions): RunParticipant {
+  const snapshots = createRunSnapshots<string | undefined>();
   async function render(threadId: string): Promise<string | undefined> {
     const built = projection();
     await built.ready();
     const projectId = driverProject(built, threadId);
     return projectId === undefined ? undefined : renderDriverSection(await catalog(projectId));
   }
-  return defineExtension({
+  const extension = defineExtension({
     name: DRIVER_EXTENSION,
     tools: tools === undefined ? [] : createDriverTools({ projection, ...tools }),
     sections: [
       section(DRIVER_SECTION_KEY, (input) => {
         const threadId = String(input.conversationId);
-        let text = snapshots.get(threadId);
-        if (text === undefined) {
-          text = render(threadId);
-          snapshots.set(threadId, text);
-          text.catch(() => snapshots.delete(threadId));
-        }
-        return text;
+        return snapshots.get(threadId, () => render(threadId));
       }),
     ],
     hooks: [
       hook(GenerationTask, {
         afterRun(_run, api) {
-          snapshots.delete(String(api.conversationId));
+          snapshots.runEnded(String(api.conversationId));
           return undefined;
         },
       }),
     ],
   });
+  return { extension, runEnded: snapshots.runEnded };
 }

@@ -84,7 +84,7 @@ async function boot(): Promise<Booted> {
   const runs = createRunsFeature({
     threads,
     cavemanMode: "off",
-    skillsExtension: skills.extension,
+    participants: { skills, features: [] },
   });
   server = await createServer({
     paths,

@@ -21,7 +21,7 @@ import { modelsFeature } from "@/app/models-feature";
 import { pair } from "@/app/testing";
 import { defaultModelsPaths } from "@/features/models/paths";
 import { createThreadsFeature } from "@/features/threads/feature";
-import { createRunsFeature } from "./feature";
+import { createRunsFeature, NO_RUN_PARTICIPANTS } from "./feature";
 import { callApi } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
 
@@ -54,7 +54,11 @@ describe.skipIf(!LIVE)("M1.6 live discuss turn", () => {
       paths,
       modelsPaths: defaultModelsPaths(),
       network: networkConfigFor({ port: 7420 }),
-      features: [modelsFeature, threads, createRunsFeature({ threads, cavemanMode: "off" })],
+      features: [
+        modelsFeature,
+        threads,
+        createRunsFeature({ threads, cavemanMode: "off", participants: NO_RUN_PARTICIPANTS }),
+      ],
       log: pino({ level: "silent" }),
       providers: () => [anthropicProvider()],
     });
