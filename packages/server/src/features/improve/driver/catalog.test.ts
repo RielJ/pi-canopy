@@ -1,6 +1,7 @@
 import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
 import { describe, expect, it } from "vitest";
 import { checkDriverPlan, type DriverCatalog, driverCatalog } from "./catalog";
+import { renderDriverSection } from "./driver";
 
 const catalog: DriverCatalog = {
   skills: [{ name: "tdd", description: "Test first" }],
@@ -61,18 +62,30 @@ describe("driverCatalog", () => {
       description: `about ${name}`,
       enabled,
     });
-    const extension = (id: string) => ({ id });
     const result = driverCatalog({
       skills: [skill("tdd", true), skill("off", false), skill("project-off", true)],
-      extensions: [extension("global:a"), extension("global:b")],
+      extensions: [
+        { id: "global:a", description: "Guards pushes." },
+        { id: "global:b" },
+        { id: "global:c" },
+      ],
       settings: {
         isSkillEnabled: (name) => name !== "project-off",
-        isExtensionEnabled: (id) => id === "global:a",
+        isExtensionEnabled: (id) => id !== "global:b",
       },
     });
     expect(result).toEqual({
       skills: [{ name: "tdd", description: "about tdd" }],
-      extensions: [{ id: "global:a" }],
+      extensions: [{ id: "global:a", description: "Guards pushes." }, { id: "global:c" }],
     });
+  });
+
+  it("shows an extension's description in the driver section when it has one (F5)", () => {
+    const section = renderDriverSection({
+      skills: [],
+      extensions: [{ id: "global:a", description: "Guards pushes." }, { id: "global:c" }],
+    });
+    expect(section).toContain("- global:a: Guards pushes.");
+    expect(section).toMatch(/^- global:c$/m);
   });
 });

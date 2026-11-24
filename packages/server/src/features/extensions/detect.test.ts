@@ -31,14 +31,60 @@ describe("detectExtensions", () => {
     const found = await detectExtensions({ homeDir: home, projectPath: project });
 
     expect(found).toEqual([
-      { id: "global:boom", path: join(agentDir, "extensions", "boom.js"), source: "global" },
-      { id: "project:guard", path: join(project, ".pi", "extensions", "guard"), source: "project" },
       {
+        id: "global:boom",
+        path: join(agentDir, "extensions", "boom.js"),
+        source: "global",
+        description: 'Fixture: a factory that throws (FR-E3 "unsupported").',
+      },
+      {
+        id: "project:guard",
+        path: join(project, ".pi", "extensions", "guard"),
+        source: "project",
+        description:
+          "Fixture: a guard that asks `ctx.ui.confirm` before every call (FR-E6 resolves it as denied).",
+      },
+      {
+        // No package.json description: no description.
         id: "package:npm:fixture-pkg",
         path: join(agentDir, "npm", "node_modules", "fixture-pkg"),
         source: "package",
       },
     ]);
+  });
+
+  it("reads a description from package.json, a block comment, or line comments (F5)", async () => {
+    const home = join(tmp, "home-desc");
+    const project = join(tmp, "project-desc");
+    const dir = join(home, ".pi", "agent", "extensions");
+    await mkdir(join(dir, "pkg"), { recursive: true });
+    await writeFile(
+      join(dir, "pkg", "package.json"),
+      JSON.stringify({ name: "pkg", description: "  Guards   git pushes.  " }),
+    );
+    await writeFile(join(dir, "pkg", "index.ts"), "// Not this: package.json wins.\n");
+    await writeFile(
+      join(dir, "block.ts"),
+      "#!/usr/bin/env node\n/**\n * Masks old tool output\n * to save tokens.\n *\n * Second paragraph.\n * @module block\n */\nexport default () => {};\n",
+    );
+    await writeFile(
+      join(dir, "lines.js"),
+      "// @ts-nocheck\n// Adds a /btw side chat.\n// Keeps the main run going.\n\n// Not this.\n",
+    );
+    await writeFile(join(dir, "bare.js"), "export default () => {};\n");
+    await writeFile(join(dir, "long.js"), `// ${"x".repeat(300)}\n`);
+
+    const found = await detectExtensions({ homeDir: home, projectPath: project });
+    const byId = Object.fromEntries(found.map((e) => [e.id, e.description]));
+
+    expect(byId).toEqual({
+      "global:bare": undefined,
+      "global:block": "Masks old tool output to save tokens.",
+      "global:lines": "Adds a /btw side chat. Keeps the main run going.",
+      "global:long": `${"x".repeat(199)}…`,
+      "global:pkg": "Guards git pushes.",
+    });
+    expect(found.find((e) => e.id === "global:bare")).not.toHaveProperty("description");
   });
 
   it("returns nothing when no folders or settings exist", async () => {

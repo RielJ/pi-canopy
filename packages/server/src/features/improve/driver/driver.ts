@@ -57,7 +57,9 @@ export function renderDriverSection(catalog: DriverCatalog): string {
   const extensions =
     catalog.extensions.length === 0
       ? ["(none)"]
-      : catalog.extensions.map((extension) => `- ${extension.id}`);
+      : catalog.extensions.map(({ id, description }) =>
+          description === undefined ? `- ${id}` : `- ${id}: ${description}`,
+        );
   return [
     "<feature_driver>",
     DRIVER_INSTRUCTIONS,
