@@ -24,6 +24,8 @@ export const ThreadDocSchema = z.object({
    */
   pulledFrom: z.array(z.string()).optional(),
   summary: z.string().nullable(),
+  /** The `requestId` of the latest Reopen (W10.5), so its replay does not reopen the branch again. */
+  reopenRequestId: z.string().min(1).optional(),
   dropReason: z.string().nullable(),
   createdAt: z.number(),
   /** Heads only. */

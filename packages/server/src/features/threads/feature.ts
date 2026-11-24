@@ -436,6 +436,37 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       );
 
       api.post(
+        apiRoutes.reopen.path,
+        zValidator("param", apiRoutes.reopen.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.reopen.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          const { id } = c.req.valid("param");
+          const { requestId } = c.req.valid("json");
+          return lifecycleResponse(await lifecycleService.reopen({ threadId: id, requestId }));
+        },
+      );
+
+      api.post(
+        apiRoutes.pullForkGroup.path,
+        zValidator("param", apiRoutes.pullForkGroup.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.pullForkGroup.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          const { groupId } = c.req.valid("param");
+          return lifecycleResponse(await pullService.pullGroup({ groupId }));
+        },
+      );
+
+      api.post(
         apiRoutes.split.path,
         zValidator("param", apiRoutes.split.params, (result) =>
           result.success ? undefined : badRequest(result.error),

@@ -71,26 +71,45 @@ export const COMPLETION_PROMPT =
   "open questions, and for build threads the branch name, commits, and changed files. Call " +
   "write_summary once, then stop.";
 
-export function synthesisRequestId(groupId: string): string {
-  return `synth:${groupId}`;
+/**
+ * The request id of `groupId`'s synthesis in settle `round`: round 0 is the first settle, round
+ * `n > 0` the settle after the n-th Reopen (W10.5). One id per round keeps each settle to one input.
+ */
+export function synthesisRequestId(groupId: string, round = 0): string {
+  return round === 0 ? `synth:${groupId}` : `synth:${groupId}:${round}`;
 }
 
-/** The synthesis input (W6.4): every branch's result, in group order. */
+/**
+ * The synthesis input (W6.4): each branch's result, in group order. After a Reopen (W10.5) only
+ * the reopened branches are listed. A branch whose summary the parent already pulled (`pulled`)
+ * is listed by title only, since the parent has its summary.
+ */
 export function synthesisText(
   group: ForkGroup,
   rowOf: (id: string) => ThreadDoc | undefined,
+  pulled: ReadonlySet<string> = new Set(),
 ): string {
-  const sections = group.branchIds.map((id) => {
+  const reopened = group.reopened;
+  const ids =
+    reopened === undefined
+      ? group.branchIds
+      : group.branchIds.filter((id) => reopened.includes(id));
+  const sections = ids.map((id) => {
     const row = rowOf(id);
     if (row === undefined || row.deletedAt !== undefined) return `### Branch ${id}: deleted`;
     if (row.lifecycle === "dropped") {
       const reason = row.dropReason === null ? "" : ` (${row.dropReason})`;
       return `### ${row.title}: dropped${reason}`;
     }
+    if (pulled.has(id)) return `### ${row.title}: done (summary already pulled)`;
     return `### ${row.title}: done\n\n${row.summary ?? "(no summary)"}`;
   });
+  const heading =
+    reopened === undefined
+      ? "[Fork settled] Every branch of this fork has finished. Their results:"
+      : "[Fork settled] Reopened branches of this fork have finished again. Their new results:";
   return [
-    "[Fork settled] Every branch of this fork has finished. Their results:",
+    heading,
     ...sections,
     "Synthesize these results for the user: what was decided, where branches disagree, " +
       "and what to do next.",
@@ -247,11 +266,90 @@ export async function settleInTx(
   group.settledAt = input.now;
   await input.parent.submit(tx, {
     type: "input",
-    content: synthesisText(group, rowOf),
-    requestId: synthesisRequestId(group.id),
+    content: synthesisText(group, rowOf, await pulledByParent(tx, input.known, rows)),
+    requestId: synthesisRequestId(group.id, group.round),
     entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
+  delete group.reopened;
   return true;
+}
+
+/** The parent's `pulledFrom`, read in the commit; every branch row names the same parent. */
+async function pulledByParent(
+  tx: Tx,
+  known: Known,
+  rows: ReadonlyMap<string, ThreadDoc>,
+): Promise<ReadonlySet<string>> {
+  const parentId = [...rows.values()].find((row) => row.parentId !== null)?.parentId ?? null;
+  const parent = parentId === null ? undefined : await readRow(tx, known, parentId);
+  return new Set(parent?.pulledFrom ?? []);
+}
+
+/**
+ * Why `POST /threads/:id/reopen` cannot reopen `row` now, or null when it can (W10.5). The one rule
+ * behind both `reopenInTx` and `ForkBranchView.canReopen`. `otherOpenGroup` is whether the parent
+ * has an open group besides `group`: FR-7 allows one, so a settled group cannot reopen then.
+ */
+export function reopenBlocker(input: {
+  readonly row: ThreadDoc | undefined;
+  readonly group: ForkGroup | undefined;
+  readonly otherOpenGroup: boolean;
+}): string | null {
+  const { row, group } = input;
+  if (row === undefined || row.deletedAt !== undefined || group === undefined) {
+    return "No such thread";
+  }
+  if (row.lifecycle !== "completed") return `A ${row.lifecycle} branch cannot be reopened`;
+  if (group.state === "cancelled") return "The fork was cancelled";
+  if (group.state === "settled" && input.otherOpenGroup) {
+    return "Another fork is open on the parent; finish or cancel it first";
+  }
+  return null;
+}
+
+/**
+ * Reopen a Done branch (W10.5, §12): it turns active again, and its group reopens if it had
+ * settled, starting the next settle round. The group remembers the branch, so the next synthesis
+ * lists only reopened branches. The parent's pull of the branch is cleared, since its summary will
+ * change. Replay-safe: the branch keeps the `requestId` of its latest reopen.
+ */
+export async function reopenInTx(
+  tx: Tx,
+  input: {
+    readonly threadId: string;
+    readonly requestId: string;
+    readonly parentId: ConversationId;
+    readonly parentThreadId: string;
+    readonly known: Known;
+  },
+): Promise<LifecycleOutcome> {
+  const row = await readRow(tx, input.known, input.threadId);
+  if (row?.reopenRequestId === input.requestId) return { kind: "unchanged" };
+  const forks = await tx.doc(ForksDocs, input.parentId);
+  const group = forks.groups.find((candidate) => candidate.id === row?.forkGroupId);
+  const otherOpenGroup = forks.groups.some(
+    (candidate) => candidate.state === "open" && candidate.id !== group?.id,
+  );
+  const blocker = reopenBlocker({ row, group, otherOpenGroup });
+  if (blocker !== null || row === undefined || group === undefined) {
+    return { kind: "conflict", message: blocker ?? "No such thread" };
+  }
+  row.lifecycle = "active";
+  row.reopenRequestId = input.requestId;
+  if (group.state === "settled") {
+    group.state = "open";
+    delete group.settledAt;
+    group.round = (group.round ?? 0) + 1;
+    group.reopened = [input.threadId];
+  } else if (group.round !== undefined && group.reopened?.includes(input.threadId) !== true) {
+    // Reopened again before the round settled: the next synthesis lists this branch too.
+    group.reopened = [...(group.reopened ?? []), input.threadId];
+  }
+  const parent = await readRow(tx, input.known, input.parentThreadId);
+  if (parent?.pulledFrom?.includes(input.threadId) === true) {
+    parent.pulledFrom = parent.pulledFrom.filter((id) => id !== input.threadId);
+  }
+  return { kind: "changed" };
 }
 
 export type LifecycleOutcome =

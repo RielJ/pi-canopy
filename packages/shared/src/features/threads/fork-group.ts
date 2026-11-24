@@ -28,6 +28,16 @@ export const ForkGroupSchema = z.object({
   createdAt: z.number(),
   settledAt: z.number().optional(),
   split: ForkGroupSplitSchema.optional(),
+  /**
+   * How many times a Reopen reopened the group after it settled (W10.5). Absent means 0. Settle
+   * round `n > 0` submits its synthesis as `synth:<id>:<n>`, so each round settles exactly once.
+   */
+  round: z.int().min(1).optional(),
+  /**
+   * Branches reopened since the group last settled, in reopen order (W10.5). The next synthesis
+   * lists only these. Absent once that synthesis is submitted.
+   */
+  reopened: z.array(z.string().min(1)).optional(),
 });
 export type ForkGroup = z.infer<typeof ForkGroupSchema>;
 

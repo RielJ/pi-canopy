@@ -20,6 +20,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import {
   cancelGroupInTx,
+  reopenInTx,
   completeInTx,
   dropInTx,
   failCompletionInTx,
@@ -45,6 +46,8 @@ export type LifecycleService = {
   }): Promise<LifecycleResult>;
   drop(input: { threadId: string; reason: string | null }): Promise<LifecycleResult>;
   cancelFork(input: { groupId: string }): Promise<LifecycleResult>;
+  /** Reopen a Done branch (W10.5); see `reopenInTx`. */
+  reopen(input: { threadId: string; requestId: string }): Promise<LifecycleResult>;
   /**
    * Fail `threadId`'s completion turn `requestId` if its input settled without `write_summary`
    * (§12.3). Idempotent; does nothing for any other request.
@@ -197,6 +200,25 @@ export function createLifecycleService({
         await abortRun(id);
       }
       return outcome.kind === "changed" ? { kind: "changed" } : outcome;
+    },
+
+    async reopen({ threadId, requestId }) {
+      const thread = liveThread(threadId);
+      const located =
+        thread?.doc.forkGroupId == null ? undefined : projection.forkGroup(thread.doc.forkGroupId);
+      const parent = located === undefined ? undefined : liveThread(located.parentId);
+      if (parent === undefined) return NO_THREAD;
+      return harness.commit(
+        (tx) =>
+          reopenInTx(tx, {
+            threadId,
+            requestId,
+            parentId: parent.conversationId,
+            parentThreadId: parent.id,
+            known,
+          }),
+        context,
+      );
     },
 
     async autoComplete({ threadId }) {
