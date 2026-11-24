@@ -102,6 +102,19 @@ describe("Extensions section", () => {
     expect(screen.getByText(/Changes apply to new threads\./)).toBeInTheDocument();
   });
 
+  it("tells the user to restart when an enabled extension's tools are not loaded (F19)", async () => {
+    renderPage("project", (state) => {
+      state.extensions = state.extensions.map((extension) =>
+        extension.id === "todo" ? { ...extension, toolsNeedRestart: true } : extension,
+      );
+    });
+    await screen.findByRole("switch", { name: "todo" });
+    expect(
+      row("Extensions", "todo").getByText("Restart the server to load its tools."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Restart the server to load its tools.")).toHaveLength(1);
+  });
+
   it("writes the project's extensions switch", async () => {
     const { state } = renderPage("project");
     await userEvent.click(await screen.findByRole("switch", { name: "guard" }));

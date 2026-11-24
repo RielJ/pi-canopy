@@ -92,6 +92,8 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     provide = resolve;
   });
   let log: Logger | undefined;
+  // The dispatcher's tool names from server start; Settings flags newer tools (F19).
+  let loadedTools: ReadonlySet<string> | undefined;
 
   /** The thread's project, or undefined for a pre-LF root with none. */
   function projectOfThread(projection: ThreadProjection, threadId: string): Project | undefined {
@@ -176,6 +178,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
         postSystemEntry,
         ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       });
+      loadedTools = instances.toolNames;
       return {
         extension: instances.extension,
         runEnded: instances.runEnded,
@@ -204,6 +207,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
             homeDir,
             projectPath: project.path,
             isEnabled: (extensionId) => settings.isExtensionEnabled(extensionId),
+            loadedTools,
           });
           return c.json({ extensions } satisfies ListExtensionsResponse);
         },

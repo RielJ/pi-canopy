@@ -85,6 +85,37 @@ describe("listSkills route", () => {
     });
   });
 
+  it("shows a skill deleted while the server was down as missing (F16)", async () => {
+    const globalDir = join(home, ".pi", "agent", "skills");
+    const gone = await writeSkill({ dir: globalDir, folder: "gone", description: "Leaves" });
+    const projects = new Map([["p1", { id: "p1", path: project }]]);
+    const feature = () =>
+      createSkillsFeature({
+        homeDir: home,
+        projectById: (id) => projects.get(id),
+        switches: (): SkillSwitches => ({ skills: { gone: true } }),
+      });
+    server = await bootTestServer({ dir, features: [modelsFeature, feature()] });
+    const first = ListSkillsResponseSchema.parse((await get("/projects/p1/skills")).json);
+    expect(first.skills.map((s) => [s.name, s.missing])).toEqual([["gone", false]]);
+    await server.close();
+    server = undefined;
+
+    await rm(join(globalDir, "gone"), { recursive: true });
+    server = await bootTestServer({ dir, features: [modelsFeature, feature()] });
+    const second = ListSkillsResponseSchema.parse((await get("/projects/p1/skills")).json);
+    expect(second.skills).toEqual([
+      {
+        name: "gone",
+        description: "Leaves",
+        path: gone,
+        scope: "global",
+        enabled: true,
+        missing: true,
+      },
+    ]);
+  });
+
   it("answers 404 for a project the registry does not know", async () => {
     server = await bootTestServer({
       dir,

@@ -35,6 +35,11 @@ const LIFECYCLE: ExtensionRef = {
   path: join(import.meta.dirname, "fixtures", "lifecycle.js"),
 };
 
+const SLOW_SHUTDOWN: ExtensionRef = {
+  id: "slow-shutdown",
+  path: join(import.meta.dirname, "fixtures", "slow-shutdown.js"),
+};
+
 /** What `fixtures/lifecycle.js` recorded on `globalThis.__lifecycleEvents`. */
 const events = (): string[] =>
   z.array(z.string()).parse(Reflect.get(globalThis, "__lifecycleEvents") ?? []);
@@ -46,6 +51,7 @@ const created: ExtensionInstances[] = [];
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "canopy-instances-"));
   Reflect.set(globalThis, "__lifecycleEvents", []);
+  Reflect.set(globalThis, "__shutdownGate", undefined);
 });
 
 afterEach(async () => {
@@ -198,6 +204,32 @@ describe("createExtensionInstances", () => {
       "count=1 text=0",
       "module count=1",
     ]);
+  });
+
+  it("waits for an idle instance's shutdown before starting the next one (F24)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    Reflect.set(globalThis, "__shutdownGate", gate);
+    const s = await setup(() => [SLOW_SHUTDOWN]);
+    const a = await thread(s);
+
+    await s.instances.forThread(a.id);
+    s.instances.runEnded(String(a.id));
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(events()).toEqual(["start", "shutdown begin"]);
+
+    const next = s.instances.forThread(a.id);
+    // Real time (only setTimeout is faked) for the new instance's module load to finish.
+    const until = Date.now() + 300;
+    while (Date.now() < until) await new Promise((resolve) => setImmediate(resolve));
+    expect(events()).toEqual(["start", "shutdown begin"]);
+
+    release();
+    expect(await next).toBeDefined();
+    expect(events()).toEqual(["start", "shutdown begin", "shutdown end", "start"]);
   });
 
   it("keeps the instance while a run is going, and a new run cancels the idle timer", async () => {

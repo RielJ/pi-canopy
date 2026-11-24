@@ -8,6 +8,7 @@
 import { DEFAULT_SKILL_ENABLED } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
 import type { DetectedSkill, Detection } from "./detect";
+import type { SeenSkill } from "./last-seen";
 
 /** Effective on/off switches for one project, keyed by skill name. */
 export type SkillSwitches = { readonly skills: Readonly<Record<string, boolean>> };
@@ -42,6 +43,22 @@ export function enabledSkills(catalog: SkillCatalog): readonly CatalogSkill[] {
 }
 
 /**
+ * A catalog split for loading a thread's picks (F18: the switch wins): `enabled` is the catalog
+ * a pick may load from, `onDisk` every detected name, `switchedOff` the detected names switched off.
+ */
+export function loadable(catalog: SkillCatalog): {
+  readonly enabled: SkillCatalog;
+  readonly onDisk: ReadonlySet<string>;
+  readonly switchedOff: ReadonlySet<string>;
+} {
+  return {
+    enabled: { skills: enabledSkills(catalog), duplicates: catalog.duplicates },
+    onDisk: new Set(catalog.skills.map((skill) => skill.name)),
+    switchedOff: new Set(catalog.skills.filter((s) => !s.enabled).map((s) => s.name)),
+  };
+}
+
+/**
  * Settings rows: every detected skill, then the missing ones (FR-S7). A skill is missing when a
  * switch still names it and it was detected earlier (`lastSeen`) but is gone now; its row keeps
  * the last known path, description and scope.
@@ -53,7 +70,7 @@ export function skillViews({
 }: {
   catalog: SkillCatalog;
   switches: SkillSwitches;
-  lastSeen: ReadonlyMap<string, DetectedSkill>;
+  lastSeen: ReadonlyMap<string, SeenSkill>;
 }): SkillView[] {
   const present = catalog.skills.map((skill): SkillView => ({
     name: skill.name,

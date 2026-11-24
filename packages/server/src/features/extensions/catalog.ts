@@ -89,14 +89,18 @@ export function enabledRefs(
 /**
  * Settings' list for one project (FR-E1–E3): every detected extension with its switch (default off,
  * FR-E2). An enabled one carries the recorder's level and skipped calls; the recorder caches by
- * path, mtime and size, so a disabled one stays `unknown` and never runs.
+ * path, mtime and size, so a disabled one stays `unknown` and never runs. An enabled one with a
+ * tool not in `loadedTools` (the dispatcher's tools from server start) gets `toolsNeedRestart`
+ * (F19). Without `loadedTools` (no dispatcher built) nothing is flagged.
  */
 export async function listExtensionViews(input: {
   readonly homeDir: string;
   readonly projectPath: string;
   readonly isEnabled: (id: string) => boolean;
   readonly record?: (path: string) => Promise<ExtensionRecording>;
+  readonly loadedTools?: ReadonlySet<string>;
 }): Promise<ExtensionView[]> {
+  const { loadedTools } = input;
   const record = input.record ?? recordExtension;
   const detected = await detectExtensions({
     homeDir: input.homeDir,
@@ -109,7 +113,13 @@ export async function listExtensionViews(input: {
       if (!enabled) return { ...base, level: "unknown", skipped: [] };
       try {
         const recording = await record(d.path);
-        return { ...base, level: recording.level, skipped: [...recording.skipped] };
+        const view: ExtensionView = {
+          ...base,
+          level: recording.level,
+          skipped: [...recording.skipped],
+        };
+        const late = loadedTools !== undefined && recording.tools.some((t) => !loadedTools.has(t));
+        return late ? { ...view, toolsNeedRestart: true } : view;
       } catch {
         return { ...base, level: "unsupported", skipped: [] };
       }

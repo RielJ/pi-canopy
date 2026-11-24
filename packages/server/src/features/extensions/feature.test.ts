@@ -14,6 +14,7 @@ import { ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { CANOPY_NOTICE_KIND } from "@pi-canopy/shared/threads/transcript-entries";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { createServer, type CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
@@ -39,6 +40,11 @@ import { readLiveProjectPaths } from "./catalog";
 import { createExtensionsFeature } from "./feature";
 
 const FIXTURES = join(import.meta.dirname, "testing", "fixtures");
+const LIFECYCLE_FIXTURE = join(import.meta.dirname, "instances", "fixtures", "lifecycle.js");
+
+/** What the lifecycle fixture recorded on `globalThis.__lifecycleEvents`. */
+const lifecycleEvents = (): string[] =>
+  z.array(z.string()).parse(Reflect.get(globalThis, "__lifecycleEvents") ?? []);
 const ctx = BACKGROUND_CONTEXT;
 
 type Booted = {
@@ -64,6 +70,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const booted of open.splice(0)) await booted.server.close();
   await removeDir(dir);
 });
@@ -201,6 +208,31 @@ describe("GET /projects/:id/extensions", () => {
 
     expect((await callApi(booted, "GET", "/projects/nope/extensions")).status).toBe(404);
   });
+
+  it("flags an enabled extension whose tools came after the server started (F19)", async () => {
+    await installGlobal("supported.js");
+    const booted = await boot();
+    const target = join(home, ".pi", "agent", "extensions");
+    await copyFile(LIFECYCLE_FIXTURE, join(target, "lifecycle.js"));
+    const project = await addProject(booted, "repo-late", {
+      "global:supported": true,
+      "global:lifecycle": true,
+    });
+    const off = await addProject(booted, "repo-late-off");
+
+    const listed = ListExtensionsResponseSchema.parse(
+      (await callApi(booted, "GET", `/projects/${project.id}/extensions`)).json,
+    ).extensions;
+    expect(Object.fromEntries(listed.map((e) => [e.id, e.toolsNeedRestart]))).toEqual({
+      "global:supported": undefined,
+      "global:lifecycle": true,
+    });
+
+    const offList = ListExtensionsResponseSchema.parse(
+      (await callApi(booted, "GET", `/projects/${off.id}/extensions`)).json,
+    ).extensions;
+    expect(offList.every((e) => e.toolsNeedRestart === undefined)).toBe(true);
+  });
 });
 
 describe("runs with pi extensions", () => {
@@ -287,10 +319,14 @@ describe("runs with pi extensions", () => {
     ]);
   });
 
-  it("calls runEnded after an aborted run", async () => {
-    await installGlobal("supported.js");
+  it("calls runEnded after an aborted run and the idle timer then shuts the instance down", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+    Reflect.set(globalThis, "__lifecycleEvents", []);
+    const target = join(home, ".pi", "agent", "extensions");
+    await mkdir(target, { recursive: true });
+    await copyFile(LIFECYCLE_FIXTURE, join(target, "lifecycle.js"));
     const booted = await boot();
-    const project = await addProject(booted, "repo-abort", { "global:supported": true });
+    const project = await addProject(booted, "repo-abort", { "global:lifecycle": true });
     const threadId = await createRoot(booted, project);
     provider.enqueue(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -300,6 +336,15 @@ describe("runs with pi extensions", () => {
     await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
     expect(await booted.runs.stop(threadId)).toEqual({ kind: "accepted" });
     await vi.waitFor(() => expect(booted.runEnded).toHaveBeenCalledWith(threadId));
+    expect(lifecycleEvents()).toEqual(["start count=0"]);
+
+    // F25: the abort armed the ten-minute idle timer.
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(lifecycleEvents()).toEqual(["start count=0"]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() =>
+      expect(lifecycleEvents()).toEqual(["start count=0", "shutdown count=0"]),
+    );
   });
 
   it("refuses runs.send while the project's folder is missing", async () => {

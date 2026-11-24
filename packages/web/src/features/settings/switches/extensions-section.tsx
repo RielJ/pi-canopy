@@ -20,7 +20,8 @@ const LEVELS = {
 
 /**
  * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (off by default), its
- * support level and the calls the recorder skipped.
+ * support level and the calls the recorder skipped. An enabled extension whose tools the server
+ * did not load at start says a restart loads them (F19).
  */
 export function ExtensionsSection({
   projectId,
@@ -71,7 +72,14 @@ export function ExtensionsSection({
                   </Badge>
                 </>
               }
-              details={<Skipped extension={extension} />}
+              details={
+                <>
+                  <Skipped extension={extension} />
+                  {extension.toolsNeedRestart ? (
+                    <p className="text-xs text-foreground">Restart the server to load its tools.</p>
+                  ) : null}
+                </>
+              }
               state={switchState({ kind: "extensions", name: extension.id, global, project })}
               onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
               onReset={
@@ -88,7 +96,10 @@ export function ExtensionsSection({
   );
 }
 
-/** The API calls pi-canopy skips for this extension (FR-E6). */
+/**
+ * The API calls pi-canopy skips for this extension (FR-E6). Lines wrap after the comma between
+ * names; a name breaks only when it is wider than the row by itself (F33).
+ */
 function Skipped({ extension }: { extension: ExtensionView }) {
   if (extension.skipped.length === 0) return null;
   return (
@@ -97,7 +108,7 @@ function Skipped({ extension }: { extension: ExtensionView }) {
       {extension.skipped.map((call, index) => (
         <span key={call}>
           {index > 0 ? ", " : null}
-          <code className="font-mono break-all text-foreground">{call}</code>
+          <code className="font-mono wrap-break-word text-foreground">{call}</code>
         </span>
       ))}
     </p>

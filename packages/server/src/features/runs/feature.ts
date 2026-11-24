@@ -102,6 +102,11 @@ export type RunsFeatureOptions = {
    */
   readonly skillsAtSend?: SkillsAtSend;
   /**
+   * Called after every run end, failed and aborted ones too (`SkillsFeature.runEnded`): drops the
+   * skills section's run snapshot, which `afterRun` alone misses for those runs (F15).
+   */
+  readonly skillsRunEnded?: (threadId: string) => void;
+  /**
    * The pi extensions dispatcher (loop factory FR-E7), built in `harness` and installed after the
    * skills extension and before `canopy`. Unwired: no pi extensions.
    */
@@ -344,6 +349,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           builds?.runEnded(threadId);
           piExtensions?.runEnded(threadId);
           agentResolve?.runEnded(threadId);
+          options.skillsRunEnded?.(threadId);
         },
         log,
         context,

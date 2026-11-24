@@ -17,18 +17,21 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type ListSkillsResponse } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { Logger } from "pino";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import {
   applySwitches,
+  loadable,
   NO_SWITCHES,
   type SkillCatalog,
   type SkillSwitches,
   skillViews,
 } from "./catalog";
-import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
-import { NO_SEND_SKILLS, type SkillsAtSend } from "./send-skills";
+import { detectSkills, skillDirs } from "./detect";
+import { createLastSeenStore } from "./last-seen";
+import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
 import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
@@ -53,6 +56,11 @@ export type SkillsFeature = ServerFeature & {
    * feature as `skillsExtension`.
    */
   readonly extension: Extension;
+  /**
+   * Ends a thread's run snapshot. Durable runs no `afterRun` after a failed or aborted run, so pass
+   * it to the runs feature as `skillsRunEnded`, which calls it after every run.
+   */
+  runEnded(threadId: string): void;
   /**
    * Every skill of a project, read from disk now, switches applied (`enabled`). `undefined`, or
    * an id the registry does not know: global skills and global switches only.
@@ -79,18 +87,20 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
   const homeDir = options.homeDir ?? homedir();
   const switchesFor = async (projectId: string | undefined): Promise<SkillSwitches> =>
     (await options.switches?.(projectId)) ?? NO_SWITCHES;
-  // Last detection per project (key "" for no project), for FR-S7's missing rows. In memory only.
-  const lastSeen = new Map<string, Map<string, DetectedSkill>>();
+  // Skills seen per project (key "" for no project), for FR-S7's missing rows. Kept in
+  // `<dataDir>/skills-last-seen.json` across restarts (F16); loaded in `harness`.
+  const lastSeen = createLastSeenStore();
+  let log: Logger | undefined;
 
   async function catalogAt(
     projectId: string | undefined,
     projectPath: string | undefined,
   ): Promise<SkillCatalog> {
     const detection = detectSkills(skillDirs({ homeDir, projectPath }));
-    const key = projectId ?? projectPath ?? "";
-    const seen = lastSeen.get(key) ?? new Map<string, DetectedSkill>();
-    for (const skill of detection.skills) seen.set(skill.name, skill);
-    lastSeen.set(key, seen);
+    // A failed write loses only the Settings row of a skill deleted later; the catalog still works.
+    await lastSeen.record(projectId ?? projectPath ?? "", detection.skills).catch((error) => {
+      log?.warn({ err: error }, "could not save the last-seen skills");
+    });
     return applySwitches(detection, await switchesFor(projectId));
   }
 
@@ -112,23 +122,32 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     if (picked === undefined || (picked.picked.length === 0 && picked.runFirst.length === 0)) {
       return NO_SEND_SKILLS;
     }
-    // Picks ignore the switches: a pick switched off after the thread was made still loads.
-    const catalog = await catalogForRoot(thread.rootId, root);
-    const run = runFirstPrefix(picked.runFirst, catalog, options.readSkillFile);
-    const onDisk = new Set(catalog.skills.map((skill) => skill.name));
-    const missing = new Set(run.missing);
-    for (const name of picked.picked) if (!onDisk.has(name)) missing.add(name);
-    const ordered = [...new Set([...picked.picked, ...picked.runFirst])].filter((name) =>
-      missing.has(name),
-    );
-    return { prefix: run.text, missing: ordered };
+    // F18: the switch wins; a pick switched off in settings does not load.
+    const catalog = loadable(await catalogForRoot(thread.rootId, root));
+    const run = runFirstPrefix(picked.runFirst, catalog.enabled, options.readSkillFile);
+    const unreadable = new Set(run.missing);
+    const missing: UnloadedSkill[] = [];
+    for (const name of new Set([...picked.picked, ...picked.runFirst])) {
+      if (!catalog.onDisk.has(name)) missing.push({ name, reason: "missing" });
+      else if (catalog.switchedOff.has(name)) missing.push({ name, reason: "switched_off" });
+      else if (unreadable.has(name)) missing.push({ name, reason: "missing" });
+    }
+    return { prefix: run.text, missing };
   };
+
+  const section = createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile });
 
   return {
     name: "skills",
-    extension: createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile }),
+    extension: section.extension,
+    runEnded: section.runEnded,
     skillCatalog,
     skillsAtSend,
+    async harness(ctx) {
+      log = ctx.log;
+      await lastSeen.load(ctx.paths.dataDir);
+      return {};
+    },
     routes({ api }) {
       const route = apiRoutes.listSkills;
       api.get(
@@ -147,7 +166,7 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
           const skills = skillViews({
             catalog,
             switches,
-            lastSeen: lastSeen.get(project.id) ?? new Map(),
+            lastSeen: lastSeen.get(project.id),
           });
           return c.json({
             skills,
