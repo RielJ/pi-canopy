@@ -13,7 +13,7 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { createRunsFeature } from "@/features/runs/feature";
+import { createRunsFeature, type RunsFeature } from "@/features/runs/feature";
 import { callApi } from "@/features/runs/testing/runs-server";
 import {
   createTempRepo,
@@ -55,7 +55,14 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-async function boot(): Promise<{ server: CanopyServer; threads: ThreadsFeature; token: string }> {
+type Booted = {
+  server: CanopyServer;
+  threads: ThreadsFeature;
+  runs: RunsFeature;
+  token: string;
+};
+
+async function boot(): Promise<Booted> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
   await writeJson(join(agentDir, "settings.json"), {
@@ -71,6 +78,7 @@ async function boot(): Promise<{ server: CanopyServer; threads: ThreadsFeature; 
     threads,
     cavemanMode: "off",
     skillsExtension: skills.extension,
+    skillsRunEnded: skills.runEnded,
   });
   server = await createServer({
     paths,
@@ -87,7 +95,28 @@ async function boot(): Promise<{ server: CanopyServer; threads: ThreadsFeature; 
     providers: () => [provider.provider],
   });
   const { token } = await pair(server);
-  return { server, threads, token };
+  return { server, threads, runs, token };
+}
+
+async function createRoot(booted: Booted, message?: string): Promise<string> {
+  const res = await callApi(booted, "POST", "/roots", {
+    requestId: `root-${Math.random()}`,
+    title: "Root",
+    repoPath: repo.path,
+    ...(message === undefined ? {} : { message }),
+  });
+  expect(res.status).toBe(201);
+  return CreateRootResponseSchema.parse(res.json).root.id;
+}
+
+async function waitIdle(booted: Booted, threadId: string): Promise<void> {
+  const thread = booted.threads.projection().thread(threadId);
+  if (thread === undefined) throw new Error(`no thread ${threadId}`);
+  const conversation = await booted.server.harness.conversation(
+    thread.conversationId,
+    BACKGROUND_CONTEXT,
+  );
+  await conversation?.waitForIdle(BACKGROUND_CONTEXT);
 }
 
 /** The `skills` section text in effect for a request: the newest patch that names it. */
@@ -159,6 +188,33 @@ describe("skills section (FR-S3)", () => {
     expect(names(skillsSection(provider.requests[2]?.messages ?? [])).toSorted()).toEqual([
       "late",
       "local",
+      "turned-on",
+    ]);
+  });
+
+  it("takes a new snapshot after an aborted run (F15)", async () => {
+    const globalDir = join(home, ".pi", "agent", "skills");
+    await writeSkill({ dir: globalDir, folder: "turned-on", description: "On" });
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+
+    // Run 1 is stopped while its request is in flight; Durable runs no `afterRun` for it.
+    provider.enqueue(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return answer("too late");
+    });
+    await booted.runs.send(threadId, { mode: "discuss", requestId: "a1", text: "go" });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    expect(names(skillsSection(provider.requests[0]?.messages ?? []))).toEqual(["turned-on"]);
+    expect(await booted.runs.stop(threadId)).toEqual({ kind: "accepted" });
+    await waitIdle(booted, threadId);
+
+    await writeSkill({ dir: globalDir, folder: "late", description: "Added after the abort" });
+    provider.enqueue(answer("again"));
+    await booted.runs.send(threadId, { mode: "discuss", requestId: "a2", text: "next" });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
+    expect(names(skillsSection(provider.requests[1]?.messages ?? [])).toSorted()).toEqual([
+      "late",
       "turned-on",
     ]);
   });

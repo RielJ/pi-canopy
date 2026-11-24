@@ -10,8 +10,8 @@
  * Byte stability (context-economy-port skill): both texts are computed once per run and reused for
  * every request of that run, so a skill added, removed or switched mid-run changes nothing until
  * the next run. The snapshot is taken at the run's first render and dropped in `afterRun`. A run
- * that fails or is aborted has no `afterRun`; its snapshot then serves the next run as well and is
- * dropped at that run's end. A server restart drops every snapshot.
+ * that fails or is aborted has no `afterRun`, so the runs feature also calls `runEnded` after every
+ * run (`skillsRunEnded`), which drops it too. A server restart drops every snapshot.
  */
 import type { Context } from "@earendil-works/chord/context";
 import { formatSkillsForPrompt } from "@earendil-works/pi-coding-agent";
@@ -63,6 +63,12 @@ type RunSnapshot = {
 
 const EMPTY_SNAPSHOT: RunSnapshot = { skills: undefined, threadSkills: undefined };
 
+export type SkillsExtension = {
+  readonly extension: Extension;
+  /** Drops a thread's run snapshot; call after every run end, failed and aborted ones too. */
+  runEnded(threadId: string): void;
+};
+
 /**
  * The extension holding the section and the `afterRun` hook that ends a run's snapshot. Renders
  * nothing for a conversation without a `canopy.threads` row (as `canopy_context`).
@@ -70,7 +76,7 @@ const EMPTY_SNAPSHOT: RunSnapshot = { skills: undefined, threadSkills: undefined
 export function createSkillsExtension({
   catalogForRoot,
   readSkillFile,
-}: SkillsSectionOptions): Extension {
+}: SkillsSectionOptions): SkillsExtension {
   const snapshots = new Map<string, Promise<RunSnapshot>>();
 
   async function render(
@@ -103,7 +109,11 @@ export function createSkillsExtension({
     return taken;
   }
 
-  return defineExtension({
+  function runEnded(threadId: string): void {
+    snapshots.delete(threadId);
+  }
+
+  const extension = defineExtension({
     name: SKILLS_EXTENSION,
     sections: [
       section(
@@ -120,10 +130,11 @@ export function createSkillsExtension({
     hooks: [
       hook(GenerationTask, {
         afterRun(_run, api) {
-          snapshots.delete(String(api.conversationId));
+          runEnded(String(api.conversationId));
           return undefined;
         },
       }),
     ],
   });
+  return { extension, runEnded };
 }

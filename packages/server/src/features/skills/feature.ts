@@ -54,6 +54,11 @@ export type SkillsFeature = ServerFeature & {
    */
   readonly extension: Extension;
   /**
+   * Ends a thread's run snapshot. Durable runs no `afterRun` after a failed or aborted run, so pass
+   * it to the runs feature as `skillsRunEnded`, which calls it after every run.
+   */
+  runEnded(threadId: string): void;
+  /**
    * Every skill of a project, read from disk now, switches applied (`enabled`). `undefined`, or
    * an id the registry does not know: global skills and global switches only.
    */
@@ -124,9 +129,12 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     return { prefix: run.text, missing: ordered };
   };
 
+  const section = createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile });
+
   return {
     name: "skills",
-    extension: createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile }),
+    extension: section.extension,
+    runEnded: section.runEnded,
     skillCatalog,
     skillsAtSend,
     routes({ api }) {
