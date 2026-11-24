@@ -30,6 +30,7 @@ import { callApi } from "@/features/runs/testing/runs-server";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { callTools, toolCall } from "@/lib/durable/testing/scripted-provider";
 import { createImproveFeature } from "../../feature";
+import type { DriverCatalog } from "../catalog";
 import { createDriverExtension } from "../driver";
 import type { LaunchPlan } from "../driver-tools";
 import { createDriverFeature } from "../driver-feature";
@@ -53,6 +54,7 @@ export async function bootDriverServer({
   provider,
   afterLaunch,
   isDriverAwake,
+  catalog = async () => ({ skills: [], extensions: [] }),
 }: {
   dir: string;
   provider: Provider;
@@ -60,6 +62,8 @@ export async function bootDriverServer({
   afterLaunch?: (input: LaunchInput, result: PlanResult) => void;
   /** The driver delete check's awake source (FR-I13). Default: no driver awake. */
   isDriverAwake?: () => IsDriverAwake;
+  /** The driver's catalog of a project, read per run. Default: no skills, no extensions. */
+  catalog?: (projectId: string) => Promise<DriverCatalog>;
 }): Promise<DriverServer> {
   await mkdir(join(dir, "data"), { recursive: true });
   await writeJson(join(dir, "config", "config.json"), {});
@@ -79,7 +83,7 @@ export async function bootDriverServer({
       extensions: [
         createDriverExtension({
           projection: () => threads.projection(),
-          catalog: async () => ({ skills: [], extensions: [] }),
+          catalog,
           tools: {
             plans: () => threads.plans(),
             launch: async (input) => {
