@@ -11,7 +11,7 @@ import {
   type PlanResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import {
   createFeatureLauncher,
@@ -21,16 +21,6 @@ import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createPlanService, type PlanResult, type PlanService } from "./plan-service";
 import { planView, planViews } from "./plan-views";
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
   result.success || result.error === undefined ? undefined : badRequest(result.error);

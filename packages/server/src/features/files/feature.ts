@@ -8,8 +8,7 @@ import { stat } from "node:fs/promises";
 import { zValidator } from "@hono/zod-validator";
 import { type ApiError, apiRoutes, type FileView } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -26,16 +25,6 @@ export type FilesFeatureOptions = {
   readonly protectedPaths?: readonly string[];
   readonly lister?: FileLister;
 };
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 async function isDirectory(path: string): Promise<boolean> {
   try {

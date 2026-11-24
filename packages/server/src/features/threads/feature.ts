@@ -25,7 +25,7 @@ import {
   type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
 import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
 import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
@@ -109,16 +109,6 @@ export type ThreadsFeatureOptions = {
    */
   readonly defaultModels?: DefaultModels;
 };
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 /** FR-1: a bad `repoPath` is `repo_invalid`, not a generic `bad_request`. */
 function createRootInvalid(error: z.core.$ZodError): Response {

@@ -23,7 +23,7 @@ import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
 import type { Hono } from "hono";
 import type { z } from "zod";
 
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
 import { type IsDriverAwake, liveThreads, NO_DRIVER_AWAKE } from "@/features/projects/live-work";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -71,14 +71,7 @@ export function driverDeleteBlockers({
 }
 
 function invalid(result: { success: boolean; error?: z.core.$ZodError }): Response | undefined {
-  if (result.success || result.error === undefined) return undefined;
-  const issue = result.error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
+  return result.success || result.error === undefined ? undefined : badRequest(result.error);
 }
 
 /** The completion turn, through the threads feature's own `POST /threads/:id/complete`. */

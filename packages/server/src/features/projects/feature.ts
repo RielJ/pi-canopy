@@ -21,7 +21,7 @@ import {
 import type { Project, ProjectNeedsYou } from "@pi-canopy/shared/projects/project";
 import type { Logger } from "pino";
 import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { needsYouByProject } from "@/features/threads/views/views";
@@ -36,16 +36,6 @@ import {
 } from "./live-work";
 import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
 import { createSettingsSnapshot, type SettingsReader } from "./settings-snapshot/settings-snapshot";
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
   result.success || result.error === undefined ? undefined : badRequest(result.error);

@@ -6,8 +6,7 @@ import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type { StatusView } from "@pi-canopy/shared/projects/status-view";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
-import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BuildLimits, DEFAULT_BUILD_LIMITS, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
@@ -49,16 +48,6 @@ function statusModel({
   const fallback = modelConfig.defaultModel;
   const cli = fallback === undefined ? undefined : { provider: fallback.provider, id: fallback.id };
   return settings?.defaultModel(projectId) ?? cli;
-}
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
 }
 
 export function createStatusFeature(options: StatusFeatureOptions): ServerFeature {

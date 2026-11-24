@@ -20,8 +20,7 @@ import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type ListSkillsResponse } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
-import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import {
   applySwitches,
@@ -74,16 +73,6 @@ export type SkillsFeature = ServerFeature & {
    */
   readonly skillsAtSend: SkillsAtSend;
 };
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsFeature {
   const homeDir = options.homeDir ?? homedir();

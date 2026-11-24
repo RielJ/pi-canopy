@@ -43,8 +43,7 @@ import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
@@ -196,16 +195,6 @@ function threadDefaults(modelConfig: ModelConfig): AgentChange {
     maxTurns: DISCUSS_MAX_TURNS,
     ...(model === undefined ? {} : { model: { provider: model.provider, modelId: model.id } }),
   };
-}
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
 }
 
 function failure(result: Exclude<SendResult, { kind: "accepted" }>): Response {

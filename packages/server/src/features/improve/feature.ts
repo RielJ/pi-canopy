@@ -7,8 +7,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type CreatedThreadResponse } from "@pi-canopy/shared/api/endpoints";
-import type { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
@@ -57,16 +56,6 @@ function startResponse(result: StartResult): Response {
       return exhaustive;
     }
   }
-}
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
 }
 
 export function createImproveFeature(options: ImproveFeatureOptions): ServerFeature {
