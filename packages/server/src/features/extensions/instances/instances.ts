@@ -78,6 +78,8 @@ export type ThreadInstance = {
 export type ExtensionInstances = {
   /** The dispatcher: install it in the registry and select it by default. */
   readonly extension: Extension;
+  /** The tool names the dispatcher registered at start; a tool not in it needs a restart (F19). */
+  readonly toolNames: ReadonlySet<string>;
   /**
    * The conversation's instance, created at run start. Hooks, sections and tools call it; marks the
    * thread as running until `runEnded`. `undefined` after `dispose()`.
@@ -398,5 +400,5 @@ export async function createExtensionInstances(
     sections: [{ key: EXTENSIONS_DISPATCHER, tag: false, render: renderSection }],
   });
 
-  return { extension, forThread, runEnded, dispose };
+  return { extension, toolNames: new Set(tools.keys()), forThread, runEnded, dispose };
 }

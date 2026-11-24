@@ -208,6 +208,31 @@ describe("GET /projects/:id/extensions", () => {
 
     expect((await callApi(booted, "GET", "/projects/nope/extensions")).status).toBe(404);
   });
+
+  it("flags an enabled extension whose tools came after the server started (F19)", async () => {
+    await installGlobal("supported.js");
+    const booted = await boot();
+    const target = join(home, ".pi", "agent", "extensions");
+    await copyFile(LIFECYCLE_FIXTURE, join(target, "lifecycle.js"));
+    const project = await addProject(booted, "repo-late", {
+      "global:supported": true,
+      "global:lifecycle": true,
+    });
+    const off = await addProject(booted, "repo-late-off");
+
+    const listed = ListExtensionsResponseSchema.parse(
+      (await callApi(booted, "GET", `/projects/${project.id}/extensions`)).json,
+    ).extensions;
+    expect(Object.fromEntries(listed.map((e) => [e.id, e.toolsNeedRestart]))).toEqual({
+      "global:supported": undefined,
+      "global:lifecycle": true,
+    });
+
+    const offList = ListExtensionsResponseSchema.parse(
+      (await callApi(booted, "GET", `/projects/${off.id}/extensions`)).json,
+    ).extensions;
+    expect(offList.every((e) => e.toolsNeedRestart === undefined)).toBe(true);
+  });
 });
 
 describe("runs with pi extensions", () => {

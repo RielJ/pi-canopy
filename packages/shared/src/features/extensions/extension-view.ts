@@ -20,6 +20,9 @@ export type ExtensionLevel = z.infer<typeof ExtensionLevelSchema>;
  * One extension as Settings shows it (FR-E1–E3).
  * - `enabled`: the effective switch for the project (`isExtensionEnabled`).
  * - `skipped`: the skipped API calls the recorder saw (FR-E6), such as `registerCommand`.
+ * - `toolsNeedRestart`: `true` when the extension is enabled and registers tools the server did not
+ *   load at start (F19). Its hooks and prompt section run; its tools need a server restart.
+ *   Absent otherwise.
  */
 export const ExtensionViewSchema = z.object({
   id: ExtensionIdSchema,
@@ -28,5 +31,6 @@ export const ExtensionViewSchema = z.object({
   enabled: z.boolean(),
   level: ExtensionLevelSchema,
   skipped: z.array(z.string()),
+  toolsNeedRestart: z.literal(true).optional(),
 });
 export type ExtensionView = z.infer<typeof ExtensionViewSchema>;

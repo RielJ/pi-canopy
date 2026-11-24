@@ -20,7 +20,8 @@ const LEVELS = {
 
 /**
  * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (off by default), its
- * support level and the calls the recorder skipped.
+ * support level and the calls the recorder skipped. An enabled extension whose tools the server
+ * did not load at start says a restart loads them (F19).
  */
 export function ExtensionsSection({
   projectId,
@@ -71,7 +72,14 @@ export function ExtensionsSection({
                   </Badge>
                 </>
               }
-              details={<Skipped extension={extension} />}
+              details={
+                <>
+                  <Skipped extension={extension} />
+                  {extension.toolsNeedRestart ? (
+                    <p className="text-xs text-foreground">Restart the server to load its tools.</p>
+                  ) : null}
+                </>
+              }
               state={switchState({ kind: "extensions", name: extension.id, global, project })}
               onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
               onReset={
