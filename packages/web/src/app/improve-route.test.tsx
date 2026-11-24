@@ -1,0 +1,244 @@
+import { improveMockState, MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
+import { TINY_PNG } from "@/mocks/thread-fixtures";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { renderApp } from "./render-app";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+const NOW = Date.now();
+
+function improveThread(
+  id: string,
+  fields: Partial<ChatListItem> & Pick<ChatListItem, "title" | "status">,
+): ChatListItem {
+  return {
+    id,
+    rootId: MOCK_IMPROVE_ROOT_ID,
+    parentId: MOCK_IMPROVE_ROOT_ID,
+    kind: "side_quest",
+    mode: "build",
+    lifecycle: "active",
+    archived: false,
+    messageCount: 2,
+    dependsOn: [],
+    pulledFrom: [],
+    settings: defaultRunSettingsView(),
+    lastActivityAt: NOW,
+    ...fields,
+  };
+}
+
+const HEAD = improveThread(MOCK_IMPROVE_ROOT_ID, {
+  kind: "head",
+  parentId: null,
+  title: "Improve pi-canopy",
+  status: { kind: "idle" },
+});
+
+/** Mixed statuses, deliberately out of order. */
+const THREADS: ChatListItem[] = [
+  HEAD,
+  improveThread("t-done", {
+    title: "Done change",
+    status: { kind: "done" },
+    lastActivityAt: NOW - 1_000,
+  }),
+  improveThread("t-old", {
+    title: "Old open change",
+    status: { kind: "needs_you", cause: "ask_user" },
+    lastActivityAt: NOW - 60_000,
+  }),
+  improveThread("t-dropped", {
+    title: "Dropped change",
+    status: { kind: "dropped" },
+    lastActivityAt: NOW,
+  }),
+  improveThread("t-new", {
+    title: "New open change",
+    mode: "discuss",
+    messageCount: 1,
+    status: { kind: "building" },
+    lastActivityAt: NOW - 10_000,
+  }),
+];
+
+function configured(rootId: string | null = null) {
+  return improveMockState({ repoPath: "/code/pi-canopy", rootId });
+}
+
+describe("Improve page", () => {
+  it("asks for a repo path, shows the server's error inline, then saves", async () => {
+    const improve = improveMockState();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+    server = app.server;
+
+    expect(await screen.findByText("Point Improve at a pi-canopy checkout")).toBeInTheDocument();
+    const input = screen.getByLabelText("Repo path");
+    await userEvent.type(input, "/tmp/not-a-repo");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("/tmp/not-a-repo is not a git repository.")).toBeInTheDocument();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "/code/pi-canopy");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByLabelText("Change description")).toBeInTheDocument();
+    expect(improve.configs).toEqual(["/tmp/not-a-repo", "/code/pi-canopy"]);
+    expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
+  });
+
+  it("Start sends text, images and mode, then opens the new thread", async () => {
+    const improve = configured();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+    server = app.server;
+
+    const text = await screen.findByLabelText("Change description");
+    const start = screen.getByRole("button", { name: "Start" });
+    expect(start).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Build" })).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.type(text, "Make the nav sticky{Shift>}{Enter}{/Shift}with a shadow");
+    const png = new File([Uint8Array.from(atob(TINY_PNG), (c) => c.charCodeAt(0))], "shot.png", {
+      type: "image/png",
+    });
+    await userEvent.upload(screen.getByLabelText("Image files"), png);
+    expect(await screen.findByRole("img", { name: "shot.png" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Discuss" }));
+    await userEvent.click(start);
+
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toMatch(/^\/improve\/t\/improve-1-/),
+    );
+    expect(improve.starts).toHaveLength(1);
+    expect(improve.starts[0]).toMatchObject({
+      text: "Make the nav sticky\nwith a shadow",
+      mode: "discuss",
+      images: [{ mimeType: "image/png", data: TINY_PNG }],
+    });
+    expect(improve.rootId).toBe(MOCK_IMPROVE_ROOT_ID);
+  });
+
+  it("removes an attached image", async () => {
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve: configured() } });
+    server = app.server;
+    await screen.findByLabelText("Change description");
+    const png = new File([Uint8Array.from(atob(TINY_PNG), (c) => c.charCodeAt(0))], "a.png", {
+      type: "image/png",
+    });
+    await userEvent.upload(screen.getByLabelText("Image files"), png);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove a.png" }));
+    expect(screen.queryByRole("img", { name: "a.png" })).not.toBeInTheDocument();
+  });
+
+  it("Cmd+Enter starts in Build mode by default", async () => {
+    const improve = configured();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve } });
+    server = app.server;
+
+    const text = await screen.findByLabelText("Change description");
+    await userEvent.type(text, "Faster graph layout{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(app.router.state.location.pathname).toMatch(/^\/improve\/t\//));
+    expect(improve.starts[0]).toMatchObject({ text: "Faster graph layout", mode: "build" });
+  });
+
+  it("lists Improve threads open first, newest first, with Done and Dropped dimmed", async () => {
+    const app = renderApp({
+      path: "/improve",
+      api: {
+        signedIn: true,
+        improve: configured(MOCK_IMPROVE_ROOT_ID),
+        threads: THREADS,
+        roots: [],
+      },
+    });
+    server = app.server;
+
+    const list = await screen.findByRole("list", { name: "Improve threads" });
+    const rows = within(list).getAllByRole("link");
+    expect(rows.map((row) => row.querySelector(".line-clamp-1")?.textContent)).toEqual([
+      "New open change",
+      "Old open change",
+      "Dropped change",
+      "Done change",
+    ]);
+    expect(rows.map((row) => row.hasAttribute("data-settled"))).toEqual([false, false, true, true]);
+    const first = within(rows[0] ?? list);
+    expect(first.getByText("1 message")).toBeInTheDocument();
+    expect(first.getByText("Building")).toBeInTheDocument();
+    expect(rows[0]).toHaveAttribute("href", "/improve/t/t-new");
+    expect(within(rows[1] ?? list).getByText("2 messages")).toBeInTheDocument();
+  });
+
+  it("shows the empty state when the Improve root has no threads", async () => {
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve: configured(MOCK_IMPROVE_ROOT_ID), threads: [HEAD] },
+    });
+    server = app.server;
+    expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
+    expect(screen.getByText("Describe a change above.")).toBeInTheDocument();
+  });
+});
+
+describe("Improve chat and nav", () => {
+  const api = {
+    signedIn: true,
+    improve: configured(MOCK_IMPROVE_ROOT_ID),
+    threads: THREADS,
+    roots: [],
+  };
+
+  it("opens the chat in the Improve tab with a back arrow and the restart note", async () => {
+    const app = renderApp({ path: "/improve/t/t-done", api });
+    server = app.server;
+
+    expect(await screen.findByRole("heading", { name: "Done change" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
+    expect(await screen.findByText("Restart pi-canopy to use this change.")).toBeInTheDocument();
+    const main = screen.getByRole("navigation", { name: "Main" });
+    expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "Back to Improve" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe("/improve"));
+  });
+
+  it("shows no restart note on an open thread", async () => {
+    const app = renderApp({ path: "/improve/t/t-new", api });
+    server = app.server;
+    expect(await screen.findByRole("heading", { name: "New open change" })).toBeInTheDocument();
+    expect(screen.queryByText("Restart pi-canopy to use this change.")).not.toBeInTheDocument();
+  });
+
+  it("badges the Improve nav item with running, queued and needs-you threads", async () => {
+    const app = renderApp({
+      path: "/tracker",
+      api: {
+        ...api,
+        threads: [
+          ...THREADS,
+          improveThread("t-queued", { title: "Queued", status: { kind: "queued", position: 1 } }),
+          improveThread("t-idle", { title: "Idle", status: { kind: "idle" } }),
+        ],
+      },
+    });
+    server = app.server;
+    const main = await screen.findByRole("navigation", { name: "Main" });
+    // Building, Needs you and Queued; Done, Dropped, Idle and the HEAD don't count.
+    expect(await within(main).findByRole("link", { name: "Improve, 3 active" })).toHaveAttribute(
+      "href",
+      "/improve",
+    );
+  });
+});

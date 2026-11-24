@@ -165,6 +165,19 @@ const nextRoute = createRoute({
   component: lazyRouteComponent(() => import("./next-route"), "NextRoute"),
 });
 
+const improveRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/improve",
+  component: lazyRouteComponent(() => import("./improve-route"), "ImproveRoute"),
+});
+
+/** W13.4: the chat view inside the Improve tab. The same thread also opens at `/r/…/t/…`. */
+const improveChatRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/improve/t/$threadId",
+  component: lazyRouteComponent(() => import("./improve-chat-route"), "ImproveChatRoute"),
+});
+
 const threadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/r/$rootId/t/$threadId",
@@ -179,6 +192,8 @@ const routeTree = rootRoute.addChildren([
     rootDetailRoute,
     trackerRoute,
     nextRoute,
+    improveRoute,
+    improveChatRoute,
     threadRoute,
   ]),
 ]);

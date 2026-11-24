@@ -5,12 +5,14 @@ import { planTranscripts } from "./plan-transcripts";
 import { sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
+import { seedImprove } from "./improve-mock";
 
 /**
  * Dev-only mock of the server API (`just mock`, which sets `VITE_MSW=1`). Starts signed in with
  * sample data; a sent message gets a canned reply streamed over `/ws`.
  * `/pair#ott=dev` also works, to try the pairing flow. Load any page with `?data=worst` to add the
  * worst-case root (`/r/worst-case`): 40 branches, long and non-Latin titles, long paths.
+ * `?improve=empty` or `?improve=sample` sets up the Improve tab (W13).
  */
 export async function startMockWorker(): Promise<void> {
   const now = Date.now();
@@ -26,6 +28,11 @@ export async function startMockWorker(): Promise<void> {
     data.forkGroups.push(worst.group);
     Object.assign(data.summaries, worst.summaries);
   }
+  const improveScenario = new URLSearchParams(window.location.search).get("improve");
+  const improve =
+    improveScenario === "empty" || improveScenario === "sample"
+      ? seedImprove(data, improveScenario, now)
+      : undefined;
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],
@@ -35,6 +42,7 @@ export async function startMockWorker(): Promise<void> {
     buildQueueMs: 8_000,
     ...data,
     threadPlans: plans.threadPlans,
+    improve,
   });
   await setupWorker(...mock.handlers, ...fileHandlers()).start({
     onUnhandledFrame: "bypass",

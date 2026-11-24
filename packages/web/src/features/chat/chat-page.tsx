@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
+import { ChatTopBar, useThreadItem, type ChatBack } from "./header/chat-top-bar";
 import { ChatDropzone } from "./composer/composer";
 import {
   BuildButton,
@@ -51,7 +51,18 @@ const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
  * The chat for one thread (spec §1): the outline, the transcript kept live over the sync socket,
  * and the composer.
  */
-export function ChatPage({ threadId }: { threadId: string }) {
+export function ChatPage({
+  threadId,
+  rootId,
+  back,
+  titleNote,
+}: {
+  threadId: string;
+  /** The thread's root when the route has no `$rootId` param (Improve). */
+  rootId?: string;
+  back?: ChatBack;
+  titleNote?: ReactNode;
+}) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
   const notice = STATUS_TEXT[status];
@@ -63,6 +74,9 @@ export function ChatPage({ threadId }: { threadId: string }) {
       <ChatBody
         key={threadId}
         threadId={threadId}
+        rootId={rootId}
+        back={back}
+        titleNote={titleNote}
         sync={sync}
         outlineOpen={outlineOpen}
         onOutlineOpenChange={setOutlineOpen}
@@ -90,12 +104,18 @@ const EMPTY_IDS: readonly string[] = [];
 
 function ChatBody({
   threadId,
+  rootId: rootIdProp,
+  back,
+  titleNote,
   sync,
   notice,
   outlineOpen,
   onOutlineOpenChange,
 }: {
   threadId: string;
+  rootId: string | undefined;
+  back: ChatBack | undefined;
+  titleNote: ReactNode;
   sync: ThreadSync;
   notice: ReactNode;
   outlineOpen: boolean;
@@ -103,7 +123,8 @@ function ChatBody({
 }) {
   const [nav] = useState(createTranscriptNav);
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
-  const { rootId = threadId } = useParams({ strict: false });
+  const params = useParams({ strict: false });
+  const rootId = rootIdProp ?? params.rootId ?? threadId;
   const groups = useThreadForks(threadId);
   const hash = useLocation({ select: (location) => location.hash });
   const banner = composerBanner(groups);
@@ -196,6 +217,8 @@ function ChatBody({
                 threadId={threadId}
                 rootId={rootId}
                 notice={notice}
+                back={back}
+                titleNote={titleNote}
                 leading={
                   outlineOpen ? null : (
                     <Button

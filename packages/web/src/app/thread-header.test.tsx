@@ -254,6 +254,15 @@ describe("thread header", () => {
     expect(await crumbs().findByRole("link", { name: "Syntax only" })).toBeVisible();
   });
 
+  // `back` and `titleNote` are opt-in (the Improve chat passes them; improve-route.test.tsx).
+  it("has no back arrow under /r/…", async () => {
+    open("match");
+    expect(
+      await screen.findByRole("heading", { name: "Map pattern matching in match" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
+  });
+
   it("says Build (queued) in the placeholder and subline of a build thread", async () => {
     const app = open("guards");
     await pushGraph(
