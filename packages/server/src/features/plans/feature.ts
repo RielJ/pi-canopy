@@ -3,6 +3,7 @@
  * `POST /plans/:id/launch`, `/discard` and `/restore`, validated with the shared `apiRoutes`
  * schemas. It is listed after `threads`, whose plan store, branch service and projection it uses.
  */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
 import {
   apiRoutes,
@@ -12,6 +13,11 @@ import {
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import {
+  createFeatureLauncher,
+  type EnabledExtensions,
+} from "@/features/feature-roots/launch/feature-launch";
+import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createPlanService, type PlanResult } from "./plan-service";
 import { planView, planViews } from "./plan-views";
@@ -31,15 +37,33 @@ const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
 
 export function createPlansFeature({
   threads,
+  projects,
+  enabledExtensions,
 }: {
   threads: Pick<ThreadsFeature, "plans" | "branches" | "projection">;
+  /** The project registry; feature roots read the project's base branch from it (FR-I6). */
+  projects?: () => Pick<ProjectService, "get">;
+  /** The project's enabled extensions, stamped on each feature node (FR-E8). */
+  enabledExtensions?: EnabledExtensions;
 }): ServerFeature {
   return {
     name: "plans",
-    routes({ api }) {
+    routes({ api, harness }) {
       const plans = threads.plans();
       const projection = threads.projection();
-      const service = createPlanService({ plans, projection, branches: threads.branches() });
+      const features = createFeatureLauncher({
+        harness,
+        projection,
+        projects: projects?.(),
+        enabledExtensions,
+        context: BACKGROUND_CONTEXT,
+      });
+      const service = createPlanService({
+        plans,
+        projection,
+        branches: threads.branches(),
+        features,
+      });
 
       function respond(result: PlanResult): Response {
         switch (result.kind) {

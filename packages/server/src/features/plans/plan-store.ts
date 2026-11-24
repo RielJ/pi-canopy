@@ -4,7 +4,7 @@
  * current; `subscribe` hears the thread whose plans changed.
  */
 import type { Context } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
 import { type Plan, PlanSchema } from "@pi-canopy/shared/threads/plan";
 import { PlanDocs, PlanIndex } from "./plan-docs";
 
@@ -18,8 +18,11 @@ export type PlanStore = {
   all(): readonly Plan[];
   /** Writes `plan` unless a plan with its id exists; returns the stored plan (replay-safe). */
   create(plan: Plan): Promise<Plan>;
-  /** Replaces a stored plan. Call it inside `exclusive`. */
-  put(plan: Plan): Promise<Plan>;
+  /**
+   * Replaces a stored plan. Call it inside `exclusive`. `within` runs in the same commit, e.g. the
+   * driver's wave count at Launch (FR-I7).
+   */
+  put(plan: Plan, within?: (tx: Tx) => Promise<void>): Promise<Plan>;
   /** Runs `run` after every earlier `exclusive` run: a read-check-write never interleaves. */
   exclusive<R>(run: () => Promise<R>): Promise<R>;
   /** Hears the `threadId` of every changed plan. Returns the unsubscribe. */
@@ -60,7 +63,7 @@ export function createPlanStore({
     return next;
   }
 
-  async function write(plan: Plan): Promise<Plan> {
+  async function write(plan: Plan, within?: (tx: Tx) => Promise<void>): Promise<Plan> {
     const checked = PlanSchema.parse(plan);
     const isNew = !plans.has(checked.id);
     await harness.commit(async (tx) => {
@@ -70,6 +73,7 @@ export function createPlanStore({
         const index = await tx.doc(PlanIndex);
         if (!index.planIds.includes(checked.id)) index.planIds.push(checked.id);
       }
+      await within?.(tx);
     }, context);
     plans.set(checked.id, checked);
     for (const listener of listeners) listener(checked.threadId);
