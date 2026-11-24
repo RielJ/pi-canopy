@@ -18,7 +18,7 @@ export function ResolveIntegration({ threadId }: { threadId: string }) {
     <Alert
       role="region"
       aria-label="Integration conflict"
-      className="rounded-none border-x-0 border-t-0 px-4"
+      className="mx-auto mt-3 w-[calc(100%-2rem)] max-w-[calc(48rem-2rem)]"
     >
       <GitMergeIcon aria-hidden />
       <AlertTitle>Merge into the feature branch has a conflict</AlertTitle>

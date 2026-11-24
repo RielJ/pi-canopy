@@ -40,8 +40,11 @@ export function FeatureRootStrip({
 }) {
   const actions = useFeatureRootActions(rootId);
   return (
-    <section aria-label="Feature branch" className="border-b bg-card px-4 py-3">
-      <FeatureRootDetails feature={feature} actions={actions} />
+    <section aria-label="Feature branch" className="border-b bg-card">
+      {/* The chat column's width, so the strip lines up with the top bar and the transcript. */}
+      <div className="mx-auto w-full max-w-3xl px-4 py-3">
+        <FeatureRootDetails feature={feature} actions={actions} />
+      </div>
     </section>
   );
 }
