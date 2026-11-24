@@ -30,6 +30,7 @@ Status: **installed** (in `package.json`), **pick** (install when its slice star
 | Open browser | `open` | 11.0.4 | 238.5M | later | |
 | Diff | `diff` | 9.0.0 | 203.1M | later (M4) | Diff view, if `git diff` output is not enough |
 | Recall search | none | | | rejected | Vendored condensed-milk `recall.ts` does exact id/grep; `fuse.js`/`minisearch` are fuzzy, wrong semantics |
+| Skill install staging | `skills` (vercel-labs) | 1.9.0 | 5.8M | installed (INST.0b) | `resolveSource` + `installSkills` stage a skill source into a temp folder before canopy moves it into `.pi/skills` (install spec FR-8). Run with `telemetry: false`. Package installs use pi's own `DefaultPackageManager`, no new dependency |
 
 ## Web
 
