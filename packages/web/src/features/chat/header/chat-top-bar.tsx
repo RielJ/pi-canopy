@@ -42,6 +42,7 @@ export function ChatTopBar({
   leading,
   back,
   titleNote,
+  statusInSubline = false,
 }: {
   threadId: string;
   rootId: string;
@@ -52,10 +53,12 @@ export function ChatTopBar({
   back?: ChatBack;
   /** Under the title and subline, e.g. Improve's restart note. */
   titleNote?: ReactNode;
+  /** End the subline with the thread's status instead of its execution (Improve, W13.4). */
+  statusInSubline?: boolean;
 }) {
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
-  const subline = useSubline(live, thread);
+  const subline = useSubline(live, thread, statusInSubline);
   const tagPanel = usePanelState();
   const tags = {
     threadId,
@@ -106,16 +109,19 @@ export function ChatTopBar({
 
 /**
  * W10.6: `model · Mode · execution`, plus `about <short sha>` on a root. Model and mode come from the
- * live graph node; the list item fills in the mode until the graph lists the thread.
+ * live graph node; the list item fills in the mode until the graph lists the thread. With
+ * `withStatus` the status replaces the execution (W13.4).
  */
 function useSubline(
   live: GraphNode | undefined,
   thread: ChatListItem | undefined,
+  withStatus: boolean,
 ): string | undefined {
   const isRoot = (live?.kind ?? thread?.kind) === "head";
   const { data: roots } = useRoots({ enabled: isRoot });
   const mode = live?.mode ?? thread?.mode;
   if (mode === undefined) return undefined;
+  const status = withStatus ? (live?.status ?? thread?.status) : undefined;
   const baseShortSha = isRoot
     ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
     : undefined;
@@ -123,6 +129,7 @@ function useSubline(
     model: live?.modelShortName ?? null,
     mode,
     buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+    ...(status === undefined ? {} : { status }),
     ...(baseShortSha === undefined ? {} : { baseShortSha }),
   });
 }

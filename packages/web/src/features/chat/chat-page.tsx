@@ -56,12 +56,15 @@ export function ChatPage({
   rootId,
   back,
   titleNote,
+  statusInSubline = false,
 }: {
   threadId: string;
   /** The thread's root when the route has no `$rootId` param (Improve). */
   rootId?: string;
   back?: ChatBack;
   titleNote?: ReactNode;
+  /** The header subline ends with the status, not the execution (Improve, W13.4). */
+  statusInSubline?: boolean;
 }) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
@@ -77,6 +80,7 @@ export function ChatPage({
         rootId={rootId}
         back={back}
         titleNote={titleNote}
+        statusInSubline={statusInSubline}
         sync={sync}
         outlineOpen={outlineOpen}
         onOutlineOpenChange={setOutlineOpen}
@@ -107,6 +111,7 @@ function ChatBody({
   rootId: rootIdProp,
   back,
   titleNote,
+  statusInSubline,
   sync,
   notice,
   outlineOpen,
@@ -116,6 +121,7 @@ function ChatBody({
   rootId: string | undefined;
   back: ChatBack | undefined;
   titleNote: ReactNode;
+  statusInSubline: boolean;
   sync: ThreadSync;
   notice: ReactNode;
   outlineOpen: boolean;
@@ -219,6 +225,7 @@ function ChatBody({
                 notice={notice}
                 back={back}
                 titleNote={titleNote}
+                statusInSubline={statusInSubline}
                 leading={
                   outlineOpen ? null : (
                     <Button

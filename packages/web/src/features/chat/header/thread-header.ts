@@ -1,6 +1,7 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { formatThreadStatus, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
 /**
  * The open thread's ancestry from the root's HEAD down to the thread itself (W10.1), from the root
@@ -67,21 +68,27 @@ const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Bui
 
 /**
  * The header subline (W10.6): `model · Mode · execution`, plus `about <short SHA>` on a root.
- * A thread with no model yet leaves the model out.
+ * An Improve chat (W13.4) passes `status`, which takes the execution's place:
+ * `model · Mode · status`. A thread with no model yet leaves the model out.
  */
 export function headerSubline({
   model,
   mode,
   buildExecution,
+  status,
   baseShortSha,
 }: {
   model: string | null;
   mode: ThreadMode;
   buildExecution: BuildExecution;
+  /** The thread's status, shown instead of the execution (Improve chats only). */
+  status?: ThreadStatus;
   /** The root's abbreviated base commit; only a root passes it. */
   baseShortSha?: string;
 }): string {
-  const parts = [model, MODE_LABEL[mode], executionOf(mode, buildExecution)];
+  const third =
+    status === undefined ? executionOf(mode, buildExecution) : formatThreadStatus(status);
+  const parts = [model, MODE_LABEL[mode], third];
   if (baseShortSha !== undefined && baseShortSha !== "") parts.push(`about ${baseShortSha}`);
   return parts.filter((part) => part !== null && part !== "").join(" · ");
 }
