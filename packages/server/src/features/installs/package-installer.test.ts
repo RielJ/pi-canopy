@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PackagePreview } from "@pi-canopy/shared/installs/install";
@@ -199,4 +199,135 @@ describe("install", () => {
     expect(await exists(join(globalTarget.piDir, "npm"))).toBe(false);
     expect((await listPackageRecords(globalTarget.piDir)).size).toBe(0);
   }, 60_000);
+});
+
+async function installVersion(source: string, target: ResolvedTarget): Promise<void> {
+  const staged = await preview(source, target);
+  await installer.install({ staged, target, picks: undefined, scriptsAllowed: false });
+}
+
+describe("updates", () => {
+  beforeAll(async () => {
+    await registry.publish({
+      name: "pi-versions",
+      version: "1.0.0",
+      packageJson: { pi: { skills: ["./skills"] } },
+      files: { "skills/x/SKILL.md": SKILL },
+    });
+    await registry.publish({
+      name: "pi-versions",
+      version: "2.0.0",
+      packageJson: { pi: { skills: ["./skills"] }, scripts: { postinstall: MARKER_SCRIPT } },
+      files: { "skills/x/SKILL.md": SKILL },
+    });
+  }, 120_000);
+
+  it("lists recorded packages with a newer latest, and skips current ones", async () => {
+    await installVersion("npm:pi-versions@1.0.0", globalTarget);
+    await installVersion("npm:pi-demo", globalTarget);
+    expect(await installer.checkUpdates(globalTarget)).toEqual({
+      updates: [
+        { ref: { kind: "package", source: "npm:pi-versions" }, current: "1.0.0", latest: "2.0.0" },
+      ],
+      failed: [],
+    });
+  }, 120_000);
+
+  it("previews a diff, applies it in place and keeps a filtered settings entry", async () => {
+    await installVersion("npm:pi-versions@1.0.0", projectTarget);
+    const settingsPath = join(projectTarget.piDir, "settings.json");
+    const filtered = { packages: [{ source: "npm:pi-versions@1.0.0", skills: [] }] };
+    await writeFile(settingsPath, JSON.stringify(filtered));
+
+    const ref = { kind: "package", source: "npm:pi-versions" } as const;
+    const staged = await installer.previewUpdate({
+      ref,
+      target: projectTarget,
+      previewId: "u1",
+      expiresAt: 1,
+    });
+    expect(staged.preview).toMatchObject({ ref, from: "1.0.0", to: "2.0.0" });
+    expect(staged.preview.diff).toContain('-  "version": "1.0.0"');
+    expect(staged.preview.diff).toContain('+  "version": "2.0.0"');
+    expect(staged.preview.diff).toContain(`+    "postinstall": ${JSON.stringify(MARKER_SCRIPT)}`);
+
+    const outcome = await installer.applyUpdate({
+      staged,
+      target: projectTarget,
+      scriptsAllowed: false,
+    });
+    expect(outcome.toolsNeedRestart).toBe(false);
+    expect(await readJson(settingsPath)).toEqual({
+      packages: [{ source: "npm:pi-versions@2.0.0", skills: [] }],
+    });
+    const packageDir = join(projectTarget.piDir, "npm", "node_modules", "pi-versions");
+    expect(await readJson(join(packageDir, "package.json"))).toMatchObject({ version: "2.0.0" });
+    expect(await exists(join(packageDir, "ran.txt"))).toBe(false);
+    expect((await listPackageRecords(projectTarget.piDir)).get("npm:pi-versions")).toMatchObject({
+      source: "npm:pi-versions@2.0.0",
+      version: "2.0.0",
+    });
+  }, 120_000);
+
+  it("restores the previous version when an update fails", async () => {
+    await registry.publish({ name: "pi-flaky", version: "1.0.0" });
+    await installVersion("npm:pi-flaky", globalTarget);
+    await registry.publish({
+      name: "pi-flaky",
+      version: "1.1.0",
+      packageJson: { dependencies: { "pi-missing-dependency": "1.0.0" } },
+    });
+    const ref = { kind: "package", source: "npm:pi-flaky" } as const;
+    const staged = await installer.previewUpdate({
+      ref,
+      target: globalTarget,
+      previewId: "u2",
+      expiresAt: 1,
+    });
+    expect(staged.preview.to).toBe("1.1.0");
+    await expect(
+      installer.applyUpdate({ staged, target: globalTarget, scriptsAllowed: false }),
+    ).rejects.toMatchObject({ code: "install_failed" });
+    expect(await readJson(join(globalTarget.piDir, "settings.json"))).toMatchObject({
+      packages: ["npm:pi-flaky@1.0.0"],
+    });
+    const packageJson = join(globalTarget.piDir, "npm", "node_modules", "pi-flaky", "package.json");
+    expect(await readJson(packageJson)).toMatchObject({ version: "1.0.0" });
+    expect((await listPackageRecords(globalTarget.piDir)).get("npm:pi-flaky")).toMatchObject({
+      version: "1.0.0",
+    });
+  }, 120_000);
+});
+
+describe("uninstall", () => {
+  it("removes the package, its settings entry and record, and reports extensions", async () => {
+    await installVersion("npm:pi-demo", globalTarget);
+    const result = await installer.uninstall({
+      ref: { kind: "package", source: "npm:pi-demo" },
+      target: globalTarget,
+    });
+    expect(result).toEqual({ toolsNeedRestart: true });
+    expect(await readJson(join(globalTarget.piDir, "settings.json"))).toMatchObject({
+      packages: [],
+    });
+    expect(await exists(join(globalTarget.piDir, "npm", "node_modules", "pi-demo"))).toBe(false);
+    expect((await listPackageRecords(globalTarget.piDir)).size).toBe(0);
+  }, 120_000);
+
+  it("refuses a package canopy did not install", async () => {
+    await expect(
+      installer.uninstall({
+        ref: { kind: "package", source: "npm:pi-demo" },
+        target: globalTarget,
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      installer.previewUpdate({
+        ref: { kind: "package", source: "npm:pi-demo" },
+        target: globalTarget,
+        previewId: "u4",
+        expiresAt: 1,
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
 });

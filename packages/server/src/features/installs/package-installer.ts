@@ -16,11 +16,15 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import {
+  type AvailableUpdate,
   INSTALL_OUTPUT_TAIL_MAX,
+  type InstallRef,
   type InstallTarget,
   type PackagePreview,
   type PackageProvides,
+  type UpdatePreview,
 } from "@pi-canopy/shared/installs/install";
+import { createTwoFilesPatch } from "diff";
 import {
   type InstallOutcome,
   InstallError,
@@ -32,6 +36,7 @@ import {
   type FetchLike,
   fetchVersionDoc,
   fetchWeeklyDownloads,
+  type NpmSource,
   NPM_DOWNLOADS_URL,
   NPM_REGISTRY_URL,
   type PackageVersionDoc,
@@ -40,8 +45,15 @@ import {
   pinnedSource,
   RegistryError,
   repositoryUrl,
+  updateDiffDoc,
 } from "./package-manifest";
-import { scopeDirs, setPackageRecord, unversionedSource } from "./records";
+import {
+  listPackageRecords,
+  type PackageRecord,
+  scopeDirs,
+  setPackageRecord,
+  unversionedSource,
+} from "./records";
 
 const run = promisify(execFile);
 
@@ -69,6 +81,34 @@ type StagedPackage = {
   readonly version: string;
   readonly provides: PackageProvides;
 };
+
+type StagedUpdate = {
+  readonly name: string;
+  readonly version: string;
+  /** Reinstalled when the update fails (FR-30). */
+  readonly previous: PackageRecord;
+};
+
+function refKey(ref: InstallRef): string {
+  return ref.kind === "package" ? ref.source : ref.name;
+}
+
+/** What a package folder provides, counted with pi's own resolver. */
+async function providesAt(packageDir: string): Promise<PackageProvides> {
+  const resolver = new DefaultPackageManager({
+    cwd: packageDir,
+    agentDir: packageDir,
+    settingsManager: SettingsManager.inMemory(),
+    commandOutput: "capture",
+  });
+  const resolved = await resolver.resolveExtensionSources([packageDir], { temporary: true });
+  return {
+    extensions: resolved.extensions.length,
+    skills: resolved.skills.length,
+    prompts: resolved.prompts.length,
+    themes: resolved.themes.length,
+  };
+}
 
 /** pi's `projectTrusted` option is set: the user picked the project in canopy. */
 function piScope(target: ResolvedTarget): { local: boolean; scope: "project" | "user" } {
@@ -120,6 +160,27 @@ export function createPackageInstaller(options: PackageInstallerOptions = {}): P
   const now = options.now ?? Date.now;
   const agentDir = scopeDirs({ scope: "global", homeDir: options.homeDir }).piDir;
   const stagedData = new WeakMap<Staged<PackagePreview>, StagedPackage>();
+  const stagedUpdates = new WeakMap<Staged<UpdatePreview>, StagedUpdate>();
+
+  /** The record behind `ref`; `conflict` when canopy did not install it (FR-24, FR-28). */
+  async function recordFor(
+    ref: InstallRef,
+    target: ResolvedTarget,
+  ): Promise<{ record: PackageRecord; parsed: NpmSource }> {
+    if (ref.kind !== "package") {
+      throw new InstallError({ code: "bad_request", message: "Not a package" });
+    }
+    const key = unversionedSource(ref.source);
+    const record = (await listPackageRecords(target.piDir)).get(key);
+    const parsed = parseNpmSource(key);
+    if (record === undefined || parsed === undefined) {
+      throw new InstallError({
+        code: "conflict",
+        message: `${key} was not installed by canopy; manage it with pi`,
+      });
+    }
+    return { record, parsed };
+  }
 
   function npm(args: readonly string[], cwd: string) {
     const [command, ...leading] = npmCommand;
@@ -181,24 +242,7 @@ export function createPackageInstaller(options: PackageInstallerOptions = {}): P
           : undefined;
       if (filename === undefined) throw new Error(`npm pack: unexpected output ${stdout}`);
       await run("tar", ["-xzf", join(dir, filename), "-C", dir]);
-      const resolver = new DefaultPackageManager({
-        cwd: dir,
-        agentDir: dir,
-        settingsManager: SettingsManager.inMemory(),
-        commandOutput: "capture",
-      });
-      const resolved = await resolver.resolveExtensionSources([join(dir, "package")], {
-        temporary: true,
-      });
-      return {
-        dir,
-        provides: {
-          extensions: resolved.extensions.length,
-          skills: resolved.skills.length,
-          prompts: resolved.prompts.length,
-          themes: resolved.themes.length,
-        },
-      };
+      return { dir, provides: await providesAt(join(dir, "package")) };
     } catch (error) {
       await rm(dir, { recursive: true, force: true });
       throw new InstallError({
@@ -210,17 +254,21 @@ export function createPackageInstaller(options: PackageInstallerOptions = {}): P
   }
 
   /**
-   * FR-12, FR-14, FR-30: `installAndPersist`; on failure `removeAndPersist` the same source and
-   * scope, and delete the scope's `npm/` folder when this install created it.
+   * FR-12, FR-14, FR-30: `installAndPersist`. pi replaces a matching settings entry in place, so
+   * an update keeps a filtered entry's filters (FR-26). On failure: an update reinstalls
+   * `previous`; a new install is removed again with `removeAndPersist`, and the scope's `npm/`
+   * folder is deleted when this install created it.
    */
   async function installPinned({
     source,
     target,
     scriptsAllowed,
+    previous,
   }: {
     source: string;
     target: ResolvedTarget;
     scriptsAllowed: boolean;
+    previous?: PackageRecord;
   }): Promise<string> {
     const { local, scope } = piScope(target);
     const { manager, settings } = managerFor(target, scriptsAllowed);
@@ -236,8 +284,14 @@ export function createPackageInstaller(options: PackageInstallerOptions = {}): P
       return path;
     } catch (error) {
       try {
-        await manager.removeAndPersist(source, { local });
-        await settings.flush();
+        if (previous === undefined) {
+          await manager.removeAndPersist(source, { local });
+          await settings.flush();
+        } else {
+          const restore = managerFor(target, previous.scriptsAllowed);
+          await restore.manager.installAndPersist(previous.source, { local });
+          await restore.settings.flush();
+        }
       } catch {
         // The install failure below is the error the user needs; rollback is best effort.
       }
@@ -333,17 +387,128 @@ export function createPackageInstaller(options: PackageInstallerOptions = {}): P
       };
     },
 
-    async checkUpdates() {
-      throw new InstallError({ code: "bad_request", message: "Not implemented" });
+    /** FR-25: canopy-recorded packages whose `latest` differs from the recorded version. */
+    async checkUpdates(target) {
+      const updates: AvailableUpdate[] = [];
+      const failed: { ref: InstallRef; message: string }[] = [];
+      const records = [...(await listPackageRecords(target.piDir))];
+      await Promise.all(
+        records.map(async ([key, record]) => {
+          const ref: InstallRef = { kind: "package", source: key };
+          const parsed = parseNpmSource(key);
+          if (parsed === undefined) {
+            failed.push({ ref, message: `Unsupported package source ${key}` });
+            return;
+          }
+          try {
+            const latest = await fetchVersionDoc({
+              fetch: fetchImpl,
+              registryUrl,
+              name: parsed.name,
+              version: undefined,
+            });
+            if (latest.version !== record.version) {
+              updates.push({ ref, current: record.version, latest: latest.version });
+            }
+          } catch (error) {
+            failed.push({ ref, message: error instanceof Error ? error.message : String(error) });
+          }
+        }),
+      );
+      const byKey = (a: { ref: InstallRef }, b: { ref: InstallRef }) =>
+        refKey(a.ref).localeCompare(refKey(b.ref));
+      return { updates: updates.toSorted(byKey), failed: failed.toSorted(byKey) };
     },
-    async previewUpdate() {
-      throw new InstallError({ code: "bad_request", message: "Not implemented" });
+
+    /** FR-26: a unified diff of the version, `pi` manifest, dependencies and scripts. */
+    async previewUpdate({ ref, target, previewId, expiresAt }) {
+      const { record, parsed } = await recordFor(ref, target);
+      const [current, latest] = await Promise.all([
+        readDoc(parsed.name, record.version),
+        readDoc(parsed.name, undefined),
+      ]);
+      if (latest.version === record.version) {
+        throw new InstallError({
+          code: "conflict",
+          message: `${parsed.name} is already at ${record.version}`,
+        });
+      }
+      const diff = createTwoFilesPatch(
+        `${parsed.name}@${current.version}`,
+        `${parsed.name}@${latest.version}`,
+        updateDiffDoc(current),
+        updateDiffDoc(latest),
+      );
+      const preview: UpdatePreview = {
+        previewId,
+        ref: { kind: "package", source: unversionedSource(record.source) },
+        target: publicTarget(target),
+        from: record.version,
+        to: latest.version,
+        diff,
+        expiresAt,
+      };
+      const staged: Staged<UpdatePreview> = { preview, dispose: async () => {} };
+      stagedUpdates.set(staged, { name: latest.name, version: latest.version, previous: record });
+      return staged;
     },
-    async applyUpdate() {
-      throw new InstallError({ code: "bad_request", message: "Not implemented" });
+
+    async applyUpdate({ staged, target, scriptsAllowed }) {
+      const data = stagedUpdates.get(staged);
+      if (data === undefined) {
+        throw new InstallError({ code: "not_found", message: "The preview has expired" });
+      }
+      const source = pinnedSource(data);
+      const path = await installPinned({
+        source,
+        target,
+        scriptsAllowed,
+        previous: data.previous,
+      });
+      try {
+        await writeRecord({ target, source, version: data.version, scriptsAllowed });
+      } catch (error) {
+        const restore = managerFor(target, data.previous.scriptsAllowed);
+        await restore.manager
+          .installAndPersist(data.previous.source, { local: piScope(target).local })
+          .catch(() => undefined);
+        await restore.settings.flush();
+        throw new InstallError({
+          code: "install_failed",
+          message: `Recording ${source} failed`,
+          outputTail: outputTail(error),
+        });
+      }
+      const provides = await providesAt(path);
+      return {
+        installed: [{ kind: "package", name: data.name, scope: target.scope, path }],
+        toolsNeedRestart: provides.extensions > 0,
+      };
     },
-    async uninstall() {
-      throw new InstallError({ code: "bad_request", message: "Not implemented" });
+
+    /** FR-27, FR-28: only packages canopy recorded; pi removes the folder and settings entry. */
+    async uninstall({ ref, target }) {
+      const { record } = await recordFor(ref, target);
+      const { local, scope } = piScope(target);
+      const { manager, settings } = managerFor(target, false);
+      const path = manager.getInstalledPath(record.source, scope);
+      const provides = path === undefined ? undefined : await providesAt(path);
+      try {
+        await manager.removeAndPersist(record.source, { local });
+        await settings.flush();
+      } catch (error) {
+        throw new InstallError({
+          code: "install_failed",
+          message: `Removing ${record.source} failed`,
+          outputTail: outputTail(error),
+        });
+      }
+      await setPackageRecord({
+        piDir: target.piDir,
+        key: unversionedSource(record.source),
+        record: undefined,
+      });
+      return { toolsNeedRestart: (provides?.extensions ?? 0) > 0 };
     },
   };
 }
