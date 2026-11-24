@@ -167,6 +167,8 @@ export async function createExtensionInstances(
 ): Promise<ExtensionInstances> {
   const { catalog, enabledFor, log, postSystemEntry, idleMs = DEFAULT_IDLE_MS } = input;
   const slots = new Map<string, Slot>();
+  // Idle instances still shutting down, by thread: the next instance starts after it (F24).
+  const retiring = new Map<string, Promise<void>>();
   const loader = createFreshLoader();
   let closed = false;
 
@@ -210,7 +212,12 @@ export async function createExtensionInstances(
     const threadId = String(conversationId);
     const slot = slots.get(threadId);
     if (slot === undefined) {
-      const created: Slot = { conversationId, running: true, current: open(threadId, undefined) };
+      const pending = retiring.get(threadId);
+      const current =
+        pending === undefined
+          ? open(threadId, undefined)
+          : pending.then(() => open(threadId, undefined));
+      const created: Slot = { conversationId, running: true, current };
       slots.set(threadId, created);
       return created.current;
     }
@@ -226,7 +233,15 @@ export async function createExtensionInstances(
   async function retire(threadId: string, slot: Slot): Promise<void> {
     if (slots.get(threadId) !== slot || slot.running) return;
     slots.delete(threadId);
-    await (await slot.current)?.shutdown();
+    const done = (async () => (await slot.current)?.shutdown())()
+      .catch((error: unknown) =>
+        log(`extensions for thread ${threadId}: shutdown failed: ${errorText(error)}`),
+      )
+      .finally(() => {
+        if (retiring.get(threadId) === done) retiring.delete(threadId);
+      });
+    retiring.set(threadId, done);
+    await done;
   }
 
   function runEnded(threadId: string): void {
@@ -237,11 +252,7 @@ export async function createExtensionInstances(
       for (const one of instance?.adapted ?? []) one.endRun(slot.conversationId);
     });
     clearTimeout(slot.timer);
-    slot.timer = setTimeout(() => {
-      retire(threadId, slot).catch((error: unknown) =>
-        log(`extensions for thread ${threadId}: shutdown failed: ${errorText(error)}`),
-      );
-    }, idleMs);
+    slot.timer = setTimeout(() => void retire(threadId, slot), idleMs);
     slot.timer.unref();
   }
 
@@ -249,6 +260,7 @@ export async function createExtensionInstances(
     closed = true;
     const all = [...slots.values()];
     slots.clear();
+    await Promise.all(retiring.values());
     for (const slot of all) {
       clearTimeout(slot.timer);
       try {
