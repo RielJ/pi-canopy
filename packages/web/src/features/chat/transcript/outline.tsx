@@ -162,7 +162,10 @@ export function Outline({
   );
 }
 
-/** The outline on a phone: a left sheet. A pick closes the sheet first, then scrolls. */
+/**
+ * The outline on a phone: an icon button in the chat header that opens a left sheet, so it never
+ * covers transcript text. A pick closes the sheet first, then scrolls.
+ */
 export function OutlineSheet({
   store,
   className,
@@ -179,12 +182,15 @@ export function OutlineSheet({
       <SheetTrigger asChild>
         <Button
           type="button"
-          variant="secondary"
-          size="sm"
-          className={cn("rounded-full shadow-sm", className)}
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Outline"
+          className={cn(
+            "shrink-0 text-muted-foreground first:-ml-2 pointer-coarse:size-10",
+            className,
+          )}
         >
           <ListTreeIcon aria-hidden />
-          Outline
         </Button>
       </SheetTrigger>
       <SheetContent
@@ -221,28 +227,27 @@ export function OutlineSheet({
 }
 
 /**
- * Floating over the transcript, just above the composer: the phone's outline button and, while
- * the reader is scrolled up, "↓ Latest". While Latest shows, the bar sits on a band of page
- * colour that fades upward, so scrolled text passes under the band, never under a button.
+ * Floating over the transcript, just above the composer, while the reader is scrolled up:
+ * "↓ Latest" on a band of page colour that fades upward, so scrolled text passes under the band,
+ * never under a button. At the bottom nothing shows, so nothing covers the last message.
  */
-export function JumpBar({ store }: { store: StoreApi<ThreadState> }) {
+export function JumpBar() {
   const nav = useRequiredNav();
   const atBottom = useStore(nav.store, (state) => state.atBottom);
   return (
     <div
       data-band={atBottom ? undefined : ""}
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-full mx-auto flex w-full max-w-3xl items-center justify-between px-4 pb-2 [&>*]:pointer-events-auto",
+        "pointer-events-none absolute inset-x-0 bottom-full mx-auto flex w-full max-w-3xl items-center justify-center px-4 pb-2 [&>*]:pointer-events-auto",
         !atBottom && "bg-linear-to-t from-background from-65% to-transparent pt-5",
       )}
     >
-      <OutlineSheet store={store} className="lg:hidden" />
       {atBottom ? null : (
         <Button
           type="button"
           variant="secondary"
           size="sm"
-          className="absolute left-1/2 -translate-x-1/2 rounded-full shadow-sm"
+          className="rounded-full shadow-sm"
           onClick={nav.scrollToLatest}
         >
           <ArrowDownIcon aria-hidden />

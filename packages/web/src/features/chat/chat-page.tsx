@@ -35,7 +35,7 @@ import {
   openBranchCount,
 } from "./composer/composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./header/origin-notice";
-import { JumpBar, Outline } from "./transcript/outline";
+import { JumpBar, Outline, OutlineSheet } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
@@ -106,7 +106,7 @@ export function ChatPage({
 
 /**
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position. On a
- * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the jump bar.
+ * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the header.
  */
 /** A stable empty `pulledFrom` while the thread list loads. */
 const EMPTY_IDS: readonly string[] = [];
@@ -162,14 +162,18 @@ function ChatBody({
     <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>
       <TranscriptNavContext value={nav}>
         <FileViewerProvider threadId={threadId}>
+          {/* With the outline open the chat column stays centred on the page and the outline
+              sits right beside it: the side columns share the spare width, and the left one is
+              never narrower than the outline. */}
           <div
             className={cn(
               "flex flex-1",
-              outlineOpen && "lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]",
+              outlineOpen &&
+                "lg:grid lg:grid-cols-[minmax(16rem,1fr)_minmax(0,50rem)_minmax(0,1fr)]",
             )}
           >
             {outlineOpen ? (
-              <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start flex-col overflow-hidden py-4 pr-2 pl-4 lg:flex">
+              <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] w-64 self-start justify-self-end flex-col overflow-hidden py-4 pr-2 pl-4 lg:flex">
                 <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
               </aside>
             ) : null}
@@ -177,7 +181,7 @@ function ChatBody({
               threadId={threadId}
               store={sync.store}
               projectId={params.projectId}
-              above={<JumpBar store={sync.store} />}
+              above={<JumpBar />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               startable={canStartBranch(thread)}
               // `position` is set only while the status is `queued`.
@@ -236,18 +240,21 @@ function ChatBody({
                 path={path}
                 executionInSubline={executionInSubline}
                 leading={
-                  outlineOpen ? null : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="hidden text-muted-foreground lg:inline-flex"
-                      aria-label="Show outline"
-                      onClick={() => onOutlineOpenChange(true)}
-                    >
-                      <PanelLeftOpenIcon />
-                    </Button>
-                  )
+                  <>
+                    <OutlineSheet store={sync.store} className="lg:hidden" />
+                    {outlineOpen ? null : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="hidden shrink-0 text-muted-foreground lg:-ml-2 lg:inline-flex"
+                        aria-label="Show outline"
+                        onClick={() => onOutlineOpenChange(true)}
+                      >
+                        <PanelLeftOpenIcon />
+                      </Button>
+                    )}
+                  </>
                 }
               />
               <FeatureRootChatBar threadId={threadId} rootId={rootId} />

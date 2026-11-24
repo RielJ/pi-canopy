@@ -265,6 +265,18 @@ describe("Transcript", () => {
     ]);
   });
 
+  it("leaves zero figures out of the usage footer", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadView({ entries: [userEntry(1, "hi")], docs: {} }));
+    await renderTranscript(sync, "hi");
+    const reply = assistantMessage({
+      content: [{ type: "text", text: "Done." }],
+      usage: { output: 12 },
+    });
+    act(() => sync.applyOps([["p", ["entries"], 1, 0, [assistantEntry(2, reply)]]]));
+    expect(await screen.findByLabelText("Usage")).toHaveTextContent(/^\S+ · 12 out$/);
+  });
+
   it("collapses tool blocks by default and expands them on click", async () => {
     const user = userEvent.setup();
     const sync = createThreadSync("t1");
