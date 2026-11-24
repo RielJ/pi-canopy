@@ -6,7 +6,7 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { ImagePlusIcon, XIcon } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { useDropzone } from "react-dropzone";
 import TextareaAutosize from "react-textarea-autosize";
 import { useImageDraft } from "./image-draft";
@@ -16,9 +16,11 @@ import { useStartImprove } from "./queries";
  * FR-I1: describe a feature for this project. Images arrive like in the chat composer (FR-34):
  * a drop anywhere on the card, a paste into it (the dropzone handles both), or the picker. Start,
  * or Cmd/Ctrl+Enter, calls `POST /projects/:id/improve` and opens the new driver. Every driver
- * starts in Discuss (FR-I2), so there is no mode toggle.
+ * starts in Discuss (FR-I2), so there is no mode toggle; the hint under the card says so. An
+ * error takes the hint's place, so the textarea's description is always the line on screen.
  */
 export function ImproveComposer({ projectId }: { projectId: string }) {
+  const hintId = useId();
   const navigate = useNavigate();
   const start = useStartImprove(projectId);
   const requestIdFor = useRequestId();
@@ -100,9 +102,10 @@ export function ImproveComposer({ projectId }: { projectId: string }) {
         <input {...getInputProps({ "aria-label": "Image files" })} />
         <TextareaAutosize
           aria-label="Change description"
+          aria-describedby={hintId}
           placeholder="Describe a feature to build…"
-          className="max-h-[50vh] min-h-24 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
-          minRows={3}
+          className="max-h-[50vh] min-h-16 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          minRows={2}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
@@ -132,8 +135,12 @@ export function ImproveComposer({ projectId }: { projectId: string }) {
           </div>
         ) : null}
       </div>
-      {error === undefined ? null : (
-        <p role="alert" className="text-xs text-destructive">
+      {error === undefined ? (
+        <p id={hintId} className="px-1 text-xs text-pretty text-muted-foreground">
+          Start opens a planning chat. Nothing is built until you approve.
+        </p>
+      ) : (
+        <p id={hintId} role="alert" className="px-1 text-xs text-destructive">
           {error}
         </p>
       )}

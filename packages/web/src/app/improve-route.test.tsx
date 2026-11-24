@@ -87,7 +87,9 @@ describe("Improve page", () => {
     });
     server = app.server;
 
-    expect(await screen.findByLabelText("Change description")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Change description")).toHaveAccessibleDescription(
+      "Start opens a planning chat. Nothing is built until you approve.",
+    );
     expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Repo path")).not.toBeInTheDocument();
