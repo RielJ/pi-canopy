@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
 import { apiRequest } from "@/lib/api/client";
 import { useRequestId } from "@/lib/use-request-id";
@@ -55,7 +56,31 @@ export function useResolveIntegration(threadId: string) {
         body: {},
         requestId: requestId({ threadId }),
       }),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toast.success("Merged into the feature branch");
+      return refresh();
+    },
+  });
+}
+
+/**
+ * "Let agent resolve" (FR-M2): the node's agent resolves the conflict in the integration worktree;
+ * when its run ends the server runs the "I resolved it" check.
+ */
+export function useAgentResolveIntegration(threadId: string) {
+  const refresh = useRefreshRoots();
+  const requestId = useRequestId();
+  return useMutation({
+    mutationFn: () =>
+      apiRequest("agentResolveIntegration", {
+        params: { id: threadId },
+        body: {},
+        requestId: requestId({ threadId, agent: true }),
+      }),
+    onSuccess: () => {
+      toast.success("Agent started on the conflict");
+      return refresh();
+    },
   });
 }
 

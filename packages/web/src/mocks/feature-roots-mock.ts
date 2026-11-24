@@ -1,4 +1,6 @@
 import {
+  AgentResolveIntegrationRequestSchema,
+  AgentResolveIntegrationResponseSchema,
   CleanupFeatureRequestSchema,
   MergeFeatureRequestSchema,
   ResolveIntegrationRequestSchema,
@@ -223,6 +225,24 @@ export function featureRootsHandlers({
       );
       onChanged(thread.rootId);
       return HttpResponse.json(ResolveIntegrationResponseSchema.parse({ sha: "5eed1e5" }));
+    }),
+
+    // FR-M2 "Let agent resolve": the node's own agent takes the conflict; the mock only answers.
+    http.post("/api/threads/:id/agent-resolve-integration", async ({ request, params }) => {
+      await wait();
+      const body = AgentResolveIntegrationRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const thread = state.threads.find((t) => t.id === String(params.id));
+      if (
+        thread === undefined ||
+        thread.status.kind !== "needs_you" ||
+        thread.status.cause !== "merge_conflict"
+      ) {
+        return apiError(404, "not_found", "No open integration conflict.");
+      }
+      return HttpResponse.json(
+        AgentResolveIntegrationResponseSchema.parse({ threadId: thread.id }),
+      );
     }),
   ];
 }

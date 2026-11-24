@@ -1,18 +1,21 @@
-import { GitMergeIcon } from "lucide-react";
+import { BotIcon, GitMergeIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api/errors";
-import { useResolveIntegration } from "./queries";
+import { useAgentResolveIntegration, useResolveIntegration } from "./queries";
 
 /**
  * FR-M2: a build node whose branch conflicted with the feature branch is Needs you. **I resolved
  * it** asks the server to commit the merge in the integration worktree; a 409 names the files that
- * are still unmerged. On success the node leaves Needs you and this notice goes away. "Let agent
- * resolve" is not built yet.
+ * are still unmerged. On success the node leaves Needs you and this notice goes away. **Let agent
+ * resolve** starts the node's agent on the conflict instead; its run ends with the same check.
  */
 export function ResolveIntegration({ threadId }: { threadId: string }) {
   const resolve = useResolveIntegration(threadId);
+  const agent = useAgentResolveIntegration(threadId);
+  const busy = resolve.isPending || agent.isPending;
+  const error = resolve.error ?? agent.error;
   return (
     // A standing notice, not an interruption: `region`, so it is not announced on every visit.
     <Alert
@@ -28,17 +31,44 @@ export function ResolveIntegration({ threadId }: { threadId: string }) {
           <Button
             type="button"
             size="lg"
-            disabled={resolve.isPending || resolve.isSuccess}
+            disabled={busy || resolve.isSuccess}
             aria-busy={resolve.isPending || undefined}
             className="pointer-coarse:h-10"
-            onClick={() => resolve.mutate()}
+            onClick={() => {
+              agent.reset();
+              resolve.mutate();
+            }}
           >
             {resolve.isPending ? <Spinner data-icon="inline-start" /> : null}I resolved it
           </Button>
+          <Button
+            type="button"
+            size="lg"
+            variant="outline"
+            disabled={busy || resolve.isSuccess || agent.isSuccess}
+            aria-busy={agent.isPending || undefined}
+            className="pointer-coarse:h-10"
+            onClick={() => {
+              resolve.reset();
+              agent.mutate();
+            }}
+          >
+            {agent.isPending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <BotIcon data-icon="inline-start" aria-hidden />
+            )}
+            Let agent resolve
+          </Button>
         </div>
-        {resolve.isError ? (
+        {agent.isSuccess ? (
+          <p className="text-muted-foreground">
+            The agent is resolving the conflict. When it finishes, the merge is checked again.
+          </p>
+        ) : null}
+        {error !== null ? (
           <p role="alert" className="break-words text-destructive">
-            {errorMessage(resolve.error)}
+            {errorMessage(error)}
           </p>
         ) : null}
       </AlertDescription>
