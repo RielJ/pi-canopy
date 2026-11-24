@@ -17,7 +17,7 @@ import { createBranchService } from "./branches";
 import { createThreadsFeature, type ThreadsFeature } from "../feature";
 import { ensureOpenGroup } from "./fork-groups";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "../testing";
-import { BranchRequests, ForksDocs, SideQuestBriefs } from "../thread-docs";
+import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "../thread-docs";
 
 const ctx = BACKGROUND_CONTEXT;
 let dir: string;
@@ -384,6 +384,45 @@ describe("POST /threads/:id/branches (Add branch, FR-11)", () => {
       });
     }
     expect(booted.threads.projection().threads()).toHaveLength(2);
+  });
+});
+
+describe("addBranch tags, autoStart and planId (W12.2)", () => {
+  it("writes the given tags, auto-start and plan; without tags it copies the parent's", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const { harness } = booted.server;
+    const projection = booted.threads.projection();
+    await harness.commit(async (tx) => {
+      const seed = projection.thread(rootId)?.doc;
+      if (seed === undefined) throw new Error("no root row");
+      (await tx.doc(ThreadDocs, rootId, seed)).tags = ["auth"];
+    }, ctx);
+    await vi.waitFor(() => expect(projection.thread(rootId)?.doc.tags).toEqual(["auth"]));
+    const branches = createBranchService({ harness, projection, context: ctx });
+    const add = (requestId: string, extra: object) =>
+      branches.addBranch({
+        parentId: rootId,
+        requestId,
+        title: "T",
+        brief: "b",
+        mode: "build",
+        ...extra,
+      });
+
+    const launched = await add("l1", { tags: ["db"], autoStart: true, planId: "p1" });
+    const plain = await add("l2", {});
+    if (launched.kind !== "created" || plain.kind !== "created") throw new Error("not created");
+    await vi.waitFor(() => expect(projection.thread(plain.threadId)).toBeDefined());
+    expect(projection.thread(launched.threadId)?.doc).toMatchObject({
+      tags: ["db"],
+      autoStart: true,
+      planId: "p1",
+    });
+    const plainDoc = projection.thread(plain.threadId)?.doc;
+    expect(plainDoc?.tags).toEqual(["auth"]);
+    expect(plainDoc).not.toHaveProperty("autoStart");
+    expect(plainDoc).not.toHaveProperty("planId");
   });
 });
 
