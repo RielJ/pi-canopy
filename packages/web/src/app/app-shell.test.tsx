@@ -1,5 +1,6 @@
 import { sampleData } from "@/mocks/fixtures";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
@@ -68,5 +69,80 @@ describe("the header nav", () => {
     ["/r/root-canopy/t/t-router", "Chats"],
   ])("marks only the current section's link on %s", async (path, label) => {
     expect(await currentNavLinks(path)).toEqual([label]);
+  });
+
+  it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
+    expect(await currentNavLinks("/p/p-canopy/settings")).toEqual([]);
+    // The app header is the first banner; the settings page may render its own.
+    const [header] = screen.getAllByRole("banner");
+    expect(header?.querySelector("span.text-lg")?.textContent).toBe("Settings");
+  });
+});
+
+function openApp(path: string) {
+  const data = sampleData(Date.now());
+  const app = renderApp({
+    path,
+    api: { signedIn: true, roots: data.roots, threads: data.threads },
+  });
+  server = app.server;
+  return app;
+}
+
+describe("the ⋯ menu (FR-U1)", () => {
+  it("lists the status card rows and the actions", async () => {
+    const user = userEvent.setup();
+    openApp("/p/p-canopy/tracker");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    const menu = await screen.findByRole("dialog", { name: "Menu" });
+    expect(within(menu).getByRole("heading", { name: "pi-canopy" })).toBeTruthy();
+    // The status rows fill from `/status` and the project settings.
+    expect(await within(menu).findByText("dev")).toBeTruthy();
+    for (const label of ["Project", "Server", "Runs", "Queue", "Version", "Model"]) {
+      expect(within(menu).getByText(label, { selector: "dt" })).toBeTruthy();
+    }
+    expect(await within(menu).findByText("79027907")).toBeTruthy();
+    expect(within(menu).getByText(/^\d+ queued · \d+\/\d+$/)).toBeTruthy();
+    const actions = within(menu).getByRole("navigation", { name: "Menu actions" });
+    expect(
+      [...actions.querySelectorAll("a, button")].map(
+        (row) => row.querySelector(".font-medium")?.textContent,
+      ),
+    ).toEqual([
+      "Switch project",
+      "Project settings",
+      "Project config",
+      "Add project",
+      "Archived chats",
+    ]);
+    expect(within(actions).getByText("projects/pi-canopy.json")).toBeTruthy();
+    expect(
+      within(actions)
+        .getByRole("link", { name: /Project config/ })
+        .getAttribute("href"),
+    ).toBe("/p/p-canopy/settings?section=config");
+  });
+
+  it("closes on Escape", async () => {
+    const user = userEvent.setup();
+    openApp("/p/p-canopy");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    expect(await screen.findByRole("dialog", { name: "Menu" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+  });
+
+  it("switches to the same page under the picked project (FR-U4)", async () => {
+    const user = userEvent.setup();
+    const { router } = openApp("/p/p-canopy/tracker");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    const menu = await screen.findByRole("dialog", { name: "Menu" });
+    await user.click(within(menu).getByRole("button", { name: /Switch project/ }));
+    const list = await within(menu).findByRole("list", { name: "Projects" });
+    const current = within(list).getByRole("button", { current: true });
+    expect(current.textContent).toContain("pi-canopy");
+    await user.click(within(list).getByRole("button", { name: /^Ship/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship/tracker"));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
   });
 });

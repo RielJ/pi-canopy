@@ -209,16 +209,23 @@ const threadRoute = createRoute({
   component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 
-export interface SettingsSearch {
+interface SettingsSearch {
   tab?: "global";
+  /** `config` focuses the raw JSON editor (FR-U1 "Project config"). */
+  section?: "config";
 }
 
-/** Project settings, or global settings with `?tab=global` (FR-U1 "Project settings"). */
+/**
+ * Project settings, or global settings with `?tab=global` (FR-U1 "Project settings");
+ * `?section=config` focuses the config editor (FR-U1 "Project config").
+ */
 const settingsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/settings",
-  validateSearch: (search: Record<string, unknown>): SettingsSearch =>
-    search.tab === "global" ? { tab: "global" } : {},
+  validateSearch: (search: Record<string, unknown>): SettingsSearch => ({
+    ...(search.tab === "global" ? { tab: "global" } : {}),
+    ...(search.section === "config" ? { section: "config" } : {}),
+  }),
   component: lazyRouteComponent(() => import("./settings-route-page"), "SettingsRoutePage"),
 });
 
