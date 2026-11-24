@@ -1,0 +1,278 @@
+/**
+ * The adapter against a real pi-durable harness on SQLite with the scripted provider: fixtures in
+ * `../testing/fixtures` are loaded by pi's own loader, adapted, and installed in the registry.
+ */
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ToolResultMessage } from "@earendil-works/pi-ai";
+import {
+  type Conversation,
+  createRegistry,
+  defineExtension,
+  defineTool,
+  type Harness,
+  type Storage,
+} from "@earendil-works/pi-durable";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
+import {
+  answer,
+  callTools,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+  toolResultTexts,
+} from "@/lib/durable/testing/scripted-provider";
+import { loadExtensionAt } from "../recorder/record";
+import { adaptExtension, type AdaptedExtension, INTERRUPTED_TEXT } from "./adapt";
+
+const ctx = BACKGROUND_CONTEXT;
+const fixtures = join(import.meta.dirname, "..", "testing", "fixtures");
+const CRASH_CHILD = join(import.meta.dirname, "../../../lib/durable/testing/crash-child.mjs");
+
+let dir: string;
+const open: Harness[] = [];
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "canopy-adapt-"));
+});
+
+afterEach(async () => {
+  for (const harness of open.splice(0)) await harness.close(ctx);
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** A plain host tool, so hook-only fixtures have a call to guard. */
+const echo = defineTool({
+  name: "echo",
+  description: "Echo the text.",
+  parameters: { type: "object", properties: { text: { type: "string" } } },
+  execute: async (args) => ({
+    output: [{ type: "text", text: `echo ${z.object({ text: z.string() }).parse(args).text}` }],
+  }),
+});
+
+type Posted = { conversationId: number; extensionId: string; text: string };
+
+type Setup = {
+  readonly adapted: AdaptedExtension[];
+  readonly logs: string[];
+  readonly posted: Posted[];
+  readonly provider: ScriptedProvider;
+  readonly harness: Harness;
+  readonly storage: Storage;
+};
+
+async function setup(names: readonly string[]): Promise<Setup> {
+  const logs: string[] = [];
+  const posted: Posted[] = [];
+  const provider = createScriptedProvider();
+  const registry = createRegistry();
+  registry.install(defineExtension({ name: "host", tools: [echo] }));
+  const adapted: AdaptedExtension[] = [];
+  for (const name of names) {
+    const loaded = await loadExtensionAt(join(fixtures, name));
+    if (loaded.error !== undefined) throw new Error(loaded.error);
+    for (const extension of loaded.extensions) {
+      const one = adaptExtension({
+        extension,
+        extensionId: name,
+        cwd: dir,
+        log: (line) => logs.push(line),
+        postSystemEntry: (entry) => {
+          posted.push(entry);
+        },
+      });
+      await one.onSessionStart();
+      registry.install(one.extension);
+      adapted.push(one);
+    }
+  }
+  const { harness, storage } = await openSqliteHarness({
+    path: join(dir, "harness.sqlite"),
+    options: { models: provider.models, registry },
+    context: ctx,
+  });
+  open.push(harness);
+  return { adapted, logs, posted, provider, harness, storage };
+}
+
+async function run(conversation: Conversation, content: string): Promise<void> {
+  const submission = await conversation.submit({ type: "input", content }, ctx);
+  const settled = await submission.wait(ctx);
+  if (settled.status !== "done") throw new Error(`run did not finish: ${JSON.stringify(settled)}`);
+}
+
+async function toolResults(conversation: Conversation): Promise<ToolResultMessage[]> {
+  const page = await conversation.entries({ order: "ascending" }, 100, undefined, ctx);
+  return page.items.flatMap((entry) => {
+    const message = entry.model?.[0];
+    return message?.role === "toolResult" ? [message] : [];
+  });
+}
+
+/** How the model reads a Harness diagnostic (a block, an interruption). */
+function harness(message: string): string {
+  return `<harness>\n[error] ${message}\n</harness>`;
+}
+
+function text(message: ToolResultMessage | undefined): string {
+  return (message?.content ?? []).flatMap((c) => (c.type === "text" ? [c.text] : [])).join("");
+}
+
+async function start(s: Setup): Promise<Conversation> {
+  s.harness.resume();
+  return s.harness.root(ctx, { agent: { model: s.provider.model } });
+}
+
+describe("adaptExtension", () => {
+  it("runs an extension tool and blocks a call its tool_call hook rejects (supported.js)", async () => {
+    const s = await setup(["supported.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(
+      callTools(toolCall("fixture_count", { text: "a" }, "c1")),
+      callTools(toolCall("fixture_count", { text: "forbidden" }, "c2")),
+      callTools(toolCall("fixture_count", { text: "b" }, "c3")),
+      answer("done"),
+    );
+    await run(conversation, "count");
+
+    const results = await toolResults(conversation);
+    expect(results.map((r) => [r.toolCallId, text(r), r.isError])).toEqual([
+      ["c1", "count=1 text=a", false],
+      ["c2", harness("Tool call blocked: fixture says no"), true],
+      ["c3", "count=2 text=b", false],
+    ]);
+    expect(s.posted).toEqual([]);
+  });
+
+  it("denies ctx.ui.confirm, so the guard blocks without hanging (guard.js)", async () => {
+    const s = await setup(["guard.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(callTools(toolCall("echo", { text: "hi" }, "c1")), answer("done"));
+    await run(conversation, "echo");
+
+    const [result] = await toolResults(conversation);
+    expect([text(result), result?.isError]).toEqual([
+      harness("Tool call blocked: guard denied"),
+      true,
+    ]);
+    expect(s.logs).toEqual([
+      "extension guard.js: skipped ctx.ui.confirm (resolved false) (not supported on the server)",
+    ]);
+  }, 5_000);
+
+  it("disables a throwing extension for the run, posts a system entry, and finishes (throws.js)", async () => {
+    const s = await setup(["throws.js", "supported.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(
+      callTools(toolCall("echo", { text: "one" }, "c1")),
+      callTools(toolCall("fixture_count", { text: "forbidden" }, "c2")),
+      answer("done"),
+    );
+    await run(conversation, "echo, then count");
+
+    const posted = {
+      conversationId: conversation.id,
+      extensionId: "throws.js",
+      text: "Extension throws.js threw in tool_call and is disabled for the rest of this run: fixture hook failed",
+    };
+    // One entry for two calls: the second call skipped the disabled hook. supported.js still ran.
+    expect((await toolResults(conversation)).map(text)).toEqual([
+      "echo one",
+      harness("Tool call blocked: fixture says no"),
+    ]);
+    expect(s.posted).toEqual([posted]);
+
+    // The next run starts with the extension enabled again.
+    s.provider.enqueue(callTools(toolCall("echo", { text: "three" }, "c3")), answer("done"));
+    await run(conversation, "echo again");
+    expect((await toolResults(conversation)).map(text).at(-1)).toBe("echo three");
+    expect(s.posted).toEqual([posted, posted]);
+    expect(s.adapted[1]?.isDisabled(conversation.id)).toBe(false);
+  });
+
+  it("adds a before_agent_start section, applies context, and logs skipped APIs once (hooks.js)", async () => {
+    const s = await setup(["hooks.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(answer("one"), answer("two"));
+    await run(conversation, "first");
+    await run(conversation, "second");
+
+    const [first] = s.provider.requests;
+    const serialized = JSON.stringify(first?.messages);
+    expect(serialized).toContain("FIXTURE RULES");
+    expect(first?.messages.at(-1)).toMatchObject({ role: "user", content: "FIXTURE NOTE" });
+    expect(s.logs).toEqual([
+      "extension hooks.js: skipped registerCommand(fixture) (not supported on the server)",
+      "extension hooks.js: skipped ctx.ui.notify (not supported on the server)",
+    ]);
+  });
+
+  it("fires session_start and session_shutdown without a session (FR-E5)", async () => {
+    const loaded = await loadExtensionAt(join(fixtures, "supported.js"));
+    const [extension] = loaded.extensions;
+    if (extension === undefined) throw new Error("not loaded");
+    const adapted = adaptExtension({
+      extension,
+      extensionId: "supported.js",
+      cwd: dir,
+      log: () => {},
+      postSystemEntry: () => {},
+    });
+    await expect(adapted.onSessionStart()).resolves.toBeUndefined();
+    await expect(adapted.onSessionShutdown()).resolves.toBeUndefined();
+    expect(adapted.tools.map((tool) => tool.name)).toEqual(["fixture_count"]);
+  });
+});
+
+/** Run crash-child.mjs until its `gate` tool starts, then SIGKILL it. */
+async function crashMidToolCall(dbPath: string): Promise<void> {
+  const child = spawn(process.execPath, [CRASH_CHILD, dbPath, "unsafe"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  const exited = new Promise<NodeJS.Signals | number | null>((resolve) => {
+    child.on("exit", (code, signal) => resolve(signal ?? code));
+  });
+  await new Promise<void>((resolve, reject) => {
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+      if (stdout.includes("STARTED\n")) resolve();
+    });
+    void exited.then((how) => reject(new Error(`child exited early (${how}): ${stderr}`)));
+  });
+  child.kill("SIGKILL");
+  expect(await exited).toBe("SIGKILL");
+}
+
+describe("FR-E9 interrupted extension tool call", () => {
+  it("resumes with the interrupted text and does not rerun the tool", async () => {
+    await crashMidToolCall(join(dir, "harness.sqlite"));
+    const s = await setup(["interrupt.js"]);
+    s.provider.enqueue(answer("final"));
+    const root = await s.harness.root(ctx);
+    const record = await s.storage.submissionByRequest(root.id, "crash-1", ctx);
+    if (record?.status !== "placed") throw new Error(`expected a placed input: ${record?.status}`);
+
+    s.harness.resume();
+    const settled = await (await s.harness.submission(record.id, ctx))?.wait(ctx);
+
+    expect(settled?.status).toBe("done");
+    const [result] = await toolResults(root);
+    // `GATE-RERUN` would mean the tool ran again.
+    expect([text(result), result?.isError]).toEqual([harness(INTERRUPTED_TEXT), true]);
+    const [request] = s.provider.requests;
+    expect(request === undefined ? [] : toolResultTexts(request)).toEqual([
+      harness(INTERRUPTED_TEXT),
+    ]);
+  }, 20_000);
+});
