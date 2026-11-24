@@ -16,7 +16,11 @@ import { InstallError } from "./install-error";
 import { refLabel } from "./install-ref";
 import { useUninstall } from "./manage-queries";
 
-/** Uninstall on a canopy-installed row, with a confirmation dialog (W6, FR-27, FR-28). */
+/**
+ * Uninstall on a canopy-installed row, with a confirmation dialog (W6, FR-27, FR-28). The row
+ * button is outline with red text, so a list of installs is not a column of red buttons; the
+ * dialog's confirm button keeps the destructive fill.
+ */
 export function UninstallButton({ item, target }: { item: InstallRef; target: InstallTarget }) {
   const [open, setOpen] = useState(false);
   const label = refLabel(item);
@@ -24,9 +28,9 @@ export function UninstallButton({ item, target }: { item: InstallRef; target: In
     <>
       <Button
         type="button"
-        variant="destructive"
+        variant="outline"
         size="sm"
-        className="h-11 md:h-7"
+        className="h-11 text-destructive hover:text-destructive aria-expanded:text-destructive md:h-7"
         aria-label={`Uninstall ${label}`}
         onClick={() => setOpen(true)}
       >
