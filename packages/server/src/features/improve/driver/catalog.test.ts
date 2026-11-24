@@ -1,6 +1,6 @@
 import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
 import { describe, expect, it } from "vitest";
-import { checkDriverPlan, type DriverCatalog, driverCatalog } from "./catalog";
+import { checkDriverPlan, type DriverCatalog, driverCatalog, readDriverCatalog } from "./catalog";
 import { renderDriverSection } from "./driver";
 
 const catalog: DriverCatalog = {
@@ -93,5 +93,48 @@ describe("driverCatalog", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("pass launch_plan a brief");
     expect(section).toContain("the acceptance bar");
+  });
+});
+
+describe("readDriverCatalog", () => {
+  const settings = {
+    isSkillEnabled: (name: string) => name !== "off",
+    isExtensionEnabled: (id: string) => id !== "global:off",
+  };
+
+  it("reads the project's skills and extensions through the injected readers", async () => {
+    const seenPaths: string[] = [];
+    const result = await readDriverCatalog({
+      projects: {
+        get: (id) => (id === "p-1" ? { path: "/repo" } : undefined),
+        settings: async () => settings,
+      },
+      skillCatalog: async () => ({
+        skills: [
+          { name: "tdd", description: "Test first", enabled: true },
+          { name: "off", description: "Disabled", enabled: true },
+        ],
+      }),
+      detectExtensions: async (projectPath) => {
+        seenPaths.push(projectPath);
+        return [{ id: "global:lint" }, { id: "global:off" }];
+      },
+      projectId: "p-1",
+    });
+    expect(result).toEqual({
+      skills: [{ name: "tdd", description: "Test first" }],
+      extensions: [{ id: "global:lint" }],
+    });
+    expect(seenPaths).toEqual(["/repo"]);
+  });
+
+  it("has nothing for an unknown project", async () => {
+    const result = await readDriverCatalog({
+      projects: { get: () => undefined, settings: async () => undefined },
+      skillCatalog: async () => ({ skills: [] }),
+      detectExtensions: async () => [{ id: "global:lint" }],
+      projectId: "missing",
+    });
+    expect(result).toEqual({ skills: [], extensions: [] });
   });
 });

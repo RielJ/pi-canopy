@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Logger } from "pino";
+import type { z } from "zod";
 
 export type ApiErrorCode = ApiError["error"]["code"];
 
@@ -19,6 +20,20 @@ export function apiErrorResponse({
 }): Response {
   const error = { code, message, ...(details === undefined ? {} : { details }) };
   return Response.json({ error } satisfies ApiError, { status });
+}
+
+/**
+ * A request that failed its zod schema: 400 `bad_request` naming the first issue as
+ * `<path>: <message>`, or just `<message>` when the issue is at the root.
+ */
+export function badRequest(error: z.core.$ZodError): Response {
+  const issue = error.issues[0];
+  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
+  return apiErrorResponse({
+    status: 400,
+    code: "bad_request",
+    message: `${where}${issue?.message ?? "invalid request"}`,
+  });
 }
 
 function codeFor(status: number): ApiErrorCode {

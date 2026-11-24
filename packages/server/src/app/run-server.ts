@@ -7,13 +7,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
 import type { Provider } from "@earendil-works/pi-ai/models";
-import {
-  CANOPY_NOTICE_KIND,
-  type CanopyNoticeData,
-} from "@pi-canopy/shared/threads/transcript-entries";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models/paths";
@@ -21,17 +15,10 @@ import type { BuildLimits } from "@/features/build/queue";
 import { detectExtensions } from "@/features/extensions/detect";
 import { createExtensionsFeature } from "@/features/extensions/feature";
 import { detectedEnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
-import {
-  createFeatureMergeFeature,
-  harnessThreadWriter,
-} from "@/features/feature-roots/merge/feature";
-import {
-  createFeatureMerge,
-  type FeatureMerge,
-  type FeatureMergeProjection,
-} from "@/features/feature-roots/merge/feature-merge";
+import { createFeatureMergeFeature } from "@/features/feature-roots/merge/feature";
+import type { FeatureMerge } from "@/features/feature-roots/merge/feature-merge";
 import { createFilesFeature } from "@/features/files/feature";
-import { driverCatalog, type DriverCatalog } from "@/features/improve/driver/catalog";
+import { readDriverCatalog } from "@/features/improve/driver/catalog";
 import { createDriverExtension, createDriverProposeCheck } from "@/features/improve/driver/driver";
 import { createDriverFeature } from "@/features/improve/driver/driver-feature";
 import type { DriverWake } from "@/features/improve/driver/driver-wake";
@@ -42,7 +29,7 @@ import { createProjectsFeature, type ProjectsFeature } from "@/features/projects
 import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
-import { createSkillsFeature, type SkillsFeature } from "@/features/skills/feature";
+import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { projectIdOf } from "@/features/threads/views/views";
@@ -114,6 +101,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   /** For tests: the features they drive directly. */
   readonly threads: ThreadsFeature;
   readonly projects: ProjectsFeature;
+  /** The feature-merge service, read per call (it exists once `routes` built it). */
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
   /** The driver auto-wake (FR-I8), once `routes` built it. */
   readonly driverWake: () => DriverWake | undefined;
@@ -157,7 +145,12 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   });
   // The Improve driver (FR-I3, FR-I4): its prompt section and its plan check read one catalog.
   const catalog = (projectId: string) =>
-    driverCatalogOf({ projects: projects.service(), skills, homeDir, projectId });
+    readDriverCatalog({
+      projects: projects.service(),
+      skillCatalog: (id) => skills.skillCatalog(id),
+      detectExtensions: (projectPath) => detectExtensions({ homeDir, projectPath }),
+      projectId,
+    });
   // `launch_plan` (FR-I5) calls the plans feature's own service, so a driver plan gets its
   // feature root (FR-I6). It runs in a tool call, after `routes` built that service.
   const driverExtension = createDriverExtension({
@@ -167,7 +160,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   });
   const driverCheck = createDriverProposeCheck({ projection: () => threads.projection(), catalog });
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
-  const featureMerge = createFeatureMergeHost({ threads });
+  const featureMerge = createFeatureMergeFeature({ projection: () => threads.projection() });
   // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
   const buildLimits = (): BuildLimits => projects.settings.buildLimits();
   const projectOf = (threadId: string): string | undefined => {
@@ -180,10 +173,10 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     // Each participant's `runEnded` runs on every run end, aborted and failed ones too (F15, F58).
     participants: { skills, features: [driverExtension] },
     piExtensions: extensions,
-    // Listed after the feature-merge host, whose `routes` builds the service this wraps.
-    wrapRuntime: (source) => featureMerge.wrapRuntime(source),
+    // Listed after the feature-merge feature, whose `routes` builds the service this wraps.
+    wrapRuntime: (source) => featureMerge.service().wrapRuntime(source),
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
-    integration: () => featureMerge.service,
+    integration: () => featureMerge.service(),
     projects: () => projects.service(),
     buildLimits,
     projectOf,
@@ -215,7 +208,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     skills,
     extensions,
     plans,
-    featureMerge.feature,
+    featureMerge,
     runs,
     createStatusFeature({
       runs,
@@ -237,101 +230,11 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     features,
     threads,
     projects,
-    featureMerge: featureMerge.service,
+    featureMerge: {
+      idle: () => featureMerge.service().idle(),
+      integrationConflict: (nodeId) => featureMerge.service().integrationConflict(nodeId),
+    },
     driverWake: driver.wake,
     buildLimits,
   };
-}
-
-/** A project's enabled skills and extensions for the driver; an unknown project has none. */
-async function driverCatalogOf({
-  projects,
-  skills,
-  homeDir,
-  projectId,
-}: {
-  projects: Pick<ProjectService, "get" | "settings">;
-  skills: Pick<SkillsFeature, "skillCatalog">;
-  homeDir: string;
-  projectId: string;
-}): Promise<DriverCatalog> {
-  const project = projects.get(projectId);
-  const settings = await projects.settings(projectId);
-  if (project === undefined || settings === undefined) return { skills: [], extensions: [] };
-  const [catalog, detected] = await Promise.all([
-    skills.skillCatalog(projectId),
-    detectExtensions({ homeDir, projectPath: project.path }),
-  ]);
-  return driverCatalog({ skills: catalog.skills, extensions: detected, settings });
-}
-
-/**
- * The feature-merge service needs the Harness, the projection and the data dir, which exist from
- * `routes` on. This host builds it there, starts it, and stops it on close; the extension and
- * routes reach it through a delegate. List it before `runs`, whose `routes` wraps the runtime.
- */
-function createFeatureMergeHost({ threads }: { threads: Pick<ThreadsFeature, "projection"> }): {
-  readonly feature: ServerFeature;
-  readonly wrapRuntime: FeatureMerge["wrapRuntime"];
-  readonly service: FeatureMerge;
-} {
-  let service: FeatureMerge | undefined;
-  const live = (): FeatureMerge => {
-    if (service === undefined) throw new Error("feature merge is not built yet");
-    return service;
-  };
-  const delegate: FeatureMerge = {
-    start: () => live().start(),
-    stop: () => live().stop(),
-    idle: () => live().idle(),
-    wrapRuntime: (source) => live().wrapRuntime(source),
-    integrationConflict: (nodeId) => live().integrationConflict(nodeId),
-    resolveIntegration: (nodeId) => live().resolveIntegration(nodeId),
-    mergeFeature: (rootId) => live().mergeFeature(rootId),
-    cleanupFeature: (rootId, options) => live().cleanupFeature(rootId, options),
-  };
-  const inner = createFeatureMergeFeature({ service: delegate });
-  const feature: ServerFeature = {
-    name: inner.name,
-    ...(inner.harness === undefined ? {} : { harness: inner.harness }),
-    routes(ctx) {
-      const projection = threads.projection();
-      const built = createFeatureMerge({
-        projection,
-        dataDir: ctx.paths.dataDir,
-        updateThread: harnessThreadWriter(ctx.harness, projection),
-        notice: (threadId, data) =>
-          appendNotice({ harness: ctx.harness, projection, threadId, data }),
-        log: ctx.log,
-      });
-      service = built;
-      built.start().catch((err: unknown) => ctx.log.error({ err }, "feature merge did not start"));
-      inner.routes?.(ctx);
-    },
-    close() {
-      service?.stop();
-    },
-  };
-  return { feature, wrapRuntime: delegate.wrapRuntime, service: delegate };
-}
-
-/** Appends a `canopy.notice` to a thread's transcript (display only, no model message). */
-async function appendNotice({
-  harness,
-  projection,
-  threadId,
-  data,
-}: {
-  harness: Pick<Harness, "commit" | "conversation">;
-  projection: Pick<FeatureMergeProjection, "thread">;
-  threadId: string;
-  data: CanopyNoticeData;
-}): Promise<void> {
-  const thread = projection.thread(threadId);
-  if (thread === undefined) return;
-  const conversation = await harness.conversation(thread.conversationId, BACKGROUND_CONTEXT);
-  if (conversation === undefined) return;
-  await harness.commit(async (tx) => {
-    await conversation.submit(tx, { type: "write", entry: { kind: CANOPY_NOTICE_KIND, data } });
-  }, BACKGROUND_CONTEXT);
 }

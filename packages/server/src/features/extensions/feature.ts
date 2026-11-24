@@ -20,9 +20,8 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
-import type { z } from "zod";
 import type { ServerPaths } from "@/app/config";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { EffectiveSettings } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -70,16 +69,6 @@ export type ExtensionsFeature = ServerFeature & {
    */
   dispatcher(input: { readonly paths: ServerPaths; readonly log: Logger }): Promise<RunExtensions>;
 };
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? "" : `${issue.path.join(".")}: `;
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: `${where}${issue?.message ?? "invalid request"}`,
-  });
-}
 
 type Ready = { readonly harness: Harness; readonly projection: ThreadProjection };
 

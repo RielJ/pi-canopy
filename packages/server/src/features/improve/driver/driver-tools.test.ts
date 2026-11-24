@@ -28,6 +28,7 @@ import {
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
 import { DRIVER_COMPLETION_PROMPT, DRIVER_SECTION_KEY } from "./driver";
+import { completeInProcess } from "./driver-feature";
 import { NO_APPROVAL } from "./driver-tools";
 import {
   bootDriverServer,
@@ -308,6 +309,38 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     for (const request of rootRequests) {
       expect(sectionOf(request, DRIVER_SECTION_KEY)).toBeUndefined();
     }
+  }, 30_000);
+
+  it("completes in process with no Request: not_found, the summary turn, then conflict", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+    const complete = completeInProcess(booted.threads);
+
+    expect(await complete({ threadId: "nope", requestId: "c-0" })).toMatchObject({
+      kind: "not_found",
+    });
+
+    provider.enqueue(
+      callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Shipped in process." })),
+      answer("done"),
+    );
+    expect(await complete({ threadId: started.threadId, requestId: "c-1" })).toEqual({
+      kind: "changed",
+    });
+    await idle(booted, started.threadId);
+    await vi.waitFor(() =>
+      expect(booted.threads.projection().thread(started.threadId)?.doc).toMatchObject({
+        lifecycle: "completed",
+        summary: "Shipped in process.",
+      }),
+    );
+
+    expect(await complete({ threadId: started.threadId, requestId: "c-2" })).toEqual({
+      kind: "conflict",
+      message: "A completed branch cannot be completed",
+    });
   }, 30_000);
 
   it("refuses a thread that is not a driver", async () => {
