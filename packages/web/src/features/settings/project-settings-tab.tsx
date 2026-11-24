@@ -24,10 +24,13 @@ import { SkillsSection } from "./switches/skills-section";
 /** The Project tab (FR-U3): General, Skills, Extensions, Project config and the danger zone. */
 export function ProjectSettingsTab({
   projectId,
+  projectPath,
   focusConfig,
   dangerZone,
 }: {
   projectId: string;
+  /** The project's folder, shown as quiet meta under the General heading. */
+  projectPath?: string;
   focusConfig: boolean;
   dangerZone: ReactNode;
 }) {
@@ -49,7 +52,16 @@ export function ProjectSettingsTab({
   return (
     <div className="flex flex-col">
       <RestartBanner projectId={projectId} />
-      <SettingsSection title="General">
+      <SettingsSection
+        title="General"
+        description={
+          projectPath === undefined ? undefined : (
+            <span className="block truncate font-mono text-xs" title={projectPath}>
+              {projectPath}
+            </span>
+          )
+        }
+      >
         <ProjectGeneralForm
           key={generalVersion}
           projectId={projectId}
@@ -145,7 +157,13 @@ export function SaveRow({
           {errorMessage(error)}
         </p>
       ) : null}
-      <Button type="submit" disabled={!dirty || saving} className="h-11 md:h-9">
+      {/* Filled only with changes to save, so a clean form never shows a dimmed primary. */}
+      <Button
+        type="submit"
+        variant={dirty ? "default" : "secondary"}
+        disabled={!dirty || saving}
+        className="h-11 md:h-9"
+      >
         {saving ? <Spinner /> : null}
         {label}
       </Button>

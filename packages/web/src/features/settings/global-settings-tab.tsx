@@ -185,7 +185,7 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
               value={draft.defaultModel}
               onValueChange={(value) => set("defaultModel", value)}
             >
-              <SelectTrigger id={`${id}-model`} className="w-full">
+              <SelectTrigger id={`${id}-model`} className="w-full text-base md:text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -207,7 +207,7 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
               value={draft.defaultMode}
               onValueChange={(value) => set("defaultMode", value === "build" ? "build" : "discuss")}
             >
-              <SelectTrigger id={`${id}-mode`} className="w-full">
+              <SelectTrigger id={`${id}-mode`} className="w-full text-base md:text-sm">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
