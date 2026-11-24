@@ -2,7 +2,7 @@ import { setupWorker } from "msw/browser";
 import { activityTranscripts } from "./activity-mock";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
-import { planTranscripts } from "./plan-transcripts";
+import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
 import { mockScenarios, sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
@@ -35,6 +35,11 @@ export async function startMockWorker(): Promise<void> {
   const scenarios = mockScenarios(window.location.search);
   const improve =
     scenarios.improve === "none" ? undefined : seedImprove(data, scenarios.improve, now);
+  if (scenarios.improve === "sample") {
+    const improvePlan = improvePlanTranscript("improve-ask");
+    Object.assign(data.threadViews, improvePlan.threadViews);
+    Object.assign(plans.threadPlans, improvePlan.threadPlans);
+  }
   // `featureRootsHandlers` still seeds by itself on an explicit `?feature=sample`.
   const featureSeedsItself =
     new URLSearchParams(window.location.search).get("feature") === "sample";
