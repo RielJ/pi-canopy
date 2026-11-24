@@ -85,7 +85,7 @@ export type RunsFeatureOptions = {
    * The threads feature, listed before this one: its projection and run settings (W10.3) are read
    * from `routes` on. The global Needs-you mode is its option.
    */
-  readonly threads: Pick<ThreadsFeature, "projection" | "settings">;
+  readonly threads: Pick<ThreadsFeature, "projection" | "settings" | "settingsSettled">;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -378,6 +378,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
         threadDefaults: () => threadDefaults(modelConfig),
         settings: (threadId) => options.threads.settings(threadId),
+        // F49: a project's default model just saved reaches this send.
+        settingsSettled: () => options.threads.settingsSettled(),
         ...(options.skillsAtSend === undefined ? {} : { skillsAtSend: options.skillsAtSend }),
       });
 

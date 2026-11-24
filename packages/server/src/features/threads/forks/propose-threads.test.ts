@@ -1,6 +1,6 @@
 import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
 import { describe, expect, it } from "vitest";
-import { planProposal, proposalBranches } from "./propose-threads";
+import { planProposal, proposalBranches, withParentTitles } from "./propose-threads";
 
 function proposed(title: string, dependsOnTitles?: string[]): ProposedThread {
   return {
@@ -10,6 +10,39 @@ function proposed(title: string, dependsOnTitles?: string[]): ProposedThread {
     ...(dependsOnTitles === undefined ? {} : { dependsOnTitles }),
   };
 }
+
+describe("withParentTitles (F48)", () => {
+  it("stores a known thread parent's title, replaces a sent one and drops an unknown one", () => {
+    const built = proposalBranches({
+      threads: [
+        { ...proposed("A"), parent: { kind: "thread", threadId: "t1" } },
+        { ...proposed("B"), parent: { kind: "thread", threadId: "t1", title: "Spoofed" } },
+        { ...proposed("C"), parent: { kind: "thread", threadId: "gone", title: "Spoofed" } },
+        { ...proposed("D"), parent: { kind: "head" } },
+        proposed("E"),
+        { ...proposed("F"), parent: { kind: "thread", threadId: "untitled" } },
+      ],
+      siblings: [],
+    });
+    if (!built.ok) throw new Error(built.message);
+    const titles = new Map([
+      ["t1", "Existing"],
+      ["untitled", ""],
+    ]);
+    const parents = withParentTitles({
+      branches: built.branches,
+      titleOf: (id) => titles.get(id),
+    }).map((branch) => branch.parent);
+    expect(parents).toEqual([
+      { kind: "thread", threadId: "t1", title: "Existing" },
+      { kind: "thread", threadId: "t1", title: "Existing" },
+      { kind: "thread", threadId: "gone" },
+      { kind: "head" },
+      undefined,
+      { kind: "thread", threadId: "untitled" },
+    ]);
+  });
+});
 
 describe("planProposal (FR-15)", () => {
   it("orders dependencies first and resolves titles to existing ids or call indexes", () => {

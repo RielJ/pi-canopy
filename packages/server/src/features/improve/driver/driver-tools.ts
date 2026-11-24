@@ -7,7 +7,8 @@
  * must not launch without approval, and "no" or "change X" is not approval. It
  * calls the same `launch` the card's Launch calls, with one requestId per plan, so a rerun after a
  * crash finds the launch done (`PlanService.launch` returns the launched plan for its own
- * requestId) and creates nothing.
+ * requestId) and creates nothing. Its optional `brief` (F3) is the feature brief of the plan's
+ * first launch; without it the launcher writes one from the plan (`planBrief`).
  *
  * `propose_complete` writes nothing of its own: the pending Feature complete card is its newest
  * successful result in the driver's history while the driver is active (`pendingCompletion`).
@@ -31,7 +32,7 @@ import {
 } from "@pi-canopy/shared/threads/agent-tools";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
-import type { PlanResult } from "@/features/plans/plan-service";
+import type { PlanService } from "@/features/plans/plan-service";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
@@ -39,8 +40,8 @@ import { isClearApproval } from "./approval";
 
 type DriverProjection = Pick<ThreadProjection, "ready" | "thread">;
 
-/** `PlanService.launch`: the card's Launch. */
-export type LaunchPlan = (input: { planId: string; requestId: string }) => Promise<PlanResult>;
+/** `PlanService.launch`: the card's Launch, plus the brief the driver wrote (F3). */
+export type LaunchPlan = PlanService["launch"];
 
 export type DriverToolOptions = {
   readonly projection: () => DriverProjection;
@@ -173,7 +174,13 @@ export function createDriverTools({
         context,
       );
       if (!approved) return failed(NO_APPROVAL);
-      const outcome = await launch({ planId: plan.id, requestId });
+      // F3: the model's brief, when it wrote one; else the launcher writes the default.
+      const { brief } = args.data;
+      const outcome = await launch(
+        brief === undefined
+          ? { planId: plan.id, requestId }
+          : { planId: plan.id, requestId, brief },
+      );
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);
       // The stored row, not the projection: the launch's commit set `featureRootId` and counted

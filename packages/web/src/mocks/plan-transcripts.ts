@@ -41,9 +41,10 @@ const reply = (id: number, content: readonly WireAssistantPart[]) =>
   assistantEntry(id, assistantMessage({ content, usage: USAGE }));
 
 /**
- * A pending plan in an Improve chat (`/improve/t/<threadId>`, no root in the route) whose second
- * branch forks from a thread of another root, so its parent reads by title from the thread list
- * (F48).
+ * A pending plan in an Improve chat (`/improve/t/<threadId>`, no root in the route) (F48). Its
+ * second branch forks from a thread of another root with no stored title (a plan from before the
+ * server stored it), so its parent reads by title from the thread list. Its third forks from a
+ * thread of another project, which no list here holds, so it reads by the title stored in the plan.
  */
 export function improvePlanTranscript(threadId: string): {
   threadViews: Record<string, unknown>;
@@ -67,6 +68,11 @@ export function improvePlanTranscript(threadId: string): {
         parent: { kind: "thread", threadId: "t-build-list" },
         dependsOn: [{ kind: "branch", key: "handler" }],
       }),
+      planBranch({
+        key: "docs",
+        title: "Document the shortcut",
+        parent: { kind: "thread", threadId: "t-other-project-docs", title: "Docs site refresh" },
+      }),
     ],
   });
   return {
@@ -74,7 +80,7 @@ export function improvePlanTranscript(threadId: string): {
       [threadId]: threadView({
         entries: [
           userEntry(1, "Keyboard shortcut for Next"),
-          reply(2, [{ type: "text", text: "Two branches." }, call(plan.toolCallId)]),
+          reply(2, [{ type: "text", text: "Three branches." }, call(plan.toolCallId)]),
           result(3, plan.toolCallId),
         ],
       }),

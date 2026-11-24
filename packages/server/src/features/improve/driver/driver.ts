@@ -30,8 +30,11 @@ export const DRIVER_INSTRUCTIONS = [
   "needs, chosen only from the lists below.",
   "Never launch without approval: after proposing, end your turn and wait for the user. Call",
   "launch_plan only after the user replies with a clear yes. A reply that asks for changes or",
-  "says no is not approval: revise the plan and propose again. When every part has shipped,",
-  "call propose_complete.",
+  "says no is not approval: revise the plan and propose again.",
+  "On a plan's first launch, pass launch_plan a brief: a short title naming the feature and a",
+  "Markdown text that says what the feature is, the acceptance bar (when it is done), and the",
+  "constraints every node must respect. It starts the feature's HEAD; write it from the",
+  "discussion, not from the node list. When every part has shipped, call propose_complete.",
 ].join("\n");
 
 /**

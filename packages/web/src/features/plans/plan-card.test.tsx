@@ -47,6 +47,14 @@ describe("parentLabel", () => {
     );
     expect(parentLabel({ kind: "branch", key: "b1" }, branches, threads)).toBe("Schema");
   });
+  it("prefers the title stored in the plan (F48)", () => {
+    expect(
+      parentLabel({ kind: "thread", threadId: "t-auth", title: "Auth v1" }, branches, threads),
+    ).toBe("Auth v1");
+    expect(
+      parentLabel({ kind: "thread", threadId: "t-gone", title: "Auth v1" }, branches, []),
+    ).toBe("Auth v1");
+  });
   it("falls back when the thread is not known", () => {
     expect(parentLabel({ kind: "thread", threadId: "t-gone" }, branches, threads)).toBe(
       "another thread",
