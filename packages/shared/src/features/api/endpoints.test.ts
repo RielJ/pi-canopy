@@ -498,8 +498,8 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4, 5 W10, 10 M5, 3 W13, 13 LF.1a and 5 LF.1b endpoints", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(54);
+  it("covers the 17 §5.4, 5 W10, 10 M5, 3 W13, 13 LF.1a, 5 LF.1b and 1 FU.2 endpoints", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(55);
   });
 
   it("routes the M5 endpoints (W11, W12, FR-11a)", () => {

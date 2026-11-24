@@ -185,6 +185,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     featureExtensions: [driverExtension],
     // Listed after the feature-merge host, whose `routes` builds the service this wraps.
     wrapRuntime: (source) => featureMerge.wrapRuntime(source),
+    // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
+    integration: () => featureMerge.service,
     projects: () => projects.service(),
     buildLimits: buildLimits.limits,
     projectOf,

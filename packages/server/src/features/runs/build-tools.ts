@@ -35,13 +35,17 @@ import type { Logger } from "pino";
 import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
+import { AgentResolves } from "./agent-resolve";
 import { createAskUserTool } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 
 export const BUILD_EXTENSION = "canopy-build";
 
-/** The worktree and base branch of the thread behind `conversationId`, read from committed docs. */
+/**
+ * The worktree and base branch of the thread behind `conversationId`, read from committed docs.
+ * While an agent resolve is open (FR-M2), the worktree is the feature's integration worktree.
+ */
 export async function buildGuardTarget(
   read: DocumentReader,
   conversationId: number,
@@ -56,7 +60,8 @@ export async function buildGuardTarget(
   );
   const baseBranch = root.success ? root.data.repo?.baseBranch : undefined;
   if (baseBranch === undefined) return undefined;
-  return { worktree: thread.data.build.worktree, baseBranch };
+  const resolving = await read.snapshot(AgentResolves, String(conversationId), context);
+  return { worktree: resolving?.path ?? thread.data.build.worktree, baseBranch };
 }
 
 export function createBuildExtension({
