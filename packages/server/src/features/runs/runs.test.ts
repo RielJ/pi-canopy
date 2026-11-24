@@ -133,6 +133,7 @@ describe("auth", () => {
     const routes: [string, unknown][] = [
       ["/threads/1/messages", { requestId: "r", text: "hi" }],
       ["/threads/1/abort", { requestId: "r" }],
+      ["/threads/1/retry", { requestId: "r" }],
     ];
     for (const [path, body] of routes) {
       const res = await callApi(anonymous, "POST", path, body);
@@ -201,6 +202,51 @@ describe("POST /threads/:id/abort", () => {
       requestId: nextRequestId(),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("POST /threads/:id/retry", () => {
+  it("runs a failed turn again with no new user message (§Error handling)", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    // No answer queued: the provider errors, and the run ends with a model_error failure.
+    expect((await send(booted, threadId, "hello")).status).toBe(202);
+    await waitIdle(booted, threadId);
+    expect(status(booted, threadId)?.kind).toBe("failed");
+
+    const before = provider.requests.length;
+    provider.enqueue(answer("second try"));
+    const res = await callApi(booted, "POST", `/threads/${threadId}/retry`, {
+      requestId: "retry-1",
+    });
+    expect(res).toEqual({ status: 202, json: { ok: true } });
+    await waitIdle(booted, threadId);
+
+    const list = await entries(booted, threadId);
+    expect(userTexts(list)).toEqual(["hello"]);
+    expect(answers(list)).toEqual(["second try"]);
+    expect(status(booted, threadId)).toEqual({ kind: "idle" });
+    // The same requestId again is accepted and starts nothing.
+    const again = await callApi(booted, "POST", `/threads/${threadId}/retry`, {
+      requestId: "retry-1",
+    });
+    expect(again.status).toBe(202);
+    expect(provider.requests).toHaveLength(before + 1);
+  });
+
+  it("409s when the thread has not failed, 404s for an unknown thread", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const idle = await callApi(booted, "POST", `/threads/${threadId}/retry`, {
+      requestId: nextRequestId(),
+    });
+    expect(idle.status).toBe(409);
+    expect(provider.requests).toHaveLength(0);
+
+    const unknown = await callApi(booted, "POST", "/threads/424242/retry", {
+      requestId: nextRequestId(),
+    });
+    expect(unknown.status).toBe(404);
   });
 });
 

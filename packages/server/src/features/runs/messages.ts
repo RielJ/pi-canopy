@@ -39,6 +39,7 @@ import {
   AgentDoc,
   type Conversation,
   configure,
+  ConversationBusy,
   type Harness,
   type Tx,
   type UserInput,
@@ -91,6 +92,17 @@ export type MessageService = {
    */
   agentChange(threadId: string, conversation: Conversation): Promise<AgentChange | undefined>;
   abort(threadId: string): Promise<SendResult>;
+  /**
+   * Run a failed turn again (§Error handling): `submit({ type: "continue", requestId })`, so the model
+   * answers the context the failed run left (pi-durable `dist/harness/types.d.ts:65-77`). Conflict
+   * when the thread's run has not failed or the conversation is busy (`ConversationBusy`). A retried
+   * `requestId` that was already admitted is accepted and adds nothing.
+   */
+  retry(
+    threadId: string,
+    requestId: string,
+    within?: (tx: Tx, conversation: Conversation) => Promise<void>,
+  ): Promise<SendResult>;
   /** Send and retire the thread's pending first message, if it has one. Idempotent. */
   sendPendingFirstMessage(threadId: string): Promise<void>;
 };
@@ -306,6 +318,36 @@ export function createMessageService({
       const conversation = await harness.conversation(thread.conversationId, context);
       if (conversation === undefined) return { kind: "not_found" };
       await conversation.abort(context);
+      return { kind: "accepted" };
+    },
+    async retry(threadId, requestId, within) {
+      await projection.ready();
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const conversation = await harness.conversation(thread.conversationId, context);
+      if (conversation === undefined) return { kind: "not_found" };
+      const seen = await harness.commit(
+        (tx) => tx.submissionByRequest(conversation.id, requestId),
+        context,
+      );
+      if (seen !== undefined) return { kind: "accepted" };
+      if (
+        projection.status(threadId)?.kind !== "failed" ||
+        projection.runtime(threadId).lastRunFailure === null
+      ) {
+        return { kind: "conflict", message: "This thread has no failed run to retry." };
+      }
+      try {
+        await submitWithSettings(threadId, conversation, async (tx) => {
+          await within?.(tx, conversation);
+          await conversation.submit(tx, { type: "continue", requestId });
+        });
+      } catch (err) {
+        if (err instanceof ConversationBusy) {
+          return { kind: "conflict", message: "The thread is busy; retry when its run ends." };
+        }
+        throw err;
+      }
       return { kind: "accepted" };
     },
     sendPendingFirstMessage(threadId) {

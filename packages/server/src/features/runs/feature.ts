@@ -29,7 +29,8 @@
  * optional extension. `mode: "build"` sends go through the build queue ({@link createBuildRuns}),
  * whose launch selects it on the thread in place of `canopy`.
  *
- * Routes: `POST /threads/:id/messages` and `POST /threads/:id/abort` (spec §5.4).
+ * Routes: `POST /threads/:id/messages`, `POST /threads/:id/abort` (spec §5.4), and
+ * `POST /threads/:id/retry` (§Error handling: Retry on a failed model turn).
  */
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -413,7 +414,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       });
       builds = buildRuns;
       // Loop factory §8: no model work while the project's folder is missing.
-      const refusal = async (threadId: string): Promise<SendResult | undefined> => {
+      const refusal = async (
+        threadId: string,
+      ): Promise<Exclude<SendResult, { kind: "accepted" }> | undefined> => {
         if (options.projects === undefined) return undefined;
         const message = await missingPathRefusal({
           projection,
@@ -547,6 +550,35 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           const result = await stop(c.req.valid("param").id);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse);
+        },
+      );
+
+      // §Error handling: Retry a failed discuss turn. A build thread's run belongs to the build
+      // queue (a slot, the build extension), so a continue here would bypass it.
+      api.post(
+        apiRoutes.retry.path,
+        zValidator("param", apiRoutes.retry.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.retry.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const { requestId } = c.req.valid("json");
+          if (projection.thread(id)?.doc.mode === "build") {
+            return failure({
+              kind: "conflict",
+              message: "Retry a build by sending it again in Build mode.",
+            });
+          }
+          const refused = await refusal(id);
+          if (refused !== undefined) return failure(refused);
+          const gate = await buildRuns.discussGate(id);
+          if (gate.kind !== "ok") return failure(gate);
+          const result = await messages.retry(id, requestId, gate.within);
+          if (result.kind !== "accepted") return failure(result);
+          return c.json({ ok: true } satisfies AckResponse, 202);
         },
       );
 

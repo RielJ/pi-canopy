@@ -738,6 +738,15 @@ export type CompactRequest = z.infer<typeof CompactRequestSchema>;
 export const AbortRequestSchema = z.object({ requestId: RequestIdSchema });
 export type AbortRequest = z.infer<typeof AbortRequestSchema>;
 
+/**
+ * POST /threads/:id/retry (§Error handling): run a discuss thread's failed model turn again. The
+ * server submits a Durable `continue` under `requestId`, so the model answers the context the failed
+ * run left, with no new user message. 202 when accepted (a retried `requestId` too); 409 when the
+ * thread's run has not failed, it is a build thread, or the conversation is busy.
+ */
+export const RetryRequestSchema = z.object({ requestId: RequestIdSchema });
+export type RetryRequest = z.infer<typeof RetryRequestSchema>;
+
 /** DELETE /threads/:id. `confirm` must equal the thread title. Hides the subtree (§12.1). */
 export const DeleteThreadRequestSchema = z.object({
   requestId: RequestIdSchema,
@@ -936,6 +945,14 @@ export const apiRoutes = {
     path: "/threads/:id/abort",
     params: ThreadParamsSchema,
     body: AbortRequestSchema,
+    response: AckResponseSchema,
+  },
+  retry: {
+    milestone: "M1",
+    method: "POST",
+    path: "/threads/:id/retry",
+    params: ThreadParamsSchema,
+    body: RetryRequestSchema,
     response: AckResponseSchema,
   },
   deleteThread: {
