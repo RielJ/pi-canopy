@@ -26,9 +26,9 @@ web:
 mock:
     VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
-# Typecheck, lint, format check and tests: the gate every slice commit passes. folder-size only
-# warns (exit 0).
-check: typecheck lint fmt-check folder-size test
+# Typecheck, lint, format check, no-barrels and tests: the gate every slice commit passes.
+# folder-size only warns (exit 0).
+check: typecheck lint fmt-check no-barrels folder-size test
 
 typecheck:
     pnpm run typecheck
@@ -45,6 +45,10 @@ fmt-check:
 # Warn about feature folders with more than 15 non-test files at their top level (AGENTS.md).
 folder-size:
     pnpm run folder-size
+
+# Fail on any index.ts(x) under packages/*/src: no barrel files (AGENTS.md).
+no-barrels:
+    pnpm run no-barrels
 
 # All tests, or one path: `just test packages/web`.
 test *args:

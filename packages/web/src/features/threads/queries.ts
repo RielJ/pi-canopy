@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api";
+import { apiRequest } from "@/lib/api/client";
 import { useQuery } from "@tanstack/react-query";
 
 /** `useCreateRoot` invalidates this key, so a new root shows in the select at once. */

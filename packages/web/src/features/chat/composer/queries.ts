@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api";
+import { apiRequest } from "@/lib/api/client";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 

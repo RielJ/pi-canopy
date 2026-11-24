@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { FileWarningIcon, XIcon } from "lucide-react";

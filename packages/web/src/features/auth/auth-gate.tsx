@@ -1,7 +1,7 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api/errors";
 import type { ReactNode } from "react";
 import { PairDeviceScreen } from "./pair-device-screen";
 import { useSession } from "./session";

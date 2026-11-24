@@ -1,4 +1,4 @@
-import { requestJson } from "@/lib/api";
+import { requestJson } from "@/lib/api/request-json";
 import { z } from "zod";
 
 /** better-auth is mounted at `/api/auth/*` on the same origin (spec §8). */

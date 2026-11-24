@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api";
+import { apiRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

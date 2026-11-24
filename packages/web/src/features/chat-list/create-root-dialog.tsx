@@ -13,7 +13,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { apiErrorCode, errorMessage } from "@/lib/api";
+import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CreateRootRequestSchema, type CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
 import { useNavigate } from "@tanstack/react-router";

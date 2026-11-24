@@ -1,7 +1,8 @@
 import type { GraphState } from "@/features/sync/graph-store";
 import type { SyncClient } from "@/features/sync/sync-client";
 import { useSyncClient } from "@/features/sync/sync-provider";
-import { apiRequest, errorMessage } from "@/lib/api";
+import { apiRequest } from "@/lib/api/client";
+import { errorMessage } from "@/lib/api/errors";
 import type {
   AddBranchRequest,
   ForkRequest,

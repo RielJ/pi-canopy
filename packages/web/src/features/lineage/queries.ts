@@ -1,4 +1,5 @@
-import { apiRequest, errorMessage } from "@/lib/api";
+import { apiRequest } from "@/lib/api/client";
+import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";

@@ -1,4 +1,4 @@
-import { ApiRequestError } from "@/lib/api";
+import { ApiRequestError } from "@/lib/api/errors";
 import { describe, expect, it } from "vitest";
 import { pairErrorText, REJECTED_PAIR_LINK_TEXT } from "./pair-error";
 

@@ -1,5 +1,5 @@
 import { markSignedOut } from "@/features/auth/session";
-import { isClientError, isUnauthorizedError } from "@/lib/api";
+import { isClientError, isUnauthorizedError } from "@/lib/api/errors";
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
 /**

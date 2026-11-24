@@ -1,4 +1,4 @@
-import { ApiRequestError, errorMessage } from "@/lib/api";
+import { ApiRequestError, errorMessage } from "@/lib/api/errors";
 
 /**
  * Shown when better-auth rejects the pair link's token. better-auth 1.7.27 answers
