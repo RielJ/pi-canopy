@@ -30,6 +30,7 @@ import {
   type QueuedSend,
 } from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
+import { plansHandlers } from "./plans-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage } from "./tracker-mock";
@@ -513,6 +514,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           .filter((s) => s.subscribed.has(threadId))
           .forEach((s) => s.send(forksMessage(state, threadId))),
     }),
+
+    // Plan Launch, Save, Discard and Restore (W12).
+    ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
   ];
 
   return { handlers, state, startQueuedBuild: startBuild, pushNextRows, pushPlans };

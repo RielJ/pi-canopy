@@ -16,6 +16,8 @@ import { InlineImages } from "../content/inline-images";
 import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
 import { ToolBlock } from "../content/tool-block";
+import { PlanAtToolCall } from "@/features/plans/plans-context";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import {
   formatCount,
   formatTokens,
@@ -85,7 +87,14 @@ export function AssistantParts({
       case "thinking":
         return part.thinking === "" ? null : <Thinking key={index} text={part.thinking} />;
       case "toolCall":
-        return <ToolBlock key={part.id} call={part} result={results.get(part.id)} />;
+        return part.name === PROPOSE_THREADS_TOOL_NAME ? (
+          <Fragment key={part.id}>
+            <ToolBlock call={part} result={results.get(part.id)} />
+            <PlanAtToolCall toolCallId={part.id} />
+          </Fragment>
+        ) : (
+          <ToolBlock key={part.id} call={part} result={results.get(part.id)} />
+        );
       default: {
         const exhaustive: never = part;
         return exhaustive;

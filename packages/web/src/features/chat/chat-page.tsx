@@ -22,7 +22,7 @@ import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { cn } from "@/lib/utils";
-import { useParams } from "@tanstack/react-router";
+import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
@@ -105,6 +105,7 @@ function ChatBody({
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const { rootId = threadId } = useParams({ strict: false });
   const groups = useThreadForks(threadId);
+  const hash = useLocation({ select: (location) => location.hash });
   const banner = composerBanner(groups);
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
@@ -216,6 +217,7 @@ function ChatBody({
                 groups={groups}
                 renderGroup={renderGroup}
                 origin={origin}
+                hash={hash}
                 queued={
                   queued === undefined ? undefined : (
                     <QueuedBubble threadId={threadId} view={queued} />
