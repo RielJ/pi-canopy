@@ -45,6 +45,23 @@ describe("DriverRow", () => {
     expect(screen.queryByText("Auto-wake paused")).not.toBeInTheDocument();
   });
 
+  it("shows Needs you, not the thread's own status, while a completion waits to be confirmed", async () => {
+    renderInProject(
+      <DriverRow
+        thread={improveThread({
+          id: "d-3",
+          rootId: ROOT,
+          title: "Paste screenshots",
+          status: { kind: "idle" },
+          pendingCompletion: { summary: "Screenshots paste into the composer." },
+        })}
+      />,
+    );
+    expect(await screen.findByText("Confirm feature complete")).toBeInTheDocument();
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.queryByText("Idle")).not.toBeInTheDocument();
+  });
+
   it("before Launch shows no progress or graph link; says when auto-wake is paused", async () => {
     renderInProject(
       <DriverRow

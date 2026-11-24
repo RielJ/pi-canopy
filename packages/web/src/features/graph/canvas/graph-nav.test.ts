@@ -124,7 +124,11 @@ describe("initialViewport", () => {
     for (let i = 0; i < 15; i += 1) positions.set(`c${i}`, { x: i * 300, y: 200 });
     const view = initialViewport({ positions, ...size });
     expect(view?.zoom).toBe(READABLE_ZOOM);
-    expect(screenX(view!, 2100 + CARD_WIDTH / 2)).toBeCloseTo(size.width / 2);
+    // Centred on the head, give or take the snap that keeps edge cards whole.
+    const headCentre = screenX(view!, 2100 + CARD_WIDTH / 2);
+    expect(Math.abs(headCentre - size.width / 2)).toBeLessThanOrEqual(
+      (CARD_WIDTH * READABLE_ZOOM) / 2,
+    );
     // Two rows would fit the height, but the head still pins near the top, not the middle.
     expect(screenY(view!, 0)).toBeCloseTo(TOP_INSET);
     expect(TOP_INSET).toBe(48);
@@ -138,7 +142,10 @@ describe("initialViewport", () => {
     const view = initialViewport({ positions, ...tall });
     expect(view?.zoom).toBe(READABLE_ZOOM);
     expect(screenY(view!, -500)).toBeCloseTo(TOP_INSET);
-    expect(screenX(view!, 2100 + CARD_WIDTH / 2)).toBeCloseTo(tall.width / 2);
+    const headCentre = screenX(view!, 2100 + CARD_WIDTH / 2);
+    expect(Math.abs(headCentre - tall.width / 2)).toBeLessThanOrEqual(
+      (CARD_WIDTH * READABLE_ZOOM) / 2,
+    );
   });
 
   it("puts the head's row at the top when the graph is too tall", () => {
@@ -146,16 +153,67 @@ describe("initialViewport", () => {
     for (let i = 0; i < 20; i += 1) positions.set(`c${i}`, { x: 0, y: i * 200 });
     const view = initialViewport({ positions, ...size });
     expect(view?.zoom).toBe(READABLE_ZOOM);
-    expect(screenY(view!, 0)).toBeCloseTo(TOP_INSET);
+    // Near the top: the snap lifts it a little so the bottom card is not cut part-way.
+    expect(screenY(view!, 0)).toBeGreaterThanOrEqual(0);
+    expect(screenY(view!, 0)).toBeLessThanOrEqual(TOP_INSET);
+    expect(cutCards(view!, positions, size)).toEqual([]);
   });
 
-  it("stops at the graph's edge instead of showing empty canvas", () => {
-    // Several roots in one row: the leftmost head is the anchor, and the graph's left edge holds.
+  it("stops near the graph's edge, passing it by at most one card to keep cards whole", () => {
+    // Several roots in one row: the leftmost head is the anchor. At the edge (24 px) the fifth card
+    // would be cut at the right, so the camera moves past the edge by less than one card.
     const positions = new Map<string, { x: number; y: number }>();
     for (let i = 0; i < 12; i += 1) positions.set(`h${i}`, { x: i * 400, y: 0 });
     const view = initialViewport({ positions, ...size });
     expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(screenX(view!, 0)).toBeGreaterThanOrEqual(24);
+    expect(screenX(view!, 0)).toBeLessThanOrEqual(24 + CARD_WIDTH * READABLE_ZOOM);
+    expect(cutCards(view!, positions, size)).toEqual([]);
+  });
+
+  it("stays at the graph's edge when that already leaves no card cut", () => {
+    const positions = new Map<string, { x: number; y: number }>();
+    for (let i = 0; i < 12; i += 1) positions.set(`h${i}`, { x: i * 350, y: 0 });
+    // 350 × 0.8 = 280 px a card: from 24 px the edge at 1400 falls in the gap after the fifth.
+    const view = initialViewport({ positions, ...size });
     expect(screenX(view!, 0)).toBeCloseTo(24);
+    expect(cutCards(view!, positions, size)).toEqual([]);
+  });
+
+  /** Cards that show only part of their width or height at a canvas edge. */
+  const cutCards = (
+    view: { x: number; y: number; zoom: number },
+    positions: Map<string, { x: number; y: number }>,
+    canvas: { width: number; height: number },
+  ) => {
+    const cut = (start: number, end: number, size: number) =>
+      (start < -0.5 && end > 0.5) || (start < size - 0.5 && end > size + 0.5);
+    const shown = (start: number, end: number, size: number) => end > 0 && start < size;
+    return [...positions].flatMap(([id, point]) => {
+      const left = screenX(view, point.x);
+      const right = screenX(view, point.x + CARD_WIDTH);
+      const top = screenY(view, point.y);
+      const bottom = screenY(view, point.y + CARD_HEIGHT);
+      if (!shown(left, right, canvas.width) || !shown(top, bottom, canvas.height)) return [];
+      return cut(left, right, canvas.width) || cut(top, bottom, canvas.height) ? [id] : [];
+    });
+  };
+
+  it("snaps the opening camera so no card is cut part-way at an edge", () => {
+    // Like the mock's All roots row at 1440: centring the head cut c1 and c6 at the sides and the
+    // d row at the bottom.
+    const canvas = { width: 1300, height: 650 };
+    const positions = new Map([["head", { x: 1100, y: 0 }]]);
+    for (let i = 0; i < 8; i += 1) positions.set(`c${i}`, { x: i * 330, y: 200 });
+    for (let i = 0; i < 6; i += 1) positions.set(`d${i}`, { x: i * 330, y: 700 });
+    const view = initialViewport({ positions, ...canvas });
+    expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(cutCards(view!, positions, canvas)).toEqual([]);
+    // The head stays fully in view, near the top.
+    expect(screenX(view!, 1100)).toBeGreaterThanOrEqual(0);
+    expect(screenX(view!, 1100 + CARD_WIDTH)).toBeLessThanOrEqual(canvas.width);
+    expect(screenY(view!, 0)).toBeGreaterThanOrEqual(0);
+    expect(screenY(view!, 0)).toBeLessThanOrEqual(2 * TOP_INSET);
   });
 
   it("gives nothing before the canvas has a size or with no cards", () => {

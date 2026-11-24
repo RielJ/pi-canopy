@@ -89,10 +89,15 @@ describe("uninstall (FR-27, FR-28)", () => {
   it("confirms, uninstalls from the row's own scope and drops the row", async () => {
     const state = renderPage("project");
     const skill = await row("Skills", "frontend-design");
-    await userEvent.click(skill.getByRole("button", { name: "Uninstall frontend-design" }));
+    const rowButton = skill.getByRole("button", { name: "Uninstall frontend-design" });
+    // The row action is quiet; only the confirm button in the dialog is the destructive one.
+    expect(rowButton).toHaveAttribute("data-variant", "outline");
+    await userEvent.click(rowButton);
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/every project/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Uninstall" }));
+    const confirm = within(dialog).getByRole("button", { name: "Uninstall" });
+    expect(confirm).toHaveAttribute("data-variant", "destructive");
+    await userEvent.click(confirm);
 
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(state.requests).toEqual([

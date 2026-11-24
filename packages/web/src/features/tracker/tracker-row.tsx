@@ -79,7 +79,11 @@ export function TrackerRowLayout({
           </Link>
         </div>
         {meta === undefined ? null : (
-          <p className="truncate text-xs text-muted-foreground">{meta}</p>
+          // The padding (cancelled by the margin) keeps a `waits on` link's 24 px or 44 px hit
+          // area inside the clip that `truncate` sets.
+          <p className="-my-1 truncate py-1 text-xs text-muted-foreground pointer-coarse:-my-3.5 pointer-coarse:py-3.5">
+            {meta}
+          </p>
         )}
         {status === undefined ? null : <div className="flex pt-1 md:hidden">{status}</div>}
       </div>

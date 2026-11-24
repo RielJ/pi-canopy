@@ -134,12 +134,116 @@ export function initialViewport({
   /** Centre the graph's width when it fits; else centre the head, within the left and right edges. */
   const span = (right - left) * zoom;
   const headCentre = width / 2 - (head.x + CARD_WIDTH / 2) * zoom;
-  const x =
-    span + 2 * EDGE_INSET <= width
-      ? (width - span) / 2 - left * zoom
-      : Math.min(EDGE_INSET - left * zoom, Math.max(width - EDGE_INSET - right * zoom, headCentre));
+  const minX = width - EDGE_INSET - right * zoom;
+  const maxX = EDGE_INSET - left * zoom;
+  const fitsWide = span + 2 * EDGE_INSET <= width;
+  const baseX = fitsWide
+    ? (width - span) / 2 - left * zoom
+    : Math.min(maxX, Math.max(minX, headCentre));
   // The head is the top card (`head.y === top`), so pinning it leaves no empty canvas above.
-  return { x, y: TOP_INSET - head.y * zoom, zoom };
+  const baseY = TOP_INSET - head.y * zoom;
+
+  /** Each card's screen span on both axes under the base camera. */
+  const cards = [...positions.values()].map((point) => ({
+    x: { start: baseX + point.x * zoom, end: baseX + (point.x + CARD_WIDTH) * zoom },
+    y: { start: baseY + point.y * zoom, end: baseY + (point.y + CARD_HEIGHT) * zoom },
+  }));
+  const headX = { start: baseX + head.x * zoom, end: baseX + (head.x + CARD_WIDTH) * zoom };
+  const headY = { start: baseY + head.y * zoom, end: baseY + (head.y + CARD_HEIGHT) * zoom };
+
+  // Sideways: only cards in the rows on screen count. The camera may pass the graph's edge by at
+  // most one card's width, and only when that clears a cut card: rows on different column grids
+  // can leave no clean position inside the edges (the mock's All roots at 1440).
+  const slack = CARD_WIDTH * zoom;
+  const dx = fitsWide
+    ? 0
+    : snapShift({
+        spans: cards.filter((card) => overlaps(card.y, height)).map((card) => card.x),
+        size: width,
+        keep: headX,
+        min: Math.min(0, minX - baseX) - slack,
+        max: Math.max(0, maxX - baseX) + slack,
+      });
+  // Down: only cards in the columns now on screen count. The head may rise to the canvas top or
+  // drop one more TOP_INSET, so the camera still opens on it.
+  const dy = snapShift({
+    spans: cards
+      .filter((card) => overlaps({ start: card.x.start + dx, end: card.x.end + dx }, width))
+      .map((card) => card.y),
+    size: height,
+    keep: headY,
+    min: -TOP_INSET,
+    max: TOP_INSET,
+  });
+  return { x: baseX + dx, y: baseY + dy, zoom };
+}
+
+/** A card's extent on one screen axis, in pixels. */
+type Span = { start: number; end: number };
+
+/** Screen pixels between a snapped card and the canvas edge, inside or out. */
+const SNAP_GAP = 8;
+
+/** Half a pixel of slack, so a card that ends exactly on the edge is not counted as cut. */
+const EPSILON = 0.5;
+
+function overlaps(span: Span, size: number) {
+  return span.end > EPSILON && span.start < size - EPSILON;
+}
+
+/** Shown only in part: it crosses the canvas's start or end edge. */
+function isCut(span: Span, size: number) {
+  return (
+    (span.start < -EPSILON && span.end > EPSILON) ||
+    (span.start < size - EPSILON && span.end > size + EPSILON)
+  );
+}
+
+/**
+ * The shift along one axis that leaves the fewest cards cut at the canvas edges, then the smallest
+ * move: each card is fully in or fully out. The candidates bring any card fully in (SNAP_GAP from
+ * the edge) or push it SNAP_GAP out, so its ring does not show as a sliver, at either edge. A shift must stay within `min`..`max` and keep `keep`
+ * (the head) fully in view; with none better, the camera stays put.
+ */
+function snapShift({
+  spans,
+  size,
+  keep,
+  min,
+  max,
+}: {
+  spans: Span[];
+  size: number;
+  keep: Span;
+  min: number;
+  max: number;
+}): number {
+  const cutsAt = (shift: number) =>
+    spans.filter((span) => isCut({ start: span.start + shift, end: span.end + shift }, size))
+      .length;
+  const allowed = (shift: number) =>
+    shift >= min - EPSILON &&
+    shift <= max + EPSILON &&
+    keep.start + shift >= -EPSILON &&
+    keep.end + shift <= size + EPSILON;
+  let best = { shift: 0, cuts: cutsAt(0) };
+  if (best.cuts === 0) return 0;
+  // Every card gives candidates: fixing a cut card can mean pushing a whole one off the other side.
+  for (const span of spans) {
+    for (const shift of [
+      SNAP_GAP - span.start,
+      size - SNAP_GAP - span.end,
+      -SNAP_GAP - span.end,
+      size + SNAP_GAP - span.start,
+    ]) {
+      if (!allowed(shift)) continue;
+      const cuts = cutsAt(shift);
+      if (cuts < best.cuts || (cuts === best.cuts && Math.abs(shift) < Math.abs(best.shift))) {
+        best = { shift, cuts };
+      }
+    }
+  }
+  return best.shift;
 }
 
 /**

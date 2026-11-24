@@ -1,6 +1,7 @@
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { ChatListItem, DriverProgress } from "@pi-canopy/shared/api/views";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { NetworkIcon, PauseIcon } from "lucide-react";
 import { FeatureCompleteCard } from "./feature-complete-card";
@@ -44,7 +45,7 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
         >
           {thread.title}
         </Link>
-        <ThreadStatusChip status={thread.status} className="mt-px shrink-0" />
+        <ThreadStatusChip status={rowStatus(thread)} className="mt-px shrink-0" />
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="tabular-nums">
@@ -68,6 +69,17 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
       <RestartNote thread={thread} />
     </div>
   );
+}
+
+/**
+ * The chip's status. A completion waiting for the user (FR-I11) reads Needs you, whatever the
+ * driver's own status: the confirm section below asks the user to act, and an Idle chip beside it
+ * said the opposite. The cause is `turn_finished`: the driver's turn ended on the completion.
+ */
+function rowStatus(thread: ChatListItem): ThreadStatus {
+  return thread.pendingCompletion === undefined
+    ? thread.status
+    : { kind: "needs_you", cause: "turn_finished" };
 }
 
 /** Line two after the message count, once the driver has launched (FR-I12). */
