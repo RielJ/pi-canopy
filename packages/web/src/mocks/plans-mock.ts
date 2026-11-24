@@ -8,14 +8,13 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import type {
   LaunchedPlanBranchView,
+  PendingPlanView,
   PlanBranchView,
   PlanDependencyView,
   PlanView,
 } from "@pi-canopy/shared/api/views";
 import { PlanBranchesInputSchema } from "@pi-canopy/shared/threads/plan";
 import { http, HttpResponse, type AnyHandler } from "msw";
-
-type PendingPlanView = Extract<PlanView, { state: "pending" }>;
 
 export function planBranch(overrides: Partial<PlanBranchView> & { key: string }): PlanBranchView {
   return {

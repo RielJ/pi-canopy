@@ -1,3 +1,4 @@
+import { graphNode } from "@/mocks/graph-mock";
 import { createMockApi } from "@/mocks/handlers";
 import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
@@ -15,7 +16,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { launchLabel } from "./launch-button";
-import { PlanCardWithActions } from "./plan-actions";
+import { dependencyThreads, PlanCardWithActions } from "./plan-actions";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn<(message: string) => void>(), info: vi.fn<(message: string) => void>() },
@@ -53,6 +54,27 @@ describe("launchLabel", () => {
   it("uses the right plural", () => {
     expect(launchLabel(1)).toBe("Launch 1 branch");
     expect(launchLabel(2)).toBe("Launch 2 branches");
+  });
+});
+
+describe("dependencyThreads", () => {
+  it("leaves out the thread that proposed the plan", () => {
+    const nodes = [graphNode("thread-1"), graphNode("thread-2"), graphNode("thread-3")];
+    expect(dependencyThreads(nodes, "thread-1").map((thread) => thread.id)).toEqual([
+      "thread-2",
+      "thread-3",
+    ]);
+  });
+
+  it("keeps archived and dropped threads, as the server's Launch check does", () => {
+    const nodes = [
+      graphNode("thread-2", { archived: true }),
+      graphNode("thread-3", { lifecycle: "dropped" }),
+    ];
+    expect(dependencyThreads(nodes, "thread-1").map((thread) => thread.id)).toEqual([
+      "thread-2",
+      "thread-3",
+    ]);
   });
 });
 

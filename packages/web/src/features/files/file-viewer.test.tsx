@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse, delay } from "msw";
+import { http, HttpResponse } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FileLink } from "./file-link";
@@ -28,6 +28,9 @@ function fileBody(path: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** `slow.ts` answers only once the test resolves this, so the loading state can't race it. */
+let slowGate: Promise<void> = Promise.resolve();
+
 /** The files route for thread `t1`, keyed by the `path` query exactly as the link sends it. */
 const handlers = [
   http.get("/api/threads/:id/files", async ({ request, params }) => {
@@ -40,7 +43,7 @@ const handlers = [
       case "src/other.ts":
         return HttpResponse.json(fileBody("src/other.ts", { content: "export const other = 1;" }));
       case "slow.ts":
-        await delay(50);
+        await slowGate;
         return HttpResponse.json(fileBody("slow.ts"));
       case "missing.ts":
         return HttpResponse.json(
@@ -197,9 +200,15 @@ describe("FileViewer", () => {
   });
 
   it("shows a loading skeleton until the file arrives", async () => {
+    let release = () => {};
+    slowGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    onTestFinished(() => release());
     renderLinks({ path: "slow.ts" });
     const viewer = await openLink("slow.ts");
     expect(within(viewer).getByRole("status", { name: "Loading file" })).toBeInTheDocument();
+    release();
     expect(await within(viewer).findAllByTestId("file-line")).toHaveLength(5);
     expect(within(viewer).queryByRole("status", { name: "Loading file" })).not.toBeInTheDocument();
   });
