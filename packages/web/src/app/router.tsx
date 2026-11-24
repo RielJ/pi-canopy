@@ -13,6 +13,7 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
+import { LayoutPrewarm } from "./layout-prewarm";
 import { RoutePending } from "./route-pending";
 import { z } from "zod";
 
@@ -45,6 +46,7 @@ const appRoute = createRoute({
   component: function AppLayout() {
     return (
       <AuthGate>
+        <LayoutPrewarm />
         <SyncProvider>
           <AppShell>
             <Outlet />

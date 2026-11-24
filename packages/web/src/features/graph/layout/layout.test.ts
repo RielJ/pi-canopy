@@ -65,4 +65,10 @@ describe("layoutGraph", () => {
     const { positions } = await layoutGraph({ elk, ...graph });
     expect(positions.size).toBe(500);
   });
+
+  it("marks and measures only the first layout of the page load", async () => {
+    await layoutGraph({ elk, nodes: [graphNode("a")], edges: [] });
+    expect(performance.getEntriesByName("graph-layout-first", "mark")).toHaveLength(1);
+    expect(performance.getEntriesByName("graph-layout-first", "measure")).toHaveLength(1);
+  });
 });

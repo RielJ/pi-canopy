@@ -35,6 +35,24 @@ export interface LayoutResult {
   readonly ms: number;
 }
 
+/** Set once the first real layout of this page load has been measured. */
+let firstLayoutMeasured = false;
+
+/**
+ * Record the first real layout of the page load as the `graph-layout-first` mark and measure, for
+ * the devtools Performance panel. Best effort: a missing User Timing API is ignored.
+ */
+function measureFirstLayout(started: number): void {
+  if (firstLayoutMeasured) return;
+  firstLayoutMeasured = true;
+  try {
+    performance.mark("graph-layout-first", { startTime: started });
+    performance.measure("graph-layout-first", { start: started, end: performance.now() });
+  } catch {
+    // No User Timing API (or an old one): the measure is a debugging aid only.
+  }
+}
+
 /** What layout reads from the graph: ids and grouping only, never status. */
 export type LayoutNode = Pick<GraphNode, "id" | "rootId">;
 export type LayoutEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
@@ -92,5 +110,6 @@ export async function layoutGraph({
     }
     offsetX += (root.width ?? 0) + ROOT_GAP;
   }
+  measureFirstLayout(started);
   return { positions, ms: performance.now() - started };
 }
