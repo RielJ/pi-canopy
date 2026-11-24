@@ -88,7 +88,12 @@ describe("thread actions", () => {
       {
         route: "fork",
         id: ROOT,
-        body: { title: "Try React Router", execution: "queued", requestId: expect.any(String) },
+        body: {
+          title: "Try React Router",
+          execution: "queued",
+          mode: "discuss",
+          requestId: expect.any(String),
+        },
       },
     ]);
     const card = await screen.findByRole("region", { name: "Fork · 0/1 settled" });
@@ -245,7 +250,29 @@ describe("fork group card actions", () => {
     expect(app.mock.state.forkCalls[0]).toMatchObject({
       route: "addBranch",
       id: ROOT,
-      body: { title: "Branch C", brief: "Wire the list.", mode: "build" },
+      body: { title: "Branch C", brief: "Wire the list.", mode: "build", execution: "queued" },
     });
+    expect(app.mock.state.threads.find((t) => t.title === "Branch C")?.mode).toBe("build");
+  });
+
+  it("adds a branch with the execution picked, starting from the parent's", async () => {
+    const app = await withGroup();
+    const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
+    await userEvent.click(within(card).getByRole("button", { name: "Add branch" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add branch" });
+    expect(within(dialog).getByRole("radio", { name: "Queued" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await userEvent.type(within(dialog).getByLabelText("Title"), "Branch C");
+    await userEvent.type(within(dialog).getByLabelText("Brief"), "Wire the list.");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Off-queue" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add branch" }));
+
+    expect(await screen.findByRole("region", { name: "Fork · 0/3 settled" })).toBeVisible();
+    expect(app.mock.state.forkCalls[0]?.body).toMatchObject({ execution: "off_queue" });
+    expect(
+      app.mock.state.threads.find((t) => t.title === "Branch C")?.settings.buildExecution,
+    ).toBe("off_queue");
   });
 });

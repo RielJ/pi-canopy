@@ -82,6 +82,9 @@ export function ChatPage({ threadId }: { threadId: string }) {
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position. On a
  * wide screen the outline is a sticky sidebar; on a phone it opens as a sheet from the jump bar.
  */
+/** A stable empty `pulledFrom` while the thread list loads. */
+const EMPTY_IDS: readonly string[] = [];
+
 function ChatBody({
   threadId,
   sync,
@@ -156,7 +159,13 @@ function ChatBody({
                   />
                 ),
                 leading: (
-                  <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
+                  <LineagePanel
+                    panel={lineage}
+                    rootId={rootId}
+                    threadId={threadId}
+                    path={path}
+                    pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
+                  >
                     <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
                   </LineagePanel>
                 ),

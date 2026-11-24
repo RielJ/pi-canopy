@@ -59,8 +59,8 @@ const VIEW = threadView({
   ],
 });
 
-async function openThread(threadId = ROOT) {
-  const threads = [thread(ROOT), thread("t-a", { title: "Branch A" })];
+async function openThread(threadId = ROOT, rootOverrides: Partial<ChatListItem> = {}) {
+  const threads = [thread(ROOT, rootOverrides), thread("t-a", { title: "Branch A" })];
   const app = renderApp({
     path: `/r/${ROOT}/t/${threadId}`,
     api: {
@@ -91,7 +91,8 @@ describe("run settings", () => {
   });
 
   it("saves only what changed and shows the new mode on the chip", async () => {
-    const app = await openThread();
+    // Not idle, so Build stays a plain Save.
+    const app = await openThread(ROOT, { status: { kind: "needs_you", cause: "ask_user" } });
     const { panel } = await openFromChip();
     await userEvent.click(within(panel).getByRole("radio", { name: "Build" }));
     await userEvent.click(within(panel).getByRole("radio", { name: "Off-queue" }));
@@ -107,6 +108,41 @@ describe("run settings", () => {
       },
     ]);
     expect(await screen.findByRole("button", { name: "Run settings: Build" })).toBeVisible();
+  });
+
+  it("turns Save into Start build on an idle thread, which saves and sends Start. in build mode", async () => {
+    const app = await openThread();
+    const { panel } = await openFromChip();
+    await userEvent.click(within(panel).getByRole("radio", { name: "Build" }));
+    expect(within(panel).queryByRole("button", { name: "Save" })).toBeNull();
+    await userEvent.click(within(panel).getByRole("radio", { name: "Off-queue" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Start build" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The send switches the mode, so the PATCH carries only the settings.
+    expect(app.mock.state.patches).toEqual([
+      { threadId: ROOT, settings: { buildExecution: "off_queue" }, requestId: expect.any(String) },
+    ]);
+    expect(app.mock.state.sentMessages).toEqual([
+      { threadId: ROOT, text: "Start.", mode: "build", requestId: expect.any(String) },
+    ]);
+    expect(await screen.findByRole("button", { name: "Run settings: Build" })).toBeVisible();
+  });
+
+  it("starts a build with no PATCH when only the phase changed", async () => {
+    const app = await openThread();
+    const { panel } = await openFromChip();
+    await userEvent.click(within(panel).getByRole("radio", { name: "Build" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Start build" }));
+    await waitFor(() => expect(app.mock.state.sentMessages).toHaveLength(1));
+    expect(app.mock.state.patches).toEqual([]);
+  });
+
+  it("offers Start build on an idle thread already in Build with nothing changed", async () => {
+    await openThread(ROOT, { mode: "build" });
+    await userEvent.click(await screen.findByRole("button", { name: "Run settings: Build" }));
+    const panel = await screen.findByRole("dialog", { name: "Run settings" });
+    expect(within(panel).getByRole("button", { name: "Start build" })).toBeEnabled();
   });
 
   it("returns focus to the chip on Esc", async () => {

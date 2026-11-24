@@ -1,3 +1,4 @@
+import { defaultRunSettingsView } from "@pi-canopy/shared";
 import { useRef, useState, type ReactNode } from "react";
 import {
   ThreadActionsContext,
@@ -90,7 +91,15 @@ function ActiveDialog({
         />
       );
     case "addBranch":
-      return <AddBranchDialog {...props} group={dialog.group} />;
+      return (
+        <AddBranchDialog
+          {...props}
+          group={dialog.group}
+          parentExecution={
+            fork.thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution
+          }
+        />
+      );
     case "drop":
       return <DropDialog {...open} branch={dialog.branch} />;
     case "cancelFork":

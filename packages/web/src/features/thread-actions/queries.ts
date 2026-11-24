@@ -3,8 +3,10 @@ import type {
   AddBranchRequest,
   ForkRequest,
   SideQuestRequest,
+  SplitRequest,
   ThreadMode,
 } from "@pi-canopy/shared";
+import { SplitRequestSchema } from "@pi-canopy/shared";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -56,24 +58,42 @@ export function useSideQuest(threadId: string) {
   });
 }
 
+export type SplitInput = Omit<SplitRequest, "requestId"> & WithRequestId;
+
+const splitKey = (threadId: string) => ["split", threadId] as const;
+
+/** What Retry reuses from a sent split. */
+const SplitInputSchema = SplitRequestSchema.pick({ hint: true, execution: true });
+
 /**
- * PATCH /threads/:id `{ mode }` on a branch just forked: a fork starts in its parent's mode, so a
- * different default mode is set after it exists. `requestId` derives from the fork's, so a retry
- * of the same submission changes the mode once.
+ * POST /threads/:id/split (W10.4). Only acknowledged: the card shows the split from
+ * `ForkGroupView.split`, then the drafts, as the server pushes `thread.forks`.
  */
-export function useSetBranchMode() {
-  const invalidate = useInvalidateThreads();
+export function useSplit(threadId: string) {
   return useMutation({
-    mutationKey: ["setBranchMode"],
-    mutationFn: ({
-      threadId,
-      mode,
-      requestId,
-    }: { threadId: string; mode: ThreadMode } & WithRequestId) =>
-      apiRequest("patchThread", { params: { id: threadId }, body: { mode }, requestId }),
-    onSuccess: invalidate,
-    onError: failed("set the branch's mode"),
+    mutationKey: splitKey(threadId),
+    mutationFn: ({ requestId, ...body }: SplitInput) =>
+      apiRequest("split", { params: { id: threadId }, body, requestId }),
+    onError: failed("split the conversation"),
   });
+}
+
+/**
+ * The hint and execution of the latest split sent from this thread, for Retry: the group view
+ * keeps only the failure. Empty after a reload, when Retry splits without a hint.
+ */
+export function useLastSplit(threadId: string): Pick<SplitRequest, "hint" | "execution"> {
+  const sent = useMutationState({
+    filters: { mutationKey: splitKey(threadId) },
+    select: (mutation) => mutation.state.variables,
+  });
+  const last = SplitInputSchema.safeParse(sent.at(-1));
+  if (!last.success) return {};
+  const { hint, execution } = last.data;
+  return {
+    ...(hint === undefined ? {} : { hint }),
+    ...(execution === undefined ? {} : { execution }),
+  };
 }
 
 export type AddBranchInput = {
@@ -81,7 +101,7 @@ export type AddBranchInput = {
   readonly brief: string;
   readonly mode: ThreadMode;
 } & WithRequestId &
-  Pick<AddBranchRequest, "dependsOn">;
+  Pick<AddBranchRequest, "dependsOn" | "execution">;
 
 /** POST /threads/:id/branches: a draft branch in the parent's open group (FR-7). */
 export function useAddBranch(parentId: string) {

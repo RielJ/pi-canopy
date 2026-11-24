@@ -35,12 +35,12 @@ import {
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { useModels, usePatchRunSettings } from "./queries";
+import { useModels, usePatchRunSettings, useStartBuild } from "./queries";
 import {
   MAX_EXTRA_INSTRUCTIONS,
   draftOf,
   modelKey,
-  settingsPatch,
+  submitPlan,
   type RunSettingsDraft,
 } from "./run-settings";
 
@@ -136,7 +136,9 @@ function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () 
   const [draft, setDraft] = useState<RunSettingsDraft>(() => draftOf(thread));
   const [advanced, setAdvanced] = useState(false);
   const save = usePatchRunSettings(thread.id);
+  const start = useStartBuild(thread.id);
   const requestId = useRequestId();
+  const sendRequestId = useRequestId();
   const ids = {
     phase: useId(),
     execution: useId(),
@@ -147,21 +149,42 @@ function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () 
     instructions: useId(),
   };
   const update = (change: Partial<RunSettingsDraft>) => setDraft((d) => ({ ...d, ...change }));
-  const body = settingsPatch(thread, draft);
+  const plan = submitPlan(thread, draft);
   const tooLong = draft.extraInstructions.trim().length > MAX_EXTRA_INSTRUCTIONS;
   const isBranch = thread.parentId !== null;
+  const pending = save.isPending || start.isPending;
 
   const submit = () => {
-    if (body === undefined || tooLong) return;
-    save.mutate(
-      { ...body, requestId: requestId(body) },
-      {
-        onSuccess: () => {
-          toast.success("Run settings saved");
-          onDone();
-        },
-      },
-    );
+    if (tooLong || pending) return;
+    switch (plan.kind) {
+      case "none":
+        return;
+      case "save":
+        save.mutate(
+          { ...plan.body, requestId: requestId(plan.body) },
+          {
+            onSuccess: () => {
+              toast.success("Run settings saved");
+              onDone();
+            },
+          },
+        );
+        return;
+      case "startBuild":
+        start.mutate(
+          {
+            body: plan.body,
+            patchRequestId: requestId(plan.body),
+            sendRequestId: sendRequestId(plan),
+          },
+          { onSuccess: onDone },
+        );
+        return;
+      default: {
+        const unreachable: never = plan;
+        return unreachable;
+      }
+    }
   };
 
   return (
@@ -305,9 +328,9 @@ function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () 
       </Collapsible>
 
       <div className="flex justify-end">
-        <Button type="submit" disabled={body === undefined || tooLong || save.isPending}>
-          {save.isPending ? <Spinner data-icon="inline-start" /> : null}
-          Save
+        <Button type="submit" disabled={plan.kind === "none" || tooLong || pending}>
+          {pending ? <Spinner data-icon="inline-start" /> : null}
+          {plan.kind === "startBuild" ? "Start build" : "Save"}
         </Button>
       </div>
     </form>

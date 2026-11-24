@@ -2,6 +2,7 @@ import { createThreadSync, inboxOf } from "@/features/sync";
 import {
   assistantEntry,
   assistantMessage,
+  pulledSummaryEntry,
   synthesisEntry,
   threadView,
   toolResultEntry,
@@ -52,6 +53,18 @@ describe("toRows", () => {
     const assistant = rows[1];
     if (assistant?.kind !== "assistant") throw new Error("expected an assistant row");
     expect(assistant.results.get("c1")?.content).toEqual([{ type: "text", text: "contents" }]);
+  });
+
+  it("reads a pulled summary as its own row, not a user message, and skips one it cannot read", () => {
+    const data = { fromThreadId: "t-lit", title: "Map literals", summary: "Use `#{}`." };
+    const rows = toRows(
+      itemsOf([
+        pulledSummaryEntry(1, data),
+        { ...pulledSummaryEntry(2, data), data: { title: 3 } },
+      ]),
+    );
+    expect(rows).toEqual([{ kind: "pulled", key: "1", ...data }]);
+    expect(outlineOf(rows)).toEqual([]);
   });
 
   it("reads a merge-conflict notice, and skips a canopy.notice it cannot read", () => {

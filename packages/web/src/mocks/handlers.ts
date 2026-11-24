@@ -24,6 +24,12 @@ import { z } from "zod";
 import { streamFakeReply } from "./fake-reply";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
+import {
+  dependsOnGraphPatch,
+  dependsOnRejection,
+  lineageHandlers,
+  type LineageMockState,
+} from "./lineage-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -45,6 +51,10 @@ export interface MockApiOptions {
   fakeReplies?: { stepMs: number };
   /** Fork groups; each parent's are pushed as `thread.forks` (see `@/mocks/fork-mock`). */
   forkGroups?: MockForkGroup[];
+  /** How long the mock splitter takes, in ms. Default 1500, so dev shows "Splitting…". */
+  splitMs?: number;
+  /** How many of the next splits fail, to show the failed card and Retry. Default 0. */
+  splitFailures?: number;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
   models?: ListModelsResponse;
 }
@@ -86,28 +96,29 @@ export interface MockSocket {
 
 export interface MockApi {
   handlers: AnyHandler[];
-  state: ForkMockState & {
-    signedIn: boolean;
-    oneTimeTokens: Set<string>;
-    roots: RootSummary[];
-    threads: ChatListItem[];
-    /** Every token posted to the verify endpoint, in order. */
-    verifyCalls: string[];
-    /** Every `requestId` posted to `POST /api/roots`. */
-    createRootRequestIds: string[];
-    threadViews: Record<string, unknown>;
-    /** Every `/ws` connection, oldest first. */
-    sockets: MockSocket[];
-    /** Every valid `POST /api/threads/:id/messages`, in order. */
-    sentMessages: (SendMessageRequest & { threadId: string })[];
-    /** Every valid `POST /api/threads/:id/abort`, in order. */
-    aborts: { threadId: string; requestId: string }[];
-    /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
-    failSends: boolean;
-    /** Every valid `PATCH /api/threads/:id`, in order. */
-    patches: (PatchThreadRequest & { threadId: string })[];
-    models: ListModelsResponse;
-  };
+  state: ForkMockState &
+    LineageMockState & {
+      signedIn: boolean;
+      oneTimeTokens: Set<string>;
+      roots: RootSummary[];
+      threads: ChatListItem[];
+      /** Every token posted to the verify endpoint, in order. */
+      verifyCalls: string[];
+      /** Every `requestId` posted to `POST /api/roots`. */
+      createRootRequestIds: string[];
+      threadViews: Record<string, unknown>;
+      /** Every `/ws` connection, oldest first. */
+      sockets: MockSocket[];
+      /** Every valid `POST /api/threads/:id/messages`, in order. */
+      sentMessages: (SendMessageRequest & { threadId: string })[];
+      /** Every valid `POST /api/threads/:id/abort`, in order. */
+      aborts: { threadId: string; requestId: string }[];
+      /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
+      failSends: boolean;
+      /** Every valid `PATCH /api/threads/:id`, in order. */
+      patches: (PatchThreadRequest & { threadId: string })[];
+      models: ListModelsResponse;
+    };
 }
 
 const MOCK_SESSION: MockSession = {
@@ -147,6 +158,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     models: options.models ?? MOCK_MODELS,
     forkGroups: structuredClone(options.forkGroups ?? []),
     forkCalls: [],
+    splitMs: options.splitMs ?? 1_500,
+    splitFailures: options.splitFailures ?? 0,
+    pulls: [],
   };
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
@@ -308,6 +322,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         }
         state.threads[index] = { ...target, lifecycle: "active", status: { kind: "idle" } };
       }
+      // A send with `mode` switches the thread to it (§12.4), like the server.
+      const sent = state.threads[index];
+      if (sent !== undefined && body.data.mode !== undefined) {
+        state.threads[index] = { ...sent, mode: body.data.mode };
+      }
       if (options.fakeReplies !== undefined) {
         const threadId = String(params.id);
         void streamFakeReply({
@@ -337,9 +356,17 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       const threadId = String(params.id);
       const current = state.threads.find((t) => t.id === threadId);
       if (current === undefined) return apiError(404, "not_found", "No such thread");
+      if (body.data.dependsOn !== undefined) {
+        const rejected = dependsOnRejection(state.threads, threadId, body.data.dependsOn);
+        if (rejected !== null) return apiError(400, rejected.code, rejected.message);
+      }
       state.patches.push({ ...body.data, threadId });
       const updated = patchThread(current, body.data);
       state.threads = state.threads.map((t) => (t.id === threadId ? updated : t));
+      if (body.data.dependsOn !== undefined) {
+        const patch = dependsOnGraphPatch(state.threads, updated);
+        state.sockets.forEach((socket) => socket.send(patch));
+      }
       return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
     }),
 
@@ -352,6 +379,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...forkHandlers({
       state,
       wait,
+      broadcast: (threadId, frame) =>
+        state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+    }),
+
+    // Pull a Done thread's summary (W10.2).
+    ...lineageHandlers({
+      state,
+      wait,
+      apiError,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
     }),

@@ -7,7 +7,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useRequestId } from "@/lib/use-request-id";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -23,7 +22,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { ForkContext, ForkTab } from "./actions-context";
 import { titleFrom, useAnnounceBranch } from "./create-branch-dialogs";
-import { useFork, useSetBranchMode, useSideQuest } from "./queries";
+import { useFork, useSideQuest, useSplit } from "./queries";
 
 /** Above this, the dialog suggests a side quest: it starts fresh from a short brief (spec §12). */
 export const SIDE_QUEST_SUGGESTION_TOKENS = 60_000;
@@ -132,7 +131,7 @@ function MultiBranchForm({
   const [mode, setMode] = useState<ThreadMode>(parentMode);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const fork = useFork(threadId);
-  const setBranchMode = useSetBranchMode();
+  const split = useSplit(threadId);
   const requestId = useRequestId();
   const announce = useAnnounceBranch(rootId);
   const ids = { hint: useId(), execution: useId(), from: useId(), mode: useId() };
@@ -140,26 +139,31 @@ function MultiBranchForm({
   const anchorEntryId = fromAnchor ? anchor?.entryId : undefined;
   const tokens = context.inheritedTokens(anchorEntryId);
   const heavy = tokens !== undefined && tokens > SIDE_QUEST_SUGGESTION_TOKENS;
-  const pending = fork.isPending || setBranchMode.isPending;
+  const pending = fork.isPending || split.isPending;
 
   const manualDraft = async () => {
     const title = manualDraftTitle(hint, context.nextBranchNumber);
     const body = {
       title,
       execution,
+      mode,
       ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
     };
-    const id = requestId({ ...body, mode });
-    const created = await fork.mutateAsync({ ...body, requestId: id });
-    if (mode !== parentMode) {
-      await setBranchMode.mutateAsync({
-        threadId: created.threadId,
-        mode,
-        requestId: `${id}:mode`,
-      });
-    }
+    const created = await fork.mutateAsync({ ...body, requestId: requestId(body) });
     onDone();
     announce(`Forked “${title}”`, created.threadId);
+  };
+
+  // The splitter runs in the background; the fork card shows "Splitting…", then the drafts.
+  const splitWithAi = async () => {
+    const trimmed = hint.trim();
+    const body = {
+      execution,
+      ...(trimmed === "" ? {} : { hint: trimmed }),
+      ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
+    };
+    await split.mutateAsync({ ...body, requestId: requestId({ split: body }) });
+    onDone();
   };
 
   return (
@@ -184,7 +188,9 @@ function MultiBranchForm({
           placeholder="Split the open questions from the last reply into separate threads…"
           onChange={(event) => setHint(event.target.value)}
         />
-        <FieldDescription>Manual draft takes its title from the first line.</FieldDescription>
+        <FieldDescription>
+          Manual draft takes its title from the first line. Split with AI reads all of it.
+        </FieldDescription>
       </Field>
 
       <Field>
@@ -289,21 +295,26 @@ function MultiBranchForm({
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="submit" variant="outline" disabled={pending} className="pointer-coarse:h-11">
-          {pending ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
+          {fork.isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <PlusIcon data-icon="inline-start" />
+          )}
           Manual draft
         </Button>
-        <Tooltip>
-          {/* A disabled button gets no pointer events; the wrapper carries the tooltip. */}
-          <TooltipTrigger asChild>
-            <span tabIndex={0} className="inline-flex rounded-md">
-              <Button type="button" disabled className="pointer-coarse:h-11">
-                <SplitIcon data-icon="inline-start" />
-                Split with AI
-              </Button>
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>Split with AI isn't available yet.</TooltipContent>
-        </Tooltip>
+        <Button
+          type="button"
+          disabled={pending}
+          className="pointer-coarse:h-11"
+          onClick={() => void splitWithAi().catch(() => {})}
+        >
+          {split.isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <SplitIcon data-icon="inline-start" />
+          )}
+          Split with AI
+        </Button>
       </div>
     </form>
   );

@@ -3,7 +3,13 @@
  * loosely on purpose; the client parses them through `parseThreadValue` like a real frame.
  */
 
-import { CANOPY_NOTICE_KIND, type CanopyNoticeData, SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared";
+import {
+  CANOPY_NOTICE_KIND,
+  type CanopyNoticeData,
+  PULLED_SUMMARY_ENTRY_KIND,
+  type PulledSummaryEntryData,
+  SYNTHESIS_ENTRY_KIND,
+} from "@pi-canopy/shared";
 
 export const CONVERSATION_ID = 1;
 
@@ -82,6 +88,19 @@ export function noticeEntry(id: number, kind: "pi.compaction" | "pi.reset") {
 /** A fork's synthesis input as the server places it: a user message of kind `canopy.synthesis`. */
 export function synthesisEntry(id: number, text: string, groupId: string) {
   return { ...userEntry(id, text), kind: SYNTHESIS_ENTRY_KIND, data: { groupId } };
+}
+
+/**
+ * A Done thread's summary pulled in as context (W10.2): `canopy.pulled_summary` with its data. It
+ * also carries the text the model sees as a user message, so a client that only read messages
+ * would show it as a bubble.
+ */
+export function pulledSummaryEntry(id: number, data: PulledSummaryEntryData) {
+  return {
+    ...userEntry(id, `[Pulled summary from ${data.title}]\n${data.summary}`),
+    kind: PULLED_SUMMARY_ENTRY_KIND,
+    data,
+  };
 }
 
 /** A pi-canopy system notice (`canopy.notice`, M4.2): display only, no model message. */

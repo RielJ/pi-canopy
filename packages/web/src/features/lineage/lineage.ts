@@ -40,3 +40,61 @@ export function waitsOnOf(
   }
   return waitsOn;
 }
+
+/**
+ * The thread's `dependsOn` ids from the live `dependency` edges, including dependencies the topic
+ * doesn't list, so a PATCH built from it drops none of them.
+ */
+export function dependsOnOf(edges: ReadonlyMap<string, GraphEdge>, threadId: string): string[] {
+  const ids: string[] = [];
+  for (const edge of edges.values()) {
+    if (edge.kind === "dependency" && edge.target === threadId) ids.push(edge.source);
+  }
+  return ids;
+}
+
+/**
+ * What "Link a thread this waits on…" offers (FR-11): every thread in the root except this one,
+ * its descendants (they would wait on it through the parent tree) and the threads it already waits
+ * on. Cycles through other dependencies are left to the server, which refuses them.
+ */
+export function linkCandidates(
+  nodes: ReadonlyMap<string, GraphNode>,
+  threadId: string,
+  dependsOn: readonly string[],
+): GraphNode[] {
+  const rootId = nodes.get(threadId)?.rootId;
+  const children = new Map<string, string[]>();
+  for (const node of nodes.values()) {
+    if (node.parentId === null) continue;
+    children.set(node.parentId, [...(children.get(node.parentId) ?? []), node.id]);
+  }
+  const excluded = new Set([threadId, ...dependsOn]);
+  const stack = [...(children.get(threadId) ?? [])];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (excluded.has(next)) continue;
+    excluded.add(next);
+    stack.push(...(children.get(next) ?? []));
+  }
+  return [...nodes.values()].filter((node) => node.rootId === rootId && !excluded.has(node.id));
+}
+
+/**
+ * The Pull prompts (W10.2): Done siblings, then Done dependencies, whose summaries this thread has
+ * neither pulled nor dismissed. A thread that is both appears once.
+ */
+export function pullPrompts(input: {
+  nodes: ReadonlyMap<string, GraphNode>;
+  edges: ReadonlyMap<string, GraphEdge>;
+  threadId: string;
+  pulledFrom: readonly string[];
+  dismissed: readonly string[];
+}): GraphNode[] {
+  const { nodes, edges, threadId } = input;
+  const skip = new Set([...input.pulledFrom, ...input.dismissed]);
+  const prompts = new Map<string, GraphNode>();
+  for (const node of [...siblingsOf(nodes, threadId).nodes, ...waitsOnOf(nodes, edges, threadId)]) {
+    if (node.status.kind === "done" && !skip.has(node.id)) prompts.set(node.id, node);
+  }
+  return [...prompts.values()];
+}

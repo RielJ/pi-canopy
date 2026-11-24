@@ -1,6 +1,7 @@
 /**
- * W10.2 Lineage & dependencies, read-only parts: ⋯ → Lineage & graph and the fork chip open the
- * panel; it shows the path, the fork siblings, what the thread waits on, and a way into the graph.
+ * W10.2 Lineage & dependencies: ⋯ → Lineage & graph and the fork chip open the panel; it shows
+ * the path, the fork siblings, what the thread waits on, and a way into the graph. Pull prompts
+ * pull a finished thread's summary or dismiss it; Waits on removes and links dependencies.
  */
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
@@ -16,10 +17,21 @@ import {
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
+beforeEach(() => {
+  // The link search (cmdk) measures its list; jsdom has no ResizeObserver.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 afterEach(() => {
   server?.close();
   server = undefined;
@@ -51,8 +63,16 @@ function item(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem {
 const threads: ChatListItem[] = [
   item(ROOT, { kind: "head", parentId: null, title: "Maps and sets in Std" }),
   item("syntax", { title: "Syntax: literals and pattern matching" }),
-  item("match", { parentId: "syntax", title: "Map pattern matching in match" }),
-  item("literal", { parentId: "syntax", title: "Map and Set literal form" }),
+  item("match", {
+    parentId: "syntax",
+    title: "Map pattern matching in match",
+    dependsOn: ["docs"],
+  }),
+  item("literal", {
+    parentId: "syntax",
+    title: "Map and Set literal form",
+    status: { kind: "done" },
+  }),
   item("perf", { parentId: "syntax", title: "Lookup performance" }),
   item("docs", { title: "Docs pass" }),
 ];
@@ -234,5 +254,92 @@ describe("lineage panel", () => {
     expect(section(panel, "Siblings · 1/2 done").getAllByRole("link")).toHaveLength(2);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("pulls a finished sibling's summary from its prompt", async () => {
+    const app = await open("match");
+    const { panel } = await openFromMenu();
+    const prompts = within(panel.getByRole("list", { name: "Pull prompts" }));
+    expect(prompts.getByRole("listitem")).toHaveTextContent(
+      "“Map and Set literal form” finished — pull its summary?",
+    );
+    await userEvent.click(prompts.getByRole("button", { name: "Pull Map and Set literal form" }));
+    await waitFor(() =>
+      expect(app.mock.state.pulls).toEqual([
+        expect.objectContaining({ threadId: "match", fromThreadId: "literal" }),
+      ]),
+    );
+    await waitFor(() => expect(panel.queryByRole("list", { name: "Pull prompts" })).toBeNull());
+    expect(
+      await screen.findByText("Pulled summary from Map and Set literal form", {
+        selector: "[data-row-key] *",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("dismisses a prompt for this thread, also after the panel reopens", async () => {
+    const app = await open("match");
+    const { panel } = await openFromMenu();
+    await userEvent.click(panel.getByRole("button", { name: "Dismiss Map and Set literal form" }));
+    expect(panel.queryByRole("list", { name: "Pull prompts" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Lineage & dependencies" })).toBeNull(),
+    );
+    const reopened = await openFromMenu();
+    expect(reopened.panel.queryByRole("list", { name: "Pull prompts" })).toBeNull();
+    expect(app.mock.state.pulls).toEqual([]);
+  });
+
+  it("removes a dependency from Waits on", async () => {
+    const app = await open("match");
+    const { panel } = await openFromMenu();
+    await userEvent.click(
+      section(panel, "Waits on").getByRole("button", { name: "Remove Docs pass" }),
+    );
+    await waitFor(() =>
+      expect(app.mock.state.patches).toEqual([
+        expect.objectContaining({ threadId: "match", dependsOn: [] }),
+      ]),
+    );
+    expect(await section(panel, "Waits on").findByText("Waits on no other thread.")).toBeVisible();
+  });
+
+  it("links a thread from the search, which leaves out the thread and its descendants", async () => {
+    const app = await open("syntax");
+    const { panel } = await openFromMenu();
+    const waitsOn = section(panel, "Waits on");
+    await userEvent.click(waitsOn.getByRole("button", { name: "Link a thread this waits on…" }));
+    const options = waitsOn.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Maps and sets in StdIdle", "Docs passIdle"]);
+
+    await userEvent.type(waitsOn.getByRole("combobox"), "docs");
+    expect(waitsOn.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Docs passIdle",
+    ]);
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(app.mock.state.patches).toEqual([
+        expect.objectContaining({ threadId: "syntax", dependsOn: ["docs"] }),
+      ]),
+    );
+    expect(await waitsOn.findByRole("link", { name: "Docs pass" })).toHaveAttribute(
+      "href",
+      `/r/${ROOT}/t/docs`,
+    );
+    expect(waitsOn.queryByRole("combobox")).toBeNull();
+  });
+
+  it("shows the server's cycle error under the search", async () => {
+    const app = await open("docs");
+    const { panel } = await openFromMenu();
+    const waitsOn = section(panel, "Waits on");
+    await userEvent.click(waitsOn.getByRole("button", { name: "Link a thread this waits on…" }));
+    await userEvent.click(waitsOn.getByRole("option", { name: /Map pattern matching in match/ }));
+    expect(await waitsOn.findByRole("alert")).toHaveTextContent(
+      "dependsOn would create a cycle: docs → match → docs",
+    );
+    expect(waitsOn.getByRole("combobox")).toBeVisible();
+    expect(app.mock.state.patches).toEqual([]);
   });
 });

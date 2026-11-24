@@ -14,7 +14,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ThreadModeSchema, type ForkGroupView } from "@pi-canopy/shared";
+import {
+  BuildExecutionSchema,
+  ThreadModeSchema,
+  type BuildExecution,
+  type ForkGroupView,
+} from "@pi-canopy/shared";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -101,21 +106,31 @@ const AddBranchFormSchema = z.object({
   title: Title,
   brief: z.string().trim().min(1, "Say what the branch should do."),
   mode: ThreadModeSchema,
+  execution: BuildExecutionSchema,
 });
 
-/** FR-7: a draft branch in the parent's open fork group. */
+/**
+ * FR-7: a draft branch in the parent's open fork group. Branch execution starts from the parent's
+ * (W10.4) and goes into the branch's run settings.
+ */
 export function AddBranchDialog({
   threadId,
   rootId,
   group,
+  parentExecution,
   ...dialog
-}: DialogProps & { threadId: string; rootId: string; group: ForkGroupView }) {
+}: DialogProps & {
+  threadId: string;
+  rootId: string;
+  group: ForkGroupView;
+  parentExecution: BuildExecution;
+}) {
   const addBranch = useAddBranch(threadId);
   const requestId = useRequestId();
   const announce = useAnnounceBranch(rootId);
   const form = useForm({
     resolver: zodResolver(AddBranchFormSchema),
-    defaultValues: { title: "", brief: "", mode: "discuss" as const },
+    defaultValues: { title: "", brief: "", mode: "discuss" as const, execution: parentExecution },
   });
   const { errors } = form.formState;
 
@@ -174,6 +189,28 @@ export function AddBranchDialog({
             >
               <ToggleGroupItem value="discuss">Discuss</ToggleGroupItem>
               <ToggleGroupItem value="build">Build</ToggleGroupItem>
+            </ToggleGroup>
+          )}
+        />
+      </Field>
+      <Field>
+        <FieldLabel id="branch-execution-label">Branch execution</FieldLabel>
+        <Controller
+          control={form.control}
+          name="execution"
+          render={({ field }) => (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              aria-labelledby="branch-execution-label"
+              value={field.value}
+              onValueChange={(value) => {
+                const execution = BuildExecutionSchema.safeParse(value);
+                if (execution.success) field.onChange(execution.data);
+              }}
+            >
+              <ToggleGroupItem value="queued">Queued</ToggleGroupItem>
+              <ToggleGroupItem value="off_queue">Off-queue</ToggleGroupItem>
             </ToggleGroup>
           )}
         />
