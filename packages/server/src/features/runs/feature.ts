@@ -4,6 +4,7 @@
  *
  * Harness contribution (spec §6.4):
  * - the `context-economy` extension (filters, caveman and condensed-milk sections, `recall`);
+ * - the `canopy-skills` extension when `skillsExtension` is wired (the `skills` section, FR-S3);
  * - the `canopy` extension: the discuss tools (`read`, `ls`, `grep`, `run`; FR-17, §12.2),
  *   `ask_user` (§12.3), and the `canopy.context` section (FR-19);
  * - `conversationCreated`: a new top-level conversation gets the default model
@@ -75,6 +76,12 @@ export type RunsFeatureOptions = {
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
   readonly cavemanConfigPath?: string;
+  /**
+   * The `skills` section's extension (loop factory FR-S3, `SkillsFeature.extension`). Installed
+   * after context-economy and before `canopy`, so its per-run text follows the constant sections
+   * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
+   */
+  readonly skillsExtension?: Extension;
   /**
    * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
    * the default allows git read commands and `rg` only.
@@ -250,7 +257,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       return {
-        extensions: [economy.extension, canopy],
+        extensions: [
+          economy.extension,
+          ...(options.skillsExtension === undefined ? [] : [options.skillsExtension]),
+          canopy,
+        ],
         optionalExtensions: [build],
         // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
         // thread's worktree). Discuss conversations have none, so they get no environment.
