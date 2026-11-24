@@ -1,4 +1,4 @@
-import { pendingPlan } from "@/mocks/plans-mock";
+import { pendingPlan, planBranch } from "@/mocks/plans-mock";
 import { describe, expect, it } from "vitest";
 import {
   checkDraft,
@@ -8,6 +8,7 @@ import {
   removeBranch,
   splitTags,
   toggleDependency,
+  toInput,
 } from "./plan-draft";
 
 const { branches } = pendingPlan();
@@ -67,6 +68,55 @@ describe("plan draft", () => {
     expect(check.ok).toBe(false);
     if (check.ok) return;
     expect(check.errors.join("\n")).toMatch(/cycle/);
+  });
+
+  describe("F52: fields Edit plan has no control for", () => {
+    const carrying = [
+      planBranch({
+        key: "b1",
+        parent: { kind: "thread", threadId: "thread-2", title: "Auth refactor" },
+        skills: ["tdd"],
+        runFirst: ["tdd"],
+        extensions: ["npm:pi-lens"],
+      }),
+      planBranch({ key: "b2", parent: { kind: "branch", key: "b1" }, skills: ["design"] }),
+      planBranch({ key: "b3" }),
+    ];
+
+    it("sends them back unchanged, and leaves out the ones a branch did not have", () => {
+      const input = toInput(draftFromBranches(carrying));
+      expect(input).toEqual(carrying);
+      expect(Object.keys(input[2]!)).not.toContain("parent");
+    });
+
+    it("drops a removed branch's fields and moves its child under the removed branch's parent", () => {
+      const input = toInput(removeBranch(draftFromBranches(carrying), "b1"));
+      expect(input.map((branch) => branch.key)).toEqual(["b2", "b3"]);
+      expect(input[0]).toMatchObject({
+        parent: { kind: "thread", threadId: "thread-2", title: "Auth refactor" },
+        skills: ["design"],
+      });
+      expect(input[0]).not.toHaveProperty("runFirst");
+      expect(input[0]).not.toHaveProperty("extensions");
+      expect(checkDraft(removeBranch(draftFromBranches(carrying), "b1")).ok).toBe(true);
+    });
+
+    it("moves the child under HEAD when the removed branch had no parent", () => {
+      const drafts = removeBranch(
+        draftFromBranches([planBranch({ key: "b1" }), carrying[1]!]),
+        "b1",
+      );
+      expect(toInput(drafts)[0]?.parent).toEqual({ kind: "head" });
+    });
+
+    it("gives an added branch none of them", () => {
+      const drafts = draftFromBranches(carrying);
+      const [added] = toInput([newBranch(drafts)]);
+      expect(added).not.toHaveProperty("parent");
+      expect(added).not.toHaveProperty("skills");
+      expect(added).not.toHaveProperty("runFirst");
+      expect(added).not.toHaveProperty("extensions");
+    });
   });
 
   it("rejects an empty plan", () => {

@@ -662,7 +662,11 @@ export type PlanResponse = z.infer<typeof PlanResponseSchema>;
 /**
  * PUT /plans/:id (W12.2 Edit plan, Save): replace the branches; the plan stays pending. Branches
  * may be added, removed or edited; keys of new branches are the client's, unique in the plan.
- * Thread dependencies must be live threads in the plan's root (409 `conflict` otherwise). 409
+ * Each branch is replaced whole: a field the request leaves out (`parent`, `skills`, `runFirst`,
+ * `extensions`) is gone, so the client sends back the ones it has no control for (F52). A thread
+ * parent's `title` is set by the server from the thread list; the one sent is ignored.
+ * Thread dependencies and thread parents must be live threads in the plan's root (409 `conflict`
+ * otherwise). 409
  * `plan_launched` after Launch; 409 `conflict` while discarded.
  */
 export const UpdatePlanRequestSchema = z.object({
