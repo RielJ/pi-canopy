@@ -13,6 +13,7 @@ import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-m
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
 import { GraphSection } from "@/features/lineage/lineage-list";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
 import {
@@ -239,20 +240,23 @@ function ChatBody({
                     }
                   />
                 ),
-                // ⋯ → Lineage & graph still opens the panel while the section shows; it anchors
-                // to ⋯ then.
+                // The model chip (DR.6): a pick applies from the thread's next message. ⋯ → Lineage
+                // & graph still opens the panel while the section shows; it anchors to ⋯ then.
                 leading: (
-                  <LineagePanel
-                    panel={lineage}
-                    rootId={rootId}
-                    threadId={threadId}
-                    path={path}
-                    pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
-                  >
-                    {graphShown ? undefined : (
-                      <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
-                    )}
-                  </LineagePanel>
+                  <>
+                    {thread === undefined ? null : <ModelChip thread={thread} />}
+                    <LineagePanel
+                      panel={lineage}
+                      rootId={rootId}
+                      threadId={threadId}
+                      path={path}
+                      pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
+                    >
+                      {graphShown ? undefined : (
+                        <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                      )}
+                    </LineagePanel>
+                  </>
                 ),
                 // On a phone Build and Done move into ⋯ (spec, Responsive).
                 trailing: (

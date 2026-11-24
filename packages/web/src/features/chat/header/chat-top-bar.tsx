@@ -139,8 +139,8 @@ function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack
 }
 
 /**
- * W10.6: `model · Mode · execution`, plus `about <short sha>` on a root. Model and mode come from the
- * live graph node; the list item fills in the mode until the graph lists the thread. The status is
+ * W10.6: `Mode · execution`, plus `about <short sha>` on a root. The model is on the composer's model
+ * chip (DR.6). The mode comes from the live graph node; the list item fills in the mode until the graph lists the thread. The status is
  * the chip beside the title, never the subline.
  */
 function useSubline(
@@ -156,7 +156,6 @@ function useSubline(
     ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
     : undefined;
   return headerSubline({
-    model: live?.modelShortName ?? null,
     mode,
     buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
     withExecution,

@@ -90,44 +90,34 @@ describe("crumbLayout", () => {
 });
 
 describe("headerSubline", () => {
-  it("is model · Mode · execution", () => {
-    expect(
-      headerSubline({ model: "gemini-4-neon", mode: "discuss", buildExecution: "queued" }),
-    ).toBe("gemini-4-neon · Discuss · parallel");
-    expect(headerSubline({ model: "opus", mode: "build", buildExecution: "queued" })).toBe(
-      "opus · Build · queued",
-    );
-    expect(headerSubline({ model: "opus", mode: "build", buildExecution: "off_queue" })).toBe(
-      "opus · Build · off-queue",
-    );
-    expect(headerSubline({ model: "opus", mode: "discuss", buildExecution: "off_queue" })).toBe(
-      "opus · Discuss · parallel",
+  it("is Mode · execution, with no model (the composer chip shows it)", () => {
+    expect(headerSubline({ mode: "discuss", buildExecution: "queued" })).toBe("Discuss · parallel");
+    expect(headerSubline({ mode: "build", buildExecution: "queued" })).toBe("Build · queued");
+    expect(headerSubline({ mode: "build", buildExecution: "off_queue" })).toBe("Build · off-queue");
+    expect(headerSubline({ mode: "discuss", buildExecution: "off_queue" })).toBe(
+      "Discuss · parallel",
     );
   });
 
   it("leaves out the execution when asked (Improve; the status is the header chip)", () => {
     expect(
       headerSubline({
-        model: "opus",
         mode: "build",
         buildExecution: "queued",
         withExecution: false,
       }),
-    ).toBe("opus · Build");
+    ).toBe("Build");
   });
 
-  it("adds about <short SHA> on a root and leaves out a missing model", () => {
+  it("adds about <short SHA> on a root", () => {
     expect(
       headerSubline({
-        model: "gemini-4-neon",
         mode: "discuss",
         buildExecution: "queued",
         baseShortSha: "6df2a91",
       }),
-    ).toBe("gemini-4-neon · Discuss · parallel · about 6df2a91");
-    expect(headerSubline({ model: null, mode: "discuss", buildExecution: "queued" })).toBe(
-      "Discuss · parallel",
-    );
+    ).toBe("Discuss · parallel · about 6df2a91");
+    expect(headerSubline({ mode: "discuss", buildExecution: "queued" })).toBe("Discuss · parallel");
   });
 });
 

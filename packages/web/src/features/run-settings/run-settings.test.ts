@@ -31,25 +31,20 @@ describe("settingsPatch", () => {
     ).toEqual({ mode: "build", settings: { buildExecution: "off_queue" } });
   });
 
-  it("compares models by provider and id, not identity", () => {
-    const current = thread({ model: { provider: "anthropic", id: "opus" } });
-    const same = { ...draftOf(current), model: { provider: "anthropic", id: "opus" } };
-    expect(settingsPatch(current, same)).toBeUndefined();
-    const other = { ...draftOf(current), model: { provider: "openai", id: "opus" } };
-    expect(settingsPatch(current, other)).toEqual({
-      settings: { model: { provider: "openai", id: "opus" } },
-    });
+  it("never sends the model or thinking level: the composer's model chip owns them", () => {
+    const before = thread({ model: { provider: "anthropic", id: "opus" }, thinkingLevel: "high" });
+    const draft = { ...draftOf(before), buildExecution: "off_queue" as const };
+    // The chip changed the model and thinking level while the panel was open.
+    const after = thread({ model: { provider: "openai", id: "gpt-5" }, thinkingLevel: null });
+    const body = settingsPatch(after, draft);
+    expect(body).toEqual({ settings: { buildExecution: "off_queue" } });
   });
 
-  it("clears the thinking level with null and trims extra instructions", () => {
-    const current = thread({ thinkingLevel: "high", extraInstructions: "Be brief." });
+  it("trims extra instructions before comparing", () => {
+    const current = thread({ extraInstructions: "Be brief." });
     expect(
-      settingsPatch(current, {
-        ...draftOf(current),
-        thinkingLevel: null,
-        extraInstructions: "  Be brief.  ",
-      }),
-    ).toEqual({ settings: { thinkingLevel: null } });
+      settingsPatch(current, { ...draftOf(current), extraInstructions: "  Be brief.  " }),
+    ).toBeUndefined();
   });
 
   it("sends null when the extra instructions are emptied", () => {

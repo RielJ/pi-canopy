@@ -4,19 +4,19 @@ import type {
   BuildExecution,
   ModelRef,
   NeedsYouMode,
-  ThinkingLevel,
 } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
-/** What the Run settings panel edits (W10.3): the thread's mode plus its run settings. */
+/**
+ * What the Run settings panel edits (W10.3): the thread's mode plus its run settings. Model and
+ * thinking level are not here: the composer's model chip changes them, and a panel draft taken
+ * before a pick must not send the old ones back.
+ */
 export type RunSettingsDraft = {
   readonly mode: ThreadMode;
   readonly buildExecution: BuildExecution;
   readonly autoComplete: boolean;
-  readonly model: ModelRef | null;
-  /** Null: the model's default. */
-  readonly thinkingLevel: ThinkingLevel | null;
   readonly needsYouMode: NeedsYouMode;
   /** Empty: none. */
   readonly extraInstructions: string;
@@ -30,18 +30,12 @@ export function draftOf({ mode, settings }: RunSettingsThread): RunSettingsDraft
     mode,
     buildExecution: settings.buildExecution,
     autoComplete: settings.autoComplete,
-    model: settings.model,
-    thinkingLevel: settings.thinkingLevel,
     needsYouMode: settings.needsYouMode,
     extraInstructions: settings.extraInstructions ?? "",
   };
 }
 
 export type RunSettingsBody = Omit<PatchThreadRequest, "requestId">;
-
-function sameModel(a: ModelRef | null, b: ModelRef | null): boolean {
-  return a === b || (a !== null && b !== null && a.provider === b.provider && a.id === b.id);
-}
 
 /**
  * The PATCH body for what `draft` changes on `thread`, or undefined when nothing changed. Only the
@@ -57,8 +51,6 @@ export function settingsPatch(
     settings.buildExecution = draft.buildExecution;
   }
   if (draft.autoComplete !== current.autoComplete) settings.autoComplete = draft.autoComplete;
-  if (!sameModel(draft.model, current.model)) settings.model = draft.model;
-  if (draft.thinkingLevel !== current.thinkingLevel) settings.thinkingLevel = draft.thinkingLevel;
   if (draft.needsYouMode !== current.needsYouMode) settings.needsYouMode = draft.needsYouMode;
   const instructions = draft.extraInstructions.trim();
   if (instructions !== current.extraInstructions.trim()) {

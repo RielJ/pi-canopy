@@ -154,8 +154,10 @@ describe("thread header", () => {
     const current = crumbs().getByText("Map pattern matching in match");
     expect(current).toHaveAttribute("aria-current", "page");
     expect(current.closest("a")).toBeNull();
-    expect(screen.getByText("gemini-4-neon · Discuss · parallel")).toBeVisible();
+    expect(screen.getByText("Discuss · parallel")).toBeVisible();
     expect(screen.getByPlaceholderText("Discuss (parallel, off-queue)…")).toBeVisible();
+    // The model moved from the subline to the composer's model chip (DR.6).
+    expect(await screen.findByRole("button", { name: /^Model: .+\. Change model$/ })).toBeVisible();
   });
 
   it("walks leaf → parent → root by clicking crumbs; the root shows no crumbs, no Done and its base SHA", async () => {
@@ -184,9 +186,7 @@ describe("thread header", () => {
       expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/${ROOT}`)),
     );
     await pushGraph(app, nodes, 3);
-    expect(
-      await screen.findByText("gemini-4-neon · Discuss · parallel · about 6df2a91"),
-    ).toBeVisible();
+    expect(await screen.findByText("Discuss · parallel · about 6df2a91")).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Thread path" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
   });
@@ -289,7 +289,7 @@ describe("thread header", () => {
       app,
       threads.map((thread) => nodeOf(thread)),
     );
-    expect(await screen.findByText("gemini-4-neon · Build · queued")).toBeVisible();
+    expect(await screen.findByText("Build · queued")).toBeVisible();
     expect(screen.getByPlaceholderText("Build (queued)…")).toBeVisible();
   });
 
@@ -299,7 +299,7 @@ describe("thread header", () => {
       app,
       threads.map((thread) => nodeOf(thread)),
     );
-    expect(await screen.findByText("gemini-4-neon · Build · off-queue")).toBeVisible();
+    expect(await screen.findByText("Build · off-queue")).toBeVisible();
     expect(screen.getByPlaceholderText("Build (off-queue)…")).toBeVisible();
   });
 });

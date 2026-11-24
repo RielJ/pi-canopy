@@ -21,26 +21,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { ChatListItem, ModelInfo } from "@pi-canopy/shared/api/views";
-import {
-  BuildExecutionSchema,
-  NeedsYouModeSchema,
-  ThinkingLevelSchema,
-  type ModelRef,
-  type ThinkingLevel,
-} from "@pi-canopy/shared/threads/run-settings";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { BuildExecutionSchema, NeedsYouModeSchema } from "@pi-canopy/shared/threads/run-settings";
 import { ThreadModeSchema, type ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { useModels, usePatchRunSettings, useStartBuild } from "./queries";
-import {
-  MAX_EXTRA_INSTRUCTIONS,
-  draftOf,
-  modelKey,
-  submitPlan,
-  type RunSettingsDraft,
-} from "./run-settings";
+import { usePatchRunSettings, useStartBuild } from "./queries";
+import { MAX_EXTRA_INSTRUCTIONS, draftOf, submitPlan, type RunSettingsDraft } from "./run-settings";
 
 const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
 
@@ -53,19 +41,6 @@ const EXECUTION_TEXT = {
   queued: "Waits for a build slot.",
   off_queue: "Starts at once and doesn't count against the build cap.",
 } as const;
-
-const THINKING_LABEL: Record<ThinkingLevel, string> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra high",
-  max: "Max",
-};
-
-/** The Select value for "no thinking level set": the model's default applies. */
-const MODEL_DEFAULT = "default";
 
 /**
  * The composer's mode chip (spec §1): shows the thread's mode and opens Run settings. The label
@@ -101,8 +76,8 @@ export function ModeChip({
 }
 
 /**
- * W10.3 Run settings: phase, build execution, auto-complete, and (under Advanced) model,
- * thinking level, Needs-you mode and extra instructions. A popover over `anchor` (the mode chip)
+ * W10.3 Run settings: phase, build execution, auto-complete, and (under Advanced) Needs-you
+ * mode and extra instructions. The model and thinking level live on the composer's model chip. A popover over `anchor` (the mode chip)
  * on a wide screen, a bottom sheet on a phone. Save sends only what changed.
  */
 export function RunSettingsPanel({
@@ -119,7 +94,7 @@ export function RunSettingsPanel({
     <ResponsivePanel
       panel={panel}
       title="Run settings"
-      description="How this thread's agent runs: phase, build execution, model and instructions."
+      description="How this thread's agent runs: phase, build execution and instructions."
       anchor={anchor}
     >
       {thread === undefined ? null : (
@@ -141,8 +116,6 @@ function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () 
     phase: useId(),
     execution: useId(),
     autoComplete: useId(),
-    model: useId(),
-    thinking: useId(),
     needsYou: useId(),
     instructions: useId(),
   };
@@ -260,34 +233,6 @@ function RunSettingsForm({ thread, onDone }: { thread: ChatListItem; onDone: () 
           Advanced
         </CollapsibleTrigger>
         <CollapsibleContent className="flex flex-col gap-4 pt-3">
-          <ModelField
-            id={ids.model}
-            value={draft.model}
-            enabled={advanced}
-            onChange={(model) => update({ model })}
-          />
-          <Field>
-            <FieldLabel htmlFor={ids.thinking}>Thinking level</FieldLabel>
-            <Select
-              value={draft.thinkingLevel ?? MODEL_DEFAULT}
-              onValueChange={(value) => {
-                const level = ThinkingLevelSchema.safeParse(value);
-                update({ thinkingLevel: level.success ? level.data : null });
-              }}
-            >
-              <SelectTrigger id={ids.thinking} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper">
-                <SelectItem value={MODEL_DEFAULT}>Model default</SelectItem>
-                {ThinkingLevelSchema.options.map((level) => (
-                  <SelectItem key={level} value={level}>
-                    {THINKING_LABEL[level]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
           <Field>
             <FieldLabel htmlFor={ids.needsYou}>When the agent needs you</FieldLabel>
             <Select
@@ -340,53 +285,5 @@ function SectionLabel({ id, children }: { id: string; children: ReactNode }) {
     <span id={id} className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
       {children}
     </span>
-  );
-}
-
-/** The model picker. Loads `/models` once Advanced opens; keeps the current model if unlisted. */
-function ModelField({
-  id,
-  value,
-  enabled,
-  onChange,
-}: {
-  id: string;
-  value: ModelRef | null;
-  enabled: boolean;
-  onChange: (model: ModelRef) => void;
-}) {
-  const models = useModels({ enabled });
-  const listed: readonly ModelInfo[] = models.data?.models ?? [];
-  const options: { key: string; ref: ModelRef; label: string }[] = listed.map((model) => ({
-    key: modelKey(model),
-    ref: { provider: model.provider, id: model.id },
-    label: model.name,
-  }));
-  if (value !== null && !options.some((option) => option.key === modelKey(value))) {
-    options.unshift({ key: modelKey(value), ref: value, label: value.id });
-  }
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>Model</FieldLabel>
-      <Select
-        value={value === null ? "" : modelKey(value)}
-        onValueChange={(key) => {
-          const option = options.find((o) => o.key === key);
-          if (option !== undefined) onChange(option.ref);
-        }}
-      >
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder={models.isPending ? "Loading models…" : "No model set"} />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          {options.map((option) => (
-            <SelectItem key={option.key} value={option.key}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {models.isError ? <FieldError>Couldn't load the model list.</FieldError> : null}
-    </Field>
   );
 }

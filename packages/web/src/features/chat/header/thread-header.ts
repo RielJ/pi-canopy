@@ -66,18 +66,16 @@ export function executionOf(mode: ThreadMode, buildExecution: BuildExecution): E
 const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
 
 /**
- * The header subline (W10.6): `model · Mode · execution`, plus `about <short SHA>` on a root.
- * An Improve chat (W13.4) passes `status`, which takes the execution's place:
- * `model · Mode · status`. A thread with no model yet leaves the model out.
+ * The header subline (W10.6): `Mode · execution`, plus `about <short SHA>` on a root. An Improve
+ * chat (W13.4) leaves the execution out. The model is not here: the composer's model chip shows it
+ * (DR.6).
  */
 export function headerSubline({
-  model,
   mode,
   buildExecution,
   withExecution = true,
   baseShortSha,
 }: {
-  model: string | null;
   mode: ThreadMode;
   buildExecution: BuildExecution;
   /** False leaves the execution out (Improve chats, which never queue). */
@@ -85,7 +83,7 @@ export function headerSubline({
   /** The root's abbreviated base commit; only a root passes it. */
   baseShortSha?: string;
 }): string {
-  const parts = [model, MODE_LABEL[mode], withExecution ? executionOf(mode, buildExecution) : null];
+  const parts = [MODE_LABEL[mode], withExecution ? executionOf(mode, buildExecution) : null];
   if (baseShortSha !== undefined && baseShortSha !== "") parts.push(`about ${baseShortSha}`);
   return parts.filter((part) => part !== null && part !== "").join(" · ");
 }
