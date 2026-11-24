@@ -70,7 +70,9 @@ function useDraftAttachments(): Draft {
 
 /** What the chat adds to the composer toolbar, around the parts the composer owns. */
 export type ComposerSlots = {
-  /** After the Discuss label: the fork chip. */
+  /** After the image picker: the mode chip that opens Run settings. Default: a Discuss label. */
+  readonly mode?: ReactNode;
+  /** After the mode chip: the fork chip. */
   readonly leading?: ReactNode;
   /** Before Send: Build and Done. */
   readonly trailing?: ReactNode;
@@ -331,15 +333,17 @@ function Composer({
             >
               <ImagePlusIcon />
             </Button>
-            {/* The only mode until build mode lands (M4.2), so a label, not a switch. A narrow
-                composer keeps the icon only, so Stop, Send and ⋯ never get pushed out. */}
-            <span
-              title="Discuss mode"
-              className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
-            >
-              <SlidersHorizontalIcon aria-hidden className="size-4" />
-              <span className="sr-only @sm:not-sr-only">Discuss</span>
-            </span>
+            {/* Without the chat's mode chip, a label. A narrow composer keeps the icon only, so
+                Stop, Send and ⋯ never get pushed out. */}
+            {slots.mode ?? (
+              <span
+                title="Discuss mode"
+                className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
+              >
+                <SlidersHorizontalIcon aria-hidden className="size-4" />
+                <span className="sr-only @sm:not-sr-only">Discuss</span>
+              </span>
+            )}
             {slots.leading}
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               {slots.trailing}

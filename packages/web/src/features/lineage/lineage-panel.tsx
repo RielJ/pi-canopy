@@ -1,42 +1,18 @@
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { ResponsivePanel, usePanelState, type PanelState } from "@/components/ui/responsive-panel";
 import { useGraphState, useGraphSubscription } from "@/features/sync";
 import { statusTone, ThreadStatusChip } from "@/features/threads";
-import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatThreadStatus, type GraphNode } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, NetworkIcon, XIcon } from "lucide-react";
-import { Fragment, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { CheckIcon, NetworkIcon } from "lucide-react";
+import { Fragment, useId, useMemo, type ReactNode } from "react";
 import { siblingsOf, waitsOnOf } from "./lineage";
 
 /** The panel's open state and the control focus returns to when it closes. */
-export type LineagePanelState = {
-  readonly open: boolean;
-  readonly setOpen: (open: boolean) => void;
-  /** Opens the panel; `returnTo` gets focus back on close (the chip, or the ⋯ button). */
-  readonly openFrom: (returnTo: HTMLElement | null) => void;
-  readonly returnTo: { readonly current: HTMLElement | null };
-};
+export type LineagePanelState = PanelState;
 
-export function useLineagePanel(): LineagePanelState {
-  const [open, setOpen] = useState(false);
-  const returnTo = useRef<HTMLElement | null>(null);
-  const openFrom = useCallback((target: HTMLElement | null) => {
-    returnTo.current = target;
-    setOpen(true);
-  }, []);
-  return { open, setOpen, openFrom, returnTo };
-}
-
-const TITLE = "Lineage & dependencies";
+export const useLineagePanel = usePanelState;
 
 /**
  * W10.2 Lineage & dependencies: the thread's path, its fork siblings, the threads it waits on,
@@ -57,62 +33,15 @@ export function LineagePanel({
   path: readonly GraphNode[];
   children: ReactNode;
 }) {
-  const phone = useMediaQuery(PHONE_QUERY);
-  const titleId = useId();
-  const returnFocus = (event: Event) => {
-    event.preventDefault();
-    panel.returnTo.current?.focus();
-  };
-  const body = <LineageBody rootId={rootId} threadId={threadId} path={path} />;
   return (
-    <>
-      <Popover open={panel.open && !phone} onOpenChange={panel.setOpen} modal>
-        <PopoverAnchor asChild>
-          <span className="inline-flex min-h-8 items-center">{children}</span>
-        </PopoverAnchor>
-        <PopoverContent
-          side="top"
-          align="start"
-          sideOffset={8}
-          role="dialog"
-          aria-labelledby={titleId}
-          onCloseAutoFocus={returnFocus}
-          className="max-h-[min(36rem,calc(100dvh-8rem))] w-[min(28rem,calc(100vw-2rem))] gap-4 overflow-y-auto overscroll-contain p-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 id={titleId} className="font-semibold">
-              {TITLE}
-            </h2>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close"
-              className="-mr-1.5 text-muted-foreground"
-              onClick={() => panel.setOpen(false)}
-            >
-              <XIcon />
-            </Button>
-          </div>
-          {body}
-        </PopoverContent>
-      </Popover>
-      <Sheet open={panel.open && phone} onOpenChange={panel.setOpen}>
-        <SheetContent
-          side="bottom"
-          onCloseAutoFocus={returnFocus}
-          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-xl pb-[env(safe-area-inset-bottom,0px)] [&_[data-slot=sheet-close]]:size-11"
-        >
-          <SheetHeader className="pr-14">
-            <SheetTitle>{TITLE}</SheetTitle>
-            <SheetDescription className="sr-only">
-              Where this thread sits in its root and what it waits on.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex flex-col gap-4 px-4 pb-4">{body}</div>
-        </SheetContent>
-      </Sheet>
-    </>
+    <ResponsivePanel
+      panel={panel}
+      title="Lineage & dependencies"
+      description="Where this thread sits in its root and what it waits on."
+      anchor={children}
+    >
+      <LineageBody rootId={rootId} threadId={threadId} path={path} />
+    </ResponsivePanel>
   );
 }
 

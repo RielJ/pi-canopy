@@ -18,6 +18,7 @@ import {
   LinkIcon,
   NetworkIcon,
   PlayIcon,
+  SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import { useRef } from "react";
@@ -54,6 +55,7 @@ export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
 export function ThreadActionsMenu({
   thread,
   onOpenLineage,
+  onOpenRunSettings,
 }: {
   thread: ThreadActionTarget | undefined;
   /**
@@ -61,6 +63,8 @@ export function ThreadActionsMenu({
    * it, Lineage & graph opens the root's graph focused on the thread.
    */
   onOpenLineage?: (trigger: HTMLElement | null) => void;
+  /** Opens Run settings (W10.3) with the ⋯ button to return focus to. No item without it. */
+  onOpenRunSettings?: (trigger: HTMLElement | null) => void;
 }) {
   const actions = useThreadActions();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -115,6 +119,12 @@ export function ThreadActionsMenu({
           <NetworkIcon />
           Lineage &amp; graph
         </DropdownMenuItem>
+        {onOpenRunSettings === undefined ? null : (
+          <DropdownMenuItem onSelect={() => onOpenRunSettings(trigger.current)}>
+            <SlidersHorizontalIcon />
+            Run settings
+          </DropdownMenuItem>
+        )}
         {branch === undefined ? null : (
           <>
             <DropdownMenuSeparator />

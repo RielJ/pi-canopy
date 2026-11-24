@@ -16,7 +16,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import type { BranchRef } from "./actions-context";
 import { useCancelFork, useDropBranch } from "./queries";
-import { useRequestId } from "./request-id";
+import { useRequestId } from "@/lib/use-request-id";
 
 type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
 

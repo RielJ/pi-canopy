@@ -21,7 +21,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { useAddBranch, useFork, useSideQuest } from "./queries";
-import { useRequestId } from "./request-id";
+import { useRequestId } from "@/lib/use-request-id";
 
 /** Shared request limits: title 1–200 characters, text not blank (`@pi-canopy/shared`). */
 const Title = z.string().trim().min(1, "Enter a title.").max(200, "Keep it under 200 characters.");

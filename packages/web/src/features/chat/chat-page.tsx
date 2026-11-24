@@ -13,6 +13,8 @@ import {
   ThreadActionsProvider,
 } from "@/features/thread-actions";
 import { LineagePanel, useLineagePanel } from "@/features/lineage";
+import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
+import { usePanelState } from "@/components/ui/responsive-panel";
 import {
   composerBanner,
   defaultRunSettingsView,
@@ -100,6 +102,7 @@ function ChatBody({
   const path = useThreadPath(useGraphSubscription(rootId), threadId);
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
+  const runSettings = usePanelState();
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
@@ -125,6 +128,19 @@ function ChatBody({
               thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
             )}
             slots={{
+              mode: (
+                <RunSettingsPanel
+                  panel={runSettings}
+                  thread={thread}
+                  anchor={
+                    <ModeChip
+                      mode={mode}
+                      disabled={thread === undefined}
+                      onOpen={runSettings.openFrom}
+                    />
+                  }
+                />
+              ),
               leading: (
                 <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
                   <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
@@ -137,7 +153,13 @@ function ChatBody({
                   <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
                 </>
               ),
-              menu: <ThreadActionsMenu thread={thread} onOpenLineage={lineage.openFrom} />,
+              menu: (
+                <ThreadActionsMenu
+                  thread={thread}
+                  onOpenLineage={lineage.openFrom}
+                  onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
+                />
+              ),
             }}
           >
             <ChatTopBar
