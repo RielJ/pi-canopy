@@ -145,7 +145,7 @@ export function ThreadList({
                 ) : null}
                 <span aria-hidden className="flex min-w-0 items-start gap-2">
                   {/* Fixed width, so HEAD, THREAD and DRAFT rows start their titles in line. */}
-                  <span className="w-12 shrink-0 truncate pt-0.5 text-[10px] leading-4 font-semibold tracking-wider text-muted-foreground">
+                  <span className="w-14 shrink-0 truncate pt-0.5 text-xs leading-4 font-semibold tracking-wide text-muted-foreground">
                     {node.label}
                   </span>
                   {/* Two lines, as on the canvas; `dir="auto"` clamps a right-to-left title
@@ -159,12 +159,12 @@ export function ThreadList({
                   </span>
                   <ThreadStatusChip
                     status={node.status}
-                    className="h-5 max-w-36 shrink-0 truncate text-[11px]"
+                    className="h-5 max-w-36 shrink-0 truncate text-xs"
                   />
                 </span>
                 <span
                   aria-hidden
-                  className="flex min-w-0 items-center justify-between gap-2 ps-14 text-xs text-muted-foreground"
+                  className="flex min-w-0 items-center justify-between gap-2 ps-16 text-xs text-muted-foreground"
                 >
                   <span className="truncate">{threadFooter(node)}</span>
                   {unblocks > 0 ? (
@@ -172,7 +172,7 @@ export function ThreadList({
                   ) : null}
                 </span>
                 {waitsOn.length > 0 ? (
-                  <span aria-hidden className="truncate ps-14 text-xs text-muted-foreground">
+                  <span aria-hidden className="truncate ps-16 text-xs text-muted-foreground">
                     Waits on: {waitsOn.join(", ")}
                   </span>
                 ) : null}
