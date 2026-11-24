@@ -57,6 +57,7 @@ export function ChatPage({
   rootId,
   back,
   titleNote,
+  strip,
   statusInSubline = false,
 }: {
   threadId: string;
@@ -64,6 +65,8 @@ export function ChatPage({
   rootId?: string;
   back?: ChatBack;
   titleNote?: ReactNode;
+  /** A card across the chat under the crumbs, at the chat column's width (Improve's confirm card). */
+  strip?: ReactNode;
   /** The header subline ends with the status, not the execution (Improve, W13.4). */
   statusInSubline?: boolean;
 }) {
@@ -81,6 +84,7 @@ export function ChatPage({
         rootId={rootId}
         back={back}
         titleNote={titleNote}
+        strip={strip}
         statusInSubline={statusInSubline}
         sync={sync}
         outlineOpen={outlineOpen}
@@ -112,6 +116,7 @@ function ChatBody({
   rootId: rootIdProp,
   back,
   titleNote,
+  strip,
   statusInSubline,
   sync,
   notice,
@@ -122,6 +127,7 @@ function ChatBody({
   rootId: string | undefined;
   back: ChatBack | undefined;
   titleNote: ReactNode;
+  strip: ReactNode;
   statusInSubline: boolean;
   sync: ThreadSync;
   notice: ReactNode;
@@ -245,6 +251,11 @@ function ChatBody({
               />
               <ThreadCrumbs path={path} />
               <FeatureRootChatBar threadId={threadId} rootId={rootId} />
+              {strip === undefined || strip === null ? null : (
+                <div className="border-b bg-card">
+                  <div className="mx-auto w-full max-w-3xl px-4 py-3">{strip}</div>
+                </div>
+              )}
               <Transcript
                 sync={sync}
                 groups={groups}

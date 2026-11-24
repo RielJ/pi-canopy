@@ -43,7 +43,7 @@ export function ImproveList({ rootId }: { rootId: string | null }) {
           </EmptyMedia>
           {/* W13.3's text, split into the title and its description. */}
           <EmptyTitle>Nothing to improve yet.</EmptyTitle>
-          <EmptyDescription>Describe a change above.</EmptyDescription>
+          <EmptyDescription>Describe a feature to build above.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );

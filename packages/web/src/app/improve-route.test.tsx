@@ -258,7 +258,7 @@ describe("Improve page", () => {
     });
     server = app.server;
     expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
-    expect(screen.getByText("Describe a change above.")).toBeInTheDocument();
+    expect(screen.getByText("Describe a feature to build above.")).toBeInTheDocument();
   });
 });
 
