@@ -204,6 +204,61 @@ describe("fork group card actions", () => {
     expect(app.mock.state.forkCalls[0]).toMatchObject({ route: "complete", id: "t-a" });
   });
 
+  it("reopens a Done branch: the settled group opens again", async () => {
+    const app = await openThread({
+      threads: [
+        thread(ROOT),
+        thread("t-a", { title: "Branch A", status: { kind: "done" }, lifecycle: "completed" }),
+        thread("t-b", { title: "Branch B", status: { kind: "dropped" }, lifecycle: "dropped" }),
+      ],
+      forkGroups: [
+        {
+          id: "g1",
+          parentId: ROOT,
+          anchorEntryId: "2",
+          state: "settled",
+          branchIds: ["t-a", "t-b"],
+        },
+      ],
+    });
+    const card = await screen.findByRole("region", { name: "Fork · 2/2 settled" });
+    expect(within(card).queryByRole("button", { name: "Reopen Branch B" })).toBeNull();
+    await userEvent.click(within(card).getByRole("button", { name: "Reopen Branch A" }));
+
+    const reopened = await screen.findByRole("region", { name: "Fork · 1/2 settled" });
+    expect(within(reopened).queryByRole("button", { name: "Reopen Branch A" })).toBeNull();
+    expect(within(reopened).getByRole("button", { name: "Complete Branch A" })).toBeVisible();
+    expect(app.mock.state.forkCalls).toEqual([
+      { route: "reopen", id: "t-a", body: { requestId: expect.any(String) } },
+    ]);
+  });
+
+  it("pulls the group's completed branches into this chat, once", async () => {
+    const app = await openThread({
+      threads: [
+        thread(ROOT),
+        thread("t-a", { title: "Branch A", status: { kind: "done" }, lifecycle: "completed" }),
+        thread("t-b", { title: "Branch B" }),
+      ],
+      forkGroups: [
+        { id: "g1", parentId: ROOT, anchorEntryId: "2", state: "open", branchIds: ["t-a", "t-b"] },
+      ],
+    });
+    const card = await screen.findByRole("region", { name: "Fork · 1/2 settled" });
+    await userEvent.click(within(card).getByRole("button", { name: "Pull 1 completed now" }));
+
+    expect(
+      await screen.findByText("Pulled summary from Branch A", { selector: "[data-row-key] *" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(card).queryByRole("button", { name: /completed now/ })).toBeNull(),
+    );
+    expect(app.mock.state.forkCalls).toEqual([
+      { route: "pullForkGroup", id: "g1", body: { requestId: expect.any(String) } },
+    ]);
+    expect(app.mock.state.threads.find((t) => t.id === ROOT)?.pulledFrom).toEqual(["t-a"]);
+  });
+
   it("drops a branch from its row after a confirm", async () => {
     const app = await withGroup();
     const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });

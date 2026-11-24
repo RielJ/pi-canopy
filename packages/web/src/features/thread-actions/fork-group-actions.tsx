@@ -1,14 +1,22 @@
-import { ForkGroupCard, mockBranchDetails } from "@/features/threads";
+import { ForkGroupCard } from "@/features/threads";
 import type { ForkGroupView } from "@pi-canopy/shared";
 import { useThreadActions } from "./actions-context";
-import { useCompleteBranch, useCompletingIds, useLastSplit, useSplit } from "./queries";
+import {
+  useCompleteBranch,
+  useCompletingIds,
+  useLastSplit,
+  usePullForkGroup,
+  useReopenBranch,
+  useReopeningIds,
+  useSplit,
+} from "./queries";
 
 /**
  * The fork group card with its actions (FR-8, W6): Complete starts at once, while Drop, Add branch
  * and Cancel fork open their dialogs. Retry split sends the last split's hint and execution again
- * under a new request id, at the group's anchor. Outside a `ThreadActionsProvider` the card has
+ * under a new request id, at the group's anchor. Reopen and Pull N completed now send at once.
+ * Outside a `ThreadActionsProvider` the card has
  * no actions.
- * The branch meta and Summary lines come from the mock-only lookup, empty in production.
  */
 export function ForkGroupCardWithActions({
   group,
@@ -24,21 +32,28 @@ export function ForkGroupCardWithActions({
   const lastSplit = useLastSplit(parentId);
   const complete = useCompleteBranch();
   const completing = useCompletingIds();
-  const branchDetails = mockBranchDetails();
+  const reopen = useReopenBranch();
+  const reopening = useReopeningIds();
+  const pull = usePullForkGroup();
   if (actions === null) {
-    return <ForkGroupCard group={group} rootId={rootId} branchDetails={branchDetails} />;
+    return <ForkGroupCard group={group} rootId={rootId} />;
   }
   const { openDialog } = actions;
   return (
     <ForkGroupCard
       group={group}
       rootId={rootId}
-      branchDetails={branchDetails}
       completing={completing}
       onComplete={(branch) => complete.mutate({ threadId: branch.id, title: branch.title })}
       onDrop={(branch) => openDialog({ kind: "drop", branch })}
       onAddBranch={(target) => openDialog({ kind: "addBranch", group: target })}
       onCancelFork={(target) => openDialog({ kind: "cancelFork", group: target })}
+      reopening={reopening}
+      onReopen={(branch) => reopen.mutate({ threadId: branch.id, requestId: crypto.randomUUID() })}
+      pulling={pull.isPending}
+      onPullCompleted={(target) =>
+        pull.mutate({ groupId: target.id, requestId: crypto.randomUUID() })
+      }
       retryingSplit={split.isPending}
       onRetrySplit={(target) =>
         split.mutate({

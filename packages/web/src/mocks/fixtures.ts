@@ -16,6 +16,7 @@ export function sampleData(now: number): {
   threads: ChatListItem[];
   threadViews: Record<string, unknown>;
   forkGroups: MockForkGroup[];
+  summaries: Record<string, string>;
 } {
   const rootId = "root-canopy";
   const docsId = "root-docs";
@@ -88,6 +89,7 @@ export function sampleData(now: number): {
       title: "Cookie sessions with better-auth one-time tokens",
       messageCount: 9,
       status: { kind: "needs_you", cause: "ask_user" },
+      dependsOn: ["t-router"],
       lastActivityAt: now - 25 * MINUTE,
     }),
     thread({
@@ -99,6 +101,7 @@ export function sampleData(now: number): {
       mode: "build",
       messageCount: 3,
       status: { kind: "queued", position: 1 },
+      dependsOn: ["t-router", "t-theme"],
       lastActivityAt: now - 3 * HOUR,
     }),
     thread({
@@ -185,5 +188,8 @@ export function sampleData(now: number): {
     threads: [...threads, ...gallery.threads],
     threadViews: { ...sampleTranscripts(), ...gallery.threadViews },
     forkGroups,
+    summaries: {
+      "t-theme": "Dark tokens live in index.css under .dark; body and muted text both pass AA.",
+    },
   };
 }

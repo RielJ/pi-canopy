@@ -11,12 +11,14 @@ import {
 } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
 import {
+  ArrowDownToLineIcon,
   CheckIcon,
   ChevronRightIcon,
   Loader2Icon,
   NetworkIcon,
   PlusIcon,
   RotateCcwIcon,
+  Undo2Icon,
   XIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -40,22 +42,6 @@ const STATE_CHIP: Record<ForkGroupState, string> = {
   open: "bg-status-running/15 text-status-running",
   settled: "bg-status-done/15 text-status-done",
   cancelled: "border-border bg-transparent text-status-neutral",
-};
-
-/** Paths shown before the rest collapse into "+N". */
-const TOUCHED_SHOWN = 3;
-
-/**
- * Optional lines under a branch row. Web-local: `ForkBranchView` does not carry these fields yet,
- * so production passes none and the rows render title, chip and actions only.
- */
-export type BranchDetails = {
-  /** Sibling branch ids this branch waits on; the row shows their titles. */
-  readonly waitsOn?: readonly string[];
-  /** Paths the branch changed. */
-  readonly touched?: readonly string[];
-  /** The branch's completion summary, behind a collapsed disclosure. */
-  readonly summary?: string;
 };
 
 /** A branch that is done or dropped has nothing left to complete, so its row drops the button. */
@@ -101,7 +87,23 @@ export type ForkGroupCardActions = {
   readonly onRetrySplit?: (group: ForkGroupView) => void;
   /** A Retry split request is in flight. */
   readonly retryingSplit?: boolean;
+  /** Makes a Done branch active again (W10.5). Shown on rows whose `canReopen` is true. */
+  readonly onReopen?: (branch: ForkBranchView) => void;
+  /** Branch ids whose Reopen request is in flight. */
+  readonly reopening?: ReadonlySet<string>;
+  /**
+   * Pulls every Done branch summary the parent has not pulled yet (W10.5). Shown as "Pull N
+   * completed now" while N is above 0.
+   */
+  readonly onPullCompleted?: (group: ForkGroupView) => void;
+  /** A Pull request is in flight. */
+  readonly pulling?: boolean;
 };
+
+/** Done branches whose summary the parent has not pulled yet: the N in "Pull N completed now". */
+function unpulledDoneCount(group: ForkGroupView): number {
+  return group.branches.filter((branch) => branch.status.kind === "done" && !branch.pulled).length;
+}
 
 /** The header chip: how many branches are done while the group is open, else the group state. */
 function headerChip(group: ForkGroupView): { label: string; className: string } {
@@ -140,13 +142,12 @@ const HIT = {
 /**
  * The fork group card in the parent transcript (FR-8): "Fork · settled/total settled", a chip,
  * Graph, one inner panel per branch, then Add branch and Cancel fork (open groups only).
- * An action's button shows only when its handler is given. `branchDetails` adds the optional
- * meta and Summary lines per branch id; without it the rows show none.
+ * An action's button shows only when its handler is given. A row shows "Waits on:" from `waitsOn`
+ * and a collapsed Summary from `summary`, when the server sends them.
  */
 export function ForkGroupCard({
   group,
   rootId,
-  branchDetails,
   onComplete,
   onDrop,
   onAddBranch,
@@ -154,17 +155,21 @@ export function ForkGroupCard({
   completing,
   onRetrySplit,
   retryingSplit = false,
+  onReopen,
+  reopening,
+  onPullCompleted,
+  pulling = false,
 }: {
   group: ForkGroupView;
   rootId: string;
-  branchDetails?: Readonly<Record<string, BranchDetails>>;
 } & ForkGroupCardActions) {
   const headingId = useId();
   const open = group.state === "open";
   const chip = headerChip(group);
-  const titles = new Map(group.branches.map((branch) => [branch.id, branch.title]));
   const showAdd = open && onAddBranch !== undefined;
   const showCancel = open && onCancelFork !== undefined;
+  const unpulled = unpulledDoneCount(group);
+  const showPull = unpulled > 0 && onPullCompleted !== undefined;
   const [expanded, setExpanded] = useState(false);
   const long = group.branches.length > COLLAPSED_ROWS;
   const shown = long && !expanded ? collapsedBranches(group.branches) : group.branches;
@@ -201,11 +206,11 @@ export function ForkGroupCard({
               key={branch.id}
               branch={branch}
               rootId={rootId}
-              details={branchDetails?.[branch.id]}
-              titles={titles}
               onComplete={onComplete}
               onDrop={onDrop}
               pending={completing?.has(branch.id) ?? false}
+              onReopen={onReopen}
+              reopenPending={reopening?.has(branch.id) ?? false}
             />
           ))}
         </ul>
@@ -232,8 +237,26 @@ export function ForkGroupCard({
           {expanded ? "Show fewer" : `Show all ${group.branches.length}`}
         </Button>
       ) : null}
-      {showAdd || showCancel ? (
+      {showAdd || showCancel || showPull ? (
         <footer className="flex flex-wrap items-center gap-1">
+          {showPull ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("rounded-full", HIT.y)}
+              aria-label={`Pull ${unpulled} completed now`}
+              disabled={pulling}
+              onClick={() => onPullCompleted(group)}
+            >
+              {pulling ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <ArrowDownToLineIcon data-icon="inline-start" />
+              )}
+              Pull {unpulled} completed now
+            </Button>
+          ) : null}
           {showAdd ? (
             <Button
               type="button"
@@ -320,26 +343,29 @@ function SplitLine({
 function BranchRow({
   branch,
   rootId,
-  details,
-  titles,
   onComplete,
   onDrop,
   pending,
+  onReopen,
+  reopenPending,
 }: {
   branch: ForkBranchView;
   rootId: string;
-  details: BranchDetails | undefined;
-  titles: ReadonlyMap<string, string>;
   onComplete: ForkGroupCardActions["onComplete"];
   onDrop: ForkGroupCardActions["onDrop"];
   pending: boolean;
+  onReopen: ForkGroupCardActions["onReopen"];
+  reopenPending: boolean;
 }) {
   const settled = isSettledBranch(branch);
   const chip = rowChip(branch);
   const summaryFailed = branch.completion?.state === "failed";
   const summaryRunning = branch.completion?.state === "running";
-  const meta = metaLine(details, titles);
-  const summary = details?.summary?.trim();
+  const meta =
+    branch.waitsOn.length === 0
+      ? undefined
+      : `Waits on: ${branch.waitsOn.map((ref) => ref.title).join(", ")}`;
+  const summary = branch.summary?.trim();
   return (
     <li
       data-branch={branch.id}
@@ -392,6 +418,24 @@ function BranchRow({
               Complete
             </Button>
           )}
+          {onReopen === undefined || !branch.canReopen ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("rounded-full", HIT.y)}
+              aria-label={`Reopen ${branch.title}`}
+              disabled={reopenPending}
+              onClick={() => onReopen(branch)}
+            >
+              {reopenPending ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <Undo2Icon data-icon="inline-start" />
+              )}
+              Reopen
+            </Button>
+          )}
           {onDrop === undefined || settled ? null : (
             <Button
               type="button"
@@ -431,24 +475,4 @@ function BranchRow({
       )}
     </li>
   );
-}
-
-/** "Waits on: A, B · Touched: x, y, z +N", or undefined when neither part has data. */
-function metaLine(
-  details: BranchDetails | undefined,
-  titles: ReadonlyMap<string, string>,
-): string | undefined {
-  const parts: string[] = [];
-  const waits = (details?.waitsOn ?? []).flatMap((id) => {
-    const title = titles.get(id);
-    return title === undefined ? [] : [title];
-  });
-  if (waits.length > 0) parts.push(`Waits on: ${waits.join(", ")}`);
-  const touched = details?.touched ?? [];
-  if (touched.length > 0) {
-    const rest = touched.length - TOUCHED_SHOWN;
-    const shown = touched.slice(0, TOUCHED_SHOWN).join(", ");
-    parts.push(`Touched: ${shown}${rest > 0 ? ` +${rest}` : ""}`);
-  }
-  return parts.length === 0 ? undefined : parts.join(" · ");
 }

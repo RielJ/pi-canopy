@@ -63,7 +63,7 @@ export type SplitInput = Omit<SplitRequest, "requestId"> & WithRequestId;
 const splitKey = (threadId: string) => ["split", threadId] as const;
 
 /** What Retry reuses from a sent split. */
-const SplitInputSchema = SplitRequestSchema.pick({ hint: true, execution: true });
+const SplitInputSchema = SplitRequestSchema.pick({ hint: true, execution: true, mode: true });
 
 /**
  * POST /threads/:id/split (W10.4). Only acknowledged: the card shows the split from
@@ -79,20 +79,21 @@ export function useSplit(threadId: string) {
 }
 
 /**
- * The hint and execution of the latest split sent from this thread, for Retry: the group view
+ * The hint, execution and mode of the latest split sent from this thread, for Retry: the group view
  * keeps only the failure. Empty after a reload, when Retry splits without a hint.
  */
-export function useLastSplit(threadId: string): Pick<SplitRequest, "hint" | "execution"> {
+export function useLastSplit(threadId: string): Pick<SplitRequest, "hint" | "execution" | "mode"> {
   const sent = useMutationState({
     filters: { mutationKey: splitKey(threadId) },
     select: (mutation) => mutation.state.variables,
   });
   const last = SplitInputSchema.safeParse(sent.at(-1));
   if (!last.success) return {};
-  const { hint, execution } = last.data;
+  const { hint, execution, mode } = last.data;
   return {
     ...(hint === undefined ? {} : { hint }),
     ...(execution === undefined ? {} : { execution }),
+    ...(mode === undefined ? {} : { mode }),
   };
 }
 
@@ -134,10 +135,10 @@ export function useCompleteBranch() {
   });
 }
 
-/** Branch ids whose Complete request is in flight, across every Complete button. */
-export function useCompletingIds(): ReadonlySet<string> {
+/** Thread ids whose request under `mutationKey` is in flight, across every button that sends it. */
+function usePendingThreadIds(mutationKey: readonly string[]): ReadonlySet<string> {
   const ids = useMutationState({
-    filters: { mutationKey: COMPLETE_KEY, status: "pending" },
+    filters: { mutationKey, status: "pending" },
     select: (mutation) => {
       const variables: unknown = mutation.state.variables;
       return typeof variables === "object" && variables !== null && "threadId" in variables
@@ -146,6 +147,45 @@ export function useCompletingIds(): ReadonlySet<string> {
     },
   });
   return new Set(ids);
+}
+
+/** Branch ids whose Complete request is in flight, across every Complete button. */
+export function useCompletingIds(): ReadonlySet<string> {
+  return usePendingThreadIds(COMPLETE_KEY);
+}
+
+const REOPEN_KEY = ["reopen"] as const;
+
+/** POST /threads/:id/reopen: a Done branch becomes active again, and its group reopens (W10.5). */
+export function useReopenBranch() {
+  const invalidate = useInvalidateThreads();
+  return useMutation({
+    mutationKey: REOPEN_KEY,
+    mutationFn: ({ threadId, requestId }: { threadId: string } & WithRequestId) =>
+      apiRequest("reopen", { params: { id: threadId }, body: {}, requestId }),
+    onSuccess: invalidate,
+    onError: failed("reopen the branch"),
+  });
+}
+
+/** Branch ids whose Reopen request is in flight. */
+export function useReopeningIds(): ReadonlySet<string> {
+  return usePendingThreadIds(REOPEN_KEY);
+}
+
+/**
+ * POST /forks/:groupId/pull ("Pull N completed now", W10.5): every Done branch summary the parent
+ * has not pulled yet arrives as a pulled-summary entry, without a reply.
+ */
+export function usePullForkGroup() {
+  const invalidate = useInvalidateThreads();
+  return useMutation({
+    mutationKey: ["pullForkGroup"],
+    mutationFn: ({ groupId, requestId }: { groupId: string } & WithRequestId) =>
+      apiRequest("pullForkGroup", { params: { groupId }, body: {}, requestId }),
+    onSuccess: invalidate,
+    onError: failed("pull the completed branches"),
+  });
 }
 
 export type DropInput = { readonly threadId: string; readonly reason?: string } & WithRequestId;

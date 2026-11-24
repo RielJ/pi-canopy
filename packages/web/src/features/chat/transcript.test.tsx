@@ -1,4 +1,5 @@
 import { createThreadSync, type ThreadSync } from "@/features/sync";
+import { PULLED_SUMMARY_ENTRY_KIND, PulledSummaryEntryDataSchema } from "@pi-canopy/shared";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import {
   assistantEntry,
@@ -124,9 +125,42 @@ describe("Transcript", () => {
     const row = line.closest("[data-row-key]");
     if (!(row instanceof HTMLElement)) throw new Error("no pulled-summary row");
     expect(within(row).queryByTestId("markdown")).toBeNull();
-    expect(screen.queryByText(/\[Pulled summary from/)).toBeNull();
+    expect(screen.queryByText(/\[Pulled summary\]/)).toBeNull();
     await userEvent.click(toolTrigger("Summary"));
     expect(within(row).getByTestId("markdown")).toHaveTextContent("Use the literal syntax.");
+  });
+
+  it("renders a pulled summary exactly as the server's pull writer stores it", async () => {
+    // Copied from server/src/features/threads/pull.ts (`pullInTx`, `pulledSummaryText`) and the
+    // data pull.test.ts expects; the data goes through the shared schema both sides use.
+    const data = PulledSummaryEntryDataSchema.parse({
+      fromThreadId: "t-a",
+      title: "A",
+      summary: "A decided X",
+    });
+    const serverEntry = {
+      id: 2,
+      conversationId: 1,
+      kind: "canopy.pulled_summary",
+      model: [
+        {
+          role: "user",
+          content: '[Pulled summary] The summary of the finished thread "A":\n\nA decided X',
+          timestamp: 1_700_000_000_002,
+        },
+      ],
+      data,
+    };
+    expect(serverEntry.kind).toBe(PULLED_SUMMARY_ENTRY_KIND);
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(threadView({ entries: [userEntry(1, "go on"), serverEntry], docs: {} })),
+    );
+    expect(await screen.findByText("Pulled summary from A")).toBeInTheDocument();
+    expect(screen.queryByText(/\[Pulled summary\]/)).toBeNull();
+    await userEvent.click(toolTrigger("Summary"));
+    expect(screen.getByText("A decided X")).toBeInTheDocument();
   });
 
   it("shows a merge-conflict notice as a system line listing its files (M4.2)", async () => {

@@ -107,6 +107,8 @@ export function ForkConversationDialog({
   );
 }
 
+const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
+
 function MultiBranchForm({
   threadId,
   rootId,
@@ -128,7 +130,8 @@ function MultiBranchForm({
     context.thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
   );
   const [fromAnchor, setFromAnchor] = useState(anchor !== undefined);
-  const [mode, setMode] = useState<ThreadMode>(parentMode);
+  // Untouched (undefined): Manual draft takes this chat's mode, the splitter picks per branch.
+  const [mode, setMode] = useState<ThreadMode | undefined>(undefined);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const fork = useFork(threadId);
   const split = useSplit(threadId);
@@ -146,7 +149,7 @@ function MultiBranchForm({
     const body = {
       title,
       execution,
-      mode,
+      mode: mode ?? parentMode,
       ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
     };
     const created = await fork.mutateAsync({ ...body, requestId: requestId(body) });
@@ -159,6 +162,7 @@ function MultiBranchForm({
     const trimmed = hint.trim();
     const body = {
       execution,
+      ...(mode === undefined ? {} : { mode }),
       ...(trimmed === "" ? {} : { hint: trimmed }),
       ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
     };
@@ -270,10 +274,10 @@ function MultiBranchForm({
                 type="single"
                 variant="outline"
                 aria-labelledby={ids.mode}
-                value={mode}
+                value={mode ?? ""}
                 onValueChange={(value) => {
                   const parsed = ThreadModeSchema.safeParse(value);
-                  if (parsed.success) setMode(parsed.data);
+                  setMode(parsed.success ? parsed.data : undefined);
                 }}
               >
                 <ToggleGroupItem value="discuss" className="pointer-coarse:h-11">
@@ -283,6 +287,11 @@ function MultiBranchForm({
                   Build
                 </ToggleGroupItem>
               </ToggleGroup>
+              {mode === undefined ? (
+                <FieldDescription>
+                  {`Let the splitter choose. Manual draft uses this chat's mode (${MODE_LABEL[parentMode]}).`}
+                </FieldDescription>
+              ) : null}
             </Field>
             <p className="text-sm text-muted-foreground">
               {tokens === undefined

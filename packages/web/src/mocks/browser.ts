@@ -1,6 +1,4 @@
-import { setMockBranchDetails } from "@/features/threads";
 import { setupWorker } from "msw/browser";
-import { sampleBranchDetails } from "./branch-details";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { sampleData } from "./fixtures";
@@ -17,16 +15,14 @@ export async function startMockWorker(): Promise<void> {
   const now = Date.now();
   const data = sampleData(now);
   Object.assign(data.threadViews, fileLinkTranscripts());
-  let branchDetails = sampleBranchDetails;
   if (new URLSearchParams(window.location.search).get("data") === "worst") {
     const worst = worstCase(now);
     data.roots.push(worst.root);
     data.threads.push(...worst.threads);
     Object.assign(data.threadViews, worst.threadViews);
     data.forkGroups.push(worst.group);
-    branchDetails = { ...sampleBranchDetails, ...worst.branchDetails };
+    Object.assign(data.summaries, worst.summaries);
   }
-  setMockBranchDetails(branchDetails);
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],

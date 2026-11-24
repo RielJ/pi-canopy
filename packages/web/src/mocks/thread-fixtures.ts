@@ -91,14 +91,23 @@ export function synthesisEntry(id: number, text: string, groupId: string) {
 }
 
 /**
- * A Done thread's summary pulled in as context (W10.2): `canopy.pulled_summary` with its data. It
- * also carries the text the model sees as a user message, so a client that only read messages
- * would show it as a bubble.
+ * A Done thread's summary pulled in as context (W10.2), shaped as the server's `pullInTx`
+ * (`server/src/features/threads/pull.ts`) writes it: kind `canopy.pulled_summary`, the data, and a
+ * user message whose `content` is a string in `pulledSummaryText`'s wording. A client that read
+ * only messages would show that text as a bubble.
  */
 export function pulledSummaryEntry(id: number, data: PulledSummaryEntryData) {
   return {
-    ...userEntry(id, `[Pulled summary from ${data.title}]\n${data.summary}`),
+    id,
+    conversationId: CONVERSATION_ID,
     kind: PULLED_SUMMARY_ENTRY_KIND,
+    model: [
+      {
+        role: "user",
+        content: `[Pulled summary] The summary of the finished thread "${data.title}":\n\n${data.summary}`,
+        timestamp: 1_700_000_000_000 + id,
+      },
+    ],
     data,
   };
 }

@@ -153,6 +153,45 @@ describe("fork conversation dialog", () => {
     expect(bodies[1]?.requestId).not.toBe(bodies[0]?.requestId);
   });
 
+  it("splits without a mode while Default mode is untouched: the splitter chooses", async () => {
+    const app = await openThread({ splitMs: 60_000 });
+    const dialog = await openForkDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Options" }));
+    expect(within(dialog).getByRole("radio", { name: "Discuss" })).not.toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: "Build" })).not.toBeChecked();
+    expect(within(dialog).getByText(/Let the splitter choose/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split with AI" }));
+
+    await waitFor(() => expect(app.mock.state.forkCalls).toHaveLength(1));
+    expect(app.mock.state.forkCalls[0]?.body).not.toHaveProperty("mode");
+  });
+
+  it("splits with the chosen Default mode, and Retry sends it again", async () => {
+    const app = await openThread({ splitMs: 0, splitFailures: 1 });
+    const dialog = await openForkDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Options" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Build" }));
+    expect(within(dialog).queryByText(/Let the splitter choose/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split with AI" }));
+
+    const card = await screen.findByRole("region", { name: "Fork · 0/0 settled" });
+    await within(card).findByRole("alert");
+    await userEvent.click(within(card).getByRole("button", { name: "Retry split" }));
+    expect(await screen.findByRole("region", { name: "Fork · 0/3 settled" })).toBeVisible();
+    const modes = app.mock.state.forkCalls.map((call) => SplitRequestSchema.parse(call.body).mode);
+    expect(modes).toEqual(["build", "build"]);
+  });
+
+  it("sends this chat's mode on a Manual draft while Default mode is untouched", async () => {
+    const app = await openThread({
+      threads: [thread(ROOT, { title: "Web shell", mode: "build" })],
+    });
+    const dialog = await openForkDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manual draft" }));
+    await waitFor(() => expect(app.mock.state.forkCalls).toHaveLength(1));
+    expect(app.mock.state.forkCalls[0]?.body).toMatchObject({ mode: "build" });
+  });
+
   it("titles a Manual draft from the hint's first line and sends the chosen execution", async () => {
     const app = await openThread();
     const dialog = await openForkDialog();
