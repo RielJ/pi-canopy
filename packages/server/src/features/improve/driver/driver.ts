@@ -29,7 +29,8 @@ export const DRIVER_INSTRUCTIONS = [
   "of the feature, or an earlier key), a mode, and the skills, runFirst skills and extensions it",
   "needs, chosen only from the lists below.",
   "Never launch without approval: after proposing, end your turn and wait for the user. Call",
-  "launch_plan only after the user approves in a later message. When every part has shipped,",
+  "launch_plan only after the user replies with a clear yes. A reply that asks for changes or",
+  "says no is not approval: revise the plan and propose again. When every part has shipped,",
   "call propose_complete.",
 ].join("\n");
 

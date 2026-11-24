@@ -124,6 +124,31 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     expect(details.threadIds).toEqual({ [plan.branches[0]!.key]: children()[0]!.id });
     expect(LaunchPlanResultSchema.parse(launched[2]?.details)).toEqual(details);
   }, 30_000);
+
+  it("refuses a reply that is not a clear yes and launches on yes (F1)", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+    provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSAL)), answer("approve?"));
+    await send(booted, started.threadId, "m-1", "split it up");
+
+    for (const [i, text] of ["no", "not yet, change X"].entries()) {
+      provider.enqueue(() => launchCall(booted), answer("waiting"));
+      await send(booted, started.threadId, `m-no-${i}`, text);
+      expect(booted.launches).toEqual([]);
+      expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toBe(NO_APPROVAL);
+    }
+    expect(booted.threads.plans().all()[0]?.state).toBe("pending");
+
+    provider.enqueue(() => launchCall(booted), answer("launched"), answer("branch"));
+    await send(booted, started.threadId, "m-yes", "yes");
+    const plan = booted.threads.plans().all()[0]!;
+    expect(plan.state).toBe("launched");
+    for (const child of booted.threads.projection().threads()) {
+      if (child.doc.parentId === started.threadId) await idle(booted, child.id);
+    }
+  }, 30_000);
 });
 
 describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () => {
