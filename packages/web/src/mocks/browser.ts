@@ -2,10 +2,11 @@ import { setupWorker } from "msw/browser";
 import { activityTranscripts } from "./activity-mock";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
-import { planTranscripts } from "./plan-transcripts";
-import { sampleData } from "./fixtures";
+import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
+import { mockScenarios, sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
+import { seedFeatureRoots } from "./feature-roots-mock";
 import { seedImprove } from "./improve-mock";
 
 /**
@@ -13,7 +14,8 @@ import { seedImprove } from "./improve-mock";
  * sample data; a sent message gets a canned reply streamed over `/ws`.
  * `/pair#ott=dev` also works, to try the pairing flow. Load any page with `?data=worst` to add the
  * worst-case root (`/r/worst-case`): 40 branches, long and non-Latin titles, long paths.
- * `?improve=empty` or `?improve=sample` sets up the Improve tab (W13).
+ * The loop factory samples (the Improve tab, W13, and the feature roots) are on by default; see
+ * {@link mockScenarios} for `?improve=empty`, `?improve=none` and `?feature=none`.
  */
 export async function startMockWorker(): Promise<void> {
   const now = Date.now();
@@ -30,11 +32,18 @@ export async function startMockWorker(): Promise<void> {
     data.forkGroups.push(worst.group);
     Object.assign(data.summaries, worst.summaries);
   }
-  const improveScenario = new URLSearchParams(window.location.search).get("improve");
+  const scenarios = mockScenarios(window.location.search);
   const improve =
-    improveScenario === "empty" || improveScenario === "sample"
-      ? seedImprove(data, improveScenario, now)
-      : undefined;
+    scenarios.improve === "none" ? undefined : seedImprove(data, scenarios.improve, now);
+  if (scenarios.improve === "sample") {
+    const improvePlan = improvePlanTranscript("improve-ask");
+    Object.assign(data.threadViews, improvePlan.threadViews);
+    Object.assign(plans.threadPlans, improvePlan.threadPlans);
+  }
+  // `featureRootsHandlers` still seeds by itself on an explicit `?feature=sample`.
+  const featureSeedsItself =
+    new URLSearchParams(window.location.search).get("feature") === "sample";
+  if (scenarios.feature === "sample" && !featureSeedsItself) seedFeatureRoots(data, now);
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],

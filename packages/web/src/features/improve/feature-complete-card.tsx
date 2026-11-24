@@ -5,13 +5,39 @@ import { apiRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { useMutation, useQueryClient, type Query } from "@tanstack/react-query";
 import { FlagIcon } from "lucide-react";
 import { toast } from "sonner";
 
+type ThreadList = { threads: ChatListItem[] };
+
+/**
+ * The cached thread lists: `["threads", { … }]` (the chat list and the Improve list). Leaves out
+ * `["threads", id, "files", …]`, which holds file bodies.
+ */
+const THREAD_LISTS = {
+  queryKey: ["threads"],
+  predicate: (query: Query) => typeof query.queryKey[1] === "object",
+};
+
+/** The driver as the server leaves it after a confirm: Done, with no completion waiting. */
+function markDone(data: ThreadList | undefined, threadId: string): ThreadList | undefined {
+  if (data === undefined || !Array.isArray(data.threads)) return data;
+  return {
+    ...data,
+    threads: data.threads.map((thread) => {
+      if (thread.id !== threadId) return thread;
+      const { pendingCompletion: _confirmed, ...rest } = thread;
+      return { ...rest, status: { kind: "done" } };
+    }),
+  };
+}
+
 /**
  * `POST /threads/:id/feature-complete` (FR-I11). The server marks the driver Done and clears its
- * `pendingCompletion`, so the thread lists refetch to show it.
+ * `pendingCompletion`. The cached lists show that at once (F46) and go back on an error; the lists
+ * refetch either way.
  */
 export function useConfirmFeatureComplete(threadId: string) {
   const queryClient = useQueryClient();
@@ -22,9 +48,19 @@ export function useConfirmFeatureComplete(threadId: string) {
         body: { requestId },
         requestId,
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
-    onError: (error) =>
-      toast.error("Couldn't confirm the feature", { description: errorMessage(error) }),
+    onMutate: async () => {
+      // A list refetch already in flight would land after this and bring the card back.
+      await queryClient.cancelQueries(THREAD_LISTS);
+      const before = queryClient.getQueriesData<ThreadList>(THREAD_LISTS);
+      queryClient.setQueriesData<ThreadList>(THREAD_LISTS, (data) => markDone(data, threadId));
+      return { before };
+    },
+    onSuccess: () => toast.success("Feature marked complete"),
+    onError: (error, _requestId, context) => {
+      for (const [key, data] of context?.before ?? []) queryClient.setQueryData(key, data);
+      toast.error("Couldn't confirm the feature", { description: errorMessage(error) });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
   });
 }
 

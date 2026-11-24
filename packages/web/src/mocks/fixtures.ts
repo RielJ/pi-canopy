@@ -4,6 +4,26 @@ import type { MockForkGroup } from "./fork-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 import { statusGallery } from "./status-gallery";
 
+/**
+ * The dev mock's loop factory scenarios (`just mock`, F45). Both samples are on by default:
+ * `?improve=empty` keeps the Improve root with no drivers, `?improve=none` and `?feature=none`
+ * leave the Improve root and the feature roots out. Unit tests build state with `createMockApi`, so
+ * these never reach them.
+ */
+export interface MockScenarios {
+  readonly improve: "sample" | "empty" | "none";
+  readonly feature: "sample" | "none";
+}
+
+export function mockScenarios(search: string): MockScenarios {
+  const params = new URLSearchParams(search);
+  const improve = params.get("improve");
+  return {
+    improve: improve === "empty" || improve === "none" ? improve : "sample",
+    feature: params.get("feature") === "none" ? "none" : "sample",
+  };
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

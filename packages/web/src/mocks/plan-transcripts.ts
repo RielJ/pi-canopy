@@ -41,6 +41,49 @@ const reply = (id: number, content: readonly WireAssistantPart[]) =>
   assistantEntry(id, assistantMessage({ content, usage: USAGE }));
 
 /**
+ * A pending plan in an Improve chat (`/improve/t/<threadId>`, no root in the route) whose second
+ * branch forks from a thread of another root, so its parent reads by title from the thread list
+ * (F48).
+ */
+export function improvePlanTranscript(threadId: string): {
+  threadViews: Record<string, unknown>;
+  threadPlans: Record<string, PlanView[]>;
+} {
+  const plan = pendingPlan({
+    id: "plan-improve-1",
+    threadId,
+    toolCallId: "call-improve-plan-1",
+    branches: [
+      planBranch({
+        key: "handler",
+        title: "Shortcut handler",
+        brief: "Bind `n` to the next row in `features/next/next-list.tsx`.",
+        tags: ["web"],
+      }),
+      planBranch({
+        key: "hint",
+        title: "Shortcut hint in the chat list",
+        mode: "discuss",
+        parent: { kind: "thread", threadId: "t-build-list" },
+        dependsOn: [{ kind: "branch", key: "handler" }],
+      }),
+    ],
+  });
+  return {
+    threadViews: {
+      [threadId]: threadView({
+        entries: [
+          userEntry(1, "Keyboard shortcut for Next"),
+          reply(2, [{ type: "text", text: "Two branches." }, call(plan.toolCallId)]),
+          result(3, plan.toolCallId),
+        ],
+      }),
+    },
+    threadPlans: { [threadId]: [plan] },
+  };
+}
+
+/**
  * `PLAN_THREAD_ID`'s transcript and plans for the dev mock: a discarded plan, a launched plan, a
  * pending plan, then a reply with a route link, a short-id link, a deleted target and a web link.
  */
