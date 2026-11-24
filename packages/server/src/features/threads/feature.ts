@@ -30,7 +30,8 @@ import {
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { type BranchResult, createBranchService } from "./forks/branches";
+import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
+import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import {
   createLifecycleService,
@@ -42,8 +43,10 @@ import { watchCompletions } from "./lifecycle/completion-watch";
 import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
 import { createThreadProjection, type ThreadProjection } from "./views/projection";
 import {
+  createProposePlan,
   createProposeThreads,
   createProposeThreadsTool,
+  type ProposePlan,
   type ProposeThreads,
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
@@ -74,6 +77,9 @@ export type ThreadsFeature = ServerFeature & {
    * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
    */
   settings(threadId: string): RunSettingsView | undefined;
+  /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
+  plans(): PlanStore;
+  branches(): BranchService;
 };
 
 export type ThreadsFeatureOptions = {
@@ -163,9 +169,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     return lifecycle.writeSummary;
   });
   let propose: ProposeThreads | undefined;
+  let planStore: PlanStore | undefined;
+  let branchService: BranchService | undefined;
+  let proposePlan: ProposePlan | undefined;
   const proposeThreadsTool = createProposeThreadsTool(() => {
-    if (propose === undefined) throw new Error("threads propose_threads is not built yet");
-    return propose;
+    if (proposePlan === undefined) throw new Error("threads propose_threads is not built yet");
+    return proposePlan;
   });
   const splitThreadsTool = createSplitThreadsTool({
     propose: () => {
@@ -191,6 +200,14 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
       return effectiveSettings(projection, thread, globalSettings());
+    },
+    plans() {
+      if (planStore === undefined) throw new Error("threads plan store is not built yet");
+      return planStore;
+    },
+    branches() {
+      if (branchService === undefined) throw new Error("threads branches are not built yet");
+      return branchService;
     },
     harness() {
       return {
@@ -256,6 +273,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         log,
       });
       propose = createProposeThreads({ harness, projection: built, branches, context });
+      branchService = branches;
+      planStore = createPlanStore({ harness, context });
+      proposePlan = createProposePlan({ projection: built, plans: planStore });
 
       api.get(apiRoutes.listRoots.path, async (c) => {
         await built.ready();

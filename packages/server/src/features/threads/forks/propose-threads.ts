@@ -1,6 +1,7 @@
 /**
- * `propose_threads({ threads })` (spec FR-15): the calling thread's agent proposes DRAFT branches;
- * they join the caller's open fork group (one is created when none is open, as Add branch does).
+ * `propose_threads({ threads })` (spec FR-15, W12): the calling thread's agent proposes branches.
+ * The tool writes a pending plan (`createProposePlan`) and creates no thread; Launch creates them.
+ * Split with AI (W12.4) still creates DRAFT branches directly through `createProposeThreads`:
  *
  * - `dependsOnTitles` name siblings by exact title: branches of the open group or of the same call.
  *   They resolve with the shared `resolveDependsOnTitles`, so every target is a sibling, and every
@@ -16,7 +17,9 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type Harness, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
+  PROPOSE_THREADS_RESULT_TEXT,
   PROPOSE_THREADS_TOOL_NAME,
+  type ProposePlanResult,
   type ProposedThread,
   ProposeThreadsArgsSchema,
   type ProposeThreadsResult,
@@ -28,9 +31,16 @@ import {
   resolveDependsOnTitles,
   validateDependsOn,
 } from "@pi-canopy/shared/threads/dependencies";
+import {
+  type PlanBranch,
+  PlanBranchesSchema,
+  planBranchKey,
+  type PlanDependency,
+} from "@pi-canopy/shared/threads/plan";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
+import type { PlanStore } from "@/features/plans/plan-store";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
 import type { ThreadProjection } from "../views/projection";
@@ -228,19 +238,123 @@ export function createProposeThreads({
   };
 }
 
+/**
+ * Pure: the plan branches of a `propose_threads` call (W12). Keys are `planBranchKey(i)` in call
+ * order. A `dependsOnTitles` title names a branch of the call (a `branch` dependency) or a branch of
+ * the caller's open fork group (a `thread` dependency).
+ */
+export function proposalBranches(input: {
+  readonly threads: readonly ProposedThread[];
+  readonly siblings: readonly ExistingSibling[];
+}): { ok: true; branches: PlanBranch[] } | { ok: false; message: string } {
+  const keys = new Set(input.threads.map((_, index) => planBranchKey(index)));
+  const titled = [
+    ...input.siblings.map(({ id, title }) => ({ id, title })),
+    ...input.threads.map((thread, index) => ({ id: planBranchKey(index), title: thread.title })),
+  ];
+  const branches: PlanBranch[] = [];
+  for (const [index, thread] of input.threads.entries()) {
+    const result = resolveDependsOnTitles({
+      titles: thread.dependsOnTitles ?? [],
+      siblings: titled,
+    });
+    if (!result.ok) {
+      const what =
+        result.error.kind === "unknown_title" ? "no sibling has" : "several siblings have";
+      return {
+        ok: false,
+        message: `"${thread.title}": ${what} the title ${result.error.titles.map((t) => `"${t}"`).join(", ")}`,
+      };
+    }
+    branches.push({
+      key: planBranchKey(index),
+      title: thread.title,
+      brief: thread.brief,
+      mode: thread.mode,
+      dependsOn: result.ids.map((id): PlanDependency =>
+        keys.has(id) ? { kind: "branch", key: id } : { kind: "thread", threadId: id },
+      ),
+      tags: thread.tags ?? [],
+    });
+  }
+  const checked = PlanBranchesSchema.safeParse(branches);
+  if (!checked.success) {
+    return { ok: false, message: checked.error.issues.map((issue) => issue.message).join("; ") };
+  }
+  return { ok: true, branches: checked.data };
+}
+
+export type ProposePlan = (input: {
+  readonly callerId: string;
+  readonly taskId: string;
+  readonly toolCallId: string;
+  readonly threads: readonly ProposedThread[];
+}) => Promise<{ ok: true; result: ProposePlanResult } | { ok: false; message: string }>;
+
+/**
+ * FR-15: write a pending plan for the caller. The plan id is the call's `api.taskId`, so a rerun
+ * after a crash finds the plan it wrote and writes nothing.
+ */
+export function createProposePlan({
+  projection,
+  plans,
+  now = Date.now,
+}: {
+  projection: ThreadProjection;
+  plans: PlanStore;
+  now?: () => number;
+}): ProposePlan {
+  return async ({ callerId, taskId, toolCallId, threads }) => {
+    await plans.ready();
+    const planId = `plan-${taskId}`;
+    let plan = plans.get(planId);
+    if (plan === undefined) {
+      await projection.ready();
+      const group = openGroup({ groups: [...projection.forkGroups(callerId)] });
+      const siblings = (group?.branchIds ?? []).flatMap((id) => {
+        const row = projection.thread(id);
+        return row === undefined || row.doc.deletedAt !== undefined
+          ? []
+          : [{ id, title: row.doc.title, dependsOn: row.doc.dependsOn }];
+      });
+      const built = proposalBranches({ threads, siblings });
+      if (!built.ok) return built;
+      const created = now();
+      plan = await plans.create({
+        id: planId,
+        threadId: callerId,
+        toolCallId,
+        taskId,
+        branches: built.branches,
+        state: "pending",
+        createdAt: created,
+        updatedAt: created,
+      });
+    }
+    return {
+      ok: true,
+      result: {
+        planId: plan.id,
+        branches: plan.branches.map(({ key, title }) => ({ key, title })),
+      },
+    };
+  };
+}
+
 function parameters(): Record<string, unknown> {
   const { $schema: _dropped, ...rest } = z.toJSONSchema(ProposeThreadsArgsSchema, { io: "input" });
   return rest;
 }
 
-export function createProposeThreadsTool(handle: () => ProposeThreads): ToolRegistration {
+export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistration {
   return defineTool({
     name: PROPOSE_THREADS_TOOL_NAME,
     description:
-      "Propose branches of this thread: DRAFT threads in its open fork group that the user can " +
-      "start. Use it to split work into parallel or dependent parts.",
+      "Propose branches of this thread as a plan the user reviews. No thread is created until " +
+      "the user presses Launch. Use it to split work into parallel or dependent parts, then end " +
+      "your turn.",
     parameters: parameters(),
-    // A rerun finds the branches it already created by `api.taskId` (`propose:<taskId>:<i>`).
+    // A rerun finds the plan it already wrote by `api.taskId`.
     replay: "safe",
     execute: async (rawArgs, api) => {
       const args = ProposeThreadsArgsSchema.safeParse(rawArgs);
@@ -250,14 +364,14 @@ export function createProposeThreadsTool(handle: () => ProposeThreads): ToolRegi
       const outcome = await handle()({
         callerId: String(api.conversationId),
         taskId: String(api.taskId),
+        toolCallId: api.callId,
         threads: args.data.threads,
       });
       if (!outcome.ok) {
         return { output: [{ type: "text", text: outcome.message }], isError: true };
       }
-      const lines = outcome.result.threads.map((t) => `- ${t.threadId}: ${t.title}`);
       return {
-        output: [{ type: "text", text: ["Created DRAFT branches:", ...lines].join("\n") }],
+        output: [{ type: "text", text: PROPOSE_THREADS_RESULT_TEXT }],
         details: outcome.result,
       };
     },
