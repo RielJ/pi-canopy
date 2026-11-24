@@ -18,6 +18,7 @@ import { detectedEnabledExtensions } from "@/features/feature-roots/launch/featu
 import { createFeatureMergeFeature } from "@/features/feature-roots/merge/feature";
 import type { FeatureMerge } from "@/features/feature-roots/merge/feature-merge";
 import { createFilesFeature } from "@/features/files/feature";
+import { createCatalogsFeature } from "@/features/installs/catalogs/feature";
 import { readDriverCatalog } from "@/features/improve/driver/catalog";
 import { createDriverExtension, createDriverProposeCheck } from "@/features/improve/driver/driver";
 import { createDriverFeature } from "@/features/improve/driver/driver-feature";
@@ -27,7 +28,9 @@ import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
-import { createRestartTrigger } from "@/features/restart/restart-trigger";
+import { createRestartFeature } from "@/features/restart/feature";
+import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
+import { runningThreadRefs } from "@/features/restart/running-threads";
 import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -84,7 +87,7 @@ export async function runServer({
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
     modelsPaths: { ...defaultModelsPaths(), canopyConfigJson: paths.configJson },
     network,
-    features: composeFeatures().features,
+    features: composeFeatures({ restart }).features,
     log,
     ...(providers === undefined ? {} : { providers }),
   });
@@ -110,7 +113,14 @@ export async function runServer({
  * The live server's features, in hook order. `homeDir` is where pi's skills and extensions are
  * detected (default `os.homedir()`; tests pass a temp directory).
  */
-export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = {}): {
+export function composeFeatures({
+  homeDir = homedir(),
+  restart = createRestartTrigger(),
+}: {
+  homeDir?: string;
+  /** The restart `POST /server/restart` fires (FR-29); `runServer` passes the one tied to its shutdown. */
+  restart?: RestartTrigger;
+} = {}): {
   readonly features: ServerFeature[];
   /** For tests: the features they drive directly. */
   readonly threads: ThreadsFeature;
@@ -237,6 +247,17 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
     createFilesFeature({ threads }),
     createImproveFeature({ threads, runs, projects, enabledExtensions }),
+    // Install spec FR-1, FR-2: skills.sh and npm search.
+    createCatalogsFeature(),
+    // FR-29: the restart lists running threads; `runs.activity()` is read per request, after `routes`.
+    createRestartFeature({
+      runningThreads: () =>
+        runningThreadRefs({
+          activeRuns: runs.activity().active,
+          thread: (id) => threads.projection().thread(id),
+        }),
+      trigger: restart,
+    }),
   ];
   return {
     features,
