@@ -87,6 +87,16 @@ export type ThreadsFeature = ServerFeature & {
   /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
   plans(): PlanStore;
   branches(): BranchService;
+  /**
+   * Completes a thread, as `POST /threads/:id/complete` does: with `summary` it goes Done now;
+   * without, it starts the `write_summary` turn that ends Done. Waits for the projection.
+   * Available from `routes` on, like `projection`.
+   */
+  complete(input: {
+    threadId: string;
+    requestId: string;
+    summary: string | undefined;
+  }): Promise<LifecycleResult>;
 };
 
 export type ThreadsFeatureOptions = {
@@ -224,6 +234,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     context,
   });
   const splitterExtension = createSplitterExtension(splitThreadsTool);
+  const completeThread: ThreadsFeature["complete"] = async (input) => {
+    if (projection === undefined || lifecycle === undefined)
+      throw new Error("threads lifecycle is not built yet");
+    await projection.ready();
+    return lifecycle.complete(input);
+  };
   const suggestTagsTool = createSuggestTagsTool({
     projection: () => {
       if (projection === undefined) throw new Error("threads projection is not built yet");
@@ -252,6 +268,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       if (branchService === undefined) throw new Error("threads branches are not built yet");
       return branchService;
     },
+    complete: completeThread,
     harness() {
       return {
         extensions: [
@@ -469,11 +486,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           result.success ? undefined : badRequest(result.error),
         ),
         async (c) => {
-          await built.ready();
           const { id } = c.req.valid("param");
           const body = c.req.valid("json");
           return lifecycleResponse(
-            await lifecycleService.complete({
+            await completeThread({
               threadId: id,
               requestId: body.requestId,
               summary: body.summary,

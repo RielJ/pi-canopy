@@ -13,18 +13,12 @@
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
-import {
-  type AckResponse,
-  type ApiError,
-  ApiErrorSchema,
-  apiRoutes,
-} from "@pi-canopy/shared/api/endpoints";
+import { type AckResponse, type ApiError, apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
-import type { Hono } from "hono";
 import type { z } from "zod";
 
 import { apiErrorResponse, badRequest } from "@/app/errors";
-import type { ApiEnv, ServerFeature } from "@/app/feature";
+import type { ServerFeature } from "@/app/feature";
 import { type IsDriverAwake, liveThreads, NO_DRIVER_AWAKE } from "@/features/projects/live-work";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ThreadProjection } from "@/features/threads/views/projection";
@@ -74,21 +68,9 @@ function invalid(result: { success: boolean; error?: z.core.$ZodError }): Respon
   return result.success || result.error === undefined ? undefined : badRequest(result.error);
 }
 
-/** The completion turn, through the threads feature's own `POST /threads/:id/complete`. */
-function completeRoute(api: Hono<ApiEnv>, request: Request): StartCompletion {
-  return async ({ threadId, requestId }) => {
-    const headers = new Headers(request.headers);
-    headers.set("content-type", "application/json");
-    const res = await api.request(apiRoutes.complete.path.replace(":id", threadId), {
-      method: apiRoutes.complete.method,
-      headers,
-      body: JSON.stringify({ requestId }),
-    });
-    if (res.ok) return { kind: "changed" };
-    const body = ApiErrorSchema.safeParse(await res.json().catch(() => undefined));
-    const message = body.success ? body.data.error.message : `complete failed: ${res.status}`;
-    return res.status === 404 ? { kind: "not_found", message } : { kind: "conflict", message };
-  };
+/** The completion turn, in process: the threads feature's `complete` with no summary. */
+export function completeInProcess(threads: Pick<ThreadsFeature, "complete">): StartCompletion {
+  return ({ threadId, requestId }) => threads.complete({ threadId, requestId, summary: undefined });
 }
 
 export type DriverFeature = ServerFeature & {
@@ -107,11 +89,8 @@ export function createDriverFeature({
   isDriverAwake: suppliedAwake,
   waveCap,
 }: {
-  threads: Pick<ThreadsFeature, "projection">;
-  /**
-   * Starts the completion turn. Default: the request is passed on to `POST /threads/:id/complete`
-   * with the caller's headers, so it passes the same session check.
-   */
+  threads: Pick<ThreadsFeature, "projection" | "complete">;
+  /** Starts the completion turn. Default: {@link completeInProcess} on `threads`. */
   startCompletion?: StartCompletion;
   /** Read per request. Default: the auto-wake's, or no driver awake without one. */
   isDriverAwake?: () => IsDriverAwake;
@@ -120,6 +99,7 @@ export function createDriverFeature({
 }): DriverFeature {
   const context = BACKGROUND_CONTEXT;
   let wake: DriverWake | undefined;
+  const complete = startCompletion ?? completeInProcess(threads);
   const isDriverAwake = (): IsDriverAwake =>
     suppliedAwake?.() ?? wake?.isDriverAwake ?? NO_DRIVER_AWAKE;
   return {
@@ -212,7 +192,6 @@ export function createDriverFeature({
               message: NO_PENDING_COMPLETE,
             });
           }
-          const complete = startCompletion ?? completeRoute(api, c.req.raw);
           const outcome = await complete({ threadId: id, requestId });
           switch (outcome.kind) {
             case "changed":
