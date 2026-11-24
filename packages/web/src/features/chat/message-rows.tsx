@@ -1,6 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   ArchiveIcon,
+  ArrowDownToLineIcon,
   CircleAlertIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -277,6 +278,36 @@ function SynthesisRow({ branches, text }: { branches: readonly SynthesisBranch[]
   );
 }
 
+/**
+ * A Done thread's summary pulled into this chat (W10.2): one quiet line, "Pulled summary from X",
+ * expandable to the summary the next run reads.
+ */
+function PulledSummaryRow({ title, summary }: { title: string; summary: string }) {
+  return (
+    <Collapsible
+      data-role="pulled-summary"
+      className="group/pulled rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground sm:px-4"
+    >
+      <div className="flex items-center gap-2">
+        <ArrowDownToLineIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 font-medium text-foreground/90 [overflow-wrap:anywhere]">
+          Pulled summary from {title}
+        </span>
+        <CollapsibleTrigger className="ml-auto flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11 [@media(hover:hover)]:hover:text-foreground">
+          <ChevronRightIcon
+            aria-hidden
+            className="size-3.5 transition-transform group-data-[state=open]/pulled:rotate-90 motion-reduce:transition-none"
+          />
+          Summary
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">
+        <Markdown text={summary} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /** Every row kind except `live` (the run in flight reads its own store slice). */
 export const StaticRow = memo(function StaticRow({
   row,
@@ -300,6 +331,8 @@ export const StaticRow = memo(function StaticRow({
       return <FailureRow>{row.text}</FailureRow>;
     case "synthesis":
       return <SynthesisRow branches={row.branches} text={row.text} />;
+    case "pulled":
+      return <PulledSummaryRow title={row.title} summary={row.summary} />;
     default: {
       const exhaustive: never = row;
       return exhaustive;

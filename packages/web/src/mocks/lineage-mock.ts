@@ -1,5 +1,6 @@
 import {
   AckResponseSchema,
+  PULLED_SUMMARY_ENTRY_KIND,
   PullSummaryRequestSchema,
   formatDependsOnError,
   validateDependsOn,
@@ -9,14 +10,19 @@ import {
   type PullSummaryRequest,
 } from "@pi-canopy/shared";
 import { http, HttpResponse } from "msw";
+import { z } from "zod";
 import { graphEdge, graphPatch } from "./graph-mock";
+import { userEntry } from "./thread-fixtures";
 
 /** What the W10.2 lineage routes read and write. */
 export interface LineageMockState {
   threads: ChatListItem[];
   /** Every valid `POST /api/threads/:id/pull`, in order. */
   pulls: (PullSummaryRequest & { threadId: string })[];
+  threadViews: Record<string, unknown>;
 }
+
+const EntriesSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
 
 type ApiErrorResponse = (
   status: number,
@@ -62,16 +68,46 @@ export function dependsOnGraphPatch(
   });
 }
 
-/** `POST /api/threads/:id/pull` (W10.2): records the pull on the thread's `pulledFrom`. */
+/**
+ * `POST /api/threads/:id/pull` (W10.2): records the pull on the thread's `pulledFrom` and, like
+ * the server, appends one `canopy.pulled_summary` entry per source, pushed to subscribers.
+ */
 export function lineageHandlers({
   state,
   wait,
   apiError,
+  broadcast,
 }: {
   state: LineageMockState;
   wait: () => Promise<void>;
   apiError: ApiErrorResponse;
+  broadcast: (threadId: string, frame: unknown) => void;
 }) {
+  const appendPulledSummary = (threadId: string, source: ChatListItem) => {
+    const view = EntriesSchema.safeParse(state.threadViews[threadId]);
+    if (!view.success) return;
+    const { entries } = view.data;
+    const data = {
+      fromThreadId: source.id,
+      title: source.title,
+      summary: `“${source.title}” is done. Its findings hold; build on them rather than repeat them.`,
+    };
+    const entry = {
+      ...userEntry(
+        Math.max(0, ...entries.map((e) => e.id)) + 1,
+        `[Pulled summary from ${data.title}]\n${data.summary}`,
+      ),
+      kind: PULLED_SUMMARY_ENTRY_KIND,
+      data,
+    };
+    state.threadViews[threadId] = { ...view.data, entries: [...entries, entry] };
+    broadcast(threadId, {
+      type: "thread.ops",
+      id: threadId,
+      ops: [["p", ["entries"], entries.length, 0, [entry]]],
+    });
+  };
+
   return [
     http.post("/api/threads/:id/pull", async ({ request, params }) => {
       await wait();
@@ -91,6 +127,7 @@ export function lineageHandlers({
         state.threads = state.threads.map((t) =>
           t.id === threadId ? { ...t, pulledFrom: [...t.pulledFrom, source.id] } : t,
         );
+        appendPulledSummary(threadId, source);
       }
       return HttpResponse.json(AckResponseSchema.parse({ ok: true }));
     }),

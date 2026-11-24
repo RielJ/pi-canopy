@@ -384,7 +384,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
 
     // Pull a Done thread's summary (W10.2).
-    ...lineageHandlers({ state, wait, apiError }),
+    ...lineageHandlers({
+      state,
+      wait,
+      apiError,
+      broadcast: (threadId, frame) =>
+        state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+    }),
   ];
 
   return { handlers, state };

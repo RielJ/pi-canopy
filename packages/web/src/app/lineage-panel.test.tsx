@@ -270,6 +270,11 @@ describe("lineage panel", () => {
       ]),
     );
     await waitFor(() => expect(panel.queryByRole("list", { name: "Pull prompts" })).toBeNull());
+    expect(
+      await screen.findByText("Pulled summary from Map and Set literal form", {
+        selector: "[data-row-key] *",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("dismisses a prompt for this thread, also after the panel reopens", async () => {

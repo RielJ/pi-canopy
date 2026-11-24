@@ -4,6 +4,7 @@ import {
   assistantEntry,
   assistantMessage,
   canopyNoticeEntry,
+  pulledSummaryEntry,
   threadView,
   toolResultEntry,
   userEntry,
@@ -99,6 +100,33 @@ describe("Transcript", () => {
     expect(screen.queryByText(SYNTHESIS)).toBeNull();
     await userEvent.click(toolTrigger("Full text"));
     expect(within(row).getByTestId("markdown")).toHaveTextContent("[Fork settled] Every branch");
+  });
+
+  it("shows a pulled summary as a compact notice that expands to the summary (W10.2)", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    act(() =>
+      sync.applyValue(
+        threadView({
+          entries: [
+            userEntry(1, "go on"),
+            pulledSummaryEntry(2, {
+              fromThreadId: "t-lit",
+              title: "Map literals",
+              summary: "Use the literal syntax.",
+            }),
+          ],
+          docs: {},
+        }),
+      ),
+    );
+    const line = await screen.findByText("Pulled summary from Map literals");
+    const row = line.closest("[data-row-key]");
+    if (!(row instanceof HTMLElement)) throw new Error("no pulled-summary row");
+    expect(within(row).queryByTestId("markdown")).toBeNull();
+    expect(screen.queryByText(/\[Pulled summary from/)).toBeNull();
+    await userEvent.click(toolTrigger("Summary"));
+    expect(within(row).getByTestId("markdown")).toHaveTextContent("Use the literal syntax.");
   });
 
   it("shows a merge-conflict notice as a system line listing its files (M4.2)", async () => {
