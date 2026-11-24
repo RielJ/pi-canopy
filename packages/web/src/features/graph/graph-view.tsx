@@ -119,6 +119,9 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   // Only a view that differs from this screen's default goes in the URL.
   const setView = (next: GraphViewMode) =>
     setSearch({ ...search, view: next === defaultView ? undefined : next });
+  // The new-root dialog lives in the toolbar; the empty graph opens it too.
+  const [creating, setCreating] = useState(false);
+  const createRoot = () => setCreating(true);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
@@ -135,6 +138,8 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             params: { rootId: id },
           })
         }
+        creating={creating}
+        onCreatingChange={setCreating}
       >
         <GraphViewToggle view={view} onChange={setView} />
         <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
@@ -143,7 +148,12 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         {rootMissing ? (
           <RootNotFound onShowAll={() => showRoot(undefined)} />
         ) : view === "list" ? (
-          <ThreadList graph={graph} filter={filter} onClearFilter={() => setFilter({})} />
+          <ThreadList
+            graph={graph}
+            filter={filter}
+            onClearFilter={() => setFilter({})}
+            onCreateRoot={createRoot}
+          />
         ) : (
           <GraphCanvas
             // A new root gets a fresh canvas, so it fits the view again.
@@ -151,6 +161,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             graph={graph}
             filter={filter}
             onClearFilter={() => setFilter({})}
+            onCreateRoot={createRoot}
             focus={focus}
             onClearFocus={() => setSearch({ ...search, focus: undefined })}
             onOpenThread={(node) =>
@@ -179,6 +190,7 @@ export function GraphCanvas({
   graph,
   filter = NO_FILTER,
   onClearFilter,
+  onCreateRoot,
   focus,
   onClearFocus,
   onOpenThread,
@@ -188,6 +200,8 @@ export function GraphCanvas({
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
   onClearFilter?: () => void;
+  /** The empty graph's action. */
+  onCreateRoot?: () => void;
   /** A thread id: fit its ancestors and descendants and dim the rest (W8 "Lineage & graph"). */
   focus?: string;
   onClearFocus?: () => void;
@@ -257,7 +271,7 @@ export function GraphCanvas({
     );
   }
   if (!anyMatch) return <NoThreadsMatch onClear={onClearFilter} />;
-  if (layout.positions.size === 0) return <NoThreadsYet />;
+  if (layout.positions.size === 0) return <NoThreadsYet onCreateRoot={onCreateRoot} />;
   return (
     <ReactFlowProvider>
       <Canvas

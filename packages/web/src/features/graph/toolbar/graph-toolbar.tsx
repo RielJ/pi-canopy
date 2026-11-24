@@ -37,6 +37,8 @@ export function GraphToolbar({
   rootMissing = false,
   onSelectRoot,
   onRootCreated,
+  creating: creatingProp,
+  onCreatingChange,
   children,
 }: {
   rootId: string | undefined;
@@ -48,9 +50,17 @@ export function GraphToolbar({
   rootMissing?: boolean;
   onSelectRoot(rootId: string | undefined): void;
   onRootCreated(rootId: string): void;
+  /** The new-root dialog's open state, when the page also opens it (the empty graph). */
+  creating?: boolean;
+  onCreatingChange?: (open: boolean) => void;
   children?: ReactNode;
 }) {
-  const [creating, setCreating] = useState(false);
+  const [creatingState, setCreatingState] = useState(false);
+  const creating = creatingProp ?? creatingState;
+  const setCreating = (open: boolean) => {
+    setCreatingState(open);
+    onCreatingChange?.(open);
+  };
   const listed = rootId === undefined || (roots?.some((root) => root.id === rootId) ?? false);
   const current = roots?.find((root) => root.id === rootId);
   const triggerLabel =
