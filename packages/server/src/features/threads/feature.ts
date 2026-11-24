@@ -23,10 +23,8 @@ import {
   type LifecycleResult,
   type LifecycleService,
 } from "./lifecycle/lifecycle-service";
-import { watchAutoComplete } from "./lifecycle/auto-complete-watch";
 import { registerLifecycleRoutes } from "./lifecycle/lifecycle-routes";
-import { watchCompletions } from "./lifecycle/completion-watch";
-import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
+import { startThreadWatches } from "./lifecycle/thread-watches";
 import { createThreadProjection, type ThreadProjection } from "./views/projection";
 import {
   createProposePlan,
@@ -39,12 +37,7 @@ import {
 import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
 import { createRootService, type RootProjects } from "./roots";
-import {
-  createSplitService,
-  createSplitterExtension,
-  createSplitThreadsTool,
-  watchSplits,
-} from "./forks/split";
+import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
 import {
   type DefaultModels,
   effectiveSettings,
@@ -123,10 +116,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   });
   const projection = late<ThreadProjection>("threads projection");
   const lifecycle = late<LifecycleService>("threads lifecycle");
-  let completionWatch: { stop(): void } | undefined;
-  let autoCompleteWatch: { stop(): void } | undefined;
-  let briefWatch: { stop(): void } | undefined;
-  let splitWatch: { stop(): void } | undefined;
+  let watches: { stop(): void } | undefined;
   /** Set by `routes`; `split_threads` runs only after the Harness opened. */
   const openHarness = late<Harness>("threads harness");
   // Tools run only after the Harness opened, so `routes` has built the service by then.
@@ -196,33 +186,22 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });
-      splitWatch = watchSplits({
-        harness,
-        projection: built,
-        extension: splitterExtension,
-        tool: splitThreadsTool,
-        splitterModel: modelConfig.splitterModel,
-        log,
-        context,
-      });
-      briefWatch = watchSideQuestBriefs({ harness, projection: built, log, context });
-      completionWatch = watchCompletions({
-        harness,
-        lifecycle: lifecycleService,
-        ready: () => built.ready(),
-        log,
-        context,
-      });
-      autoCompleteWatch = watchAutoComplete({
+      watches = startThreadWatches({
         harness,
         projection: built,
         lifecycle: lifecycleService,
-        enabled: (threadId) => {
+        splitter: {
+          extension: splitterExtension,
+          tool: splitThreadsTool,
+          splitterModel: modelConfig.splitterModel,
+        },
+        autoCompleteEnabled: (threadId) => {
           const thread = built.thread(threadId);
           if (thread === undefined || thread.doc.deletedAt !== undefined) return false;
           return effectiveSettings(built, thread, defaults).autoComplete;
         },
         log,
+        context,
       });
       propose.set(createProposeThreads({ harness, projection: built, branches, context }));
       branchService.set(branches);
@@ -273,10 +252,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       registerUpdateRoutes({ api, updates });
     },
     close() {
-      completionWatch?.stop();
-      autoCompleteWatch?.stop();
-      briefWatch?.stop();
-      splitWatch?.stop();
+      watches?.stop();
       projection.peek()?.stop();
     },
   };
