@@ -203,7 +203,8 @@ function mentions(text: string) {
 }
 
 describe("AC-9 / FR-27: the thread topic streams a run to every subscriber", () => {
-  it("two clients get the run within 250 ms of the commit and rebuild the server's value", async () => {
+  // The 250 ms AC-9 bound is a timing budget: `app/acceptance/ac-9-sync.bench.test.ts` (`just bench`).
+  it("two clients get the run after the commit and rebuild the server's value", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
     const [a, b] = [await client(booted), await client(booted)];
@@ -230,10 +231,8 @@ describe("AC-9 / FR-27: the thread topic streams a run to every subscriber", () 
     await vi.waitFor(() => expect(committedAt).toBeDefined());
     await reference.stop();
 
-    const lagA = (mirrorA.firstSeen(mentions(ANSWER)) ?? Infinity) - (committedAt ?? 0);
-    const lagB = (mirrorB.firstSeen(mentions(ANSWER)) ?? Infinity) - (committedAt ?? 0);
-    expect(lagA).toBeLessThan(250);
-    expect(lagB).toBeLessThan(250);
+    expect(mirrorA.firstSeen(mentions(ANSWER))).toBeDefined();
+    expect(mirrorB.firstSeen(mentions(ANSWER))).toBeDefined();
 
     const expected = await converge(booted, threadId, a, mirrorA);
     await converge(booted, threadId, b, mirrorB);

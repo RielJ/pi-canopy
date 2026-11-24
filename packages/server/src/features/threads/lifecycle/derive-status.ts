@@ -1,3 +1,4 @@
+import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
@@ -26,6 +27,8 @@ export type ThreadRuntime = {
   readonly needsYou: NeedsYouCause | null;
   /** A dependency got new commits after this worktree started (§12.4). */
   readonly behindDep: boolean;
+  /** The build message waiting in the queue (W7.2); null when no build waits. */
+  readonly queuedMessage: QueuedMessage | null;
 };
 
 /** Runtime of a thread with no run history: what every thread reports until M1.6 fills the seam in. */
@@ -37,6 +40,7 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   completionFailure: null,
   needsYou: null,
   behindDep: false,
+  queuedMessage: null,
 };
 
 /** Settled and total branches of a fork group (FR-6, FR-8); `splitting`: a split runs on it (W10.4). */

@@ -4,7 +4,7 @@
  * refusal maps to the contract's error codes.
  */
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -20,6 +20,7 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { createFilesFeature } from "./feature";
+import { FILE_CONTENT_MAX_BYTES } from "./read-file";
 
 const GIT_ENV = {
   ...process.env,
@@ -81,6 +82,34 @@ async function boot() {
   return { server, threads, get, rootId };
 }
 
+/**
+ * The root thread as a build thread on branch `canopy/build`, whose one commit changes README.md,
+ * adds files (one secret, one binary, one past the size cap) and deletes src/b/index.ts.
+ */
+async function bootWithBuild() {
+  const booted = await boot();
+  const worktree = join(dir, "worktree");
+  const startSha = git(repo, "rev-parse", "HEAD");
+  git(repo, "worktree", "add", "--quiet", "-b", "canopy/build", worktree);
+  await mkdir(join(worktree, "src/new"), { recursive: true });
+  await writeFile(join(worktree, "README.md"), "built\n");
+  await writeFile(join(worktree, "src/new/only-on-branch.ts"), "branch only\n");
+  await writeFile(join(worktree, "src/new/index.ts"), "new\n");
+  await writeFile(join(worktree, "server.pem"), "-----BEGIN-----\n");
+  await writeFile(join(worktree, "logo.bin"), Buffer.from([1, 0, 2, 3]));
+  await writeFile(join(worktree, "big.txt"), "x".repeat(FILE_CONTENT_MAX_BYTES + 10));
+  await rm(join(worktree, "src/b/index.ts"));
+  git(worktree, "add", "-A");
+  git(worktree, "commit", "--quiet", "--no-gpg-sign", "-m", "build");
+  await booted.server.harness.commit(async (tx) => {
+    const seed = booted.threads.projection().thread(booted.rootId)?.doc;
+    if (seed === undefined) throw new Error("root not projected");
+    const row = await tx.doc(ThreadDocs, booted.rootId, seed);
+    row.build = { branch: "canopy/build", worktree, startSha };
+  }, BACKGROUND_CONTEXT);
+  return { ...booted, worktree };
+}
+
 const file = (rootId: string, path: string) =>
   `/threads/${rootId}/files?path=${encodeURIComponent(path)}`;
 
@@ -99,25 +128,85 @@ describe("GET /threads/:id/files", () => {
     });
   });
 
-  it("reads from the build worktree while it exists, else falls back to the repo", async () => {
-    const { server, threads, get, rootId } = await boot();
-    const worktree = join(dir, "worktree");
-    git(repo, "worktree", "add", "--quiet", "-b", "canopy/build", worktree);
-    await writeFile(join(worktree, "README.md"), "changed in the build\n");
-    await server.harness.commit(async (tx) => {
-      const seed = threads.projection().thread(rootId)?.doc;
-      if (seed === undefined) throw new Error("root not projected");
-      const row = await tx.doc(ThreadDocs, rootId, seed);
-      row.build = { branch: "canopy/build", worktree, startSha: git(repo, "rev-parse", "HEAD") };
-    }, BACKGROUND_CONTEXT);
+  it("reads from the build worktree while it exists, then its branch, then the root", async () => {
+    const { get, rootId, worktree } = await bootWithBuild();
+    await writeFile(join(worktree, "README.md"), "uncommitted in the build\n");
 
     const res = await get(file(rootId, "README.md"));
     expect(res.status).toBe(200);
-    expect(res.json).toMatchObject({ content: "changed in the build\n", source: "worktree" });
+    expect(res.json).toMatchObject({ content: "uncommitted in the build\n", source: "worktree" });
 
     git(repo, "worktree", "remove", "--force", worktree);
-    const after = await get(file(rootId, "README.md"));
-    expect(after.json).toMatchObject({ content: "hello\n", source: "repo" });
+    const fromBranch = await get(file(rootId, "README.md"));
+    expect(fromBranch.json).toMatchObject({ content: "built\n", source: "branch" });
+
+    git(repo, "branch", "-D", "canopy/build");
+    const fromRoot = await get(file(rootId, "README.md"));
+    expect(fromRoot.json).toMatchObject({ content: "hello\n", source: "root" });
+  });
+
+  describe("a retired build thread (worktree removed, branch kept)", () => {
+    async function retired() {
+      const booted = await bootWithBuild();
+      git(repo, "worktree", "remove", "--force", booted.worktree);
+      return booted;
+    }
+
+    it("resolves exact paths, suffixes and absolute worktree paths from the branch", async () => {
+      const { get, rootId, worktree } = await retired();
+      const exact = await get(file(rootId, "src/new/only-on-branch.ts"));
+      expect(exact.status).toBe(200);
+      expect(FileViewSchema.parse(exact.json)).toEqual({
+        path: "src/new/only-on-branch.ts",
+        content: "branch only\n",
+        truncated: false,
+        binary: false,
+        size: 12,
+        source: "branch",
+      });
+      expect((await get(file(rootId, "only-on-branch.ts"))).json).toMatchObject({
+        path: "src/new/only-on-branch.ts",
+        source: "branch",
+      });
+      expect(
+        (await get(file(rootId, join(worktree, "src/new/only-on-branch.ts")))).json,
+      ).toMatchObject({ path: "src/new/only-on-branch.ts", source: "branch" });
+      // Files deleted on the branch are gone, even though the root still has them.
+      expect((await get(file(rootId, "src/b/index.ts"))).status).toBe(404);
+    });
+
+    it("answers ambiguous, not_found, invalid and secret like the disk reader", async () => {
+      const { get, rootId } = await retired();
+      const both = await get(file(rootId, "index.ts"));
+      expect(both.status).toBe(409);
+      expect(ApiErrorSchema.parse(both.json).error).toMatchObject({
+        code: "ambiguous",
+        candidates: ["src/a/index.ts", "src/new/index.ts"],
+      });
+      expect((await get(file(rootId, "nope.ts"))).status).toBe(404);
+      for (const path of ["../outside.txt", ".git/config", "/etc/hosts"]) {
+        const res = await get(file(rootId, path));
+        expect(res.status).toBe(400);
+        expect(ApiErrorSchema.parse(res.json).error.code).toBe("invalid");
+      }
+      const secret = await get(file(rootId, "server.pem"));
+      expect(secret.status).toBe(403);
+      expect(ApiErrorSchema.parse(secret.json).error.code).toBe("secret");
+    });
+
+    it("marks binary blobs and truncates large text", async () => {
+      const { get, rootId } = await retired();
+      expect((await get(file(rootId, "logo.bin"))).json).toMatchObject({
+        binary: true,
+        content: "",
+        size: 4,
+        source: "branch",
+      });
+      const big = FileViewSchema.parse((await get(file(rootId, "big.txt"))).json);
+      expect(big.truncated).toBe(true);
+      expect(big.size).toBe(FILE_CONTENT_MAX_BYTES + 10);
+      expect(big.content).toHaveLength(FILE_CONTENT_MAX_BYTES);
+    });
   });
 
   it("maps refusals to invalid, not_found and ambiguous with candidates", async () => {
@@ -139,6 +228,50 @@ describe("GET /threads/:id/files", () => {
       code: "ambiguous",
       candidates: ["src/a/index.ts", "src/b/index.ts"],
     });
+  });
+
+  it("answers 403 secret for secret files at any depth, but reads id_*.pub", async () => {
+    const secrets = [".env", "src/a/.env.local", "certs/server.pem", "tls.key", "id_ed25519"];
+    for (const path of [...secrets, "keys/id_rsa.pub"]) {
+      await mkdir(join(repo, path, ".."), { recursive: true });
+      await writeFile(join(repo, path), "s3cret\n");
+    }
+    const { get, rootId } = await boot();
+    const codes = await Promise.all(
+      secrets.map(async (path) => {
+        const res = await get(file(rootId, path));
+        return [path, res.status, ApiErrorSchema.parse(res.json).error.code] as const;
+      }),
+    );
+    expect(codes).toEqual(secrets.map((path) => [path, 403, "secret"]));
+    // Suffix matching resolves first, then the check runs on the resolved path.
+    expect((await get(file(rootId, "server.pem"))).status).toBe(403);
+    const pub = await get(file(rootId, "id_rsa.pub"));
+    expect(pub.status).toBe(200);
+    expect(pub.json).toMatchObject({ path: "keys/id_rsa.pub", content: "s3cret\n" });
+  });
+
+  it("refuses a link whose target is a secret file", async () => {
+    await writeFile(join(repo, ".env"), "TOKEN=x\n");
+    git(repo, "config", "core.symlinks", "true");
+    await symlink(".env", join(repo, "notes.txt"));
+    const { get, rootId } = await boot();
+    const res = await get(file(rootId, "notes.txt"));
+    expect(res.status).toBe(403);
+    expect(ApiErrorSchema.parse(res.json).error.code).toBe("secret");
+  });
+
+  it("reads secret files when config.json files.allowSecrets is true", async () => {
+    await writeFile(join(repo, ".env"), "TOKEN=x\n");
+    await mkdir(join(dir, "config"), { recursive: true });
+    await writeFile(
+      join(dir, "config", "config.json"),
+      JSON.stringify({ files: { allowSecrets: true } }),
+    );
+    const { get, rootId } = await boot();
+    const res = await get(file(rootId, ".env"));
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ path: ".env", content: "TOKEN=x\n" });
   });
 
   it("answers 404 for an unknown thread and 400 for an empty path", async () => {

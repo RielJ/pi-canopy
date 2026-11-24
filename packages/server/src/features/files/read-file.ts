@@ -11,12 +11,15 @@
  * Refused (`invalid`): paths that leave the directory (`..`, absolute paths outside it, symlinks
  * whose target is outside it), anything under `.git`, and the protected config and secret paths
  * (spec §8). The symlink and protected checks run on the real path, so a link cannot reach them.
+ *
+ * Refused (`secret`): secret files (`secret-files.ts`) unless `allowSecrets`.
  */
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import type { FileLister } from "./file-list";
+import { isSecretPath } from "./secret-files";
 
 /** Text past this many bytes is cut, and the result says `truncated`. */
 export const FILE_CONTENT_MAX_BYTES = 512 * 1024;
@@ -34,6 +37,7 @@ export type FileResult =
       readonly size: number;
     }
   | { readonly kind: "invalid"; readonly message: string }
+  | { readonly kind: "secret"; readonly message: string }
   | { readonly kind: "not_found"; readonly message: string }
   | { readonly kind: "ambiguous"; readonly message: string; readonly candidates: string[] };
 
@@ -45,12 +49,23 @@ export type ReadThreadFileInput = {
   readonly lister: FileLister;
   /** Absolute files or directories that are never read, even through a link (spec §8). */
   readonly protectedPaths: readonly string[];
+  /** `config.json` `files.allowSecrets`: read secret files ({@link isSecretPath}) too. */
+  readonly allowSecrets: boolean;
 };
 
 const OUTSIDE = "The path is outside the thread's directory";
 
 function invalid(message: string): FileResult {
   return { kind: "invalid", message };
+}
+
+/** The `secret` refusal for `rel`, or undefined when it may be read. */
+export function secretRefusal(rel: string, allowSecrets: boolean): FileResult | undefined {
+  if (allowSecrets || !isSecretPath(rel)) return undefined;
+  return {
+    kind: "secret",
+    message: `${rel} looks like a secret file; the viewer does not open it`,
+  };
 }
 
 function notFound(path: string): FileResult {
@@ -145,6 +160,10 @@ async function readChecked({
   const realRel = inside(root, real);
   if (realRel === undefined) return invalid(`${rel} links outside the thread's directory`);
   if (underGit(realRel)) return invalid("Paths under .git are not readable");
+  // The link's name and its target's both count, so a link cannot rename a secret readable.
+  const secret =
+    secretRefusal(rel, input.allowSecrets) ?? secretRefusal(realRel, input.allowSecrets);
+  if (secret !== undefined) return secret;
   for (const path of input.protectedPaths) {
     const guarded = await realOrSelf(path);
     if (real === guarded || inside(guarded, real) !== undefined) {
@@ -167,19 +186,31 @@ async function readContent(real: string, rel: string, asked: string): Promise<Fi
     const length = Math.min(info.size, FILE_CONTENT_MAX_BYTES);
     const buffer = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buffer, 0, length, 0);
-    const bytes = buffer.subarray(0, bytesRead);
-    const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
-    // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
-    const content = binary ? "" : new StringDecoder("utf8").write(bytes);
-    return {
-      kind: "ok",
+    return fileContent({
       path: rel.split(sep).join("/"),
-      content,
-      truncated: !binary && info.size > bytesRead,
-      binary,
+      bytes: buffer.subarray(0, bytesRead),
       size: info.size,
-    };
+    });
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * The `ok` result for a file's leading bytes (at most {@link FILE_CONTENT_MAX_BYTES}) and its full
+ * size: binary when a NUL shows up early, else UTF-8 text, truncated when bytes are missing.
+ */
+export function fileContent({
+  path,
+  bytes,
+  size,
+}: {
+  path: string;
+  bytes: Buffer;
+  size: number;
+}): FileResult {
+  const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
+  // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
+  const content = binary ? "" : new StringDecoder("utf8").write(bytes);
+  return { kind: "ok", path, content, truncated: !binary && size > bytes.length, binary, size };
 }

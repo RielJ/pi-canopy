@@ -51,6 +51,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { ImageMimeType } from "@pi-canopy/shared/api/image-attachment";
+import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -60,6 +61,7 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
 import { buildLocation } from "@/features/build/naming";
+import { BuildQueue } from "@/features/build/queue";
 import {
   type BuildScheduler,
   createBuildScheduler,
@@ -169,7 +171,15 @@ export type BuildRuns = {
    */
   runtime(
     threadId: string,
-  ): Pick<ThreadRuntime, "queuePosition" | "lastRunFailure" | "needsYou" | "behindDep">;
+  ): Pick<
+    ThreadRuntime,
+    "queuePosition" | "queuedMessage" | "lastRunFailure" | "needsYou" | "behindDep"
+  >;
+  /**
+   * Cancel the thread's waiting build (W7.2): the queue item and its pending message leave in one
+   * commit, and nothing reaches the transcript. Accepted (a no-op) when no build waits.
+   */
+  cancel(threadId: string): Promise<SendResult>;
   /** §12.4: the build's committed diff against its start point. */
   diff(threadId: string): Promise<BuildDiff>;
   readonly scheduler: BuildScheduler;
@@ -216,6 +226,34 @@ export function createBuildRuns({
   const ancestryWaiters = new Map<string, Set<string>>();
   /** The last head seen per build thread, so its dependents re-derive only when it moves. */
   const seenHeads = new Map<string, string | undefined>();
+  /**
+   * Each waiting build's message (W7.2), mirrored from `PendingBuilds` so `runtime` stays
+   * synchronous. Read only while the scheduler has the thread, so a stale entry shows nothing.
+   */
+  const waiting = new Map<string, QueuedMessage>();
+
+  function queuedMessageOf(pending: PendingBuildDoc): QueuedMessage {
+    return { text: pending.text, imageCount: pending.images?.length ?? 0 };
+  }
+
+  /**
+   * Started builds whose input is submitted but not yet in the transcript, with the thread's message
+   * count at submit. The row keeps `queuedMessage` until the count grows, so the web never sees the
+   * row without the message before the transcript has it (W7.2).
+   */
+  const handOver = new Map<string, number>();
+
+  function stopWaiting(threadId: string): void {
+    handOver.delete(threadId);
+    if (waiting.delete(threadId)) changed(threadId);
+  }
+
+  function handOverIfDelivered(threadId: string): void {
+    const baseline = handOver.get(threadId);
+    if (baseline === undefined) return;
+    const thread = projection.thread(threadId);
+    if (thread === undefined || thread.messageCount > baseline) stopWaiting(threadId);
+  }
 
   function changed(threadId: string): void {
     projection.runtimeChanged(threadId);
@@ -248,6 +286,7 @@ export function createBuildRuns({
       await removeInTx(tx);
       if (pending?.requestId === item.requestId) await tx.retireDoc(PendingBuilds, item.threadId);
     }, context);
+    stopWaiting(item.threadId);
   }
 
   async function launch(
@@ -342,6 +381,7 @@ export function createBuildRuns({
         });
       }, context);
       conflicts.set(item.threadId, conflict);
+      stopWaiting(item.threadId);
       log.warn({ threadId: item.threadId, files: conflict.files }, "a build start conflicted");
       changed(item.threadId);
       return { kind: "removed" };
@@ -362,7 +402,14 @@ export function createBuildRuns({
       cwd: ready.path,
       maxTurns: BUILD_MAX_TURNS,
     };
-    await harness.commit(async (tx) => {
+    const baseline = projection.thread(item.threadId)?.messageCount ?? 0;
+    const submitted = await harness.commit(async (tx) => {
+      // Cancel (W7.2) can land while the worktree is made: then the item is gone and nothing starts.
+      const queue = await tx.doc(BuildQueue);
+      const still = queue.items.some(
+        (queued) => queued.threadId === item.threadId && queued.requestId === item.requestId,
+      );
+      if (!still) return false;
       const row = await tx.doc(ThreadDocs, item.threadId, thread.doc);
       row.build ??= { branch: ready.branch, worktree: ready.path, startSha: ready.startSha };
       row.build.requestId = pending.requestId;
@@ -373,7 +420,16 @@ export function createBuildRuns({
       await tx.retireDoc(PendingBuilds, item.threadId);
       await clearConflictInTx(tx, item.threadId);
       await removeInTx(tx);
+      return true;
     }, context);
+    if (!submitted) {
+      stopWaiting(item.threadId);
+      log.info({ threadId: item.threadId }, "a build was cancelled before it started");
+      return { kind: "removed" };
+    }
+    // The waiting message stays on the row until the transcript holds it (W7.2).
+    handOver.set(item.threadId, baseline);
+    handOverIfDelivered(item.threadId);
     if (conflicts.delete(item.threadId)) changed(item.threadId);
     log.info({ threadId: item.threadId, branch: ready.branch }, "build started");
     return { kind: "started" };
@@ -514,6 +570,8 @@ export function createBuildRuns({
       });
     }
     if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
+    if (gone) stopWaiting(change.threadId);
+    else handOverIfDelivered(change.threadId);
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
   });
 
@@ -565,7 +623,9 @@ export function createBuildRuns({
       );
       switch (result.kind) {
         case "queued":
-          if (failures.delete(threadId)) changed(threadId);
+          waiting.set(threadId, queuedMessageOf(pending));
+          failures.delete(threadId);
+          changed(threadId);
           scheduler.kick();
           return { kind: "accepted" };
         case "duplicate":
@@ -612,6 +672,10 @@ export function createBuildRuns({
         changed(threadId);
       }
       await scheduler.load();
+      for (const threadId of scheduler.queued()) {
+        const pending = await harness.snapshot(PendingBuilds, threadId, context);
+        if (pending !== undefined) waiting.set(threadId, queuedMessageOf(pending));
+      }
       await scheduler.pump();
       for (const thread of projection.threads()) {
         if (thread.doc.mode !== "build" || isRunActive(thread.id)) continue;
@@ -632,11 +696,23 @@ export function createBuildRuns({
       const conflict = conflicts.has(threadId);
       return {
         queuePosition: scheduler.position(threadId),
+        // Kept past the start until the transcript holds the message (`handOver`).
+        queuedMessage: waiting.get(threadId) ?? null,
         // A queued retry hides the conflict; the launch clears it or sets it again.
         needsYou: conflict && !scheduler.has(threadId) ? "merge_conflict" : null,
         lastRunFailure: failures.get(threadId) ?? null,
         behindDep: behindDep(threadId),
       };
+    },
+    async cancel(threadId) {
+      await projection.ready();
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      await scheduler.remove(threadId, async (tx) => {
+        await tx.retireDoc(PendingBuilds, threadId);
+      });
+      stopWaiting(threadId);
+      return { kind: "accepted" };
     },
     async diff(threadId) {
       await projection.ready();

@@ -54,6 +54,7 @@ export function chatListItem(
   global: RunSettingsView,
 ): ChatListItem {
   const { doc } = thread;
+  const { queuedMessage } = projection.runtime(thread.id);
   return {
     id: thread.id,
     rootId: doc.rootId,
@@ -67,6 +68,7 @@ export function chatListItem(
     status: statusOf(projection, thread.id),
     ...withCompletion(projection.runtime(thread.id)),
     ...(doc.brief === null ? {} : { brief: doc.brief }),
+    ...(queuedMessage === null ? {} : { queuedMessage }),
     dependsOn: doc.dependsOn,
     pulledFrom: doc.pulledFrom ?? [],
     settings: effectiveSettings(projection, thread, global),

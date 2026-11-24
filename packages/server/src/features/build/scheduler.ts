@@ -38,8 +38,11 @@ export type BuildScheduler = {
    * same commit, only when the item is added.
    */
   enqueue(item: BuildQueueItem, within?: (tx: Tx) => Promise<void>): Promise<EnqueueResult>;
-  /** Take a thread out of the queue (Drop, Delete). No-op when it is not queued. */
-  remove(threadId: string): Promise<void>;
+  /**
+   * Take a thread out of the queue (Drop, Delete, Cancel). No-op, and `within` does not run, when it
+   * is not queued. `within` runs in the removing commit.
+   */
+  remove(threadId: string, within?: (tx: Tx) => Promise<void>): Promise<void>;
   /** 1-based `Queued #n` position, or null (not queued, or off-queue). */
   position(threadId: string): number | null;
   /** Whether the thread has an item waiting, queued or off-queue. */
@@ -184,9 +187,12 @@ export function createBuildScheduler({
       await refresh();
       return result;
     },
-    async remove(threadId) {
+    async remove(threadId, within) {
       if (!isQueued(items, threadId)) return;
-      await harness.commit((tx) => removeInTx(tx, threadId), context);
+      await harness.commit(async (tx) => {
+        await removeInTx(tx, threadId);
+        await within?.(tx);
+      }, context);
       await refresh();
       kick();
     },

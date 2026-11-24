@@ -60,6 +60,7 @@ function read(path: string, extra: { protectedPaths?: readonly string[] } = {}) 
     path,
     lister: createFileLister(),
     protectedPaths: extra.protectedPaths ?? [],
+    allowSecrets: false,
   });
 }
 
