@@ -27,6 +27,7 @@ import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
 import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
 import { DriverWakeMarks } from "@/features/improve/driver/driver-wake";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
+import { isSupervised } from "@/features/restart/feature";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { writeSkill } from "@/features/skills/testing/skill-files";
@@ -676,3 +677,28 @@ describe("driver auto-wake in the live server (FR-I8, FR-I10, AC-I4)", { timeout
     expect(await postedFor(second, driverId, nodeId)).toHaveLength(1);
   });
 });
+
+describe(
+  "install routes in the live server (install spec FR-1, FR-29)",
+  { timeout: 30_000 },
+  () => {
+    it("answers the restart status, and refuses a restart when not supervised", async () => {
+      const booted = await boot();
+      const status = await callApi(booted, "GET", "/server/restart");
+      expect(status.status).toBe(200);
+      expect(status.json).toEqual({ runningThreads: [], supervised: isSupervised() });
+      // Under a supervised run (`just server`) a POST would really restart; only the refusal is safe.
+      if (isSupervised()) return;
+      const restart = await callApi(booted, "POST", "/server/restart", {
+        requestId: nextRequestId(),
+      });
+      expect(restart.status).toBe(409);
+    });
+
+    it("validates a skill search before any outbound call", async () => {
+      const booted = await boot();
+      const res = await callApi(booted, "GET", "/catalog/skills?q=a");
+      expect(res.status).toBe(400);
+    });
+  },
+);
