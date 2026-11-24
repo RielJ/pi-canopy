@@ -16,6 +16,7 @@ import { createPlansFeature } from "@/features/plans/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
@@ -66,6 +67,7 @@ export async function runServer({
       createProjectsFeature({ threads }),
       createPlansFeature({ threads }),
       runs,
+      createStatusFeature({ runs }),
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),
       createFilesFeature({ threads }),
