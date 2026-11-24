@@ -18,7 +18,7 @@ import {
   createScopedThreads,
   createTestProject,
 } from "@/features/projects/testing/create-test-project";
-import { createRunsFeature } from "@/features/runs/feature";
+import { createRunsFeature, NO_RUN_PARTICIPANTS } from "@/features/runs/feature";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -65,7 +65,11 @@ async function boot(enabledExtensions?: EnabledExtensions): Promise<Booted> {
     defaultModel: "faux-1",
   });
   const { threads, projects } = createScopedThreads();
-  const runs = createRunsFeature({ threads, cavemanMode: "off" });
+  const runs = createRunsFeature({
+    threads,
+    cavemanMode: "off",
+    participants: NO_RUN_PARTICIPANTS,
+  });
   const server = await createServer({
     paths,
     modelsPaths: {

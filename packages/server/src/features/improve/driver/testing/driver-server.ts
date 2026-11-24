@@ -14,7 +14,6 @@ import { pino } from "pino";
 import { z } from "zod";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
-import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
 import { createPlansFeature } from "@/features/plans/feature";
@@ -30,6 +29,7 @@ import { callApi } from "@/features/runs/testing/runs-server";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { callTools, toolCall } from "@/lib/durable/testing/scripted-provider";
 import { createImproveFeature } from "../../feature";
+import type { DriverCatalog } from "../catalog";
 import { createDriverExtension } from "../driver";
 import type { LaunchPlan } from "../driver-tools";
 import { createDriverFeature } from "../driver-feature";
@@ -53,6 +53,7 @@ export async function bootDriverServer({
   provider,
   afterLaunch,
   isDriverAwake,
+  catalog = async () => ({ skills: [], extensions: [] }),
 }: {
   dir: string;
   provider: Provider;
@@ -60,6 +61,8 @@ export async function bootDriverServer({
   afterLaunch?: (input: LaunchInput, result: PlanResult) => void;
   /** The driver delete check's awake source (FR-I13). Default: no driver awake. */
   isDriverAwake?: () => IsDriverAwake;
+  /** The driver's catalog of a project, read per run. Default: no skills, no extensions. */
+  catalog?: (projectId: string) => Promise<DriverCatalog>;
 }): Promise<DriverServer> {
   await mkdir(join(dir, "data"), { recursive: true });
   await writeJson(join(dir, "config", "config.json"), {});
@@ -70,29 +73,27 @@ export async function bootDriverServer({
     defaultModel: "faux-1",
   });
   const { threads, projects } = createScopedThreads();
-  const runs = createRunsFeature({ threads, cavemanMode: "off" });
-  const plans = createPlansFeature({ threads, projects: () => projects.service() });
   const launches: LaunchInput[] = [];
-  const driverTools: ServerFeature = {
-    name: "driver-tools-test",
-    harness: () => ({
-      extensions: [
-        createDriverExtension({
-          projection: () => threads.projection(),
-          catalog: async () => ({ skills: [], extensions: [] }),
-          tools: {
-            plans: () => threads.plans(),
-            launch: async (input) => {
-              launches.push(input);
-              const result = await plans.launch(input);
-              afterLaunch?.(input, result);
-              return result;
-            },
-          },
-        }),
-      ],
-    }),
-  };
+  // A run participant, as in `composeFeatures`: the runs feature ends its snapshot on every run end.
+  const driver = createDriverExtension({
+    projection: () => threads.projection(),
+    catalog,
+    tools: {
+      plans: () => threads.plans(),
+      launch: async (input) => {
+        launches.push(input);
+        const result = await plans.launch(input);
+        afterLaunch?.(input, result);
+        return result;
+      },
+    },
+  });
+  const runs = createRunsFeature({
+    threads,
+    cavemanMode: "off",
+    participants: { skills: undefined, features: [driver] },
+  });
+  const plans = createPlansFeature({ threads, projects: () => projects.service() });
   const server = await createServer({
     paths,
     modelsPaths: {
@@ -111,7 +112,6 @@ export async function bootDriverServer({
       runs,
       createImproveFeature({ threads, runs, projects: () => projects.service() }),
       plans,
-      driverTools,
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,

@@ -120,8 +120,11 @@ export function createMessageService({
    * before each send reads `settings`. Default: settled at once.
    */
   settingsSettled?: () => Promise<void>;
-  /** FR-S5, FR-S7: the thread's picked skills at send. Absent: no prefix and no notices. */
-  skillsAtSend?: SkillsAtSend;
+  /**
+   * FR-S5, FR-S7: the thread's picked skills at send (`SkillsParticipant.skillsAtSend`). Required
+   * so a caller states it; `undefined`: no prefix and no notices.
+   */
+  skillsAtSend: SkillsAtSend | undefined;
 }): MessageService {
   let images: Promise<ImageProcessor> | undefined;
 

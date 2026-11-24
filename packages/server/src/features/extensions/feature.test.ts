@@ -24,7 +24,7 @@ import {
   createScopedThreads,
   createTestProject,
 } from "@/features/projects/testing/create-test-project";
-import { createRunsFeature, type RunsFeature } from "@/features/runs/feature";
+import { createRunsFeature, NO_RUN_PARTICIPANTS, type RunsFeature } from "@/features/runs/feature";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -99,6 +99,7 @@ async function boot(): Promise<Booted> {
   const runs = createRunsFeature({
     threads,
     cavemanMode: "off",
+    participants: NO_RUN_PARTICIPANTS,
     projects: () => projects.service(),
     piExtensions: {
       async dispatcher(input) {
