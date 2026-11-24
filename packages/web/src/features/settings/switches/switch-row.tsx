@@ -75,7 +75,7 @@ export function SwitchRow({
           onCheckedChange={onChange}
           aria-describedby={`${id}-source`}
           // A 44 px tall hit area on touch; the switch itself stays 18 px.
-          className="mt-0.5 after:-inset-y-3.5 md:after:-inset-y-2"
+          className="mt-0.5"
         />
       </Field>
     </li>
