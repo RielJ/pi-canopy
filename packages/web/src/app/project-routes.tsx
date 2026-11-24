@@ -1,4 +1,5 @@
 import { AddProjectDialog } from "@/features/projects/add-project-dialog";
+import { useWrongProjectRedirect } from "@/features/feature-roots/wrong-project-redirect";
 import {
   pickStartProject,
   readLastProjectId,
@@ -85,6 +86,7 @@ export function ProjectLayout() {
   const { projectId } = projectRoute.useParams();
   const projects = useProjects();
   const { mutate: touch } = useTouchProject();
+  useWrongProjectRedirect(projectId);
 
   const known = projects.data?.some((project) => project.id === projectId);
 
