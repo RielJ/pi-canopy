@@ -1,7 +1,7 @@
 /**
- * FR-15 replay safety: kill the server after `propose_threads` created two of its three branches,
- * reopen; Durable reruns the interrupted call (the tool is `replay: "safe"`), which finds the two
- * branches by `propose:<taskId>:<i>` and creates only the third. No duplicates.
+ * FR-15 replay safety: kill the server after `propose_threads` wrote its pending plan and before it
+ * returned, reopen; Durable reruns the interrupted call (the tool is `replay: "safe"`), which finds
+ * the plan by `api.taskId` and writes nothing. One plan, no threads.
  */
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { PROPOSE_THREADS_RESULT_TEXT } from "@pi-canopy/shared/threads/agent-tools";
 import { answer, createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
 import { bootRunsServer, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
@@ -32,8 +33,8 @@ afterAll(async () => {
   await removeDir(dir);
 });
 
-/** Run the child until it kills itself; returns the two branch ids it saw created. */
-async function crashMidPropose(): Promise<string[]> {
+/** Run the child until it kills itself; returns the id of the plan it saw written. */
+async function crashMidPropose(): Promise<string> {
   const child = spawn(process.execPath, ["--import", "tsx", CHILD, dir, repo.path], {
     cwd: SERVER_DIR,
     stdio: ["ignore", "pipe", "pipe"],
@@ -52,17 +53,16 @@ async function crashMidPropose(): Promise<string[]> {
   const timeout = setTimeout(() => child.kill("SIGKILL"), 30_000);
   const how = await exited;
   clearTimeout(timeout);
-  const created = /^CREATED (\S+)$/m.exec(stdout)?.[1];
-  if (how !== "SIGKILL" || created === undefined) {
+  const planId = /^PLAN (\S+)$/m.exec(stdout)?.[1];
+  if (how !== "SIGKILL" || planId === undefined) {
     throw new Error(`child ended with ${how} before the crash point: ${stdout}\n${stderr}`);
   }
-  return created.split(",");
+  return planId;
 }
 
 describe("propose_threads crash rerun (FR-15)", () => {
   it("creates no duplicates after a crash mid-call", async () => {
-    const before = await crashMidPropose();
-    expect(before).toHaveLength(2);
+    const planId = await crashMidPropose();
 
     const provider = createScriptedProvider();
     provider.enqueue(answer("proposed"));
@@ -82,17 +82,14 @@ describe("propose_threads crash rerun (FR-15)", () => {
       );
       await conversation!.waitForIdle(ctx);
 
-      const branches = projection.threads().filter((thread) => thread.doc.parentId === root!.id);
-      expect(branches.map((b) => b.doc.title).sort()).toEqual(["Core", "Left", "Right"]);
-      const groups = projection.forkGroups(root!.id);
-      expect(groups).toHaveLength(1);
-      expect(groups[0]?.branchIds).toHaveLength(3);
-      // The two branches from before the crash are kept, not recreated.
-      for (const id of before) expect(groups[0]?.branchIds).toContain(id);
-      const core = branches.find((b) => b.doc.title === "Core");
-      for (const side of branches.filter((b) => b.doc.title !== "Core")) {
-        expect(side.doc.dependsOn).toEqual([core?.id]);
-      }
+      // No thread was created, and the plan from before the crash is the only one.
+      expect(projection.threads().filter((t) => t.doc.parentId !== null)).toEqual([]);
+      expect(projection.forkGroups(root!.id)).toEqual([]);
+      const plans = booted.threads.plans();
+      await plans.ready();
+      expect(plans.all().map((plan) => plan.id)).toEqual([planId]);
+      expect(plans.get(planId)).toMatchObject({ threadId: root!.id, state: "pending" });
+      expect(plans.get(planId)?.branches.map((b) => b.title)).toEqual(["Core", "Left", "Right"]);
       // The rerun's result reached the model: the final answer came after it.
       const list = (await conversation!.entries({ order: "ascending" }, 500, undefined, ctx)).items;
       const results = list.flatMap((entry) => {
@@ -101,6 +98,8 @@ describe("propose_threads crash rerun (FR-15)", () => {
       });
       expect(results).toHaveLength(1);
       expect(results[0]?.isError).toBe(false);
+      expect(results[0]?.details).toMatchObject({ planId });
+      expect(results[0]?.content).toEqual([{ type: "text", text: PROPOSE_THREADS_RESULT_TEXT }]);
     } finally {
       await booted.server.close();
     }

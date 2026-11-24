@@ -7,7 +7,9 @@ import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { isBlockingDependency, isRetired } from "@/features/threads/lifecycle/derive-status";
+import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 
 export type Graph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -72,6 +74,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
   const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
   const ids = new Set(live.map((thread) => thread.id));
   const unblocks = unblocksOf(live);
+  const shortIds = liveShortIds(projection);
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   for (const thread of live) {
@@ -80,6 +83,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     const { doc } = thread;
     nodes.set(thread.id, {
       id: thread.id,
+      shortId: shortIdOf(shortIds, thread.id),
       rootId: doc.rootId,
       parentId: doc.parentId,
       forkGroupId: doc.forkGroupId,
@@ -92,6 +96,8 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       status,
       modelShortName: options.modelShortName(thread.model),
       unblocks: unblocks.get(thread.id) ?? 0,
+      tags: [...threadTags(doc)],
+      autoStart: threadAutoStart(doc),
       lastActivityAt: thread.lastActivityAt,
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
