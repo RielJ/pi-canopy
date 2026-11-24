@@ -11,6 +11,7 @@ import { type CanopyServer, createServer } from "@/app/create-server";
 import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
+import { createPlansFeature } from "@/features/plans/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createRunsFeature } from "../feature";
 
@@ -23,7 +24,7 @@ export type RunsServer = {
 
 /**
  * Boot on `dir`, reusing what an earlier boot left there. `withRuns: false` leaves the runs
- * feature out, as a server from before M1.6 would.
+ * feature out, as a server from before M1.6 would. `withPlans` adds the plan routes (W12).
  */
 export async function bootRunsServer({
   dir,
@@ -31,12 +32,14 @@ export async function bootRunsServer({
   modelId = "faux-1",
   needsYouMode = "ask_user",
   withRuns = true,
+  withPlans = false,
 }: {
   dir: string;
   provider: Provider;
   modelId?: string;
   needsYouMode?: NeedsYouMode;
   withRuns?: boolean;
+  withPlans?: boolean;
 }): Promise<RunsServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -46,6 +49,7 @@ export async function bootRunsServer({
   });
   const threads = createThreadsFeature({ needsYouMode: () => needsYouMode });
   const features: ServerFeature[] = [modelsFeature, threads];
+  if (withPlans) features.push(createPlansFeature({ threads }));
   if (withRuns) {
     features.push(createRunsFeature({ threads, cavemanMode: "off" }));
   }
