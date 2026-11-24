@@ -39,6 +39,9 @@ function useNeedsYouCount(): number {
   return threads?.filter((thread) => thread.status.kind === "needs_you").length ?? 0;
 }
 
+const BADGE_CLASS =
+  "flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums";
+
 function NavItem({
   to,
   projectId,
@@ -76,18 +79,22 @@ function NavItem({
         "not-data-active:hover:bg-muted/60 not-data-active:hover:text-foreground",
       )}
     >
+      {/* Phone: the count sits on the icon's corner. Desktop: a pill after the label, so it never
+          covers the first letter. */}
       <span className="relative flex">
         <Icon aria-hidden className="size-4" />
         {badge > 0 ? (
-          <span
-            aria-hidden
-            className="absolute -top-2 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
-          >
+          <span aria-hidden className={cn(BADGE_CLASS, "absolute -top-2 -right-2.5 sm:hidden")}>
             {badge > 99 ? "99+" : badge}
           </span>
         ) : null}
       </span>
       <span className="max-sm:sr-only">{label}</span>
+      {badge > 0 ? (
+        <span aria-hidden className={cn(BADGE_CLASS, "-ml-1 max-sm:hidden")}>
+          {badge > 99 ? "99+" : badge}
+        </span>
+      ) : null}
       {badge > 0 && badgeLabel !== undefined ? (
         <span className="sr-only">, {badgeLabel}</span>
       ) : null}
