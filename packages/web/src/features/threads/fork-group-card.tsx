@@ -11,14 +11,13 @@ import {
 } from "@pi-canopy/shared";
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowDownToLineIcon,
   CheckIcon,
   ChevronRightIcon,
+  GitMergeIcon,
   Loader2Icon,
   NetworkIcon,
   PlusIcon,
   RotateCcwIcon,
-  Undo2Icon,
   XIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -239,6 +238,18 @@ export function ForkGroupCard({
       ) : null}
       {showAdd || showCancel || showPull ? (
         <footer className="flex flex-wrap items-center gap-1">
+          {showAdd ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={HIT.y}
+              onClick={() => onAddBranch(group)}
+            >
+              <PlusIcon data-icon="inline-start" />
+              Add branch
+            </Button>
+          ) : null}
           {showPull ? (
             <Button
               type="button"
@@ -252,21 +263,9 @@ export function ForkGroupCard({
               {pulling ? (
                 <Spinner data-icon="inline-start" />
               ) : (
-                <ArrowDownToLineIcon data-icon="inline-start" />
+                <GitMergeIcon data-icon="inline-start" />
               )}
               Pull {unpulled} completed now
-            </Button>
-          ) : null}
-          {showAdd ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={HIT.y}
-              onClick={() => onAddBranch(group)}
-            >
-              <PlusIcon data-icon="inline-start" />
-              Add branch
             </Button>
           ) : null}
           {showCancel ? (
@@ -421,18 +420,14 @@ function BranchRow({
           {onReopen === undefined || !branch.canReopen ? null : (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              className={cn("rounded-full", HIT.y)}
+              className={cn("text-muted-foreground", HIT.y)}
               aria-label={`Reopen ${branch.title}`}
               disabled={reopenPending}
               onClick={() => onReopen(branch)}
             >
-              {reopenPending ? (
-                <Spinner data-icon="inline-start" />
-              ) : (
-                <Undo2Icon data-icon="inline-start" />
-              )}
+              {reopenPending ? <Spinner data-icon="inline-start" /> : null}
               Reopen
             </Button>
           )}

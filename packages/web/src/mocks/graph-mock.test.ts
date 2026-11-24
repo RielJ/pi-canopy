@@ -20,7 +20,23 @@ describe("mockGraphPatch", () => {
     expect(inRoot("root-docs").length).toBeGreaterThanOrEqual(3);
     expect(patch.upsertEdges.some((edge) => edge.kind === "dependency")).toBe(true);
     expect(patch.upsertNodes.some((node) => node.forkGroupId !== null)).toBe(true);
-    expect(patch.upsertNodes.find((n) => n.id === "t-router")?.unblocks).toBe(1);
+    // The fixtures' `dependsOn`: t-auth and t-build-list wait on t-router.
+    expect(patch.upsertNodes.find((n) => n.id === "t-router")?.unblocks).toBe(2);
+  });
+
+  it("follows the threads it is given: their mode and their dependsOn edges", () => {
+    const threads = sampleData(0).threads.map((t) =>
+      t.id === "t-router" ? { ...t, mode: "build" as const, dependsOn: ["t-theme"] } : t,
+    );
+    const patch = mockGraphPatch("root-canopy", 0, threads);
+    expect(patch.upsertNodes.find((n) => n.id === "t-router")?.mode).toBe("build");
+    const into = (id: string) =>
+      patch.upsertEdges
+        .filter((e) => e.kind === "dependency" && e.target === id)
+        .map((e) => e.source)
+        .toSorted();
+    expect(into("t-router")).toEqual(["t-theme"]);
+    expect(into("t-build-list")).toEqual(["t-router", "t-theme"]);
   });
 
   it("shows every status kind on the status gallery root", () => {

@@ -275,6 +275,20 @@ describe("ForkGroupCard", () => {
     expect(handlers.onCancelFork).toHaveBeenCalledWith(openGroup);
   });
 
+  it("orders the footer Add branch, Pull, Cancel fork", async () => {
+    const group = forkGroup({
+      id: "gf",
+      anchorEntryId: "4",
+      branches: [forkBranch("b1", { status: { kind: "done" } }), forkBranch("b2")],
+    });
+    await renderInRouter(
+      card(group, { ...actions(), onPullCompleted: vi.fn<(group: ForkGroupView) => void>() }),
+    );
+    const footer = screen.getByRole("button", { name: "Cancel fork" }).closest("footer");
+    const names = [...(footer?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim());
+    expect(names).toEqual(["Add branch", "Pull 1 completed now", "Cancel fork"]);
+  });
+
   it("lists the first 8 of a long group plus later rows that need you or failed, then all on demand", async () => {
     const branches = Array.from({ length: 40 }, (_, i) =>
       forkBranch(`b${i + 1}`, {

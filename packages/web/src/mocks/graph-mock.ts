@@ -1,4 +1,10 @@
-import type { GraphEdge, GraphNode, GraphPatchMessage, ThreadStatus } from "@pi-canopy/shared";
+import type {
+  ChatListItem,
+  GraphEdge,
+  GraphNode,
+  GraphPatchMessage,
+  ThreadStatus,
+} from "@pi-canopy/shared";
 import { sampleData } from "./fixtures";
 
 /** A graph node with defaults; override what the test or mock cares about. */
@@ -313,22 +319,18 @@ function worstCase(now: number): MockGraph {
 }
 
 /**
- * Dependency edges between fixture threads. `ChatListItem` carries no dependencies, so the mock
- * names them here; a pair whose threads are not in the fixtures is skipped.
- */
-const FIXTURE_DEPENDENCIES: readonly (readonly [string, string])[] = [
-  // The chat list waits on the router pick before building ("Queued" behind "Discussing").
-  ["t-router", "t-build-list"],
-];
-
-/**
  * The graph `just mock` serves: every root in `./fixtures` (the same threads the chat list
  * shows), 500 nodes for `STRESS_ROOT_ID`, the worst case for `WORST_ROOT_ID`, and one branch per status for `STATUS_ROOT_ID` (from the
  * fixtures when they have that root, else synthetic and off the all-roots graph). `rootId`
- * undefined is the all-roots graph.
+ * undefined is the all-roots graph. `threads` is the mock's current thread list, so a mode change
+ * or a linked dependency shows on the next subscribe; it defaults to the fixtures.
  */
-export function mockGraphPatch(rootId: string | undefined, now: number): GraphPatchMessage {
-  const graphs = mockGraphs(now);
+export function mockGraphPatch(
+  rootId: string | undefined,
+  now: number,
+  threads: readonly ChatListItem[] = sampleData(now).threads,
+): GraphPatchMessage {
+  const graphs = mockGraphs(threads);
   let picked: MockGraph[];
   if (rootId === undefined) picked = [...graphs.values()];
   else if (rootId === STRESS_ROOT_ID)
@@ -345,9 +347,9 @@ export function mockGraphPatch(rootId: string | undefined, now: number): GraphPa
   });
 }
 
-/** One graph per fixture root, in fixture order, so the graph matches the chat list. */
-function mockGraphs(now: number): Map<string, MockGraph> {
-  const seeds = sampleData(now).threads.map((thread): GraphNode =>
+/** One graph per root, in list order, so the graph matches the chat list. */
+function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
+  const seeds = threads.map((thread): GraphNode =>
     graphNode(thread.id, {
       rootId: thread.rootId,
       parentId: thread.parentId,
@@ -364,9 +366,12 @@ function mockGraphs(now: number): Map<string, MockGraph> {
     }),
   );
   const ids = new Set(seeds.map((node) => node.id));
-  const dependencies = FIXTURE_DEPENDENCIES.filter(
-    ([source, target]) => ids.has(source) && ids.has(target),
-  ).map(([source, target]) => graphEdge("dependency", source, target));
+  // Like the server, a dependency edge runs from the thread waited on to the waiter.
+  const dependencies = threads.flatMap((thread) =>
+    thread.dependsOn
+      .filter((source) => ids.has(source))
+      .map((source) => graphEdge("dependency", source, thread.id)),
+  );
   const byRoot = new Map<string, GraphNode[]>();
   for (const node of seeds) byRoot.set(node.rootId, [...(byRoot.get(node.rootId) ?? []), node]);
   const graphs = new Map<string, MockGraph>();
