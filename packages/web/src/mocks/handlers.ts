@@ -43,6 +43,7 @@ import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
+import { createInstallsAddMockState, installsAddHandlers } from "./installs-add-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -677,6 +678,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...settingsHandlers(state.settings),
     ...improveHandlers({ improve: options.improve, state, wait }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
+    ...installsAddHandlers(createInstallsAddMockState()),
   ];
 
   return {

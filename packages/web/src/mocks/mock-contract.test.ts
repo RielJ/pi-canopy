@@ -45,11 +45,7 @@ describe("the mock's handler list", () => {
       "diff",
       "next",
       "listPlans",
-      // Install spec routes: the inst-web-add and inst-web-manage mocks answer these once wired.
-      "searchSkillCatalog",
-      "searchPackageCatalog",
-      "previewInstall",
-      "install",
+      // Install spec routes: the inst-web-manage mock answers these once wired.
       "checkInstallUpdates",
       "previewInstallUpdate",
       "applyInstallUpdate",
