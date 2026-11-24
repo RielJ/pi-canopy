@@ -1,14 +1,51 @@
 import { FileLink } from "@/features/files/file-link";
 import { ImageActions } from "@/features/files/image-actions";
 import { parseFileRef } from "@/features/files/parse-file-ref";
+import { ThreadLink } from "@/features/thread-links/thread-link";
+import { parseThreadLinkTarget } from "@/features/thread-links/thread-link-target";
 import type { ComponentProps } from "react";
-import { defaultComponents, Streamdown, type Components, type PluginConfig } from "streamdown";
+import {
+  defaultComponents,
+  defaultRemarkPlugins,
+  Streamdown,
+  type Components,
+  type PluginConfig,
+} from "streamdown";
 import { codePlugin } from "@/lib/code-highlight/code-plugin";
 
 /** The code plugin also supplies the Shiki themes (streamdown asks `getThemes()`). */
 const PLUGINS: PluginConfig = { code: codePlugin };
 
 const DefaultLink = defaultComponents.a;
+
+/**
+ * Streamdown's sanitizer drops a `thread:<shortId>` href (W12.5) as an unknown protocol, so this
+ * remark step parks it under a path the sanitizer keeps, and `MarkdownLink` reads it back.
+ */
+const SHORT_ID_PATH = "/~thread/";
+
+type MdastNode = { type: string; url?: string; children?: MdastNode[] };
+
+function parkShortIdLinks(node: MdastNode): void {
+  if (node.type === "link" && node.url?.startsWith("thread:") === true) {
+    node.url = `${SHORT_ID_PATH}${node.url.slice("thread:".length)}`;
+  }
+  node.children?.forEach(parkShortIdLinks);
+}
+
+const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), () => parkShortIdLinks];
+
+function threadHref(href: string): string {
+  return href.startsWith(SHORT_ID_PATH) ? `thread:${href.slice(SHORT_ID_PATH.length)}` : href;
+}
+
+/** A link to a thread (W12.5) opens it in the app; any other link keeps streamdown's. */
+function MarkdownLink(props: ComponentProps<typeof DefaultLink>) {
+  const { href, children } = props;
+  const target = typeof href === "string" ? parseThreadLinkTarget(threadHref(href)) : null;
+  if (target !== null) return <ThreadLink target={target}>{children}</ThreadLink>;
+  return <DefaultLink {...props} />;
+}
 
 /**
  * A link GFM found by itself in bare text (`x+y@a.b_c` in an npm store path), not one the writer
@@ -19,7 +56,7 @@ function TypedTextLink(props: ComponentProps<typeof DefaultLink>) {
   if (typeof href === "string" && typeof children === "string" && href === `mailto:${children}`) {
     return children;
   }
-  return <DefaultLink {...props} />;
+  return <MarkdownLink {...props} />;
 }
 
 const DefaultImage = defaultComponents.img;
@@ -45,7 +82,7 @@ function MarkdownImage(props: ComponentProps<typeof DefaultImage>) {
   );
 }
 
-/** Overrides for what the user typed: bare-text addresses stay text. */
+/** Overrides for what the user typed: bare-text addresses stay text; thread links open in the app. */
 const TYPED_COMPONENTS: Components = { a: TypedTextLink, img: MarkdownImage };
 
 const DefaultCode = defaultComponents.code;
@@ -66,8 +103,15 @@ function FileInlineCode(props: ComponentProps<typeof DefaultCode>) {
   );
 }
 
-/** Overrides for model text: file paths in inline code are links; images get copy and download. */
-const MODEL_COMPONENTS: Components = { inlineCode: FileInlineCode, img: MarkdownImage };
+/**
+ * Overrides for model text: thread links open in the app, file paths in inline code are links, and
+ * images get copy and download.
+ */
+const MODEL_COMPONENTS: Components = {
+  a: MarkdownLink,
+  inlineCode: FileInlineCode,
+  img: MarkdownImage,
+};
 
 /**
  * Markdown with GFM and Shiki (FR-30). `streaming` repairs unclosed syntax as tokens arrive.
@@ -89,6 +133,7 @@ export function Markdown({
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}
       plugins={PLUGINS}
+      remarkPlugins={REMARK_PLUGINS}
       components={typed ? TYPED_COMPONENTS : MODEL_COMPONENTS}
       controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
       lineNumbers={false}
