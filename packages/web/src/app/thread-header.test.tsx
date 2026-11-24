@@ -261,12 +261,26 @@ describe("thread header", () => {
   });
 
   // `back` and `titleNote` are opt-in (the Improve chat passes them; improve-route.test.tsx).
-  it("has no back arrow under /r/…", async () => {
-    open("match");
-    expect(
-      await screen.findByRole("heading", { name: "Map pattern matching in match" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /^Back to/ })).not.toBeInTheDocument();
+  it("goes back to Chats from a root chat", async () => {
+    open(ROOT);
+    expect(await screen.findByRole("link", { name: "Back to Chats" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/chats$/),
+    );
+  });
+
+  it("goes back to the parent thread once the graph lists the path", async () => {
+    const app = open("match");
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+    const back = await screen.findByRole("link", {
+      name: "Back to Syntax: literals and pattern matching",
+    });
+    expect(back).toHaveAttribute("href", expect.stringMatching(`/r/${ROOT}/t/syntax$`));
+    await userEvent.click(back);
+    expect(await screen.findByRole("link", { name: "Back to Maps and sets in Std" })).toBeVisible();
   });
 
   it("says Build (queued) in the placeholder and subline of a build thread", async () => {

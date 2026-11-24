@@ -7,20 +7,15 @@ import { ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
-import { Link, type LinkProps } from "@tanstack/react-router";
-import { ArrowLeftIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { backTarget, type ChatBack } from "./back-target";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
-
-/** Where the chat header's back arrow goes, and its accessible name. */
-export interface ChatBack {
-  to: LinkProps["to"];
-  label: string;
-}
 
 /** The open thread's list item (title, kind, status), or undefined until the list loads. */
 export function useThreadItem(threadId: string): ChatListItem | undefined {
@@ -29,8 +24,8 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
 }
 
 /**
- * The chat's sticky bar under the app header: the thread's title and chips, and the sync notice
- * under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
+ * The chat's header, the first thing in the chat's scroll (it scrolls away; it is not sticky):
+ * a back chevron, the thread's title and chips, and the sync notice under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
  * the thread list, which most visits have loaded already. The status comes from the root's graph
  * topic, the live status the graph and the fork card show; the list's status (fetched once) is
  * only the fallback until the graph lists the thread. On a branch the title line is the thread's
@@ -58,7 +53,7 @@ export function ChatTopBar({
   leading?: ReactNode;
   /** After the status: desktop "Show graph" while the Graph section is hidden. */
   trailing?: ReactNode;
-  /** A back arrow before the title, for a chat opened inside another tab (Improve). */
+  /** The list a parentless chat goes back to (Improve passes its own); Chats by default. */
   back?: ChatBack;
   /** Under the title and subline, e.g. Improve's restart note. */
   titleNote?: ReactNode;
@@ -76,27 +71,12 @@ export function ChatTopBar({
     suggestedTags: thread?.suggestedTags ?? [],
   };
   return (
-    <div
-      {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background md:bg-card"
-    >
-      {/* Solid, so scrolled cards never ghost through behind the title; the chat card's surface
-          from `md`. The rule spans the chat column's content edges, the same as the messages and
-          the composer. */}
+    <div {...TOP_BAR}>
+      {/* The rule spans the chat column's content edges, the same as the messages and the
+          composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
         <div className="flex min-h-12 items-center gap-2 border-b py-1.5">
-          {back === undefined ? null : (
-            <Button
-              asChild
-              variant="ghost"
-              size="icon-sm"
-              className="-ml-2 shrink-0 text-muted-foreground"
-            >
-              <Link to={back.to} aria-label={back.label}>
-                <ArrowLeftIcon />
-              </Link>
-            </Button>
-          )}
+          <BackButton path={path} back={back} />
           {leading}
           <div className="flex min-w-0 flex-1 flex-col">
             {path.length > 1 ? (
@@ -122,6 +102,39 @@ export function ChatTopBar({
       </div>
       {notice}
     </div>
+  );
+}
+
+/**
+ * The `‹` before the crumbs: to the parent thread, else to the list the chat lives in. Centred on
+ * the crumb line (the first line), 32 px, 44 px on touch.
+ */
+function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack | undefined }) {
+  const target = backTarget(path, back);
+  const icon = <ChevronLeftIcon />;
+  return (
+    <Button
+      asChild
+      variant="ghost"
+      size="icon-sm"
+      className="-my-1.5 -ml-2 shrink-0 self-start text-muted-foreground pointer-coarse:-my-3 pointer-coarse:size-11"
+    >
+      {target.kind === "thread" ? (
+        <Link
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
+          params={{ rootId: target.rootId, threadId: target.threadId }}
+          aria-label={target.label}
+          title={target.label}
+        >
+          {icon}
+        </Link>
+      ) : (
+        <Link to={target.to} aria-label={target.label} title={target.label}>
+          {icon}
+        </Link>
+      )}
+    </Button>
   );
 }
 

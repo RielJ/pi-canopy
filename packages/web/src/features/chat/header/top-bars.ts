@@ -1,17 +1,10 @@
-/** Marks the chat's own sticky bar (title and Thread actions) under the app header. */
+/** Marks the chat's header (crumbs, meta, tags, status). It scrolls with the chat; not sticky. */
 export const TOP_BAR_ATTRIBUTE = "data-top-bar";
 
 /**
- * Where the window's visible area starts below the sticky bars: the app header (the page's first
- * `header`) and the chat's top bar. Both stick to the top, so the lower bottom edge wins.
+ * Where the window's visible area starts below the sticky app header (the page's first `header`).
+ * The chat's own header scrolls away, so it never covers the transcript.
  */
 export function topBarsBottom(): number {
-  let bottom = 0;
-  for (const bar of [
-    document.querySelector("header"),
-    document.querySelector(`[${TOP_BAR_ATTRIBUTE}]`),
-  ]) {
-    if (bar !== null) bottom = Math.max(bottom, bar.getBoundingClientRect().bottom);
-  }
-  return bottom;
+  return document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
 }
