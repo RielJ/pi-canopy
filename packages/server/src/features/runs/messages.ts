@@ -139,20 +139,17 @@ export function createMessageService({
     );
   }
 
-  /** `thread`'s picked skills, read now; the prefix is applied by `applyRunFirst` in the send. */
-  async function skillsOf(thread: ProjectedThread): Promise<SendSkills> {
-    const picked = thread.doc.skills;
-    if (
-      skillsAtSend === undefined ||
-      picked === undefined ||
-      (picked.picked.length === 0 && picked.runFirst.length === 0)
-    ) {
-      return NO_SEND_SKILLS;
-    }
+  /**
+   * `thread`'s picked skills and the `/skill:` names in `text` (F26), read now; the prefix is
+   * applied by `applyRunFirst` in the send. With no picks and no refs the feature returns
+   * `NO_SEND_SKILLS` itself.
+   */
+  async function skillsOf(thread: ProjectedThread, text: string): Promise<SendSkills> {
+    if (skillsAtSend === undefined) return NO_SEND_SKILLS;
     const root =
       thread.doc.rootId === thread.id ? thread.doc : projection.thread(thread.doc.rootId)?.doc;
     if (root === undefined) return NO_SEND_SKILLS;
-    return skillsAtSend({ threadId: thread.id, thread: thread.doc, root });
+    return skillsAtSend({ threadId: thread.id, thread: thread.doc, root, text });
   }
 
   type Target =
@@ -248,7 +245,7 @@ export function createMessageService({
     if (thread === undefined) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
-    const skills = await skillsOf(thread);
+    const skills = await skillsOf(thread, pending.text);
     await noticeMissing(threadId, conversation, skills);
     await submitWithSettings(threadId, conversation, async (tx) => {
       const prefixed = await applyRunFirst({
@@ -286,7 +283,7 @@ export function createMessageService({
         if (seen === undefined) await conversation.abort(context);
       }
       const whenBusy = input.whenBusy === "interrupt" ? "followUp" : input.whenBusy;
-      const skills = await skillsOf(found.thread);
+      const skills = await skillsOf(found.thread, input.text);
       await noticeMissing(threadId, conversation, skills);
       await submitWithSettings(threadId, conversation, async (tx) => {
         await activateInTx(tx, found.thread);

@@ -358,4 +358,54 @@ describe("picked skills in a thread (FR-S4, FR-S5)", () => {
       ]);
     },
   );
+
+  it(
+    "notices /skill: names that won't load in a thread with no picks, and inlines the rest (F26)",
+    TIMEOUT,
+    async () => {
+      const globalDir = join(home, ".pi", "agent", "skills");
+      await writeSkill({ dir: globalDir, folder: "tdd", description: "TDD", body: "TDD BODY\n" });
+      await writeSkill({
+        dir: globalDir,
+        folder: "switched-off",
+        description: "Off",
+        body: "OFF BODY\n",
+      });
+      const booted = await boot();
+      const rootId = await rootWithSkills(booted, { picked: [], runFirst: [] });
+      const thread = booted.threads.projection().thread(rootId);
+      if (thread === undefined) throw new Error(`no thread ${rootId}`);
+      const conversation = await booted.server.harness.conversation(
+        thread.conversationId,
+        BACKGROUND_CONTEXT,
+      );
+      if (conversation === undefined) throw new Error("no conversation");
+
+      const text = "/skill:tdd /skill:nope /skill:switched-off Fix it";
+      provider.enqueue(answer("done"));
+      expect(await booted.messages.send(rootId, { requestId: "m1", text })).toEqual({
+        kind: "accepted",
+      });
+      await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+      await conversation.waitForIdle(BACKGROUND_CONTEXT);
+
+      const sent = JSON.stringify(provider.requests[0]?.messages ?? []);
+      expect(sent).toContain("TDD BODY");
+      expect(sent).not.toContain("OFF BODY");
+      const page = await conversation.entries(
+        { order: "ascending" },
+        200,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      const notices = page.items.filter((entry) => entry.kind === "canopy.notice");
+      expect(notices.map((entry) => entry.data)).toEqual([
+        {
+          cause: "skill_missing",
+          text: `${skillMissingText(["nope"])} Skill switched-off is switched off in project settings; this thread runs without it.`,
+          skills: ["nope", "switched-off"],
+        },
+      ]);
+    },
+  );
 });
