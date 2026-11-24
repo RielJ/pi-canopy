@@ -89,6 +89,28 @@ export function createTranscriptNav(): TranscriptNav {
   };
 }
 
+/**
+ * `handle`, scrolling by row index: the outline and plan anchors count the transcript's rows, and
+ * the list holds items, where one activity group (FR-30a) holds several rows.
+ */
+export function withRowIndexes(
+  handle: VirtuosoHandle,
+  toItem: (row: number) => number,
+): VirtuosoHandle {
+  return {
+    ...handle,
+    scrollToIndex: (location) =>
+      handle.scrollToIndex(
+        typeof location === "number"
+          ? toItem(location)
+          : {
+              ...location,
+              index: typeof location.index === "number" ? toItem(location.index) : location.index,
+            },
+      ),
+  };
+}
+
 export const TranscriptNavContext = createContext<TranscriptNav | null>(null);
 
 /** The thread view's nav, or `null` where the transcript renders without an outline. */

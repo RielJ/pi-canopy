@@ -1,4 +1,5 @@
 import { setupWorker } from "msw/browser";
+import { activityTranscripts } from "./activity-mock";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { planTranscripts } from "./plan-transcripts";
@@ -18,6 +19,7 @@ export async function startMockWorker(): Promise<void> {
   const now = Date.now();
   const data = sampleData(now);
   Object.assign(data.threadViews, fileLinkTranscripts());
+  Object.assign(data.threadViews, activityTranscripts(window.location.search));
   const plans = planTranscripts();
   Object.assign(data.threadViews, plans.threadViews);
   if (new URLSearchParams(window.location.search).get("data") === "worst") {

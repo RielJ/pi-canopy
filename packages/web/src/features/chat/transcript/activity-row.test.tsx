@@ -1,0 +1,122 @@
+import { createThreadSync, type ThreadSync } from "@/features/sync/thread-store";
+import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { VirtuosoMockContext } from "react-virtuoso";
+import { describe, expect, it } from "vitest";
+import { Transcript } from "./transcript";
+
+const LIVE = { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } };
+
+function reads(count: number, first = 2) {
+  return Array.from({ length: count }, (_, offset) =>
+    assistantEntry(
+      first + offset,
+      assistantMessage({
+        content: [
+          {
+            type: "toolCall",
+            id: `c${offset}`,
+            name: "read",
+            arguments: { path: `src/file-${offset}.ts` },
+          },
+        ],
+      }),
+    ),
+  );
+}
+
+function view(entries: readonly unknown[], docs: Record<string, unknown> = {}) {
+  return threadView({ entries: [userEntry(1, "Look around."), ...entries], docs });
+}
+
+async function renderTranscript(sync: ThreadSync) {
+  render(
+    <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+      <Transcript sync={sync} />
+    </VirtuosoMockContext.Provider>,
+  );
+  await screen.findByText("Look around.");
+}
+
+/**
+ * The button holding `text`. Virtuoso keeps the list `visibility: hidden` in jsdom (no layout),
+ * which also empties accessible names, so buttons are found by their text.
+ */
+function buttonWith(text: string | RegExp): HTMLElement {
+  const button = screen.getByText(text).closest("button");
+  if (button === null) throw new Error(`no button contains "${String(text)}"`);
+  return button;
+}
+
+function activityButton(): HTMLElement {
+  return buttonWith(/^\d+ reads$/);
+}
+
+describe("activity row (FR-30a)", () => {
+  it("collapses four tool calls into one button that expands to the tool blocks", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(view(reads(4)));
+    await renderTranscript(sync);
+
+    const button = activityButton();
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent(
+      "4 reads · src/file-0.ts, src/file-1.ts +2",
+    );
+    expect(screen.queryByText("src/file-3.ts")).not.toBeInTheDocument();
+
+    await userEvent.click(button);
+    expect(activityButton()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("src/file-3.ts")).toBeInTheDocument();
+  });
+
+  it("leaves three tool calls as individual blocks", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(view(reads(3)));
+    await renderTranscript(sync);
+
+    expect(screen.queryByTestId("activity-summary")).not.toBeInTheDocument();
+    expect(screen.getByText("src/file-2.ts")).toBeInTheDocument();
+  });
+
+  it("stays expanded while a fifth call joins, and counts the run's calls", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(view(reads(4), LIVE));
+    await renderTranscript(sync);
+    expect(screen.getByText("4 tool calls")).toBeInTheDocument();
+    await userEvent.click(activityButton());
+
+    act(() => sync.applyValue(view(reads(5), LIVE)));
+
+    expect(activityButton()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("5 reads");
+    expect(screen.getByText("src/file-4.ts")).toBeInTheDocument();
+    expect(screen.getByText("5 tool calls")).toBeInTheDocument();
+
+    // The run ended: no running count.
+    act(() => sync.applyValue(view(reads(5))));
+    expect(screen.queryByText("5 tool calls")).not.toBeInTheDocument();
+  });
+
+  it("shows a thinking block collapsed, with its title and the response's duration", async () => {
+    const sync = createThreadSync("t1");
+    // The wire message as pi-ai records it: `durationMs` is the whole response's time.
+    const message = {
+      ...assistantMessage({
+        content: [
+          { type: "thinking", thinking: "**Mapping the routes**\nThe router lives in app/." },
+          { type: "text", text: "The routes are in app/router.tsx." },
+        ],
+      }),
+      durationMs: 12_400,
+    };
+    sync.applyValue(view([assistantEntry(2, message)]));
+    await renderTranscript(sync);
+
+    const thinking = buttonWith("Mapping the routes");
+    expect(thinking).toHaveAttribute("aria-expanded", "false");
+    expect(thinking).toHaveTextContent(/^Mapping the routes\s*· 12s$/);
+    expect(screen.queryByText(/The router lives in app/)).not.toBeInTheDocument();
+  });
+});

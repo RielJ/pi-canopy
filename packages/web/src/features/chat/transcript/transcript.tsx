@@ -3,8 +3,10 @@ import { cn } from "@/lib/utils";
 import type { ThreadSync } from "@/features/sync/thread-store";
 import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";
-import { useRef, type ReactNode } from "react";
-import { Virtuoso } from "react-virtuoso";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
+import { groupActivity, type ListItem } from "./activity";
+import { ActivityRow } from "./activity-row";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
 import { LiveRow } from "./live-row";
@@ -12,13 +14,13 @@ import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
-import { useTranscriptNav } from "./transcript-nav";
+import { useTranscriptNav, withRowIndexes } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
 import { usePlanAnchor } from "./plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
 
-function rowKey(_index: number, row: TranscriptRow): string {
-  return row.key;
+function itemKey(_index: number, item: ListItem): string {
+  return item.key;
 }
 
 /** Draws one fork group card; the chat page supplies it with the card's actions. */
@@ -31,7 +33,12 @@ type ListContext = {
   readonly origin?: ReactNode;
   /** W7.2: the build message waiting in the queue, under the last row. */
   readonly queued?: ReactNode;
+  /** Keys of the activity groups the user expanded; kept while a group grows or scrolls away. */
+  readonly expanded: ReadonlySet<string>;
+  readonly setExpanded: (key: string, open: boolean) => void;
 };
+
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 const NO_GROUPS: readonly ForkGroupView[] = [];
 
@@ -84,12 +91,34 @@ function RowBody({ row }: { row: TranscriptRow }) {
   return <StaticRow row={row} />;
 }
 
-function renderRow(index: number, row: TranscriptRow, { placement, renderGroup }: ListContext) {
+/**
+ * One list item. `data-row-index` is the row's index in the transcript's rows (an activity group's
+ * first row), the index the outline and the scroll position read.
+ */
+function renderItem(_index: number, item: ListItem, context: ListContext) {
+  const { placement, renderGroup } = context;
+  if (item.kind === "activity") {
+    // A row with a fork card is never grouped, so the group has no cards under it.
+    return (
+      <div
+        className="mx-auto w-full max-w-3xl px-4 py-3"
+        data-row-key={item.key}
+        data-row-index={item.rowIndex}
+      >
+        <ActivityRow
+          item={item}
+          open={context.expanded.has(item.key)}
+          onOpenChange={(open) => context.setExpanded(item.key, open)}
+        />
+      </div>
+    );
+  }
+  const { row } = item;
   return (
     <div
       className="mx-auto w-full max-w-3xl px-4 py-3"
       data-row-key={row.key}
-      data-row-index={index}
+      data-row-index={item.rowIndex}
     >
       <RowBody row={row} />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
@@ -130,6 +159,31 @@ function AfterRows({ context }: { context: ListContext }) {
 const COMPONENTS = { Header: BeforeRows, Footer: AfterRows };
 
 /**
+ * The list's handle for the nav, taking row indexes: the outline and plan anchors count rows, and
+ * the list holds items, where one activity group holds several rows.
+ */
+function useRowIndexHandle(
+  attach: ((handle: VirtuosoHandle | null) => void) | undefined,
+  itemOfRow: readonly number[],
+): (handle: VirtuosoHandle | null) => void {
+  const latest = useRef(itemOfRow);
+  useEffect(() => {
+    latest.current = itemOfRow;
+  }, [itemOfRow]);
+  return useCallback(
+    (handle: VirtuosoHandle | null) => {
+      if (attach === undefined) return;
+      if (handle === null) {
+        attach(null);
+        return;
+      }
+      attach(withRowIndexes(handle, (row) => latest.current[row] ?? row));
+    },
+    [attach],
+  );
+}
+
+/**
  * The thread's transcript (FR-30), virtualized with the window as the scroller. Rows come from a
  * memoized selector, so streamed tokens re-render the live row only. Fork group cards (FR-8) sit
  * under their anchor's row; a change to `groups` re-runs the visible rows, whose memoized message
@@ -154,17 +208,38 @@ export function Transcript({
   hash?: string;
 }) {
   const rows = useStore(sync.store, rowsSelectorFor(sync.store));
-  const placement = renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups);
+  const placement = useMemo(
+    () => (renderGroup === undefined ? NO_PLACEMENT : placeGroups(rows, groups)),
+    [renderGroup, rows, groups],
+  );
+  // FR-30a: runs of tool calls collapse at render time; rows, and their indexes, stay as they are.
+  const { items, itemOfRow } = useMemo(
+    () => groupActivity(rows, (key) => placement.byRow.has(key)),
+    [rows, placement],
+  );
+  const [expanded, setExpandedKeys] = useState(NO_KEYS);
+  const setExpanded = useCallback((key: string, open: boolean) => {
+    setExpandedKeys((keys) => {
+      if (keys.has(key) === open) return keys;
+      const next = new Set(keys);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
   const context: ListContext = {
     placement,
     renderGroup,
     queued,
+    expanded,
+    setExpanded,
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
   };
   const loaded = useStore(sync.store, (state) => state.loaded);
   const error = useStore(sync.store, (state) => state.error);
   // The outline follows the list through the nav store; the list itself never reads it back.
   const nav = useTranscriptNav();
+  const attach = useRowIndexHandle(nav?.attach, itemOfRow);
   const list = useRef<HTMLDivElement>(null);
   useWindowFollow(list, nav);
   // Each plan renders as a card at its `propose_threads` call (W12.2).
@@ -212,13 +287,13 @@ export function Transcript({
         )}
         <div ref={list}>
           <Virtuoso
-            ref={nav?.attach}
+            ref={attach}
             useWindowScroll
-            data={rows}
+            data={items}
             context={context}
             components={COMPONENTS}
-            computeItemKey={rowKey}
-            itemContent={renderRow}
+            computeItemKey={itemKey}
+            itemContent={renderItem}
             initialTopMostItemIndex={{ index: "LAST", align: "end" }}
             increaseViewportBy={{ top: 600, bottom: 600 }}
           />
