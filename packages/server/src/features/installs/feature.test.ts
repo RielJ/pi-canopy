@@ -1,5 +1,11 @@
-/** Install routes on a real server with fake installers: target, global check, expiry, queue, errors. */
+/**
+ * Install routes on a real server: with fake installers (target, global check, expiry, queue,
+ * errors), then with the real skill installer over a local git repo.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { SkillPreview } from "@pi-canopy/shared/installs/install";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
@@ -8,6 +14,8 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { createInstallsFeature, type InstallsFeatureOptions } from "./feature";
 import { InstallError, type SkillInstaller } from "./installer";
+import { readSkillRecord } from "./records";
+import { createSkillInstaller } from "./skill-installer";
 
 let dir: string;
 let server: CanopyServer | undefined;
@@ -353,5 +361,196 @@ describe("install routes", () => {
     });
     expect(res.status).toBe(400);
     expect(res.json.error.code).toBe("bad_request");
+  });
+});
+
+/** A local git repo with three skills, served through `file://` so no test touches the network. */
+async function skillRepo(): Promise<{ repo: string; commit: () => string }> {
+  const repo = join(dir, "repo");
+  for (const name of ["alpha", "beta", "gamma"]) {
+    await mkdir(join(repo, "skills", name), { recursive: true });
+    await writeFile(join(repo, "skills", name, "SKILL.md"), skillMd(name, `# ${name}\n`));
+  }
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  const commit = () => {
+    git("add", "-A");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "c");
+    return git("rev-parse", "HEAD").trim();
+  };
+  return { repo, commit };
+}
+
+const skillMd = (name: string, body: string) =>
+  `---\nname: ${name}\ndescription: The ${name} skill\n---\n${body}`;
+
+describe("install routes with the skill installer", () => {
+  async function bootReal() {
+    const { repo, commit } = await skillRepo();
+    const first = commit();
+    const homeDir = join(dir, "home");
+    const skillInstaller = createSkillInstaller({
+      homeDir,
+      stagingRoot: join(dir, "staging"),
+      gitUrl: () => pathToFileURL(repo).href,
+    });
+    const calls = await boot({ skillInstaller, homeDir });
+    return { ...calls, repo, commit, first, skillsDir: join(dir, "project", ".pi", "skills") };
+  }
+
+  it("previews, installs a subset with a rename, switched off (AC-1 to AC-4)", async () => {
+    const { switches, first, skillsDir } = await bootReal();
+    const preview = await post("/installs/preview", {
+      requestId: rid(),
+      kind: "skill",
+      source: "owner/repo",
+      target: project,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.json.commit).toBe(first);
+    expect(preview.json.items.map((item: { name: string }) => item.name).sort()).toEqual([
+      "alpha",
+      "beta",
+      "gamma",
+    ]);
+    const installed = await post("/installs", {
+      requestId: rid(),
+      previewId: preview.json.previewId,
+      picks: [{ name: "alpha" }, { name: "beta", rename: "beta-two" }],
+    });
+    expect(installed.status).toBe(200);
+    expect((await readdir(skillsDir)).sort()).toEqual(["alpha", "beta-two"]);
+    expect(switches).toEqual([
+      { scope: "project", name: "alpha", enabled: false },
+      { scope: "project", name: "beta-two", enabled: false },
+    ]);
+    // The staging folder is gone once the install used it.
+    expect(await readdir(join(dir, "staging"))).toEqual([]);
+  });
+
+  it("refuses a name clash in the target with 409 and writes nothing (FR-17, FR-30)", async () => {
+    const { skillsDir } = await bootReal();
+    await mkdir(join(skillsDir, "alpha"), { recursive: true });
+    await writeFile(join(skillsDir, "alpha", "SKILL.md"), skillMd("alpha", "mine\n"));
+    const previewId = (
+      await post("/installs/preview", {
+        requestId: rid(),
+        kind: "skill",
+        source: "owner/repo",
+        target: project,
+      })
+    ).json.previewId;
+    const res = await post("/installs", {
+      requestId: rid(),
+      previewId,
+      picks: [{ name: "gamma" }, { name: "alpha" }],
+    });
+    expect(res.status).toBe(409);
+    expect(await readdir(skillsDir)).toEqual(["alpha"]);
+    expect(await readFile(join(skillsDir, "alpha", "SKILL.md"), "utf8")).toContain("mine");
+  });
+
+  it("checks, previews and applies an update with the switch kept, then uninstalls (AC-9, AC-12)", async () => {
+    const { switches, forgotten, repo, commit, first, skillsDir } = await bootReal();
+    const previewId = (
+      await post("/installs/preview", {
+        requestId: rid(),
+        kind: "skill",
+        source: "owner/repo/alpha",
+        target: project,
+      })
+    ).json.previewId;
+    await post("/installs", { requestId: rid(), previewId, picks: [{ name: "alpha" }] });
+    const check = () =>
+      post("/installs/check-updates", { requestId: rid(), kind: "skill", target: project });
+    expect((await check()).json).toEqual({ updates: [], failed: [] });
+
+    await writeFile(join(repo, "skills", "alpha", "SKILL.md"), skillMd("alpha", "# alpha v2\n"));
+    const second = commit();
+    expect((await check()).json).toEqual({
+      updates: [{ ref: { kind: "skill", name: "alpha" }, current: first, latest: second }],
+      failed: [],
+    });
+
+    const update = await post("/installs/update-preview", {
+      requestId: rid(),
+      ref: { kind: "skill", name: "alpha" },
+      target: project,
+    });
+    expect(update.status).toBe(200);
+    expect(update.json).toMatchObject({
+      from: first,
+      to: second,
+      ref: { kind: "skill", name: "alpha" },
+    });
+    expect(update.json.diff).toContain("-# alpha\n");
+    expect(update.json.diff).toContain("+# alpha v2\n");
+
+    const switchesBefore = switches.length;
+    const applied = await post("/installs/update", {
+      requestId: rid(),
+      previewId: update.json.previewId,
+    });
+    expect(applied.status).toBe(200);
+    expect(await readFile(join(skillsDir, "alpha", "SKILL.md"), "utf8")).toContain("# alpha v2");
+    expect(await readSkillRecord(join(skillsDir, "alpha"))).toMatchObject({ commit: second });
+    expect(switches).toHaveLength(switchesBefore);
+    expect(await readdir(skillsDir)).toEqual(["alpha"]);
+    expect((await check()).json).toEqual({ updates: [], failed: [] });
+
+    const removed = await post("/installs/uninstall", {
+      requestId: rid(),
+      ref: { kind: "skill", name: "alpha" },
+      target: project,
+    });
+    expect(removed).toEqual({ status: 200, json: { toolsNeedRestart: false } });
+    expect(await readdir(skillsDir)).toEqual([]);
+    expect(switches.at(-1)).toEqual({ scope: "project", name: "alpha", enabled: undefined });
+    expect(forgotten).toEqual(["alpha"]);
+  });
+
+  it("refuses to update or uninstall a skill canopy did not install (409)", async () => {
+    const { skillsDir } = await bootReal();
+    await mkdir(join(skillsDir, "mine"), { recursive: true });
+    await writeFile(join(skillsDir, "mine", "SKILL.md"), skillMd("mine", "x\n"));
+    const ref = { kind: "skill", name: "mine" };
+    const uninstall = await post("/installs/uninstall", { requestId: rid(), ref, target: project });
+    expect(uninstall.status).toBe(409);
+    const update = await post("/installs/update-preview", {
+      requestId: rid(),
+      ref,
+      target: project,
+    });
+    expect(update.status).toBe(409);
+    const missing = await post("/installs/uninstall", {
+      requestId: rid(),
+      ref: { kind: "skill", name: "nope" },
+      target: project,
+    });
+    expect(missing.status).toBe(404);
+    expect(await readdir(skillsDir)).toEqual(["mine"]);
+  });
+
+  it("lists a check that cannot reach its repo under failed", async () => {
+    const { skillsDir } = await bootReal();
+    const previewId = (
+      await post("/installs/preview", {
+        requestId: rid(),
+        kind: "skill",
+        source: "owner/repo/gamma",
+        target: project,
+      })
+    ).json.previewId;
+    await post("/installs", { requestId: rid(), previewId, picks: [{ name: "gamma" }] });
+    await rm(join(dir, "repo"), { recursive: true, force: true });
+    const res = await post("/installs/check-updates", {
+      requestId: rid(),
+      kind: "skill",
+      target: project,
+    });
+    expect(res.json.updates).toEqual([]);
+    expect(res.json.failed).toHaveLength(1);
+    expect(res.json.failed[0].ref).toEqual({ kind: "skill", name: "gamma" });
+    expect(await readdir(skillsDir)).toEqual(["gamma"]);
   });
 });

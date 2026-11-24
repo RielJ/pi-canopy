@@ -18,15 +18,25 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import type {
+  AvailableUpdate,
   InstalledItem,
+  InstallRef,
   SkillClash,
   SkillPreview,
   SkillPreviewItem,
+  UpdatePreview,
 } from "@pi-canopy/shared/installs/install";
+import { createTwoFilesPatch } from "diff";
 import { installSkills, resolveSource, type SkillSource } from "skills";
 import { detectSkills, skillDirs } from "@/features/skills/detect";
-import { InstallError, type ResolvedTarget, type SkillInstaller, type Staged } from "./installer";
-import { writeSkillRecord } from "./records";
+import {
+  InstallError,
+  type InstallOutcome,
+  type ResolvedTarget,
+  type SkillInstaller,
+  type Staged,
+} from "./installer";
+import { readSkillRecord, type SkillRecord, writeSkillRecord } from "./records";
 import { type GitHubSource, parseInstallSource } from "./sources";
 import { installTargetOf } from "./targets";
 
@@ -55,6 +65,17 @@ type StagedSkills = {
   readonly scope: ResolvedTarget["scope"];
   /** Source skill name → its staged folder. */
   readonly folders: ReadonlyMap<string, string>;
+};
+
+/** What a staged update keeps besides its public shape. */
+type StagedUpdate = {
+  /** The installed folder name, which may be a rename of `sourceName`. */
+  readonly name: string;
+  readonly sourceName: string;
+  readonly source: string;
+  readonly commit: string;
+  /** The staged folder at `commit`. */
+  readonly folder: string;
 };
 
 const defaultGitUrl = (source: GitHubSource): string =>
@@ -171,6 +192,7 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
   const now = options.now ?? Date.now;
   const gitUrl = options.gitUrl ?? defaultGitUrl;
   const stagedById = new Map<string, StagedSkills>();
+  const updatesById = new Map<string, StagedUpdate>();
   // FR-21: the library honours this as well as `telemetry: false`.
   process.env.DISABLE_TELEMETRY = "1";
 
@@ -185,20 +207,31 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
     return source;
   }
 
-  /** Clone `source` at its pinned commit and copy `names` (default: all) into `stageDir`. */
+  /**
+   * Clone `source` at the commit its ref points at now and copy its skills into `stageDir`: the
+   * one named `only`, else those the source selects.
+   */
   async function stage({
     source,
     stageDir,
+    only,
   }: {
     source: GitHubSource;
     stageDir: string;
+    only?: string;
   }): Promise<{ commit: string; folders: Map<string, string>; descriptions: Map<string, string> }> {
     const url = gitUrl(source);
     const commit = await remoteCommit({ url, ref: source.ref });
     let resolved: SkillSource | undefined;
     try {
       resolved = await resolveSource(url, { ref: commit, cwd: stageDir });
-      const names = selected(source, resolved);
+      const names = only === undefined ? selected(source, resolved) : [only];
+      if (only !== undefined && !resolved.skills.some((skill) => skill.name === only)) {
+        throw new InstallError({
+          code: "bad_request",
+          message: `The source no longer has a skill named ${only}`,
+        });
+      }
       const result = await installSkills(resolved, {
         cwd: stageDir,
         scope: "project",
@@ -306,6 +339,42 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
   }
 
   /** Copy one staged skill into the target as `final`; returns the installed folder. */
+  /**
+   * Copy a staged skill to a dot-folder in the target's skills folder, renamed to `final`, with
+   * its canopy record. The caller renames it into place, or deletes it on failure.
+   */
+  async function copyToTarget({
+    folder,
+    sourceName,
+    final,
+    source,
+    commit,
+    target,
+  }: {
+    folder: string;
+    sourceName: string;
+    final: string;
+    source: string;
+    commit: string;
+    target: ResolvedTarget;
+  }): Promise<string> {
+    const temp = join(target.skillsDir, `.canopy-tmp-${randomUUID()}`);
+    await cp(folder, temp, { recursive: true, errorOnExist: true, verbatimSymlinks: true });
+    if (final !== sourceName) {
+      const skillMd = join(temp, "SKILL.md");
+      await writeFile(skillMd, renameSkillMd(await readFile(skillMd, "utf8"), final), "utf8");
+    }
+    await writeSkillRecord(temp, {
+      version: 1,
+      source,
+      skill: sourceName,
+      commit,
+      scope: target.scope,
+      installedAt: now(),
+    });
+    return temp;
+  }
+
   async function placeSkill({
     folder,
     sourceName,
@@ -320,20 +389,15 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
     target: ResolvedTarget;
   }): Promise<string> {
     const destination = join(target.skillsDir, final);
-    const temp = join(target.skillsDir, `.canopy-tmp-${randomUUID()}`);
+    let temp: string | undefined;
     try {
-      await cp(folder, temp, { recursive: true, errorOnExist: true, verbatimSymlinks: true });
-      if (final !== sourceName) {
-        const skillMd = join(temp, "SKILL.md");
-        await writeFile(skillMd, renameSkillMd(await readFile(skillMd, "utf8"), final), "utf8");
-      }
-      await writeSkillRecord(temp, {
-        version: 1,
+      temp = await copyToTarget({
+        folder,
+        sourceName,
+        final,
         source: staged.source,
-        skill: sourceName,
         commit: staged.commit,
-        scope: target.scope,
-        installedAt: now(),
+        target,
       });
       if (await exists(destination)) {
         throw new InstallError({ code: "conflict", message: `${destination} already exists` });
@@ -341,9 +405,161 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
       await rename(temp, destination);
       return destination;
     } catch (error) {
-      await rm(temp, { recursive: true, force: true });
+      if (temp !== undefined) await rm(temp, { recursive: true, force: true });
       throw asInstallError(error, `Could not install ${final}`);
     }
+  }
+
+  /** An installed skill's folder and canopy record. FR-24: no record → `conflict`. */
+  async function installedSkill(
+    ref: InstallRef,
+    target: ResolvedTarget,
+  ): Promise<{ name: string; folder: string; record: SkillRecord }> {
+    if (ref.kind !== "skill") throw new Error("skill installer: got a package ref");
+    const name = ref.name;
+    if (!SKILL_NAME.test(name)) {
+      throw new InstallError({ code: "bad_request", message: `${name} is not a skill name` });
+    }
+    const folder = join(target.skillsDir, name);
+    if (!(await exists(folder))) {
+      throw new InstallError({ code: "not_found", message: `No skill ${name} in this scope` });
+    }
+    const record = await readSkillRecord(folder);
+    if (record === undefined) {
+      throw new InstallError({
+        code: "conflict",
+        message: `${name} was not installed by canopy; change it by hand`,
+      });
+    }
+    return { name, folder, record };
+  }
+
+  /** FR-25: canopy-installed skills in the target whose source ref now points elsewhere. */
+  async function checkUpdates(target: ResolvedTarget): ReturnType<SkillInstaller["checkUpdates"]> {
+    const folders = (await readdir(target.skillsDir).catch(() => [])).filter(
+      (folder) => !folder.startsWith("."),
+    );
+    const updates: AvailableUpdate[] = [];
+    const failures: { ref: InstallRef; message: string }[] = [];
+    await Promise.all(
+      folders.map(async (name) => {
+        const record = await readSkillRecord(join(target.skillsDir, name));
+        if (record === undefined) return;
+        const ref: InstallRef = { kind: "skill", name };
+        try {
+          const source = parseGitHub(record.source);
+          const latest = await remoteCommit({ url: gitUrl(source), ref: source.ref });
+          if (latest !== record.commit) updates.push({ ref, current: record.commit, latest });
+        } catch (error) {
+          failures.push({ ref, message: messageOf(error) });
+        }
+      }),
+    );
+    const byName = (a: { ref: InstallRef }, b: { ref: InstallRef }) =>
+      JSON.stringify(a.ref).localeCompare(JSON.stringify(b.ref));
+    return { updates: updates.sort(byName), failed: failures.sort(byName) };
+  }
+
+  /** FR-26: stage the skill's latest commit and diff its `SKILL.md` against the installed one. */
+  async function previewUpdate({
+    ref,
+    target,
+    previewId,
+    expiresAt,
+  }: {
+    ref: InstallRef;
+    target: ResolvedTarget;
+    previewId: string;
+    expiresAt: number;
+  }): Promise<Staged<UpdatePreview>> {
+    const { name, folder, record } = await installedSkill(ref, target);
+    const source = parseGitHub(record.source);
+    const stageDir = join(options.stagingRoot, previewId);
+    await mkdir(stageDir, { recursive: true });
+    const dispose = async () => {
+      updatesById.delete(previewId);
+      await rm(stageDir, { recursive: true, force: true });
+    };
+    try {
+      const staged = await stage({ source, stageDir, only: record.skill });
+      const stagedFolder = staged.folders.get(record.skill);
+      if (stagedFolder === undefined) throw failed(`${record.skill} was not staged`);
+      const before = await readFile(join(folder, "SKILL.md"), "utf8").catch(() => "");
+      const fetched = await readFile(join(stagedFolder, "SKILL.md"), "utf8");
+      const after = name === record.skill ? fetched : renameSkillMd(fetched, name);
+      const diff = createTwoFilesPatch(
+        `a/${name}/SKILL.md`,
+        `b/${name}/SKILL.md`,
+        before,
+        after,
+        record.commit,
+        staged.commit,
+      );
+      updatesById.set(previewId, {
+        name,
+        sourceName: record.skill,
+        source: record.source,
+        commit: staged.commit,
+        folder: stagedFolder,
+      });
+      const preview: UpdatePreview = {
+        previewId,
+        ref: { kind: "skill", name },
+        target: installTargetOf(target),
+        from: record.commit,
+        to: staged.commit,
+        diff,
+        expiresAt,
+      };
+      return { preview, dispose };
+    } catch (error) {
+      await dispose();
+      throw error;
+    }
+  }
+
+  /**
+   * Swap the installed folder for the staged one: the old folder moves aside, the new one moves
+   * in, the old one is deleted. A failure puts the old folder back (FR-30). The switch is kept.
+   */
+  async function applyUpdate({
+    staged: handle,
+    target,
+  }: {
+    staged: Staged<UpdatePreview>;
+    target: ResolvedTarget;
+  }): Promise<InstallOutcome> {
+    const update = updatesById.get(handle.preview.previewId);
+    if (update === undefined) {
+      throw new InstallError({ code: "not_found", message: "No such preview; preview again" });
+    }
+    const { folder } = await installedSkill({ kind: "skill", name: update.name }, target);
+    const aside = join(target.skillsDir, `.canopy-old-${randomUUID()}`);
+    let temp: string | undefined;
+    let movedAside = false;
+    try {
+      temp = await copyToTarget({
+        folder: update.folder,
+        sourceName: update.sourceName,
+        final: update.name,
+        source: update.source,
+        commit: update.commit,
+        target,
+      });
+      await rename(folder, aside);
+      movedAside = true;
+      await rename(temp, folder);
+      temp = undefined;
+    } catch (error) {
+      if (temp !== undefined) await rm(temp, { recursive: true, force: true });
+      if (movedAside) await rename(aside, folder);
+      throw asInstallError(error, `Could not update ${update.name}`);
+    }
+    await rm(aside, { recursive: true, force: true });
+    return {
+      installed: [{ kind: "skill", name: update.name, scope: target.scope, path: folder }],
+      toolsNeedRestart: false,
+    };
   }
 
   return {
@@ -404,26 +620,19 @@ export function createSkillInstaller(options: SkillInstallerOptions): SkillInsta
       return { installed, toolsNeedRestart: false };
     },
 
-    async checkUpdates() {
-      return { updates: [], failed: [] };
-    },
-    async previewUpdate() {
-      throw new InstallError({
-        code: "bad_request",
-        message: "Skill updates are not available yet",
-      });
-    },
-    async applyUpdate() {
-      throw new InstallError({
-        code: "bad_request",
-        message: "Skill updates are not available yet",
-      });
-    },
-    async uninstall() {
-      throw new InstallError({
-        code: "bad_request",
-        message: "Skill uninstall is not available yet",
-      });
+    checkUpdates,
+    previewUpdate,
+    applyUpdate,
+
+    /** FR-27: delete the folder. The routes clear its switch and last-seen row. */
+    async uninstall({ ref, target }) {
+      const { folder } = await installedSkill(ref, target);
+      try {
+        await rm(folder, { recursive: true, force: true });
+      } catch (error) {
+        throw asInstallError(error, `Could not delete ${folder}`);
+      }
+      return { toolsNeedRestart: false };
     },
   };
 }
