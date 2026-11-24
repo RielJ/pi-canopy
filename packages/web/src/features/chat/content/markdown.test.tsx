@@ -18,6 +18,16 @@ const STORE_PATH =
   "node_modules/.pnpm/@earendil-works+pi-durable@1.6.0_@types+node@24.3.0_typescript@5.9.3/dist";
 
 describe("Markdown", () => {
+  it("renders an empty header cell as a plain cell, so no <th> is empty (axe empty-table-header)", async () => {
+    const { container } = render(
+      <Markdown text={"| | Router A | Router B |\n|---|---|---|\n| Typed | Yes | No |\n"} />,
+    );
+    await screen.findByText("Router A");
+    const headerCells = [...container.querySelectorAll("thead tr > *")];
+    expect(headerCells.map((cell) => cell.tagName)).toEqual(["TD", "TH", "TH"]);
+    for (const th of container.querySelectorAll("th")) expect(th.textContent?.trim()).not.toBe("");
+  });
+
   it("keeps a bare-text address as text in what the user typed", async () => {
     const { container } = render(
       <Markdown text={`See ${STORE_PATH} and [the docs](https://example.com/docs).`} typed />,

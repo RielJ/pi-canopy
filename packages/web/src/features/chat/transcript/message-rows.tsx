@@ -175,7 +175,9 @@ export function UsageFooter({
           Stopped.
         </p>
       ) : null}
-      <p aria-label="Usage" className="tabular-nums">
+      {/* A `<p>` cannot carry `aria-label` (axe aria-prohibited-attr), so the label is hidden text. */}
+      <p className="tabular-nums">
+        <span className="sr-only">Usage: </span>
         <span className="[overflow-wrap:anywhere]">{usage.model}</span>
         {/* The space before each figure is outside it, so the line wraps between figures only. */}
         {figures.map(([suffix, label, value]) => (

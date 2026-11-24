@@ -3,7 +3,7 @@ import { ImageActions } from "@/features/files/image-actions";
 import { parseFileRef } from "@/features/files/parse-file-ref";
 import { ThreadLink } from "@/features/thread-links/thread-link";
 import { parseThreadLinkTarget } from "@/features/thread-links/thread-link-target";
-import type { ComponentProps } from "react";
+import { Children, type ComponentProps } from "react";
 import {
   defaultComponents,
   defaultRemarkPlugins,
@@ -87,8 +87,27 @@ function MarkdownImage(props: ComponentProps<typeof DefaultImage>) {
   );
 }
 
+const DefaultTh = defaultComponents.th;
+const DefaultTd = defaultComponents.td;
+
+/**
+ * A table header cell. Models often leave the top-left cell of a comparison table empty
+ * (`| | A | B |`), and an empty `<th>` is a header with no name (axe empty-table-header), so that
+ * one renders as a plain cell.
+ */
+function MarkdownTableHeader(props: ComponentProps<typeof DefaultTh>) {
+  const empty = Children.toArray(props.children).every(
+    (child) => typeof child === "string" && child.trim() === "",
+  );
+  return empty ? <DefaultTd {...props} /> : <DefaultTh {...props} />;
+}
+
 /** Overrides for what the user typed: bare-text addresses stay text; thread links open in the app. */
-const TYPED_COMPONENTS: Components = { a: TypedTextLink, img: MarkdownImage };
+const TYPED_COMPONENTS: Components = {
+  a: TypedTextLink,
+  img: MarkdownImage,
+  th: MarkdownTableHeader,
+};
 
 const DefaultCode = defaultComponents.code;
 
@@ -116,6 +135,7 @@ const MODEL_COMPONENTS: Components = {
   a: MarkdownLink,
   inlineCode: FileInlineCode,
   img: MarkdownImage,
+  th: MarkdownTableHeader,
 };
 
 /**

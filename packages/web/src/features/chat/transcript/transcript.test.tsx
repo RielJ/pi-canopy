@@ -13,7 +13,7 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { VirtuosoMockContext } from "react-virtuoso";
 import type { ComponentProps } from "react";
@@ -36,6 +36,13 @@ vi.mock("../content/markdown", () => ({
  * that scroll never "lands" and the list keeps `visibility: hidden`; role
  * queries below pass `hidden: true` for that reason only.
  */
+/** The reply's usage line, found by its screen-reader prefix "Usage:". */
+function usageLine(): HTMLElement {
+  const line = screen.getByText("Usage:").parentElement;
+  if (line === null) throw new Error("no usage line");
+  return line;
+}
+
 /** The tool block's trigger, found by its visible text (see renderTranscript). */
 function toolTrigger(text: string): HTMLElement {
   const trigger = screen.getByText(text).closest("button");
@@ -251,9 +258,11 @@ describe("Transcript", () => {
     sync.applyValue(threadWithToolCall());
     await renderTranscript(sync, "Let me look.");
 
-    const footer = screen.getByLabelText("Usage");
+    // A `<p>` cannot carry an accessible name (axe aria-prohibited-attr): the label is in its text.
+    const footer = usageLine();
+    expect(footer).not.toHaveAttribute("aria-label");
     expect(footer).toHaveTextContent(
-      "claude-sonnet-test · 1.2k in · 56 cache write · 79k cache read · 321 out",
+      "Usage: claude-sonnet-test · 1.2k in · 56 cache write · 79k cache read · 321 out",
     );
     // Each abbreviated figure keeps its exact count.
     const exact = [...footer.querySelectorAll("[title]")].map((node) => node.getAttribute("title"));
@@ -274,7 +283,8 @@ describe("Transcript", () => {
       usage: { output: 12 },
     });
     act(() => sync.applyOps([["p", ["entries"], 1, 0, [assistantEntry(2, reply)]]]));
-    expect(await screen.findByLabelText("Usage")).toHaveTextContent(/^\S+ · 12 out$/);
+    await screen.findByText("Done.");
+    await waitFor(() => expect(usageLine()).toHaveTextContent(/^Usage: \S+ · 12 out$/));
   });
 
   it("collapses tool blocks by default and expands them on click", async () => {

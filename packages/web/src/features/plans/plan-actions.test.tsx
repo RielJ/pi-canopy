@@ -116,7 +116,7 @@ describe("PlanCardWithActions", () => {
 
 describe("a thread parent outside a root route (F48)", () => {
   const parentRow = (branch: string) =>
-    within(screen.getByRole("heading", { level: 4, name: branch }).closest("li")!);
+    within(screen.getByRole("heading", { level: 3, name: branch }).closest("li")!);
 
   it("reads the parent's title from the thread list when the graph lacks it", async () => {
     const plan = pendingPlan({

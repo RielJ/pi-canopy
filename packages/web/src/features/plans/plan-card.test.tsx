@@ -98,7 +98,9 @@ describe("PlanCard", () => {
     const card = await renderInRouter(<PlanCard plan={pendingPlan()} />);
     expect(card.id).toBe("plan-plan-1");
     expect(within(card).getByText("Plan · 3 branches")).toBeTruthy();
-    const headings = within(card).getAllByRole("heading", { level: 4 });
+    // The card is an h2 under the thread's h1, so its branches are h3 (axe heading-order).
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent("Plan · 3 branches");
+    const headings = within(card).getAllByRole("heading", { level: 3 });
     expect(headings.map((h) => h.textContent)).toEqual([
       "Schema and migration",
       "Plan card UI",
@@ -114,7 +116,7 @@ describe("PlanCard", () => {
     const plan: PlanView = { ...pendingPlan(), state: "discarded" };
     const card = await renderInRouter(<PlanCard plan={plan} />);
     expect(within(card).getByText("Plan discarded (3 branches)")).toBeTruthy();
-    expect(within(card).queryByRole("heading", { level: 4 })).toBeNull();
+    expect(within(card).queryByRole("heading", { level: 3 })).toBeNull();
   });
 
   it("lists a launched plan's branches as links to their chats with a status chip", async () => {
