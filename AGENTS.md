@@ -40,11 +40,22 @@ Load the skills for the area you touch before writing code, and pass them in `sk
 
 Full layout: spec §6.1. oxlint `no-restricted-imports` enforces the import boundary once the packages exist.
 
+## Orchestrating subagents
+
+For the agent that spawns builders. Measured cost of not doing this: `.pi/audit/audit-report.md`.
+
+- No tester agents and no test queue. Builders and you send shared or slow checks through `request_test`. Browser checks name a journey: `request_test({"test": ".agents/skills/verify-pi-canopy/scripts/journey.sh <name>"})`; `journey.sh --list` prints the names.
+- Batch notices. Collect what a builder needs to know and send it at its next slice boundary in one `subagent_message`, not one message per thought. A running builder reads each message as a new turn.
+- One `just ci` (`just check` plus `just test`) per merge batch, after the merges, not after each merge. The coordinator reuses a recent PASS on the same commit with a clean tree; pass `force: true` only when you need a fresh run.
+- Pass the skills from the table above for the area the slice touches, not every skill that might apply. Each one costs the builder context on every spawn.
+- Start a new builder for each set of slices (or spawn with `keepAlive: false`) instead of feeding one builder slice after slice. A long-lived builder compacts, and after compaction it re-reads the files it already knew.
+- Write each brief from `.pi/tasks/_TEMPLATE.md`.
+
 ## Commits: one per slice
 
 The user asked for this (2026-11-23). It overrides the global "never commit unless asked" rule for slice work in this repo. Pushing still needs an explicit ask.
 
-- Commit each slice once its checks pass: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and `pnpm exec oxfmt --check <your paths>` (or `just check`).
+- Commit each slice once its checks pass: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and `pnpm exec oxfmt --check <your paths>` (or `just ci`). `just check` runs only the static checks; `just test` runs the tests.
 - Commit only the paths your slice owns. Other agents work in the same tree, so never run `git add -A`, `git add .` or `git commit -a`. Use `git add <paths> && git commit -m "<msg>" -- <paths>`.
 - Name the folders your slice created, never a shared parent: `packages/web/src/features/chat-list`, not `packages/web/src/features`. A parent folder sweeps in other agents' unfinished files. After committing, run `git show --stat HEAD` and check that every file listed is yours.
 - Include your package's `package.json` and the root `pnpm-lock.yaml` if you changed dependencies. The lockfile can also carry another agent's in-flight dependencies; that is fine.

@@ -27,9 +27,12 @@ web:
 mock:
     VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
-# Typecheck, lint, format check, no-barrels and tests: the gate every slice commit passes.
 # folder-size only warns (exit 0).
-check: typecheck lint fmt-check no-barrels folder-size test
+# Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
+check: typecheck lint fmt-check no-barrels folder-size
+
+# The full gate every slice commit and merge batch passes: `check`, then all tests.
+ci: check test
 
 typecheck:
     pnpm run typecheck
