@@ -336,6 +336,7 @@ describe("feature roots in the live server (FR-M1, FR-M2)", { timeout: 30_000 },
     const rootId = await createRoot(booted, project);
     const projection = booted.threads.projection();
     await harnessThreadWriter(booted.server.harness, projection)(rootId, (row) => {
+      row.featureOf = "driver";
       row.featureBranch = FEATURE;
     });
     return { rootId, nodeId: await addBuildBranch(booted, rootId, "Node") };

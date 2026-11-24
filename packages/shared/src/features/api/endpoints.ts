@@ -118,9 +118,12 @@ export const ApiErrorSchema = z.object({
     candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
     /** `project_busy` only: the threads that block the removal. */
     liveThreads: z.array(LiveThreadRefSchema).optional(),
+    /** Structured facts behind the message (F42); `files`: repo-relative paths still unmerged. */
+    details: z.object({ files: z.array(z.string()).optional() }).optional(),
   }),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+export type ApiErrorDetails = NonNullable<ApiError["error"]["details"]>;
 
 // ---- projects (loop factory FR-P1–P10, FR-U1) ----
 

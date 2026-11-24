@@ -1,12 +1,15 @@
 /**
  * Feature roots: integrate Done nodes, merge into base, clean up (loop factory FR-M2 to FR-M5).
  *
- * - FR-M2: {@link FeatureMerge.start} subscribes to the projection. A build node of a root with
- *   `featureBranch` that reads `done` is merged `--no-ff` into the feature branch in the
+ * - FR-M2: {@link FeatureMerge.start} subscribes to the projection. A build node of a feature root
+ *   ({@link isFeatureRoot}) that reads `done` is merged `--no-ff` into the feature branch in the
  *   integration worktree ({@link integrationPath}). Merges of one root run one at a time. A
  *   conflict leaves that worktree mid-merge, appends the `merge_conflict` notice once, and
  *   {@link FeatureMerge.wrapRuntime} reports `needsYou: "merge_conflict"` for the node until
  *   {@link FeatureMerge.resolveIntegration} ("I resolved it") commits the resolution.
+ * - F11: open conflicts are kept in memory only. The open merge in the integration worktree is the
+ *   durable record: after a restart, `start` rescans every Done node, `integrateNode` finds the
+ *   same `MERGE_HEAD` (`fresh: false`), and the conflict is back with no second notice.
  * - FR-M3: {@link FeatureMerge.mergeFeature} records `mergeState` (and `mergeConflictFiles`) and
  *   offers Clean up after a merge.
  * - FR-M4: {@link FeatureMerge.cleanupFeature}; `keep: true` only hides the offer.
@@ -22,6 +25,7 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { isFeatureRoot } from "../is-feature-root";
 import {
   cleanupFeature,
   finishIntegration,
@@ -88,7 +92,6 @@ function slugOf(featureBranch: string): string {
 export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
   const { projection, dataDir } = options;
   const conflicts = new Map<string, IntegrationConflict>();
-  const noticed = new Set<string>();
   const integrated = new Set<string>();
   const queues = new Map<string, Promise<void>>();
   let unsubscribe: (() => void) | undefined;
@@ -96,8 +99,8 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
   function featureRoot(rootId: string): FeatureRoot | undefined {
     const thread = projection.thread(rootId);
     const doc = thread?.doc;
-    if (doc === undefined || doc.deletedAt !== undefined || doc.kind !== "head") return undefined;
-    if (doc.featureBranch === undefined || doc.repo === undefined) return undefined;
+    if (doc === undefined || doc.deletedAt !== undefined || !isFeatureRoot(doc)) return undefined;
+    if (doc.repo === undefined) return undefined;
     return {
       id: rootId,
       doc,
@@ -156,8 +159,8 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
         return;
       case "conflict": {
         conflicts.set(nodeId, { path: result.path, files: result.files });
-        if (!noticed.has(nodeId)) {
-          noticed.add(nodeId);
+        // Only the merge that made the conflict notices it; a rescan of an open merge does not.
+        if (result.fresh) {
           await options.notice?.(nodeId, {
             cause: "merge_conflict",
             text:

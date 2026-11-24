@@ -37,6 +37,7 @@ import {
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
+import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import { branchesToCancel, shouldSettle } from "../forks/fork-groups";
 import {
   type CompletionFailureDoc,
@@ -266,7 +267,7 @@ export async function settleInTx(
   group.settledAt = input.now;
   const parent = await parentRow(tx, input.known, rows);
   // FR-I9: a feature root's HEAD gets no synthesis turn; its driver gets each node's summary.
-  if (parent?.kind === "head" && parent.featureBranch !== undefined) {
+  if (parent !== undefined && isFeatureRoot(parent)) {
     delete group.reopened;
     return true;
   }
