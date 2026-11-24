@@ -175,7 +175,7 @@ describe("Improve page", () => {
     const list = await screen.findByRole("list", { name: "Improve threads" });
     expect(
       within(list)
-        .getAllByRole("link")
+        .getAllByRole("listitem")
         .map((row) => row.textContent),
     ).toEqual([expect.stringContaining("Ship's driver")]);
   });
@@ -188,18 +188,26 @@ describe("Improve page", () => {
     server = app.server;
 
     const list = await screen.findByRole("list", { name: "Improve threads" });
-    const rows = within(list).getAllByRole("link");
+    const rows = within(list).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector(".line-clamp-1")?.textContent)).toEqual([
       "New open change",
       "Old open change",
       "Dropped change",
       "Done change",
     ]);
-    expect(rows.map((row) => row.hasAttribute("data-settled"))).toEqual([false, false, true, true]);
+    expect(rows.map((row) => row.querySelector("[data-settled]") !== null)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     const first = within(rows[0] ?? list);
     expect(first.getByText("1 message")).toBeInTheDocument();
     expect(first.getByText("Building")).toBeInTheDocument();
-    expect(rows[0]).toHaveAttribute("href", inProject("/improve/t/t-new"));
+    expect(first.getByRole("link", { name: "New open change" })).toHaveAttribute(
+      "href",
+      inProject("/improve/t/t-new"),
+    );
     expect(within(rows[1] ?? list).getByText("2 messages")).toBeInTheDocument();
   });
 
