@@ -160,7 +160,8 @@ function BranchEditor({
             <ToggleGroupItem value="build">Build</ToggleGroupItem>
           </ToggleGroup>
         </Field>
-        <FieldSet>
+        {/* A fieldset's min-inline-size is min-content, so long labels would widen the card. */}
+        <FieldSet className="min-w-0">
           <FieldLegend variant="label">Starts after</FieldLegend>
           {options.length === 0 ? (
             <FieldDescription>No other branches or live threads in this root.</FieldDescription>
