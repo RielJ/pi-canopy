@@ -1,12 +1,19 @@
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { rowTarget, skillRef } from "@/features/settings/installs/manage/install-ref";
+import {
+  FromPackage,
+  InstalledByBadge,
+  RowActions,
+} from "@/features/settings/installs/manage/row-actions";
 import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
 import type { Switches } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill } from "@pi-canopy/shared/skills/skill-view";
 import type { SwitchChange } from "../queries";
 import { SettingsSection } from "../settings-section";
+import { SectionToolbar, tabTarget } from "./section-toolbar";
 import { SwitchList, SwitchRow } from "./switch-row";
 import { switchState } from "./switches";
 
@@ -39,6 +46,7 @@ export function SkillsSection({
           : "Skills the agent can load in this project. A switch here overrides the global one."
       }
     >
+      <SectionToolbar kind="skill" target={tabTarget(projectId, project)} />
       {skills.data === undefined ? (
         <ListStatus error={skills.isError ? skills.error : null} />
       ) : skills.data.skills.length === 0 ? (
@@ -49,7 +57,7 @@ export function SkillsSection({
             const state = switchState({ kind: "skills", name: skill.name, global, project });
             return (
               <SwitchRow
-                key={skill.name}
+                key={`${skill.scope}:${skill.name}`}
                 name={skill.name}
                 kind="skills"
                 description={skill.description}
@@ -57,8 +65,13 @@ export function SkillsSection({
                 badges={
                   <>
                     <Badge variant="outline">{skill.scope}</Badge>
+                    <InstalledByBadge installedBy={skill.installedBy} />
                     {skill.missing ? <Badge variant="destructive">Missing</Badge> : null}
                   </>
+                }
+                details={<FromPackage source={skill.fromPackage} />}
+                actions={
+                  <RowActions item={skillRef(skill)} target={rowTarget(skill.scope, projectId)} />
                 }
                 state={state}
                 onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}

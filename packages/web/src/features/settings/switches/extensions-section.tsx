@@ -1,9 +1,12 @@
 import { Badge } from "@/components/ui/badge";
+import { extensionRef, rowTarget } from "@/features/settings/installs/manage/install-ref";
+import { InstalledByBadge, RowActions } from "@/features/settings/installs/manage/row-actions";
 import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { Switches } from "@pi-canopy/shared/projects/settings";
 import type { ComponentProps } from "react";
 import { useProjectExtensions, type SwitchChange } from "../queries";
 import { SettingsSection } from "../settings-section";
+import { SectionToolbar, tabTarget } from "./section-toolbar";
 import { ListStatus, NoneFound, WriteError } from "./skills-section";
 import { SwitchList, SwitchRow } from "./switch-row";
 import { switchState } from "./switches";
@@ -49,6 +52,7 @@ export function ExtensionsSection({
         </>
       }
     >
+      <SectionToolbar kind="package" target={tabTarget(projectId, project)} />
       {extensions.data === undefined ? (
         <ListStatus error={extensions.isError ? extensions.error : null} />
       ) : extensions.data.extensions.length === 0 ? (
@@ -66,7 +70,9 @@ export function ExtensionsSection({
               path={extension.path}
               badges={
                 <>
-                  <Badge variant="outline">{extension.source}</Badge>
+                  <Badge variant="outline">{extension.scope}</Badge>
+                  {extension.source === "package" ? <Badge variant="outline">package</Badge> : null}
+                  <InstalledByBadge installedBy={extension.installedBy} />
                   <Badge variant={LEVELS[extension.level].variant}>
                     {LEVELS[extension.level].label}
                   </Badge>
@@ -79,6 +85,12 @@ export function ExtensionsSection({
                     <p className="text-xs text-foreground">Restart the server to load its tools.</p>
                   ) : null}
                 </>
+              }
+              actions={
+                <RowActions
+                  item={extensionRef(extension)}
+                  target={rowTarget(extension.scope, projectId)}
+                />
               }
               state={switchState({ kind: "extensions", name: extension.id, global, project })}
               onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
