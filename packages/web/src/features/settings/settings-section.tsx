@@ -38,17 +38,3 @@ export function SettingsSection({
     </section>
   );
 }
-
-/** Skills and Extensions, until their pickers land (wave 2, `lf-skills-web`). */
-export function PendingSection({ title, slot }: { title: string; slot: string }) {
-  return (
-    <SettingsSection title={title}>
-      <div
-        data-settings-slot={slot}
-        className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground"
-      >
-        No {title.toLowerCase()} detected yet.
-      </div>
-    </SettingsSection>
-  );
-}

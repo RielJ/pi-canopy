@@ -169,6 +169,7 @@ function ChatBody({
             <ChatDropzone
               threadId={threadId}
               store={sync.store}
+              projectId={params.projectId}
               above={<JumpBar store={sync.store} />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               startable={canStartBranch(thread)}

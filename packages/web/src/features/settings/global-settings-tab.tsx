@@ -14,8 +14,10 @@ import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
 import { INHERIT, modelKey } from "./project-general";
 import { SaveRow, TabStatus } from "./project-settings-tab";
-import { useGlobalSettings, usePutGlobalSettings } from "./queries";
-import { PendingSection, SettingsSection } from "./settings-section";
+import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
+import { SettingsSection } from "./settings-section";
+import { ExtensionsSection } from "./switches/extensions-section";
+import { SkillsSection } from "./switches/skills-section";
 
 interface GlobalDraft {
   buildCap: string;
@@ -72,22 +74,44 @@ function applyGlobalDraft(
   return { ok: false, errors };
 }
 
-/** The Global tab (FR-P9, FR-U3): build cap, defaults, browse roots and the raw config. */
-export function GlobalSettingsTab({ focusConfig }: { focusConfig: boolean }) {
+/**
+ * The Global tab (FR-P9, FR-U3): build cap, defaults, browse roots, skill and extension switches
+ * and the raw config. `projectId` picks whose project skills and extensions the lists add.
+ */
+export function GlobalSettingsTab({
+  projectId,
+  focusConfig,
+}: {
+  projectId: string;
+  focusConfig: boolean;
+}) {
   const settings = useGlobalSettings();
   const saveConfig = usePutGlobalSettings();
+  const setSwitch = useSetGlobalSwitch();
   if (settings.data === undefined) {
     return <TabStatus error={settings.isError ? settings.error : null} />;
   }
   const current = settings.data.settings;
   const version = JSON.stringify(current);
+  // A switch flip leaves the General form alone, so it keeps an unsaved draft.
+  const { skills, extensions, ...general } = current;
   return (
     <div className="flex flex-col">
       <SettingsSection title="General">
-        <GlobalGeneralForm key={version} settings={current} />
+        <GlobalGeneralForm key={JSON.stringify(general)} settings={current} />
       </SettingsSection>
-      <PendingSection title="Skills" slot="global-skills" />
-      <PendingSection title="Extensions" slot="global-extensions" />
+      <SkillsSection
+        projectId={projectId}
+        global={skills}
+        onSet={setSwitch.set}
+        error={setSwitch.error}
+      />
+      <ExtensionsSection
+        projectId={projectId}
+        global={extensions}
+        onSet={setSwitch.set}
+        error={setSwitch.error}
+      />
       <SettingsSection
         id="config"
         title="Global config"
@@ -146,7 +170,8 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
             value={draft.buildCap}
             onChange={(event) => set("buildCap", event.target.value)}
             aria-invalid={errors.buildCap !== undefined}
-            className="w-28 text-base tabular-nums md:text-sm"
+            // The vertical Field stretches every child (`*:w-full`); max-width still applies.
+            className="max-w-28 text-base tabular-nums md:text-sm"
           />
           <FieldDescription>Builds that run at once across all projects.</FieldDescription>
           <FieldError>{errors.buildCap}</FieldError>

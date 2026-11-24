@@ -1,0 +1,105 @@
+import { Badge } from "@/components/ui/badge";
+import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
+import type { Switches } from "@pi-canopy/shared/projects/settings";
+import type { ComponentProps } from "react";
+import { useProjectExtensions, type SwitchChange } from "../queries";
+import { SettingsSection } from "../settings-section";
+import { ListStatus, NoneFound, WriteError } from "./skills-section";
+import { SwitchList, SwitchRow } from "./switch-row";
+import { switchState } from "./switches";
+
+const LEVELS = {
+  supported: { label: "Supported", variant: "secondary" },
+  partial: { label: "Partial", variant: "outline" },
+  unsupported: { label: "Unsupported", variant: "destructive" },
+  unknown: { label: "Not checked yet", variant: "ghost" },
+} as const satisfies Record<
+  ExtensionLevel,
+  { label: string; variant: ComponentProps<typeof Badge>["variant"] }
+>;
+
+/**
+ * Extensions (FR-E1–E3, FR-E8): each detected extension with its switch (off by default), its
+ * support level and the calls the recorder skipped.
+ */
+export function ExtensionsSection({
+  projectId,
+  global,
+  project,
+  onSet,
+  error,
+}: {
+  projectId: string;
+  global: Switches;
+  project?: Switches;
+  onSet: (change: SwitchChange) => void;
+  error: unknown;
+}) {
+  const extensions = useProjectExtensions(projectId);
+  return (
+    <SettingsSection
+      id="extensions"
+      title="Extensions"
+      description={
+        <>
+          pi CLI extensions, off until you switch them on.
+          {project === undefined ? " A project can override each switch." : null} Changes apply to
+          new threads.
+        </>
+      }
+    >
+      {extensions.data === undefined ? (
+        <ListStatus error={extensions.isError ? extensions.error : null} />
+      ) : extensions.data.extensions.length === 0 ? (
+        <NoneFound
+          title="No extensions found"
+          where="~/.pi/agent/extensions, .pi/extensions or pi packages"
+        />
+      ) : (
+        <SwitchList label="Extensions">
+          {extensions.data.extensions.map((extension) => (
+            <SwitchRow
+              key={extension.id}
+              name={extension.id}
+              kind="extensions"
+              path={extension.path}
+              badges={
+                <>
+                  <Badge variant="outline">{extension.source}</Badge>
+                  <Badge variant={LEVELS[extension.level].variant}>
+                    {LEVELS[extension.level].label}
+                  </Badge>
+                </>
+              }
+              details={<Skipped extension={extension} />}
+              state={switchState({ kind: "extensions", name: extension.id, global, project })}
+              onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
+              onReset={
+                project === undefined
+                  ? undefined
+                  : () => onSet({ kind: "extensions", name: extension.id, value: undefined })
+              }
+            />
+          ))}
+        </SwitchList>
+      )}
+      <WriteError error={error} />
+    </SettingsSection>
+  );
+}
+
+/** The API calls pi-canopy skips for this extension (FR-E6). */
+function Skipped({ extension }: { extension: ExtensionView }) {
+  if (extension.skipped.length === 0) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Skipped:{" "}
+      {extension.skipped.map((call, index) => (
+        <span key={call}>
+          {index > 0 ? ", " : null}
+          <code className="font-mono break-all text-foreground">{call}</code>
+        </span>
+      ))}
+    </p>
+  );
+}

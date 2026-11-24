@@ -10,8 +10,15 @@ import { useState, type ReactNode } from "react";
 import { ConfigEditor } from "./config-editor";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
 import { ProjectGeneralFields } from "./project-general-fields";
-import { useGlobalSettings, useProjectSettings, usePutProjectSettings } from "./queries";
-import { PendingSection, SettingsSection } from "./settings-section";
+import {
+  useGlobalSettings,
+  useProjectSettings,
+  usePutProjectSettings,
+  useSetProjectSwitch,
+} from "./queries";
+import { SettingsSection } from "./settings-section";
+import { ExtensionsSection } from "./switches/extensions-section";
+import { SkillsSection } from "./switches/skills-section";
 
 /** The Project tab (FR-U3): General, Skills, Extensions, Project config and the danger zone. */
 export function ProjectSettingsTab({
@@ -26,25 +33,42 @@ export function ProjectSettingsTab({
   const settings = useProjectSettings(projectId);
   const global = useGlobalSettings();
   const saveConfig = usePutProjectSettings(projectId);
+  const setSwitch = useSetProjectSwitch(projectId);
   if (settings.data === undefined) {
     return <TabStatus error={settings.isError ? settings.error : null} />;
   }
   const current = settings.data.settings;
-  // Remount the forms when the server's copy changes, so they show what was saved.
+  // Remount the forms when the server's copy changes, so they show what was saved. A switch flip
+  // leaves the General form alone, so it keeps an unsaved draft.
   const version = JSON.stringify(current);
+  const { skills, extensions, ...general } = current;
+  const generalVersion = JSON.stringify(general);
   const buildCap = global.data?.settings.buildCap ?? DEFAULT_BUILD_CAP;
+  const globalSwitches = global.data?.settings;
   return (
     <div className="flex flex-col">
       <SettingsSection title="General">
         <ProjectGeneralForm
-          key={version}
+          key={generalVersion}
           projectId={projectId}
           settings={current}
           buildCap={buildCap}
         />
       </SettingsSection>
-      <PendingSection title="Skills" slot="project-skills" />
-      <PendingSection title="Extensions" slot="project-extensions" />
+      <SkillsSection
+        projectId={projectId}
+        global={globalSwitches?.skills ?? {}}
+        project={skills}
+        onSet={setSwitch.set}
+        error={setSwitch.error}
+      />
+      <ExtensionsSection
+        projectId={projectId}
+        global={globalSwitches?.extensions ?? {}}
+        project={extensions}
+        onSet={setSwitch.set}
+        error={setSwitch.error}
+      />
       <SettingsSection
         id="config"
         title="Project config"
