@@ -14,7 +14,6 @@ import { pino } from "pino";
 import { z } from "zod";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
-import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
 import { createPlansFeature } from "@/features/plans/feature";
@@ -74,29 +73,27 @@ export async function bootDriverServer({
     defaultModel: "faux-1",
   });
   const { threads, projects } = createScopedThreads();
-  const runs = createRunsFeature({ threads, cavemanMode: "off" });
-  const plans = createPlansFeature({ threads, projects: () => projects.service() });
   const launches: LaunchInput[] = [];
-  const driverTools: ServerFeature = {
-    name: "driver-tools-test",
-    harness: () => ({
-      extensions: [
-        createDriverExtension({
-          projection: () => threads.projection(),
-          catalog,
-          tools: {
-            plans: () => threads.plans(),
-            launch: async (input) => {
-              launches.push(input);
-              const result = await plans.launch(input);
-              afterLaunch?.(input, result);
-              return result;
-            },
-          },
-        }),
-      ],
-    }),
-  };
+  // A run participant, as in `composeFeatures`: the runs feature ends its snapshot on every run end.
+  const driver = createDriverExtension({
+    projection: () => threads.projection(),
+    catalog,
+    tools: {
+      plans: () => threads.plans(),
+      launch: async (input) => {
+        launches.push(input);
+        const result = await plans.launch(input);
+        afterLaunch?.(input, result);
+        return result;
+      },
+    },
+  });
+  const runs = createRunsFeature({
+    threads,
+    cavemanMode: "off",
+    participants: { skills: undefined, features: [driver] },
+  });
+  const plans = createPlansFeature({ threads, projects: () => projects.service() });
   const server = await createServer({
     paths,
     modelsPaths: {
@@ -115,7 +112,6 @@ export async function bootDriverServer({
       runs,
       createImproveFeature({ threads, runs, projects: () => projects.service() }),
       plans,
-      driverTools,
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,

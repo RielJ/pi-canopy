@@ -13,7 +13,12 @@ import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
-import { createRunsFeature, type RunsFeature, type RunsFeatureOptions } from "../feature";
+import {
+  createRunsFeature,
+  NO_RUN_PARTICIPANTS,
+  type RunsFeature,
+  type RunsFeatureOptions,
+} from "../feature";
 
 export type RunsServer = {
   readonly server: CanopyServer;
@@ -42,8 +47,9 @@ export async function bootRunsServer({
   needsYouMode?: NeedsYouMode;
   withRuns?: boolean;
   withPlans?: boolean;
-  /** More runs feature options (build limits, `projectOf`). */
-  runs?: Omit<RunsFeatureOptions, "threads" | "cavemanMode">;
+  /** More runs feature options (build limits, `projectOf`). Default participants: none. */
+  runs?: Omit<RunsFeatureOptions, "threads" | "cavemanMode" | "participants"> &
+    Partial<Pick<RunsFeatureOptions, "participants">>;
   /** Features listed after the runs feature (the status route), given the runs feature. */
   after?: (runs: RunsFeature) => ServerFeature[];
 }): Promise<RunsServer> {
@@ -57,7 +63,12 @@ export async function bootRunsServer({
   const features: ServerFeature[] = [modelsFeature, threads];
   if (withPlans) features.push(createPlansFeature({ threads }));
   if (withRuns) {
-    const runsFeature = createRunsFeature({ ...runs, threads, cavemanMode: "off" });
+    const runsFeature = createRunsFeature({
+      participants: NO_RUN_PARTICIPANTS,
+      ...runs,
+      threads,
+      cavemanMode: "off",
+    });
     features.push(runsFeature, ...(after?.(runsFeature) ?? []));
   }
   const server = await createServer({

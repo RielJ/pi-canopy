@@ -182,12 +182,9 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   };
   const runs = createRunsFeature({
     threads,
-    skillsExtension: skills.extension,
-    // F15: drop a thread's skill snapshot on every run end, aborted and failed ones too.
-    skillsRunEnded: skills.runEnded,
-    skillsAtSend: skills.skillsAtSend,
+    // Each participant's `runEnded` runs on every run end, aborted and failed ones too (F15, F58).
+    participants: { skills, features: [driverExtension] },
     piExtensions: extensions,
-    featureExtensions: [driverExtension],
     // Listed after the feature-merge host, whose `routes` builds the service this wraps.
     wrapRuntime: (source) => featureMerge.wrapRuntime(source),
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.

@@ -15,7 +15,7 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
-import { createRunsFeature } from "@/features/runs/feature";
+import { createRunsFeature, NO_RUN_PARTICIPANTS } from "@/features/runs/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createSyncFeature, type SyncFeature, type SyncFeatureOptions } from "../feature";
@@ -96,7 +96,7 @@ export async function bootSyncServer({
       modelsFeature,
       threads,
       ...(projects === undefined ? [] : [projects]),
-      createRunsFeature({ threads, cavemanMode: "off" }),
+      createRunsFeature({ threads, cavemanMode: "off", participants: NO_RUN_PARTICIPANTS }),
       sync,
     ],
     log: pino({ level: "silent" }),

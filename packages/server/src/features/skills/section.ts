@@ -14,21 +14,23 @@
  * the next run. A `/skill:` block is read once per run, at the first request that needs it, and
  * reused, so one history expands to the same bytes on every request of a run. A later run expands
  * every earlier message again from its own snapshot: when a `SKILL.md` changed in between, the
- * first request of that run misses the prompt cache from the oldest message naming it. The snapshot is taken at the run's first render and dropped in `afterRun`. A run
- * that fails or is aborted has no `afterRun`, so the runs feature also calls `runEnded` after every
- * run (`skillsRunEnded`), which drops it too. A server restart drops every snapshot.
+ * first request of that run misses the prompt cache from the oldest message naming it. The snapshot
+ * is a run snapshot (`createRunSnapshots`): taken at the run's first render and dropped in
+ * `afterRun`. A run that fails or is aborted has no `afterRun`, so the extension is a run
+ * participant: the runs feature calls its `runEnded` after every run, which drops it too. A server
+ * restart drops every snapshot.
  */
 import type { Context } from "@earendil-works/chord/context";
 import { formatSkillsForPrompt } from "@earendil-works/pi-coding-agent";
 import {
   defineExtension,
   type DocumentReader,
-  type Extension,
   GenerationTask,
   hook,
   section,
 } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-snapshots";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { type CatalogSkill, loadable, type SkillCatalog } from "./catalog";
 import { expandSkillRefs, skillRefs, userMessageText } from "./skill-refs";
@@ -80,11 +82,8 @@ function emptySnapshot(): RunSnapshot {
   return { skills: undefined, threadSkills: undefined, enabled: undefined, refBlocks: new Map() };
 }
 
-export type SkillsExtension = {
-  readonly extension: Extension;
-  /** Drops a thread's run snapshot; call after every run end, failed and aborted ones too. */
-  runEnded(threadId: string): void;
-};
+/** `runEnded` drops a thread's run snapshot. */
+export type SkillsExtension = RunParticipant;
 
 /**
  * The extension holding the section and the `afterRun` hook that ends a run's snapshot. Renders
@@ -94,7 +93,7 @@ export function createSkillsExtension({
   catalogForRoot,
   readSkillFile,
 }: SkillsSectionOptions): SkillsExtension {
-  const snapshots = new Map<string, Promise<RunSnapshot>>();
+  const snapshots = createRunSnapshots<RunSnapshot>();
 
   async function render(
     threadId: string,
@@ -131,17 +130,7 @@ export function createSkillsExtension({
 
   /** The run's snapshot: taken at its first section render, shared by both sections. */
   function snapshot(threadId: string, read: DocumentReader, context: Context) {
-    let taken = snapshots.get(threadId);
-    if (taken === undefined) {
-      taken = render(threadId, read, context);
-      snapshots.set(threadId, taken);
-      taken.catch(() => snapshots.delete(threadId));
-    }
-    return taken;
-  }
-
-  function runEnded(threadId: string): void {
-    snapshots.delete(threadId);
+    return snapshots.get(threadId, () => render(threadId, read, context));
   }
 
   const extension = defineExtension({
@@ -176,11 +165,11 @@ export function createSkillsExtension({
           return changed ? { messages } : undefined;
         },
         afterRun(_run, api) {
-          runEnded(String(api.conversationId));
+          snapshots.runEnded(String(api.conversationId));
           return undefined;
         },
       }),
     ],
   });
-  return { extension, runEnded };
+  return { extension, runEnded: snapshots.runEnded };
 }
