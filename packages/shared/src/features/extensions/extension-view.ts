@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AbsolutePathSchema } from "../projects/project";
 import { ExtensionIdSchema } from "../threads/picks";
+import { InstallScopeSchema, InstalledBySchema } from "../installs/install";
 
 /**
  * Where an extension was detected (loop factory FR-E1): `~/.pi/agent/extensions`, the project's
@@ -23,11 +24,16 @@ export type ExtensionLevel = z.infer<typeof ExtensionLevelSchema>;
  * - `toolsNeedRestart`: `true` when the extension is enabled and registers tools the server did not
  *   load at start (F19). Its hooks and prompt section run; its tools need a server restart.
  *   Absent otherwise.
+ * - `scope`: which settings own it. A package listed in `<project>/.pi/settings.json` is `project`;
+ *   one in `~/.pi/agent/settings.json` is `global` (install spec FR-32, FR-33).
+ * - `installedBy`: `canopy` when pi-canopy installed the package; `local` otherwise (FR-24).
  */
 export const ExtensionViewSchema = z.object({
   id: ExtensionIdSchema,
   path: AbsolutePathSchema,
   source: ExtensionSourceSchema,
+  scope: InstallScopeSchema,
+  installedBy: InstalledBySchema,
   enabled: z.boolean(),
   level: ExtensionLevelSchema,
   skipped: z.array(z.string()),

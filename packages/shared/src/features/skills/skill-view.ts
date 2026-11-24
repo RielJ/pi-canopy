@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AbsolutePathSchema } from "../projects/project";
 import { SkillNameSchema } from "../threads/picks";
+import { InstalledBySchema } from "../installs/install";
 
 /** Where a skill was found (loop factory FR-S1). A project skill shadows a global one by name. */
 export const SkillScopeSchema = z.enum(["global", "project"]);
@@ -11,6 +12,10 @@ export type SkillScope = z.infer<typeof SkillScopeSchema>;
  * - `path`: absolute path of the `SKILL.md`.
  * - `enabled`: the effective switch for the project (`isSkillEnabled`).
  * - `missing`: the skill is gone from disk but a switch or a thread still names it.
+ * - `installedBy`: `canopy` when pi-canopy installed it (or the package that bundles it), so it has
+ *   Update and Uninstall; `local` otherwise (install spec FR-24, FR-33).
+ * - `fromPackage`: the pi package source that bundles this skill (FR-16, FR-34), absent for a
+ *   skill in a skills folder.
  */
 export const SkillViewSchema = z.object({
   name: SkillNameSchema,
@@ -19,6 +24,8 @@ export const SkillViewSchema = z.object({
   scope: SkillScopeSchema,
   enabled: z.boolean(),
   missing: z.boolean(),
+  installedBy: InstalledBySchema,
+  fromPackage: z.string().min(1).optional(),
 });
 export type SkillView = z.infer<typeof SkillViewSchema>;
 

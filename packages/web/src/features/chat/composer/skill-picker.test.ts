@@ -10,6 +10,7 @@ function skill(name: string, extra: Partial<SkillView> = {}): SkillView {
     scope: "global",
     enabled: true,
     missing: false,
+    installedBy: "local",
     ...extra,
   };
 }

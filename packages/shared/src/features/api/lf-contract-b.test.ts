@@ -32,6 +32,7 @@ describe("loop factory routes: skills, extensions, feature roots (LF.1b)", () =>
       scope: "global",
       enabled: true,
       missing: false,
+      installedBy: "local",
     };
     expect(
       apiRoutes.listSkills.response.parse({
@@ -56,6 +57,8 @@ describe("loop factory routes: skills, extensions, feature roots (LF.1b)", () =>
       id: "guard",
       path: "/home/u/.pi/agent/extensions/guard.ts",
       source: "global",
+      scope: "global",
+      installedBy: "local",
       enabled: false,
       level: "partial",
       skipped: ["registerCommand"],

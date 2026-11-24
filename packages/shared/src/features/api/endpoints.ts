@@ -23,6 +23,26 @@ import { StatusViewSchema } from "../projects/status-view";
 import { DuplicateSkillSchema, SkillViewSchema } from "../skills/skill-view";
 import { ExtensionViewSchema } from "../extensions/extension-view";
 import {
+  ApplyUpdateRequestSchema,
+  CheckUpdatesRequestSchema,
+  CheckUpdatesResponseSchema,
+  INSTALL_OUTPUT_TAIL_MAX,
+  InstallPreviewSchema,
+  InstallRequestSchema,
+  InstallResponseSchema,
+  PreviewInstallRequestSchema,
+  PreviewUpdateRequestSchema,
+  RestartRequestSchema,
+  RestartStatusResponseSchema,
+  SearchPackagesQuerySchema,
+  SearchPackagesResponseSchema,
+  SearchSkillsQuerySchema,
+  SearchSkillsResponseSchema,
+  UninstallRequestSchema,
+  UninstallResponseSchema,
+  UpdatePreviewSchema,
+} from "../installs/install";
+import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
 } from "../feature-roots/feature-root";
@@ -111,6 +131,13 @@ export const ApiErrorSchema = z.object({
        * `liveThreads`. Also deleting a driver whose feature root has live work (FR-I13).
        */
       "project_busy",
+      /**
+       * 502: an install, update or uninstall step failed (install spec FR-30, FR-31); see
+       * `outputTail`. Partial state is rolled back before this is sent.
+       */
+      "install_failed",
+      /** 502: skills.sh or the npm registry failed or sent a response that does not parse (FR-2). */
+      "catalog_unavailable",
       "internal",
     ]),
     message: z.string(),
@@ -118,6 +145,8 @@ export const ApiErrorSchema = z.object({
     candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
     /** `project_busy` only: the threads that block the removal. */
     liveThreads: z.array(LiveThreadRefSchema).optional(),
+    /** `install_failed` only: the last lines of install output (FR-31). */
+    outputTail: z.array(z.string()).max(INSTALL_OUTPUT_TAIL_MAX).optional(),
     /** Structured facts behind the message (F42); `files`: repo-relative paths still unmerged. */
     details: z.object({ files: z.array(z.string()).optional() }).optional(),
   }),
@@ -1124,6 +1153,76 @@ export const apiRoutes = {
     path: "/projects/:id/extensions",
     params: ProjectParamsSchema,
     response: ListExtensionsResponseSchema,
+  },
+  // ---- installs: skills and pi packages (.plans/skills-packages-install-spec.md) ----
+  searchSkillCatalog: {
+    milestone: "later",
+    method: "GET",
+    path: "/catalog/skills",
+    query: SearchSkillsQuerySchema,
+    response: SearchSkillsResponseSchema,
+  },
+  searchPackageCatalog: {
+    milestone: "later",
+    method: "GET",
+    path: "/catalog/packages",
+    query: SearchPackagesQuerySchema,
+    response: SearchPackagesResponseSchema,
+  },
+  previewInstall: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs/preview",
+    body: PreviewInstallRequestSchema,
+    response: InstallPreviewSchema,
+  },
+  install: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs",
+    body: InstallRequestSchema,
+    response: InstallResponseSchema,
+  },
+  checkInstallUpdates: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs/check-updates",
+    body: CheckUpdatesRequestSchema,
+    response: CheckUpdatesResponseSchema,
+  },
+  previewInstallUpdate: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs/update-preview",
+    body: PreviewUpdateRequestSchema,
+    response: UpdatePreviewSchema,
+  },
+  applyInstallUpdate: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs/update",
+    body: ApplyUpdateRequestSchema,
+    response: InstallResponseSchema,
+  },
+  uninstall: {
+    milestone: "later",
+    method: "POST",
+    path: "/installs/uninstall",
+    body: UninstallRequestSchema,
+    response: UninstallResponseSchema,
+  },
+  restartStatus: {
+    milestone: "later",
+    method: "GET",
+    path: "/server/restart",
+    response: RestartStatusResponseSchema,
+  },
+  restartServer: {
+    milestone: "later",
+    method: "POST",
+    path: "/server/restart",
+    body: RestartRequestSchema,
+    response: AckResponseSchema,
   },
   confirmFeatureComplete: {
     milestone: "later",

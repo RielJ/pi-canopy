@@ -82,6 +82,7 @@ describe("listSkills route", () => {
       scope: "global",
       enabled: true,
       missing: true,
+      installedBy: "local",
     });
   });
 
@@ -112,6 +113,7 @@ describe("listSkills route", () => {
         scope: "global",
         enabled: true,
         missing: true,
+        installedBy: "local",
       },
     ]);
   });

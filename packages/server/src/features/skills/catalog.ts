@@ -79,6 +79,7 @@ export function skillViews({
     scope: skill.scope,
     enabled: skill.enabled,
     missing: false,
+    installedBy: "local",
   }));
   const names = new Set(catalog.skills.map((skill) => skill.name));
   const missing = Object.keys(switches.skills).flatMap((name): SkillView[] => {
@@ -92,6 +93,7 @@ export function skillViews({
         scope: seen.scope,
         enabled: isEnabled(switches, name),
         missing: true,
+        installedBy: "local",
       },
     ];
   });

@@ -149,6 +149,7 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
         scope: "global",
         enabled: false,
         missing: false,
+        installedBy: "local",
       },
       {
         name: "gone",
@@ -157,6 +158,7 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
         scope: "global",
         enabled: true,
         missing: true,
+        installedBy: "local",
       },
     ]);
   });
