@@ -155,6 +155,13 @@ function apiError(status: number, code: ApiError["error"]["code"], message: stri
 }
 
 /**
+ * The mocked sync socket. Linked once per module: each `ws.link` adds a listener to msw's
+ * module-level `BroadcastChannel` that is never removed, so linking per `createMockApi` passed
+ * Node's limit of 10 listeners. `window.location.origin` is fixed for a page or test file.
+ */
+const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
+
+/**
  * msw handlers for `/api/auth/*` (better-auth) and the M1 `/api/*` routes, built from the shared
  * schemas: responses are parsed through the response schema so the mock cannot drift from the
  * contract. A request to `/api/*` without a session gets a 401 `ApiError`, like the server.
@@ -211,8 +218,6 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
     if (rootId !== undefined) pushRootGraph(rootId);
   };
-
-  const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
 
   const handlers: AnyHandler[] = [
     // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.

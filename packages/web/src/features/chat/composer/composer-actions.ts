@@ -8,6 +8,8 @@ export type ComposerActions = {
   readonly sending: boolean;
   /** The send in flight is a Build. */
   readonly building: boolean;
+  /** The thread's build waits for a worktree (W7.2): Build hides, the queued bubble's Cancel acts. */
+  readonly queued: boolean;
 };
 
 /** Provided by the composer around its toolbar; `null` outside one. */
