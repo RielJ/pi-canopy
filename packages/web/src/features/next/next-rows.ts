@@ -31,6 +31,11 @@ export function nextRowHash(row: NextRow): string | undefined {
   return row.group === "plan" ? `plan-${row.planId}` : undefined;
 }
 
+/** What opening the row lets the user do; a Ready row has its own Start button instead. */
+export function nextRowHint(row: NextRow): string {
+  return row.group === "plan" ? "Review plan" : "Open chat";
+}
+
 /** React key: a thread can have a plan row and a status row at once. */
 export function nextRowKey(row: NextRow): string {
   return row.group === "plan" ? `plan:${row.planId}` : `${row.group}:${row.threadId}`;
