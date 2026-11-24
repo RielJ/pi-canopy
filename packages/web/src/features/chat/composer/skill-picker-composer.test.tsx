@@ -63,7 +63,7 @@ describe("the / skill picker (FR-S6, AC-S2)", () => {
     expect(optionNames()).toEqual(["pi-durable"]);
   });
 
-  it("picks with the keyboard: arrows move, Enter inserts the skill block", async () => {
+  it("picks with the keyboard: arrows move, Enter inserts /skill:name (F26)", async () => {
     const user = userEvent.setup();
     const { mock, textbox } = renderComposer();
     await user.type(textbox, "/");
@@ -75,17 +75,12 @@ describe("the / skill picker (FR-S6, AC-S2)", () => {
     );
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    expect(textbox).toHaveValue(
-      '<skill name="systematic-debugging" location="/Users/dev/.pi/agent/skills/systematic-debugging/SKILL.md">\n' +
-        "References are relative to /Users/dev/.pi/agent/skills/systematic-debugging.\n</skill>\n\n",
-    );
-    // The pick did not send; the message goes out on the next Enter, block first.
+    expect(textbox).toHaveValue("/skill:systematic-debugging ");
+    // The pick did not send; the message goes out on the next Enter with the short reference.
     expect(mock.state.sentMessages).toHaveLength(0);
     await user.type(textbox, "Fix the flaky test{Enter}");
     await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
-    expect(mock.state.sentMessages[0]?.text).toMatch(
-      /^<skill name="systematic-debugging" location="[^"]+">[\s\S]*<\/skill>\n\nFix the flaky test$/,
-    );
+    expect(mock.state.sentMessages[0]?.text).toBe("/skill:systematic-debugging Fix the flaky test");
   });
 
   it("picks with a tap, and Esc closes the list without clearing the draft", async () => {
@@ -93,7 +88,7 @@ describe("the / skill picker (FR-S6, AC-S2)", () => {
     const { textbox } = renderComposer();
     await user.type(textbox, "/td");
     await user.click(await screen.findByRole("option", { name: /tdd/ }));
-    expect(textbox).toHaveDisplayValue(/^<skill name="tdd" /);
+    expect(textbox).toHaveValue("/skill:tdd ");
     expect(textbox).toHaveFocus();
 
     await user.clear(textbox);
