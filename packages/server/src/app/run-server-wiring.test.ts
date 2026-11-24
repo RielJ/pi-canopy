@@ -183,4 +183,47 @@ describe("composeFeatures wiring", () => {
       expect(await sentModelId(booted, rootId)).toBe("faux-1");
     });
   });
+
+  it("the first settings reads after boot see the saved settings, with no wait (ARCH.7)", async () => {
+    const first = await boot();
+    const project = await addProject(first, dir);
+    const model = { provider: provider.provider.id, id: "faux-project" };
+    const put = await callApi(first, "PUT", `/projects/${project.id}/settings`, {
+      requestId: nextRequestId(),
+      settings: {
+        ...(await currentSettings(first, project.id)),
+        defaultModel: model,
+        buildLimit: 1,
+      },
+    });
+    expect(put.status).toBe(200);
+    const global = await callApi(first, "GET", "/settings");
+    const putGlobal = await callApi(first, "PUT", "/settings", {
+      requestId: nextRequestId(),
+      settings: { ...GlobalSettingsResponseSchema.parse(global.json).settings, buildCap: 5 },
+    });
+    expect(putGlobal.status).toBe(200);
+    const rootId = await createRoot(first, project);
+    await first.server.close();
+    open.splice(0);
+
+    // Read in the same tick `createServer` resolved: nothing else had a chance to finish a load.
+    let seen: { model: unknown; globalCap: number; projectLimit: number | undefined } | undefined;
+    const restarted = await bootComposed({
+      dir,
+      provider,
+      onCreated: (booted) => {
+        const limits = booted.buildLimits();
+        seen = {
+          model: booted.projects.settings.defaultModel(project.id),
+          globalCap: limits.globalCap,
+          projectLimit: limits.projectLimit(project.id),
+        };
+      },
+    });
+    open.push(restarted);
+    expect(seen).toEqual({ model, globalCap: 5, projectLimit: 1 });
+    await restarted.threads.projection().ready();
+    expect(restarted.threads.settings(rootId)?.model).toEqual(model);
+  });
 });

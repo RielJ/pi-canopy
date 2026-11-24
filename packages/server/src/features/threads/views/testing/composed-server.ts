@@ -34,9 +34,12 @@ export const nextRequestId = () => RequestIdSchema.parse(`lf12-req-${(requests +
 export async function bootComposed({
   dir,
   provider,
+  onCreated,
 }: {
   dir: string;
   provider: ScriptedProvider;
+  /** Runs synchronously once `createServer` resolved, before pairing awaits anything. */
+  onCreated?: (booted: Omit<ComposedServer, "token">) => void;
 }): Promise<ComposedServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -59,6 +62,7 @@ export async function bootComposed({
     authContext: EMPTY_AUTH_CONTEXT,
     providers: () => [provider.provider],
   });
+  onCreated?.({ server, ...composed });
   const { token } = await pair(server);
   return { server, token, ...composed };
 }

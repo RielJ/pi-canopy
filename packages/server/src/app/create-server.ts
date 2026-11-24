@@ -242,19 +242,20 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       context,
     });
     cleanups.push(() => harness.close(context));
-    harness.resume();
 
-    const app = createApp({
+    const app = await createApp({
       auth,
       network,
       log,
       webDistDir: input.webDistDir ?? DEFAULT_WEB_DIST_DIR,
-      mountRoutes: (api) => {
+      mountRoutes: async (api) => {
         for (const feature of input.features) {
-          feature.routes?.({ ...baseFor(feature), api, harness, auth });
+          await feature.routes?.({ ...baseFor(feature), api, harness, auth });
         }
       },
     });
+    // After every `routes` resolved: a resumed run reads the services and the settings they load.
+    harness.resume();
 
     let server: Server | undefined;
     let closing: Promise<void> | undefined;

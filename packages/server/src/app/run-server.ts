@@ -192,27 +192,33 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   });
   const plans = createPlansFeature({ threads, projects, enabledExtensions });
   const features = [
-    // First: holds every `/api` request until the first project settings load completed.
-    projects.settingsGate,
+    // First: its `routes` resolves after the first project settings load, so every later feature,
+    // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).
+    projects,
     modelsFeature,
     driver,
-    // The driver's delete middleware runs before this feature's delete route.
-    requiring(threads, [driver.name]),
+    // The driver's delete middleware runs before this feature's delete route. Its run settings
+    // read the project's default model.
+    requiring(threads, [driver.name, projects.name]),
     driver.wakeFeature,
-    projects,
+    // F28 at startup; needs the threads projection.
+    projects.legacyRoots,
     skills,
     extensions,
     plans,
     featureMerge,
     // The driver wake's send hook wraps this feature's send route; `wrapRuntime` and `integration`
-    // read the feature-merge service.
-    requiring(runs, [driver.wakeFeature.name, featureMerge.name]),
-    createStatusFeature({
-      runs,
-      limits: buildLimits,
-      projectOf,
-      settings: projects.settings,
-    }),
+    // read the feature-merge service. Its build scheduler reads the project build limits.
+    requiring(runs, [driver.wakeFeature.name, featureMerge.name, projects.name]),
+    requiring(
+      createStatusFeature({
+        runs,
+        limits: buildLimits,
+        projectOf,
+        settings: projects.settings,
+      }),
+      [projects.name],
+    ),
     next,
     createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
     createFilesFeature({ threads }),

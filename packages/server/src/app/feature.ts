@@ -3,7 +3,10 @@
  * editing `app/`. `createServer` calls each hook in array order:
  *
  * 1. `harness(ctx)` before the Harness opens; contributions are merged into `HarnessOptions`.
- * 2. `routes(ctx)` after it opens, on the session-checked `/api` router.
+ * 2. `routes(ctx)` after it opens, on the session-checked `/api` router. Each is awaited before the
+ *    next one starts, and the Harness resumes interrupted runs only after the last one resolved, so
+ *    state a `routes` loads (the project settings) is in place before any later feature, resumed
+ *    run or request reads it.
  * 3. `listening(ctx)` once the HTTP server listens (e.g. attach the WS upgrade handler).
  * 4. `close()` on shutdown, after the HTTP server stops accepting (upgraded sockets are still open;
  *    close them here) and before the Harness closes, in reverse order.
@@ -71,7 +74,7 @@ export type ServerFeature = {
   readonly harness?: (
     ctx: FeatureBaseContext,
   ) => HarnessContribution | Promise<HarnessContribution>;
-  readonly routes?: (ctx: FeatureRouteContext) => void;
+  readonly routes?: (ctx: FeatureRouteContext) => void | Promise<void>;
   readonly listening?: (ctx: FeatureListeningContext) => void | Promise<void>;
   readonly close?: () => void | Promise<void>;
 };

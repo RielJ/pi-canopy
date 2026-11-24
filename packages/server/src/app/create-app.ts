@@ -40,7 +40,7 @@ function hostCheck(network: NetworkConfig) {
   });
 }
 
-export function createApp({
+export async function createApp({
   auth,
   network,
   log,
@@ -52,9 +52,9 @@ export function createApp({
   log: Logger;
   /** The web build output; see {@link mountWebApp}. */
   webDistDir: string;
-  /** Adds feature routes to the session-checked `/api` router. */
-  mountRoutes: (api: Hono<ApiEnv>) => void;
-}): Hono {
+  /** Adds feature routes to the session-checked `/api` router. Awaited before the app is built. */
+  mountRoutes: (api: Hono<ApiEnv>) => void | Promise<void>;
+}): Promise<Hono> {
   const app = new Hono();
   app.onError(handleApiError({ log }));
   app.use(hostCheck(network));
@@ -76,7 +76,7 @@ export function createApp({
         apiErrorResponse({ status: 401, code: "unauthorized", message: "Sign-in required" }),
     }),
   );
-  mountRoutes(api);
+  await mountRoutes(api);
   // Last, so it only catches what no feature matched. (A mounted app's `notFound` is never called.)
   api.all("*", () =>
     apiErrorResponse({ status: 404, code: "not_found", message: "No such route" }),
