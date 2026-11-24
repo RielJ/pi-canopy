@@ -28,6 +28,7 @@
     "pino": "^10.4.0",
     "proper-lockfile": "^4.1.2",
     "shell-quote": "1.12.0",
+    "skills": "1.9.0",
     "write-file-atomic": "8.0.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
