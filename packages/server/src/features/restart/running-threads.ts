@@ -11,7 +11,7 @@ type ThreadLookup = (
 ) => { readonly doc: Pick<ThreadDoc, "rootId" | "title" | "deletedAt"> } | undefined;
 
 /**
- * Refs for `activeRuns` (`RunsFeature.activeRuns`), in id order. A run whose thread is unknown or
+ * Refs for `activeRuns` (`RunsFeature.activity().active`), in id order. A run whose thread is unknown or
  * deleted is left out.
  */
 export function runningThreadRefs({

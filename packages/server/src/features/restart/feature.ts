@@ -69,9 +69,10 @@ export function createRestartFeature({
             });
           }
           const { requestId } = c.req.valid("json");
+          log.info({ requestId }, "server restart requested");
           afterResponse(c.env, () => {
-            const started = trigger.request();
-            log.info({ requestId, started }, "server restart requested");
+            if (!trigger.request())
+              log.info({ requestId }, "restart or shutdown already under way");
           });
           return c.json({ ok: true } satisfies AckResponse);
         },
