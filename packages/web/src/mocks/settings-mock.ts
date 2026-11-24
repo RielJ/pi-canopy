@@ -8,14 +8,18 @@ import {
   type ApiError,
   type BrowseFsResponse,
 } from "@pi-canopy/shared/api/endpoints";
+import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
 import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
 import {
   GlobalSettingsSchema,
+  isExtensionEnabled,
+  isSkillEnabled,
   ProjectSettingsSchema,
   type GlobalSettings,
   type ProjectSettings,
 } from "@pi-canopy/shared/projects/settings";
+import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { http, HttpResponse, type AnyHandler } from "msw";
 
 /** One mock folder: whether it holds a git repo, and its current branch when it does. */
@@ -37,6 +41,12 @@ export interface SettingsMockState {
   folders: Map<string, MockFolder>;
   /** Threads that block Remove, per project id (FR-P6). */
   liveThreads: Map<string, LiveThreadRef[]>;
+  /** Detected skills (FR-S1). `enabled` is worked out per project from the settings. */
+  skills: Omit<SkillView, "enabled">[];
+  /** Ignored same-name skills (FR-S1). */
+  duplicates: DuplicateSkill[];
+  /** Detected extensions (FR-E1). `enabled` is worked out per project from the settings. */
+  extensions: Omit<ExtensionView, "enabled">[];
 }
 
 const HOME = "/Users/dev";
@@ -97,6 +107,94 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     global: GlobalSettingsSchema.parse({}),
     folders,
     liveThreads,
+    ...createSkillsAndExtensions(),
+  };
+}
+
+const AGENT = `${HOME}/.pi/agent`;
+const REPO = `${HOME}/code/pi-canopy`;
+
+/** Three global skills, a project one, a missing one and a duplicate; four extensions, one per level. */
+function createSkillsAndExtensions(): Pick<
+  SettingsMockState,
+  "skills" | "duplicates" | "extensions"
+> {
+  return {
+    skills: [
+      {
+        name: "tdd",
+        description: "Fix a bug test-first: write a failing regression test, then the fix.",
+        path: `${AGENT}/skills/tdd/SKILL.md`,
+        scope: "global",
+        missing: false,
+      },
+      {
+        name: "design",
+        description: "Design engineering for web UI: motion, polish, accessibility and layout.",
+        path: `${AGENT}/skills/design/SKILL.md`,
+        scope: "global",
+        missing: false,
+      },
+      {
+        name: "systematic-debugging",
+        description: "Find the root cause of a bug before changing any code.",
+        path: `${AGENT}/skills/systematic-debugging/SKILL.md`,
+        scope: "global",
+        missing: false,
+      },
+      {
+        name: "pi-durable",
+        description: "Verified facts and gotchas for Pi Durable as this repo uses it.",
+        path: `${REPO}/.agents/skills/pi-durable/SKILL.md`,
+        scope: "project",
+        missing: false,
+      },
+      {
+        name: "release-notes",
+        description: "Draft release notes from the merged pull requests.",
+        path: `${AGENT}/skills/release-notes/SKILL.md`,
+        scope: "global",
+        missing: true,
+      },
+    ],
+    duplicates: [
+      {
+        name: "tdd",
+        path: `${HOME}/.agents/skills/tdd/SKILL.md`,
+        scope: "global",
+        keptPath: `${AGENT}/skills/tdd/SKILL.md`,
+      },
+    ],
+    extensions: [
+      {
+        id: "guard",
+        path: `${AGENT}/extensions/guard.ts`,
+        source: "global",
+        level: "supported",
+        skipped: [],
+      },
+      {
+        id: "condensed-milk",
+        path: `${HOME}/.npm/pi-packages/condensed-milk/index.ts`,
+        source: "package",
+        level: "partial",
+        skipped: ["registerCommand", "registerShortcut"],
+      },
+      {
+        id: "status-line",
+        path: `${REPO}/.pi/extensions/status-line.ts`,
+        source: "project",
+        level: "unsupported",
+        skipped: ["ui.setStatus", "ui.setWidget", "registerCommand"],
+      },
+      {
+        id: "todo",
+        path: `${AGENT}/extensions/todo/index.ts`,
+        source: "global",
+        level: "unknown",
+        skipped: [],
+      },
+    ],
   };
 }
 
@@ -277,6 +375,32 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       project.baseBranch = settings.baseBranch;
       state.projectSettings.set(project.id, settings);
       return HttpResponse.json({ settings });
+    }),
+
+    http.get("/api/projects/:id/skills", ({ params }) => {
+      const project = findProject(state, String(params.id));
+      if (project === undefined) return apiError(404, "not_found", "No such project.");
+      const settings = state.projectSettings.get(project.id);
+      const skills: SkillView[] = state.skills.map((skill) => ({
+        ...skill,
+        enabled: isSkillEnabled({ name: skill.name, global: state.global, project: settings }),
+      }));
+      return HttpResponse.json({ skills, duplicates: state.duplicates });
+    }),
+
+    http.get("/api/projects/:id/extensions", ({ params }) => {
+      const project = findProject(state, String(params.id));
+      if (project === undefined) return apiError(404, "not_found", "No such project.");
+      const settings = state.projectSettings.get(project.id);
+      const extensions: ExtensionView[] = state.extensions.map((extension) => ({
+        ...extension,
+        enabled: isExtensionEnabled({
+          name: extension.id,
+          global: state.global,
+          project: settings,
+        }),
+      }));
+      return HttpResponse.json({ extensions });
     }),
 
     http.get("/api/settings", () => HttpResponse.json({ settings: state.global })),

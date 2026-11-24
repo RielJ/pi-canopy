@@ -4,13 +4,111 @@ import type {
   ProjectSettingsResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import type { GlobalSettings, ProjectSettings } from "@pi-canopy/shared/projects/settings";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { projectSkillsQueryKey } from "@/features/skills/queries";
+import { withSwitch, type SwitchKind } from "./switches/switches";
 
 /** Every project query lives under this key, so one invalidation refreshes the switcher too. */
 export const projectsKey = ["projects"] as const;
 export const projectSettingsKey = (projectId: string) =>
   [...projectsKey, projectId, "settings"] as const;
 export const globalSettingsKey = ["settings", "global"] as const;
+export const projectExtensionsKey = (projectId: string) =>
+  [...projectsKey, projectId, "extensions"] as const;
+
+/** FR-E1–E3: the project's detected extensions with their switch and support level. */
+export function useProjectExtensions(projectId: string) {
+  return useQuery({
+    queryKey: projectExtensionsKey(projectId),
+    queryFn: ({ signal }) => apiRequest("listExtensions", { params: { id: projectId }, signal }),
+  });
+}
+
+/** One switch flip: the setting kind, the skill name or extension id, and the new value. */
+export interface SwitchChange {
+  kind: SwitchKind;
+  name: string;
+  /** `undefined` removes the key, so the level above decides again. */
+  value: boolean | undefined;
+}
+
+/** Refetches the lists whose `enabled` field the switches decide, for one project or all. */
+function invalidateSwitchLists(queryClient: QueryClient, projectId?: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: projectId === undefined ? ["projectSkills"] : projectSkillsQueryKey(projectId),
+    }),
+    projectId === undefined
+      ? queryClient.invalidateQueries({
+          predicate: (query) =>
+            query.queryKey[0] === "projects" && query.queryKey[2] === "extensions",
+        })
+      : queryClient.invalidateQueries({ queryKey: projectExtensionsKey(projectId) }),
+  ]);
+}
+
+/**
+ * Flips one skill or extension switch in the project settings file (FR-S2, FR-E2). The switch
+ * shows the new value at once; writes run one after another, each carrying every earlier flip, and
+ * the settings refetch after the last one.
+ */
+export function useSetProjectSwitch(projectId: string) {
+  const queryClient = useQueryClient();
+  const key = projectSettingsKey(projectId);
+  const mutation = useMutation({
+    mutationKey: [...key, "switch"],
+    scope: { id: `project-switch:${projectId}` },
+    mutationFn: (settings: ProjectSettings) =>
+      apiRequest("putProjectSettings", { params: { id: projectId }, body: { settings } }),
+    onSettled: async () => {
+      if (queryClient.isMutating({ mutationKey: [...key, "switch"] }) > 1) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: key, exact: true }),
+        invalidateSwitchLists(queryClient, projectId),
+      ]);
+    },
+  });
+  const set = ({ kind, name, value }: SwitchChange) => {
+    const current = queryClient.getQueryData<ProjectSettingsResponse>(key);
+    if (current === undefined) return;
+    const settings = {
+      ...current.settings,
+      [kind]: withSwitch(current.settings[kind], name, value),
+    };
+    queryClient.setQueryData<ProjectSettingsResponse>(key, { settings });
+    mutation.mutate(settings);
+  };
+  return { set, error: mutation.error };
+}
+
+/** {@link useSetProjectSwitch} for the global settings file; every project's lists refetch. */
+export function useSetGlobalSwitch() {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationKey: [...globalSettingsKey, "switch"],
+    scope: { id: "global-switch" },
+    mutationFn: (settings: GlobalSettings) =>
+      apiRequest("putGlobalSettings", { body: { settings } }),
+    onSettled: async () => {
+      if (queryClient.isMutating({ mutationKey: [...globalSettingsKey, "switch"] }) > 1) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: globalSettingsKey, exact: true }),
+        invalidateSwitchLists(queryClient),
+      ]);
+    },
+  });
+  const set = ({ kind, name, value }: SwitchChange) => {
+    const current = queryClient.getQueryData<GlobalSettingsResponse>(globalSettingsKey);
+    if (current === undefined) return;
+    const settings = {
+      ...current.settings,
+      [kind]: withSwitch(current.settings[kind], name, value),
+    };
+    queryClient.setQueryData<GlobalSettingsResponse>(globalSettingsKey, { settings });
+    mutation.mutate(settings);
+  };
+  return { set, error: mutation.error };
+}
 
 export function useProjects() {
   return useQuery({

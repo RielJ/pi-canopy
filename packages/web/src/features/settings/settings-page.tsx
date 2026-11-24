@@ -54,7 +54,10 @@ export function SettingsPage({ projectId, tab, section, onRemoved }: SettingsPag
           />
         </TabsContent>
         <TabsContent value="global">
-          <GlobalSettingsTab focusConfig={section === "config" && tab === "global"} />
+          <GlobalSettingsTab
+            projectId={projectId}
+            focusConfig={section === "config" && tab === "global"}
+          />
         </TabsContent>
       </Tabs>
     </div>
