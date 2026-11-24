@@ -60,7 +60,7 @@ describe("legacy roots migration (F28)", () => {
     server = await bootTestServer({
       dir,
       log,
-      features: [modelsFeature, features.threads, features.projects],
+      features: [modelsFeature, features.projects, features.threads, features.projects.legacyRoots],
     });
     const { token } = await pair(server);
     return { server, token };

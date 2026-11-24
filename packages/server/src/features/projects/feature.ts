@@ -1,7 +1,10 @@
 /**
  * The projects server feature (loop factory FR-P1–FR-P10): the project registry, project and global
- * settings, and the folder browser, validated with the shared `apiRoutes` schemas. Listed after
- * `threads`, whose projection maps a root to its project.
+ * settings, and the folder browser, validated with the shared `apiRoutes` schemas.
+ *
+ * List it before every feature that reads project settings (`threads`, `runs`, `status`): its
+ * `routes` resolves only after the first settings load. It reads the `threads` projection (which
+ * maps a root to its project) only in callbacks, so it does not require `threads`.
  */
 import { homedir } from "node:os";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -54,10 +57,10 @@ export type ProjectsFeature = ServerFeature & {
    */
   readonly settings: SettingsReader;
   /**
-   * List it first: its `/api` middleware holds every request until the first settings load (made in
-   * this feature's `routes`) completed, so no route serves the defaults of an empty snapshot.
+   * F28 at startup: assigns roots from before projects to the project that contains their repo.
+   * List it after `threads` and this feature; it needs the projection `threads` builds.
    */
-  readonly settingsGate: ServerFeature;
+  readonly legacyRoots: ServerFeature;
 };
 
 export function createProjectsFeature({
@@ -65,7 +68,7 @@ export function createProjectsFeature({
   work,
   isDriverAwake = NO_DRIVER_AWAKE,
 }: {
-  threads: Pick<ThreadsFeature, "projection">;
+  threads: Pick<ThreadsFeature, "name" | "projection">;
   /**
    * Stop all (FR-P6) stops threads through it. Read per request, so it may name a feature created
    * after this one. Absent: no runs feature, so nothing runs and Stop all stops nothing.
@@ -79,19 +82,24 @@ export function createProjectsFeature({
   let legacy: Promise<number> = Promise.resolve(0);
   let logger: Logger | undefined;
   const snapshot = createSettingsSnapshot({ source: ready, log: () => logger });
-  /** The first load, started in `routes`. */
-  let firstLoad: Promise<void> | undefined;
+  const name = "projects";
   return {
-    name: "projects",
+    name,
     service: ready,
     settings: snapshot,
-    settingsGate: {
-      name: "projects-settings-gate",
-      routes({ api }) {
-        api.use(async (_c, next) => {
-          await firstLoad;
-          await next();
-        });
+    legacyRoots: {
+      name: "projects-legacy-roots",
+      requires: [name, threads.name],
+      routes({ log }) {
+        // Not awaited: the projection scan must not hold boot.
+        legacy = threads
+          .projection()
+          .ready()
+          .then(() => ready().assignLegacyRoots())
+          .catch((error: unknown) => {
+            log.warn({ err: error }, "could not assign legacy roots");
+            return 0;
+          });
       },
     },
     legacyRootsAssigned: () => legacy,
@@ -101,7 +109,7 @@ export function createProjectsFeature({
         .list()
         .map((project) => ({ projectId: project.id, needsYou: counts.get(project.id) ?? 0 }));
     },
-    routes({ api, harness, paths, log }) {
+    async routes({ api, harness, paths, log }) {
       logger = log;
       const projects = createProjectService({
         harness,
@@ -120,16 +128,8 @@ export function createProjectsFeature({
             .filter((thread) => thread.id === thread.doc.rootId),
       });
       service.set(projects);
-      firstLoad = snapshot.refresh();
-      // F28: once the projection has scanned, assign roots from before projects to a project.
-      legacy = threads
-        .projection()
-        .ready()
-        .then(() => projects.assignLegacyRoots())
-        .catch((error: unknown) => {
-          log.warn({ err: error }, "could not assign legacy roots");
-          return 0;
-        });
+      // Awaited: features listed after this one, resumed runs and requests read the snapshot.
+      await snapshot.refresh();
 
       const view = (project: Project, counts = needsYouByProject(threads.projection())) =>
         projects.view(project, counts.get(project.id) ?? 0);
