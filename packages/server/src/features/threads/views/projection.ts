@@ -32,7 +32,13 @@ import {
   type EntryRecord,
   type Harness,
   type ModelRef,
+  ToolResultEntry,
 } from "@earendil-works/pi-durable";
+import {
+  PROPOSE_COMPLETE_TOOL_NAME,
+  type ProposeCompleteResult,
+  ProposeCompleteResultSchema,
+} from "@pi-canopy/shared/threads/agent-tools";
 import {
   type ForkGroup,
   type ForksDoc,
@@ -63,6 +69,11 @@ export type ProjectedThread = {
   readonly lastActivityAt: number;
   /** The conversation's `pi.agent` model; undefined when it follows the host default. */
   readonly model: ModelRef | undefined;
+  /**
+   * The newest successful `propose_complete` result (FR-I11), the same one `pendingCompletion`
+   * finds. Kept for every thread; the views show it only on an active driver.
+   */
+  readonly proposedCompletion?: ProposeCompleteResult | undefined;
 };
 
 /** What changed. Listeners read the new state (status included) through the projection. */
@@ -110,6 +121,7 @@ type MessageStats = {
   readonly lastMessageAt: number | undefined;
   /** Newest entry counted; later entries are counted once. */
   readonly lastEntryId: number | undefined;
+  readonly proposedCompletion: ProposeCompleteResult | undefined;
 };
 
 type Tracked =
@@ -153,6 +165,16 @@ function sameModel(a: ModelRef | undefined, b: ModelRef | undefined): boolean {
   return a?.provider === b?.provider && a?.modelId === b?.modelId;
 }
 
+/** A successful `propose_complete` result's details, as `pendingCompletion` reads them. */
+function proposedCompletionOf(entry: EntryRecord): ProposeCompleteResult | undefined {
+  if (!ToolResultEntry.is(entry)) return undefined;
+  const message = entry.model?.[0];
+  if (message?.role !== "toolResult") return undefined;
+  if (message.toolName !== PROPOSE_COMPLETE_TOOL_NAME || message.isError) return undefined;
+  const parsed = ProposeCompleteResultSchema.safeParse(message.details);
+  return parsed.success ? parsed.data : undefined;
+}
+
 function addMessages(stats: MessageStats, entry: EntryRecord): MessageStats {
   if (stats.lastEntryId !== undefined && entry.id <= stats.lastEntryId) return stats;
   let { messageCount, lastMessageAt } = stats;
@@ -161,13 +183,15 @@ function addMessages(stats: MessageStats, entry: EntryRecord): MessageStats {
     lastMessageAt =
       lastMessageAt === undefined ? message.timestamp : Math.max(lastMessageAt, message.timestamp);
   }
-  return { messageCount, lastMessageAt, lastEntryId: entry.id };
+  const proposedCompletion = proposedCompletionOf(entry) ?? stats.proposedCompletion;
+  return { messageCount, lastMessageAt, lastEntryId: entry.id, proposedCompletion };
 }
 
 const NO_MESSAGES: MessageStats = {
   messageCount: 0,
   lastMessageAt: undefined,
   lastEntryId: undefined,
+  proposedCompletion: undefined,
 };
 
 export function createThreadProjection({
@@ -515,6 +539,7 @@ export function createThreadProjection({
         messageCount: counted.messageCount,
         lastActivityAt: Math.max(row.doc.createdAt, counted.lastMessageAt ?? 0),
         model: models.get(id),
+        proposedCompletion: counted.proposedCompletion,
       };
     },
     threads() {

@@ -297,6 +297,18 @@ export const CleanupFeatureRequestSchema = z.object({
 });
 export type CleanupFeatureRequest = z.infer<typeof CleanupFeatureRequestSchema>;
 
+/**
+ * POST /threads/:id/resolve-integration (FR-M2 "I resolved it"): commit the node's open merge in
+ * the feature's integration worktree. 404 `not_found` when the node has no integration conflict;
+ * 409 `conflict` naming the files still unmerged. On success the node leaves Needs you.
+ */
+export const ResolveIntegrationRequestSchema = z.object({ requestId: RequestIdSchema });
+export type ResolveIntegrationRequest = z.infer<typeof ResolveIntegrationRequestSchema>;
+
+/** The integration merge commit on the feature branch. */
+export const ResolveIntegrationResponseSchema = z.object({ sha: z.string().min(1) });
+export type ResolveIntegrationResponse = z.infer<typeof ResolveIntegrationResponseSchema>;
+
 // ---- roots ----
 
 /** GET /roots?projectId=. `projectId` is optional until every root has one (loop factory FR-P4). */
@@ -1169,6 +1181,14 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: CleanupFeatureRequestSchema,
     response: CleanupFeatureResultSchema,
+  },
+  resolveIntegration: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/resolve-integration",
+    params: ThreadParamsSchema,
+    body: ResolveIntegrationRequestSchema,
+    response: ResolveIntegrationResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

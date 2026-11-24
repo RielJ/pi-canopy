@@ -1,6 +1,6 @@
 /**
  * The feature-merge server feature (loop factory FR-M2 to FR-M5): `POST /roots/:id/merge-feature`,
- * `POST /roots/:id/cleanup`, and the `canopy-feature-merge` extension with `merge_feature` and
+ * `POST /roots/:id/cleanup`, `POST /threads/:id/resolve-integration`, and the `canopy-feature-merge` extension with `merge_feature` and
  * `cleanup_feature`. The service is in `feature-merge.ts`, the git steps in `feature-git.ts`.
  *
  * Wiring (done by `app/run-server.ts`, not here):
@@ -174,6 +174,17 @@ export function createFeatureMergeFeature({
             keep: body.keep ?? false,
           });
           return isFailure(result) ? failureResponse(result) : c.json(result);
+        },
+      );
+      // FR-M2 "I resolved it": 404 with no open conflict, 409 naming the files still unmerged.
+      const resolve = apiRoutes.resolveIntegration;
+      api.post(
+        resolve.path,
+        zValidator("param", resolve.params, (r) => (r.success ? undefined : badRequest(r.error))),
+        zValidator("json", resolve.body, (r) => (r.success ? undefined : badRequest(r.error))),
+        async (c) => {
+          const result = await service.resolveIntegration(c.req.valid("param").id);
+          return "kind" in result ? failureResponse(result) : c.json({ sha: result.sha });
         },
       );
     },
