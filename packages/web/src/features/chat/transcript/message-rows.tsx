@@ -15,6 +15,7 @@ import { Fragment, memo, type ReactNode } from "react";
 import { InlineImages } from "../content/inline-images";
 import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
+import { formatDuration, thinkingTitle } from "./thinking";
 import { ToolBlock } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -47,15 +48,28 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
   );
 });
 
-function Thinking({ text }: { text: string }) {
+/**
+ * FR-30a: a thinking block, collapsed to its title (its first bold line or heading) and how long
+ * the response took. Durable keeps no timing per block, so the time is the whole response's.
+ */
+function Thinking({ text, durationMs }: { text: string; durationMs?: number }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group flex min-h-8 items-center gap-1.5 rounded-md text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <ChevronRightIcon
           aria-hidden
-          className="size-3.5 transition-transform group-data-[state=open]:rotate-90"
+          className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90"
         />
-        Thinking
+        <span className="min-w-0 truncate">{thinkingTitle(text)}</span>
+        {durationMs === undefined ? null : (
+          <span
+            className="shrink-0 tabular-nums"
+            title={`The response took ${formatDuration(durationMs)}`}
+          >
+            <span aria-hidden>· </span>
+            {formatDuration(durationMs)}
+          </span>
+        )}
       </CollapsibleTrigger>
       <CollapsibleContent className="mt-1 border-l-2 pl-3 text-xs whitespace-pre-wrap text-muted-foreground">
         {text}
@@ -72,10 +86,13 @@ export function AssistantParts({
   content,
   results,
   streaming = false,
+  durationMs,
 }: {
   content: readonly AssistantPart[];
   results: ReadonlyMap<string, ToolResultMessage>;
   streaming?: boolean;
+  /** How long the response took, shown on its thinking blocks. */
+  durationMs?: number;
 }) {
   const lastText = content.findLastIndex((part) => part.type === "text");
   return content.map((part, index) => {
@@ -85,7 +102,9 @@ export function AssistantParts({
           <Markdown key={index} text={part.text} streaming={streaming && index === lastText} />
         );
       case "thinking":
-        return part.thinking === "" ? null : <Thinking key={index} text={part.thinking} />;
+        return part.thinking === "" ? null : (
+          <Thinking key={index} text={part.thinking} durationMs={durationMs} />
+        );
       case "toolCall":
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
@@ -157,7 +176,7 @@ export const AssistantRow = memo(function AssistantRow({
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3" data-role="assistant">
-      <AssistantParts content={message.content} results={results} />
+      <AssistantParts content={message.content} results={results} durationMs={message.durationMs} />
       <UsageFooter message={message} />
     </article>
   );

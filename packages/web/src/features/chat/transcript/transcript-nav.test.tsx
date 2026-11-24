@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTranscriptNav } from "./transcript-nav";
+import { createTranscriptNav, withRowIndexes } from "./transcript-nav";
 
 /** jsdom has no layout: each element reports the box set here, by test id. */
 const boxes = new Map<string, number>();
@@ -58,5 +58,26 @@ describe("createTranscriptNav", () => {
     // The row comes into the rendered range first, then the page moves to the heading.
     expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 1 }));
     expect(scroll).toHaveBeenLastCalledWith({ top: 640 + 1000 - 20 - 8 });
+  });
+
+  it("scrolls by row index when activity groups hold several rows (FR-30a)", () => {
+    const scrollToIndex = vi.fn<VirtuosoHandle["scrollToIndex"]>();
+    const handle: VirtuosoHandle = {
+      autoscrollToBottom: vi.fn<VirtuosoHandle["autoscrollToBottom"]>(),
+      getState: vi.fn<VirtuosoHandle["getState"]>(),
+      scrollBy: vi.fn<VirtuosoHandle["scrollBy"]>(),
+      scrollIntoView: vi.fn<VirtuosoHandle["scrollIntoView"]>(),
+      scrollTo: vi.fn<VirtuosoHandle["scrollTo"]>(),
+      scrollToIndex,
+    };
+    // Rows 1-4 are one group: item 1. Row 5 is item 2.
+    const itemOfRow = [0, 1, 1, 1, 1, 2];
+    const nav = createTranscriptNav();
+    nav.attach(withRowIndexes(handle, (row) => itemOfRow[row] ?? row));
+
+    nav.scrollToRow(5);
+    expect(scrollToIndex).toHaveBeenLastCalledWith(expect.objectContaining({ index: 2 }));
+    nav.scrollToRow(3);
+    expect(scrollToIndex).toHaveBeenLastCalledWith(expect.objectContaining({ index: 1 }));
   });
 });
