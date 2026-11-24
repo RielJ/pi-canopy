@@ -45,6 +45,11 @@ import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
 import { createInstallsAddMockState, installsAddHandlers } from "./installs-add-mock";
 import {
+  addManagedFixtures,
+  createInstallsManageMockState,
+  installsManageHandlers,
+} from "./installs-manage-mock";
+import {
   dependsOnGraphPatch,
   dependsOnRejection,
   lineageHandlers,
@@ -63,6 +68,11 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
    * {@link MOCK_ROOT_PROJECTS}, which gives `p-ship` the sample `root-docs`.
    */
   rootProjects?: Record<string, string>;
+  /**
+   * Seed Settings with pi-canopy-installed skills and packages (Update, Uninstall, restart banner).
+   * The dev mock app turns it on; tests opt in, so plain settings tests keep their rows.
+   */
+  managedInstalls?: boolean;
   signedIn?: boolean;
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
@@ -245,6 +255,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pulls: [],
     ...projectsMockState(options),
   };
+  if (options.managedInstalls === true) addManagedFixtures(state.settings);
   const rootProjects = options.rootProjects ?? MOCK_ROOT_PROJECTS;
   const projectOfRoot = (rootId: string) => rootProjects[rootId] ?? MOCK_PROJECT_ID;
   const inProject = (projectId: string | undefined, rootId: string) =>
@@ -679,6 +690,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...improveHandlers({ improve: options.improve, state, wait }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(createInstallsAddMockState()),
+    ...installsManageHandlers(createInstallsManageMockState(state.settings)),
   ];
 
   return {

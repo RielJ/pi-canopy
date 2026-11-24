@@ -38,20 +38,6 @@ describe("the mock's handler list", () => {
   it("lists the routes the mock answers", () => {
     const keys = new Set(handlers.filter(isMockRouteHandler).map(keyOf));
     const missing = routes.filter((route) => !keys.has(route.key)).map((route) => route.name);
-    expect(missing).toEqual([
-      "graph",
-      "compact",
-      "deleteThread",
-      "diff",
-      "next",
-      "listPlans",
-      // Install spec routes: the inst-web-manage mock answers these once wired.
-      "checkInstallUpdates",
-      "previewInstallUpdate",
-      "applyInstallUpdate",
-      "uninstall",
-      "restartStatus",
-      "restartServer",
-    ]);
+    expect(missing).toEqual(["graph", "compact", "deleteThread", "diff", "next", "listPlans"]);
   });
 });

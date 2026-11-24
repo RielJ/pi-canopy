@@ -47,6 +47,7 @@ export async function startMockWorker(): Promise<void> {
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],
+    managedInstalls: true,
     latencyMs: 300,
     fakeReplies: { stepMs: 60 },
     // Long enough to see a build's queued bubble (W7.2) before it starts.
