@@ -8,6 +8,7 @@
 import { DEFAULT_SKILL_ENABLED } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
 import type { DetectedSkill, Detection } from "./detect";
+import type { SeenSkill } from "./last-seen";
 
 /** Effective on/off switches for one project, keyed by skill name. */
 export type SkillSwitches = { readonly skills: Readonly<Record<string, boolean>> };
@@ -53,7 +54,7 @@ export function skillViews({
 }: {
   catalog: SkillCatalog;
   switches: SkillSwitches;
-  lastSeen: ReadonlyMap<string, DetectedSkill>;
+  lastSeen: ReadonlyMap<string, SeenSkill>;
 }): SkillView[] {
   const present = catalog.skills.map((skill): SkillView => ({
     name: skill.name,
