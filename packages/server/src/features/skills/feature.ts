@@ -12,8 +12,10 @@
  * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension.
  */
 import { homedir } from "node:os";
+import type { Extension } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type ListSkillsResponse } from "@pi-canopy/shared/api/endpoints";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -25,6 +27,7 @@ import {
   skillViews,
 } from "./catalog";
 import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
+import { createSkillsExtension } from "./section";
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -39,6 +42,12 @@ export type SkillsFeatureOptions = {
 };
 
 export type SkillsFeature = ServerFeature & {
+  /**
+   * The `canopy-skills` extension: the `skills` section (enabled skills of the thread's project,
+   * one snapshot per run) and the `afterRun` hook that ends the snapshot. Pass it to the runs
+   * feature as `skillsExtension`.
+   */
+  readonly extension: Extension;
   /**
    * Every skill of a project, read from disk now, switches applied (`enabled`). `undefined`, or
    * an id the registry does not know: global skills and global switches only.
@@ -68,10 +77,17 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     projectPath: string | undefined,
   ): Promise<SkillCatalog> {
     const detection = detectSkills(skillDirs({ homeDir, projectPath }));
-    const seen = lastSeen.get(projectId ?? "") ?? new Map<string, DetectedSkill>();
+    const key = projectId ?? projectPath ?? "";
+    const seen = lastSeen.get(key) ?? new Map<string, DetectedSkill>();
     for (const skill of detection.skills) seen.set(skill.name, skill);
-    lastSeen.set(projectId ?? "", seen);
+    lastSeen.set(key, seen);
     return applySwitches(detection, await switchesFor(projectId));
+  }
+
+  async function catalogForRoot(rootId: string, root: ThreadDoc): Promise<SkillCatalog> {
+    const project = await options.projectFor?.(rootId);
+    if (project !== undefined) return catalogAt(project.id, project.path);
+    return catalogAt(undefined, root.repo?.path);
   }
 
   async function skillCatalog(projectId: string | undefined): Promise<SkillCatalog> {
@@ -83,6 +99,7 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
 
   return {
     name: "skills",
+    extension: createSkillsExtension({ catalogForRoot }),
     skillCatalog,
     routes({ api }) {
       const route = apiRoutes.listSkills;
