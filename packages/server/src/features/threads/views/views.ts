@@ -11,12 +11,12 @@ import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings } from "../run-settings";
 
-function isLive(thread: ProjectedThread): boolean {
+export function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;
 }
 
 /** Archive hides a thread and its subtree (spec §3): archived itself or under an archived ancestor. */
-function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread): boolean {
+export function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread): boolean {
   const seen = new Set<string>();
   let current: ProjectedThread | undefined = thread;
   while (current !== undefined && !seen.has(current.id)) {
@@ -32,7 +32,7 @@ function isArchivedInTree(projection: ThreadProjection, thread: ProjectedThread)
  * Newest activity first; ties by newest creation, then by newest id (ids are increasing decimal
  * strings), so the order is total.
  */
-function byLastActivity<T extends { lastActivityAt: number; createdAt: number; id: string }>(
+export function byLastActivity<T extends { lastActivityAt: number; createdAt: number; id: string }>(
   a: T,
   b: T,
 ): number {
@@ -47,7 +47,7 @@ function activityOf(thread: ProjectedThread) {
   return { id: thread.id, createdAt: thread.doc.createdAt, lastActivityAt: thread.lastActivityAt };
 }
 
-function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
+export function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
   const status = projection.status(id);
   if (status === undefined) throw new Error(`thread ${id} left the projection`);
   return status;

@@ -15,6 +15,7 @@ import {
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
+  type TrackerResponse,
   type PatchThreadResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import {
@@ -58,6 +59,7 @@ import { effectiveSettings } from "./run-settings";
 import { createSuggestTagsTool } from "./tags/suggest-tags";
 import { editTags } from "./tags/tag-edits";
 import { registerTagRoutes } from "./tags/tag-routes";
+import { listTracker } from "./views/tracker";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
@@ -303,6 +305,19 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           return c.json({
             threads: listThreads(built, query, globalSettings()),
           } satisfies ListThreadsResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.tracker.path,
+        zValidator("query", apiRoutes.tracker.query, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          return c.json({
+            rows: listTracker(built, c.req.valid("query")),
+          } satisfies TrackerResponse);
         },
       );
 
