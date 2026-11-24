@@ -319,6 +319,28 @@ describe("POST /threads/:id/side-quest (W4)", () => {
     const forks = await harness.snapshot(ForksDocs, conversationId, ctx);
     expect(forks?.groups[0]?.branchIds).toEqual([forkId, questId]);
   });
+
+  it("takes a given brief as is and asks no writer (W13.3)", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const { harness } = booted.server;
+    const projection = booted.threads.projection();
+    const branches = createBranchService({ harness, projection, context: ctx });
+    const result = await branches.sideQuest({
+      parentId: rootId,
+      requestId: "s-brief",
+      title: "Fix it",
+      brief: "Fix it\n\nThe whole text.",
+    });
+    if (result.kind !== "created") throw new Error(`not created: ${result.kind}`);
+    await vi.waitFor(() => expect(projection.thread(result.threadId)).toBeDefined());
+    expect(projection.thread(result.threadId)?.doc).toMatchObject({
+      kind: "side_quest",
+      lifecycle: "draft",
+      brief: "Fix it\n\nThe whole text.",
+    });
+    expect(await harness.snapshot(SideQuestBriefs, result.threadId, ctx)).toBeUndefined();
+  });
 });
 
 describe("POST /threads/:id/branches (Add branch, FR-11)", () => {

@@ -17,8 +17,11 @@ export type CreateRootResult =
   | { readonly kind: "existing"; readonly rootId: string }
   | { readonly kind: "repo_invalid"; readonly message: string };
 
+/** `system` marks the one Improve root (W13.1); `POST /roots` never sets it. */
+export type CreateRootInput = CreateRootRequest & { readonly system?: "improve" };
+
 export type RootService = {
-  createRoot(input: CreateRootRequest): Promise<CreateRootResult>;
+  createRoot(input: CreateRootInput): Promise<CreateRootResult>;
 };
 
 export function createRootService({
@@ -32,7 +35,7 @@ export function createRootService({
   context: Context;
   now?: () => number;
 }): RootService {
-  async function createOnce(input: CreateRootRequest): Promise<CreateRootResult> {
+  async function createOnce(input: CreateRootInput): Promise<CreateRootResult> {
     const earlier = await harness.snapshot(RootRequests, input.requestId, context);
     if (earlier !== undefined) return { kind: "existing", rootId: earlier.threadId };
 
@@ -60,6 +63,7 @@ export function createRootService({
             dropReason: null,
             createdAt: now(),
             repo: check.repo,
+            ...(input.system === undefined ? {} : { system: input.system }),
           };
           await tx.doc(ThreadDocs, threadId, row);
           await tx.doc(RootRequests, input.requestId, { threadId });
