@@ -7,9 +7,10 @@ Spec: `.plans/pi-canopy-spec.md`. Project skills: `.agents/skills/`.
 Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`, `stores/`, or `components/` folders for feature code.
 
 - Put feature code in `packages/<pkg>/src/features/<name>/`: its routes, documents, tools, hooks, components, store, and colocated `*.test.ts(x)`.
-- Import another feature only through its `features/<name>/index.ts`. Never import a file inside another feature.
+- When a feature folder passes about 15 non-test files, split it into sub-feature folders named for what the code does (`chat/composer/`, `threads/forks/`). Never by type: no `components/`, `hooks/`, `lib/` or `tests/` inside a feature. Tests stay next to the file they test.
+- No barrel files. Do not create `index.ts` files that re-export, and do not add `export *`. Import the file that defines the symbol: `@/features/chat/composer/composer`, `@pi-canopy/shared/threads/thread`.
 - `app/` composes features. `lib/` and `components/ui/` (shadcn) hold code with no feature knowledge and never import from `features/`.
-- Use the `@/*` alias (`./src/*`) across folders. Sibling files inside one feature may import relatively, and so may files in the same folder. oxlint rejects `../` outside features, `../` that leaves a feature, absolute paths (`/…`, `file:`, `~/`, `C:\`), bare `src/…` or `packages/…`, and relative imports into another package (use `@pi-canopy/shared`).
+- Use the `@/*` alias (`./src/*`) across features. Files inside one feature may import each other relatively, including `../` between its sub-folders. oxlint rejects import cycles, `../` that leaves a feature, absolute paths (`/…`, `file:`, `~/`, `C:\`), bare `src/…` or `packages/…`, and relative imports into another package.
 - Exception: `packages/shared` uses relative imports only. It is consumed as source, so `@/` there resolves against the importing package (oxlint enforces this).
 
 ## Libraries over hand-rolled code

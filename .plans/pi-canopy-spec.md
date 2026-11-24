@@ -32,7 +32,7 @@ pi-canopy rebuilds this on **Pi Durable** (`@earendil-works/pi-durable`), which 
 
 ### Non-goals (v1)
 
-- The Next, Tasks, Tracker, and Improve tabs. The data model must not preclude them; see §11.
+- The Tasks tab. The data model must not preclude it; see §11. (Next and Tracker are W11; Improve is W13.)
 - Multiple user accounts, roles, or shared hosting.
 - Pushing branches, opening PRs, or merging into the base branch. The app never runs `git push`.
 - Mobile-optimised layout beyond "usable on a tablet".
@@ -52,7 +52,7 @@ Single user (the owner), possibly on several devices or browser tabs at once.
 ### W2 — Discuss
 
 1. The user sends messages in a thread. Discuss runs start at once (no queue) and stream into every open client.
-2. The agent may call `propose_threads` to suggest branches. Each proposal becomes a DRAFT branch in the thread's current open fork group (one is created if none exists).
+2. The agent may call `propose_threads` to suggest branches. The proposal appears in the chat as a plan card (W12). No branch exists until the user presses **Launch**.
 
 ### W3 — Fork a conversation
 
@@ -81,7 +81,7 @@ Single user (the owner), possibly on several devices or browser tabs at once.
 ### W7 — Build
 
 1. **Build** in the composer sends the message in build mode and switches the thread to build mode.
-2. The thread enters the build queue (FIFO, global cap, default 2) and shows "Queued #n".
+2. The thread enters the build queue (FIFO, global cap, default 2) and shows "Queued #n". While it waits, the chat shows the queued message as a dimmed user bubble with "Queued #n · Starts when a worktree is free" and **Cancel**, instead of "No messages yet." The bubble becomes the normal first message when the run starts. Cancel removes the message from the queue.
 3. When dequeued, the server prepares a worktree (§6.6) and the coding agent runs there with read/write/edit/bash.
 4. The agent commits to `pi-canopy/<thread-slug>`. The chat view shows the branch, the commits, and a diff against the start point.
 
@@ -135,8 +135,66 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
    - In assistant replies, inline code that looks like a file path is a link, styled in the accent colour on the inline-code chip. "Looks like a path": contains `/` and its last segment has an extension, or is a bare file name with a known source extension (`auth.ts`, `README.md`). A `:12`, `:12-20` or `#L12` suffix selects lines. Code blocks and user messages are not linked.
    - In tool rows, the path argument of `read`, `edit` and `write` is a link the same way.
    - Clicking opens the **file viewer**: a right-side panel on desktop, a full-screen sheet on phones. It shows the repo-relative path, Copy path, syntax highlighting (the transcript's Shiki setup) with line numbers, and scrolls to and highlights the selected lines. Escape closes it and focus returns to the link.
-   - `GET /threads/:id/files?path=` resolves the path against the directory the thread's tools use: the build worktree if the thread has one, else the root's repo. Exact repo-relative match first. Otherwise, a unique suffix match over the repo's tracked and untracked, not-ignored files (so `maps/02-words.sexp` resolves). Several matches return 409 `ambiguous` with the candidates, which the viewer lists. Nothing matches: 404, and the viewer says so.
+   - `GET /threads/:id/files?path=` resolves the path against the directory the thread's tools use: the build worktree if the thread has one, else the root's repo. A build thread whose worktree was removed reads from its branch (`git show <branch>:<path>`, suffix matches over `git ls-tree -r <branch>`). If the branch is gone too, it reads the root's repo and the response carries `source: "root"`, so the viewer shows "Showing the current version; this thread's branch no longer exists." Exact repo-relative match first. Otherwise, a unique suffix match over the repo's tracked and untracked, not-ignored files (so `maps/02-words.sexp` resolves). Several matches return 409 `ambiguous` with the candidates, which the viewer lists. Nothing matches: 404, and the viewer says so.
    - Read-only. Refused: paths that leave the directory (`..`, absolute paths outside it, symlinks pointing outside), anything under `.git/`, and the config and secret paths of §8. Files over 512 KB return the first 512 KB with `truncated: true`. Binary files return `binary: true` and no content.
+8. **Copy and download in the transcript**:
+   - Every code block in a reply has a Copy button in its header, next to the language label. It's always visible, not only on hover, so it works on touch screens. After a click, it shows "Copied" with a check for 2 seconds, and a screen reader announces it. It copies the raw code, not the highlighted markup and not the line numbers.
+   - `bash` tool rows have Copy for the command, and Copy for the output once the row is expanded.
+   - Images (attachments in messages, images in tool results, and Markdown images in replies) have **Copy image** and **Download**. They're in the full-size viewer's header, and on desktop also on the thumbnail when it has hover or focus. Copy image writes `image/png` to the clipboard and converts other formats to PNG first. When the browser can't write images to the clipboard, the button is hidden. Download saves the original bytes as `image-<n>.<ext>`, with the extension taken from the MIME type.
+
+### W11 — Tracker and Next (reference screenshot, 2026-11-25)
+
+Two pages over the same thread data. Both are views: they add no new thread state except tags (FR-11a).
+
+1. **Tracker** (`/tracker`): every thread, across all roots, as a flat list. One row per thread:
+   - Short id in monospace (`84a3`): the shortest prefix of the thread id, at least 4 characters, that is unique among all threads. The server computes it and sends it as `shortId`.
+   - Title, one line, truncated with an ellipsis. The full title is in the row's accessible name.
+   - A meta line, dot-separated: the root title (only when showing all roots), then the tags, then `waits on <shortId>, <shortId>` for dependencies that are not Done. Each short id in `waits on` is a link that scrolls to and highlights that row.
+   - The status chip (FR-12 label and tone), right-aligned.
+   - A **Show in graph** icon button (44 px hit area, `aria-label` "Show <title> in graph") that opens the graph focused on the thread, like **Lineage & graph**.
+   - Clicking the row opens the chat.
+   - Filtering reuses the W8 filter (text, status groups, mode, Hide settled), the root dropdown, and a tag filter. All of it lives in the URL in the same format as the graph, so switching between Graph and Tracker keeps the filter.
+   - Sort: by status rank (FR-12 order), then by last activity, newest first. A sort menu also offers Last activity and Created.
+   - Below `md`, the status chip moves under the meta line and the graph button stays on the right.
+   - Empty state: "No threads yet" with a **New root** button. With a filter that matches nothing: "No threads match" with **Clear filter**.
+2. **Next** (`/next`): what needs the user, ranked. Rows use the Tracker row layout. A row is shown when the thread is `Needs you`, `Failed`, or `Behind dep`, when it has a pending plan (W12), or when it is `Ready` and not auto-start. Groups, in this order, each oldest first by last activity:
+   1. Needs you. The meta line shows the first line of the last assistant message, or the recorded merge conflict.
+   2. Failed. The meta line shows the failure reason.
+   3. Behind dep. The meta line names the dependency that moved.
+   4. Plan to review. The meta line shows "Plan: N branches". The row opens the chat scrolled to the plan card.
+   5. Ready. The row has a **Start** button.
+   - Empty state: "Nothing needs you." with a link to the Tracker.
+3. **Nav:** the main nav gets **Next** (with a badge counting its rows) and **Tracker**, using the existing badge style. Improve is added by W13. Tasks stays out (§2).
+4. **Tags** (FR-11a) show on Tracker and Next rows, in the chat header, and in the graph filter. In the chat header, tags are editable: an input with autocomplete from existing tags. Agent suggestions show as dashed chips with a `+`. Clicking one accepts it, and its `×` dismisses it.
+
+### W12 — Plans (reference screenshot, 2026-11-25)
+
+1. `propose_threads` (FR-15) creates a **pending plan**, not threads. The tool result tells the agent: "Plan shown to the user. Branches are created only if they press Launch." The agent then ends its turn.
+2. The plan renders in the chat at the tool call as a card. For each branch, the card shows its title as a heading, the brief as Markdown (with file links, W10.7), and the mode, dependencies and tags. Under the last branch is the action row:
+   - **Launch N branches** (primary). It creates the N branches in the thread's open fork group in one request, with the plan's titles, briefs, modes, dependencies and tags, and sets `autoStart` on each. Branches whose dependencies are all Done start at once: their brief is sent as the first message, and build branches enter the build queue. The rest show `Waiting on sibling` and start by themselves when they become Ready (FR-12a). The label uses the right plural ("Launch 1 branch").
+   - **Edit plan**. It turns the card into an editor. For each branch you can edit the title, brief, mode, dependencies and tags, and you can remove the branch. You can also add a branch. Dependencies can point at other branches in the plan or at existing live threads in the root (FR-11). **Save** keeps the plan pending; **Cancel** reverts. Launch is disabled while the editor has unsaved changes.
+   - **Discard** (text button). The card collapses to "Plan discarded (N branches)" with **Restore**. Nothing else changes.
+   - After Launch, the card collapses to "Launched N branches" and lists each branch with its live status chip. Each one links to its chat.
+   - A plan can be launched once. A second Launch with the same `requestId` returns the first result (idempotent). A Launch from another tab after the first one returns 409, and the card shows the launched state.
+3. A thread can have several pending plans. Each one is independent. Pending plans count toward Next (W11.2).
+4. Split with AI (W10.4) keeps creating drafts directly, because the user already asked for the split in the dialog.
+5. **Thread links in replies.** A Markdown link whose target is a thread route (`/r/<rootId>/t/<threadId>`) or `thread:<shortId>` renders as an orange underlined in-app link with the thread title as its tooltip, and opens that chat. `canopy_context` (FR-19) lists the short ids of the threads it names, so the agent can link them. A link to a deleted or unknown thread renders as plain text with a "not found" tooltip.
+
+### W13 — Improve (reference screenshots, 2026-11-25)
+
+Improve is where the user asks pi-canopy to change itself. Each request becomes an ordinary thread that works on pi-canopy's own repository.
+
+1. **The Improve root.** The server keeps one root marked `system: "improve"`, titled "Improve". Its repo path is `improve.repoPath` from `config.json`. When that key is unset, the server uses the git top level of its own source directory, if that directory is in a git checkout. The root is created on the first Start, with the checkout's current branch as its base. It is a normal root: its threads show in Graph, Tracker, Chats and Next, and the graph root filter can hide it.
+2. **Not configured.** If there is no repo path (for example, pi-canopy was installed from npm), the Improve page shows "Point Improve at a pi-canopy checkout" with a path input. The path is validated like `POST /roots` (FR-1) and saved to `improve.repoPath`.
+3. **The Improve page** (`/improve`):
+   - At the top, a multi-line composer that accepts images like the chat composer (FR-34), a mode toggle (Build by default, or Discuss), and a **Start** button. Cmd/Ctrl+Enter starts.
+   - Start creates a side quest of the Improve HEAD. Its title is the first line of the text, cut to 80 characters. Its brief and first message are the full text with the images. A Build request enters the build queue, so it shows `Queued` until a worktree is free. The page then opens the new thread.
+   - Below the composer, the Improve threads, newest activity first. Each row shows the title (1-line clamp), `N messages`, and the status chip. Done and Dropped threads are listed after the rest, dimmed.
+   - Empty state: "Nothing to improve yet. Describe a change above."
+4. **An Improve chat** (`/improve/t/:threadId`) is the normal chat view (W10) inside the Improve tab. The header has a back arrow to `/improve`, the title, and the meta line `<model> · <Build|Discuss> · <status>`. The same thread also opens at its root route (`/r/:rootId/t/:threadId`).
+5. **Nav:** **Improve** comes after Tracker. Its badge counts Improve threads that are Running, Queued, or Needs you.
+6. **Applying a change.** Improve uses the normal build and completion flow (§12). pi-canopy never restarts itself. After a Build thread's branch is merged into the base branch, the thread shows "Restart pi-canopy to use this change."
+7. **Agent context.** `canopy_context` (FR-19) tells an Improve thread that its repo is pi-canopy itself, and gives the repo's `AGENTS.md` path so the agent follows the project's own rules.
 
 ## 4. Functional requirements
 
@@ -161,6 +219,7 @@ Each requirement is testable. IDs are referenced in §10.
 ### Dependencies and status
 
 - **FR-11** A thread has `dependsOn: threadId[]`: any live thread in the same root except itself and its descendants (W10.2). Cycles are rejected at write time. Build merges (§12.4) work for any dependency because a root has one repo. Add branch still offers siblings only.
+- **FR-11a** A thread has `tags: string[]` (user-set) and `suggestedTags: string[]` (from the agent). A tag is lowercase, matches `^[a-z0-9][a-z0-9-]{0,23}$`, and a thread has at most 8. The server normalises input (trims, lowercases, maps spaces to `-`) and rejects anything still invalid. Forks and side quests inherit the parent's `tags`. The agent tool `suggest_tags({ tags })` adds to its own thread's `suggestedTags`, skipping tags already in `tags`. Accepting a suggestion moves it to `tags`; dismissing it removes it and the agent cannot suggest it again for that thread.
 - **FR-12** Status is computed by one pure function, `deriveStatus(thread, graph, runtime)`, and is never stored. Precedence, first match wins:
 
 | Status | Condition |
@@ -181,14 +240,16 @@ Each requirement is testable. IDs are referenced in §10.
 
 `Needs you` and `Behind dep` rank above `Waiting on sibling` because a build thread whose dependencies are still open can hit a merge conflict or fall behind, and the user has to see that.
 
-Dependencies that are dropped, deleted, or missing from the projection are ignored for `Waiting on sibling` and `Ready`: they never block. Ready is only a status; the user still starts the branch.
+Dependencies that are dropped, deleted, or missing from the projection are ignored for `Waiting on sibling` and `Ready`: they never block. Ready is only a status: the user starts the branch, unless it has `autoStart`.
+
+- **FR-12a** A thread with `autoStart` (set by plan Launch, W12) starts by itself when its status becomes `Ready`: the server sends its brief as the first message, exactly once (idempotency key `autostart:<threadId>`), and clears `autoStart`. A build thread enters the build queue. Because dropped and deleted dependencies never block, dropping a dependency can start the dependent. Archiving a thread or editing its first message clears `autoStart`. The check runs when the projection changes and once at boot, so a restart does not miss a start.
 
 - **FR-13** `unblocks N` is the number of distinct threads whose dependencies transitively include this thread and are not Done. It appears on a card only when N > 0 and the thread is not Done. Dropped or deleted threads are not counted and unblock nothing (their `unblocks` is 0), matching FR-12.
 - **FR-14** Each thread's card shows: kind label, status chip, title (2-line clamp), and footer `<mode> · <model short name>` (or `Thread`/`TaskCard` for drafts per the reference), plus `unblocks N`.
 
 ### Agent tools (pi-canopy extension)
 
-- **FR-15** `propose_threads({ threads: [{ title, brief, mode, dependsOnTitles? }] })` creates DRAFT branches in the caller's open fork group and returns their IDs. It is replay-safe: a rerun after a crash finds its earlier output by `api.taskId` and creates no duplicates.
+- **FR-15** `propose_threads({ threads: [{ key, title, brief, mode, dependsOn?: (key | threadId)[], tags? }] })` creates a pending plan (W12) in `canopy.plans` and returns its id. It creates no threads. It is replay-safe: a rerun after a crash finds its earlier plan by `api.taskId` and creates no duplicate.
 - **FR-16** `write_summary({ summary })` is used only in the completion turn. It stores the branch result summary.
 - **FR-17** Discuss mode tools are read-only: `read` and listing/search over the root's repo. No `write`, `edit`, or `bash`.
 - **FR-18** Build mode tools are Pi Durable `CodingTools` (read, write, edit, bash) with cwd set to the thread's worktree.
@@ -199,6 +260,7 @@ Dependencies that are dropped, deleted, or missing from the projection are ignor
 - **FR-20** Discuss runs are not queued. Any number may run at once.
 - **FR-21** Build runs go through a global FIFO queue with a configurable cap (default 2). The queue survives restart. Queue position appears as `Queued #n`.
 - **FR-22** Abort (Esc in the composer, or Drop) aborts the conversation's current run via `conversation.abort()`.
+- **FR-22a** While a run is active, the composer placeholder is "Steer, queue, or interrupt…" and its buttons are **Stop**, then a segmented **Interrupt / Queue / Steer** with Steer as the default (Enter). Steer sends with Pi Durable `whenBusy: "steer"`: the message joins the current run at its next tool-round boundary. Queue sends with `whenBusy: "followUp"`: it starts a new turn after the run ends. Interrupt aborts the run (FR-22) and then sends the message as a new run, under one `requestId`. Waiting messages render as queued rows until they are delivered. Stop only aborts.
 
 ### Git and worktrees
 
@@ -219,6 +281,7 @@ Dependencies that are dropped, deleted, or missing from the projection are ignor
 ### Chat view
 
 - **FR-30** The transcript renders markdown with GFM, code highlighting (Shiki), and tool call blocks (collapsed by default, expandable, with streamed output).
+- **FR-30a** Activity grouping. Four or more tool calls in a row, with no assistant text between them, collapse into one row that counts them by kind ("2 globs, 1 grep, 1 command") followed by the first two targets and `+N` for the rest. Expanding it shows the individual tool blocks. Three or fewer stay as individual blocks. A thinking block renders as a collapsed row with its title (the first bold line or heading of the thinking text, else "Thinking") and its duration. While a run is active, a running count ("9 tool calls") shows under the activity.
 - **FR-31** The outline sidebar lists the thread's messages and their markdown headings, scroll-synced, with "↓ Latest".
 - **FR-32** Each assistant message footer shows model, input tokens, cache write, cache read, output tokens (from pi-durable usage).
 - **FR-33** The chat list shows title, message count, and chips (`Branch` for non-roots, plus status). It is sorted by last activity.
@@ -253,8 +316,29 @@ type ThreadDoc = {
   dropReason: string | null;
   createdAt: number;
   repo?: { path: string; baseBranch: string; baseSha: string }; // heads only
+  system?: "improve";          // W13: the one Improve root (heads only)
   build?: { branch: string; worktree: string; startSha: string; headSha?: string; commits?: string[] };
   deletedAt?: number;
+  tags: string[];              // FR-11a; rows written before W11 read as []
+  suggestedTags: string[];
+  dismissedTags: string[];     // never suggested again
+  autoStart: boolean;          // FR-12a
+  planId?: string;             // set when created by plan Launch
+};
+```
+
+`canopy.plans` (session-scoped doc family keyed by plan id):
+
+```ts
+type PlanDoc = {
+  threadId: string;            // the thread whose agent proposed it
+  entryId: string;             // the tool-call entry the card renders at
+  taskId: string;              // replay key for propose_threads
+  state: "pending" | "launched" | "discarded";
+  branches: { key: string; title: string; brief: string; mode: "discuss" | "build"; dependsOn: string[]; tags: string[] }[];
+  launched?: { requestId: string; threadIds: Record<string, string> }; // key → thread id
+  createdAt: number;
+  updatedAt: number;
 };
 ```
 
@@ -286,16 +370,23 @@ The server keeps an in-memory **graph projection** (`Map<threadId, ThreadDoc>` +
 | POST | `/roots` | Create root `{ title, repoPath, baseBranch?, message? }` |
 | GET | `/threads?rootId=&archived=` | Flat thread list (chat list) |
 | GET | `/graph?rootId=` | Graph projection: nodes + edges + derived status |
-| POST | `/threads/:id/messages` | Send `{ text, mode?, requestId }` |
+| POST | `/threads/:id/messages` | Send `{ text, mode?, requestId, whenBusy?: "steer" \| "followUp" \| "interrupt" }` (FR-22a; default `steer`) |
 | POST | `/threads/:id/fork` | `{ anchorEntryId?, title }` |
 | POST | `/threads/:id/side-quest` | `{ title, instruction? }` |
 | POST | `/threads/:id/branches` | Add branch (draft) `{ title, brief, mode, dependsOn? }` |
 | POST | `/threads/:id/complete` | Start the completion turn; `{ summary }` confirms an edited summary |
 | POST | `/threads/:id/drop` | `{ reason? }` |
 | POST | `/forks/:groupId/cancel` | Cancel fork group |
-| PATCH | `/threads/:id` | Title, dependsOn, archived, run settings |
+| PATCH | `/threads/:id` | Title, dependsOn, archived, run settings, tags, accept or dismiss a suggested tag, autoStart |
+| GET | `/plans?threadId=&state=` | Plans for a thread, or pending plans for Next |
+| PATCH | `/plans/:id` | Edit a pending plan's branches |
+| POST | `/plans/:id/launch` | Create and start the branches (W12) |
+| POST | `/plans/:id/discard` | Discard; `/restore` undoes it |
 | POST | `/threads/:id/compact` | `{ instructions? }` |
 | POST | `/threads/:id/abort` | Abort the current run |
+| GET | `/improve` | `{ repoPath: string \| null, rootId: string \| null }` (W13) |
+| PUT | `/improve/config` | `{ repoPath }`; validated like `POST /roots` (W13.2) |
+| POST | `/improve` | Start `{ text, images?, mode?, requestId }`: creates the Improve root if needed, then the thread and its first message; returns `{ threadId }` (W13.3) |
 | DELETE | `/threads/:id` | Delete the subtree (requires `{ confirm: title }`) |
 | GET | `/threads/:id/diff` | Build diff against the start point |
 | GET | `/models` | Models available from auth.json credentials |
@@ -313,7 +404,7 @@ Server → client:
 
 ### 5.6 Frontend routes
 
-`/` → Graph (all roots) · `/chats` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#ott=<one-time-token>`.
+`/` → Graph (all roots) · `/chats` · `/next` · `/tracker` · `/improve` · `/improve/t/:threadId` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#ott=<one-time-token>`.
 
 ## 6. Architecture and implementation constraints
 
@@ -352,16 +443,19 @@ pi-canopy/
 
 **Feature folders.** Code is grouped by feature, not by type. Each `features/<name>/` holds everything that feature needs: routes, documents, tools, hooks, components, store, and tests (colocated `*.test.ts(x)`).
 
-- A feature exposes its public API through `features/<name>/index.ts`. Other features import only from that file, never from a feature's inner files.
+- **No barrel files** (decided 2026-11-24). There is no `index.ts` that re-exports a feature, and `packages/shared` has no root `export *`. Every import names the file that defines the symbol: `@/features/chat/composer/composer`, not `@/features/chat`. Features may import each other's files directly; there is no enforced public API.
+- **Sub-feature folders.** When a feature grows, split it by what the code does, not by file type: `chat/composer/`, `chat/transcript/`, `threads/forks/`, `threads/lifecycle/`. Never `components/`, `hooks/`, `lib/` or `tests/` inside a feature. Tests stay next to the file they test. `just check` warns (does not fail) when a folder holds more than 15 non-test files.
 - `app/` composes features. `lib/` and `components/ui/` hold code with no feature knowledge and never import from `features/`.
-- Each package uses the `@/*` → `./src/*` path alias. Inside a feature, sibling files may use relative imports.
-- oxlint `no-restricted-imports` enforces the boundary: it rejects `@/features/*/*` deep imports and relative imports that leave the current feature.
+- Each package uses the `@/*` → `./src/*` path alias. Inside one feature, files may import each other relatively, including `../` between its sub-folders.
+- `packages/shared` is imported through subpaths of its `exports` map, which maps `./*` to `./src/features/*.ts`: `@pi-canopy/shared/threads/thread` is `src/features/threads/thread.ts`. Inside `shared`, imports stay relative.
+- oxlint enforces: `import/no-cycle` (no circular imports), `lib/` and `components/ui/` never import `features/`, no `../` that leaves a feature, no relative imports into another package.
 
 ### 6.2 Tooling
 
 - Node 24 LTS via fnm. pnpm workspaces (`pnpm-workspace.yaml`, `pnpm-lock.yaml`).
 - Lint: **oxlint**. Format: **oxfmt**. No Biome or ESLint/Prettier.
 - Tests: **Vitest** (server, shared, web units). Playwright for E2E is a stretch goal for v1.
+- Timing budgets (AC-9, the 500-node layout budget, AC-10) run in `just bench`, a separate Vitest run with nothing else on the machine's test slots. `pnpm test` excludes them, because they fail under full-suite load. `just bench` runs once before each merge, next to `just check`.
 - TypeScript strict. Zod schemas in `shared/` are the single source for request/response types.
 
 ### 6.3 Pinned versions (as of 2026-11-24)
@@ -454,11 +548,12 @@ Goal: a pi-canopy thread costs about what the same conversation costs in the use
 - The server binds `127.0.0.1` by default. `config.bind` may be set to a Tailscale or LAN address.
 - **Auth library:** better-auth (decided 2026-11-23; replaces the earlier single static token). Its tables live in `<dataDir>/auth.sqlite` through the kysely `node:sqlite` dialect, separate from `harness.sqlite`. There is one owner user, created on first start. Sign-up, email/password and social login are disabled; the only way in is pairing.
 - **Sessions:** each paired device gets its own better-auth session in an httpOnly, `SameSite=Strict` cookie (Secure when served over https). `/api/*` and the WS upgrade require a valid session. The `bearer` plugin accepts the same session as `Authorization: Bearer` for non-browser clients and tests. Sessions expire and can be listed and revoked (settings in M5).
-- **Pairing:** at startup the server prints `http://<bind>:<port>/pair#ott=<one-time-token>` and, from M5, a terminal QR code (`one-time-token` plugin; single use, 5-minute expiry). Each link gets its own owner session, created with a 10-minute expiry; it becomes a full-length session on its first use after verify (better-auth's session refresh), so an unused link leaves nothing that stays valid. Only the server mints tokens: the plugin's generate endpoint rejects HTTP requests. Creating the owner and the pairing session needs better-auth's internal adapter; that use is confined to `features/auth/owner.ts` (see `.plans/libraries.md`). The fragment is never sent in the page request. The pair page posts the token to `/api/auth/one-time-token/verify`, gets a session cookie, and removes the fragment from the URL. `pi-canopy pair` prints a fresh link.
-- **Revocation:** `pi-canopy sessions revoke --all` (and the M5 settings page) ends every device session.
+- **Pairing:** at startup the server prints `http://<bind>:<port>/pair#ott=<one-time-token>` and, from M7, a terminal QR code (`one-time-token` plugin; single use, 5-minute expiry). Each link gets its own owner session, created with a 10-minute expiry; it becomes a full-length session on its first use after verify (better-auth's session refresh), so an unused link leaves nothing that stays valid. Only the server mints tokens: the plugin's generate endpoint rejects HTTP requests. Creating the owner and the pairing session needs better-auth's internal adapter; that use is confined to `features/auth/owner.ts` (see `.plans/libraries.md`). The fragment is never sent in the page request. The pair page posts the token to `/api/auth/one-time-token/verify`, gets a session cookie, and removes the fragment from the URL. `pi-canopy pair` prints a fresh link.
+- **Revocation:** `pi-canopy sessions revoke --all` (and the M7 settings page) ends every device session.
 - CORS: same-origin only. better-auth `trustedOrigins` lists the served origins. WS checks `Origin` against them before reading the session cookie, which blocks cross-site WebSocket hijacking.
 - Agents run real tools on the host. Build bash is unrestricted apart from the push guard. This is the main risk of non-localhost binding; the README warns about it at the top.
-- Repo paths must be absolute. There is no path allowlist in v1 (open question Q5).
+- Repo paths must be absolute. There is no path allowlist (Q5, decided 2026-11-24): a paired device is trusted as the owner.
+- **Secret files** are hidden from the file viewer (W10.7) even inside the repo: `.env`, `.env.*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, and `id_*` key files (`id_rsa`, `id_ed25519`, and their `.pub` are allowed). The route returns 403 `secret` and the viewer shows "Hidden: this file may contain secrets." `config.files.allowSecrets: true` lifts the rule. Agent tools are not affected.
 - Nothing from `auth.json` is ever sent to the client.
 
 ### Privacy
@@ -481,7 +576,9 @@ Greenfield. No migration. Milestones, each shippable:
 3. **M2 Branching:** fork groups, fork, side quest, `propose_threads`, complete, drop, cancel, synthesis turn, `deriveStatus`.
 4. **M3 Graph:** React Flow + ELK worker, all interactions, lineage focus.
 5. **M4 Build:** queue, worktrees, stacked start points, diff view.
-6. **M5 Polish:** outline, summarize, archive/delete, copy link, run settings, accessibility pass.
+6. **M5 Plans and tracking:** plan cards and Launch (W12), auto-start (FR-12a), tags (FR-11a), Tracker and Next (W11), thread links.
+7. **M6 Improve and live runs:** the Improve root and page (W13), steer, queue and interrupt (FR-22a), activity grouping (FR-30a).
+8. **M7 Polish:** outline, summarize, archive/delete, copy link, run settings, accessibility pass.
 
 ## 10. Test plan and acceptance criteria
 
@@ -497,7 +594,10 @@ Greenfield. No migration. Milestones, each shippable:
 
 - **AC-1 Crash recovery:** start a discuss run and kill the harness mid-stream. Reopen; the run completes and the transcript has exactly one final answer.
 - **AC-2 Fork:** fork at entry k; the child's context contains the parent's entries ≤ k and none after.
-- **AC-3 Proposals:** `propose_threads` rerun with the same taskId creates no duplicate drafts.
+- **AC-3 Proposals:** `propose_threads` rerun with the same taskId creates no duplicate plan, and no thread exists before Launch. Launch twice with one requestId creates the branches once.
+- **AC-3a Auto-start:** launch a plan with B depending on A. A starts and B is `Waiting on sibling`. When A completes, B gets exactly one first message, also across a server restart between the two.
+- **AC-3b Improve:** with `improve.repoPath` set to a temp git repo, Start "add X" in Build mode. One thread appears under the Improve root as a side quest of its HEAD, shows `Build · Queued` or Running, and is listed on `/improve` with `1 message`, in Tracker, and in the graph. Reloading the page and pressing Start again with the same `requestId` creates nothing new.
+- **AC-3c Busy composer:** during a scripted run with three tool rounds, Steer reaches the model at the next tool round, Queue starts a new turn after the run ends, and Interrupt aborts the run and starts one new run with the message. Each message is delivered exactly once.
 - **AC-4 Synthesis:** completing the last open branch submits exactly one synthesis input to the parent, even if completion is retried.
 - **AC-5 Build queue:** with cap 2, a third build thread shows `Queued #1` and starts when one finishes; the queue survives restart.
 - **AC-6 Build output:** a build thread against a temp repo produces a commit on `pi-canopy/<slug>-<id6>`, and the base branch is unchanged.
@@ -516,8 +616,8 @@ Greenfield. No migration. Milestones, each shippable:
 ### Open questions (to resolve in M0 or grilling)
 
 - **Q1–Q3** Resolved by grilling: session-scoped `canopy.threads` doc family and `canopy.buildQueue` doc, boot via one `scanDocuments`, rows written by `init` in the creating commit. The M0 spike confirms it.
-- **Q4** Header `about <sha4>`: assumed to be the root's base commit short SHA. Confirm, or replace with something else.
-- **Q5** Should repo paths be restricted to an allowlist of directories when bound to a non-localhost address?
+- **Q4** Resolved (2026-11-24): `about <sha4>` is the root's base commit short SHA, fixed for the root's life.
+- **Q5** Resolved (2026-11-24): no repo path allowlist, even when bound beyond localhost. Pairing is the trust boundary (§8).
 - **Q6** Resolved: see §12.2 (`ask_user` mode by default).
 
 ### Risks
@@ -620,3 +720,14 @@ These decisions came out of two grill rounds and override earlier sections.
 
 - A scripted fake pi-ai provider drives the tests, plus one opt-in live smoke test (`PI_CANOPY_LIVE=1`).
 - After M1, generate a `verify-pi-canopy` skill that drives the app through agent-browser.
+
+### 12.7 Grill round 3 (2026-11-24)
+
+- **Layout:** no barrel files, sub-feature folders, shared subpath imports, `import/no-cycle` (§6.1). The restructure runs before any new feature work: `shared` first, then `web` and `server` in parallel.
+- **Composer Build button** works as W7.1 describes; the disabled "Build mode arrives with the build queue" placeholder goes.
+- **Queued build chat** shows the waiting message as a dimmed bubble (W7.2).
+- **File links in retired build threads** read the thread's branch (W10.7).
+- **Secret files** are hidden from the file viewer unless `files.allowSecrets` (§8).
+- **Timing budgets** move to `just bench` (§6.2).
+- **Improve** starts in Build (W13.3, unchanged).
+- **Colours:** parent breadcrumbs stay muted grey with the current crumb in the foreground colour; `Needs you` stays orange.
