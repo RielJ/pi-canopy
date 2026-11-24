@@ -1,14 +1,10 @@
-/**
- * FR-11 over the thread projection: the shared `validateDependsOn` run against every live
- * (not deleted) thread, and its error as a branch or PATCH result. Add branch and PATCH both use it.
- */
 import {
   type DependencyThread,
   type DependsOnCheck,
   type DependsOnError,
   formatDependsOnError,
   validateDependsOn,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/dependencies";
 import type { ThreadProjection } from "./projection";
 
 /** The live threads as the dependency check sees them. */

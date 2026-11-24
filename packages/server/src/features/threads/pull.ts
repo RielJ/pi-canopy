@@ -12,7 +12,10 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, SubmissionDraft, Tx } from "@earendil-works/pi-durable";
-import { PULLED_SUMMARY_ENTRY_KIND, type PulledSummaryEntryData } from "@pi-canopy/shared";
+import {
+  PULLED_SUMMARY_ENTRY_KIND,
+  type PulledSummaryEntryData,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { KnownThread, LifecycleOutcome, ParentHandle } from "./lifecycle";
 import type { ThreadProjection } from "./projection";
 import { ThreadDocs } from "./thread-docs";

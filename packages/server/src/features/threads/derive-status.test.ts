@@ -1,9 +1,9 @@
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
-  type ThreadDoc,
   ThreadStatusSchema,
   type ThreadStatus,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import {
   deriveStatus,

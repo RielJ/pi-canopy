@@ -27,7 +27,7 @@ import {
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared";
+import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import {
   COMPLETION_PROMPT,
   SIDE_QUEST_BRIEF_HEADER,

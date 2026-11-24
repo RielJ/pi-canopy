@@ -1,4 +1,5 @@
-import type { GraphEdge, GraphNode, GraphPatchMessage } from "@pi-canopy/shared";
+import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 export type GraphState = {

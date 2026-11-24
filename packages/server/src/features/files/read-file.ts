@@ -15,7 +15,7 @@
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared";
+import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import type { FileLister } from "./file-list";
 
 /** Text past this many bytes is cut, and the result says `truncated`. */

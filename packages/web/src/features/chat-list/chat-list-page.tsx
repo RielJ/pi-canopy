@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { BranchChip, ThreadStatusChip } from "@/features/threads";
 import { errorMessage } from "@/lib/api";
-import type { ChatListItem } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon, MessagesSquareIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";

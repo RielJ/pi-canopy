@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
-import { ListModelsResponseSchema } from "@pi-canopy/shared";
+import { ListModelsResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "./create-server";
 import type { ServerFeature } from "./feature";

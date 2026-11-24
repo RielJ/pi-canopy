@@ -8,7 +8,11 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ApiErrorSchema, CreateRootResponseSchema, FileViewSchema } from "@pi-canopy/shared";
+import {
+  ApiErrorSchema,
+  CreateRootResponseSchema,
+  FileViewSchema,
+} from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";

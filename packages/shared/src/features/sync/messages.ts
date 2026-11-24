@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ForkGroupViewSchema, GraphEdgeSchema, GraphNodeSchema } from "../api";
+import { ForkGroupViewSchema, GraphEdgeSchema, GraphNodeSchema } from "../api/views";
 
 /**
  * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the

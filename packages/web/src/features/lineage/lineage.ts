@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 
 /** The fork group siblings of a thread (W10.2), with how many of them are Done. */
 export type Siblings = {

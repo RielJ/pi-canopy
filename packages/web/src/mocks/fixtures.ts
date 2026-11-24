@@ -1,4 +1,5 @@
-import { defaultRunSettingsView, type ChatListItem, type RootSummary } from "@pi-canopy/shared";
+import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { MockForkGroup } from "./fork-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 import { statusGallery } from "./status-gallery";

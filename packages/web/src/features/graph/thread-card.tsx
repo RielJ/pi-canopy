@@ -1,4 +1,5 @@
-import { formatThreadStatus, type GraphNode } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { KeyboardEvent, MouseEvent, Ref } from "react";
 import { statusTone } from "@/features/threads";
 import { cn } from "@/lib/utils";

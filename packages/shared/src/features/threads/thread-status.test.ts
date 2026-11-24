@@ -6,7 +6,7 @@ import {
   formatThreadStatus,
   type ThreadStatus,
   type ThreadStatusKind,
-} from "./index";
+} from "./thread-status";
 
 const samples = [
   { kind: "archived" },

@@ -1,5 +1,5 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
-import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared";
+import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
 import {
   createMemoryHistory,
   createRootRoute,

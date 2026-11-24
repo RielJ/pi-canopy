@@ -4,7 +4,7 @@ import {
   ModeChangeEntryDataSchema,
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
-} from "./index";
+} from "./transcript-entries";
 
 describe("canopy.pulled_summary (W10.2)", () => {
   it("names the entry kind", () => {

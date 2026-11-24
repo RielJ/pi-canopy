@@ -1,4 +1,4 @@
-import type { CanopyNoticeData } from "@pi-canopy/shared";
+import type { CanopyNoticeData } from "@pi-canopy/shared/threads/transcript-entries";
 import {
   canopyNoticeEntry,
   noticeEntry,

@@ -1,5 +1,5 @@
 import { API_BASE, ApiRequestError } from "@/lib/api";
-import { ApiErrorSchema, FileViewSchema, type FileView } from "@pi-canopy/shared";
+import { ApiErrorSchema, FileViewSchema, type FileView } from "@pi-canopy/shared/api/endpoints";
 
 /** What the viewer shows for a path: the file, or why there is none. */
 export type FileResult =

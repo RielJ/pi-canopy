@@ -7,7 +7,10 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { CreateRootResponseSchema, CreatedThreadResponseSchema } from "@pi-canopy/shared";
+import {
+  CreateRootResponseSchema,
+  CreatedThreadResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,

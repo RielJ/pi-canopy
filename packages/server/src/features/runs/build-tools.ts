@@ -30,7 +30,7 @@ import {
   createReadTool,
   createWriteTool,
 } from "@earendil-works/pi-durable/tools";
-import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import { listRemotes, noPushGitEnv } from "@/features/build";
 import { ThreadDocs } from "@/features/threads";

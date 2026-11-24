@@ -37,10 +37,9 @@ import {
   type ForkGroup,
   type ForksDoc,
   ForksDocSchema,
-  type ThreadDoc,
-  ThreadDocSchema,
-  type ThreadStatus,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/fork-group";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { deriveStatus, IDLE_RUNTIME, type ThreadGraph, type ThreadRuntime } from "./derive-status";

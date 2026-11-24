@@ -1,6 +1,7 @@
 /** `buildGraph` and `diffGraph` over a fake projection (FR-3, FR-13). */
 import type { ConversationId, ModelRef } from "@earendil-works/pi-durable";
-import type { ThreadDoc, ThreadStatus } from "@pi-canopy/shared";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { IDLE_RUNTIME, type ProjectedThread, type ThreadProjection } from "@/features/threads";
 import { buildGraph, diffGraph, EMPTY_GRAPH, scopeGraph } from "./graph";

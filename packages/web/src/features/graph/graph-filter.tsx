@@ -1,4 +1,4 @@
-import type { ThreadMode } from "@pi-canopy/shared";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";

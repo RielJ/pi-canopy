@@ -1,4 +1,4 @@
-import type { ProposedThread } from "@pi-canopy/shared";
+import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
 import { describe, expect, it } from "vitest";
 import { planProposal } from "./propose-threads";
 

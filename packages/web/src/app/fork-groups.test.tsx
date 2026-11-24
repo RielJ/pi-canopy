@@ -1,6 +1,7 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
-import type { ForkGroupView, ThreadForksMessage } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";

@@ -15,7 +15,7 @@ import {
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { Lexer, type Token } from "marked";
 import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
 

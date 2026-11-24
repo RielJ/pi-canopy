@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { CreatedThreadResponseSchema } from "@pi-canopy/shared";
+import { CreatedThreadResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AcceptanceServer,

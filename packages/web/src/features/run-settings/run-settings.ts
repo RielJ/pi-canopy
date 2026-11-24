@@ -1,14 +1,13 @@
+import type { PatchThreadRequest, RunSettingsPatch } from "@pi-canopy/shared/api/endpoints";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type {
   BuildExecution,
-  ChatListItem,
   ModelRef,
   NeedsYouMode,
-  PatchThreadRequest,
-  RunSettingsPatch,
   ThinkingLevel,
-  ThreadMode,
-  ThreadStatus,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
 /** What the Run settings panel edits (W10.3): the thread's mode plus its run settings. */
 export type RunSettingsDraft = {

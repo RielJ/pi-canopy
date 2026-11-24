@@ -12,7 +12,8 @@ import {
 import { errorMessage } from "@/lib/api";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import { formatThreadStatus, type GraphNode } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, NetworkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";

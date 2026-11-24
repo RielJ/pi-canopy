@@ -31,12 +31,12 @@ import {
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
+import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
-  type ForkGroup,
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
-  type ThreadDoc,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { branchesToCancel, shouldSettle } from "./fork-groups";
 import {
   type CompletionFailureDoc,

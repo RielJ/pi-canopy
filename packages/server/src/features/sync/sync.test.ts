@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { type ServerMessage, WS_CLOSE } from "@pi-canopy/shared";
+import { type ServerMessage, WS_CLOSE } from "@pi-canopy/shared/sync/messages";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,

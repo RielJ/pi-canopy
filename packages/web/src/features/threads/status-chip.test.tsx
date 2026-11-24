@@ -3,7 +3,7 @@ import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,
   type ThreadStatusKind,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/thread-status";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { statusTone, ThreadStatusChip, type StatusTone } from "./status-chip";

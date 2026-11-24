@@ -7,11 +7,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
-import {
-  CreateRootResponseSchema,
-  type ServerMessage,
-  ServerMessageSchema,
-} from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import { type ServerMessage, ServerMessageSchema } from "@pi-canopy/shared/sync/messages";
 import { pino } from "pino";
 import WebSocket from "ws";
 import { networkConfigFor, serverPathsFor } from "@/app/config";

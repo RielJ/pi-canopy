@@ -6,7 +6,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { apiRoutes } from "@pi-canopy/shared";
+import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
 import {

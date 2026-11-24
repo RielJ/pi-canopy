@@ -1,12 +1,10 @@
+import type { ChatListItem, CompletionView, RootSummary } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import {
   THREAD_STATUS_PRECEDENCE,
-  defaultRunSettingsView,
-  type ChatListItem,
-  type CompletionView,
-  type RootSummary,
   type ThreadStatus,
   type ThreadStatusKind,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/thread-status";
 import type { MockForkGroup } from "./fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
 

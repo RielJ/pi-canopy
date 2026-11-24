@@ -16,7 +16,7 @@ import {
 import { useGraphState, type GraphSync } from "@/features/sync";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useMemo } from "react";
 import { crumbLayout, threadPath, type CrumbItem } from "./thread-header";

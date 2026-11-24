@@ -5,9 +5,9 @@ import type {
   ForkRequest,
   SideQuestRequest,
   SplitRequest,
-  ThreadMode,
-} from "@pi-canopy/shared";
-import { SplitRequestSchema } from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { SplitRequestSchema } from "@pi-canopy/shared/api/endpoints";
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 

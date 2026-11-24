@@ -3,7 +3,8 @@
  * message; a branch waiting on a sibling asks "Start anyway?" and resends with `startAnyway`.
  */
 import { threadView } from "@/mocks/thread-fixtures";
-import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

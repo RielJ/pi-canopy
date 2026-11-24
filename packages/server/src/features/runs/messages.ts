@@ -35,7 +35,8 @@ import {
 import { fitImages } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
-import type { ImageAttachment, RunSettingsView } from "@pi-canopy/shared";
+import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
+import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import {
   PendingFirstMessages,

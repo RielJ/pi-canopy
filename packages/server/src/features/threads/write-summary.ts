@@ -16,7 +16,7 @@ import {
   WRITE_SUMMARY_TOOL_NAME,
   WriteSummaryArgsSchema,
   type WriteSummaryResult,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/agent-tools";
 import { z } from "zod";
 
 /** Completes the calling branch through the tool call's own commit and conversation handles. */

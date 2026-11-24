@@ -6,7 +6,7 @@ import {
   validateDependsOn,
   type DependencyNode,
   type DependencyThread,
-} from "./index";
+} from "./dependencies";
 
 const node = (id: string, ...dependsOn: string[]): DependencyNode => ({ id, dependsOn });
 

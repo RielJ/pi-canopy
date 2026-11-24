@@ -1,4 +1,4 @@
-import type { GraphNode } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
 import { threadListRows } from "./thread-list-rows";

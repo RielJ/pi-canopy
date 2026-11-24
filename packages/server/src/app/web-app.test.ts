@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiErrorSchema } from "@pi-canopy/shared";
+import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_WEB_DIST_DIR } from "./config";

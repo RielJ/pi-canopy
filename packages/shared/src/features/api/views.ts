@@ -1,30 +1,17 @@
 import { z } from "zod";
+import { ForkGroupStateSchema } from "../threads/fork-group";
 import {
-  ForkGroupStateSchema,
   RepoSchema,
-  THREAD_STATUS_PRECEDENCE,
   ThreadKindSchema,
   ThreadLifecycleSchema,
   ThreadModeSchema,
+} from "../threads/thread-fields";
+import {
+  THREAD_STATUS_PRECEDENCE,
   ThreadStatusSchema,
   formatThreadStatus,
-} from "../threads";
+} from "../threads/thread-status";
 import { RunSettingsViewSchema } from "../threads/run-settings";
-
-// Run settings live with ThreadDoc (its overrides use them); the API re-exports them unchanged.
-export {
-  BuildExecutionSchema,
-  ModelRefSchema,
-  NeedsYouModeSchema,
-  RunSettingsViewSchema,
-  ThinkingLevelSchema,
-  defaultRunSettingsView,
-  type BuildExecution,
-  type ModelRef,
-  type NeedsYouMode,
-  type RunSettingsView,
-  type ThinkingLevel,
-} from "../threads/run-settings";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({

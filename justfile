@@ -26,8 +26,9 @@ web:
 mock:
     VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
-# Typecheck, lint, format check and tests: the gate every slice commit passes.
-check: typecheck lint fmt-check test
+# Typecheck, lint, format check and tests: the gate every slice commit passes. folder-size only
+# warns (exit 0).
+check: typecheck lint fmt-check folder-size test
 
 typecheck:
     pnpm run typecheck
@@ -40,6 +41,10 @@ fmt:
 
 fmt-check:
     pnpm run fmt:check
+
+# Warn about feature folders with more than 15 non-test files at their top level (AGENTS.md).
+folder-size:
+    pnpm run folder-size
 
 # All tests, or one path: `just test packages/web`.
 test *args:

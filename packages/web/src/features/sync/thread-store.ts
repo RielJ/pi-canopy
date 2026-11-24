@@ -5,7 +5,7 @@ import {
   type EntryLoader,
   type TranscriptItem,
 } from "@earendil-works/pi-durable";
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { parseThreadOps, parseThreadValue } from "./thread-view";
 

@@ -3,7 +3,7 @@ import {
   WS_CLOSE,
   type ClientMessage,
   type GraphTopic,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/sync/messages";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createGraphSync, graphKey, type GraphSync } from "./graph-store";

@@ -10,11 +10,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
-import {
-  CreateRootResponseSchema,
-  type ServerMessage,
-  ServerMessageSchema,
-} from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import { type ServerMessage, ServerMessageSchema } from "@pi-canopy/shared/sync/messages";
 import { pino } from "pino";
 import WebSocket from "ws";
 import { createFilesFeature } from "@/features/files";

@@ -4,7 +4,7 @@
  * `from` feeds the same mirror, as the web client's `ConversationTranscript` would.
  */
 import { assertValidOp, applyImmutable, type Op } from "@earendil-works/chord/delta";
-import type { ServerMessage } from "@pi-canopy/shared";
+import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
 import { z } from "zod";
 
 const ViewSchema = z.object({

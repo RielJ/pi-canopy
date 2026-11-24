@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import { matchesFilter, type ThreadFilter } from "./filter";
 
 /** One row of the list view (W8, §8): a thread, its depth in the tree, and what it waits on. */

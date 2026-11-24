@@ -18,10 +18,10 @@ import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
 import { usePanelState } from "@/components/ui/responsive-panel";
 import {
   composerBanner,
-  defaultRunSettingsView,
   formatComposerBanner,
   type ForkGroupView,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files";
 import { cn } from "@/lib/utils";

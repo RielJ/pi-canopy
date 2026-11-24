@@ -1,15 +1,10 @@
-/**
- * Wire-shaped thread values for tests and msw: plain JSON as the server relays it. They are typed
- * loosely on purpose; the client parses them through `parseThreadValue` like a real frame.
- */
-
 import {
   CANOPY_NOTICE_KIND,
   type CanopyNoticeData,
   PULLED_SUMMARY_ENTRY_KIND,
   type PulledSummaryEntryData,
   SYNTHESIS_ENTRY_KIND,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/transcript-entries";
 
 export const CONVERSATION_ID = 1;
 

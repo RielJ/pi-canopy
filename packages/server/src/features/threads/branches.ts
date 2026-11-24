@@ -27,7 +27,9 @@ import {
   ProviderDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { BuildExecution, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
+import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "./projection";

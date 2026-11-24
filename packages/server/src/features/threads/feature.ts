@@ -11,18 +11,22 @@ import { zValidator } from "@hono/zod-validator";
 import {
   type AckResponse,
   apiRoutes,
-  applyRunSettingsPatch,
-  MODE_CHANGE_ENTRY_KIND,
-  type ModeChangeEntryData,
-  defaultRunSettingsView,
-  type NeedsYouMode,
-  type RunSettingsView,
   type CreatedThreadResponse,
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
   type PatchThreadResponse,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import {
+  applyRunSettingsPatch,
+  defaultRunSettingsView,
+  type NeedsYouMode,
+  type RunSettingsView,
+} from "@pi-canopy/shared/threads/run-settings";
+import {
+  MODE_CHANGE_ENTRY_KIND,
+  type ModeChangeEntryData,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";

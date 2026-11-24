@@ -1,4 +1,4 @@
-import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared";
+import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
 import { describe, expect, it } from "vitest";
 import { completingFrom, completionFailuresFrom, needsYouAfter } from "./run-tracker";
 

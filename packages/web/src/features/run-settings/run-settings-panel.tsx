@@ -21,17 +21,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
+import type { ChatListItem, ModelInfo } from "@pi-canopy/shared/api/views";
 import {
   BuildExecutionSchema,
   NeedsYouModeSchema,
   ThinkingLevelSchema,
-  ThreadModeSchema,
-  type ChatListItem,
-  type ModelInfo,
   type ModelRef,
   type ThinkingLevel,
-  type ThreadMode,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/run-settings";
+import { ThreadModeSchema, type ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";

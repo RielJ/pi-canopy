@@ -4,7 +4,7 @@
  */
 import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
-import type { NeedsYouMode } from "@pi-canopy/shared";
+import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import { pino } from "pino";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";

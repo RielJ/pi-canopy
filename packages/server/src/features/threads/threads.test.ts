@@ -8,11 +8,11 @@ import {
   CreatedThreadResponseSchema,
   ListRootsResponseSchema,
   ListThreadsResponseSchema,
-  MODE_CHANGE_ENTRY_KIND,
   PatchThreadResponseSchema,
-  defaultRunSettingsView,
-  type ThreadDoc,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { MODE_CHANGE_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";

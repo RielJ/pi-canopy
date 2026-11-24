@@ -6,7 +6,7 @@
 //
 // argv: <dir> <repoPath>
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
-import { CreateRootResponseSchema } from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { bootRunsServer, callApi } from "./runs-server";
 
 const [dir, repoPath] = process.argv.slice(2);

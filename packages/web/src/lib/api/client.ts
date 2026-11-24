@@ -1,4 +1,4 @@
-import { apiRoutes, type ApiRoute, type ApiRouteName } from "@pi-canopy/shared";
+import { apiRoutes, type ApiRoute, type ApiRouteName } from "@pi-canopy/shared/api/endpoints";
 import type { z } from "zod";
 import { ApiRequestError } from "./errors";
 import { requestJson } from "./request-json";

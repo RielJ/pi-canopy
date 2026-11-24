@@ -5,7 +5,10 @@
  * (`dist/types.d.ts:1000`), which creates the member from `initial(seed)` when it is absent.
  */
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
-import type { BuildExecution, ForksDoc, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
+import type { ForksDoc } from "@pi-canopy/shared/threads/fork-group";
+import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
 /** Every write is a complete base, never a delta: thread rows are small and change rarely. */
 const alwaysCheckpoint = (): boolean => true;

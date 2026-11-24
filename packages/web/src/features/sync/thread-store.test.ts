@@ -1,4 +1,4 @@
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
 import { createThreadSync } from "./thread-store";
 import { liveOf } from "./thread-view";

@@ -1,20 +1,9 @@
-/**
- * `deriveStatus` (spec FR-12, §12.3, §12.4): the one pure function that computes a thread's status.
- *
- * Spec §6 puts this function in `packages/shared`. It lives here until M2, which moves this file to
- * `packages/shared/src/features/threads/derive-status.ts` unchanged except for its import specifier
- * (`@pi-canopy/shared` becomes a relative import). Keep it pure so that move stays mechanical: import
- * only from `@pi-canopy/shared`, and no server, harness, or I/O code.
- *
- * The server is the only caller (spec §5.3): the thread projection calls it, routes never do, and
- * clients never compute status.
- */
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
-  type ThreadDoc,
   type ThreadStatus,
   type ThreadStatusKind,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/thread-status";
 
 /** Why a thread needs the user (§12.3, §12.4), taken from the status schema so it cannot drift. */
 export type NeedsYouCause = Extract<ThreadStatus, { kind: "needs_you" }>["cause"];

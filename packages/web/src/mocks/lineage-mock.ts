@@ -1,13 +1,12 @@
 import {
   AckResponseSchema,
   PullSummaryRequestSchema,
-  formatDependsOnError,
-  validateDependsOn,
   type ApiError,
-  type ChatListItem,
-  type GraphPatchMessage,
   type PullSummaryRequest,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
 import { http, HttpResponse } from "msw";
 import { z } from "zod";
 import { graphEdge, graphPatch } from "./graph-mock";

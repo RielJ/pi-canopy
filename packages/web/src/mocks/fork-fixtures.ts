@@ -1,9 +1,9 @@
 import {
   ForkGroupViewSchema,
   type ForkBranchView,
-  type ForkGroupState,
   type ForkGroupView,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/views";
+import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
 
 /** A branch row with defaults; override what the test or mock cares about. */
 export function forkBranch(id: string, overrides: Partial<ForkBranchView> = {}): ForkBranchView {
