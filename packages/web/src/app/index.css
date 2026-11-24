@@ -188,6 +188,12 @@
   font-size: 0.9375rem;
   line-height: 1.7;
 }
+/* Secondary markdown (thinking): smaller, muted, and its bold no brighter than the text around it. */
+.chat-markdown-muted {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
 .chat-markdown
   > :is(p, ul, ol, blockquote, [data-streamdown^="heading"], [data-streamdown$="list"]) {
   max-width: 72ch;

@@ -15,7 +15,7 @@ import { Fragment, memo, type ReactNode } from "react";
 import { InlineImages } from "../content/inline-images";
 import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
-import { formatDuration, thinkingTitle } from "./thinking";
+import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -51,8 +51,10 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
 /**
  * FR-30a: a thinking block, collapsed to its title (its first bold line or heading) and how long
  * the response took. Durable keeps no timing per block, so the time is the whole response's.
+ * Expanded, the rest of the text renders as muted markdown; the title line is not repeated.
  */
 function Thinking({ text, durationMs }: { text: string; durationMs?: number }) {
+  const { title, body } = thinkingParts(text);
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -60,7 +62,7 @@ function Thinking({ text, durationMs }: { text: string; durationMs?: number }) {
           aria-hidden
           className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90"
         />
-        <span className="min-w-0 truncate">{thinkingTitle(text)}</span>
+        <span className="min-w-0 truncate">{title}</span>
         {durationMs === undefined ? null : (
           <span
             className="shrink-0 tabular-nums"
@@ -71,9 +73,11 @@ function Thinking({ text, durationMs }: { text: string; durationMs?: number }) {
           </span>
         )}
       </CollapsibleTrigger>
-      <CollapsibleContent className="mt-1 border-l-2 pl-3 text-xs whitespace-pre-wrap text-muted-foreground">
-        {text}
-      </CollapsibleContent>
+      {body === "" ? null : (
+        <CollapsibleContent className="mt-1 border-l-2 pl-3" data-testid="thinking-body">
+          <Markdown text={body} muted />
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 }

@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
+import { groupActivity, groupOutline } from "./activity";
 import { rowsSelectorFor } from "./rows-selector";
 import { activeOutlineItem, outlineItems, outlineOf, type OutlineItem } from "./transcript-model";
 import { useRequiredNav, type TranscriptNav } from "./transcript-nav";
@@ -57,7 +58,8 @@ function moveOf(nav: TranscriptNav, item: OutlineItem): () => void {
  * (two lines at most), the reply's first line sits one step in, and the reply's markdown headings
  * nest one step per heading level, numbering kept as written. The one line whose section is at the
  * top of the transcript (a heading, a reply or a message) is marked in the accent, and
- * "↓ Latest" ends the list. It reads the same cached rows as the transcript, so a streamed token
+ * "↓ Latest" ends the list. A run of tool calls grouped in the transcript is one line with the
+ * group's counts. It reads the same cached rows as the transcript, so a streamed token
  * (which changes no row) re-renders nothing here, and only finished messages are lexed for
  * headings.
  */
@@ -76,7 +78,11 @@ export function Outline({
 }) {
   const nav = useRequiredNav();
   const rows = useStore(store, rowsSelectorFor(store));
-  const items = useMemo(() => outlineItems(outlineOf(rows)), [rows]);
+  // FR-30a: an activity group is one line, as it is one item in the transcript.
+  const items = useMemo(
+    () => outlineItems(groupOutline(outlineOf(rows), groupActivity(rows).items)),
+    [rows],
+  );
   const topRow = useStore(nav.store, (state) => state.topRow);
   const headingsAbove = useStore(nav.store, (state) => state.headingsAbove);
   const activeKey = activeOutlineItem(items, { topRow, headingsAbove });

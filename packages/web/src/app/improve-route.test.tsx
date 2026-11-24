@@ -40,7 +40,7 @@ function improveThread(
 const HEAD = improveThread(MOCK_IMPROVE_ROOT_ID, {
   kind: "head",
   parentId: null,
-  title: "Improve pi-canopy",
+  title: "Improve",
   status: { kind: "idle" },
 });
 
@@ -204,6 +204,8 @@ describe("Improve chat and nav", () => {
     expect(await screen.findByRole("heading", { name: "Done change" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
     expect(await screen.findByText("Restart pi-canopy to use this change.")).toBeInTheDocument();
+    // W13.4: the subline ends with the status, not the execution ("queued").
+    expect(await screen.findByText("opus · Build · Done")).toBeInTheDocument();
     const main = screen.getByRole("navigation", { name: "Main" });
     expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
       "aria-current",

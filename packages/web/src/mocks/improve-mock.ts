@@ -65,7 +65,7 @@ function addImproveRoot(state: MockData, repoPath: string, now: number): string 
   const id = MOCK_IMPROVE_ROOT_ID;
   state.roots.push({
     id,
-    title: "Improve pi-canopy",
+    title: "Improve",
     system: "improve",
     repo: { path: repoPath, baseBranch: "main", baseSha: "0000000" },
     baseShortSha: "0000000",
@@ -78,7 +78,7 @@ function addImproveRoot(state: MockData, repoPath: string, now: number): string 
     improveThread({
       id,
       kind: "head",
-      title: "Improve pi-canopy",
+      title: "Improve",
       mode: "discuss",
       parentId: null,
     }),

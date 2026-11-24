@@ -105,6 +105,17 @@ describe("headerSubline", () => {
     );
   });
 
+  it("shows the status instead of the execution when given one (Improve, W13.4)", () => {
+    expect(
+      headerSubline({
+        model: "opus",
+        mode: "build",
+        buildExecution: "queued",
+        status: { kind: "done" },
+      }),
+    ).toBe("opus · Build · Done");
+  });
+
   it("adds about <short SHA> on a root and leaves out a missing model", () => {
     expect(
       headerSubline({

@@ -6,7 +6,8 @@ const BACK = { to: "/improve", label: "Back to Improve" } as const;
 
 /**
  * W13.4: the normal chat view inside the Improve tab, with a back arrow to `/improve` and the
- * restart note once a Build thread is Done (W13.6). Waits for `GET /improve` (usually cached by
+ * restart note once a Build thread is Done (W13.6). The subline reads `model · Mode · status`.
+ * Waits for `GET /improve` (usually cached by
  * the page) so the chat subscribes to the Improve root, not a guess.
  */
 export function ImproveChat({ threadId }: { threadId: string }) {
@@ -20,6 +21,7 @@ export function ImproveChat({ threadId }: { threadId: string }) {
       threadId={threadId}
       rootId={rootId}
       back={BACK}
+      statusInSubline
       titleNote={thread === undefined ? null : <RestartNote thread={thread} />}
     />
   );

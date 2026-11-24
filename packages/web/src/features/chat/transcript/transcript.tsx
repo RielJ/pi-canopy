@@ -36,6 +36,8 @@ type ListContext = {
   /** Keys of the activity groups the user expanded; kept while a group grows or scrolls away. */
   readonly expanded: ReadonlySet<string>;
   readonly setExpanded: (key: string, open: boolean) => void;
+  /** The live row follows a running activity group, whose spinner stands for the run. */
+  readonly quietLive: boolean;
 };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -85,8 +87,8 @@ function MessageRow({ row }: { row: Extract<TranscriptRow, { kind: "user" | "ass
   );
 }
 
-function RowBody({ row }: { row: TranscriptRow }) {
-  if (row.kind === "live") return <LiveRow />;
+function RowBody({ row, quietLive }: { row: TranscriptRow; quietLive: boolean }) {
+  if (row.kind === "live") return <LiveRow quiet={quietLive} />;
   if (row.kind === "user" || row.kind === "assistant") return <MessageRow row={row} />;
   return <StaticRow row={row} />;
 }
@@ -120,9 +122,21 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
-      <RowBody row={row} />
+      <RowBody row={row} quietLive={context.quietLive} />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
+  );
+}
+
+/** True when the live row comes right after an activity group of the run in flight. */
+function followsRunningGroup(items: readonly ListItem[]): boolean {
+  const last = items.at(-1);
+  const before = items.at(-2);
+  return (
+    last?.kind === "row" &&
+    last.row.kind === "live" &&
+    before?.kind === "activity" &&
+    before.runningCount !== undefined
   );
 }
 
@@ -233,6 +247,7 @@ export function Transcript({
     queued,
     expanded,
     setExpanded,
+    quietLive: followsRunningGroup(items),
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
   };
   const loaded = useStore(sync.store, (state) => state.loaded);
