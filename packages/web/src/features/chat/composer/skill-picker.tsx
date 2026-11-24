@@ -32,14 +32,12 @@ export function matchSkills(skills: readonly SkillView[], query: string): SkillV
 }
 
 /**
- * The `<skill name location>` block a pick puts at the start of the message: the shape of pi's
- * `/skill:name` and the server's `skillBlock` (`server/src/features/skills/thread-skills.ts`).
- * The browser has no route that reads a file outside the project, so the block carries the
- * `SKILL.md` path instead of its body and the agent reads the file from `location`.
+ * What a pick puts in the draft (F26): pi's short `/skill:name` reference and a space, so the
+ * message follows it. The server inlines the skill's text for the model at send
+ * (`server/src/features/skills/skill-refs.ts`); the message keeps the short reference.
  */
-export function skillPickBlock(skill: Pick<SkillView, "name" | "path">): string {
-  const baseDir = skill.path.slice(0, skill.path.lastIndexOf("/")) || "/";
-  return `<skill name="${skill.name}" location="${skill.path}">\nReferences are relative to ${baseDir}.\n</skill>\n\n`;
+export function skillPickRef(skill: Pick<SkillView, "name">): string {
+  return `/skill:${skill.name} `;
 }
 
 export interface SkillPicker {
@@ -63,7 +61,7 @@ export interface SkillPicker {
 
 /**
  * The `/` skill picker (FR-S6). Typing `/` at the start of an empty draft lists the skills enabled
- * for the project; more letters filter it. A pick replaces the `/word` with the skill block.
+ * for the project; more letters filter it. A pick replaces the `/word` with `/skill:name`.
  * Without a `projectId` (a composer outside a project route) it never opens.
  */
 export function useSkillPicker({
@@ -90,7 +88,7 @@ export function useSkillPicker({
     active.query === query ? Math.min(active.index, Math.max(0, matches.length - 1)) : 0;
   const optionId = (i: number) => `${listId}-option-${i}`;
 
-  const pick = (skill: SkillView) => onPick(skillPickBlock(skill));
+  const pick = (skill: SkillView) => onPick(skillPickRef(skill));
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (!open || event.nativeEvent.isComposing) return false;

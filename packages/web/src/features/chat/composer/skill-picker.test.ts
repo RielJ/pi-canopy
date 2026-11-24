@@ -1,6 +1,6 @@
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { describe, expect, it } from "vitest";
-import { matchSkills, skillPickBlock, slashQuery } from "./skill-picker";
+import { matchSkills, skillPickRef, slashQuery } from "./skill-picker";
 
 function skill(name: string, extra: Partial<SkillView> = {}): SkillView {
   return {
@@ -43,11 +43,8 @@ describe("matchSkills", () => {
   });
 });
 
-describe("skillPickBlock", () => {
-  it("writes the server's skill block shape with the SKILL.md path", () => {
-    expect(skillPickBlock(skill("tdd"))).toBe(
-      '<skill name="tdd" location="/home/u/.pi/agent/skills/tdd/SKILL.md">\n' +
-        "References are relative to /home/u/.pi/agent/skills/tdd.\n</skill>\n\n",
-    );
+describe("skillPickRef (F26)", () => {
+  it("writes pi's short reference and a space, not the SKILL.md path", () => {
+    expect(skillPickRef(skill("tdd"))).toBe("/skill:tdd ");
   });
 });

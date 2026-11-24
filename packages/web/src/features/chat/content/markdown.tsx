@@ -12,6 +12,7 @@ import {
   type PluginConfig,
 } from "streamdown";
 import { codePlugin } from "@/lib/code-highlight/code-plugin";
+import { parkSkillRefs, SkillRefChip, skillRefName } from "./skill-ref";
 
 /** The code plugin also supplies the Shiki themes (streamdown asks `getThemes()`). */
 const PLUGINS: PluginConfig = { code: codePlugin };
@@ -34,6 +35,8 @@ function parkShortIdLinks(node: MdastNode): void {
 }
 
 const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), () => parkShortIdLinks];
+/** Typed text also shows its `/skill:name` references as chips (F26). */
+const TYPED_REMARK_PLUGINS = [...REMARK_PLUGINS, () => parkSkillRefs];
 
 function threadHref(href: string): string {
   return href.startsWith(SHORT_ID_PATH) ? `thread:${href.slice(SHORT_ID_PATH.length)}` : href;
@@ -56,6 +59,8 @@ function TypedTextLink(props: ComponentProps<typeof DefaultLink>) {
   if (typeof href === "string" && typeof children === "string" && href === `mailto:${children}`) {
     return children;
   }
+  const skill = skillRefName(href);
+  if (skill !== undefined) return <SkillRefChip name={skill} />;
   return <MarkdownLink {...props} />;
 }
 
@@ -140,7 +145,7 @@ export function Markdown({
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}
       plugins={PLUGINS}
-      remarkPlugins={REMARK_PLUGINS}
+      remarkPlugins={typed ? TYPED_REMARK_PLUGINS : REMARK_PLUGINS}
       components={typed ? TYPED_COMPONENTS : MODEL_COMPONENTS}
       controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
       lineNumbers={false}

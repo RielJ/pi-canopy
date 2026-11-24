@@ -33,6 +33,7 @@ import { detectSkills, skillDirs } from "./detect";
 import { createLastSeenStore } from "./last-seen";
 import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
+import { skillRefs } from "./skill-refs";
 import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -117,17 +118,18 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
       : catalogAt(project.id, project.path);
   }
 
-  const skillsAtSend: SkillsAtSend = async ({ thread, root }) => {
-    const picked = thread.skills;
-    if (picked === undefined || (picked.picked.length === 0 && picked.runFirst.length === 0)) {
-      return NO_SEND_SKILLS;
-    }
+  const skillsAtSend: SkillsAtSend = async ({ thread, root, text }) => {
+    const picked = thread.skills?.picked ?? [];
+    const runFirst = thread.skills?.runFirst ?? [];
+    // F26: the message's `/skill:` names; the extension inlines the ones that load.
+    const refs = text === undefined ? [] : skillRefs(text);
+    if (picked.length === 0 && runFirst.length === 0 && refs.length === 0) return NO_SEND_SKILLS;
     // F18: the switch wins; a pick switched off in settings does not load.
     const catalog = loadable(await catalogForRoot(thread.rootId, root));
-    const run = runFirstPrefix(picked.runFirst, catalog.enabled, options.readSkillFile);
+    const run = runFirstPrefix(runFirst, catalog.enabled, options.readSkillFile);
     const unreadable = new Set(run.missing);
     const missing: UnloadedSkill[] = [];
-    for (const name of new Set([...picked.picked, ...picked.runFirst])) {
+    for (const name of new Set([...picked, ...runFirst, ...refs])) {
       if (!catalog.onDisk.has(name)) missing.push({ name, reason: "missing" });
       else if (catalog.switchedOff.has(name)) missing.push({ name, reason: "switched_off" });
       else if (unreadable.has(name)) missing.push({ name, reason: "missing" });
