@@ -16,6 +16,7 @@ import { createPlansFeature } from "@/features/plans/feature";
 import { createProjectsFeature } from "@/features/projects/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
@@ -55,7 +56,20 @@ export async function runServer({
   const network = await loadNetworkConfig({ paths });
   const threads = createThreadsFeature();
   const next = createNextFeature({ threads });
-  const runs = createRunsFeature({ threads });
+  const projects = createProjectsFeature({ threads });
+  // The projects service is created in `routes`; these callbacks run per request, after start.
+  const skills = createSkillsFeature({
+    projectFor: (rootId) => projects.service().forRoot(rootId),
+    projectById: (projectId) => projects.service().get(projectId),
+    switches: async (projectId) => {
+      const service = projects.service();
+      const global = await service.globalSettings();
+      const project =
+        projectId === undefined ? undefined : await service.projectSettings(projectId);
+      return { skills: { ...global.skills, ...project?.skills } };
+    },
+  });
+  const runs = createRunsFeature({ threads, skillsExtension: skills.extension });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -64,7 +78,8 @@ export async function runServer({
     features: [
       modelsFeature,
       threads,
-      createProjectsFeature({ threads }),
+      projects,
+      skills,
       createPlansFeature({ threads }),
       runs,
       createStatusFeature({ runs }),
