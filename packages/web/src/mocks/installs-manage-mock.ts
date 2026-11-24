@@ -1,6 +1,11 @@
 import { ApiErrorSchema, type ApiError } from "@pi-canopy/shared/api/endpoints";
 import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
-import type { InstallRef, InstallTarget } from "@pi-canopy/shared/installs/install";
+import type {
+  AvailableUpdate,
+  InstallRef,
+  InstallTarget,
+  UpdatePreview,
+} from "@pi-canopy/shared/installs/install";
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { HttpResponse, type AnyHandler } from "msw";
 import { mockError, mockRoute, type MockErrorResponse } from "./mock-route";
@@ -71,8 +76,14 @@ export function addManagedFixtures(settings: SettingsMockState) {
 /** The mock's state for updates, uninstall and restart, over the settings mock's lists. */
 export interface InstallsManageMockState {
   settings: SettingsMockState;
-  /** Refs the next uninstall fails for, with `install_failed` output. */
+  /** Refs the next uninstall fails for, with `install_failed` output. Keyed by {@link mockRefKey}. */
   failUninstall: Set<string>;
+  /** Newer versions Check for updates reports, keyed by {@link mockRefKey}. */
+  available: Map<string, AvailableUpdate>;
+  /** Refs whose check fails, with the reason. */
+  failCheck: Map<string, string>;
+  /** Staged previews by id. */
+  previews: Map<string, UpdatePreview>;
   /** Every request, for tests. */
   requests: { route: string; body: unknown }[];
 }
@@ -80,8 +91,73 @@ export interface InstallsManageMockState {
 export function createInstallsManageMockState(
   settings: SettingsMockState,
 ): InstallsManageMockState {
-  return { settings, failUninstall: new Set(), requests: [] };
+  return {
+    settings,
+    failUninstall: new Set(),
+    available: new Map(
+      MANAGED_UPDATES.map(({ target, update }) => [mockRefKey(update.ref, target), update]),
+    ),
+    failCheck: new Map(),
+    previews: new Map(),
+    requests: [],
+  };
 }
+
+/** `scope:kind:name-or-source`: the key {@link InstallsManageMockState}'s maps use. */
+export function mockRefKey(ref: InstallRef, target: Pick<InstallTarget, "scope">) {
+  return `${target.scope}:${ref.kind}:${refId(ref)}`;
+}
+
+/** Updates the mock offers by default: one project skill and one global package. */
+const MANAGED_UPDATES: { target: Pick<InstallTarget, "scope">; update: AvailableUpdate }[] = [
+  {
+    target: { scope: "project" },
+    update: {
+      ref: { kind: "skill", name: "commit-style" },
+      current: "3f9c2a1b7e4d5c6a8b9f0e1d2c3b4a5f6e7d8c9b",
+      latest: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+    },
+  },
+  {
+    target: { scope: "global" },
+    update: {
+      ref: { kind: "package", source: "npm:pi-web-search" },
+      current: "0.3.2",
+      latest: "0.4.0",
+    },
+  },
+];
+
+const SKILL_DIFF = [
+  "--- a/SKILL.md",
+  "+++ b/SKILL.md",
+  "@@ -1,6 +1,7 @@",
+  " ---",
+  " name: commit-style",
+  "-description: Write Conventional Commits.",
+  "+description: Write Conventional Commits with a package scope and a Slice trailer.",
+  " ---",
+  " ",
+  " Use the package as the scope.",
+  "+Add a `Slice:` trailer.",
+].join("\n");
+
+const PACKAGE_DIFF = [
+  "--- a/package.json",
+  "+++ b/package.json",
+  "@@ -2,8 +2,9 @@",
+  '   "name": "pi-web-search",',
+  '-  "version": "0.3.2",',
+  '+  "version": "0.4.0",',
+  '   "dependencies": {',
+  '-    "undici": "^6.19.0"',
+  '+    "undici": "^7.2.0",',
+  '+    "linkedom": "^0.18.5"',
+  "   },",
+  '   "scripts": {',
+  '+    "postinstall": "node scripts/fetch-model.js"',
+  "   }",
+].join("\n");
 
 function unversioned(source: string): string {
   const npm = /^npm:(@[^/@]+\/[^@]+|[^@]+)(?:@.*)?$/.exec(source);
@@ -143,8 +219,7 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
   return [
     mockRoute("uninstall", ({ body }) => {
       state.requests.push({ route: "uninstall", body });
-      const key = `${body.target.scope}:${body.ref.kind}:${refId(body.ref)}`;
-      if (state.failUninstall.delete(key)) {
+      if (state.failUninstall.delete(mockRefKey(body.ref, body.target))) {
         return installFailed(`Could not remove ${refId(body.ref)}.`, [
           "npm ERR! code EACCES",
           `npm ERR! path ${REPO}/.pi/npm/node_modules`,
@@ -159,7 +234,69 @@ export function installsManageHandlers(state: InstallsManageMockState): AnyHandl
           message: `${refId(body.ref)} was not installed by pi-canopy.`,
         });
       }
+      state.available.delete(mockRefKey(body.ref, body.target));
       return result;
+    }),
+    mockRoute("checkInstallUpdates", ({ body }) => {
+      state.requests.push({ route: "checkInstallUpdates", body });
+      const prefix = `${body.target.scope}:${body.kind}:`;
+      const pick = <T>(map: Map<string, T>) =>
+        [...map].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value }));
+      return {
+        updates: pick(state.available).map(({ value }) => value),
+        failed: pick(state.failCheck).map(({ key, value }) => ({
+          ref:
+            body.kind === "skill"
+              ? { kind: "skill" as const, name: key.slice(prefix.length) }
+              : { kind: "package" as const, source: key.slice(prefix.length) },
+          message: value,
+        })),
+      };
+    }),
+    mockRoute("previewInstallUpdate", ({ body }) => {
+      state.requests.push({ route: "previewInstallUpdate", body });
+      const update = state.available.get(mockRefKey(body.ref, body.target));
+      if (update === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No update to preview." });
+      }
+      const preview: UpdatePreview = {
+        previewId: `preview-${state.previews.size + 1}`,
+        ref: body.ref,
+        target: body.target,
+        from: update.current,
+        to: update.latest,
+        diff: body.ref.kind === "skill" ? SKILL_DIFF : PACKAGE_DIFF,
+        expiresAt: Date.now() + 10 * 60_000,
+      };
+      state.previews.set(preview.previewId, preview);
+      return preview;
+    }),
+    mockRoute("applyInstallUpdate", ({ body }) => {
+      state.requests.push({ route: "applyInstallUpdate", body });
+      const preview = state.previews.get(body.previewId);
+      if (preview === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "The preview expired." });
+      }
+      if (preview.target.scope === "global" && !body.globalConfirmed) {
+        return mockError({
+          status: 400,
+          code: "invalid",
+          message: "Confirm the global update.",
+        });
+      }
+      state.previews.delete(body.previewId);
+      state.available.delete(mockRefKey(preview.ref, preview.target));
+      const extension = state.settings.extensions.find(
+        (item) =>
+          preview.ref.kind === "package" &&
+          item.source === "package" &&
+          sameScope(item.scope, preview.target) &&
+          unversioned(item.id.replace(/^package:/, "")) === preview.ref.source,
+      );
+      if (extension !== undefined && preview.ref.kind === "package") {
+        extension.id = `package:${preview.ref.source}@${preview.to}`;
+      }
+      return { installed: [], toolsNeedRestart: preview.ref.kind === "package" };
     }),
   ];
 }

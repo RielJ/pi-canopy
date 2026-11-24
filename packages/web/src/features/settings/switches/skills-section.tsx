@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSectionUpdates } from "@/features/settings/installs/manage/check-updates";
 import { rowTarget, skillRef } from "@/features/settings/installs/manage/install-ref";
 import {
   FromPackage,
@@ -36,6 +37,14 @@ export function SkillsSection({
   error: unknown;
 }) {
   const skills = useProjectSkills(projectId);
+  const rows = (skills.data?.skills ?? []).map((skill) => ({
+    skill,
+    managed: { item: skillRef(skill), target: rowTarget(skill.scope, projectId) },
+  }));
+  const updates = useSectionUpdates(
+    "skill",
+    rows.map(({ managed }) => managed),
+  );
   return (
     <SettingsSection
       id="skills"
@@ -46,14 +55,17 @@ export function SkillsSection({
           : "Skills the agent can load in this project. A switch here overrides the global one."
       }
     >
-      <SectionToolbar kind="skill" target={tabTarget(projectId, project)} />
+      <SectionToolbar kind="skill" target={tabTarget(projectId, project)}>
+        {updates.button}
+      </SectionToolbar>
+      {updates.summary}
       {skills.data === undefined ? (
         <ListStatus error={skills.isError ? skills.error : null} />
       ) : skills.data.skills.length === 0 ? (
         <NoneFound title="No skills found" where="~/.pi/agent/skills or .agents/skills" />
       ) : (
         <SwitchList label="Skills">
-          {skills.data.skills.map((skill) => {
+          {rows.map(({ skill, managed }) => {
             const state = switchState({ kind: "skills", name: skill.name, global, project });
             return (
               <SwitchRow
@@ -70,9 +82,7 @@ export function SkillsSection({
                   </>
                 }
                 details={<FromPackage source={skill.fromPackage} />}
-                actions={
-                  <RowActions item={skillRef(skill)} target={rowTarget(skill.scope, projectId)} />
-                }
+                actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
                 state={state}
                 onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}
                 onReset={

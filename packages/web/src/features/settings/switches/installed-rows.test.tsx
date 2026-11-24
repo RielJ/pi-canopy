@@ -137,3 +137,96 @@ describe("uninstall (FR-27, FR-28)", () => {
     expect(screen.getByText("commit-style", { selector: "label" })).toBeInTheDocument();
   });
 });
+
+describe("updates (FR-25, FR-26)", () => {
+  it("checks only when asked, in every scope the section lists", async () => {
+    const state = renderPage("project");
+    const skills = await screen.findByRole("region", { name: "Skills" });
+    await row("Skills", "commit-style");
+    expect(state.requests).toEqual([]);
+    expect(within(skills).queryByRole("button", { name: /^Update/ })).toBeNull();
+
+    await userEvent.click(within(skills).getByRole("button", { name: "Check for updates" }));
+    expect(await within(skills).findByText("1 update available.")).toBeInTheDocument();
+    expect(state.requests.map(({ body }) => body)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "skill",
+          target: { scope: "project", projectId: "p-canopy" },
+        }),
+        expect.objectContaining({ kind: "skill", target: { scope: "global" } }),
+      ]),
+    );
+    const canopy = await row("Skills", "commit-style");
+    expect(
+      canopy.getByRole("button", { name: "Update commit-style to a1b2c3d" }),
+    ).toBeInTheDocument();
+    const other = await row("Skills", "frontend-design");
+    expect(other.queryByRole("button", { name: /^Update/ })).toBeNull();
+  });
+
+  it("lists the checks that failed", async () => {
+    renderPage("project", (state) =>
+      state.failCheck.set("global:skill:frontend-design", "Repository not found."),
+    );
+    const skills = await screen.findByRole("region", { name: "Skills" });
+    await row("Skills", "commit-style");
+    await userEvent.click(within(skills).getByRole("button", { name: "Check for updates" }));
+    const failed = await within(skills).findByRole("list", { name: "Checks that failed" });
+    expect(failed).toHaveTextContent("frontend-design: Repository not found.");
+  });
+
+  it("shows the SKILL.md diff and applies the staged update", async () => {
+    const state = renderPage("project");
+    const skills = await screen.findByRole("region", { name: "Skills" });
+    await row("Skills", "commit-style");
+    await userEvent.click(within(skills).getByRole("button", { name: "Check for updates" }));
+    await userEvent.click(
+      await within(skills).findByRole("button", { name: "Update commit-style to a1b2c3d" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const diff = await within(dialog).findByLabelText("Changes");
+    expect(within(diff).getByText("+Add a `Slice:` trailer.")).toHaveAttribute(
+      "data-change",
+      "add",
+    );
+    expect(within(dialog).queryByLabelText("Run install scripts")).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(state.requests.find(({ route }) => route === "applyInstallUpdate")?.body).toEqual({
+      requestId: expect.any(String),
+      previewId: "preview-1",
+      scriptsAllowed: false,
+      globalConfirmed: false,
+    });
+    expect(state.available.has("project:skill:commit-style")).toBe(false);
+  });
+
+  it("needs the global confirmation and passes the scripts choice for a global package", async () => {
+    const state = renderPage("project");
+    const extensions = await screen.findByRole("region", { name: "Extensions" });
+    await row("Extensions", "package:npm:pi-web-search@0.3.2");
+    await userEvent.click(within(extensions).getByRole("button", { name: "Check for updates" }));
+    await userEvent.click(
+      await within(extensions).findByRole("button", { name: "Update npm:pi-web-search to 0.4.0" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByLabelText("Changes");
+    const update = within(dialog).getByRole("button", { name: "Update" });
+    expect(update).toBeDisabled();
+    await userEvent.click(within(dialog).getByLabelText("Run install scripts"));
+    await userEvent.click(within(dialog).getByLabelText("Update it for every project"));
+    await userEvent.click(update);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(state.requests.find(({ route }) => route === "applyInstallUpdate")?.body).toMatchObject({
+      scriptsAllowed: true,
+      globalConfirmed: true,
+    });
+    expect(useRestartNeeded.getState().needed).toBe(true);
+    expect(
+      await screen.findByText("package:npm:pi-web-search@0.4.0", { selector: "label" }),
+    ).toBeInTheDocument();
+  });
+});

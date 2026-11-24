@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { useSectionUpdates } from "@/features/settings/installs/manage/check-updates";
 import { extensionRef, rowTarget } from "@/features/settings/installs/manage/install-ref";
 import { InstalledByBadge, RowActions } from "@/features/settings/installs/manage/row-actions";
 import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
@@ -40,6 +41,14 @@ export function ExtensionsSection({
   error: unknown;
 }) {
   const extensions = useProjectExtensions(projectId);
+  const rows = (extensions.data?.extensions ?? []).map((extension) => ({
+    extension,
+    managed: { item: extensionRef(extension), target: rowTarget(extension.scope, projectId) },
+  }));
+  const updates = useSectionUpdates(
+    "package",
+    rows.map(({ managed }) => managed),
+  );
   return (
     <SettingsSection
       id="extensions"
@@ -52,7 +61,10 @@ export function ExtensionsSection({
         </>
       }
     >
-      <SectionToolbar kind="package" target={tabTarget(projectId, project)} />
+      <SectionToolbar kind="package" target={tabTarget(projectId, project)}>
+        {updates.button}
+      </SectionToolbar>
+      {updates.summary}
       {extensions.data === undefined ? (
         <ListStatus error={extensions.isError ? extensions.error : null} />
       ) : extensions.data.extensions.length === 0 ? (
@@ -62,7 +74,7 @@ export function ExtensionsSection({
         />
       ) : (
         <SwitchList label="Extensions">
-          {extensions.data.extensions.map((extension) => (
+          {rows.map(({ extension, managed }) => (
             <SwitchRow
               key={extension.id}
               name={extension.id}
@@ -86,12 +98,7 @@ export function ExtensionsSection({
                   ) : null}
                 </>
               }
-              actions={
-                <RowActions
-                  item={extensionRef(extension)}
-                  target={rowTarget(extension.scope, projectId)}
-                />
-              }
+              actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
               state={switchState({ kind: "extensions", name: extension.id, global, project })}
               onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
               onReset={

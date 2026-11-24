@@ -4,10 +4,11 @@ import type {
   AvailableUpdate,
   CheckUpdatesResponse,
   InstallKind,
+  InstallRef,
   InstallTarget,
   UninstallRequest,
 } from "@pi-canopy/shared/installs/install";
-import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { noteToolsNeedRestart } from "../restart/restart-store";
 import { refKey } from "./install-ref";
 
@@ -77,13 +78,17 @@ export function useCheckUpdates(kind: InstallKind) {
   });
 }
 
-/** FR-26: stages the update on the server and returns its diff. Nothing changes until applied. */
-export function usePreviewUpdate() {
-  return useMutation({
-    mutationFn: ({ ref, target }: Pick<AvailableUpdate, "ref"> & { target: InstallTarget }) =>
-      apiRequest("previewInstallUpdate", {
-        body: { ref, target },
-      }),
+/**
+ * FR-26: stages the update on the server and returns its diff, while the dialog is open. Nothing
+ * changes until applied. A closed dialog drops it, so opening again stages a fresh one.
+ */
+export function useUpdatePreview(ref: InstallRef, target: InstallTarget) {
+  return useQuery({
+    queryKey: ["installUpdatePreview", refKey(ref, target)],
+    queryFn: ({ signal }) => apiRequest("previewInstallUpdate", { body: { ref, target }, signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    retry: false,
   });
 }
 
