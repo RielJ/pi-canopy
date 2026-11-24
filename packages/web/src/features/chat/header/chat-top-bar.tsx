@@ -52,7 +52,7 @@ export function ChatTopBar({
   /** Root to this thread, from the graph topic; empty or one node shows a plain title. */
   path: readonly GraphNode[];
   notice?: ReactNode;
-  /** Before the title: the desktop "Show outline" button while the outline is hidden. */
+  /** Before the title: the phone outline button, and desktop "Show outline" while it is hidden. */
   leading?: ReactNode;
   /** A back arrow before the title, for a chat opened inside another tab (Improve). */
   back?: ChatBack;
