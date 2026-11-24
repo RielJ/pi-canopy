@@ -33,6 +33,7 @@ import {
   type LifecycleResult,
   type LifecycleService,
 } from "./lifecycle-service";
+import { watchAutoComplete } from "./auto-complete-watch";
 import { watchCompletions } from "./completion-watch";
 import { watchSideQuestBriefs } from "./side-quest-briefs";
 import { createThreadProjection, type ThreadProjection } from "./projection";
@@ -140,6 +141,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
   let completionWatch: { stop(): void } | undefined;
+  let autoCompleteWatch: { stop(): void } | undefined;
   let briefWatch: { stop(): void } | undefined;
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => {
@@ -202,6 +204,17 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ready: () => built.ready(),
         log,
         context,
+      });
+      autoCompleteWatch = watchAutoComplete({
+        harness,
+        projection: built,
+        lifecycle: lifecycleService,
+        enabled: (threadId) => {
+          const thread = built.thread(threadId);
+          if (thread === undefined || thread.doc.deletedAt !== undefined) return false;
+          return effectiveSettings(built, thread, globalSettings()).autoComplete;
+        },
+        log,
       });
       propose = createProposeThreads({ harness, projection: built, branches, context });
 
@@ -453,6 +466,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     },
     close() {
       completionWatch?.stop();
+      autoCompleteWatch?.stop();
       briefWatch?.stop();
       projection?.stop();
     },

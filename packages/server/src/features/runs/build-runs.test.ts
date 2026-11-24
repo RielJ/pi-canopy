@@ -20,7 +20,7 @@ import {
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
 import { BuildQueue, buildLocation, ensureWorktree } from "@/features/build";
-import { ThreadDocs } from "@/features/threads";
+import { COMPLETION_PROMPT, Completions, ThreadDocs } from "@/features/threads";
 import { BUILD_EXTENSION } from "./build-tools";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
@@ -225,6 +225,192 @@ describe("off-queue builds (W10.3)", () => {
     await vi.waitFor(() => expect(thread(booted, childId).doc.build?.offQueue).toBeUndefined(), {
       timeout: 10_000,
     });
+  });
+});
+
+describe("auto-complete (W10.3)", { timeout: 20_000 }, () => {
+  /** A build-mode branch of `rootId`, from an anchor entry on the root. */
+  async function addBuildBranch(booted: RunsServer, rootId: string): Promise<string> {
+    const rootConversation = thread(booted, rootId).conversationId;
+    await booted.server.harness.commit(async (tx) => {
+      await tx.appendEntry(rootConversation, {
+        kind: "canopy.test.message",
+        model: [{ role: "user", content: "plan", timestamp: 1 }],
+      });
+    }, ctx);
+    const branch = await callApi(booted, "POST", `/threads/${rootId}/branches`, {
+      requestId: nextRequestId(),
+      title: "Child",
+      brief: "Build the child.",
+      mode: "build",
+    });
+    expect(branch.status).toBe(201);
+    return CreatedThreadResponseSchema.parse(branch.json).threadId;
+  }
+
+  async function setAutoComplete(booted: RunsServer, threadId: string, on: boolean) {
+    const patched = await callApi(booted, "PATCH", `/threads/${threadId}`, {
+      requestId: nextRequestId(),
+      settings: { autoComplete: on },
+    });
+    expect(patched.status).toBe(200);
+  }
+
+  /**
+   * Completion prompts sent so far: the most prompt messages in any one request's history. (The
+   * prompt is not always the newest message: pi-durable adds a system note for `write_summary`.)
+   */
+  function completionPrompts(): number {
+    const prompts = provider.requests.map(
+      (request) =>
+        request.messages.filter((message) => {
+          if (message.role !== "user") return false;
+          const text =
+            typeof message.content === "string"
+              ? message.content
+              : message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+          return text.includes(COMPLETION_PROMPT);
+        }).length,
+    );
+    return Math.max(0, ...prompts);
+  }
+
+  /** The thread has no completion turn, running or failed: none was ever started. */
+  async function expectNoCompletion(booted: RunsServer, threadId: string) {
+    const doc = await booted.server.harness.snapshot(Completions, ctx);
+    expect(doc?.active[threadId]).toBeUndefined();
+    expect(doc?.failed?.[threadId]).toBeUndefined();
+    expect(thread(booted, threadId).doc.lifecycle).toBe("active");
+  }
+
+  /** Lets background reactions to a run's end finish, then waits for the thread to be idle. */
+  async function settle(booted: RunsServer, threadId: string) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+  }
+
+  it("a branch whose build ends without a failure completes itself, from the root's setting", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+    const childId = await addBuildBranch(booted, rootId);
+
+    provider.enqueue(
+      answer("built"),
+      callTools(toolCall("write_summary", { summary: "Built the child." })),
+    );
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    await vi.waitFor(() => expect(thread(booted, childId).doc.lifecycle).toBe("completed"), {
+      timeout: 10_000,
+    });
+    await settle(booted, childId);
+    expect(completionPrompts()).toBe(1);
+  });
+
+  it("starts the turn once: its own end and a restart do not start it again", async () => {
+    const first = await boot();
+    const rootId = await createRoot(first);
+    const childId = await addBuildBranch(first, rootId);
+    await setAutoComplete(first, childId, true);
+
+    // The completion turn answers without write_summary, so it fails and the branch stays active.
+    provider.enqueue(answer("built"), answer("no summary"));
+    expect((await sendBuild(first, childId, "go")).status).toBe(202);
+    await vi.waitFor(
+      async () => {
+        const doc = await first.server.harness.snapshot(Completions, ctx);
+        expect(doc?.failed?.[childId]).toBeDefined();
+      },
+      { timeout: 10_000 },
+    );
+    await settle(first, childId);
+    expect(completionPrompts()).toBe(1);
+
+    // The user retries; it fails too. Only the launch's mark keeps a restart from a third turn.
+    const retryId = nextRequestId();
+    provider.enqueue(answer("still no summary"));
+    const retried = await callApi(first, "POST", `/threads/${childId}/complete`, {
+      requestId: retryId,
+    });
+    expect(retried.status).toBe(200);
+    await vi.waitFor(
+      async () => {
+        const doc = await first.server.harness.snapshot(Completions, ctx);
+        expect(doc?.failed?.[childId]?.requestId).toBe(retryId);
+      },
+      { timeout: 10_000 },
+    );
+    await settle(first, childId);
+    expect(completionPrompts()).toBe(2);
+
+    await shutdown(first);
+    const second = await boot();
+    await second.threads.projection().ready();
+    await settle(second, childId);
+    expect(completionPrompts()).toBe(2);
+    const after = await second.server.harness.snapshot(Completions, ctx);
+    expect(after?.active[childId]).toBeUndefined();
+    expect(after?.failed?.[childId]?.requestId).toBe(retryId);
+  });
+
+  it("does nothing for a head, after a failed build, or with the setting off", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+
+    // A head: its build succeeds, but heads are not completed.
+    provider.enqueue(answer("built the head"));
+    expect((await sendBuild(booted, rootId, "go")).status).toBe(202);
+    await waitBuildDone(booted, rootId);
+    await settle(booted, rootId);
+
+    // A failed build: no answer is queued, so the provider errors.
+    const failing = await addBuildBranch(booted, rootId);
+    expect((await sendBuild(booted, failing, "go")).status).toBe(202);
+    await waitBuildDone(booted, failing);
+    await settle(booted, failing);
+    expect(booted.threads.projection().runtime(failing).lastRunFailure).not.toBeNull();
+
+    // The setting off on the branch masks the root's.
+    const off = await addBuildBranch(booted, rootId);
+    await setAutoComplete(booted, off, false);
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, off, "go")).status).toBe(202);
+    await waitBuildDone(booted, off);
+    await settle(booted, off);
+
+    expect(completionPrompts()).toBe(0);
+    for (const id of [rootId, failing, off]) await expectNoCompletion(booted, id);
+  });
+
+  it("does nothing after an aborted build", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+    const childId = await addBuildBranch(booted, rootId);
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.enqueue(async () => {
+      await gate;
+      return answer("too late");
+    });
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.requests.length).toBeGreaterThan(0), {
+      timeout: 10_000,
+    });
+    // The abort waits for the run to stop, and the gated step stops only once released.
+    const aborting = callApi(booted, "POST", `/threads/${childId}/abort`, {
+      requestId: nextRequestId(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    expect((await aborting).status).toBe(200);
+    await settle(booted, childId);
+    expect(completionPrompts()).toBe(0);
+    await expectNoCompletion(booted, childId);
   });
 });
 

@@ -35,6 +35,10 @@ export const ThreadDocSchema = z.object({
       startSha: z.string(),
       headSha: z.string().optional(),
       commits: z.array(z.string()).optional(),
+      /** The input `requestId` of the latest build launch (W10.3 auto-complete). */
+      requestId: z.string().optional(),
+      /** The launch `requestId` auto-complete already started a completion turn for. */
+      autoCompletedFor: z.string().optional(),
       /** The latest launch was off-queue (W10.3): its run holds no build slot, also after a restart. */
       offQueue: z.boolean().optional(),
     })

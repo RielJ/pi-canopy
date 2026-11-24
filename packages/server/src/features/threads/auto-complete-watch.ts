@@ -1,0 +1,70 @@
+/**
+ * Auto-complete (W10.3, spec §5 "Auto-complete branch when build succeeds"): when a branch's build
+ * input settles answered and its effective `autoComplete` is on, start its completion turn.
+ *
+ * - Live: the commit observer sees each settled input whose `requestId` is the thread's latest
+ *   build launch (`ThreadDoc.build.requestId`).
+ * - Boot: every thread whose latest launch has no auto-complete mark is checked once, which covers
+ *   a build that ended while the server was down.
+ *
+ * Both paths go through `LifecycleService.autoComplete`, which re-reads the row and the submission
+ * in its commit and marks the launch, so a duplicate trigger changes nothing.
+ */
+import type { Harness } from "@earendil-works/pi-durable";
+import type { Logger } from "pino";
+import type { LifecycleService } from "./lifecycle-service";
+import type { ThreadProjection } from "./projection";
+
+export function watchAutoComplete({
+  harness,
+  projection,
+  lifecycle,
+  enabled,
+  log,
+}: {
+  harness: Harness;
+  projection: ThreadProjection;
+  lifecycle: Pick<LifecycleService, "autoComplete">;
+  /** The thread's effective `autoComplete` setting. */
+  enabled: (threadId: string) => boolean;
+  log: Logger;
+}): { stop(): void } {
+  /** Start the turn if the thread's latest launch is unmarked and the setting is on. */
+  function check(threadId: string, requestId?: string): void {
+    void (async () => {
+      await projection.ready();
+      const build = projection.thread(threadId)?.doc.build;
+      if (build?.requestId === undefined || build.autoCompletedFor === build.requestId) return;
+      if (requestId !== undefined && build.requestId !== requestId) return;
+      if (!enabled(threadId)) return;
+      await lifecycle.autoComplete({ threadId });
+    })().catch((err: unknown) => {
+      log.error({ err, threadId }, "could not auto-complete a branch");
+    });
+  }
+
+  const observation = harness.observeCommits({
+    advance: (publication) => {
+      for (const change of publication.changes) {
+        if (change.type !== "submission") continue;
+        const value = change.value;
+        if (value.type !== "input" || value.status !== "done" || value.requestId === undefined) {
+          continue;
+        }
+        check(String(value.conversationId), value.requestId);
+      }
+    },
+    end: (end) => {
+      if (end.kind === "listener_error") {
+        log.error({ err: end.error }, "auto-complete commit observer ended");
+      }
+    },
+  });
+
+  void (async () => {
+    await projection.ready();
+    for (const thread of projection.threads()) check(thread.id);
+  })().catch((err: unknown) => log.error({ err }, "auto-complete could not read threads"));
+
+  return { stop: () => observation.detach() };
+}

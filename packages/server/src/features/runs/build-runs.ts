@@ -371,6 +371,7 @@ export function createBuildRuns({
     await harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, item.threadId, thread.doc);
       row.build ??= { branch: ready.branch, worktree: ready.path, startSha: ready.startSha };
+      row.build.requestId = pending.requestId;
       if (item.offQueue === true) row.build.offQueue = true;
       else delete row.build.offQueue;
       await configure(tx, conversation.id, settings);
