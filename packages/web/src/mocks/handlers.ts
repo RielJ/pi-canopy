@@ -6,6 +6,8 @@ import {
   ListThreadsQuerySchema,
   ListModelsResponseSchema,
   ListThreadsResponseSchema,
+  TrackerQuerySchema,
+  TrackerResponseSchema,
   PatchThreadRequestSchema,
   PatchThreadResponseSchema,
   SendMessageRequestSchema,
@@ -32,7 +34,7 @@ import {
 import { streamFakeReply } from "./fake-reply";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
-import { mockNextRowsMessage } from "./tracker-mock";
+import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -367,6 +369,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         .filter((t) => query.data.rootId === undefined || t.rootId === query.data.rootId)
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return HttpResponse.json(ListThreadsResponseSchema.parse({ threads }));
+    }),
+
+    http.get("/api/tracker", async ({ request }) => {
+      await wait();
+      const url = new URL(request.url);
+      const query = TrackerQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+      if (!query.success) return apiError(400, "bad_request", query.error.message);
+      const rows = mockTrackerRows({
+        threads: state.threads,
+        roots: state.roots,
+        rootId: query.data.rootId,
+        archived: query.data.archived,
+      });
+      return HttpResponse.json(TrackerResponseSchema.parse({ rows }));
     }),
 
     http.post("/api/roots", async ({ request }) => {

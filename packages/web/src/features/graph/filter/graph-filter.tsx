@@ -18,6 +18,7 @@ import {
 } from "./filter";
 
 const EMPTY: ThreadFilter = {};
+const NO_TAGS: readonly string[] = [];
 
 /** Keep only known values, in display order, so a toggle group's strings narrow without a cast. */
 function pick<T extends string>(all: readonly T[], values: readonly string[]): T[] {
@@ -25,15 +26,18 @@ function pick<T extends string>(all: readonly T[], values: readonly string[]): T
 }
 
 /**
- * The thread filter (W8): a title search, status-group and mode toggles, "Hide settled", and
- * Clear. The button carries a count badge while any filter is set. Every change goes straight to
- * `onChange`; the route keeps the filter in the URL.
+ * The thread filter (W8): a title search, status-group, mode and tag toggles, "Hide settled",
+ * and Clear. The button carries a count badge while any filter is set. Every change goes straight
+ * to `onChange`; the route keeps the filter in the URL.
  */
 export function GraphFilter({
   filter,
+  tags = NO_TAGS,
   onChange,
 }: {
   filter: ThreadFilter;
+  /** Tags to offer (FR-11a), sorted. Selected tags stay listed even when no thread has them. */
+  tags?: readonly string[];
   onChange(filter: ThreadFilter): void;
 }) {
   const count = activeFilterCount(filter);
@@ -65,7 +69,7 @@ export function GraphFilter({
         collisionPadding={12}
         className="flex max-h-(--radix-popover-content-available-height) w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-4 overflow-y-auto"
       >
-        <FilterForm filter={filter} onChange={onChange} />
+        <FilterForm filter={filter} tags={tags} onChange={onChange} />
       </PopoverContent>
     </Popover>
   );
@@ -73,9 +77,11 @@ export function GraphFilter({
 
 function FilterForm({
   filter,
+  tags,
   onChange,
 }: {
   filter: ThreadFilter;
+  tags: readonly string[];
   onChange(filter: ThreadFilter): void;
 }) {
   const ids = useId();
@@ -83,6 +89,8 @@ function FilterForm({
   const [query, setQuery] = useState(filter.q ?? "");
   const status = filter.status ?? [];
   const mode = filter.mode ?? [];
+  const tag = filter.tag ?? [];
+  const tagOptions = [...new Set([...tags, ...tag])];
   const change = (patch: ThreadFilter) => onChange({ ...filter, ...patch });
 
   return (
@@ -113,6 +121,14 @@ function FilterForm({
         options={THREAD_MODES.map((value) => ({ value, label: MODE_LABEL[value] }))}
         onChange={(values) => change({ mode: pick<ThreadMode>(THREAD_MODES, values) })}
       />
+      {tagOptions.length === 0 ? null : (
+        <FilterGroup
+          label="Tags"
+          values={tag}
+          options={tagOptions.map((value) => ({ value, label: value }))}
+          onChange={(values) => change({ tag: pick(tagOptions, values) })}
+        />
+      )}
       <div className="flex items-center justify-between gap-3">
         <Label htmlFor={`${ids}-settled`} className="flex-col items-start gap-0.5">
           Hide settled

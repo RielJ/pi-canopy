@@ -75,6 +75,13 @@ export type ThreadFilter = {
   readonly status?: readonly StatusGroup[];
   readonly mode?: readonly ThreadMode[];
   readonly hideSettled?: boolean;
+  /** Tags (FR-11a); a thread matches when it has any of them. */
+  readonly tag?: readonly string[];
+};
+
+/** What the filter reads from a thread; `tags` is optional on graph nodes. */
+export type FilterableThread = Pick<GraphNode, "title" | "status" | "mode"> & {
+  readonly tags?: readonly string[];
 };
 
 /** Done, dropped and archived threads: what "Hide settled" removes. */
@@ -92,20 +99,18 @@ export function activeFilterCount(filter: ThreadFilter): number {
     (searchWords(filter.q).length > 0 ? 1 : 0) +
     (filter.status?.length ?? 0) +
     (filter.mode?.length ?? 0) +
+    (filter.tag?.length ?? 0) +
     (filter.hideSettled === true ? 1 : 0)
   );
 }
 
 /**
  * Whether a thread matches the filter. The search matches when every word is in the title (any
- * case). Status groups and modes each match when the list is empty or holds the thread's value.
- * With "Hide settled" on, a settled thread never matches: it is on the canvas only as an
+ * case). Status groups and modes each match when the list is empty or holds the thread's value;
+ * tags match when the list is empty or shares a tag with the thread. With "Hide settled" on, a settled thread never matches: it is on the canvas only as an
  * ancestor that a visible thread needs, so it is dimmed.
  */
-export function matchesFilter(
-  node: Pick<GraphNode, "title" | "status" | "mode">,
-  filter: ThreadFilter,
-): boolean {
+export function matchesFilter(node: FilterableThread, filter: ThreadFilter): boolean {
   const words = searchWords(filter.q);
   if (words.length > 0) {
     const title = node.title.toLocaleLowerCase();
@@ -117,13 +122,17 @@ export function matchesFilter(
   if (filter.mode !== undefined && filter.mode.length > 0) {
     if (!filter.mode.includes(node.mode)) return false;
   }
+  if (filter.tag !== undefined && filter.tag.length > 0) {
+    const tags = node.tags ?? [];
+    if (!filter.tag.some((tag) => tags.includes(tag))) return false;
+  }
   if (filter.hideSettled === true && isSettled(node.status)) return false;
   return true;
 }
 
 /** An edge matches when both ends do; an end not in the graph yet counts as matching. */
 export function edgeMatchesFilter(
-  nodes: ReadonlyMap<string, Pick<GraphNode, "title" | "status" | "mode">>,
+  nodes: ReadonlyMap<string, FilterableThread>,
   edge: { readonly source: string; readonly target: string },
   filter: ThreadFilter,
 ): boolean {
