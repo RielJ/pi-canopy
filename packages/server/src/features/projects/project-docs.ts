@@ -11,12 +11,17 @@ export type ProjectsDoc = {
   projects: Project[];
   /** Add `requestId` to the project id it created or restored. */
   addRequests: Record<string, string>;
+  /**
+   * Project id to the thread ids its Remove tombstoned (FR-P7), so restoring clears those and not a
+   * thread deleted on its own. Absent in documents written before Remove existed.
+   */
+  tombstones?: Record<string, string[]>;
 };
 
 export const ProjectsDocs = defineDoc<ProjectsDoc>({
   kind: "canopy.projects",
   version: 1,
   scope: "session",
-  initial: () => ({ projects: [], addRequests: {} }),
+  initial: () => ({ projects: [], addRequests: {}, tombstones: {} }),
   checkpointWhen: () => true,
 });

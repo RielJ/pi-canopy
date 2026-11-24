@@ -109,6 +109,11 @@ export type RunsFeature = ServerFeature & {
   send(threadId: string, input: SendInput & { readonly mode: ThreadMode }): Promise<SendResult>;
   /** Runs and build slots now, for `GET /status` (FR-Q3). Available from `routes` on; throws before. */
   activity(): RunActivity;
+  /**
+   * Stop a thread as `POST /threads/:id/abort` does: cancel its queued build (W7.2), then abort its
+   * run. Accepted when nothing is queued or running. Available from `routes` on; throws before.
+   */
+  stop(threadId: string): Promise<SendResult>;
 };
 
 /** Thread ids by what they are doing now. */
@@ -172,6 +177,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let unsubscribe: (() => void) | undefined;
   let stopAutoStart: (() => void) | undefined;
   let sendWith: RunsFeature["send"] | undefined;
+  let stopWith: RunsFeature["stop"] | undefined;
   // Set by `harness`, read by `routes`.
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
   let dataDir = "";
@@ -224,6 +230,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     send(threadId, input) {
       if (sendWith === undefined) throw new Error("runs: send before routes");
       return sendWith(threadId, input);
+    },
+    stop(threadId) {
+      if (stopWith === undefined) throw new Error("runs: stop before routes");
+      return stopWith(threadId);
     },
     activity() {
       if (tracker === undefined || builds === undefined)
@@ -339,6 +349,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
       };
+      const stop: RunsFeature["stop"] = async (threadId) => {
+        // A queued build is cancelled first (W7.2), so its slot cannot start it mid-abort.
+        const cancelled = await buildRuns.cancel(threadId);
+        if (cancelled.kind !== "accepted") return cancelled;
+        return messages.abort(threadId);
+      };
+      stopWith = stop;
       buildRuns.start().catch((err: unknown) => log.error({ err }, "build queue start failed"));
 
       // First messages (FR-1): each thread is checked once, at boot or when it first appears.
@@ -433,11 +450,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           result.success ? undefined : badRequest(result.error),
         ),
         async (c) => {
-          const { id } = c.req.valid("param");
-          // A queued build is cancelled first (W7.2), so its slot cannot start it mid-abort.
-          const cancelled = await buildRuns.cancel(id);
-          if (cancelled.kind !== "accepted") return failure(cancelled);
-          const result = await messages.abort(id);
+          const result = await stop(c.req.valid("param").id);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse);
         },
