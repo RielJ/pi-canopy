@@ -147,8 +147,8 @@ export function createRunTracker({
 }: {
   harness: Harness;
   projection: ThreadProjection;
-  /** The global Needs-you mode (§12.3). Root and thread overrides come with thread settings. */
-  needsYouMode: () => NeedsYouMode;
+  /** A thread's effective Needs-you mode (§12.3), resolved global → root → thread. */
+  needsYouMode: (threadId: string) => NeedsYouMode;
   /**
    * A run this process saw active went idle (finished, failed, or aborted). Called after the
    * projection heard of it. A run that ended while the server was down calls nothing.
@@ -203,7 +203,7 @@ export function createRunTracker({
     if (seen !== undefined && entry.id <= seen) return;
     lastEntry.set(key, entry.id);
     const before = states.get(key) ?? IDLE_RUN_STATE;
-    set(key, { ...before, needsYou: needsYouAfter(before.needsYou, entry, needsYouMode()) });
+    set(key, { ...before, needsYou: needsYouAfter(before.needsYou, entry, needsYouMode(key)) });
   }
 
   function advance(publication: CommitPublication): void {
@@ -250,7 +250,7 @@ export function createRunTracker({
       undefined,
       context,
     );
-    const mode = needsYouMode();
+    const mode = needsYouMode(key);
     let needsYou: NeedsYouCause | null = null;
     for (const entry of [...page.items].reverse()) needsYou = needsYouAfter(needsYou, entry, mode);
     const newest = page.items[0];

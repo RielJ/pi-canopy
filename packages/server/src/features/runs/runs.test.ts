@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { CreateRootResponseSchema } from "@pi-canopy/shared";
+import { CreateRootResponseSchema, CreatedThreadResponseSchema } from "@pi-canopy/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,
@@ -34,7 +34,7 @@ beforeEach(async () => {
   repo = await createTempRepo(join(dir, "repo"));
   await repo.write("README.md", "hello canopy\nsecond line\n");
   repo.commit("initial");
-  provider = createScriptedProvider();
+  provider = createScriptedProvider({ extraModelIds: ["faux-2"] });
 });
 
 afterEach(async () => {
@@ -234,6 +234,20 @@ describe("Needs you (§12.3)", () => {
     );
   });
 
+  it("a thread's Needs-you override masks the global mode (§12.3)", async () => {
+    const booted = await boot({ needsYouMode: "ask_user" });
+    const threadId = await createRoot(booted);
+    const patched = await callApi(booted, "PATCH", `/threads/${threadId}`, {
+      requestId: nextRequestId(),
+      settings: { needsYouMode: "text" },
+    });
+    expect(patched.status).toBe(200);
+    provider.enqueue(answer("done talking"));
+    await send(booted, threadId, "hi");
+    await waitIdle(booted, threadId);
+    expect(status(booted, threadId)).toEqual({ kind: "needs_you", cause: "turn_finished" });
+  });
+
   it("text mode sets needs_you on every finished turn", async () => {
     const booted = await boot({ needsYouMode: "text" });
     const threadId = await createRoot(booted);
@@ -337,5 +351,88 @@ describe("discuss tools", () => {
     const recall = toolResultTexts(provider.requests[2]!).at(-1);
     expect(recall).toContain("git log");
     expect(answers(await entries(booted, threadId))).toEqual(["looked around"]);
+  });
+});
+
+describe("run settings (W10.3)", () => {
+  /** The `instructions` section a request ends with: every section patch applied in order. */
+  function instructionsOf(messages: readonly Message[]): string | null | undefined {
+    return Object.assign({}, ...sectionPatches(messages)).instructions;
+  }
+
+  /** How the agent renders `instructions` as a section. */
+  function section(text: string): string {
+    return `<instructions>\n${text}\n</instructions>`;
+  }
+
+  async function patchSettings(booted: RunsServer, threadId: string, settings: object) {
+    const res = await callApi(booted, "PATCH", `/threads/${threadId}`, {
+      requestId: nextRequestId(),
+      settings,
+    });
+    expect(res.status).toBe(200);
+  }
+
+  async function agentOf(booted: RunsServer, threadId: string) {
+    const thread = booted.threads.projection().thread(threadId);
+    if (thread === undefined) throw new Error(`no thread ${threadId}`);
+    const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
+    if (conversation === undefined) throw new Error(`no conversation ${threadId}`);
+    return conversation.agent(ctx);
+  }
+
+  it("a root's instructions and thinking level reach its child; the child's own mask them", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await patchSettings(booted, rootId, { thinkingLevel: "high", extraInstructions: "Root rule." });
+    provider.enqueue(answer("root answer"));
+    await send(booted, rootId, "hi");
+    await waitIdle(booted, rootId);
+    expect(instructionsOf(provider.requests.at(-1)!.messages)).toBe(section("Root rule."));
+
+    const branch = await callApi(booted, "POST", `/threads/${rootId}/branches`, {
+      requestId: nextRequestId(),
+      title: "Child",
+      brief: "Do the child part.",
+      mode: "discuss",
+    });
+    expect(branch.status).toBe(201);
+    const childId = CreatedThreadResponseSchema.parse(branch.json).threadId;
+    provider.enqueue(answer("child answer"));
+    await send(booted, childId, "go");
+    await waitIdle(booted, childId);
+    expect(instructionsOf(provider.requests.at(-1)!.messages)).toBe(section("Root rule."));
+    expect((await agentOf(booted, childId)).thinkingLevel).toBe("high");
+
+    await patchSettings(booted, childId, {
+      thinkingLevel: "low",
+      extraInstructions: "Child rule.",
+    });
+    provider.enqueue(answer("child again"));
+    await send(booted, childId, "again");
+    await waitIdle(booted, childId);
+    expect(instructionsOf(provider.requests.at(-1)!.messages)).toBe(section("Child rule."));
+    expect((await agentOf(booted, childId)).thinkingLevel).toBe("low");
+
+    // Clearing the child's overrides inherits the root's again.
+    await patchSettings(booted, childId, { thinkingLevel: null, extraInstructions: null });
+    provider.enqueue(answer("child third"));
+    await send(booted, childId, "third");
+    await waitIdle(booted, childId);
+    expect(instructionsOf(provider.requests.at(-1)!.messages)).toBe(section("Root rule."));
+    expect((await agentOf(booted, childId)).thinkingLevel).toBe("high");
+  });
+
+  it("a model override is set on the agent before the send", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await patchSettings(booted, rootId, {
+      model: { provider: provider.model.provider, id: "faux-2" },
+    });
+    provider.enqueue(answer("ok"));
+    await send(booted, rootId, "hi");
+    await waitIdle(booted, rootId);
+    expect(provider.requests.at(-1)?.modelId).toBe("faux-2");
+    expect(booted.threads.projection().thread(rootId)?.model?.modelId).toBe("faux-2");
   });
 });

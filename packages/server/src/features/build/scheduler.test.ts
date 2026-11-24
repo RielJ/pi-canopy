@@ -43,6 +43,11 @@ function item(threadId: string, requestId = `req-${threadId}`): BuildQueueItem {
   return { threadId, requestId, enqueuedAt: 1 };
 }
 
+/** An item whose thread's run settings say `buildExecution: "off_queue"` (W10.3). */
+function offQueue(threadId: string): BuildQueueItem {
+  return { ...item(threadId), offQueue: true };
+}
+
 type Booted = {
   readonly scheduler: BuildScheduler;
   readonly started: string[];
@@ -51,7 +56,12 @@ type Booted = {
 
 function schedulerOn(
   harness: Harness,
-  options: { cap?: number; running?: () => string[]; busy?: Set<string> } = {},
+  options: {
+    cap?: number;
+    running?: () => string[];
+    offQueueRuns?: Set<string>;
+    busy?: Set<string>;
+  } = {},
 ): Booted {
   const started: string[] = [];
   const changed: string[] = [];
@@ -60,7 +70,11 @@ function schedulerOn(
     context: ctx,
     log: pino({ level: "silent" }),
     cap: () => options.cap ?? 2,
-    runningBuilds: options.running ?? (() => []),
+    runningBuilds: () =>
+      (options.running?.() ?? []).map((threadId) => ({
+        threadId,
+        offQueue: options.offQueueRuns?.has(threadId) ?? false,
+      })),
     canStart: (threadId) => !(options.busy?.has(threadId) ?? false),
     launch: async (queued, removeInTx): Promise<LaunchOutcome> => {
       await harness.commit((tx) => removeInTx(tx), ctx);
@@ -104,6 +118,26 @@ describe("queue rules (pure)", () => {
         (i) => i.threadId,
       ),
     ).toEqual(["b"]);
+  });
+
+  it("off-queue items start past the cap and take no position (W10.3)", () => {
+    const items = [item("a"), offQueue("x"), item("b"), offQueue("y")];
+    const all = () => true;
+    expect(
+      itemsToStart({ items, cap: 1, active: 1, canStart: all }).map((i) => i.threadId),
+    ).toEqual(["x", "y"]);
+    // Two free slots go to the two queued items; the off-queue ones do not use them.
+    expect(
+      itemsToStart({ items, cap: 2, active: 0, canStart: all }).map((i) => i.threadId),
+    ).toEqual(["a", "x", "b", "y"]);
+    expect(
+      itemsToStart({ items, cap: 1, active: 1, canStart: (i) => i.threadId !== "x" }).map(
+        (i) => i.threadId,
+      ),
+    ).toEqual(["y"]);
+    expect(queuePosition(items, "a")).toBe(1);
+    expect(queuePosition(items, "x")).toBeNull();
+    expect(queuePosition(items, "b")).toBe(2);
   });
 });
 
@@ -176,6 +210,52 @@ describe("build scheduler (FR-21, AC-5)", () => {
     await scheduler.pump();
     expect(started).toEqual(["t2"]);
     expect(scheduler.position("t1")).toBe(1);
+  });
+
+  it("an off-queue build starts at once with the cap full and holds no slot (W10.3)", async () => {
+    const harness = await openHarness();
+    const { scheduler, started } = schedulerOn(harness, { cap: 1 });
+    await scheduler.load();
+    await scheduler.enqueue(item("t1"));
+    await scheduler.enqueue(item("t2"));
+    expect(await scheduler.enqueue(offQueue("x"))).toEqual({ kind: "queued", position: null });
+    await scheduler.pump();
+    expect(started).toEqual(["t1", "x"]);
+    expect(scheduler.active()).toBe(1);
+    expect(scheduler.position("t2")).toBe(1);
+
+    // Its end frees nothing: t2 still waits for t1.
+    scheduler.release("x");
+    await scheduler.pump();
+    expect(started).toEqual(["t1", "x"]);
+    scheduler.release("t1");
+    await scheduler.pump();
+    expect(started).toEqual(["t1", "x", "t2"]);
+  });
+
+  it("an off-queue run going at boot holds no slot (W10.3)", async () => {
+    const harness = await openHarness();
+    const { scheduler, started } = schedulerOn(harness, {
+      cap: 1,
+      running: () => ["x"],
+      offQueueRuns: new Set(["x"]),
+    });
+    await scheduler.load();
+    await scheduler.enqueue(item("t1"));
+    await scheduler.pump();
+    expect(started).toEqual(["t1"]);
+  });
+
+  it("an off-queue item waiting on a busy thread can be removed", async () => {
+    const harness = await openHarness();
+    const { scheduler, started } = schedulerOn(harness, { cap: 1, busy: new Set(["x"]) });
+    await scheduler.load();
+    await scheduler.enqueue(offQueue("x"));
+    await scheduler.pump();
+    expect(started).toEqual([]);
+    expect(scheduler.queued()).toEqual(["x"]);
+    await scheduler.remove("x");
+    expect(scheduler.queued()).toEqual([]);
   });
 
   it("remove takes a thread out and reports the position changes", async () => {

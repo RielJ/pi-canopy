@@ -25,6 +25,7 @@ import {
   startCompletionInTx,
 } from "./lifecycle";
 import type { ThreadProjection } from "./projection";
+import { ThreadDocs } from "./thread-docs";
 import type { WriteSummaryHandler } from "./write-summary";
 
 export type LifecycleResult =
@@ -44,6 +45,13 @@ export type LifecycleService = {
    * (§12.3). Idempotent; does nothing for any other request.
    */
   failCompletion(input: { threadId: string; requestId: string }): Promise<LifecycleResult>;
+  /**
+   * Auto-complete (W10.3): start the completion turn of a branch whose latest build input settled
+   * answered, once per launch. The launch's `requestId` is marked on `ThreadDoc.build` in the same
+   * commit, so a replay or a restart changes nothing. Heads, failed and aborted builds (their input
+   * settles `unanswered`) are left alone. The caller checks the effective setting.
+   */
+  autoComplete(input: { threadId: string }): Promise<LifecycleResult>;
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
 };
@@ -165,6 +173,30 @@ export function createLifecycleService({
         await abortRun(id);
       }
       return outcome.kind === "changed" ? { kind: "changed" } : outcome;
+    },
+
+    async autoComplete({ threadId }) {
+      const thread = liveThread(threadId);
+      if (thread === undefined) return NO_THREAD;
+      const branch = await harness.conversation(thread.conversationId, context);
+      if (branch === undefined) return NO_THREAD;
+      return harness.commit(async (tx): Promise<LifecycleOutcome> => {
+        const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+        const launch = row.build?.requestId;
+        if (row.kind === "head" || row.build === undefined || launch === undefined) {
+          return { kind: "unchanged" };
+        }
+        if (row.build.autoCompletedFor === launch) return { kind: "unchanged" };
+        const settled = await tx.submissionByRequest(thread.conversationId, launch);
+        if (settled?.status !== "done") return { kind: "unchanged" };
+        row.build.autoCompletedFor = launch;
+        return startCompletionInTx(tx, {
+          branch,
+          threadId,
+          requestId: `auto-complete:${launch}`,
+          deps: deps(),
+        });
+      }, context);
     },
 
     async failCompletion({ threadId, requestId }) {

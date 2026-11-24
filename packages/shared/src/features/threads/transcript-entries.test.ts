@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PULLED_SUMMARY_ENTRY_KIND, PulledSummaryEntryDataSchema } from "./index";
+import {
+  MODE_CHANGE_ENTRY_KIND,
+  ModeChangeEntryDataSchema,
+  PULLED_SUMMARY_ENTRY_KIND,
+  PulledSummaryEntryDataSchema,
+} from "./index";
 
 describe("canopy.pulled_summary (W10.2)", () => {
   it("names the entry kind", () => {
@@ -17,5 +22,18 @@ describe("canopy.pulled_summary (W10.2)", () => {
     ["no summary", { fromThreadId: "t2", title: "Router" }],
   ])("rejects %s", (_name, input) => {
     expect(PulledSummaryEntryDataSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe("canopy.mode_change (FR-4)", () => {
+  it("names the entry kind and carries both modes", () => {
+    expect(MODE_CHANGE_ENTRY_KIND).toBe("canopy.mode_change");
+    expect(ModeChangeEntryDataSchema.parse({ from: "discuss", to: "build" })).toEqual({
+      from: "discuss",
+      to: "build",
+    });
+    expect(ModeChangeEntryDataSchema.safeParse({ from: "discuss", to: "plan" }).success).toBe(
+      false,
+    );
   });
 });

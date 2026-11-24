@@ -1,8 +1,18 @@
 export { ThreadDocSchema, type ThreadDoc } from "./thread-doc";
 export {
+  RunSettingsOverridesSchema,
+  applyRunSettingsPatch,
+  resolveRunSettings,
+  type RunSettingsChange,
+  type RunSettingsOverrides,
+} from "./run-settings";
+export {
   CANOPY_NOTICE_KIND,
   CanopyNoticeDataSchema,
   type CanopyNoticeData,
+  MODE_CHANGE_ENTRY_KIND,
+  ModeChangeEntryDataSchema,
+  type ModeChangeEntryData,
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
   type PulledSummaryEntryData,

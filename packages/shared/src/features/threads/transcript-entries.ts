@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ThreadModeSchema } from "./thread-fields";
 
 /**
  * Transcript entry kinds pi-canopy writes into a thread itself, beside Durable's `pi.*` kinds. The
@@ -46,3 +47,12 @@ export const PulledSummaryEntryDataSchema = z.object({
   summary: z.string(),
 });
 export type PulledSummaryEntryData = z.infer<typeof PulledSummaryEntryDataSchema>;
+
+/**
+ * A thread's mode changed (FR-4, W10.3 Phase): display only, no model message. The server writes
+ * one per actual change; setting the same mode writes nothing.
+ */
+export const MODE_CHANGE_ENTRY_KIND = "canopy.mode_change";
+
+export const ModeChangeEntryDataSchema = z.object({ from: ThreadModeSchema, to: ThreadModeSchema });
+export type ModeChangeEntryData = z.infer<typeof ModeChangeEntryDataSchema>;

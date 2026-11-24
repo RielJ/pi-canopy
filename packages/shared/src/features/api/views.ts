@@ -9,6 +9,22 @@ import {
   ThreadStatusSchema,
   formatThreadStatus,
 } from "../threads";
+import { RunSettingsViewSchema } from "../threads/run-settings";
+
+// Run settings live with ThreadDoc (its overrides use them); the API re-exports them unchanged.
+export {
+  BuildExecutionSchema,
+  ModelRefSchema,
+  NeedsYouModeSchema,
+  RunSettingsViewSchema,
+  ThinkingLevelSchema,
+  defaultRunSettingsView,
+  type BuildExecution,
+  type ModelRef,
+  type NeedsYouMode,
+  type RunSettingsView,
+  type ThinkingLevel,
+} from "../threads/run-settings";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({
@@ -21,59 +37,6 @@ export const ModelInfoSchema = z.object({
   reasoning: z.boolean(),
 });
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
-
-export const ModelRefSchema = z.object({ provider: z.string(), id: z.string() });
-export type ModelRef = z.infer<typeof ModelRefSchema>;
-
-/** Mirrors pi-ai's `ModelThinkingLevel` without importing pi-ai into shared. */
-export const ThinkingLevelSchema = z.enum([
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-]);
-export type ThinkingLevel = z.infer<typeof ThinkingLevelSchema>;
-
-/** §12.3 Needs-you mode, resolved global → root → thread. */
-export const NeedsYouModeSchema = z.enum(["ask_user", "text"]);
-export type NeedsYouMode = z.infer<typeof NeedsYouModeSchema>;
-
-/**
- * How a build run gets its slot (W10.3, W7.2). `queued` waits for a build slot; `off_queue` starts
- * at once and does not count against the cap. Every build has its own worktree either way.
- */
-export const BuildExecutionSchema = z.enum(["queued", "off_queue"]);
-export type BuildExecution = z.infer<typeof BuildExecutionSchema>;
-
-/** The effective run settings of a thread (W10.3), resolved thread → root → global. */
-export const RunSettingsViewSchema = z.object({
-  /** Null while no model is configured. */
-  model: ModelRefSchema.nullable(),
-  /** Null: none set, so the model's default applies. */
-  thinkingLevel: ThinkingLevelSchema.nullable(),
-  needsYouMode: NeedsYouModeSchema,
-  buildExecution: BuildExecutionSchema,
-  /** Branches only: start the completion turn when a build run ends without a failure. */
-  autoComplete: z.boolean(),
-  /** Added to the agent's system context. Null when none. */
-  extraInstructions: z.string().nullable(),
-});
-export type RunSettingsView = z.infer<typeof RunSettingsViewSchema>;
-
-/** The run settings a thread has with no overrides anywhere. A new object on every call. */
-export function defaultRunSettingsView(): RunSettingsView {
-  return {
-    model: null,
-    thinkingLevel: null,
-    needsYouMode: "ask_user",
-    buildExecution: "queued",
-    autoComplete: false,
-    extraInstructions: null,
-  };
-}
 
 /** Status kinds keyed to counts. Missing keys mean 0. */
 const StatusCountsSchema = z.partialRecord(z.enum(THREAD_STATUS_PRECEDENCE), z.int().min(0));

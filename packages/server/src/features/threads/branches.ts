@@ -27,7 +27,7 @@ import {
   ProviderDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ThreadDoc, ThreadMode } from "@pi-canopy/shared";
+import type { BuildExecution, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import { joinOpenGroup } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "./projection";
@@ -47,6 +47,10 @@ export type ForkInput = {
   readonly requestId: string;
   readonly title: string;
   readonly anchorEntryId?: string;
+  /** Written into the branch's run settings (W10.4); without it the branch inherits. */
+  readonly execution?: BuildExecution;
+  /** The branch's mode; without it the branch takes its parent's. */
+  readonly mode?: ThreadMode;
 };
 
 export type SideQuestInput = {
@@ -54,6 +58,8 @@ export type SideQuestInput = {
   readonly requestId: string;
   readonly title: string;
   readonly instruction?: string;
+  /** The quest's mode; without it the quest discusses. */
+  readonly mode?: ThreadMode;
 };
 
 export type AddBranchInput = {
@@ -63,6 +69,8 @@ export type AddBranchInput = {
   readonly brief: string;
   readonly mode: ThreadMode;
   readonly dependsOn?: readonly string[];
+  /** Written into the branch's run settings (W10.4); without it the branch inherits. */
+  readonly execution?: BuildExecution;
 };
 
 export type BranchService = {
@@ -102,6 +110,8 @@ export function branchRow(input: {
   lifecycle: "draft" | "active";
   dependsOn: string[];
   now: number;
+  /** W10.4: the new branch's `buildExecution` override; absent, it inherits. */
+  execution?: BuildExecution | undefined;
 }): ThreadDoc {
   return {
     kind: input.kind,
@@ -118,6 +128,7 @@ export function branchRow(input: {
     summary: null,
     dropReason: null,
     createdAt: input.now,
+    ...(input.execution === undefined ? {} : { settings: { buildExecution: input.execution } }),
   };
 }
 
@@ -220,10 +231,11 @@ export function createBranchService({
                 forkGroupId,
                 anchorEntryId: String(at),
                 brief: null,
-                mode: parent.thread.doc.mode,
+                mode: input.mode ?? parent.thread.doc.mode,
                 lifecycle: "active",
                 dependsOn: [],
                 now: created,
+                execution: input.execution,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
@@ -264,7 +276,7 @@ export function createBranchService({
                 forkGroupId,
                 anchorEntryId: null,
                 brief: null,
-                mode: "discuss",
+                mode: input.mode ?? "discuss",
                 lifecycle: "draft",
                 dependsOn: [],
                 now: created,
@@ -322,6 +334,7 @@ export function createBranchService({
                 lifecycle: "draft",
                 dependsOn,
                 now: created,
+                execution: input.execution,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });

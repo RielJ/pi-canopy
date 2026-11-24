@@ -14,13 +14,18 @@
  *   either sends it or leaves it pending for the next boot, and its `requestId` keeps a retry from
  *   sending it twice.
  * - A send to a DRAFT branch activates it in the submitting commit (W5.1, `activation.ts`).
- * - Threads made before this feature existed have no model and no `maxTurns` (`conversationCreated`
- *   never ran for them). Before a send, the fields still unset get `threadDefaults`.
+ * - Threads made before this feature existed have no `maxTurns` (`conversationCreated` never ran
+ *   for them); before a send it gets `threadDefaults`.
+ * - Run settings (W10.3): the thread's effective model, thinking level and extra instructions
+ *   (thread override, else its HEAD's, else global) are written into its `pi.agent` in the
+ *   submitting commit, only the fields that differ. A root override therefore reaches every thread
+ *   in the root at its next send. The agent renders `instructions` as its last system section.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Models, TextContent } from "@earendil-works/pi-ai";
 import {
   type AgentChange,
+  AgentDoc,
   type Conversation,
   configure,
   type Harness,
@@ -30,7 +35,7 @@ import {
 import { fitImages } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
-import type { ImageAttachment } from "@pi-canopy/shared";
+import type { ImageAttachment, RunSettingsView } from "@pi-canopy/shared";
 import type { Logger } from "pino";
 import {
   PendingFirstMessages,
@@ -61,8 +66,11 @@ export type MessageService = {
   ): Promise<SendResult>;
   /** The user content of `input` for `conversation`: text, then images fitted to its model. */
   content(conversation: Conversation, input: SendInput): Promise<UserInput>;
-  /** The `threadDefaults` fields the conversation's agent does not have yet; `undefined` when none. */
-  missingDefaults(conversation: Conversation): Promise<AgentChange | undefined>;
+  /**
+   * What brings the thread's `pi.agent` to its effective run settings and fills in `threadDefaults`
+   * it lacks; `undefined` when nothing differs. Apply it in the submitting commit.
+   */
+  agentChange(threadId: string, conversation: Conversation): Promise<AgentChange | undefined>;
   abort(threadId: string): Promise<SendResult>;
   /** Send and retire the thread's pending first message, if it has one. Idempotent. */
   sendPendingFirstMessage(threadId: string): Promise<void>;
@@ -75,6 +83,7 @@ export function createMessageService({
   log,
   context,
   threadDefaults,
+  settings,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -83,6 +92,8 @@ export function createMessageService({
   context: Context;
   /** What `conversationCreated` sets on a new thread. */
   threadDefaults: () => AgentChange;
+  /** A thread's effective run settings (W10.3); undefined for an unknown thread. */
+  settings: (threadId: string) => RunSettingsView | undefined;
 }): MessageService {
   let images: Promise<ImageProcessor> | undefined;
 
@@ -106,24 +117,48 @@ export function createMessageService({
       : { kind: "ok", thread, conversation };
   }
 
-  /** The `threadDefaults` fields the conversation's agent does not have yet; `undefined` when none. */
-  async function missingDefaults(conversation: Conversation): Promise<AgentChange | undefined> {
-    const agent = await conversation.agent(context);
+  async function agentChange(
+    threadId: string,
+    conversation: Conversation,
+  ): Promise<AgentChange | undefined> {
+    const stored = (await harness.snapshot(AgentDoc, conversation.id, context)) ?? {};
     const defaults = threadDefaults();
-    const change: AgentChange = {
-      ...(agent.model === undefined && defaults.model != null ? { model: defaults.model } : {}),
-      ...(agent.maxTurns === undefined && defaults.maxTurns != null
-        ? { maxTurns: defaults.maxTurns }
-        : {}),
-    };
+    const effective = settings(threadId);
+    const change: {
+      model?: AgentChange["model"];
+      thinkingLevel?: AgentChange["thinkingLevel"];
+      instructions?: AgentChange["instructions"];
+      maxTurns?: AgentChange["maxTurns"];
+    } = {};
+    // No model anywhere in the chain (no global default): the agent keeps the one it has.
+    const model =
+      effective?.model == null
+        ? defaults.model
+        : { provider: effective.model.provider, modelId: effective.model.id };
+    if (
+      model != null &&
+      (stored.model?.provider !== model.provider || stored.model.modelId !== model.modelId)
+    ) {
+      change.model = model;
+    }
+    if (effective !== undefined) {
+      const thinkingLevel = effective.thinkingLevel ?? undefined;
+      if (stored.thinkingLevel !== thinkingLevel) change.thinkingLevel = thinkingLevel ?? null;
+      const instructions = effective.extraInstructions ?? undefined;
+      if (stored.instructions !== instructions) change.instructions = instructions ?? null;
+    }
+    if (stored.maxTurns === undefined && defaults.maxTurns != null) {
+      change.maxTurns = defaults.maxTurns;
+    }
     return Object.keys(change).length === 0 ? undefined : change;
   }
 
-  async function submitWithDefaults(
+  async function submitWithSettings(
+    threadId: string,
     conversation: Conversation,
     submit: (tx: Tx) => Promise<void>,
   ): Promise<void> {
-    const change = await missingDefaults(conversation);
+    const change = await agentChange(threadId, conversation);
     await harness.commit(async (tx) => {
       if (change !== undefined) await configure(tx, conversation.id, change);
       await submit(tx);
@@ -154,7 +189,7 @@ export function createMessageService({
     if (thread === undefined) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
-    await submitWithDefaults(conversation, async (tx) => {
+    await submitWithSettings(threadId, conversation, async (tx) => {
       await conversation.submit(tx, {
         type: "input",
         content: pending.text,
@@ -170,12 +205,12 @@ export function createMessageService({
 
   return {
     content,
-    missingDefaults,
+    agentChange,
     async send(threadId, input, within) {
       const found = await target(threadId, input.startAnyway === true);
       if (found.kind !== "ok") return found;
       const draft = await content(found.conversation, input);
-      await submitWithDefaults(found.conversation, async (tx) => {
+      await submitWithSettings(threadId, found.conversation, async (tx) => {
         await activateInTx(tx, found.thread);
         await within?.(tx, found.conversation);
         await found.conversation.submit(tx, {
