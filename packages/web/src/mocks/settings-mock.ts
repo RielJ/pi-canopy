@@ -192,7 +192,7 @@ function createSkillsAndExtensions(): Pick<
 const noSuchProject = () =>
   mockError({ status: 404, code: "not_found", message: "No such project." });
 const outsideRoots = (path: string) =>
-  mockError({ status: 403, code: "invalid", message: `${path} is outside the browse roots.` });
+  mockError({ status: 403, code: "invalid", message: `${path} is outside the browse roots` });
 
 function browseRoots(state: SettingsMockState): string[] {
   return state.global.browseRoots ?? [HOME];
