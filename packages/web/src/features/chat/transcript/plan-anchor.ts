@@ -6,9 +6,14 @@ import type { TranscriptRow } from "./transcript-model";
 import type { TranscriptNav } from "./transcript-nav";
 
 /** Frames to keep aligning the card: rows above it measure, and the list may follow the bottom. */
-const MAX_FRAMES = 60;
-/** Frames the card must stay in place before the alignment stops. */
-const STABLE_FRAMES = 3;
+const MAX_FRAMES = 180;
+/**
+ * Frames the card must stay in place before the alignment stops. Rows above it can measure a few
+ * frames after a quiet spell (markdown and code blocks render late), so a short spell is not enough.
+ */
+const STABLE_FRAMES = 20;
+/** Input that means the user scrolls on their own: the alignment stops instead of fighting them. */
+const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 /** Re-issue the row scroll this often while the card has not rendered. */
 const RETRY_ROW_EVERY = 10;
 /** The card's top sits this far below the sticky bars. */
@@ -41,7 +46,7 @@ export function planScrollTop(card: Element): number {
  * virtual, so it brings the row in first, then scrolls the window so the card's top sits below
  * the sticky bars. It re-aligns each frame until the card stays put: rows above it measure late,
  * and a transcript pinned to the bottom follows the first resizes. The first scroll away from the
- * bottom unpins it.
+ * bottom unpins it. Wheel, touch, key or pointer input stops the loop.
  */
 export function usePlanAnchor({
   rows,
@@ -57,7 +62,14 @@ export function usePlanAnchor({
   const done = useRef<string | undefined>(undefined);
   // The loop outlives row updates (they re-run the effect); only a new jump or unmount stops it.
   const loop = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(loop.current), []);
+  useEffect(() => {
+    const stop = () => cancelAnimationFrame(loop.current);
+    for (const type of USER_SCROLL_EVENTS) window.addEventListener(type, stop, { passive: true });
+    return () => {
+      stop();
+      for (const type of USER_SCROLL_EVENTS) window.removeEventListener(type, stop);
+    };
+  }, []);
 
   useEffect(() => {
     const planId = planIdFromHash(hash);
