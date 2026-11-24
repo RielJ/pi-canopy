@@ -1,4 +1,4 @@
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ChatListItem, ForkGroupView } from "@pi-canopy/shared";
 import { createContext, use } from "react";
 
 /** A branch as the dialogs name it. */
@@ -6,22 +6,40 @@ export type BranchRef = { readonly id: string; readonly title: string };
 
 /** The dialog a Thread action opens. Complete needs none; it starts at once. */
 export type ActionDialog =
-  /** `anchor` is the message forked from; none means the latest entry (W3). */
+  /**
+   * The Fork conversation dialog (W10.4), on its Multi-branch or Side quest tab. `anchor` is the
+   * message forked from; none means the latest entry (W3).
+   */
   | {
       readonly kind: "fork";
+      readonly tab?: ForkTab;
       readonly anchor?: { readonly entryId: string; readonly text: string };
     }
-  | { readonly kind: "sideQuest" }
   | { readonly kind: "addBranch"; readonly group: ForkGroupView }
   | { readonly kind: "drop"; readonly branch: BranchRef }
   | { readonly kind: "cancelFork"; readonly group: ForkGroupView };
+
+export type ForkTab = "multiBranch" | "sideQuest";
+
+/** What the Fork conversation dialog reads from the chat when it opens. */
+export type ForkContext = {
+  /** The parent as the thread list has it; undefined until the list loads. */
+  readonly thread: ChatListItem | undefined;
+  /** "Branch n" for a Manual draft with no hint: one more than the open group's branches. */
+  readonly nextBranchNumber: number;
+  /** About how many tokens a fork at the anchor (or the latest entry) inherits, if known. */
+  readonly inheritedTokens: (anchorEntryId: string | undefined) => number | undefined;
+};
 
 export type ThreadActions = {
   /** The thread the actions start from (the parent, for fork and side quest). */
   readonly threadId: string;
   readonly rootId: string;
-  /** Opens one of the action dialogs. Stable for the provider's lifetime. */
-  readonly openDialog: (dialog: ActionDialog) => void;
+  /**
+   * Opens one of the action dialogs. `trigger`, the control that opened it, anchors a popover
+   * dialog and gets focus back on close. Stable for the provider's lifetime.
+   */
+  readonly openDialog: (dialog: ActionDialog, trigger?: HTMLElement | null) => void;
 };
 
 export const ThreadActionsContext = createContext<ThreadActions | null>(null);

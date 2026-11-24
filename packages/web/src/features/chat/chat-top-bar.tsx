@@ -1,8 +1,9 @@
 import { useThreads } from "@/features/chat-list";
 import { useGraphNode, useGraphSubscription } from "@/features/sync";
-import { BranchChip, ThreadStatusChip } from "@/features/threads";
-import type { ChatListItem } from "@pi-canopy/shared";
+import { BranchChip, ThreadStatusChip, useRoots } from "@/features/threads";
+import { defaultRunSettingsView, type ChatListItem, type GraphNode } from "@pi-canopy/shared";
 import type { ReactNode } from "react";
+import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
@@ -34,14 +35,20 @@ export function ChatTopBar({
 }) {
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
+  const subline = useSubline(live, thread);
   return (
     <div
       {...TOP_BAR}
       className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
     >
-      <div className="mx-auto flex h-12 w-full max-w-3xl items-center gap-2 px-4">
+      <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 px-4 py-1.5">
         {leading}
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{thread?.title}</h1>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+          {subline === undefined ? null : (
+            <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
+          )}
+        </div>
         {thread === undefined ? null : (
           <span className="flex shrink-0 items-center gap-1.5">
             {thread.kind === "head" ? null : <BranchChip className="hidden sm:inline-flex" />}
@@ -52,4 +59,27 @@ export function ChatTopBar({
       {notice}
     </div>
   );
+}
+
+/**
+ * W10.6: `model · Mode · execution`, plus `about <short sha>` on a root. Model and mode come from the
+ * live graph node; the list item fills in the mode until the graph lists the thread.
+ */
+function useSubline(
+  live: GraphNode | undefined,
+  thread: ChatListItem | undefined,
+): string | undefined {
+  const isRoot = (live?.kind ?? thread?.kind) === "head";
+  const { data: roots } = useRoots({ enabled: isRoot });
+  const mode = live?.mode ?? thread?.mode;
+  if (mode === undefined) return undefined;
+  const baseShortSha = isRoot
+    ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
+    : undefined;
+  return headerSubline({
+    model: live?.modelShortName ?? null,
+    mode,
+    buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+    ...(baseShortSha === undefined ? {} : { baseShortSha }),
+  });
 }

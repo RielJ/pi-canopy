@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphViewMode } from "./search";
 import { GraphViewToggle } from "./graph-view-toggle";
-import { useMediaQuery } from "./use-media-query";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 describe("GraphViewToggle", () => {
   it("is pressed while the list shows, and switches to the other view", async () => {

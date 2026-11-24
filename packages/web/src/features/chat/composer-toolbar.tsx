@@ -2,7 +2,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BUILD_UNAVAILABLE } from "@/features/thread-actions";
 import type { ForkGroupView } from "@pi-canopy/shared";
-import { Link } from "@tanstack/react-router";
 import { GitForkIcon, PlayIcon } from "lucide-react";
 import { useId } from "react";
 
@@ -14,21 +13,31 @@ export function openBranchCount(groups: readonly ForkGroupView[]): number {
   );
 }
 
-/** The green fork chip (spec §1): open branches, linking to the root's graph. Hidden at 0. */
-export function ForkCountChip({ rootId, count }: { rootId: string; count: number }) {
+/**
+ * The green fork chip (spec §1, W10.2): the open branch count. Opens the Lineage & dependencies
+ * panel. Hidden at 0.
+ */
+export function ForkCountChip({
+  count,
+  onOpen,
+}: {
+  count: number;
+  /** Gets the chip, so focus can return to it when the panel closes. */
+  onOpen: (chip: HTMLElement) => void;
+}) {
   if (count <= 0) return null;
-  const label = `${count} open branch${count === 1 ? "" : "es"}: open the graph`;
+  const label = `${count} open branch${count === 1 ? "" : "es"}: show lineage`;
   return (
-    <Link
-      to="/r/$rootId"
-      params={{ rootId }}
+    <button
+      type="button"
       aria-label={label}
       title={label}
-      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-status-done/15 px-2 text-xs font-medium text-status-done tabular-nums outline-none hover:bg-status-done/25 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-10"
+      onClick={(event) => onOpen(event.currentTarget)}
+      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-status-done/15 px-2 text-xs font-medium text-status-done tabular-nums outline-none hover:bg-status-done/25 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:h-11"
     >
       <GitForkIcon aria-hidden className="size-3.5" />
       {count}
-    </Link>
+    </button>
   );
 }
 

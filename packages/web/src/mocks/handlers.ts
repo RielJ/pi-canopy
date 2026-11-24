@@ -5,11 +5,17 @@ import {
   CreateRootResponseSchema,
   ListRootsResponseSchema,
   ListThreadsQuerySchema,
+  ListModelsResponseSchema,
   ListThreadsResponseSchema,
+  PatchThreadRequestSchema,
+  PatchThreadResponseSchema,
   SendMessageRequestSchema,
   defaultRunSettingsView,
   type ApiError,
   type ChatListItem,
+  type ListModelsResponse,
+  type PatchThreadRequest,
+  type RunSettingsView,
   type RootSummary,
   type SendMessageRequest,
 } from "@pi-canopy/shared";
@@ -39,7 +45,34 @@ export interface MockApiOptions {
   fakeReplies?: { stepMs: number };
   /** Fork groups; each parent's are pushed as `thread.forks` (see `@/mocks/fork-mock`). */
   forkGroups?: MockForkGroup[];
+  /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
+  models?: ListModelsResponse;
 }
+
+/** Two models, the first the default, for the Run settings model picker. */
+export const MOCK_MODELS: ListModelsResponse = {
+  models: [
+    {
+      provider: "anthropic",
+      id: "claude-opus-4-5",
+      name: "Claude Opus 4.5",
+      shortName: "opus-4.5",
+      contextWindow: 200_000,
+      maxTokens: 64_000,
+      reasoning: true,
+    },
+    {
+      provider: "google",
+      id: "gemini-3-pro",
+      name: "Gemini 3 Pro",
+      shortName: "gemini-3-pro",
+      contextWindow: 1_000_000,
+      maxTokens: 64_000,
+      reasoning: true,
+    },
+  ],
+  defaultModel: { provider: "anthropic", id: "claude-opus-4-5" },
+};
 
 /** One mocked `/ws` connection. */
 export interface MockSocket {
@@ -71,6 +104,9 @@ export interface MockApi {
     aborts: { threadId: string; requestId: string }[];
     /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
     failSends: boolean;
+    /** Every valid `PATCH /api/threads/:id`, in order. */
+    patches: (PatchThreadRequest & { threadId: string })[];
+    models: ListModelsResponse;
   };
 }
 
@@ -107,6 +143,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     sentMessages: [],
     aborts: [],
     failSends: false,
+    patches: [],
+    models: options.models ?? MOCK_MODELS,
     forkGroups: structuredClone(options.forkGroups ?? []),
     forkCalls: [],
   };
@@ -292,6 +330,24 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return HttpResponse.json({ ok: true });
     }),
 
+    http.patch("/api/threads/:id", async ({ request, params }) => {
+      await wait();
+      const body = PatchThreadRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      const current = state.threads.find((t) => t.id === threadId);
+      if (current === undefined) return apiError(404, "not_found", "No such thread");
+      state.patches.push({ ...body.data, threadId });
+      const updated = patchThread(current, body.data);
+      state.threads = state.threads.map((t) => (t.id === threadId ? updated : t));
+      return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
+    }),
+
+    http.get("/api/models", async () => {
+      await wait();
+      return HttpResponse.json(ListModelsResponseSchema.parse(state.models));
+    }),
+
     // Forks, side quests, Complete, Drop and Cancel fork (M2).
     ...forkHandlers({
       state,
@@ -302,4 +358,32 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   ];
 
   return { handlers, state };
+}
+
+/** A PATCH applied to a list row. A `null` setting clears the override: the mock's default. */
+function patchThread(thread: ChatListItem, patch: PatchThreadRequest): ChatListItem {
+  const d = defaultRunSettingsView();
+  const c = patch.settings ?? {};
+  const t = thread.settings;
+  // `undefined` keeps the thread's value; `null` clears the override.
+  const settings: RunSettingsView = {
+    model: c.model === undefined ? t.model : c.model,
+    thinkingLevel: c.thinkingLevel === undefined ? t.thinkingLevel : c.thinkingLevel,
+    needsYouMode:
+      c.needsYouMode === undefined ? t.needsYouMode : (c.needsYouMode ?? d.needsYouMode),
+    buildExecution:
+      c.buildExecution === undefined ? t.buildExecution : (c.buildExecution ?? d.buildExecution),
+    autoComplete:
+      c.autoComplete === undefined ? t.autoComplete : (c.autoComplete ?? d.autoComplete),
+    extraInstructions:
+      c.extraInstructions === undefined ? t.extraInstructions : c.extraInstructions,
+  };
+  return {
+    ...thread,
+    ...(patch.title === undefined ? {} : { title: patch.title }),
+    ...(patch.mode === undefined ? {} : { mode: patch.mode }),
+    ...(patch.dependsOn === undefined ? {} : { dependsOn: patch.dependsOn }),
+    ...(patch.archived === undefined ? {} : { archived: patch.archived }),
+    settings,
+  };
 }

@@ -76,53 +76,48 @@ describe("thread actions", () => {
     expect(await screen.findByRole("heading", { name: "Web shell" })).toBeVisible();
   });
 
-  it("forks the conversation at the latest entry and shows the new branch on the card", async () => {
+  it("forks a Manual draft at the latest entry and shows the new branch on the card", async () => {
     const app = await openThread();
     await chooseThreadAction("Fork conversation");
     const dialog = await screen.findByRole("dialog", { name: "Fork conversation" });
-    await userEvent.type(within(dialog).getByLabelText("Branch title"), "Try React Router");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Fork" }));
+    await userEvent.type(within(dialog).getByLabelText(/split hint/), "Try React Router");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manual draft" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(app.mock.state.forkCalls).toEqual([
       {
         route: "fork",
         id: ROOT,
-        body: { title: "Try React Router", requestId: expect.any(String) },
+        body: { title: "Try React Router", execution: "queued", requestId: expect.any(String) },
       },
     ]);
     const card = await screen.findByRole("region", { name: "Fork · 0/1 settled" });
     expect(within(card).getByText("Try React Router")).toBeVisible();
   });
 
-  it("forks from a message's menu, anchored at that entry, with its text as the title", async () => {
+  it("forks from a message's menu, anchored at that entry", async () => {
     const app = await openThread();
     const [userMenu] = await screen.findAllByRole("button", { name: "Message actions" });
     await userEvent.click(userMenu!);
     await userEvent.click(await screen.findByRole("menuitem", { name: "Fork from here" }));
     const dialog = await screen.findByRole("dialog", { name: "Fork conversation" });
-    expect(within(dialog).getByLabelText("Branch title")).toHaveValue(
-      "Which router should we use?",
-    );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Fork" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Manual draft" }));
 
     await waitFor(() => expect(app.mock.state.forkCalls).toHaveLength(1));
-    expect(app.mock.state.forkCalls[0]?.body).toMatchObject({ anchorEntryId: "1" });
-  });
-
-  it("asks for a title before forking", async () => {
-    const app = await openThread();
-    await chooseThreadAction("Fork conversation");
-    const dialog = await screen.findByRole("dialog", { name: "Fork conversation" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Fork" }));
-    expect(await within(dialog).findByText(/title/i, { selector: "[role='alert']" })).toBeVisible();
-    expect(app.mock.state.forkCalls).toEqual([]);
+    expect(app.mock.state.forkCalls[0]?.body).toMatchObject({
+      anchorEntryId: "1",
+      title: "Branch 1",
+    });
   });
 
   it("spins off a side quest with an instruction", async () => {
     const app = await openThread();
     await chooseThreadAction("Spin off a side quest");
-    const dialog = await screen.findByRole("dialog", { name: "Spin off a side quest" });
+    const dialog = await screen.findByRole("dialog", { name: "Fork conversation" });
+    expect(within(dialog).getByRole("tab", { name: "Side quest" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await userEvent.type(within(dialog).getByLabelText("Title"), "Theme tokens");
     await userEvent.type(within(dialog).getByLabelText("Instruction"), "Dark first.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Start side quest" }));
@@ -134,6 +129,15 @@ describe("thread actions", () => {
     });
     const card = await screen.findByRole("region", { name: "Fork · 0/1 settled" });
     expect(within(card).getByText("Theme tokens")).toBeVisible();
+  });
+
+  it("asks for a side quest title before starting it", async () => {
+    const app = await openThread();
+    await chooseThreadAction("Spin off a side quest");
+    const dialog = await screen.findByRole("dialog", { name: "Fork conversation" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start side quest" }));
+    expect(await within(dialog).findByText(/title/i, { selector: "[role='alert']" })).toBeVisible();
+    expect(app.mock.state.forkCalls).toEqual([]);
   });
 
   it("offers Complete and Drop only on a branch that has not settled", async () => {

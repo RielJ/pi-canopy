@@ -1,4 +1,5 @@
 import {
+  useGraphSubscription,
   useSyncStatus,
   useThreadForks,
   useThreadSync,
@@ -10,8 +11,17 @@ import {
   ForkGroupCardWithActions,
   ThreadActionsMenu,
   ThreadActionsProvider,
+  type ForkContext,
 } from "@/features/thread-actions";
-import { composerBanner, formatComposerBanner, type ForkGroupView } from "@pi-canopy/shared";
+import { LineagePanel, useLineagePanel } from "@/features/lineage";
+import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
+import { usePanelState } from "@/components/ui/responsive-panel";
+import {
+  composerBanner,
+  defaultRunSettingsView,
+  formatComposerBanner,
+  type ForkGroupView,
+} from "@pi-canopy/shared";
 import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files";
 import { cn } from "@/lib/utils";
@@ -23,7 +33,10 @@ import { ChatDropzone } from "./composer";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./origin-notice";
 import { JumpBar, Outline } from "./outline";
+import { ThreadCrumbs, useThreadPath } from "./thread-crumbs";
+import { composerPlaceholder } from "./thread-header";
 import { Transcript } from "./transcript";
+import { inheritedTokens } from "./transcript-model";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
@@ -89,11 +102,22 @@ function ChatBody({
   const banner = composerBanner(groups);
   const origin = useOriginNotice(threadId);
   const thread = useThreadItem(threadId);
+  const path = useThreadPath(useGraphSubscription(rootId), threadId);
+  const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
+  const lineage = useLineagePanel();
+  const runSettings = usePanelState();
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
+  const openGroup = groups.find((group) => group.state === "open");
+  const fork: ForkContext = {
+    thread,
+    nextBranchNumber: (openGroup?.total ?? 0) + 1,
+    // Read when the dialog asks, so the count is the transcript as it is then.
+    inheritedTokens: (anchorEntryId) => inheritedTokens(sync.store.getState().items, anchorEntryId),
+  };
   return (
-    <ThreadActionsProvider threadId={threadId} rootId={rootId}>
+    <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>
       <TranscriptNavContext value={nav}>
         <FileViewerProvider threadId={threadId}>
           <div
@@ -113,8 +137,29 @@ function ChatBody({
               above={<JumpBar store={sync.store} />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
               startable={canStartBranch(thread)}
+              placeholder={composerPlaceholder(
+                mode,
+                thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+              )}
               slots={{
-                leading: <ForkCountChip rootId={rootId} count={openBranchCount(groups)} />,
+                mode: (
+                  <RunSettingsPanel
+                    panel={runSettings}
+                    thread={thread}
+                    anchor={
+                      <ModeChip
+                        mode={mode}
+                        disabled={thread === undefined}
+                        onOpen={runSettings.openFrom}
+                      />
+                    }
+                  />
+                ),
+                leading: (
+                  <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
+                    <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                  </LineagePanel>
+                ),
                 // On a phone Build and Done move into ⋯ (spec, Responsive).
                 trailing: (
                   <>
@@ -122,7 +167,13 @@ function ChatBody({
                     <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
                   </>
                 ),
-                menu: <ThreadActionsMenu thread={thread} />,
+                menu: (
+                  <ThreadActionsMenu
+                    thread={thread}
+                    onOpenLineage={lineage.openFrom}
+                    onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
+                  />
+                ),
               }}
             >
               <ChatTopBar
@@ -144,6 +195,7 @@ function ChatBody({
                   )
                 }
               />
+              <ThreadCrumbs path={path} />
               <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
             </ChatDropzone>
           </div>

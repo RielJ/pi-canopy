@@ -1,0 +1,80 @@
+import type {
+  BuildExecution,
+  ChatListItem,
+  ModelRef,
+  NeedsYouMode,
+  PatchThreadRequest,
+  RunSettingsPatch,
+  ThinkingLevel,
+  ThreadMode,
+} from "@pi-canopy/shared";
+
+/** What the Run settings panel edits (W10.3): the thread's mode plus its run settings. */
+export type RunSettingsDraft = {
+  readonly mode: ThreadMode;
+  readonly buildExecution: BuildExecution;
+  readonly autoComplete: boolean;
+  readonly model: ModelRef | null;
+  /** Null: the model's default. */
+  readonly thinkingLevel: ThinkingLevel | null;
+  readonly needsYouMode: NeedsYouMode;
+  /** Empty: none. */
+  readonly extraInstructions: string;
+};
+
+export type RunSettingsThread = Pick<ChatListItem, "mode" | "settings">;
+
+/** The panel's starting values: the thread as it is now. */
+export function draftOf({ mode, settings }: RunSettingsThread): RunSettingsDraft {
+  return {
+    mode,
+    buildExecution: settings.buildExecution,
+    autoComplete: settings.autoComplete,
+    model: settings.model,
+    thinkingLevel: settings.thinkingLevel,
+    needsYouMode: settings.needsYouMode,
+    extraInstructions: settings.extraInstructions ?? "",
+  };
+}
+
+export type RunSettingsBody = Omit<PatchThreadRequest, "requestId">;
+
+function sameModel(a: ModelRef | null, b: ModelRef | null): boolean {
+  return a === b || (a !== null && b !== null && a.provider === b.provider && a.id === b.id);
+}
+
+/**
+ * The PATCH body for what `draft` changes on `thread`, or undefined when nothing changed. Only the
+ * changed fields go out, so a Save never pins a value the thread inherits (root → global).
+ */
+export function settingsPatch(
+  thread: RunSettingsThread,
+  draft: RunSettingsDraft,
+): RunSettingsBody | undefined {
+  const current = draftOf(thread);
+  const settings: RunSettingsPatch = {};
+  if (draft.buildExecution !== current.buildExecution) {
+    settings.buildExecution = draft.buildExecution;
+  }
+  if (draft.autoComplete !== current.autoComplete) settings.autoComplete = draft.autoComplete;
+  if (!sameModel(draft.model, current.model)) settings.model = draft.model;
+  if (draft.thinkingLevel !== current.thinkingLevel) settings.thinkingLevel = draft.thinkingLevel;
+  if (draft.needsYouMode !== current.needsYouMode) settings.needsYouMode = draft.needsYouMode;
+  const instructions = draft.extraInstructions.trim();
+  if (instructions !== current.extraInstructions.trim()) {
+    settings.extraInstructions = instructions === "" ? null : instructions;
+  }
+
+  const body: { mode?: ThreadMode; settings?: RunSettingsPatch } = {};
+  if (draft.mode !== current.mode) body.mode = draft.mode;
+  if (Object.keys(settings).length > 0) body.settings = settings;
+  return body.mode === undefined && body.settings === undefined ? undefined : body;
+}
+
+/** Extra instructions go into the system context; the server caps them at 8,000 characters. */
+export const MAX_EXTRA_INSTRUCTIONS = 8000;
+
+/** A model's form value, `provider/id`. Ids may contain `/`, so the provider is split off first. */
+export function modelKey(model: ModelRef): string {
+  return `${model.provider}/${model.id}`;
+}

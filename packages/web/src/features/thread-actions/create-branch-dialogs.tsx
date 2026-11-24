@@ -20,17 +20,16 @@ import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
-import { useAddBranch, useFork, useSideQuest } from "./queries";
-import { useRequestId } from "./request-id";
+import { useAddBranch } from "./queries";
+import { useRequestId } from "@/lib/use-request-id";
 
 /** Shared request limits: title 1–200 characters, text not blank (`@pi-canopy/shared`). */
 const Title = z.string().trim().min(1, "Enter a title.").max(200, "Keep it under 200 characters.");
-const OptionalText = z.string().trim();
 
 type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
 
 /** "Open" in the success toast goes to the new branch; the user stays in the parent until then. */
-function useAnnounceBranch(rootId: string) {
+export function useAnnounceBranch(rootId: string) {
   const navigate = useNavigate();
   return (message: string, threadId: string) =>
     toast.success(message, {
@@ -96,118 +95,6 @@ function FormDialog({
 export function titleFrom(text: string): string {
   const line = text.trim().split("\n", 1)[0] ?? "";
   return line.length <= 60 ? line : `${line.slice(0, 59).trimEnd()}…`;
-}
-
-const ForkFormSchema = z.object({ title: Title });
-
-/** W3: fork the conversation at `anchor` (or the latest entry) into a new branch. */
-export function ForkDialog({
-  threadId,
-  rootId,
-  anchor,
-  ...dialog
-}: DialogProps & {
-  threadId: string;
-  rootId: string;
-  anchor: { entryId: string; text: string } | undefined;
-}) {
-  const fork = useFork(threadId);
-  const requestId = useRequestId();
-  const announce = useAnnounceBranch(rootId);
-  const form = useForm({
-    resolver: zodResolver(ForkFormSchema),
-    defaultValues: { title: anchor === undefined ? "" : titleFrom(anchor.text) },
-  });
-  const error = form.formState.errors.title;
-
-  const submit = form.handleSubmit(async ({ title }) => {
-    const body = { title, ...(anchor === undefined ? {} : { anchorEntryId: anchor.entryId }) };
-    const { threadId: branchId } = await fork.mutateAsync({ ...body, requestId: requestId(body) });
-    dialog.onOpenChange(false);
-    announce(`Forked “${title}”`, branchId);
-  });
-
-  return (
-    <FormDialog
-      {...dialog}
-      title="Fork conversation"
-      description={
-        anchor === undefined
-          ? "The branch shares this chat's history up to the latest message."
-          : "The branch shares this chat's history up to the message you picked."
-      }
-      submitLabel="Fork"
-      pending={fork.isPending}
-      onSubmit={() => void submit().catch(() => {})}
-    >
-      <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor="fork-title">Branch title</FieldLabel>
-        <Input
-          id="fork-title"
-          autoComplete="off"
-          aria-invalid={error ? true : undefined}
-          {...form.register("title")}
-        />
-        <FieldError errors={[error]} />
-      </Field>
-    </FormDialog>
-  );
-}
-
-const SideQuestFormSchema = z.object({ title: Title, instruction: OptionalText });
-
-/** W4: a fresh conversation seeded with a brief the parent agent writes. */
-export function SideQuestDialog({
-  threadId,
-  rootId,
-  ...dialog
-}: DialogProps & { threadId: string; rootId: string }) {
-  const sideQuest = useSideQuest(threadId);
-  const requestId = useRequestId();
-  const announce = useAnnounceBranch(rootId);
-  const form = useForm({
-    resolver: zodResolver(SideQuestFormSchema),
-    defaultValues: { title: "", instruction: "" },
-  });
-  const error = form.formState.errors.title;
-
-  const submit = form.handleSubmit(async ({ title, instruction }) => {
-    const body = { title, ...(instruction === "" ? {} : { instruction }) };
-    const created = await sideQuest.mutateAsync({ ...body, requestId: requestId(body) });
-    dialog.onOpenChange(false);
-    announce(`Started side quest “${title}”`, created.threadId);
-  });
-
-  return (
-    <FormDialog
-      {...dialog}
-      title="Spin off a side quest"
-      description="This chat's agent writes a short brief, and the side quest starts fresh from it."
-      submitLabel="Start side quest"
-      pending={sideQuest.isPending}
-      onSubmit={() => void submit().catch(() => {})}
-    >
-      <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor="side-quest-title">Title</FieldLabel>
-        <Input
-          id="side-quest-title"
-          autoComplete="off"
-          aria-invalid={error ? true : undefined}
-          {...form.register("title")}
-        />
-        <FieldError errors={[error]} />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="side-quest-instruction">Instruction</FieldLabel>
-        <Textarea
-          id="side-quest-instruction"
-          rows={3}
-          placeholder="Optional: what the brief should focus on"
-          {...form.register("instruction")}
-        />
-      </Field>
-    </FormDialog>
-  );
 }
 
 const AddBranchFormSchema = z.object({

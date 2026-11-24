@@ -6,3 +6,4 @@ export {
   type ForkGroupCardActions,
 } from "./fork-group-card";
 export { mockBranchDetails, setMockBranchDetails } from "./mock-branch-details";
+export { rootsQueryKey, useRoots } from "./queries";

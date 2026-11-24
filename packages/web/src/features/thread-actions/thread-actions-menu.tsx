@@ -18,8 +18,10 @@ import {
   LinkIcon,
   NetworkIcon,
   PlayIcon,
+  SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { useThreadActions } from "./actions-context";
 import { useCompleteBranch, useCompletingIds } from "./queries";
@@ -50,8 +52,22 @@ export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
  * the composer has no room for Build and Done, so this menu carries them (Done is Complete
  * branch).
  */
-export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | undefined }) {
+export function ThreadActionsMenu({
+  thread,
+  onOpenLineage,
+  onOpenRunSettings,
+}: {
+  thread: ThreadActionTarget | undefined;
+  /**
+   * Opens the Lineage & dependencies panel (W10.2) with the ⋯ button to return focus to. Without
+   * it, Lineage & graph opens the root's graph focused on the thread.
+   */
+  onOpenLineage?: (trigger: HTMLElement | null) => void;
+  /** Opens Run settings (W10.3) with the ⋯ button to return focus to. No item without it. */
+  onOpenRunSettings?: (trigger: HTMLElement | null) => void;
+}) {
   const actions = useThreadActions();
+  const trigger = useRef<HTMLButtonElement>(null);
   const complete = useCompleteBranch();
   const navigate = useNavigate();
   if (actions === null) return null;
@@ -62,6 +78,7 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           type="button"
           variant="ghost"
           size="icon-lg"
@@ -80,18 +97,36 @@ export function ThreadActionsMenu({ thread }: { thread: ThreadActionTarget | und
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator className="sm:hidden" />
-        <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" })}>
+        <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" }, trigger.current)}>
           <GitForkIcon />
           Fork conversation
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openDialog({ kind: "sideQuest" })}>
+        <DropdownMenuItem
+          onSelect={() => openDialog({ kind: "fork", tab: "sideQuest" }, trigger.current)}
+        >
           <CompassIcon />
           Spin off a side quest
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void navigate({ to: "/r/$rootId", params: { rootId } })}>
+        <DropdownMenuItem
+          onSelect={() =>
+            onOpenLineage === undefined
+              ? void navigate({
+                  to: "/r/$rootId",
+                  params: { rootId },
+                  search: { focus: actions.threadId },
+                })
+              : onOpenLineage(trigger.current)
+          }
+        >
           <NetworkIcon />
           Lineage &amp; graph
         </DropdownMenuItem>
+        {onOpenRunSettings === undefined ? null : (
+          <DropdownMenuItem onSelect={() => onOpenRunSettings(trigger.current)}>
+            <SlidersHorizontalIcon />
+            Run settings
+          </DropdownMenuItem>
+        )}
         {branch === undefined ? null : (
           <>
             <DropdownMenuSeparator />
@@ -161,11 +196,13 @@ export function CompleteBranchButton({
  */
 export function MessageActionsMenu({ entryId, text }: { entryId: string; text: string }) {
   const actions = useThreadActions();
+  const trigger = useRef<HTMLButtonElement>(null);
   if (actions === null) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           type="button"
           variant="ghost"
           size="icon-sm"
@@ -177,7 +214,9 @@ export function MessageActionsMenu({ entryId, text }: { entryId: string; text: s
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
         <DropdownMenuItem
-          onSelect={() => actions.openDialog({ kind: "fork", anchor: { entryId, text } })}
+          onSelect={() =>
+            actions.openDialog({ kind: "fork", anchor: { entryId, text } }, trigger.current)
+          }
         >
           <GitForkIcon />
           Fork from here

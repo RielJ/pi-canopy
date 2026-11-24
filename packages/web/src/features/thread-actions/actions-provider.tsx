@@ -1,7 +1,13 @@
-import { useState, type ReactNode } from "react";
-import { ThreadActionsContext, type ActionDialog, type ThreadActions } from "./actions-context";
+import { useRef, useState, type ReactNode } from "react";
+import {
+  ThreadActionsContext,
+  type ActionDialog,
+  type ForkContext,
+  type ThreadActions,
+} from "./actions-context";
 import { CancelForkDialog, DropDialog } from "./confirm-dialogs";
-import { AddBranchDialog, ForkDialog, SideQuestDialog } from "./create-branch-dialogs";
+import { AddBranchDialog } from "./create-branch-dialogs";
+import { ForkConversationDialog } from "./fork-dialog";
 
 type DialogState = {
   readonly dialog: ActionDialog | null;
@@ -17,18 +23,23 @@ type DialogState = {
 export function ThreadActionsProvider({
   threadId,
   rootId,
+  fork,
   children,
 }: {
   threadId: string;
   rootId: string;
+  fork: ForkContext;
   children: ReactNode;
 }) {
   const [state, setState] = useState<DialogState>({ dialog: null, open: false, nonce: 0 });
+  const returnTo = useRef<HTMLElement | null>(null);
   const [actions] = useState<ThreadActions>(() => ({
     threadId,
     rootId,
-    openDialog: (dialog) =>
-      setState((current) => ({ dialog, open: true, nonce: current.nonce + 1 })),
+    openDialog: (dialog, trigger = null) => {
+      returnTo.current = trigger;
+      setState((current) => ({ dialog, open: true, nonce: current.nonce + 1 }));
+    },
   }));
   // Closing keeps `dialog`, so its content stays mounted for the exit animation.
   const onOpenChange = (open: boolean) => setState((current) => ({ ...current, open }));
@@ -44,6 +55,8 @@ export function ThreadActionsProvider({
           onOpenChange={onOpenChange}
           threadId={threadId}
           rootId={rootId}
+          fork={fork}
+          returnTo={returnTo}
         />
       )}
     </ThreadActionsContext>
@@ -52,6 +65,8 @@ export function ThreadActionsProvider({
 
 function ActiveDialog({
   dialog,
+  fork,
+  returnTo,
   ...props
 }: {
   dialog: ActionDialog;
@@ -59,13 +74,21 @@ function ActiveDialog({
   onOpenChange: (open: boolean) => void;
   threadId: string;
   rootId: string;
+  fork: ForkContext;
+  returnTo: { readonly current: HTMLElement | null };
 }) {
   const open = { open: props.open, onOpenChange: props.onOpenChange };
   switch (dialog.kind) {
     case "fork":
-      return <ForkDialog {...props} anchor={dialog.anchor} />;
-    case "sideQuest":
-      return <SideQuestDialog {...props} />;
+      return (
+        <ForkConversationDialog
+          {...props}
+          returnTo={returnTo}
+          context={fork}
+          tab={dialog.tab ?? "multiBranch"}
+          anchor={dialog.anchor}
+        />
+      );
     case "addBranch":
       return <AddBranchDialog {...props} group={dialog.group} />;
     case "drop":

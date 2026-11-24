@@ -1,6 +1,7 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 
 describe("openBranchCount", () => {
@@ -28,8 +29,16 @@ describe("openBranchCount", () => {
 
 describe("ForkCountChip", () => {
   it("renders nothing without open branches", () => {
-    const { container } = render(<ForkCountChip rootId="r1" count={0} />);
+    const { container } = render(<ForkCountChip count={0} onOpen={() => {}} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("is a button that hands itself to onOpen", async () => {
+    const onOpen = vi.fn<(chip: HTMLElement) => void>();
+    render(<ForkCountChip count={2} onOpen={onOpen} />);
+    const chip = screen.getByRole("button", { name: "2 open branches: show lineage" });
+    await userEvent.click(chip);
+    expect(onOpen).toHaveBeenCalledWith(chip);
   });
 });
 
