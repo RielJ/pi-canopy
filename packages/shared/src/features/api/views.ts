@@ -69,6 +69,8 @@ export const RootSummarySchema = z.object({
   /** Live (not deleted) threads in the root, the HEAD included. */
   threadCount: z.int().min(0),
   statusCounts: StatusCountsSchema,
+  /** W13.1: present only on the Improve root. */
+  system: z.literal("improve").optional(),
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 
@@ -378,6 +380,8 @@ export const PlanViewSchema = z.discriminatedUnion("state", [
   }),
 ]);
 export type PlanView = z.infer<typeof PlanViewSchema>;
+/** A plan the user can still edit, discard or launch (W12.3). */
+export type PendingPlanView = Extract<PlanView, { state: "pending" }>;
 
 /** FR-10 composer banner: shown while the parent has an open fork group. */
 export type ComposerBanner = {

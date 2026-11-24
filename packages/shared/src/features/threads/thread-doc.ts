@@ -37,6 +37,8 @@ export const ThreadDocSchema = z.object({
       baseSha: z.string(),
     })
     .optional(),
+  /** W13.1: set on the one Improve root (heads only). */
+  system: z.literal("improve").optional(),
   build: z
     .object({
       branch: z.string(),

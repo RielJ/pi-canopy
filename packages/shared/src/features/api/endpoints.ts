@@ -36,6 +36,10 @@ const Title = z.string().trim().min(1).max(200);
 /** Free text the agent reads (extra instructions, a split hint); bounded so it cannot flood the context. */
 const Instructions = z.string().trim().min(1).max(8000);
 
+/** FR-22a: how a message sent during an active run is delivered. */
+export const WhenBusySchema = z.enum(["steer", "followUp", "interrupt"]);
+export type WhenBusy = z.infer<typeof WhenBusySchema>;
+
 /** `:id` path parameter. */
 export const ThreadParamsSchema = z.object({ id: z.string().min(1) });
 export type ThreadParams = z.infer<typeof ThreadParamsSchema>;
@@ -115,6 +119,38 @@ export type CreateRootRequest = z.infer<typeof CreateRootRequestSchema>;
 export const CreateRootResponseSchema = z.object({ root: RootSummarySchema });
 export type CreateRootResponse = z.infer<typeof CreateRootResponseSchema>;
 
+// ---- improve (W13) ----
+
+/** W13. GET /improve. `repoPath` is null when unset and the server is not in a git checkout. */
+export const ImproveStateResponseSchema = z.object({
+  repoPath: z.string().nullable(),
+  /** Null until the first Start creates the Improve root. */
+  rootId: z.string().nullable(),
+});
+export type ImproveStateResponse = z.infer<typeof ImproveStateResponseSchema>;
+
+/** W13.2. PUT /improve/config. Validated like `POST /roots` (FR-1); saved to `improve.repoPath`. */
+export const ImproveConfigRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  repoPath: z.string().startsWith("/", { message: "repoPath must be absolute" }),
+});
+export type ImproveConfigRequest = z.infer<typeof ImproveConfigRequestSchema>;
+
+/**
+ * W13.3. POST /improve. Creates the Improve root if needed, then a side quest of its HEAD titled
+ * with the first line of `text` (cut to 80 characters), whose brief and first message are the
+ * full text with the images. `mode` defaults to `build`. Response: `CreatedThreadResponse`.
+ */
+export const StartImproveRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    text: z.string().trim().default(""),
+    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
+    mode: ThreadModeSchema.default("build"),
+  })
+  .refine((b) => b.text.length > 0, { message: "Describe the change", path: ["text"] });
+export type StartImproveRequest = z.infer<typeof StartImproveRequestSchema>;
+
 // ---- threads ----
 
 /** M1. GET /threads?rootId=&archived= (query strings arrive as text). */
@@ -158,6 +194,14 @@ export const SendMessageRequestSchema = z
      * such a send is refused with `waiting_on_sibling`. Ignored once the branch is active.
      */
     startAnyway: z.literal(true).optional(),
+    /**
+     * FR-22a: what to do when a run is active. `steer` (also when absent) joins the run at its next tool
+     * round (pi-durable `whenBusy: "steer"`); `followUp` starts a new turn after the run ends;
+     * `interrupt` aborts the run, then sends this as a new run under the same `requestId`.
+     * Ignored when the thread is idle. Optional, not defaulted, so a parsed body keeps the shape the
+     * client sent; the server reads absent as `steer`.
+     */
+    whenBusy: WhenBusySchema.optional(),
   })
   .refine((b) => b.text.length > 0 || (b.images?.length ?? 0) > 0, {
     message: "A message needs text or at least one image",
@@ -745,6 +789,26 @@ export const apiRoutes = {
     params: PlanParamsSchema,
     body: RestorePlanRequestSchema,
     response: PlanResponseSchema,
+  },
+  improveState: {
+    milestone: "later",
+    method: "GET",
+    path: "/improve",
+    response: ImproveStateResponseSchema,
+  },
+  improveConfig: {
+    milestone: "later",
+    method: "PUT",
+    path: "/improve/config",
+    body: ImproveConfigRequestSchema,
+    response: ImproveStateResponseSchema,
+  },
+  startImprove: {
+    milestone: "later",
+    method: "POST",
+    path: "/improve",
+    body: StartImproveRequestSchema,
+    response: CreatedThreadResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 
