@@ -208,8 +208,9 @@ describe("picked skills in a thread (FR-S4, FR-S5)", () => {
       const section = sectionOf(request, THREAD_SKILLS_SECTION_KEY) ?? "";
       expect(section).toContain(`<skill name="inline-me" location="${inlinePath}">`);
       expect(section).toContain("INLINE BODY");
-      // A pick switched off after the thread was made still loads.
-      expect(section).toContain(`<skill name="switched-off" location="${offPath}">`);
+      // F18: a pick switched off in settings no longer loads.
+      expect(section).not.toContain(`<skill name="switched-off" location="${offPath}">`);
+      expect(section).not.toContain("OFF BODY");
       expect(section).toContain(`REQUIRED: read ${bigPath} before you start`);
       expect(section).not.toContain("RUN FIRST BODY");
       const [turnOne] = userTexts(request);
@@ -300,6 +301,61 @@ describe("picked skills in a thread (FR-S4, FR-S5)", () => {
       for (const req of provider.requests) {
         expect(JSON.stringify(req.messages)).not.toContain("missing from disk");
       }
+    },
+  );
+
+  it(
+    "skips a pick switched off in settings and notices it once, apart from missing ones (F18)",
+    TIMEOUT,
+    async () => {
+      const globalDir = join(home, ".pi", "agent", "skills");
+      await writeSkill({ dir: globalDir, folder: "on", description: "On", body: "ON BODY\n" });
+      await writeSkill({
+        dir: globalDir,
+        folder: "switched-off",
+        description: "Off",
+        body: "OFF BODY\n",
+      });
+      const booted = await boot();
+      const rootId = await rootWithSkills(booted, {
+        picked: ["on", "switched-off", "gone"],
+        runFirst: ["switched-off"],
+      });
+      const thread = booted.threads.projection().thread(rootId);
+      if (thread === undefined) throw new Error(`no thread ${rootId}`);
+      const conversation = await booted.server.harness.conversation(
+        thread.conversationId,
+        BACKGROUND_CONTEXT,
+      );
+      if (conversation === undefined) throw new Error("no conversation");
+
+      for (const [index, text] of ["Go", "Again"].entries()) {
+        provider.enqueue(answer(`reply ${index}`));
+        await booted.messages.send(rootId, { requestId: `m${index}`, text });
+        await vi.waitFor(() => expect(provider.requests).toHaveLength(index + 1));
+        await conversation.waitForIdle(BACKGROUND_CONTEXT);
+      }
+
+      const request = provider.requests[0]?.messages ?? [];
+      expect(sectionOf(request, THREAD_SKILLS_SECTION_KEY)).toContain("ON BODY");
+      expect(JSON.stringify(request)).not.toContain("OFF BODY");
+      expect(userTexts(request)).toEqual(["Go"]);
+
+      const page = await conversation.entries(
+        { order: "ascending" },
+        200,
+        undefined,
+        BACKGROUND_CONTEXT,
+      );
+      const notices = page.items.filter((entry) => entry.kind === "canopy.notice");
+      // One notice, on the first send only; each kind keeps its own sentence.
+      expect(notices.map((entry) => entry.data)).toEqual([
+        {
+          cause: "skill_missing",
+          text: `${skillMissingText(["gone"])} Skill switched-off is switched off in project settings; this thread runs without it.`,
+          skills: ["gone", "switched-off"],
+        },
+      ]);
     },
   );
 });

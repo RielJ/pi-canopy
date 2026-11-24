@@ -25,7 +25,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import { type CatalogSkill, enabledSkills, type SkillCatalog } from "./catalog";
+import { type CatalogSkill, loadable, type SkillCatalog } from "./catalog";
 import { type ReadSkillFile, renderThreadSkills, THREAD_SKILLS_SECTION_KEY } from "./thread-skills";
 
 /** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
@@ -88,12 +88,15 @@ export function createSkillsExtension({
     if (doc === undefined) return EMPTY_SNAPSHOT;
     const root = doc.rootId === threadId ? doc : await readThread(read, doc.rootId, context);
     if (root === undefined) return EMPTY_SNAPSHOT;
-    const catalog = await catalogForRoot(doc.rootId, root);
-    // Picks ignore the switches: a pick switched off after the thread was made still loads.
+    const catalog = loadable(await catalogForRoot(doc.rootId, root));
+    // F18: the switch wins; a pick switched off in settings does not load (its notice is sent by
+    // the message service, `skillsAtSend`).
     const picked =
-      doc.skills === undefined ? undefined : renderThreadSkills(doc.skills, catalog, readSkillFile);
+      doc.skills === undefined
+        ? undefined
+        : renderThreadSkills(doc.skills, catalog.enabled, readSkillFile);
     return {
-      skills: renderSkillsSection(enabledSkills(catalog)),
+      skills: renderSkillsSection(catalog.enabled.skills),
       threadSkills: picked?.text,
     };
   }

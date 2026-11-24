@@ -23,6 +23,7 @@ import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import {
   applySwitches,
+  loadable,
   NO_SWITCHES,
   type SkillCatalog,
   type SkillSwitches,
@@ -30,7 +31,7 @@ import {
 } from "./catalog";
 import { detectSkills, skillDirs } from "./detect";
 import { createLastSeenStore } from "./last-seen";
-import { NO_SEND_SKILLS, type SkillsAtSend } from "./send-skills";
+import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
 import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
@@ -121,16 +122,17 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     if (picked === undefined || (picked.picked.length === 0 && picked.runFirst.length === 0)) {
       return NO_SEND_SKILLS;
     }
-    // Picks ignore the switches: a pick switched off after the thread was made still loads.
-    const catalog = await catalogForRoot(thread.rootId, root);
-    const run = runFirstPrefix(picked.runFirst, catalog, options.readSkillFile);
-    const onDisk = new Set(catalog.skills.map((skill) => skill.name));
-    const missing = new Set(run.missing);
-    for (const name of picked.picked) if (!onDisk.has(name)) missing.add(name);
-    const ordered = [...new Set([...picked.picked, ...picked.runFirst])].filter((name) =>
-      missing.has(name),
-    );
-    return { prefix: run.text, missing: ordered };
+    // F18: the switch wins; a pick switched off in settings does not load.
+    const catalog = loadable(await catalogForRoot(thread.rootId, root));
+    const run = runFirstPrefix(picked.runFirst, catalog.enabled, options.readSkillFile);
+    const unreadable = new Set(run.missing);
+    const missing: UnloadedSkill[] = [];
+    for (const name of new Set([...picked.picked, ...picked.runFirst])) {
+      if (!catalog.onDisk.has(name)) missing.push({ name, reason: "missing" });
+      else if (catalog.switchedOff.has(name)) missing.push({ name, reason: "switched_off" });
+      else if (unreadable.has(name)) missing.push({ name, reason: "missing" });
+    }
+    return { prefix: run.text, missing };
   };
 
   const section = createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile });
