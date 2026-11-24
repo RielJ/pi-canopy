@@ -1,0 +1,117 @@
+/**
+ * `canopy_context` text (FR-19): short ids on every named thread (W12.5), dependencies, and the
+ * Improve line (W13.7). The section wiring is covered by `runs.test.ts` and `propose-runs.test.ts`.
+ */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { afterEach, describe, expect, it } from "vitest";
+import { improveContext, renderCanopyContext } from "./canopy-context";
+
+function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
+  return {
+    kind: "head",
+    title: "Root",
+    rootId: "root-0001",
+    parentId: null,
+    forkGroupId: null,
+    anchorEntryId: null,
+    brief: null,
+    mode: "discuss",
+    lifecycle: "active",
+    archived: false,
+    dependsOn: [],
+    summary: null,
+    dropReason: null,
+    createdAt: 0,
+    ...overrides,
+  };
+}
+
+const SHORT: Record<string, string> = {
+  "root-0001": "root",
+  "fork-aaaa": "fork-a",
+  "dep-bbbb": "dep-",
+  "sib-cccc": "sib-",
+};
+const shortId = (id: string): string => SHORT[id] ?? id;
+
+const repo = { path: "/repo", baseBranch: "main", baseSha: "abc123" };
+const root = { id: "root-0001", doc: doc({ repo }) };
+const fork = {
+  id: "fork-aaaa",
+  doc: doc({ kind: "fork", title: "Fork", parentId: "root-0001", dependsOn: ["dep-bbbb"] }),
+};
+
+describe("renderCanopyContext short ids (W12.5)", () => {
+  it("names the thread, root, lineage, dependencies and siblings with thread:<short id>", () => {
+    const text = renderCanopyContext({
+      thread: fork,
+      lineage: [root],
+      dependencies: [{ id: "dep-bbbb", doc: doc({ title: "Dep", lifecycle: "completed" }) }],
+      siblings: [{ id: "sib-cccc", title: "Sib", status: "Active", summary: null }],
+      shortId,
+    });
+    expect(text).toContain('You are working in a pi-canopy thread: "Fork" (thread:fork-a).');
+    expect(text).toContain(
+      'Root: "Root" (thread:root), repository /repo, base branch main at abc123.',
+    );
+    expect(text).toContain('Lineage: "Root" (thread:root) > "Fork" (thread:fork-a).');
+    expect(text).toContain('Depends on: "Dep" (thread:dep-, Done).');
+    expect(text).toContain('Fork-group siblings:\n- "Sib" (thread:sib-, Active)');
+    expect(text).toContain("thread:<short id>");
+  });
+
+  it("is byte-identical for the same input", () => {
+    const input = { thread: fork, lineage: [root], siblings: [], shortId };
+    expect(renderCanopyContext(input)).toBe(renderCanopyContext(input));
+  });
+
+  it("has no Depends on line without dependencies, and no Improve line by default", () => {
+    const text = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
+    expect(text).not.toContain("Depends on:");
+    expect(text).not.toContain("Improve:");
+  });
+});
+
+describe("Improve root context (W13.7)", () => {
+  let dir: string | undefined;
+  afterEach(async () => {
+    if (dir !== undefined) await rm(dir, { recursive: true, force: true });
+    dir = undefined;
+  });
+
+  it("is undefined for a root that is not the Improve root", async () => {
+    expect(await improveContext(doc({ repo }))).toBeUndefined();
+  });
+
+  it("names AGENTS.md when the repository has one", async () => {
+    dir = await mkdtemp(join(tmpdir(), "canopy-improve-"));
+    await writeFile(join(dir, "AGENTS.md"), "# rules\n");
+    const improve = await improveContext(doc({ system: "improve", repo: { ...repo, path: dir } }));
+    expect(improve).toEqual({ agentsPath: join(dir, "AGENTS.md") });
+    const text = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      ...(improve === undefined ? {} : { improve }),
+    });
+    expect(text).toContain(
+      `Improve: this repository is pi-canopy's own source code. Follow the project's rules in ${join(dir, "AGENTS.md")}.`,
+    );
+  });
+
+  it("omits the rules path when the repository has no AGENTS.md", async () => {
+    dir = await mkdtemp(join(tmpdir(), "canopy-improve-"));
+    const improve = await improveContext(doc({ system: "improve", repo: { ...repo, path: dir } }));
+    expect(improve).toEqual({ agentsPath: null });
+    const text = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      ...(improve === undefined ? {} : { improve }),
+    });
+    expect(text).toContain("Improve: this repository is pi-canopy's own source code.\n");
+  });
+});
