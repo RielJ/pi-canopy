@@ -51,7 +51,7 @@ async function currentNavLinks(path: string): Promise<string[]> {
   return within(nav)
     .getAllByRole("link")
     .filter((link) => link.getAttribute("aria-current") === "page")
-    .map((link) => link.textContent.replace(/^\d+\+?/, "").replace(/, .*$/, ""));
+    .map((link) => link.textContent.replace(/, .*$/, "").replace(/\d+\+?/g, ""));
 }
 
 describe("the header nav", () => {

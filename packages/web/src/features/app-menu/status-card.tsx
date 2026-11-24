@@ -73,7 +73,7 @@ export function StatusCard({ projectName, onOpenSwitcher, syncStatus, status }: 
           type="button"
           onClick={onOpenSwitcher}
           aria-label={`Project ${projectName ?? "none"}, switch project`}
-          className="-mr-1.5 flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 font-medium outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-9"
+          className="-mr-1.5 flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 font-medium outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
         >
           <span className="truncate">{projectName ?? "None"}</span>
           <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

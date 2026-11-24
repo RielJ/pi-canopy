@@ -19,6 +19,21 @@ import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 
+/** The first enabled field a panel focuses on open. */
+const FIRST_FIELD =
+  'input:not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)';
+
+/**
+ * Opening focuses the panel's first field, or the panel itself. Radix's default focuses the first
+ * tabbable element, which can be a destructive control such as a tag's remove button.
+ */
+function onOpenAutoFocus(event: Event) {
+  event.preventDefault();
+  const content = event.target;
+  if (!(content instanceof HTMLElement)) return;
+  (content.querySelector<HTMLElement>(FIRST_FIELD) ?? content).focus();
+}
+
 /** Open state for a {@link ResponsivePanel}, plus the control that gets focus back on close. */
 export type PanelState = {
   readonly open: boolean;
@@ -42,7 +57,8 @@ export function usePanelState(): PanelState {
  * A titled panel that fits the screen: on a phone a bottom sheet; on a wider screen a popover over
  * `anchor` when one is given, else a centred dialog. `anchor="trigger"` anchors the popover to
  * the control that opened it (`panel.returnTo`), falling back to the dialog without one. Every form
- * traps focus and closes on Esc. Closing returns focus to the control that opened it.
+ * traps focus and closes on Esc. Opening focuses the first field, or the panel when it has none;
+ * closing returns focus to the control that opened it.
  */
 export function ResponsivePanel({
   panel,
@@ -91,6 +107,7 @@ export function ResponsivePanel({
             role="dialog"
             aria-labelledby={titleId}
             aria-describedby={descriptionId}
+            onOpenAutoFocus={onOpenAutoFocus}
             onCloseAutoFocus={onCloseAutoFocus}
             className="max-h-[min(40rem,calc(100dvh-8rem))] w-[min(28rem,calc(100vw-2rem))] gap-4 overflow-y-auto overscroll-contain p-4"
           >
@@ -117,7 +134,11 @@ export function ResponsivePanel({
         </Popover>
       ) : (
         <Dialog open={open && !phone} onOpenChange={onOpenChange}>
-          <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="gap-4 sm:max-w-lg">
+          <DialogContent
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
+            className="gap-4 sm:max-w-lg"
+          >
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
               <DialogDescription className="sr-only">{description}</DialogDescription>
@@ -129,6 +150,7 @@ export function ResponsivePanel({
       <Sheet open={open && phone} onOpenChange={onOpenChange}>
         <SheetContent
           side="bottom"
+          onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}
           className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-xl pb-[env(safe-area-inset-bottom,0px)] [&_[data-slot=sheet-close]]:size-11"
         >
