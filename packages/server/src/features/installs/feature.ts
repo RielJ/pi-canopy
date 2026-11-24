@@ -47,6 +47,7 @@ import {
 } from "./installer";
 import { createPreviewStore, PREVIEW_TTL_MS, type PreviewEntry } from "./previews";
 import { createScopeQueue, INSTALL_TIMEOUT_MS, withTimeout } from "./queue";
+import { createSkillInstaller } from "./skill-installer";
 import { resolveGlobalTarget, resolveProjectTarget } from "./targets";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -112,7 +113,7 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
     now,
     onDisposeError: (error) => log?.warn({ err: error }, "could not delete a staging folder"),
   });
-  const skillInstaller = options.skillInstaller;
+  let skillInstaller = options.skillInstaller;
   const replays = new Map<string, unknown>();
 
   function remember(requestId: string, response: unknown): void {
@@ -131,9 +132,7 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
   }
 
   function skills(): SkillInstaller {
-    if (skillInstaller === undefined) {
-      throw new InstallError({ code: "bad_request", message: "Skill installs are not available" });
-    }
+    if (skillInstaller === undefined) throw new Error("installs: routes() has not run");
     return skillInstaller;
   }
 
@@ -363,6 +362,7 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
       // Spec §5: staging folders left by a stopped server are deleted at start.
       await rm(stagingRoot, { recursive: true, force: true });
       await mkdir(stagingRoot, { recursive: true });
+      skillInstaller ??= createSkillInstaller({ homeDir: options.homeDir, stagingRoot, now });
 
       const r = apiRoutes;
       api.post(r.previewInstall.path, zValidator("json", r.previewInstall.body, check), (c) =>
