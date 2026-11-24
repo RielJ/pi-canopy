@@ -226,6 +226,18 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { title: "Check" },
   },
   {
+    name: "ForkRequest mode",
+    schema: ForkRequestSchema,
+    valid: { requestId, title: "Alt", mode: "build" },
+    invalid: { requestId, title: "Alt", mode: "ship" },
+  },
+  {
+    name: "SideQuestRequest mode",
+    schema: SideQuestRequestSchema,
+    valid: { requestId, title: "Check", mode: "discuss" },
+    invalid: { requestId, title: "Check", mode: "ship" },
+  },
+  {
     name: "AddBranchRequest",
     schema: AddBranchRequestSchema,
     valid: { requestId, title: "B", brief: "do b", mode: "build", dependsOn: ["t2"] },

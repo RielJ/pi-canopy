@@ -150,21 +150,24 @@ export type SendMessageResponse = AckResponse;
 
 /**
  * POST /threads/:id/fork. No `anchorEntryId` means the latest entry. `execution` is written into
- * the new branch's run settings (W10.4); without it the branch inherits.
+ * the new branch's run settings (W10.4); without it the branch inherits. `mode` is the new
+ * branch's mode; without it the branch takes its parent's.
  */
 export const ForkRequestSchema = z.object({
   requestId: RequestIdSchema,
   anchorEntryId: z.string().min(1).optional(),
   title: Title,
   execution: BuildExecutionSchema.optional(),
+  mode: ThreadModeSchema.optional(),
 });
 export type ForkRequest = z.infer<typeof ForkRequestSchema>;
 
-/** POST /threads/:id/side-quest */
+/** POST /threads/:id/side-quest. `mode` is the quest's mode; without it the quest discusses. */
 export const SideQuestRequestSchema = z.object({
   requestId: RequestIdSchema,
   title: Title,
   instruction: Text.optional(),
+  mode: ThreadModeSchema.optional(),
 });
 export type SideQuestRequest = z.infer<typeof SideQuestRequestSchema>;
 

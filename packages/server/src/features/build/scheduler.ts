@@ -5,6 +5,8 @@
  *   its only writer; `items` mirrors the committed value and is re-read after every write.
  * - A build holds a slot from its launch until the feature calls `release` (its run ended), and a
  *   build run that was already going at boot (a resumed run) holds one through `runningBuilds`.
+ *   Off-queue builds (W10.3) hold none: their items start past the cap, and `runningBuilds` marks
+ *   their runs.
  * - `pump` starts queued items while slots are free. Calls are serialized: a pump requested while
  *   one runs makes that one go around again, so no request is lost and no two launches race.
  * - `launch` removes the item from the queue in the same commit that submits the run
@@ -14,7 +16,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { BuildQueueItem } from "@pi-canopy/shared";
 import type { Logger } from "pino";
-import { BuildQueue, enqueueDecision, itemsToStart, queuePosition } from "./queue";
+import { BuildQueue, enqueueDecision, isQueued, itemsToStart, queuePosition } from "./queue";
 
 export type LaunchOutcome =
   /** The run was submitted; the slot is held until `release`. */
@@ -23,7 +25,8 @@ export type LaunchOutcome =
   | { readonly kind: "removed" };
 
 export type EnqueueResult =
-  | { readonly kind: "queued"; readonly position: number }
+  /** `position` is null for an off-queue item (W10.3). */
+  | { readonly kind: "queued"; readonly position: number | null }
   | { readonly kind: "duplicate" }
   | { readonly kind: "already_queued" };
 
@@ -37,15 +40,17 @@ export type BuildScheduler = {
   enqueue(item: BuildQueueItem, within?: (tx: Tx) => Promise<void>): Promise<EnqueueResult>;
   /** Take a thread out of the queue (Drop, Delete). No-op when it is not queued. */
   remove(threadId: string): Promise<void>;
-  /** 1-based `Queued #n` position, or null. */
+  /** 1-based `Queued #n` position, or null (not queued, or off-queue). */
   position(threadId: string): number | null;
+  /** Whether the thread has an item waiting, queued or off-queue. */
+  has(threadId: string): boolean;
   /** The thread's run ended: free its slot and start what fits. */
   release(threadId: string): void;
   /** Start queued items while slots are free. Resolves when this pump finished. */
   pump(): Promise<void>;
   /** `pump` without waiting; a failure is logged. */
   kick(): void;
-  /** Number of slots in use. */
+  /** Number of slots in use; off-queue builds use none. */
   active(): number;
   /** Threads in queue order. */
   queued(): readonly string[];
@@ -66,8 +71,11 @@ export function createBuildScheduler({
   log: Logger;
   /** Read at every pump, so a config change applies to the next start. */
   cap: () => number;
-  /** Thread ids of build runs in progress (the run tracker's view; covers resumed runs). */
-  runningBuilds: () => Iterable<string>;
+  /**
+   * Build runs in progress (the run tracker's view; covers resumed runs). An off-queue run holds no
+   * slot.
+   */
+  runningBuilds: () => Iterable<{ readonly threadId: string; readonly offQueue: boolean }>;
   /** False while the thread's conversation is busy: its item waits without losing its place. */
   canStart: (threadId: string) => boolean;
   /** Start one item. Must call `removeInTx` in the commit that submits the run. */
@@ -76,14 +84,18 @@ export function createBuildScheduler({
   positionsChanged: (threadIds: readonly string[]) => void;
 }): BuildScheduler {
   let items: readonly BuildQueueItem[] = [];
-  /** Launched and not yet released. */
-  const holding = new Set<string>();
+  /** Launched and not yet released, with whether the launch was off-queue. */
+  const holding = new Map<string, boolean>();
   let pumping: Promise<void> | undefined;
   let again = false;
 
   function slotsInUse(): number {
-    const busy = new Set(holding);
-    for (const threadId of runningBuilds()) busy.add(threadId);
+    const busy = new Set<string>();
+    for (const [threadId, offQueue] of holding) if (!offQueue) busy.add(threadId);
+    for (const run of runningBuilds()) {
+      // A launch this process made decides, so an off-queue run is never counted.
+      if (!run.offQueue && holding.get(run.threadId) !== true) busy.add(run.threadId);
+    }
     return busy.size;
   }
 
@@ -118,7 +130,7 @@ export function createBuildScheduler({
       canStart: (item) => !holding.has(item.threadId) && canStart(item.threadId),
     });
     for (const item of picked) {
-      holding.add(item.threadId);
+      holding.set(item.threadId, item.offQueue === true);
       let outcome: LaunchOutcome;
       try {
         outcome = await launch(item, (tx) => removeInTx(tx, item.threadId));
@@ -167,18 +179,19 @@ export function createBuildScheduler({
         if (decision.kind === "already_queued") return { kind: "already_queued" };
         queue.items.push({ ...item });
         await within?.(tx);
-        return { kind: "queued", position: queue.items.length };
+        return { kind: "queued", position: queuePosition(queue.items, item.threadId) };
       }, context);
       await refresh();
       return result;
     },
     async remove(threadId) {
-      if (queuePosition(items, threadId) === null) return;
+      if (!isQueued(items, threadId)) return;
       await harness.commit((tx) => removeInTx(tx, threadId), context);
       await refresh();
       kick();
     },
     position: (threadId) => queuePosition(items, threadId),
+    has: (threadId) => isQueued(items, threadId),
     release(threadId) {
       holding.delete(threadId);
       kick();

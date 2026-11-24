@@ -44,12 +44,10 @@ export async function bootRunsServer({
     defaultProvider: provider.id,
     defaultModel: modelId,
   });
-  const threads = createThreadsFeature();
+  const threads = createThreadsFeature({ needsYouMode: () => needsYouMode });
   const features: ServerFeature[] = [modelsFeature, threads];
   if (withRuns) {
-    features.push(
-      createRunsFeature({ threads, needsYouMode: () => needsYouMode, cavemanMode: "off" }),
-    );
+    features.push(createRunsFeature({ threads, cavemanMode: "off" }));
   }
   const server = await createServer({
     paths,

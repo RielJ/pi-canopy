@@ -41,7 +41,7 @@ import type { ServerFeature } from "@/app/feature";
 import { DEFAULT_BUILD_CAP } from "@/features/build";
 import type { ModelConfig } from "@/features/models";
 import { type CavemanMode, createContextEconomy } from "@/features/context-economy";
-import type { ThreadProjection } from "@/features/threads";
+import type { ThreadProjection, ThreadsFeature } from "@/features/threads";
 import { scrubbedEnv } from "@/lib/git";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
@@ -65,10 +65,11 @@ export const CANOPY_EXTENSION = "canopy";
 export const DISCUSS_MAX_TURNS = 30;
 
 export type RunsFeatureOptions = {
-  /** The threads feature, listed before this one: its projection is read in `routes`. */
-  readonly threads: { projection(): ThreadProjection };
-  /** The global Needs-you mode (§12.3). Default `ask_user`. */
-  readonly needsYouMode?: () => NeedsYouMode;
+  /**
+   * The threads feature, listed before this one: its projection and run settings (W10.3) are read
+   * from `routes` on. The global Needs-you mode is its option.
+   */
+  readonly threads: Pick<ThreadsFeature, "projection" | "settings">;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -121,7 +122,8 @@ function failure(result: Exclude<SendResult, { kind: "accepted" }>): Response {
 
 export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
   const context = BACKGROUND_CONTEXT;
-  const needsYouMode = options.needsYouMode ?? (() => "ask_user");
+  const needsYouMode = (threadId: string): NeedsYouMode =>
+    options.threads.settings(threadId)?.needsYouMode ?? "ask_user";
   const allowlistFor = options.allowlistFor ?? (() => NO_COMMANDS);
 
   // Tools of a resumed run can execute before `routes` runs (`createServer` resumes the Harness
@@ -249,6 +251,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         log,
         context,
         threadDefaults: () => threadDefaults(modelConfig),
+        settings: (threadId) => options.threads.settings(threadId),
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");
@@ -262,6 +265,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         cap: () => modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
         activeRuns: () => runTracker.activeRuns(),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
+        settings: (threadId) => options.threads.settings(threadId),
         log,
         context,
       });

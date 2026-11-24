@@ -11,6 +11,12 @@ import { zValidator } from "@hono/zod-validator";
 import {
   type AckResponse,
   apiRoutes,
+  applyRunSettingsPatch,
+  MODE_CHANGE_ENTRY_KIND,
+  type ModeChangeEntryData,
+  defaultRunSettingsView,
+  type NeedsYouMode,
+  type RunSettingsView,
   type CreatedThreadResponse,
   type CreateRootResponse,
   type ListRootsResponse,
@@ -27,6 +33,7 @@ import {
   type LifecycleResult,
   type LifecycleService,
 } from "./lifecycle-service";
+import { watchAutoComplete } from "./auto-complete-watch";
 import { watchCompletions } from "./completion-watch";
 import { watchSideQuestBriefs } from "./side-quest-briefs";
 import { createThreadProjection, type ThreadProjection } from "./projection";
@@ -36,6 +43,7 @@ import {
   type ProposeThreads,
 } from "./propose-threads";
 import { createRootService } from "./roots";
+import { effectiveSettings } from "./run-settings";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views";
 import { createWriteSummaryTool } from "./write-summary";
@@ -50,6 +58,16 @@ export type ThreadsFeature = ServerFeature & {
    * `threads` may call it in its own `routes`; throws before that.
    */
   projection(): ThreadProjection;
+  /**
+   * A live thread's effective run settings (W10.3): its override, else its HEAD's, else global.
+   * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
+   */
+  settings(threadId: string): RunSettingsView | undefined;
+};
+
+export type ThreadsFeatureOptions = {
+  /** The global Needs-you mode (§12.3). Default `ask_user`. */
+  readonly needsYouMode?: () => NeedsYouMode;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -109,8 +127,11 @@ function lifecycleResponse(result: LifecycleResult): Response {
   }
 }
 
-export function createThreadsFeature(): ThreadsFeature {
+export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
+  const needsYouMode = options.needsYouMode ?? (() => "ask_user");
+  /** The global level of the run settings; set by `routes`, which has the model config. */
+  let globalSettings: () => RunSettingsView = defaultRunSettingsView;
   let patchQueue: Promise<unknown> = Promise.resolve();
   function serialPatch(run: () => Promise<Response>): Promise<Response> {
     const next = patchQueue.then(run);
@@ -120,6 +141,7 @@ export function createThreadsFeature(): ThreadsFeature {
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
   let completionWatch: { stop(): void } | undefined;
+  let autoCompleteWatch: { stop(): void } | undefined;
   let briefWatch: { stop(): void } | undefined;
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => {
@@ -138,6 +160,12 @@ export function createThreadsFeature(): ThreadsFeature {
       if (projection === undefined) throw new Error("threads projection is not built yet");
       return projection;
     },
+    settings(threadId) {
+      if (projection === undefined) throw new Error("threads projection is not built yet");
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
+      return effectiveSettings(projection, thread, globalSettings());
+    },
     harness() {
       return {
         extensions: [
@@ -148,7 +176,16 @@ export function createThreadsFeature(): ThreadsFeature {
         ],
       };
     },
-    routes({ api, harness, log }) {
+    routes({ api, harness, models, modelConfig, log }) {
+      const { defaultModel } = modelConfig;
+      globalSettings = () => ({
+        ...defaultRunSettingsView(),
+        model:
+          defaultModel === undefined
+            ? null
+            : { provider: defaultModel.provider, id: defaultModel.id },
+        needsYouMode: needsYouMode(),
+      });
       const built = createThreadProjection({ harness, log, context });
       projection = built;
       const roots = createRootService({ harness, projection: built, context });
@@ -167,6 +204,17 @@ export function createThreadsFeature(): ThreadsFeature {
         ready: () => built.ready(),
         log,
         context,
+      });
+      autoCompleteWatch = watchAutoComplete({
+        harness,
+        projection: built,
+        lifecycle: lifecycleService,
+        enabled: (threadId) => {
+          const thread = built.thread(threadId);
+          if (thread === undefined || thread.doc.deletedAt !== undefined) return false;
+          return effectiveSettings(built, thread, globalSettings()).autoComplete;
+        },
+        log,
       });
       propose = createProposeThreads({ harness, projection: built, branches, context });
 
@@ -203,7 +251,9 @@ export function createThreadsFeature(): ThreadsFeature {
         async (c) => {
           await built.ready();
           const query = c.req.valid("query");
-          return c.json({ threads: listThreads(built, query) } satisfies ListThreadsResponse);
+          return c.json({
+            threads: listThreads(built, query, globalSettings()),
+          } satisfies ListThreadsResponse);
         },
       );
 
@@ -224,6 +274,8 @@ export function createThreadsFeature(): ThreadsFeature {
               requestId: body.requestId,
               title: body.title,
               ...(body.anchorEntryId === undefined ? {} : { anchorEntryId: body.anchorEntryId }),
+              ...(body.execution === undefined ? {} : { execution: body.execution }),
+              ...(body.mode === undefined ? {} : { mode: body.mode }),
             }),
           );
         },
@@ -246,6 +298,7 @@ export function createThreadsFeature(): ThreadsFeature {
               requestId: body.requestId,
               title: body.title,
               ...(body.instruction === undefined ? {} : { instruction: body.instruction }),
+              ...(body.mode === undefined ? {} : { mode: body.mode }),
             }),
           );
         },
@@ -270,6 +323,7 @@ export function createThreadsFeature(): ThreadsFeature {
               brief: body.brief,
               mode: body.mode,
               ...(body.dependsOn === undefined ? {} : { dependsOn: body.dependsOn }),
+              ...(body.execution === undefined ? {} : { execution: body.execution }),
             }),
           );
         },
@@ -345,13 +399,6 @@ export function createThreadsFeature(): ThreadsFeature {
             await built.ready();
             const { id } = c.req.valid("param");
             const body = c.req.valid("json");
-            if (body.settings !== undefined) {
-              return apiErrorResponse({
-                status: 400,
-                code: "bad_request",
-                message: "only title, archived and dependsOn can be changed yet",
-              });
-            }
             const thread = built.thread(id);
             if (thread === undefined || thread.doc.deletedAt !== undefined) {
               return apiErrorResponse({
@@ -360,7 +407,15 @@ export function createThreadsFeature(): ThreadsFeature {
                 message: "No such thread",
               });
             }
-            const { dependsOn } = body;
+            const { dependsOn, settings } = body;
+            const model = settings?.model;
+            if (model != null && models.getModel(model.provider, model.id) === undefined) {
+              return apiErrorResponse({
+                status: 400,
+                code: "bad_request",
+                message: `settings.model: no model ${model.provider}/${model.id}`,
+              });
+            }
             if (dependsOn !== undefined) {
               const check = checkDependsOn({
                 projection: built,
@@ -376,24 +431,44 @@ export function createThreadsFeature(): ThreadsFeature {
                 });
               }
             }
+            const modeChange: ModeChangeEntryData | undefined =
+              body.mode === undefined || body.mode === thread.doc.mode
+                ? undefined
+                : { from: thread.doc.mode, to: body.mode };
+            const conversation =
+              modeChange === undefined
+                ? undefined
+                : await harness.conversation(thread.conversationId, context);
             await harness.commit(async (tx) => {
               // The row exists, so the seed is never used to create one.
               const row = await tx.doc(ThreadDocs, id, thread.doc);
+              if (modeChange !== undefined) {
+                row.mode = modeChange.to;
+                // The Phase line in the transcript (FR-4); the model does not see it.
+                await conversation?.submit(tx, {
+                  type: "write",
+                  entry: { kind: MODE_CHANGE_ENTRY_KIND, data: modeChange },
+                });
+              }
               if (body.title !== undefined) row.title = body.title;
               if (body.archived !== undefined) row.archived = body.archived;
               if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
+              if (settings !== undefined) {
+                row.settings = applyRunSettingsPatch(row.settings, settings);
+              }
             }, context);
             // The commit resolves after publication, and the row observer runs at publication.
             const updated = built.thread(id);
             if (updated === undefined) throw new Error(`thread ${id} left the projection`);
             return Response.json({
-              thread: chatListItem(built, updated),
+              thread: chatListItem(built, updated, globalSettings()),
             } satisfies PatchThreadResponse);
           }),
       );
     },
     close() {
       completionWatch?.stop();
+      autoCompleteWatch?.stop();
       briefWatch?.stop();
       projection?.stop();
     },

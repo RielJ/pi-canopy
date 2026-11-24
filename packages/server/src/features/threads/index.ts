@@ -33,7 +33,7 @@ export {
   type ThreadNode,
   type ThreadRuntime,
 } from "./derive-status";
-export { createThreadsFeature, type ThreadsFeature } from "./feature";
+export { createThreadsFeature, type ThreadsFeature, type ThreadsFeatureOptions } from "./feature";
 export { forkGroupViews } from "./fork-views";
 export { COMPLETION_PROMPT } from "./lifecycle";
 export { SIDE_QUEST_BRIEF_HEADER } from "./side-quest-briefs";

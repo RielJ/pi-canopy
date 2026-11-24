@@ -1,12 +1,13 @@
 /** API rows built from the projection: chat-list items (FR-33) and root summaries (W1, FR-1). */
 import {
-  defaultRunSettingsView,
   type ChatListItem,
   type RootSummary,
+  type RunSettingsView,
   type ThreadStatus,
 } from "@pi-canopy/shared";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
+import { effectiveSettings } from "./run-settings";
 
 function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;
@@ -50,7 +51,12 @@ function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
   return status;
 }
 
-export function chatListItem(projection: ThreadProjection, thread: ProjectedThread): ChatListItem {
+/** `global` is the global level of the run settings (W10.3); the row shows the effective values. */
+export function chatListItem(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+  global: RunSettingsView,
+): ChatListItem {
   const { doc } = thread;
   return {
     id: thread.id,
@@ -66,9 +72,9 @@ export function chatListItem(projection: ThreadProjection, thread: ProjectedThre
     ...withCompletion(projection.runtime(thread.id)),
     ...(doc.brief === null ? {} : { brief: doc.brief }),
     dependsOn: doc.dependsOn,
-    // W10.2 and W10.3 fill these from the pulled-summary entries and the stored overrides.
+    // W10.2 fills this from the pulled-summary entries (slice D).
     pulledFrom: [],
-    settings: defaultRunSettingsView(),
+    settings: effectiveSettings(projection, thread, global),
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -77,6 +83,7 @@ export function chatListItem(projection: ThreadProjection, thread: ProjectedThre
 export function listThreads(
   projection: ThreadProjection,
   { rootId, archived = false }: { rootId?: string | undefined; archived?: boolean | undefined },
+  global: RunSettingsView,
 ): ChatListItem[] {
   return projection
     .threads()
@@ -87,7 +94,7 @@ export function listThreads(
         (archived || !isArchivedInTree(projection, thread)),
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
-    .map((thread) => chatListItem(projection, thread));
+    .map((thread) => chatListItem(projection, thread, global));
 }
 
 /** One root with its summary counts. Undefined when `rootId` is not a live HEAD. */

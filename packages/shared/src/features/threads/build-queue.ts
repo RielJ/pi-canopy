@@ -6,6 +6,11 @@ export const BuildQueueItemSchema = z.object({
   enqueuedAt: z.number(),
   /** The idempotency key the build submission uses (§5.4). */
   requestId: z.string().min(1),
+  /**
+   * The thread's `buildExecution` was `off_queue` when it was queued (W10.3): it starts as soon as
+   * its thread is idle, past the cap, takes no slot and has no `Queued #n` position.
+   */
+  offQueue: z.boolean().optional(),
 });
 export type BuildQueueItem = z.infer<typeof BuildQueueItemSchema>;
 
