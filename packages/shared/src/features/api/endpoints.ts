@@ -9,6 +9,23 @@ import {
   ThinkingLevelSchema,
 } from "../threads/run-settings";
 import { PlanBranchesInputSchema } from "../threads/plan";
+import { FsEntrySchema } from "../projects/fs-entry";
+import {
+  AbsolutePathSchema,
+  BranchNameSchema,
+  LiveThreadRefSchema,
+  ProjectIdSchema,
+  ProjectNameSchema,
+  ProjectViewSchema,
+} from "../projects/project";
+import { GlobalSettingsSchema, ProjectSettingsSchema } from "../projects/settings";
+import { StatusViewSchema } from "../projects/status-view";
+import { DuplicateSkillSchema, SkillViewSchema } from "../skills/skill-view";
+import { ExtensionViewSchema } from "../extensions/extension-view";
+import {
+  CleanupFeatureResultSchema,
+  MergeFeatureResultSchema,
+} from "../feature-roots/feature-root";
 import { TagInputSchema, TagListInputSchema } from "../threads/tags";
 import {
   ChatListItemSchema,
@@ -89,16 +106,202 @@ export const ApiErrorSchema = z.object({
        * edit, discard or restore came after Launch. The card refetches and shows the launched state.
        */
       "plan_launched",
+      /**
+       * 409: `DELETE /projects/:id` while the project has live work (loop factory FR-P6); see
+       * `liveThreads`. Also deleting a driver whose feature root has live work (FR-I13).
+       */
+      "project_busy",
       "internal",
     ]),
     message: z.string(),
     /** `ambiguous` only: the matching repo-relative paths, at most `FILE_AMBIGUOUS_CANDIDATES_MAX`. */
     candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
+    /** `project_busy` only: the threads that block the removal. */
+    liveThreads: z.array(LiveThreadRefSchema).optional(),
   }),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 
+// ---- projects (loop factory FR-P1–P10, FR-U1) ----
+
+/** `:id` path parameter of `/projects/:id`. */
+export const ProjectParamsSchema = z.object({ id: ProjectIdSchema });
+export type ProjectParams = z.infer<typeof ProjectParamsSchema>;
+
+/** GET /projects: projects without `removedAt`, by `lastUsedAt`, newest first (FR-U4). */
+export const ListProjectsResponseSchema = z.object({ projects: z.array(ProjectViewSchema) });
+export type ListProjectsResponse = z.infer<typeof ListProjectsResponseSchema>;
+
+/**
+ * POST /projects (FR-P2, FR-P7). `path` is checked with the FR-1 rules and resolved to its realpath.
+ * `name` defaults to the folder name and `baseBranch` to the repo's current branch. A path that
+ * belongs to a removed project restores it with its old id and settings. 400 `repo_invalid` for a
+ * non-repo, 409 `conflict` for a path inside another project or a canopy worktree.
+ */
+export const AddProjectRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  path: AbsolutePathSchema,
+  name: ProjectNameSchema.optional(),
+  baseBranch: BranchNameSchema.optional(),
+});
+export type AddProjectRequest = z.infer<typeof AddProjectRequestSchema>;
+
+/** Response of POST and PATCH /projects. */
+export const ProjectResponseSchema = z.object({ project: ProjectViewSchema });
+export type ProjectResponse = z.infer<typeof ProjectResponseSchema>;
+
+/**
+ * PATCH /projects/:id. `name` and `baseBranch` are also written to the project settings file.
+ * `touch: true` sets `lastUsedAt` to now (a client switched to the project).
+ */
+export const UpdateProjectRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    name: ProjectNameSchema.optional(),
+    baseBranch: BranchNameSchema.optional(),
+    touch: z.literal(true).optional(),
+  })
+  .refine((b) => b.name !== undefined || b.baseBranch !== undefined || b.touch === true, {
+    message: "Nothing to update",
+  });
+export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
+
+/**
+ * DELETE /projects/:id (FR-P6, FR-P7): sets `removedAt` and tombstones every root. 409
+ * `project_busy` with `liveThreads` while any thread is running, queued, waiting on a merge
+ * conflict, or a driver is awake.
+ */
+export const RemoveProjectRequestSchema = z.object({ requestId: RequestIdSchema });
+export type RemoveProjectRequest = z.infer<typeof RemoveProjectRequestSchema>;
+
+/** POST /projects/:id/stop-all (FR-P6): abort every run and drop every queued build. */
+export const StopAllProjectRequestSchema = z.object({ requestId: RequestIdSchema });
+export type StopAllProjectRequest = z.infer<typeof StopAllProjectRequestSchema>;
+
+/** POST /projects/:id/stop-all response: thread ids whose run was aborted or build dequeued. */
+export const StopAllProjectResponseSchema = z.object({
+  ok: z.literal(true),
+  aborted: z.array(z.string().min(1)),
+  dequeued: z.array(z.string().min(1)),
+});
+export type StopAllProjectResponse = z.infer<typeof StopAllProjectResponseSchema>;
+
+/**
+ * POST /projects/:id/improve (FR-I1, FR-I2): creates the project's Improve root on first use, then
+ * a Discuss driver thread from `text` and `images`. Replaces `POST /improve`. Response:
+ * `CreatedThreadResponse`.
+ */
+export const StartProjectImproveRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    text: z.string().trim().default(""),
+    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
+  })
+  .refine((b) => b.text.length > 0, { message: "Describe the change", path: ["text"] });
+export type StartProjectImproveRequest = z.infer<typeof StartProjectImproveRequestSchema>;
+
+// ---- settings (FR-P8, FR-P9, FR-U3) ----
+
+/** GET and PUT /projects/:id/settings response. */
+export const ProjectSettingsResponseSchema = z.object({ settings: ProjectSettingsSchema });
+export type ProjectSettingsResponse = z.infer<typeof ProjectSettingsResponseSchema>;
+
+/** PUT /projects/:id/settings: replaces the whole file. `buildLimit` above the global cap is 400. */
+export const PutProjectSettingsRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  settings: ProjectSettingsSchema,
+});
+export type PutProjectSettingsRequest = z.infer<typeof PutProjectSettingsRequestSchema>;
+
+/** GET and PUT /settings response. */
+export const GlobalSettingsResponseSchema = z.object({ settings: GlobalSettingsSchema });
+export type GlobalSettingsResponse = z.infer<typeof GlobalSettingsResponseSchema>;
+
+/** PUT /settings: replaces the global settings. */
+export const PutGlobalSettingsRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  settings: GlobalSettingsSchema,
+});
+export type PutGlobalSettingsRequest = z.infer<typeof PutGlobalSettingsRequestSchema>;
+
+/** GET /status?projectId= (FR-U1). Without `projectId` the counts cover every project. */
+export const StatusQuerySchema = z.object({ projectId: ProjectIdSchema.optional() });
+export type StatusQuery = z.infer<typeof StatusQuerySchema>;
+
+// ---- folder browser (FR-P10) ----
+
+/**
+ * GET /fs/browse?path=. Without `path`: the browse roots themselves. 403 `invalid` for a path
+ * outside the browse roots (after realpath).
+ */
+export const BrowseFsQuerySchema = z.object({ path: AbsolutePathSchema.optional() });
+export type BrowseFsQuery = z.infer<typeof BrowseFsQuerySchema>;
+
+/** GET /fs/browse response: the child directories of `path`, by name. */
+export const BrowseFsResponseSchema = z.object({
+  /** The listed folder; null when the response lists the browse roots. */
+  path: AbsolutePathSchema.nullable(),
+  /** The folder above `path` when it is still under a browse root; null otherwise. */
+  parent: AbsolutePathSchema.nullable(),
+  entries: z.array(FsEntrySchema),
+});
+export type BrowseFsResponse = z.infer<typeof BrowseFsResponseSchema>;
+
+/** POST /fs/git-init: `git init` an existing folder under the browse roots. */
+export const GitInitRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  path: AbsolutePathSchema,
+});
+export type GitInitRequest = z.infer<typeof GitInitRequestSchema>;
+
+export const GitInitResponseSchema = z.object({ entry: FsEntrySchema });
+export type GitInitResponse = z.infer<typeof GitInitResponseSchema>;
+
+// ---- skills and extensions (FR-S1–S7, FR-E1–E3) ----
+
+/**
+ * GET /projects/:id/skills: every detected skill, project skills shadowing global ones, by name.
+ * `enabled` is the effective switch for the project; the Global tab derives its own from
+ * `GlobalSettings` with `isSkillEnabled`.
+ */
+export const ListSkillsResponseSchema = z.object({
+  skills: z.array(SkillViewSchema),
+  duplicates: z.array(DuplicateSkillSchema),
+});
+export type ListSkillsResponse = z.infer<typeof ListSkillsResponseSchema>;
+
+/** GET /projects/:id/extensions: every detected extension, by id. Detection runs no code. */
+export const ListExtensionsResponseSchema = z.object({ extensions: z.array(ExtensionViewSchema) });
+export type ListExtensionsResponse = z.infer<typeof ListExtensionsResponseSchema>;
+
+// ---- feature roots (FR-I11, FR-M3, FR-M4) ----
+
+/**
+ * POST /threads/:id/feature-complete (FR-I11): confirm a driver's `propose_complete` card. The
+ * driver writes its final summary and goes Done. 409 `conflict` when no card is pending.
+ */
+export const ConfirmFeatureCompleteRequestSchema = z.object({ requestId: RequestIdSchema });
+export type ConfirmFeatureCompleteRequest = z.infer<typeof ConfirmFeatureCompleteRequestSchema>;
+
+/**
+ * POST /roots/:id/merge-feature (FR-M3): merge the feature branch into the project's base. 409
+ * `conflict` with the refusal text for a dirty checkout or a base checked out elsewhere.
+ */
+export const MergeFeatureRequestSchema = z.object({ requestId: RequestIdSchema });
+export type MergeFeatureRequest = z.infer<typeof MergeFeatureRequestSchema>;
+
+/** POST /roots/:id/cleanup (FR-M4). `keep: true` is Keep: it only hides the offer. */
+export const CleanupFeatureRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  keep: z.boolean().optional(),
+});
+export type CleanupFeatureRequest = z.infer<typeof CleanupFeatureRequestSchema>;
+
 // ---- roots ----
+
+/** GET /roots?projectId=. `projectId` is optional until every root has one (loop factory FR-P4). */
+export const ListRootsQuerySchema = z.object({ projectId: ProjectIdSchema.optional() });
+export type ListRootsQuery = z.infer<typeof ListRootsQuerySchema>;
 
 /** M1. GET /roots */
 export const ListRootsResponseSchema = z.object({ roots: z.array(RootSummarySchema) });
@@ -120,6 +323,8 @@ export const CreateRootResponseSchema = z.object({ root: RootSummarySchema });
 export type CreateRootResponse = z.infer<typeof CreateRootResponseSchema>;
 
 // ---- improve (W13) ----
+// @deprecated: the three /improve routes give way to `POST /projects/:id/improve` (loop factory
+// FR-I1). The server removes them in LF wave 2.
 
 /** W13. GET /improve. `repoPath` is null when unset and the server is not in a git checkout. */
 export const ImproveStateResponseSchema = z.object({
@@ -156,6 +361,8 @@ export type StartImproveRequest = z.infer<typeof StartImproveRequestSchema>;
 /** M1. GET /threads?rootId=&archived= (query strings arrive as text). */
 export const ListThreadsQuerySchema = z.object({
   rootId: z.string().min(1).optional(),
+  /** Loop factory FR-P4: only threads of this project. */
+  projectId: ProjectIdSchema.optional(),
   /** Include archived threads. Default false. */
   archived: z.stringbool().optional(),
 });
@@ -166,7 +373,11 @@ export const ListThreadsResponseSchema = z.object({ threads: z.array(ChatListIte
 export type ListThreadsResponse = z.infer<typeof ListThreadsResponseSchema>;
 
 /** GET /graph?rootId= */
-export const GraphQuerySchema = z.object({ rootId: z.string().min(1).optional() });
+export const GraphQuerySchema = z.object({
+  rootId: z.string().min(1).optional(),
+  /** Loop factory FR-P4: without `rootId`, every root of this project. */
+  projectId: ProjectIdSchema.optional(),
+});
 export type GraphQuery = z.infer<typeof GraphQuerySchema>;
 
 /** GET /graph response: nodes with derived status, and edges. */
@@ -402,6 +613,8 @@ export type ThreadRowResponse = z.infer<typeof ThreadRowResponseSchema>;
  */
 export const TrackerQuerySchema = z.object({
   rootId: z.string().min(1).optional(),
+  /** Loop factory FR-P4: without `rootId`, every root of this project. */
+  projectId: ProjectIdSchema.optional(),
   /** Include archived threads. Default false. */
   archived: z.stringbool().optional(),
 });
@@ -414,7 +627,11 @@ export type TrackerResponse = z.infer<typeof TrackerResponseSchema>;
  * GET /next?rootId= (W11.2). Rows in display order (`sortNextRows`); the nav badge is
  * `rows.length`. The same rows arrive live as `next.rows` on the graph topic.
  */
-export const NextQuerySchema = z.object({ rootId: z.string().min(1).optional() });
+export const NextQuerySchema = z.object({
+  rootId: z.string().min(1).optional(),
+  /** Loop factory FR-P4: without `rootId`, every root of this project. */
+  projectId: ProjectIdSchema.optional(),
+});
 export type NextQuery = z.infer<typeof NextQuerySchema>;
 
 export const NextResponseSchema = z.object({ rows: z.array(NextRowSchema) });
@@ -549,6 +766,7 @@ export const apiRoutes = {
     milestone: "M1",
     method: "GET",
     path: "/roots",
+    query: ListRootsQuerySchema,
     response: ListRootsResponseSchema,
   },
   createRoot: {
@@ -790,12 +1008,14 @@ export const apiRoutes = {
     body: RestorePlanRequestSchema,
     response: PlanResponseSchema,
   },
+  /** @deprecated Use `listProjects`; removed in LF wave 2. */
   improveState: {
     milestone: "later",
     method: "GET",
     path: "/improve",
     response: ImproveStateResponseSchema,
   },
+  /** @deprecated Use `putProjectSettings`; removed in LF wave 2. */
   improveConfig: {
     milestone: "later",
     method: "PUT",
@@ -803,12 +1023,147 @@ export const apiRoutes = {
     body: ImproveConfigRequestSchema,
     response: ImproveStateResponseSchema,
   },
+  /** @deprecated Use `startProjectImprove`; removed in LF wave 2. */
   startImprove: {
     milestone: "later",
     method: "POST",
     path: "/improve",
     body: StartImproveRequestSchema,
     response: CreatedThreadResponseSchema,
+  },
+  // ---- loop factory: projects, settings, status, folder browser ----
+  listProjects: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects",
+    response: ListProjectsResponseSchema,
+  },
+  addProject: {
+    milestone: "later",
+    method: "POST",
+    path: "/projects",
+    body: AddProjectRequestSchema,
+    response: ProjectResponseSchema,
+  },
+  updateProject: {
+    milestone: "later",
+    method: "PATCH",
+    path: "/projects/:id",
+    params: ProjectParamsSchema,
+    body: UpdateProjectRequestSchema,
+    response: ProjectResponseSchema,
+  },
+  removeProject: {
+    milestone: "later",
+    method: "DELETE",
+    path: "/projects/:id",
+    params: ProjectParamsSchema,
+    body: RemoveProjectRequestSchema,
+    response: AckResponseSchema,
+  },
+  stopAllProject: {
+    milestone: "later",
+    method: "POST",
+    path: "/projects/:id/stop-all",
+    params: ProjectParamsSchema,
+    body: StopAllProjectRequestSchema,
+    response: StopAllProjectResponseSchema,
+  },
+  startProjectImprove: {
+    milestone: "later",
+    method: "POST",
+    path: "/projects/:id/improve",
+    params: ProjectParamsSchema,
+    body: StartProjectImproveRequestSchema,
+    response: CreatedThreadResponseSchema,
+  },
+  getProjectSettings: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/settings",
+    params: ProjectParamsSchema,
+    response: ProjectSettingsResponseSchema,
+  },
+  putProjectSettings: {
+    milestone: "later",
+    method: "PUT",
+    path: "/projects/:id/settings",
+    params: ProjectParamsSchema,
+    body: PutProjectSettingsRequestSchema,
+    response: ProjectSettingsResponseSchema,
+  },
+  getGlobalSettings: {
+    milestone: "later",
+    method: "GET",
+    path: "/settings",
+    response: GlobalSettingsResponseSchema,
+  },
+  putGlobalSettings: {
+    milestone: "later",
+    method: "PUT",
+    path: "/settings",
+    body: PutGlobalSettingsRequestSchema,
+    response: GlobalSettingsResponseSchema,
+  },
+  getStatus: {
+    milestone: "later",
+    method: "GET",
+    path: "/status",
+    query: StatusQuerySchema,
+    response: StatusViewSchema,
+  },
+  browseFs: {
+    milestone: "later",
+    method: "GET",
+    path: "/fs/browse",
+    query: BrowseFsQuerySchema,
+    response: BrowseFsResponseSchema,
+  },
+  gitInit: {
+    milestone: "later",
+    method: "POST",
+    path: "/fs/git-init",
+    body: GitInitRequestSchema,
+    response: GitInitResponseSchema,
+  },
+  // ---- loop factory: skills, extensions, feature roots ----
+  listSkills: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/skills",
+    params: ProjectParamsSchema,
+    response: ListSkillsResponseSchema,
+  },
+  listExtensions: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/extensions",
+    params: ProjectParamsSchema,
+    response: ListExtensionsResponseSchema,
+  },
+  confirmFeatureComplete: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/feature-complete",
+    params: ThreadParamsSchema,
+    body: ConfirmFeatureCompleteRequestSchema,
+    response: AckResponseSchema,
+  },
+  mergeFeature: {
+    milestone: "later",
+    method: "POST",
+    path: "/roots/:id/merge-feature",
+    params: ThreadParamsSchema,
+    body: MergeFeatureRequestSchema,
+    response: MergeFeatureResultSchema,
+  },
+  cleanupFeature: {
+    milestone: "later",
+    method: "POST",
+    path: "/roots/:id/cleanup",
+    params: ThreadParamsSchema,
+    body: CleanupFeatureRequestSchema,
+    response: CleanupFeatureResultSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

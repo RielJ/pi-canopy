@@ -6,6 +6,7 @@ import {
   NextRowSchema,
   PlanViewSchema,
 } from "../api/views";
+import { ProjectNeedsYouSchema } from "../projects/project";
 
 /**
  * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the
@@ -15,10 +16,14 @@ import {
 
 // ---- client → server ----
 
-/** Graph topic. No `rootId` means every root. */
+/**
+ * Graph topic. No `rootId` means every root of `projectId`, or every root when both are absent
+ * (loop factory FR-P4; `projectId` absent is the pre-LF behaviour).
+ */
 export const GraphTopicSchema = z.object({
   topic: z.literal("graph"),
   rootId: z.string().min(1).optional(),
+  projectId: z.string().min(1).optional(),
 });
 export type GraphTopic = z.infer<typeof GraphTopicSchema>;
 
@@ -32,6 +37,16 @@ export const ThreadTopicSchema = z.object({
   from: z.string().min(1).optional(),
 });
 export type ThreadTopic = z.infer<typeof ThreadTopicSchema>;
+
+/**
+ * Projects topic (loop factory FR-P5): the switcher's per-project `needsYou` dots. One per client.
+ *
+ * Not yet a member of `SyncTopicSchema`: the server's `subKey` and subscribe dispatch would stop
+ * compiling. The sync builder adds it to `SyncTopicSchema` together with its handler, and
+ * `ProjectsNeedsYouMessageSchema` to `ServerMessageSchema` together with the web switch arm.
+ */
+export const ProjectsTopicSchema = z.object({ topic: z.literal("projects") });
+export type ProjectsTopic = z.infer<typeof ProjectsTopicSchema>;
 
 export const SyncTopicSchema = z.discriminatedUnion("topic", [GraphTopicSchema, ThreadTopicSchema]);
 export type SyncTopic = z.infer<typeof SyncTopicSchema>;
@@ -135,6 +150,17 @@ export const NextRowsMessageSchema = z.object({
   rows: z.array(NextRowSchema),
 });
 export type NextRowsMessage = z.infer<typeof NextRowsMessageSchema>;
+
+/**
+ * The `needsYou` count of every project without `removedAt` (FR-P5). Sent on the `projects` topic:
+ * once after subscribe, then whenever a count changes. Each message replaces the whole list; a
+ * project with no entry has a count of 0.
+ */
+export const ProjectsNeedsYouMessageSchema = z.object({
+  type: z.literal("projects.needsYou"),
+  projects: z.array(ProjectNeedsYouSchema),
+});
+export type ProjectsNeedsYouMessage = z.infer<typeof ProjectsNeedsYouMessageSchema>;
 
 /** A protocol or subscription error. Auth failures close the socket instead. */
 export const ServerErrorMessageSchema = z.object({
