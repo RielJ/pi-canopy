@@ -22,6 +22,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
+import { useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { WhenBusyToggle } from "./when-busy-toggle";
 import { composerPlaceholder } from "../header/thread-header";
@@ -103,10 +104,13 @@ export function ChatDropzone({
   startable = false,
   queued = false,
   placeholder = composerPlaceholder("discuss", "queued"),
+  projectId,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  /** FR-S6: the project whose enabled skills the `/` picker lists; no picker without one. */
+  projectId?: string;
   /** W10.6: from the thread's mode and execution, e.g. `Build (queued)…`. */
   placeholder?: string;
   slots?: ComposerSlots;
@@ -156,6 +160,7 @@ export function ChatDropzone({
         startable={startable}
         queued={queued}
         placeholder={placeholder}
+        projectId={projectId}
       />
     </div>
   );
@@ -196,11 +201,13 @@ function Composer({
   startable,
   queued,
   placeholder,
+  projectId,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   draft: Draft;
   placeholder: string;
+  projectId: string | undefined;
   onPickImages: () => void;
   above: ReactNode;
   banner: string | undefined;
@@ -307,7 +314,23 @@ function Composer({
     ignoreEventWhen: isEscapeForOverlay,
   });
 
+  const picker = useSkillPicker({
+    projectId,
+    text,
+    onPick: (nextText) => {
+      setText(nextText);
+      // Keep typing after the block; the caret lands at its end once React applies the value.
+      requestAnimationFrame(() => {
+        const box = textbox.current;
+        if (box === null) return;
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+      });
+    },
+  });
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(event)) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     submit();
@@ -370,10 +393,12 @@ function Composer({
             {error}
           </p>
         )}
+        {picker.list}
         <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             ref={textbox}
             aria-label="Message text"
+            {...picker.textboxProps}
             placeholder={running ? BUSY_PLACEHOLDER : placeholder}
             className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             minRows={1}
