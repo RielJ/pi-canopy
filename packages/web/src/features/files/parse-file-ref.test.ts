@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFileRef } from "./parse-file-ref";
+import { clampLineRange, parseFileRef } from "./parse-file-ref";
 
 describe("parseFileRef", () => {
   it.each([
@@ -65,5 +65,25 @@ describe("parseFileRef", () => {
     "$HOME/notes.md",
   ])("does not read %j as a path", (text) => {
     expect(parseFileRef(text)).toBeNull();
+  });
+});
+
+describe("clampLineRange", () => {
+  it.each([
+    [{ start: 12, end: 20 }, 19, { start: 12, end: 19 }],
+    [{ start: 2, end: 3 }, 5, { start: 2, end: 3 }],
+    [{ start: 19, end: 19 }, 19, { start: 19, end: 19 }],
+    [{ start: 5, end: 40 }, 5, { start: 5, end: 5 }],
+  ])("clamps %o to a %i-line file", (lines, lineCount, clamped) => {
+    expect(clampLineRange(lines, lineCount)).toEqual(clamped);
+  });
+
+  it("drops a range that starts past the end of the file", () => {
+    expect(clampLineRange({ start: 20, end: 25 }, 19)).toBeUndefined();
+    expect(clampLineRange({ start: 1, end: 1 }, 0)).toBeUndefined();
+  });
+
+  it("keeps no range as no range", () => {
+    expect(clampLineRange(undefined, 19)).toBeUndefined();
   });
 });

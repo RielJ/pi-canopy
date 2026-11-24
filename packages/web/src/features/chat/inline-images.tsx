@@ -7,6 +7,15 @@ function dataUrl(image: ImagePart): string {
 }
 
 /**
+ * Opening the full-size view focuses the view itself, not its first button, so Copy image shows
+ * no focus ring until the user presses Tab. Escape and the focus trap still work.
+ */
+function focusDialogItself(event: Event) {
+  event.preventDefault();
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+}
+
+/**
  * Images on a message (FR-34): thumbnails in the transcript; a click opens the image full size in
  * a dialog. `label` names the images for screen readers ("Image 1 from you"). Copy image and
  * Download (W10 item 8) sit on the thumbnail on hover or focus with a fine pointer, and always in
@@ -42,7 +51,10 @@ export function InlineImages({ images, label }: { images: readonly ImagePart[]; 
                 className="absolute top-1 right-1 rounded-md bg-background/85 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within/image:opacity-100 pointer-coarse:hidden pointer-fine:group-hover/image:opacity-100"
               />
               {/* Top padding keeps the close button off the image; the image fills the viewer. */}
-              <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 p-2 pt-11 sm:w-auto sm:max-w-[min(64rem,calc(100vw-2rem))]">
+              <DialogContent
+                onOpenAutoFocus={focusDialogItself}
+                className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 p-2 pt-11 sm:w-auto sm:max-w-[min(64rem,calc(100vw-2rem))]"
+              >
                 <DialogTitle className="absolute top-3.5 left-4 max-w-[calc(100%-8rem)] truncate text-xs font-normal text-muted-foreground">
                   {name}
                 </DialogTitle>

@@ -5,6 +5,18 @@ export type LineRange = { readonly start: number; readonly end: number };
 export type FileRef = { readonly path: string; readonly lines?: LineRange };
 
 /**
+ * The part of `lines` a file of `lineCount` lines has: the end is cut to the last line, and a
+ * range that starts past the end is dropped (a reply can name lines a later edit removed).
+ */
+export function clampLineRange(
+  lines: LineRange | undefined,
+  lineCount: number,
+): LineRange | undefined {
+  if (lines === undefined || lines.start > lineCount) return undefined;
+  return { start: lines.start, end: Math.min(lines.end, lineCount) };
+}
+
+/**
  * Extensions a bare file name (no `/`) must end in to count as a file (spec W10.7): source,
  * config and docs. A bare `canopy.session` or `Std.Map` stays code.
  */

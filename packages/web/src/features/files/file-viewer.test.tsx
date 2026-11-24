@@ -132,6 +132,46 @@ describe("FileViewer", () => {
     await waitFor(() => expect(scrollIntoView.mock.contexts).toContain(lines[1]));
   });
 
+  it("clamps a range that runs past the end of the file", async () => {
+    renderLinks({ path: "src/app.ts", lines: { start: 4, end: 9 } });
+    const viewer = await openLink("src/app.ts");
+
+    const lines = await within(viewer).findAllByTestId("file-line");
+    expect(lines.map((line) => line.dataset.selected === "true")).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(within(viewer).getByText("Lines 4–5")).toBeInTheDocument();
+    expect(within(viewer).queryByText("Lines 4–9")).not.toBeInTheDocument();
+  });
+
+  it("shows no range when it starts past the end of the file", async () => {
+    renderLinks({ path: "src/app.ts", lines: { start: 6, end: 8 } });
+    const viewer = await openLink("src/app.ts");
+
+    const lines = await within(viewer).findAllByTestId("file-line");
+    expect(lines.filter((line) => line.dataset.selected === "true")).toEqual([]);
+    expect(within(viewer).queryByText(/^Lines? /)).not.toBeInTheDocument();
+  });
+
+  it("scrolls long lines sideways under fixed line numbers", async () => {
+    renderLinks({ path: "src/app.ts", lines: { start: 2, end: 2 } });
+    const viewer = await openLink("src/app.ts");
+
+    const lines = await within(viewer).findAllByTestId("file-line");
+    // The code area scrolls on both axes; lines never wrap.
+    expect(lines[0]?.closest(".overflow-auto")).not.toBeNull();
+    // Each line number sticks to the left edge on an opaque background, and carries the range
+    // marker, so both stay in view while the code scrolls under them.
+    const gutter = within(lines[1]!).getByText("2");
+    expect(gutter).toHaveClass("sticky", "left-0", "bg-background");
+    expect(gutter.className).toContain("var(--color-primary)");
+    expect(within(lines[0]!).getByText("1").className).not.toContain("var(--color-primary)");
+  });
+
   it("colours the file with the transcript's Shiki highlighter", async () => {
     renderLinks({ path: "src/app.ts" });
     const viewer = await openLink("src/app.ts");
