@@ -16,8 +16,6 @@ import {
   ArrowLeftRightIcon,
   ChevronDownIcon,
   EllipsisIcon,
-  FileJsonIcon,
-  PlusIcon,
   SettingsIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -55,8 +53,6 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
     setMenuOpen(false);
     if (id !== projectId) void navigate({ to: switchTarget(pathname), params: { projectId: id } });
   }
-
-  const configFile = `projects/${project?.name ?? projectId ?? ""}.json`;
 
   return (
     <>
@@ -119,32 +115,16 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
                 <ChevronDownIcon aria-hidden className="-rotate-90" />
               </MenuRow>
               {inProject ? (
-                <>
-                  <Link
-                    to="/p/$projectId/settings"
-                    params={{ projectId }}
-                    className={menuRowClassName}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    <SettingsIcon aria-hidden />
-                    <MenuRowText title="Project settings" subtitle="Name, models, limits" />
-                  </Link>
-                  <Link
-                    to="/p/$projectId/settings"
-                    params={{ projectId }}
-                    search={{ section: "config" }}
-                    className={menuRowClassName}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    <FileJsonIcon aria-hidden />
-                    <MenuRowText title="Project config" subtitle={configFile} />
-                  </Link>
-                </>
+                <Link
+                  to="/p/$projectId/settings"
+                  params={{ projectId }}
+                  className={menuRowClassName}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <SettingsIcon aria-hidden />
+                  <MenuRowText title="Project settings" subtitle="Name, models, limits" />
+                </Link>
               ) : null}
-              <MenuRow onClick={addProject}>
-                <PlusIcon aria-hidden />
-                <MenuRowText title="Add project" subtitle="Register a git repo" />
-              </MenuRow>
               {inProject ? (
                 <Link
                   to="/p/$projectId/chats"

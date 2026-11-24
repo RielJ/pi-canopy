@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ACCEPTED_IMAGE_TYPES } from "@/features/chat/composer/attachments";
+import { useSkillPicker } from "@/features/chat/composer/skill-picker";
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,8 @@ import { useStartImprove } from "./queries";
  * or Cmd/Ctrl+Enter, calls `POST /projects/:id/improve` and opens the new driver. Every driver
  * starts in Discuss (FR-I2), so there is no mode toggle; the hint under the card says so. An
  * error takes the hint's place, so the textarea's description is always the line on screen.
+ * `/` opens the same skill picker as the chat composer (FR-S6); its list opens under the card,
+ * since this composer sits at the top of the page.
  */
 export function ImproveComposer({
   projectId,
@@ -57,7 +60,9 @@ export function ImproveComposer({
       },
     );
   };
+  const picker = useSkillPicker({ projectId, text, onPick: setText });
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(event)) return;
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     submit();
@@ -110,6 +115,7 @@ export function ImproveComposer({
           ref={inputRef}
           aria-label="Change description"
           aria-describedby={hintId}
+          {...picker.textboxProps}
           placeholder="Describe a feature to build…"
           className="max-h-[50vh] min-h-16 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
           minRows={2}
@@ -142,6 +148,7 @@ export function ImproveComposer({
           </div>
         ) : null}
       </div>
+      {picker.list}
       {error === undefined ? (
         <p id={hintId} className="px-1 text-xs text-pretty text-muted-foreground">
           Start opens a planning chat. Nothing is built until you approve.

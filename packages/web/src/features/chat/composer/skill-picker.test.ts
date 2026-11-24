@@ -67,6 +67,23 @@ describe("matchSkills", () => {
     expect(matchSkills(skills, "TDD").map((s) => s.name)).toEqual(["tdd", "pi-tdd", "design"]);
     expect(matchSkills(skills, "").map((s) => s.name)).toEqual(["design", "pi-tdd", "tdd"]);
   });
+
+  it("lists every skill while the word is still being typed toward pi's /skill: prefix", () => {
+    const plain = (name: string, extra: Partial<SkillView> = {}) =>
+      skill(name, { description: `About ${name}`, ...extra });
+    const skills = [
+      plain("design"),
+      plain("shadcn"),
+      plain("tdd"),
+      plain("off", { enabled: false }),
+    ];
+    // `/skil` matches no name or description, yet the user is typing `/skill:`.
+    expect(matchSkills(skills, "skil").map((s) => s.name)).toEqual(["design", "shadcn", "tdd"]);
+    expect(matchSkills(skills, "skill").map((s) => s.name)).toEqual(["design", "shadcn", "tdd"]);
+    // Real matches still come first.
+    expect(matchSkills(skills, "s").map((s) => s.name)).toEqual(["shadcn", "design", "tdd"]);
+    expect(matchSkills(skills, "sx")).toEqual([]);
+  });
 });
 
 describe("skillPickRef (F26)", () => {

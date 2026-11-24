@@ -52,20 +52,29 @@ export function insertSkillRef(
   };
 }
 
-/** The enabled, present skills that match `query`: name prefix first, then name, then description. */
+/** pi's reference prefix, without its colon: `/s`…`/skill` may be the start of `/skill:`. */
+const SKILL_PREFIX = "skill";
+
+/**
+ * The enabled, present skills that match `query`: name prefix first, then name, then description.
+ * A query that is the start of `skill` (`/skil`, typed toward `/skill:`) also lists every other
+ * skill after those matches, so the list doesn't vanish halfway through the prefix.
+ */
 export function matchSkills(skills: readonly SkillView[], query: string): SkillView[] {
   const needle = query.toLowerCase();
   const usable = skills.filter((skill) => skill.enabled && !skill.missing);
+  const typingPrefix = needle !== "" && SKILL_PREFIX.startsWith(needle);
   const rank = (skill: SkillView) => {
     const name = skill.name.toLowerCase();
     if (name.startsWith(needle)) return 0;
     if (name.includes(needle)) return 1;
     if (skill.description.toLowerCase().includes(needle)) return 2;
-    return 3;
+    if (typingPrefix) return 3;
+    return 4;
   };
   return usable
     .map((skill) => ({ skill, rank: rank(skill) }))
-    .filter(({ rank }) => rank < 3)
+    .filter(({ rank }) => rank < 4)
     .toSorted((a, b) => a.rank - b.rank)
     .map(({ skill }) => skill);
 }

@@ -112,6 +112,12 @@ describe("improveTitle", () => {
     expect(improveTitle("  Fix the toolbar  \nmore detail")).toBe("Fix the toolbar");
     expect(improveTitle("x".repeat(100))).toBe("x".repeat(80));
   });
+
+  it("leaves out /skill: references, unless the line is nothing else", () => {
+    expect(improveTitle("/skill:design Polish the header")).toBe("Polish the header");
+    expect(improveTitle("Polish the header /skill:design /skill:shadcn")).toBe("Polish the header");
+    expect(improveTitle("/skill:design")).toBe("/skill:design");
+  });
 });
 
 describe("the removed W13 routes (F6)", () => {
