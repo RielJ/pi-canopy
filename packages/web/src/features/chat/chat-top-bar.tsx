@@ -1,6 +1,7 @@
-import { useThreads } from "@/features/chat-list";
-import { useGraphNode, useGraphSubscription } from "@/features/sync";
-import { BranchChip, ThreadStatusChip, useRoots } from "@/features/threads";
+import { useThreads } from "@/features/chat-list/queries";
+import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
+import { useRoots } from "@/features/threads/queries";
+import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ReactNode } from "react";

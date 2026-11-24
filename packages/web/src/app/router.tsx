@@ -1,6 +1,8 @@
-import { AuthGate, PairPage } from "@/features/auth";
-import type { GraphSearch, StatusGroup } from "@/features/graph";
-import { SyncProvider } from "@/features/sync";
+import { AuthGate } from "@/features/auth/auth-gate";
+import { PairPage } from "@/features/auth/pair-page";
+import type { StatusGroup } from "@/features/graph/filter";
+import type { GraphSearch } from "@/features/graph/search";
+import { SyncProvider } from "@/features/sync/sync-provider";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,

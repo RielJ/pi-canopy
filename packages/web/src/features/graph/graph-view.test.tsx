@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createGraphSync } from "@/features/sync";
+import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import type { ThreadFilter } from "./filter";
 import { GraphCanvas } from "./graph-view";

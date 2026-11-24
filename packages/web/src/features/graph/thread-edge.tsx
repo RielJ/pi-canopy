@@ -1,8 +1,8 @@
 import type { GraphEdge } from "@pi-canopy/shared/api/views";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
-import { useGraphState } from "@/features/sync";
-import { statusTone } from "@/features/threads";
+import { useGraphState } from "@/features/sync/sync-provider";
+import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
 import { cn } from "@/lib/utils";
 import { edgeMatchesFilter } from "./filter";

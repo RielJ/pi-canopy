@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseThreadValue } from "@/features/sync";
+import { parseThreadValue } from "@/features/sync/thread-view";
 import { sampleData } from "./fixtures";
 
 describe("sampleData transcripts", () => {

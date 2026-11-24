@@ -7,7 +7,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import type { ThreadState } from "@/features/sync";
+import type { ThreadState } from "@/features/sync/thread-store";
 import { cn } from "@/lib/utils";
 import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";

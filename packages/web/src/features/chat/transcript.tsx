@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import type { ThreadSync } from "@/features/sync";
-import { MessageActionsMenu } from "@/features/thread-actions";
+import type { ThreadSync } from "@/features/sync/thread-store";
+import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { useRef, type ReactNode } from "react";
 import { Virtuoso } from "react-virtuoso";

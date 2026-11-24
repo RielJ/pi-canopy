@@ -1,6 +1,6 @@
 import { createContext, use } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
-import type { GraphSync } from "@/features/sync";
+import type { GraphSync } from "@/features/sync/graph-store";
 import type { ThreadFilter } from "./filter";
 import type { Direction } from "./graph-nav";
 

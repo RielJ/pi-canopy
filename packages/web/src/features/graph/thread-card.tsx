@@ -1,7 +1,7 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { KeyboardEvent, MouseEvent, Ref } from "react";
-import { statusTone } from "@/features/threads";
+import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { Emphasis } from "./graph-context";
 import { CARD_HEIGHT, CARD_WIDTH } from "./layout";

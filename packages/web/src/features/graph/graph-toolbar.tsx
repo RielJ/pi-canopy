@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { CreateRootDialog } from "@/features/chat-list";
+import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
 
 /** The select's value for the all-roots graph (Radix reserves the empty string). */
 const ALL_ROOTS_ITEM = "\u0000all";

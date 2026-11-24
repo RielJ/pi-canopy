@@ -1,20 +1,20 @@
+import type { SyncStatus } from "@/features/sync/sync-client";
 import {
   useGraphSubscription,
   useSyncStatus,
   useThreadForks,
   useThreadSync,
-  type SyncStatus,
-  type ThreadSync,
-} from "@/features/sync";
+} from "@/features/sync/sync-provider";
+import type { ThreadSync } from "@/features/sync/thread-store";
+import type { ForkContext } from "@/features/thread-actions/actions-context";
+import { ThreadActionsProvider } from "@/features/thread-actions/actions-provider";
+import { ForkGroupCardWithActions } from "@/features/thread-actions/fork-group-actions";
 import {
   CompleteBranchButton,
-  ForkGroupCardWithActions,
   ThreadActionsMenu,
-  ThreadActionsProvider,
-  type ForkContext,
-} from "@/features/thread-actions";
-import { LineagePanel, useLineagePanel } from "@/features/lineage";
-import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
+} from "@/features/thread-actions/thread-actions-menu";
+import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
+import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
 import {
   composerBanner,
@@ -23,7 +23,7 @@ import {
 } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
-import { FileViewerProvider } from "@/features/files";
+import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";

@@ -18,7 +18,8 @@ import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { useGraphState, useGraphSubscription, type GraphSync } from "@/features/sync";
+import type { GraphSync } from "@/features/sync/graph-store";
+import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import {
   activeFilterCount,
   keptKey,
@@ -34,7 +35,7 @@ import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
 import { GraphFilter } from "./graph-filter";
 import { GraphViewToggle } from "./graph-view-toggle";
 import { GraphToolbar } from "./graph-toolbar";
-import { useRoots } from "@/features/threads";
+import { useRoots } from "@/features/threads/queries";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";

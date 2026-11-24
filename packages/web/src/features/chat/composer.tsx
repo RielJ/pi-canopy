@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { liveOf, type ThreadState } from "@/features/sync";
+import type { ThreadState } from "@/features/sync/thread-store";
+import { liveOf } from "@/features/sync/thread-view";
 import { apiErrorCode, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {

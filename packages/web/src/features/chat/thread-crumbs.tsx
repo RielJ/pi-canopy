@@ -13,7 +13,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useGraphState, type GraphSync } from "@/features/sync";
+import type { GraphSync } from "@/features/sync/graph-store";
+import { useGraphState } from "@/features/sync/sync-provider";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import type { GraphNode } from "@pi-canopy/shared/api/views";

@@ -1,4 +1,5 @@
-import { inboxOf, liveOf, type ThreadState } from "@/features/sync";
+import type { ThreadState } from "@/features/sync/thread-store";
+import { inboxOf, liveOf } from "@/features/sync/thread-view";
 import type { InboxItem } from "@earendil-works/pi-durable";
 import type { StoreApi } from "zustand";
 import {

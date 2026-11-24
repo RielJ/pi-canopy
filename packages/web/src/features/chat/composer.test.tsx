@@ -1,4 +1,4 @@
-import { createThreadSync } from "@/features/sync";
+import { createThreadSync } from "@/features/sync/thread-store";
 import { assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";

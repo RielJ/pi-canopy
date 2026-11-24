@@ -1,4 +1,4 @@
-import { createThreadSync } from "@/features/sync";
+import { createThreadSync } from "@/features/sync/thread-store";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

@@ -1,4 +1,4 @@
-import { createThreadSync, type ThreadSync } from "@/features/sync";
+import { createThreadSync, type ThreadSync } from "@/features/sync/thread-store";
 import {
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,

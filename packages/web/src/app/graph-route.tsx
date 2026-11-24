@@ -1,5 +1,5 @@
 import { getRouteApi } from "@tanstack/react-router";
-import { GraphView } from "@/features/graph";
+import { GraphView } from "@/features/graph/graph-view";
 
 const allRootsRoute = getRouteApi("/app/");
 const rootDetailRoute = getRouteApi("/app/r/$rootId");

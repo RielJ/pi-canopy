@@ -1,5 +1,5 @@
-import { FileViewerContext, type FileViewerApi } from "@/features/files";
-import { createThreadSync } from "@/features/sync";
+import { FileViewerContext, type FileViewerApi } from "@/features/files/file-viewer-context";
+import { createThreadSync } from "@/features/sync/thread-store";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";

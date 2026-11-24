@@ -1,6 +1,6 @@
 import { ResponsivePanel, usePanelState, type PanelState } from "@/components/ui/responsive-panel";
-import { useGraphState, useGraphSubscription } from "@/features/sync";
-import { statusTone, ThreadStatusChip } from "@/features/threads";
+import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
+import { statusTone, ThreadStatusChip } from "@/features/threads/status-chip";
 import { Button } from "@/components/ui/button";
 import {
   Command,

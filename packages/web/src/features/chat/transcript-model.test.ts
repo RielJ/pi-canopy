@@ -1,4 +1,5 @@
-import { createThreadSync, inboxOf } from "@/features/sync";
+import { createThreadSync } from "@/features/sync/thread-store";
+import { inboxOf } from "@/features/sync/thread-view";
 import {
   assistantEntry,
   assistantMessage,

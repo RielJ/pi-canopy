@@ -1,4 +1,6 @@
-import { type GraphState, type SyncClient, useSyncClient } from "@/features/sync";
+import type { GraphState } from "@/features/sync/graph-store";
+import type { SyncClient } from "@/features/sync/sync-client";
+import { useSyncClient } from "@/features/sync/sync-provider";
 import { apiRequest, errorMessage } from "@/lib/api";
 import type {
   AddBranchRequest,

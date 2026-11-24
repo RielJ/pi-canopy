@@ -1,4 +1,6 @@
-import { FileLink, ImageActions, parseFileRef } from "@/features/files";
+import { FileLink } from "@/features/files/file-link";
+import { ImageActions } from "@/features/files/image-actions";
+import { parseFileRef } from "@/features/files/parse-file-ref";
 import type { ComponentProps } from "react";
 import { defaultComponents, Streamdown, type Components, type PluginConfig } from "streamdown";
 import { codePlugin } from "@/lib/code-highlight/code-plugin";

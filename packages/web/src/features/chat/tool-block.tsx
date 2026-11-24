@@ -1,6 +1,9 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
-import { CopyButton, copyText, FileLink, useFileViewer, type FileRef } from "@/features/files";
+import { CopyButton, copyText } from "@/features/files/copy-button";
+import { FileLink } from "@/features/files/file-link";
+import { useFileViewer } from "@/features/files/file-viewer-context";
+import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
 import { InlineImages } from "./inline-images";

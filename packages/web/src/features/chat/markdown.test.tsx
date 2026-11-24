@@ -1,4 +1,4 @@
-import { FileViewerContext, type FileViewerApi } from "@/features/files";
+import { FileViewerContext, type FileViewerApi } from "@/features/files/file-viewer-context";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";

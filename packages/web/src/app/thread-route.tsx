@@ -1,4 +1,4 @@
-import { ChatPage } from "@/features/chat";
+import { ChatPage } from "@/features/chat/chat-page";
 import { getRouteApi } from "@tanstack/react-router";
 
 const route = getRouteApi("/app/r/$rootId/t/$threadId");
