@@ -15,6 +15,7 @@ import {
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
+  type TrackerResponse,
   type PatchThreadResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import {
@@ -55,6 +56,10 @@ import {
   watchSplits,
 } from "./forks/split";
 import { effectiveSettings } from "./run-settings";
+import { createSuggestTagsTool } from "./tags/suggest-tags";
+import { editTags } from "./tags/tag-edits";
+import { registerTagRoutes } from "./tags/tag-routes";
+import { listTracker } from "./views/tracker";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
@@ -179,6 +184,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     context,
   });
   const splitterExtension = createSplitterExtension(splitThreadsTool);
+  const suggestTagsTool = createSuggestTagsTool({
+    projection: () => {
+      if (projection === undefined) throw new Error("threads projection is not built yet");
+      return projection;
+    },
+    context,
+  });
 
   return {
     name: "threads",
@@ -197,7 +209,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [writeSummaryTool, proposeThreadsTool],
+            tools: [writeSummaryTool, proposeThreadsTool, suggestTagsTool],
           }),
         ],
         optionalExtensions: [splitterExtension],
@@ -293,6 +305,19 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           return c.json({
             threads: listThreads(built, query, globalSettings()),
           } satisfies ListThreadsResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.tracker.path,
+        zValidator("query", apiRoutes.tracker.query, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          return c.json({
+            rows: listTracker(built, c.req.valid("query")),
+          } satisfies TrackerResponse);
         },
       );
 
@@ -504,6 +529,16 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         },
       );
 
+      registerTagRoutes({
+        api,
+        harness,
+        projection: built,
+        context,
+        row: (thread) => chatListItem(built, thread, globalSettings()),
+        invalid: badRequest,
+        serial: serialPatch,
+      });
+
       api.patch(
         apiRoutes.patchThread.path,
         zValidator("param", apiRoutes.patchThread.params, (result) =>
@@ -572,7 +607,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               }
               if (body.title !== undefined) row.title = body.title;
               if (body.archived !== undefined) row.archived = body.archived;
+              // FR-12a: archiving clears auto-start.
+              if (body.archived === true) delete row.autoStart;
               if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
+              if (body.tags !== undefined) Object.assign(row, editTags(row, body.tags));
               if (settings !== undefined) {
                 row.settings = applyRunSettingsPatch(row.settings, settings);
               }
