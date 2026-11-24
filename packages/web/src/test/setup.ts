@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// findBy*/waitFor default to 1 s. A full app render (router, lazy routes, Shiki) can take longer
+// when the suite runs beside other work on this machine, which made tests fail at random.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom has no scrolling; the router's scroll restoration calls it.
 window.scrollTo = () => {};

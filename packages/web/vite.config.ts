@@ -98,5 +98,7 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Above the 5 s Testing Library wait (src/test/setup.ts), so a slow wait fails as a wait.
+    testTimeout: 15_000,
   },
 });
