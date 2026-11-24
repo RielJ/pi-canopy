@@ -4,7 +4,6 @@
  */
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
-import { effectiveDefaultModel } from "@pi-canopy/shared/projects/settings";
 import type { StatusView } from "@pi-canopy/shared/projects/status-view";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import type { z } from "zod";
@@ -12,7 +11,7 @@ import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BuildLimits, DEFAULT_BUILD_LIMITS, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
-import type { ProjectService } from "@/features/projects/project-service";
+import type { SettingsReader } from "@/features/projects/settings-snapshot/settings-snapshot";
 import type { RunsFeature } from "@/features/runs/feature";
 import { type BuildInfo, readBuildInfo } from "./build-info";
 import { statusView } from "./status-view";
@@ -27,10 +26,10 @@ export type StatusFeatureOptions = {
   /** Default: `readBuildInfo()` (short git commit of the server checkout, `NODE_ENV`). */
   readonly build?: () => Promise<BuildInfo>;
   /**
-   * Project and global settings for the Model row. Read per request: the service exists only after
-   * the projects feature's `routes`. Absent: the pi CLI default model only.
+   * The project and global default model for the Model row (the projects feature's settings
+   * snapshot). Absent: the pi CLI default model only.
    */
-  readonly projects?: () => Pick<ProjectService, "projectSettings" | "globalSettings">;
+  readonly settings?: Pick<SettingsReader, "defaultModel">;
 };
 
 /**
@@ -38,24 +37,18 @@ export type StatusFeatureOptions = {
  * (`effectiveDefaultModel`), then the pi CLI default the runs feature configures new threads with.
  * An unknown or absent `projectId` has no project level.
  */
-async function statusModel({
-  projects,
+function statusModel({
+  settings,
   projectId,
   modelConfig,
 }: {
-  projects: StatusFeatureOptions["projects"];
+  settings: StatusFeatureOptions["settings"];
   projectId: string | undefined;
   modelConfig: ModelConfig;
-}): Promise<ModelRef | undefined> {
+}): ModelRef | undefined {
   const fallback = modelConfig.defaultModel;
   const cli = fallback === undefined ? undefined : { provider: fallback.provider, id: fallback.id };
-  if (projects === undefined) return cli;
-  const service = projects();
-  const [global, own] = await Promise.all([
-    service.globalSettings(),
-    projectId === undefined ? undefined : service.projectSettings(projectId),
-  ]);
-  return effectiveDefaultModel({ global, project: own ?? {} }) ?? cli;
+  return settings?.defaultModel(projectId) ?? cli;
 }
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -83,7 +76,7 @@ export function createStatusFeature(options: StatusFeatureOptions): ServerFeatur
         ),
         async (c) => {
           const { projectId } = c.req.valid("query");
-          const model = await statusModel({ projects: options.projects, projectId, modelConfig });
+          const model = statusModel({ settings: options.settings, projectId, modelConfig });
           const view = statusView({
             activity: options.runs.activity(),
             limits: limits(),

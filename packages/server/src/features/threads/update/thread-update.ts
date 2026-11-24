@@ -85,7 +85,6 @@ export function createThreadUpdates({
   projection,
   models,
   row,
-  settled,
   context,
 }: {
   readonly harness: Harness;
@@ -94,8 +93,6 @@ export function createThreadUpdates({
   readonly models: Pick<Models, "getModel">;
   /** The chat-list row of a thread, with its effective run settings. */
   readonly row: (thread: ProjectedThread) => ChatListItem;
-  /** Resolves once the effective run settings reflect the latest settings files. */
-  readonly settled: () => Promise<void>;
   readonly context: Context;
 }): ThreadUpdates {
   let queue: Promise<unknown> = Promise.resolve();
@@ -168,7 +165,6 @@ export function createThreadUpdates({
       editRow(doc, patch);
     }, context);
     const updated = committed(threadId);
-    await settled();
     return { kind: "updated", thread: row(updated) };
   }
 
