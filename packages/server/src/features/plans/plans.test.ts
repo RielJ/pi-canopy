@@ -1,0 +1,350 @@
+/**
+ * W12 plan routes: `GET /threads/:id/plans`, `PUT /plans/:id`, `POST /plans/:id/launch`,
+ * `/discard` and `/restore`. A real server on temp SQLite; plans are seeded through the store, as
+ * `propose_threads` writes them.
+ */
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  ApiErrorSchema,
+  CreateRootResponseSchema,
+  ListPlansResponseSchema,
+  PlanResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
+import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
+import {
+  appendUserMessage,
+  conversationIdOf,
+  createTestRepo,
+  type TestRepo,
+} from "@/features/threads/testing";
+import { ForksDocs } from "@/features/threads/thread-docs";
+import { createPlansFeature } from "./feature";
+import { launchRequestId } from "./plan-service";
+
+const ctx = BACKGROUND_CONTEXT;
+let dir: string;
+let repo: TestRepo;
+const open: CanopyServer[] = [];
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "pi-canopy-plans-")));
+  repo = await createTestRepo(join(dir, "repo"));
+});
+
+afterEach(async () => {
+  for (const server of open.splice(0)) await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+type Booted = { server: CanopyServer; threads: ThreadsFeature; token: string };
+
+async function boot(): Promise<Booted> {
+  const threads = createThreadsFeature();
+  const server = await bootTestServer({
+    dir,
+    features: [modelsFeature, threads, createPlansFeature({ threads })],
+  });
+  open.push(server);
+  const { token } = await pair(server);
+  return { server, threads, token };
+}
+
+async function call(
+  { server, token }: Booted,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; json: unknown }> {
+  const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+/** A root with one entry, so branches can be added to it. */
+async function root(booted: Booted, title = "Root"): Promise<string> {
+  const res = await call(booted, "POST", "/roots", {
+    requestId: `root-${title}`,
+    title,
+    repoPath: repo.path,
+  });
+  expect(res.status).toBe(201);
+  const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+  const conversationId = await conversationIdOf(booted.server.harness, rootId);
+  await appendUserMessage({
+    harness: booted.server.harness,
+    conversationId,
+    text: "hi",
+    timestamp: 1000,
+  });
+  return rootId;
+}
+
+function branch(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
+  return {
+    key,
+    title: `Branch ${key}`,
+    brief: `Do ${key}`,
+    mode: "build",
+    dependsOn: [],
+    tags: [],
+    ...extra,
+  };
+}
+
+async function seedPlan(
+  booted: Booted,
+  threadId: string,
+  branches: PlanBranch[],
+  id = "plan-1",
+): Promise<Plan> {
+  return booted.threads.plans().create({
+    id,
+    threadId,
+    toolCallId: `call-${id}`,
+    taskId: `task-${id}`,
+    branches,
+    createdAt: 1,
+    updatedAt: 1,
+    state: "pending",
+  });
+}
+
+function errorOf(res: { status: number; json: unknown }) {
+  return { status: res.status, code: ApiErrorSchema.parse(res.json).error.code };
+}
+
+describe("GET /threads/:id/plans", () => {
+  it("lists the thread's plans with thread dependencies resolved, null when unknown", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [
+      branch("b1", { dependsOn: [{ kind: "thread", threadId: rootId }] }),
+      branch("b2", {
+        dependsOn: [
+          { kind: "branch", key: "b1" },
+          { kind: "thread", threadId: "424242" },
+        ],
+      }),
+    ]);
+    const res = await call(booted, "GET", `/threads/${rootId}/plans`);
+    expect(res.status).toBe(200);
+    const [plan] = ListPlansResponseSchema.parse(res.json).plans;
+    expect(plan).toMatchObject({ id: "plan-1", state: "pending", toolCallId: "call-plan-1" });
+    expect(plan?.branches[0]?.dependsOn).toEqual([
+      { kind: "thread", threadId: rootId, shortId: expect.any(String), title: "Root" },
+    ]);
+    expect(plan?.branches[1]?.dependsOn).toEqual([
+      { kind: "branch", key: "b1" },
+      { kind: "thread", threadId: "424242", shortId: null, title: null },
+    ]);
+    expect(errorOf(await call(booted, "GET", "/threads/424242/plans"))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+  });
+});
+
+describe("PUT /plans/:id, discard and restore", () => {
+  it("edits a pending plan, normalises tags, and refuses a thread of another root", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const otherRoot = await root(booted, "Other");
+    await seedPlan(booted, rootId, [branch("b1")]);
+    const edited = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e1",
+      branches: [
+        branch("b1", { title: "Renamed", tags: ["Data Layer"] }),
+        branch("x2", { mode: "discuss", dependsOn: [{ kind: "branch", key: "b1" }] }),
+      ],
+    });
+    expect(edited.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(edited.json);
+    expect(plan.state).toBe("pending");
+    expect(plan.branches.map((b) => [b.key, b.title, b.tags])).toEqual([
+      ["b1", "Renamed", ["data-layer"]],
+      ["x2", "Branch x2", []],
+    ]);
+    expect(booted.threads.plans().get("plan-1")?.branches).toHaveLength(2);
+
+    const foreign = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e2",
+      branches: [branch("b1", { dependsOn: [{ kind: "thread", threadId: otherRoot }] })],
+    });
+    expect(errorOf(foreign)).toEqual({ status: 409, code: "conflict" });
+    const cycle = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e3",
+      branches: [
+        branch("b1", { dependsOn: [{ kind: "branch", key: "b2" }] }),
+        branch("b2", { dependsOn: [{ kind: "branch", key: "b1" }] }),
+      ],
+    });
+    expect(errorOf(cycle)).toEqual({ status: 400, code: "bad_request" });
+    expect(
+      errorOf(
+        await call(booted, "PUT", "/plans/nope", { requestId: "e4", branches: [branch("b1")] }),
+      ),
+    ).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+  });
+
+  it("discards and restores, each a no-op when repeated; a discarded plan cannot be edited", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [branch("b1"), branch("b2")]);
+    const stateAfter = async (path: string) => {
+      const res = await call(booted, "POST", path, { requestId: `r-${path}` });
+      expect(res.status).toBe(200);
+      return PlanResponseSchema.parse(res.json).plan.state;
+    };
+    expect(await stateAfter("/plans/plan-1/discard")).toBe("discarded");
+    expect(await stateAfter("/plans/plan-1/discard")).toBe("discarded");
+    const edit = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e1",
+      branches: [branch("b1")],
+    });
+    expect(errorOf(edit)).toEqual({ status: 409, code: "conflict" });
+    const launch = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(errorOf(launch)).toEqual({ status: 409, code: "conflict" });
+    expect(await stateAfter("/plans/plan-1/restore")).toBe("pending");
+    expect(await stateAfter("/plans/plan-1/restore")).toBe("pending");
+    expect(booted.threads.plans().get("plan-1")?.branches).toHaveLength(2);
+  });
+});
+
+describe("POST /plans/:id/launch (W12.2)", () => {
+  it("creates every branch in the open group with tags, autoStart, planId and mapped dependencies", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    // b1 depends on b2: Launch must create b2 first.
+    await seedPlan(booted, rootId, [
+      branch("b1", {
+        tags: ["api"],
+        dependsOn: [
+          { kind: "branch", key: "b2" },
+          { kind: "thread", threadId: rootId },
+        ],
+      }),
+      branch("b2", { mode: "discuss", tags: ["db"] }),
+    ]);
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(res.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(res.json);
+    if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
+    const [b1, b2] = plan.branches.map((b) => b.thread?.id);
+    if (b1 === undefined || b2 === undefined) throw new Error("a branch has no thread");
+    expect(plan.branches.map((b) => b.thread?.status.kind)).toEqual([
+      "waiting_on_sibling",
+      "ready",
+    ]);
+    const projection = booted.threads.projection();
+    expect(projection.thread(b1)?.doc).toMatchObject({
+      kind: "side_quest",
+      parentId: rootId,
+      title: "Branch b1",
+      brief: "Do b1",
+      mode: "build",
+      tags: ["api"],
+      autoStart: true,
+      planId: "plan-1",
+      dependsOn: [b2, rootId],
+    });
+    expect(projection.thread(b2)?.doc).toMatchObject({
+      mode: "discuss",
+      tags: ["db"],
+      autoStart: true,
+      planId: "plan-1",
+      dependsOn: [],
+    });
+    const conversationId = await conversationIdOf(booted.server.harness, rootId);
+    const forks = await booted.server.harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups).toHaveLength(1);
+    expect(forks?.groups[0]?.branchIds).toEqual([b2, b1]);
+    expect(booted.threads.plans().get("plan-1")).toMatchObject({
+      state: "launched",
+      launched: { requestId: "l1", threadIds: { b1, b2 } },
+    });
+
+    // The same requestId returns the first result; another one is refused.
+    const again = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(again.status).toBe(200);
+    expect(PlanResponseSchema.parse(again.json).plan).toEqual(plan);
+    for (const [path, body] of [
+      ["/plans/plan-1/launch", { requestId: "l2" }],
+      ["/plans/plan-1/discard", { requestId: "d1" }],
+      ["/plans/plan-1/restore", { requestId: "r1" }],
+    ] as const) {
+      expect(errorOf(await call(booted, "POST", path, body))).toEqual({
+        status: 409,
+        code: "plan_launched",
+      });
+    }
+    expect(
+      errorOf(
+        await call(booted, "PUT", "/plans/plan-1", { requestId: "e", branches: [branch("b1")] }),
+      ),
+    ).toEqual({ status: 409, code: "plan_launched" });
+    expect(projection.threads()).toHaveLength(3);
+  });
+
+  it("finishes a launch that stopped halfway without duplicating the branch it made", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [
+      branch("b1"),
+      branch("b2", { dependsOn: [{ kind: "branch", key: "b1" }] }),
+    ]);
+    // The first launch created b1, then the server stopped before b2.
+    const half = await booted.threads.branches().addBranch({
+      parentId: rootId,
+      requestId: launchRequestId("plan-1", "b1"),
+      title: "Branch b1",
+      brief: "Do b1",
+      mode: "build",
+      autoStart: true,
+      planId: "plan-1",
+    });
+    if (half.kind !== "created") throw new Error(`addBranch: ${half.kind}`);
+
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "retry" });
+    expect(res.status).toBe(200);
+    const stored = booted.threads.plans().get("plan-1");
+    if (stored?.state !== "launched") throw new Error("not launched");
+    expect(stored.launched.threadIds.b1).toBe(half.threadId);
+    const b2 = stored.launched.threadIds.b2 ?? "";
+    expect(booted.threads.projection().thread(b2)?.doc.dependsOn).toEqual([half.threadId]);
+    expect(booted.threads.projection().threads()).toHaveLength(3);
+  });
+
+  it("refuses a plan whose thread dependency is gone, and creates nothing", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [
+      branch("b1"),
+      branch("b2", { dependsOn: [{ kind: "thread", threadId: "424242" }] }),
+    ]);
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(errorOf(res)).toEqual({ status: 409, code: "conflict" });
+    expect(booted.threads.plans().get("plan-1")?.state).toBe("pending");
+    expect(booted.threads.projection().threads()).toHaveLength(1);
+    expect(errorOf(await call(booted, "POST", "/plans/nope/launch", { requestId: "l2" }))).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+  });
+});

@@ -1,6 +1,6 @@
 import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
 import { describe, expect, it } from "vitest";
-import { planProposal } from "./propose-threads";
+import { planProposal, proposalBranches } from "./propose-threads";
 
 function proposed(title: string, dependsOnTitles?: string[]): ProposedThread {
   return {
@@ -79,5 +79,39 @@ describe("planProposal (FR-15)", () => {
         { index: 1, dependsOn: [{ kind: "id", id: "11" }] },
       ],
     });
+  });
+});
+
+describe("proposalBranches (FR-15, W12)", () => {
+  it("keys branches in call order and splits dependencies into branch and thread kinds", () => {
+    const result = proposalBranches({
+      threads: [proposed("A", ["Sib"]), proposed("B", ["A", "Sib"])],
+      siblings: [{ id: "7", title: "Sib", dependsOn: [] }],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      branches: [
+        { key: "b1", title: "A", dependsOn: [{ kind: "thread", threadId: "7" }], tags: [] },
+        {
+          key: "b2",
+          dependsOn: [
+            { kind: "branch", key: "b1" },
+            { kind: "thread", threadId: "7" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("rejects unknown titles and cycles inside the call", () => {
+    expect(proposalBranches({ threads: [proposed("A", ["Nope"])], siblings: [] })).toEqual({
+      ok: false,
+      message: '"A": no sibling has the title "Nope"',
+    });
+    const cycle = proposalBranches({
+      threads: [proposed("A", ["B"]), proposed("B", ["C"]), proposed("C", ["A"])],
+      siblings: [],
+    });
+    expect(cycle.ok).toBe(false);
   });
 });

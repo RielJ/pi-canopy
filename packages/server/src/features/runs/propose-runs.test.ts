@@ -10,8 +10,9 @@ import {
   CreateRootResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import {
+  PROPOSE_THREADS_RESULT_TEXT,
   PROPOSE_THREADS_TOOL_NAME,
-  ProposeThreadsResultSchema,
+  ProposePlanResultSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -85,42 +86,78 @@ function canopyContext(messages: readonly Message[]): string {
 }
 
 describe("propose_threads (FR-15)", () => {
-  it("creates DRAFT branches in the caller's open group with dependsOnTitles resolved", async () => {
+  it("writes one pending plan with dependsOnTitles as branch keys and creates no thread", async () => {
     const booted = await boot();
     const rootId = await rootProposing(booted, {
       threads: [
-        { title: "Wire API", brief: "Add the route", mode: "build", dependsOnTitles: ["Schema"] },
+        {
+          title: "Wire API",
+          brief: "Add the route",
+          mode: "build",
+          dependsOnTitles: ["Schema"],
+          tags: ["API Work"],
+        },
         { title: "Schema", brief: "Define the table", mode: "discuss" },
       ],
     });
 
     const projection = booted.threads.projection();
-    const groups = projection.forkGroups(rootId);
-    expect(groups).toHaveLength(1);
-    const group = groups[0];
-    const rows = (group?.branchIds ?? []).map((id) => ({ id, doc: projection.thread(id)?.doc }));
-    // Dependencies first: Schema is created before Wire API.
-    expect(rows.map((row) => row.doc?.title)).toEqual(["Schema", "Wire API"]);
-    const [schema, wire] = rows;
-    expect(schema?.doc).toMatchObject({
-      kind: "side_quest",
-      lifecycle: "draft",
-      parentId: rootId,
-      brief: "Define the table",
-      mode: "discuss",
-      dependsOn: [],
-      forkGroupId: group?.id,
+    expect(projection.forkGroups(rootId)).toEqual([]);
+    expect(projection.threads().filter((t) => t.doc.parentId !== null)).toEqual([]);
+    const plans = booted.threads.plans().list(rootId);
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      threadId: rootId,
+      state: "pending",
+      branches: [
+        {
+          key: "b1",
+          title: "Wire API",
+          brief: "Add the route",
+          mode: "build",
+          dependsOn: [{ kind: "branch", key: "b2" }],
+          tags: ["api-work"],
+        },
+        { key: "b2", title: "Schema", mode: "discuss", dependsOn: [], tags: [] },
+      ],
     });
-    expect(wire?.doc).toMatchObject({ lifecycle: "draft", mode: "build", dependsOn: [schema?.id] });
-    expect(projection.status(wire?.id ?? "")).toEqual({ kind: "waiting_on_sibling" });
-
-    // The tool result names the branches in call order.
-    const toolResult = toolResultTexts(provider.requests[1]!)[0];
-    expect(toolResult).toContain(`${wire?.id}: Wire API`);
-    expect(toolResult).toContain(`${schema?.id}: Schema`);
+    expect(toolResultTexts(provider.requests[1]!)[0]).toBe(PROPOSE_THREADS_RESULT_TEXT);
   });
 
-  it("returns the created ids in the tool result details", async () => {
+  it("maps a title of the open fork group to a thread dependency", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("root answer"));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: "root",
+      title: "Root",
+      repoPath: repo.path,
+      message: "start",
+    });
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    await waitIdle(booted, rootId);
+    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: "fork-existing",
+      title: "Existing",
+    });
+    const existingId = CreatedThreadResponseSchema.parse(fork.json).threadId;
+
+    provider.enqueue(
+      callTools(
+        toolCall(PROPOSE_THREADS_TOOL_NAME, {
+          threads: [{ title: "Next", brief: "n", mode: "discuss", dependsOnTitles: ["Existing"] }],
+        }),
+      ),
+      answer("proposed"),
+    );
+    await callApi(booted, "POST", `/threads/${rootId}/messages`, { requestId: "m", text: "go" });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(3));
+    await waitIdle(booted, rootId);
+    const [plan] = booted.threads.plans().list(rootId);
+    expect(plan?.branches[0]?.dependsOn).toEqual([{ kind: "thread", threadId: existingId }]);
+  });
+
+  it("returns the plan id and branch keys in the tool result details", async () => {
     const booted = await boot();
     const rootId = await rootProposing(booted, {
       threads: [{ title: "Only", brief: "b", mode: "discuss" }],
@@ -132,14 +169,12 @@ describe("propose_threads (FR-15)", () => {
       const message = entry.model?.[0];
       return message?.role === "toolResult" ? [message.details] : [];
     });
-    const parsed = ProposeThreadsResultSchema.parse(details[0]);
-    expect(parsed.threads).toEqual([{ threadId: expect.any(String), title: "Only" }]);
-    expect(booted.threads.projection().thread(parsed.threads[0]!.threadId)?.doc.forkGroupId).toBe(
-      parsed.forkGroupId,
-    );
+    const parsed = ProposePlanResultSchema.parse(details[0]);
+    expect(parsed.branches).toEqual([{ key: "b1", title: "Only" }]);
+    expect(booted.threads.plans().get(parsed.planId)?.threadId).toBe(rootId);
   });
 
-  it("an unknown dependsOnTitle is a tool error and creates nothing", async () => {
+  it("an unknown dependsOnTitle is a tool error and writes no plan", async () => {
     const booted = await boot();
     const rootId = await rootProposing(booted, {
       threads: [
@@ -149,6 +184,7 @@ describe("propose_threads (FR-15)", () => {
     });
     expect(toolResultTexts(provider.requests[1]!)[0]).toBe('"B": no sibling has the title "Nope"');
     expect(booted.threads.projection().forkGroups(rootId)).toEqual([]);
+    expect(booted.threads.plans().all()).toEqual([]);
   });
 });
 
