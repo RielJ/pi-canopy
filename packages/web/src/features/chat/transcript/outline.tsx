@@ -239,7 +239,7 @@ export function JumpBar() {
       data-band={atBottom ? undefined : ""}
       className={cn(
         "pointer-events-none absolute inset-x-0 bottom-full mx-auto flex w-full max-w-3xl items-center justify-center px-4 pb-2 [&>*]:pointer-events-auto",
-        !atBottom && "bg-linear-to-t from-background from-65% to-transparent pt-5 md:from-card",
+        !atBottom && "bg-linear-to-t from-background from-65% to-transparent pt-5",
       )}
     >
       {atBottom ? null : (

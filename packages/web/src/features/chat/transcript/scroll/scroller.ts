@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import { topBarsBottom } from "../../header/top-bars";
+import { chatHeaderHeight, topBarsBottom } from "../../header/top-bars";
 
 /**
  * What the transcript scrolls in: the chat card from `lg` up, where the page itself does not
@@ -18,9 +18,22 @@ export function useScroller(): Scroller | undefined {
   return use(ScrollerContext);
 }
 
-/** Where the scroller's visible area starts, in viewport pixels: under the sticky app header. */
-export function viewTop(scroller: Scroller): number {
+/** Where the scroller's top edge is, in viewport pixels: the window's is under the app header. */
+function edgeTop(scroller: Scroller): number {
   return scroller === null ? topBarsBottom() : scroller.getBoundingClientRect().top;
+}
+
+/**
+ * Where the scroller's visible area starts, in viewport pixels: under the sticky app header (the
+ * window) and the chat's sticky header (both scrollers).
+ */
+export function viewTop(scroller: Scroller): number {
+  return edgeTop(scroller) + chatHeaderHeight();
+}
+
+/** How much of the scroller's own top the sticky bars cover: where a jump puts a row. */
+export function coveredTop(scroller: Scroller): number {
+  return viewTop(scroller) - (scroller === null ? 0 : edgeTop(scroller));
 }
 
 /** Where the scroller's visible area ends, in viewport pixels. */

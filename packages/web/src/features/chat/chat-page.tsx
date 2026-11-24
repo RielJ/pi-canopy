@@ -121,21 +121,21 @@ const EMPTY_IDS: readonly string[] = [];
  * A side column (lg+ only): as tall as the page frame, which does not scroll; its sections scroll
  * on their own.
  */
-const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden";
+const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden py-4";
 
 /**
  * From lg up the page does not scroll: the frame is the viewport under the app header (3.5rem bar
- * plus its 1px border), and the chat card scrolls inside it.
+ * plus its 1px border), and the chat column scrolls inside it.
  */
 const FRAME_HEIGHT =
   "lg:h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
 
 /**
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position.
- * Three sections in the page frame: the Outline on the left, the chat card in the centre, the Graph
- * section (the lineage list) on the right. Below 1280 px the Graph section moves into the left
- * column above the outline; below 1024 px the left column folds, and the outline sheet and the
- * composer's lineage chip take over. A phone shows the chat without the card's border.
+ * Three sections in the page frame: the Outline on the left, the chat column in the centre, the
+ * Graph section (the lineage list) on the right. Below 1280 px the Graph section moves into the
+ * left column above the outline; below 1024 px the left column folds, and the outline sheet and
+ * the composer's lineage chip take over. Below 1024 px the chat column has no side rules.
  */
 function ChatBody({
   threadId,
@@ -360,8 +360,9 @@ function useGraphSide(open: boolean): Side | undefined {
 }
 
 /**
- * The page frame's three sections around the chat card. From 1280 px both side columns always
- * take their width, empty or not, so the card stays centred when one is hidden. Below that the
+ * The page frame's three sections. The chat column is not a card: from lg up a rule on each side
+ * separates it from the side columns and runs the frame's full height. From 1280 px both side
+ * columns always take their width, empty or not, so the chat stays centred when one is hidden. Below that the
  * left column shows only while it has something in it.
  */
 function ChatColumns({
@@ -377,13 +378,13 @@ function ChatColumns({
 }) {
   const graphInLeft = graphSide === "left";
   const leftHasContent = outline !== null || graphInLeft;
-  // The card scrolls from lg up; below lg the window does (iOS collapses its address bar and a tap
+  // The chat column scrolls from lg up; below lg the window does (iOS collapses its address bar and a tap
   // on the status bar goes to the top only for the document's scroll).
   const cardScrolls = useMediaQuery(LEFT_COLUMN_QUERY);
   const [card, setCard] = useState<HTMLDivElement | null>(null);
   const scroller = cardScrolls ? (card ?? undefined) : null;
   return (
-    <div className={cn(PAGE_FRAME, FRAME_HEIGHT, "flex flex-1 gap-6 md:px-4 md:py-4 lg:px-6")}>
+    <div className={cn(PAGE_FRAME, FRAME_HEIGHT, "flex flex-1 gap-6 md:px-4 lg:px-6")}>
       <div
         data-column="left"
         className={cn(SIDE_COLUMN, leftHasContent ? "hidden lg:flex" : "hidden xl:flex")}
@@ -393,8 +394,8 @@ function ChatColumns({
       </div>
       <div
         ref={setCard}
-        data-chat-card=""
-        className="flex min-w-0 flex-1 flex-col md:overflow-clip md:rounded-xl md:border md:bg-card lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain"
+        data-chat-column=""
+        className="flex min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-x"
       >
         <ScrollerContext value={scroller}>{children}</ScrollerContext>
       </div>

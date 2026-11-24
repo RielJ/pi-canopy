@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  coveredTop,
   maxScrollTop,
   scrollTopFor,
   scrollTopOf,
@@ -62,6 +63,35 @@ describe("the window as the scroller (null)", () => {
     boxes.set("header", { top: 0, bottom: 56 });
     const heading = box("heading", 640, 660);
     expect(scrollTopFor(null, heading, 8)).toBe(640 + 1000 - 56 - 8);
+  });
+});
+
+/** The chat's sticky header, `height` px tall (jsdom reports 0 for every `offsetHeight`). */
+function chatHeader(height: number, parent: HTMLElement = document.body): void {
+  const bar = document.createElement("div");
+  bar.setAttribute("data-top-bar", "");
+  Object.defineProperty(bar, "offsetHeight", { configurable: true, value: height });
+  parent.append(bar);
+}
+
+describe("the sticky chat header", () => {
+  it("covers the window's view under the app header", () => {
+    document.body.innerHTML = `<header data-testid="header"></header>`;
+    boxes.set("header", { top: 0, bottom: 56 });
+    chatHeader(49);
+    expect(viewTop(null)).toBe(56 + 49);
+    // A jump lands a row under both bars, measured from the window's top.
+    expect(coveredTop(null)).toBe(56 + 49);
+    const heading = box("heading", 640, 660);
+    expect(scrollTopFor(null, heading, 8)).toBe(640 + 1000 - 56 - 49 - 8);
+  });
+
+  it("covers the top of an element scroller", () => {
+    const card = box("card", 72, 860);
+    chatHeader(49, card);
+    expect(viewTop(card)).toBe(72 + 49);
+    // Measured from the card's own top: only the chat header covers it.
+    expect(coveredTop(card)).toBe(49);
   });
 });
 

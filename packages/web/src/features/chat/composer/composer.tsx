@@ -341,7 +341,7 @@ function Composer({
       // `mt-auto` pins the composer to the bottom of a short chat; `sticky` keeps it there in a
       // long one. The side padding sits inside the chat column (`px-4`), so the composer's edges
       // match the messages and the header rule at every width.
-      className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] md:bg-card pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onSubmit={(event) => {
         event.preventDefault();
         submit();

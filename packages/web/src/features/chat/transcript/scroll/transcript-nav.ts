@@ -1,8 +1,7 @@
 import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
-import { topBarsBottom } from "../../header/top-bars";
-import { maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
+import { coveredTop, maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
 export type NavState = {
@@ -58,10 +57,10 @@ export function createTranscriptNav(): TranscriptNav {
   const handle: { current: VirtuosoHandle | null } = { current: null };
   let scroller: Scroller = null;
 
-  // In the window the row would land under the sticky app header; the card's view starts at its
-  // own top edge.
+  // The row would land under the sticky bars: the app header (window only) and the chat header.
   const scrollToRow = (row: number) => {
-    const offset = scroller === null ? -topBarsBottom() : 0;
+    // `0 - x`, not `-x`: no `-0` when nothing covers the top.
+    const offset = 0 - coveredTop(scroller);
     handle.current?.scrollToIndex({ index: row, align: "start", offset });
   };
 

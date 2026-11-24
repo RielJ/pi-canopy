@@ -24,8 +24,8 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
 }
 
 /**
- * The chat's header, the first thing in the chat's scroll (it scrolls away; it is not sticky):
- * a back chevron, the thread's title and chips, and the sync notice under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
+ * The chat's header, sticky at the top of the chat's scroll: under the app header while the window
+ * scrolls (below lg), at the chat column's top from lg up. It holds a back chevron, the thread's title and chips, and the sync notice under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
  * the thread list, which most visits have loaded already. The status comes from the root's graph
  * topic, the live status the graph and the fork card show; the list's status (fetched once) is
  * only the fallback until the graph lists the thread. On a branch the title line is the thread's
@@ -71,7 +71,10 @@ export function ChatTopBar({
     suggestedTags: thread?.suggestedTags ?? [],
   };
   return (
-    <div {...TOP_BAR}>
+    <div
+      {...TOP_BAR}
+      className="sticky top-[calc(3.5rem+1px+env(safe-area-inset-top))] z-10 bg-background lg:top-0"
+    >
       {/* The rule spans the chat column's content edges, the same as the messages and the
           composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
