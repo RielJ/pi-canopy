@@ -1,4 +1,5 @@
 import {
+  AckResponseSchema,
   AddBranchRequestSchema,
   CancelForkRequestSchema,
   CompleteRequestSchema,
@@ -7,12 +8,14 @@ import {
   ForkGroupViewSchema,
   ForkRequestSchema,
   SideQuestRequestSchema,
+  SplitRequestSchema,
   defaultRunSettingsView,
   type ApiError,
   type BuildExecution,
   type ChatListItem,
   type ForkGroupState,
   type ForkGroupView,
+  type SplitView,
   type ThreadForksMessage,
   type ThreadMode,
   type ThreadStatus,
@@ -29,6 +32,8 @@ export interface MockForkGroup {
   state: ForkGroupState;
   /** Branch thread ids, in group order. */
   branchIds: string[];
+  /** The latest Split with AI on the group, while it runs or after it failed (W10.4). */
+  split?: SplitView;
 }
 
 /** The part of the mock state the fork routes read and write. */
@@ -38,9 +43,34 @@ export interface ForkMockState {
   forkGroups: MockForkGroup[];
   /** Every valid fork-route call, in order: the route name, its path id and its body. */
   forkCalls: { route: ForkRoute; id: string; body: unknown }[];
+  /** How long the mock splitter takes, in ms. */
+  splitMs: number;
+  /** How many of the next splits fail; each failure counts it down. */
+  splitFailures: number;
 }
 
-export type ForkRoute = "fork" | "sideQuest" | "addBranch" | "complete" | "drop" | "cancelFork";
+export type ForkRoute =
+  | "fork"
+  | "sideQuest"
+  | "addBranch"
+  | "split"
+  | "complete"
+  | "drop"
+  | "cancelFork";
+
+/** The mock splitter's error, the way the server reports a split that found nothing. */
+const MOCK_SPLIT_ERROR = "The splitter found no independent questions.";
+
+/** Branch titles the mock splitter proposes: the hint's lines, else three generic questions. */
+function splitTitles(hint: string | undefined): string[] {
+  const lines = (hint ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .slice(0, 4);
+  if (lines.length >= 2) return lines;
+  return ["Compare the options", "Prototype the favourite", "List the risks"];
+}
 
 const SETTLED: ReadonlySet<ThreadStatus["kind"]> = new Set(["done", "dropped"]);
 
@@ -87,6 +117,7 @@ export function forksMessage(state: ForkMockState, parentId: string): ThreadFork
         settled: branches.filter((branch) => SETTLED.has(branch.status.kind)).length,
         total: branches.length,
         branches,
+        ...(group.split === undefined ? {} : { split: group.split }),
       });
     });
   return { type: "thread.forks", id: parentId, groups };
@@ -116,6 +147,8 @@ export function forkHandlers({
   broadcast: (threadId: string, frame: unknown) => void;
 }): AnyHandler[] {
   const created = new Map<string, string>();
+  /** Split request ids already accepted: a replay is acknowledged and changes nothing. */
+  const splits = new Set<string>();
 
   const pushForks = (parentId: string) => broadcast(parentId, forksMessage(state, parentId));
 
@@ -285,8 +318,64 @@ export function forkHandlers({
         title: body.data.title,
         lifecycle: "draft",
         status: { kind: "ready" },
+        execution: body.data.execution,
+        mode: body.data.mode,
         view: threadView({ entries: [] }),
       });
+    }),
+
+    // Like the server (W10.4): acknowledged at once; the group shows the split running, then the
+    // drafts join it, or it shows the failure for Retry.
+    http.post("/api/threads/:id/split", async ({ request, params }) => {
+      await wait();
+      const body = SplitRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const parentId = String(params.id);
+      if (!state.threads.some((thread) => thread.id === parentId)) {
+        return apiError(404, "not_found", "No such thread");
+      }
+      if (splits.has(body.data.requestId))
+        return HttpResponse.json(AckResponseSchema.parse({ ok: true }));
+      splits.add(body.data.requestId);
+      state.forkCalls.push({ route: "split", id: parentId, body: body.data });
+      let group = state.forkGroups.find((g) => g.parentId === parentId && g.state === "open");
+      if (group === undefined) {
+        group = {
+          id: `g-${state.forkGroups.length + 1}-${Date.now()}`,
+          parentId,
+          anchorEntryId: body.data.anchorEntryId ?? latestEntryId(state.threadViews[parentId]),
+          state: "open",
+          branchIds: [],
+        };
+        state.forkGroups.push(group);
+      }
+      const target = group;
+      target.split = { state: "running" };
+      pushForks(parentId);
+      const { requestId, hint, execution } = body.data;
+      setTimeout(() => {
+        if (state.splitFailures > 0) {
+          state.splitFailures -= 1;
+          target.split = { state: "failed", error: MOCK_SPLIT_ERROR, requestId };
+          pushForks(parentId);
+          return;
+        }
+        delete target.split;
+        splitTitles(hint).forEach((title, index) => {
+          void createBranch({
+            parentId,
+            requestId: `${requestId}:${index}`,
+            kind: "fork",
+            title,
+            lifecycle: "draft",
+            status: { kind: "ready" },
+            execution,
+            view: threadView({ entries: [] }),
+          });
+        });
+        pushForks(parentId);
+      }, state.splitMs);
+      return HttpResponse.json(AckResponseSchema.parse({ ok: true }));
     }),
 
     // The mock settles a completion at once; the server runs a summary turn first (§12.3).

@@ -51,6 +51,10 @@ export interface MockApiOptions {
   fakeReplies?: { stepMs: number };
   /** Fork groups; each parent's are pushed as `thread.forks` (see `@/mocks/fork-mock`). */
   forkGroups?: MockForkGroup[];
+  /** How long the mock splitter takes, in ms. Default 1500, so dev shows "Splitting…". */
+  splitMs?: number;
+  /** How many of the next splits fail, to show the failed card and Retry. Default 0. */
+  splitFailures?: number;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
   models?: ListModelsResponse;
 }
@@ -154,6 +158,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     models: options.models ?? MOCK_MODELS,
     forkGroups: structuredClone(options.forkGroups ?? []),
     forkCalls: [],
+    splitMs: options.splitMs ?? 1_500,
+    splitFailures: options.splitFailures ?? 0,
     pulls: [],
   };
   const latency = options.latencyMs ?? 0;

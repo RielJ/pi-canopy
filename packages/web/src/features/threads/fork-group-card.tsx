@@ -13,6 +13,7 @@ import { Link } from "@tanstack/react-router";
 import {
   CheckIcon,
   ChevronRightIcon,
+  Loader2Icon,
   NetworkIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -96,6 +97,10 @@ export type ForkGroupCardActions = {
   readonly onCancelFork?: (group: ForkGroupView) => void;
   /** Branch ids whose Complete request is in flight. */
   readonly completing?: ReadonlySet<string>;
+  /** Sends a failed split again (W10.4). Without it a failed split shows no Retry. */
+  readonly onRetrySplit?: (group: ForkGroupView) => void;
+  /** A Retry split request is in flight. */
+  readonly retryingSplit?: boolean;
 };
 
 /** The header chip: how many branches are done while the group is open, else the group state. */
@@ -147,6 +152,8 @@ export function ForkGroupCard({
   onAddBranch,
   onCancelFork,
   completing,
+  onRetrySplit,
+  retryingSplit = false,
 }: {
   group: ForkGroupView;
   rootId: string;
@@ -186,6 +193,7 @@ export function ForkGroupCard({
           </Link>
         </Button>
       </header>
+      <SplitLine group={group} onRetrySplit={onRetrySplit} retrying={retryingSplit} />
       {group.branches.length === 0 ? null : (
         <ul aria-label="Branches" className="flex flex-col gap-2">
           {shown.map((branch) => (
@@ -253,6 +261,60 @@ export function ForkGroupCard({
       ) : null}
     </section>
   );
+}
+
+/**
+ * The group's latest Split with AI (W10.4): "Splitting…" while the splitter runs, then nothing
+ * once its drafts are rows; a failure shows its error and Retry.
+ */
+function SplitLine({
+  group,
+  onRetrySplit,
+  retrying,
+}: {
+  group: ForkGroupView;
+  onRetrySplit: ForkGroupCardActions["onRetrySplit"];
+  retrying: boolean;
+}) {
+  const split = group.split;
+  if (split === undefined) return null;
+  switch (split.state) {
+    case "running":
+      return (
+        <p role="status" className="flex items-center gap-2 pl-1 text-sm text-status-running">
+          <Loader2Icon aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          Splitting…
+        </p>
+      );
+    case "failed":
+      return (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-status-failed/30 bg-status-failed/5 px-3 py-2">
+          <p role="alert" className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
+            <span className="font-medium text-status-failed">Split failed:</span> {split.error}
+          </p>
+          {onRetrySplit === undefined ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn("rounded-full", HIT.y)}
+              aria-label="Retry split"
+              disabled={retrying}
+              onClick={() => onRetrySplit(group)}
+            >
+              {retrying ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RotateCcwIcon data-icon="inline-start" />
+              )}
+              Retry
+            </Button>
+          )}
+        </div>
+      );
+    default:
+      return assertNever(split);
+  }
 }
 
 function BranchRow({

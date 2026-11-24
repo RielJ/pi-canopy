@@ -10,7 +10,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { type BranchDetails, ForkGroupCard } from "./fork-group-card";
+import { type BranchDetails, ForkGroupCard, type ForkGroupCardActions } from "./fork-group-card";
 import { mockBranchDetails } from "./mock-branch-details";
 
 /** The card links into the app, so it renders inside a router. */
@@ -45,7 +45,7 @@ function actions() {
   };
 }
 
-function card(group: ForkGroupView, handlers = actions()) {
+function card(group: ForkGroupView, handlers: ForkGroupCardActions = actions()) {
   return <ForkGroupCard group={group} rootId="root-1" {...handlers} />;
 }
 
@@ -258,4 +258,49 @@ describe("ForkGroupCard", () => {
       expect(screen.getByRole("link", { name: "Graph" })).toBeVisible();
     },
   );
+
+  it("shows Splitting… while a split runs", async () => {
+    await renderInRouter(card({ ...openGroup, split: { state: "running" } }));
+    const region = screen.getByRole("region", { name: "Fork · 1/3 settled" });
+    expect(within(region).getByText("Splitting…")).toHaveAttribute("role", "status");
+    expect(within(region).queryByRole("button", { name: "Retry split" })).toBeNull();
+  });
+
+  it("shows a failed split's error, and Retry calls back with the group", async () => {
+    const onRetrySplit = vi.fn<(group: ForkGroupView) => void>();
+    const group: ForkGroupView = {
+      ...openGroup,
+      split: { state: "failed", error: "The splitter timed out.", requestId: "r1" },
+    };
+    await renderInRouter(card(group, { ...actions(), onRetrySplit }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Split failed: The splitter timed out.");
+    await userEvent.click(screen.getByRole("button", { name: "Retry split" }));
+    expect(onRetrySplit).toHaveBeenCalledWith(group);
+  });
+
+  it("disables Retry split while the retry is in flight", async () => {
+    const group: ForkGroupView = {
+      ...openGroup,
+      split: { state: "failed", error: "The splitter timed out.", requestId: "r1" },
+    };
+    await renderInRouter(
+      card(group, {
+        ...actions(),
+        onRetrySplit: vi.fn<(group: ForkGroupView) => void>(),
+        retryingSplit: true,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Retry split" })).toBeDisabled();
+  });
+
+  it("shows a failed split without Retry when there is no handler", async () => {
+    await renderInRouter(
+      <ForkGroupCard
+        group={{ ...openGroup, split: { state: "failed", error: "Timed out.", requestId: "r1" } }}
+        rootId="root-1"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Split failed: Timed out.");
+    expect(screen.queryByRole("button", { name: "Retry split" })).toBeNull();
+  });
 });

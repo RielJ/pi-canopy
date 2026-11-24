@@ -1,6 +1,6 @@
 import type { MockForkGroup } from "@/mocks/fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
-import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
+import { SplitRequestSchema, defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
@@ -54,7 +54,15 @@ async function openThread({
   threads = [thread(ROOT, { title: "Web shell" })],
   forkGroups = [],
   inputTokens = 4_000,
-}: { threads?: ChatListItem[]; forkGroups?: MockForkGroup[]; inputTokens?: number } = {}) {
+  splitMs,
+  splitFailures,
+}: {
+  threads?: ChatListItem[];
+  forkGroups?: MockForkGroup[];
+  inputTokens?: number;
+  splitMs?: number;
+  splitFailures?: number;
+} = {}) {
   const view = viewWith(inputTokens);
   const app = renderApp({
     path: `/r/${ROOT}/t/${ROOT}`,
@@ -62,6 +70,8 @@ async function openThread({
       signedIn: true,
       threads,
       forkGroups,
+      splitMs,
+      splitFailures,
       threadViews: Object.fromEntries(threads.map((item) => [item.id, view])),
     },
   });
@@ -91,10 +101,56 @@ describe("fork conversation dialog", () => {
     expect(within(dialog).queryByRole("button", { name: "Manual draft" })).toBeNull();
   });
 
-  it("keeps Split with AI disabled", async () => {
-    await openThread();
+  it("splits with AI: sends the hint and execution, then the card shows Splitting…", async () => {
+    const app = await openThread({ splitMs: 60_000 });
     const dialog = await openForkDialog();
-    expect(within(dialog).getByRole("button", { name: "Split with AI" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/split hint/), "Routers{Enter}State");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Off-queue" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split with AI" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(app.mock.state.forkCalls).toEqual([
+      {
+        route: "split",
+        id: ROOT,
+        body: { hint: "Routers\nState", execution: "off_queue", requestId: expect.any(String) },
+      },
+    ]);
+    const card = await screen.findByRole("region", { name: "Fork · 0/0 settled" });
+    expect(within(card).getByText("Splitting…")).toBeVisible();
+  });
+
+  it("shows the splitter's drafts on the card when the split finishes", async () => {
+    await openThread({ splitMs: 0 });
+    const dialog = await openForkDialog();
+    await userEvent.type(within(dialog).getByLabelText(/split hint/), "Routers{Enter}State");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split with AI" }));
+
+    const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
+    const rows = within(within(card).getByRole("list", { name: "Branches" })).getAllByRole("link");
+    expect(rows.map((row) => row.textContent)).toEqual(["Routers", "State"]);
+    expect(within(card).queryByText("Splitting…")).toBeNull();
+  });
+
+  it("shows a failed split; Retry sends the same hint under a new request id", async () => {
+    const app = await openThread({ splitMs: 0, splitFailures: 1 });
+    const dialog = await openForkDialog();
+    await userEvent.type(within(dialog).getByLabelText(/split hint/), "Routers");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split with AI" }));
+
+    const card = await screen.findByRole("region", { name: "Fork · 0/0 settled" });
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Split failed: The splitter found no independent questions.",
+    );
+    await userEvent.click(within(card).getByRole("button", { name: "Retry split" }));
+
+    expect(await screen.findByRole("region", { name: "Fork · 0/3 settled" })).toBeVisible();
+    const bodies = app.mock.state.forkCalls.map((call) => SplitRequestSchema.parse(call.body));
+    expect(bodies).toEqual([
+      { hint: "Routers", execution: "queued", requestId: expect.any(String) },
+      { hint: "Routers", execution: "queued", anchorEntryId: "2", requestId: expect.any(String) },
+    ]);
+    expect(bodies[1]?.requestId).not.toBe(bodies[0]?.requestId);
   });
 
   it("titles a Manual draft from the hint's first line and sends the chosen execution", async () => {
