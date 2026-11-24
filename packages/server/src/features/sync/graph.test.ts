@@ -163,6 +163,28 @@ describe("buildGraph", () => {
     expect(names).toEqual({ "1": "luna", "2": "sonnet", "3": "opus-5-5" });
   });
 
+  it("puts short ids, tags and auto-start on each card (W11.1, FR-11a, FR-12a)", () => {
+    const cards = buildGraph(
+      projectionOf([
+        thread("10001", { kind: "head", parentId: null, rootId: "10001" }),
+        thread("10002", { rootId: "10001", tags: ["api"], autoStart: true }),
+        thread("20001", { kind: "head", parentId: null, rootId: "20001" }),
+      ]),
+      options,
+    );
+    const fields = [...cards.nodes.values()].map(({ id, shortId, tags, autoStart }) => ({
+      id,
+      shortId,
+      tags,
+      autoStart,
+    }));
+    expect(fields).toEqual([
+      { id: "10001", shortId: "10001", tags: [], autoStart: false },
+      { id: "10002", shortId: "10002", tags: ["api"], autoStart: true },
+      { id: "20001", shortId: "2000", tags: [], autoStart: false },
+    ]);
+  });
+
   it("scopes to one root and diffs to a patch", () => {
     const scoped = scopeGraph(graph, "7");
     expect([...scoped.nodes.keys()]).toEqual(["7"]);

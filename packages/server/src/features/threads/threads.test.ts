@@ -133,6 +133,7 @@ describe("POST /roots (FR-1)", () => {
     expect(await listThreads(booted)).toEqual([
       {
         id: root.id,
+        shortId: root.id.slice(0, 4),
         rootId: root.id,
         parentId: null,
         kind: "head",
@@ -145,6 +146,9 @@ describe("POST /roots (FR-1)", () => {
         dependsOn: [],
         pulledFrom: [],
         settings: defaultRunSettingsView(),
+        tags: [],
+        suggestedTags: [],
+        autoStart: false,
         lastActivityAt: root.createdAt,
       },
     ]);
