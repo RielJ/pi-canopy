@@ -1,7 +1,8 @@
 /**
- * A real server for the driver tool tests (LF.10): threads, projects, runs, Improve, the driver
- * routes, and the driver extension with its tools, on `<dir>` with a scripted provider. The server
- * wiring of the extension is the orchestrator's; this installs it the same way.
+ * A real server for the driver tool tests (LF.10): threads, projects, runs, Improve, plans, the
+ * driver routes, and the driver extension with its tools, on `<dir>` with a scripted provider.
+ * `launch_plan` calls the plans feature's service, as `run-server.ts` wires it, so a driver's
+ * plan launches into its feature root and counts a wave.
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,8 +17,10 @@ import { type CanopyServer, createServer } from "@/app/create-server";
 import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { createPlanService, type PlanResult } from "@/features/plans/plan-service";
+import { createPlansFeature } from "@/features/plans/feature";
+import type { PlanResult } from "@/features/plans/plan-service";
 import type { ProjectsFeature } from "@/features/projects/feature";
+import type { IsDriverAwake } from "@/features/projects/live-work";
 import {
   createScopedThreads,
   createTestProject,
@@ -48,11 +51,14 @@ export async function bootDriverServer({
   dir,
   provider,
   afterLaunch,
+  isDriverAwake,
 }: {
   dir: string;
   provider: Provider;
   /** Called after each `launch` the driver's tool made, before the tool returns. */
   afterLaunch?: (input: LaunchInput, result: PlanResult) => void;
+  /** The driver delete check's awake source (FR-I13). Default: no driver awake. */
+  isDriverAwake?: () => IsDriverAwake;
 }): Promise<DriverServer> {
   await mkdir(join(dir, "data"), { recursive: true });
   await writeJson(join(dir, "config", "config.json"), {});
@@ -64,6 +70,7 @@ export async function bootDriverServer({
   });
   const { threads, projects } = createScopedThreads();
   const runs = createRunsFeature({ threads, cavemanMode: "off" });
+  const plans = createPlansFeature({ threads, projects: () => projects.service() });
   const launches: LaunchInput[] = [];
   const driverTools: ServerFeature = {
     name: "driver-tools-test",
@@ -76,11 +83,7 @@ export async function bootDriverServer({
             plans: () => threads.plans(),
             launch: async (input) => {
               launches.push(input);
-              const result = await createPlanService({
-                plans: threads.plans(),
-                projection: threads.projection(),
-                branches: threads.branches(),
-              }).launch(input);
+              const result = await plans.launch(input);
               afterLaunch?.(input, result);
               return result;
             },
@@ -101,11 +104,12 @@ export async function bootDriverServer({
     features: [
       modelsFeature,
       // Before `threads`: its delete middleware runs before the threads feature's delete route.
-      createDriverFeature({ threads }),
+      createDriverFeature({ threads, isDriverAwake }),
       threads,
       projects,
       runs,
       createImproveFeature({ threads, runs, projects: () => projects.service() }),
+      plans,
       driverTools,
     ],
     log: pino({ level: "silent" }),
@@ -141,6 +145,14 @@ export async function conversationOf(booted: DriverServer, threadId: string) {
   const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
   if (conversation === undefined) throw new Error(`no conversation for ${threadId}`);
   return conversation;
+}
+
+/** The nodes `driverId`'s launches created: the non-HEAD threads of its feature root. */
+export function featureNodes(booted: DriverServer, driverId: string) {
+  const projection = booted.threads.projection();
+  const rootId = projection.thread(driverId)?.doc.featureRootId;
+  if (rootId === undefined) return [];
+  return projection.threads().filter((t) => t.doc.rootId === rootId && t.doc.kind !== "head");
 }
 
 /** The first plan's `launch_plan` call. */

@@ -32,6 +32,7 @@ import {
   bootDriverServer,
   conversationOf,
   type DriverServer,
+  featureNodes,
   launchCall,
   PROPOSAL,
   StartResponseSchema,
@@ -77,6 +78,18 @@ function sectionOf(request: CapturedRequest, key: string): string | undefined {
     .at(-1);
 }
 
+/** The driver's stored `launch_plan` results, oldest first. */
+async function launchResults(booted: DriverServer, threadId: string) {
+  const conversation = await conversationOf(booted, threadId);
+  const entries = (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;
+  return entries.flatMap((entry) => {
+    const message = entry.model?.[0];
+    return message?.role === "toolResult" && message.toolName === LAUNCH_PLAN_TOOL_NAME
+      ? [message]
+      : [];
+  });
+}
+
 /** Whether a request belongs to a completion turn: its context holds the completion prompt. */
 function isCompletionTurn(request: CapturedRequest): boolean {
   return request.messages.some(
@@ -114,11 +127,7 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     await send(booted, started.threadId, "m-2", "go ahead");
     const plan = booted.threads.plans().all()[0]!;
     expect(plan.state).toBe("launched");
-    const children = () =>
-      booted.threads
-        .projection()
-        .threads()
-        .filter((t) => t.doc.parentId === started.threadId);
+    const children = () => featureNodes(booted, started.threadId);
     for (const child of children()) await idle(booted, child.id);
 
     // A second launch_plan repeats the launch's requestId: it creates nothing.
@@ -129,17 +138,15 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
       { planId: plan.id, requestId: `launch_plan:${plan.id}` },
     ]);
     expect(children().map((t) => t.doc.title)).toEqual(["API"]);
-    const conversation = await conversationOf(booted, started.threadId);
-    const entries = (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;
-    const launched = entries.flatMap((entry) => {
-      const message = entry.model?.[0];
-      return message?.role === "toolResult" && message.toolName === LAUNCH_PLAN_TOOL_NAME
-        ? [message]
-        : [];
-    });
+    const launched = await launchResults(booted, started.threadId);
     expect(launched.map((m) => m.isError)).toEqual([true, false, false]);
     const details = LaunchPlanResultSchema.parse(launched[1]?.details);
     expect(details.threadIds).toEqual({ [plan.branches[0]!.key]: children()[0]!.id });
+    // F9: the feature root the launch created and the wave `countWave` counted, not fallbacks.
+    const row = booted.threads.projection().thread(started.threadId)!.doc;
+    expect(row.featureRootId).not.toBe(started.rootId);
+    expect(details).toMatchObject({ featureRootId: row.featureRootId, wave: 1 });
+    expect(row.waves).toBe(1);
     expect(LaunchPlanResultSchema.parse(launched[2]?.details)).toEqual(details);
   }, 30_000);
 
@@ -163,9 +170,33 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     await send(booted, started.threadId, "m-yes", "yes");
     const plan = booted.threads.plans().all()[0]!;
     expect(plan.state).toBe("launched");
-    for (const child of booted.threads.projection().threads()) {
-      if (child.doc.parentId === started.threadId) await idle(booted, child.id);
-    }
+    for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
+
+    // F9: a second approved plan is wave 2 of the same feature root.
+    const second = {
+      threads: [{ title: "UI", brief: "Build the UI", mode: "discuss" }],
+    } satisfies typeof PROPOSAL;
+    provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, second)), answer("approve?"));
+    await send(booted, started.threadId, "m-2", "now the UI");
+    const next = booted.threads
+      .plans()
+      .all()
+      .find((p) => p.id !== plan.id)!;
+    provider.enqueue(
+      callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: next.id })),
+      answer("launched"),
+      answer("branch"),
+    );
+    await send(booted, started.threadId, "m-yes-2", "ok");
+    const results = (await launchResults(booted, started.threadId)).filter((m) => !m.isError);
+    const first = LaunchPlanResultSchema.parse(results[0]?.details);
+    expect(LaunchPlanResultSchema.parse(results[1]?.details)).toMatchObject({
+      planId: next.id,
+      featureRootId: first.featureRootId,
+      wave: 2,
+    });
+    expect(first.wave).toBe(1);
+    for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
   }, 30_000);
 });
 
@@ -242,6 +273,22 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
 });
 
 describe("DELETE /threads/:id of a driver (FR-I13)", () => {
+  it("404s for every thread: no thread delete route exists behind the driver guard (F8)", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const driver = await startDriver(booted, dir);
+    await idle(booted, driver.threadId);
+    // An idle driver passes the guard; a non-driver thread never reaches it. Both 404 alike.
+    for (const id of [driver.threadId, driver.rootId]) {
+      const res = await callApi(booted, "DELETE", `/threads/${id}`, {
+        requestId: `d-${id}`,
+        confirm: booted.threads.projection().thread(id)!.doc.title,
+      });
+      expect(res.status).toBe(404);
+      expect(booted.threads.projection().thread(id)?.doc.deletedAt).toBeUndefined();
+    }
+  }, 30_000);
+
   it("is refused with 409 project_busy while its feature root has a running node", async () => {
     provider.enqueue(answer("noted"));
     const booted = await boot();

@@ -32,6 +32,7 @@ import {
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
 import type { PlanResult } from "@/features/plans/plan-service";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
 import { isClearApproval } from "./approval";
@@ -175,11 +176,21 @@ export function createDriverTools({
       const outcome = await launch({ planId: plan.id, requestId });
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);
-      const row = projection().thread(threadId)?.doc;
+      // The stored row, not the projection: the launch's commit set `featureRootId` and counted
+      // the wave (`countWave`), and the projection may not have seen it yet.
+      const seed = projection().thread(threadId)?.doc;
+      if (seed === undefined) return failed(NOT_A_DRIVER);
+      const row = await api.commit(async (tx) => {
+        const doc = await tx.doc(ThreadDocs, threadId, seed);
+        return { featureRootId: doc.featureRootId, waves: doc.waves };
+      }, context);
+      if (row.featureRootId === undefined || row.waves === undefined || row.waves < 1) {
+        return failed(`Plan ${plan.id} launched, but the driver has no feature root or wave.`);
+      }
       const details: LaunchPlanResult = {
         planId: plan.id,
-        featureRootId: row?.featureRootId ?? row?.rootId ?? "",
-        wave: Math.max(1, row?.waves ?? 1),
+        featureRootId: row.featureRootId,
+        wave: row.waves,
         threadIds: outcome.plan.launched.threadIds,
       };
       return {
