@@ -1,7 +1,6 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import { formatThreadStatus, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
 /**
  * The open thread's ancestry from the root's HEAD down to the thread itself (W10.1), from the root
@@ -75,20 +74,18 @@ export function headerSubline({
   model,
   mode,
   buildExecution,
-  status,
+  withExecution = true,
   baseShortSha,
 }: {
   model: string | null;
   mode: ThreadMode;
   buildExecution: BuildExecution;
-  /** The thread's status, shown instead of the execution (Improve chats only). */
-  status?: ThreadStatus;
+  /** False leaves the execution out (Improve chats, which never queue). */
+  withExecution?: boolean;
   /** The root's abbreviated base commit; only a root passes it. */
   baseShortSha?: string;
 }): string {
-  const third =
-    status === undefined ? executionOf(mode, buildExecution) : formatThreadStatus(status);
-  const parts = [model, MODE_LABEL[mode], third];
+  const parts = [model, MODE_LABEL[mode], withExecution ? executionOf(mode, buildExecution) : null];
   if (baseShortSha !== undefined && baseShortSha !== "") parts.push(`about ${baseShortSha}`);
   return parts.filter((part) => part !== null && part !== "").join(" · ");
 }

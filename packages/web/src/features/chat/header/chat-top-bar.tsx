@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { ArrowLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { ThreadCrumbs } from "./thread-crumbs";
 import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
@@ -32,8 +33,9 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
  * under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
  * the thread list, which most visits have loaded already. The status comes from the root's graph
  * topic, the live status the graph and the fork card show; the list's status (fetched once) is
- * only the fallback until the graph lists the thread. Tags and the agent's suggestions sit under
- * the title (W11.4); the tag button opens their editor.
+ * only the fallback until the graph lists the thread. On a branch the title line is the thread's
+ * path (W10.1), so the title is not repeated in a crumb row. Tags and the agent's suggestions sit
+ * under the title (W11.4); the tag button opens their editor.
  */
 export function ChatTopBar({
   threadId,
@@ -42,10 +44,13 @@ export function ChatTopBar({
   leading,
   back,
   titleNote,
-  statusInSubline = false,
+  path,
+  executionInSubline = true,
 }: {
   threadId: string;
   rootId: string;
+  /** Root to this thread, from the graph topic; empty or one node shows a plain title. */
+  path: readonly GraphNode[];
   notice?: ReactNode;
   /** Before the title: the desktop "Show outline" button while the outline is hidden. */
   leading?: ReactNode;
@@ -53,12 +58,12 @@ export function ChatTopBar({
   back?: ChatBack;
   /** Under the title and subline, e.g. Improve's restart note. */
   titleNote?: ReactNode;
-  /** End the subline with the thread's status instead of its execution (Improve, W13.4). */
-  statusInSubline?: boolean;
+  /** False drops the execution from the subline (Improve: its chats never queue). */
+  executionInSubline?: boolean;
 }) {
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
-  const subline = useSubline(live, thread, statusInSubline);
+  const subline = useSubline(live, thread, executionInSubline);
   const tagPanel = usePanelState();
   const tags = {
     threadId,
@@ -69,9 +74,10 @@ export function ChatTopBar({
   return (
     <div
       {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-4"
     >
-      <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 px-4 py-1.5">
+      {/* The rule spans the chat column only, the composer's width, not the whole pane. */}
+      <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 border-b px-4 py-1.5">
         {back === undefined ? null : (
           <Button
             asChild
@@ -86,7 +92,11 @@ export function ChatTopBar({
         )}
         {leading}
         <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+          {path.length > 1 ? (
+            <ThreadCrumbs path={path} />
+          ) : (
+            <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+          )}
           {subline === undefined ? null : (
             <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
           )}
@@ -109,19 +119,18 @@ export function ChatTopBar({
 
 /**
  * W10.6: `model · Mode · execution`, plus `about <short sha>` on a root. Model and mode come from the
- * live graph node; the list item fills in the mode until the graph lists the thread. With
- * `withStatus` the status replaces the execution (W13.4).
+ * live graph node; the list item fills in the mode until the graph lists the thread. The status is
+ * the chip beside the title, never the subline.
  */
 function useSubline(
   live: GraphNode | undefined,
   thread: ChatListItem | undefined,
-  withStatus: boolean,
+  withExecution: boolean,
 ): string | undefined {
   const isRoot = (live?.kind ?? thread?.kind) === "head";
   const { data: roots } = useRoots({ enabled: isRoot });
   const mode = live?.mode ?? thread?.mode;
   if (mode === undefined) return undefined;
-  const status = withStatus ? (live?.status ?? thread?.status) : undefined;
   const baseShortSha = isRoot
     ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
     : undefined;
@@ -129,7 +138,7 @@ function useSubline(
     model: live?.modelShortName ?? null,
     mode,
     buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
-    ...(status === undefined ? {} : { status }),
+    withExecution,
     ...(baseShortSha === undefined ? {} : { baseShortSha }),
   });
 }

@@ -105,15 +105,15 @@ describe("headerSubline", () => {
     );
   });
 
-  it("shows the status instead of the execution when given one (Improve, W13.4)", () => {
+  it("leaves out the execution when asked (Improve; the status is the header chip)", () => {
     expect(
       headerSubline({
         model: "opus",
         mode: "build",
         buildExecution: "queued",
-        status: { kind: "done" },
+        withExecution: false,
       }),
-    ).toBe("opus · Build · Done");
+    ).toBe("opus · Build");
   });
 
   it("adds about <short SHA> on a root and leaves out a missing model", () => {

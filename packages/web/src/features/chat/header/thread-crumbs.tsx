@@ -32,8 +32,9 @@ const CRUMB_LINK =
   "inline-flex items-center rounded-sm text-muted-foreground underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11";
 
 /**
- * W10.1: `Root › … › Parent › Current` under the chat title, in the transcript column. Ancestors
- * link to their chat; the current thread is bold and not a link. A root shows none.
+ * W10.1: the chat header's title line on a branch, `Root › … › Parent › Current`. Ancestors are
+ * muted links to their chat; the current thread is the page's `h1` and not a link. On one line:
+ * ancestors shrink first, then the title truncates. Null on a root, whose header shows a plain title.
  */
 export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
   const narrow = useMediaQuery(PHONE_QUERY);
@@ -41,14 +42,18 @@ export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
   if (items.length === 0) return null;
   const last = items.length - 1;
   return (
-    <Breadcrumb aria-label="Thread path" className="mx-auto w-full max-w-3xl px-4 pt-3">
-      <BreadcrumbList className="gap-1 text-sm sm:gap-1.5">
+    <Breadcrumb aria-label="Thread path" className="min-w-0">
+      <BreadcrumbList className="flex-nowrap gap-1 text-sm">
         {items.map((item, index) => (
           <Fragment key={item.kind === "crumb" ? item.node.id : "more"}>
             {index === 0 ? null : (
-              <BreadcrumbSeparator className="text-muted-foreground/70">›</BreadcrumbSeparator>
+              <BreadcrumbSeparator className="shrink-0 text-muted-foreground/70">
+                ›
+              </BreadcrumbSeparator>
             )}
-            <BreadcrumbItem className="min-w-0">
+            <BreadcrumbItem
+              className={index === last ? "min-w-0 shrink" : "max-w-[40%] min-w-0 shrink-[2]"}
+            >
               <Crumb item={item} current={index === last} />
             </BreadcrumbItem>
           </Fragment>
@@ -63,9 +68,9 @@ function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
   const { node } = item;
   if (current)
     return (
-      <BreadcrumbPage className="truncate font-semibold text-foreground">
-        {node.title}
-      </BreadcrumbPage>
+      <h1 className="min-w-0 truncate font-medium text-foreground">
+        <BreadcrumbPage className="font-medium">{node.title}</BreadcrumbPage>
+      </h1>
     );
   return (
     <Link

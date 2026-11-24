@@ -36,7 +36,7 @@ import {
 } from "./composer/composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./header/origin-notice";
 import { JumpBar, Outline } from "./transcript/outline";
-import { ThreadCrumbs, useThreadPath } from "./header/thread-crumbs";
+import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { Transcript } from "./transcript/transcript";
@@ -58,7 +58,7 @@ export function ChatPage({
   back,
   titleNote,
   strip,
-  statusInSubline = false,
+  executionInSubline = true,
 }: {
   threadId: string;
   /** The thread's root when the route has no `$rootId` param (Improve). */
@@ -67,8 +67,8 @@ export function ChatPage({
   titleNote?: ReactNode;
   /** A card across the chat under the crumbs, at the chat column's width (Improve's confirm card). */
   strip?: ReactNode;
-  /** The header subline ends with the status, not the execution (Improve, W13.4). */
-  statusInSubline?: boolean;
+  /** False drops the execution from the header subline (Improve). */
+  executionInSubline?: boolean;
 }) {
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
@@ -85,7 +85,7 @@ export function ChatPage({
         back={back}
         titleNote={titleNote}
         strip={strip}
-        statusInSubline={statusInSubline}
+        executionInSubline={executionInSubline}
         sync={sync}
         outlineOpen={outlineOpen}
         onOutlineOpenChange={setOutlineOpen}
@@ -117,7 +117,7 @@ function ChatBody({
   back,
   titleNote,
   strip,
-  statusInSubline,
+  executionInSubline,
   sync,
   notice,
   outlineOpen,
@@ -128,7 +128,7 @@ function ChatBody({
   back: ChatBack | undefined;
   titleNote: ReactNode;
   strip: ReactNode;
-  statusInSubline: boolean;
+  executionInSubline: boolean;
   sync: ThreadSync;
   notice: ReactNode;
   outlineOpen: boolean;
@@ -233,7 +233,8 @@ function ChatBody({
                 notice={notice}
                 back={back}
                 titleNote={titleNote}
-                statusInSubline={statusInSubline}
+                path={path}
+                executionInSubline={executionInSubline}
                 leading={
                   outlineOpen ? null : (
                     <Button
@@ -249,12 +250,9 @@ function ChatBody({
                   )
                 }
               />
-              <ThreadCrumbs path={path} />
               <FeatureRootChatBar threadId={threadId} rootId={rootId} />
               {strip === undefined || strip === null ? null : (
-                <div className="border-b bg-card">
-                  <div className="mx-auto w-full max-w-3xl px-4 py-3">{strip}</div>
-                </div>
+                <div className="mx-auto w-full max-w-3xl border-b px-4 py-3">{strip}</div>
               )}
               <Transcript
                 sync={sync}
