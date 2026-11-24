@@ -1,10 +1,10 @@
-import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
+import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { renderInProject, testThreadHref } from "@/test/project-router";
 import { screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import { branchCount, dependencyLabel, PlanCard } from "./plan-card";
+import { branchCount, dependencyLabel, parentLabel, PlanCard } from "./plan-card";
 
 /** The launched card links into the app, so it renders inside a router. */
 async function renderInRouter(ui: ReactNode) {
@@ -37,7 +37,55 @@ describe("dependencyLabel", () => {
   });
 });
 
+describe("parentLabel", () => {
+  const branches = [{ key: "b1", title: "Schema" }];
+  const threads = [{ id: "t-auth", title: "Auth refactor" }];
+  it("names HEAD, a thread by title, and an earlier node by title", () => {
+    expect(parentLabel({ kind: "head" }, branches, threads)).toBe("HEAD");
+    expect(parentLabel({ kind: "thread", threadId: "t-auth" }, branches, threads)).toBe(
+      "Auth refactor",
+    );
+    expect(parentLabel({ kind: "branch", key: "b1" }, branches, threads)).toBe("Schema");
+  });
+  it("falls back when the thread is not known", () => {
+    expect(parentLabel({ kind: "thread", threadId: "t-gone" }, branches, threads)).toBe(
+      "another thread",
+    );
+  });
+});
+
 describe("PlanCard", () => {
+  it("shows each node's parent, skills with run-first marked, and extensions", async () => {
+    const plan = pendingPlan({
+      branches: [
+        planBranch({
+          key: "a",
+          title: "Schema",
+          skills: ["tdd", "design"],
+          runFirst: ["tdd"],
+          extensions: ["web-search"],
+        }),
+        planBranch({ key: "b", title: "API", parent: { kind: "branch", key: "a" } }),
+        planBranch({ key: "c", title: "UI", parent: { kind: "thread", threadId: "t-auth" } }),
+      ],
+    });
+    const card = await renderInRouter(
+      <PlanCard plan={plan} threads={[{ id: "t-auth", title: "Auth refactor" }]} />,
+    );
+    const items = within(card).getAllByRole("listitem");
+    const setup = (item: HTMLElement) =>
+      within(item)
+        .getAllByRole("term")
+        .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    expect(setup(items[0]!)).toEqual([
+      "Parent: HEAD",
+      "Skills: tdd· run firstdesign",
+      "Extensions: web-search",
+    ]);
+    expect(setup(items[1]!)).toEqual(["Parent: Schema"]);
+    expect(setup(items[2]!)).toEqual(["Parent: Auth refactor"]);
+  });
+
   it("shows each pending branch with its brief, mode, dependencies and tags", async () => {
     const card = await renderInRouter(<PlanCard plan={pendingPlan()} />);
     expect(card.id).toBe("plan-plan-1");

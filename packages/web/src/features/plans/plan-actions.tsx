@@ -78,16 +78,37 @@ function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () 
   );
 }
 
+/** The pending card, with the root's live threads so a thread parent reads by title (FR-I4). */
+function PendingCardWithThreadParents({
+  plan,
+  onEdit,
+}: {
+  plan: PendingPlanView;
+  onEdit: () => void;
+}) {
+  const { rootId = plan.threadId } = useParams({ strict: false });
+  const threads = useLiveThreads(rootId, plan.threadId);
+  return (
+    <PlanCard
+      plan={plan}
+      threads={threads}
+      actions={<PendingActions plan={plan} onEdit={onEdit} />}
+    />
+  );
+}
+
 /**
  * The plan card with its actions: Launch, Edit plan and Discard while pending; Restore once
- * discarded. Edit plan swaps the branch list for the editor until Save or Cancel.
+ * discarded. Edit plan swaps the branch list for the editor until Save or Cancel. Only a plan
+ * with a thread parent subscribes to the root's graph for thread titles.
  */
 export function PlanCardWithActions({ plan }: { plan: PlanView }) {
   const [editing, setEditing] = useState(false);
   switch (plan.state) {
     case "pending":
-      return editing ? (
-        <PlanEditorCard plan={plan} onClose={() => setEditing(false)} />
+      if (editing) return <PlanEditorCard plan={plan} onClose={() => setEditing(false)} />;
+      return plan.branches.some((branch) => branch.parent?.kind === "thread") ? (
+        <PendingCardWithThreadParents plan={plan} onEdit={() => setEditing(true)} />
       ) : (
         <PlanCard
           plan={plan}
