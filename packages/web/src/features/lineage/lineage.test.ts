@@ -1,7 +1,15 @@
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
-import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
+import {
+  childrenOf,
+  dependsOnOf,
+  forkGroupOf,
+  linkCandidates,
+  pullPrompts,
+  siblingsOf,
+  waitsOnOf,
+} from "./lineage";
 
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {
   return new Map(items.map((item) => [item.id, item]));
@@ -30,6 +38,33 @@ describe("siblingsOf", () => {
   it("gives a lone branch and an unknown thread no siblings", () => {
     expect(siblingsOf(nodes, "deep")).toEqual({ nodes: [], done: 0 });
     expect(siblingsOf(nodes, "missing")).toEqual({ nodes: [], done: 0 });
+  });
+});
+
+describe("forkGroupOf", () => {
+  it("lists the whole fork group, the thread included, counting the Done ones", () => {
+    const group = forkGroupOf(nodes, "b");
+    expect(group.nodes.map((node) => node.id)).toEqual(["a", "b", "c"]);
+    expect(group.done).toBe(2);
+  });
+
+  it("gives a HEAD and an unknown thread an empty group", () => {
+    expect(forkGroupOf(nodes, "head")).toEqual({ nodes: [], done: 0 });
+    expect(forkGroupOf(nodes, "missing")).toEqual({ nodes: [], done: 0 });
+  });
+});
+
+describe("childrenOf", () => {
+  it("lists the threads whose parent is this one in graph order, counting the Done ones", () => {
+    const children = childrenOf(nodes, "head");
+    expect(children.nodes.map((node) => node.id)).toEqual(["a", "b", "c", "other"]);
+    expect(children.done).toBe(2);
+  });
+
+  it("finds children across fork groups, and none for a leaf or an unknown thread", () => {
+    expect(childrenOf(nodes, "b").nodes.map((node) => node.id)).toEqual(["deep"]);
+    expect(childrenOf(nodes, "deep")).toEqual({ nodes: [], done: 0 });
+    expect(childrenOf(nodes, "missing")).toEqual({ nodes: [], done: 0 });
   });
 });
 

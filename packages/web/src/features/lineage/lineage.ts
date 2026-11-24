@@ -24,6 +24,25 @@ export function siblingsOf(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
 }
 
 /**
+ * The thread's whole fork group, the thread included, in graph order, for the Graph section's
+ * Siblings list (n/m done). A HEAD, or any thread outside a fork group, has none.
+ */
+export function forkGroupOf(nodes: ReadonlyMap<string, GraphNode>, threadId: string): Siblings {
+  const groupId = nodes.get(threadId)?.forkGroupId ?? null;
+  if (groupId === null) return { nodes: [], done: 0 };
+  return countDone([...nodes.values()].filter((node) => node.forkGroupId === groupId));
+}
+
+/** The threads whose parent is this one, in graph order, with how many of them are Done. */
+export function childrenOf(nodes: ReadonlyMap<string, GraphNode>, threadId: string): Siblings {
+  return countDone([...nodes.values()].filter((node) => node.parentId === threadId));
+}
+
+function countDone(list: GraphNode[]): Siblings {
+  return { nodes: list, done: list.filter((node) => node.status.kind === "done").length };
+}
+
+/**
  * The threads this one waits on (FR-11), from the graph's `dependency` edges (dependency →
  * dependent). A dependency the topic doesn't list (not loaded, or deleted) is left out.
  */
