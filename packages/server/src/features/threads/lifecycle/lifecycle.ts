@@ -264,9 +264,15 @@ export async function settleInTx(
   if (!shouldSettle(group, rowOf)) return false;
   group.state = "settled";
   group.settledAt = input.now;
+  const parent = await parentRow(tx, input.known, rows);
+  // FR-I9: a feature root's HEAD gets no synthesis turn; its driver gets each node's summary.
+  if (parent?.kind === "head" && parent.featureBranch !== undefined) {
+    delete group.reopened;
+    return true;
+  }
   await input.parent.submit(tx, {
     type: "input",
-    content: synthesisText(group, rowOf, await pulledByParent(tx, input.known, rows)),
+    content: synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? [])),
     requestId: synthesisRequestId(group.id, group.round),
     entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
@@ -274,15 +280,14 @@ export async function settleInTx(
   return true;
 }
 
-/** The parent's `pulledFrom`, read in the commit; every branch row names the same parent. */
-async function pulledByParent(
+/** The group parent's row, read in the commit; every branch row names the same parent. */
+async function parentRow(
   tx: Tx,
   known: Known,
   rows: ReadonlyMap<string, ThreadDoc>,
-): Promise<ReadonlySet<string>> {
+): Promise<ThreadDoc | undefined> {
   const parentId = [...rows.values()].find((row) => row.parentId !== null)?.parentId ?? null;
-  const parent = parentId === null ? undefined : await readRow(tx, known, parentId);
-  return new Set(parent?.pulledFrom ?? []);
+  return parentId === null ? undefined : await readRow(tx, known, parentId);
 }
 
 /**
