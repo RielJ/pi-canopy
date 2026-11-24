@@ -1,17 +1,43 @@
 /**
- * `GET /tracker` (W11.1): every live thread across roots, one row each. Default order: status rank
- * (`THREAD_STATUS_PRECEDENCE`, FR-12), then newest activity.
+ * `GET /tracker` (W11.1): every live thread across roots, one row each. Default order:
+ * {@link TRACKER_STATUS_ORDER}, then newest activity. The web sorts the same way.
  */
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
-import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatusKind } from "@pi-canopy/shared/threads/thread-status";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isBlockingDependency } from "../lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { byLastActivity, isArchivedInTree, isLive, statusOf } from "./views";
 
-const RANK = new Map<string, number>(THREAD_STATUS_PRECEDENCE.map((kind, i) => [kind, i]));
+/**
+ * Tracker rank. Active statuses come first in FR-12 order, then idle, then the settled ones (Done,
+ * Dropped, Archived). This is not `THREAD_STATUS_PRECEDENCE`: that list puts the settled statuses
+ * first, because they win when status is derived. `completing` is a running state, so it sits with
+ * `building`.
+ */
+export const TRACKER_STATUS_ORDER = [
+  "completing",
+  "building",
+  "discussing",
+  "splitting",
+  "queued",
+  "failed",
+  "waiting",
+  "needs_you",
+  "behind_dep",
+  "waiting_on_sibling",
+  "ready",
+  "idle",
+  "done",
+  "dropped",
+  "archived",
+] as const satisfies readonly ThreadStatusKind[];
+
+const RANK: ReadonlyMap<ThreadStatusKind, number> = new Map(
+  TRACKER_STATUS_ORDER.map((kind, i) => [kind, i]),
+);
 
 /**
  * Short ids of `doc`'s dependencies that are not Done, in `dependsOn` order. Dropped and deleted

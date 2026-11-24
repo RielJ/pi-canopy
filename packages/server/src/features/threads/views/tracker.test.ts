@@ -1,6 +1,10 @@
+import {
+  THREAD_STATUS_PRECEDENCE,
+  type ThreadStatus,
+} from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { fakeProjection, fakeThread } from "./testing";
-import { listTracker } from "./tracker";
+import { listTracker, TRACKER_STATUS_ORDER } from "./tracker";
 
 describe("listTracker (W11.1)", () => {
   const root = fakeThread("10001", {
@@ -16,7 +20,53 @@ describe("listTracker (W11.1)", () => {
     parentId: null,
   });
 
-  it("sorts by status rank, then newest activity", () => {
+  it("puts active statuses in FR-12 order and settled ones (Done, Dropped, Archived) last", () => {
+    // Listed in reverse of the expected order, all with the same activity.
+    const statuses: ThreadStatus[] = [
+      { kind: "archived" },
+      { kind: "dropped" },
+      { kind: "done" },
+      { kind: "ready" },
+      { kind: "waiting_on_sibling" },
+      { kind: "behind_dep" },
+      { kind: "needs_you", cause: "ask_user" },
+      { kind: "waiting", settled: 1, total: 2 },
+      { kind: "failed", reason: "boom" },
+      { kind: "queued", position: 1 },
+      { kind: "splitting" },
+      { kind: "discussing" },
+      { kind: "building" },
+    ];
+    const ids = statuses.map((_, i) => String(10002 + i));
+    const threads = [
+      root,
+      ...ids.map((id) => fakeThread(id, { rootId: "10001" }, { lastActivityAt: 100 })),
+    ];
+    const status = Object.fromEntries(ids.map((id, i) => [id, statuses[i]!]));
+    const rows = listTracker(fakeProjection(threads, status), { archived: true });
+    expect(rows.map((row) => row.status.kind)).toEqual([
+      "building",
+      "discussing",
+      "splitting",
+      "queued",
+      "failed",
+      "waiting",
+      "needs_you",
+      "behind_dep",
+      "waiting_on_sibling",
+      "ready",
+      "idle",
+      "done",
+      "dropped",
+      "archived",
+    ]);
+  });
+
+  it("ranks every status kind exactly once", () => {
+    expect(TRACKER_STATUS_ORDER.toSorted()).toEqual(THREAD_STATUS_PRECEDENCE.toSorted());
+  });
+
+  it("within a status, sorts newest activity first", () => {
     const threads = [
       root,
       fakeThread("10002", { rootId: "10001" }, { lastActivityAt: 5 }),

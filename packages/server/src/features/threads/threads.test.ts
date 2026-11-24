@@ -278,7 +278,7 @@ describe("GET /threads (FR-33)", () => {
 });
 
 describe("GET /tracker (W11.1)", () => {
-  it("lists every root's threads by status rank, filters by root and hides archived ones", async () => {
+  it("lists every root's threads in tracker order, filters by root and hides archived ones", async () => {
     const booted = await boot();
     const first = await createRoot(booted, { title: "First" });
     const second = await createRoot(booted, { title: "Second" });
@@ -289,8 +289,8 @@ describe("GET /tracker (W11.1)", () => {
       return TrackerResponseSchema.parse(res.json).rows;
     };
     expect((await rows("")).map((row) => [row.title, row.rootTitle])).toEqual([["First", "First"]]);
-    // `archived` ranks first (FR-12 order) even though `First` is as recent.
-    expect((await rows("?archived=true")).map((row) => row.id)).toEqual([second.id, first.id]);
+    // Settled statuses sort last: the archived root follows the idle one even though it is newer.
+    expect((await rows("?archived=true")).map((row) => row.id)).toEqual([first.id, second.id]);
     expect((await rows(`?rootId=${second.id}&archived=true`)).map((row) => row.id)).toEqual([
       second.id,
     ]);
