@@ -1,8 +1,5 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
-import {
-  THREAD_STATUS_PRECEDENCE,
-  type ThreadStatus,
-} from "@pi-canopy/shared/threads/thread-status";
+import type { ThreadStatus, ThreadStatusKind } from "@pi-canopy/shared/threads/thread-status";
 import { matchesFilter, type ThreadFilter } from "@/features/graph/filter/filter";
 
 /** The Tracker's sort menu (W11.1): status rank (the default), last activity, or created. */
@@ -29,9 +26,40 @@ export type TrackerSearch = ThreadFilter & {
   readonly sort?: TrackerSort;
 };
 
-/** Status rank for the Tracker sort, as the server sorts `GET /tracker`: `THREAD_STATUS_PRECEDENCE`. */
+/**
+ * The Tracker's status order: active threads first, in FR-12 order, then settled threads last.
+ * `completing` is a short step at the end of a build, so it sits with Building; `idle` has no chip
+ * and sits after Ready. Inside one status, rows sort by last activity, newest first.
+ *
+ * The server sorts `GET /tracker` the same way; keep the two in step:
+ * completing, building, discussing, splitting, queued, failed, waiting, needs_you, behind_dep,
+ * waiting_on_sibling, ready, idle, done, dropped, archived.
+ */
+export const TRACKER_STATUS_ORDER = [
+  "completing",
+  "building",
+  "discussing",
+  "splitting",
+  "queued",
+  "failed",
+  "waiting",
+  "needs_you",
+  "behind_dep",
+  "waiting_on_sibling",
+  "ready",
+  "idle",
+  "done",
+  "dropped",
+  "archived",
+] as const satisfies readonly ThreadStatusKind[];
+
+const STATUS_RANK: ReadonlyMap<ThreadStatusKind, number> = new Map(
+  TRACKER_STATUS_ORDER.map((kind, index) => [kind, index]),
+);
+
+/** Status rank for the Tracker sort (`TRACKER_STATUS_ORDER`); lower sorts first. */
 export function statusRank(status: ThreadStatus): number {
-  return THREAD_STATUS_PRECEDENCE.indexOf(status.kind);
+  return STATUS_RANK.get(status.kind) ?? TRACKER_STATUS_ORDER.length;
 }
 
 /**

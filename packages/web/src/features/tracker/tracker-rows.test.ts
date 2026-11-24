@@ -1,6 +1,13 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
+import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
-import { filterTrackerRows, sortTrackerRows, trackerMeta, trackerTags } from "./tracker-rows";
+import {
+  TRACKER_STATUS_ORDER,
+  filterTrackerRows,
+  sortTrackerRows,
+  trackerMeta,
+  trackerTags,
+} from "./tracker-rows";
 
 const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   id,
@@ -37,9 +44,24 @@ describe("sortTrackerRows", () => {
     }),
   ];
 
-  it("sorts by status rank, then newest activity first", () => {
-    // `THREAD_STATUS_PRECEDENCE` ranks done before needs_you.
-    expect(sortTrackerRows(rows, "status").map((r) => r.id)).toEqual(["a", "c", "b"]);
+  it("sorts active statuses first, settled last, then newest activity first", () => {
+    expect(sortTrackerRows(rows, "status").map((r) => r.id)).toEqual(["c", "b", "a"]);
+  });
+
+  it("ranks every status kind once, in FR-12 order with settled last", () => {
+    expect([...TRACKER_STATUS_ORDER].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
+    const ranked = sortTrackerRows(
+      [
+        row("arch", { status: { kind: "archived" } }),
+        row("done", { status: { kind: "done" } }),
+        row("redy", { status: { kind: "ready" } }),
+        row("fail", { status: { kind: "failed", reason: "x" } }),
+        row("bld1", { status: { kind: "building" } }),
+        row("drop", { status: { kind: "dropped" } }),
+      ],
+      "status",
+    );
+    expect(ranked.map((r) => r.id)).toEqual(["bld1", "fail", "redy", "done", "drop", "arch"]);
   });
 
   it("sorts by last activity or by created, newest first", () => {
