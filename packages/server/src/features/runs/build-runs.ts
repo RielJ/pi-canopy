@@ -55,6 +55,7 @@ import {
   CANOPY_NOTICE_KIND,
   type CanopyNoticeData,
   type ImageMimeType,
+  type RunSettingsView,
   type ThreadDoc,
 } from "@pi-canopy/shared";
 import type { Logger } from "pino";
@@ -191,6 +192,7 @@ export function createBuildRuns({
   cap,
   activeRuns,
   isRunActive,
+  settings,
   log,
   context,
 }: {
@@ -205,6 +207,8 @@ export function createBuildRuns({
   /** Thread ids with an active run (the run tracker). */
   activeRuns: () => Iterable<string>;
   isRunActive: (threadId: string) => boolean;
+  /** A thread's effective run settings (W10.3): `buildExecution` decides queued or off-queue. */
+  settings: (threadId: string) => RunSettingsView | undefined;
   log: Logger;
   context: Context;
 }): BuildRuns {
@@ -229,10 +233,14 @@ export function createBuildRuns({
     changed(threadId);
   }
 
-  /** Active threads with a build on record: their runs hold build slots (resumed runs too). */
-  function* runningBuilds(): Iterable<string> {
+  /**
+   * Active threads with a build on record: their runs hold build slots (resumed runs too), except
+   * one whose latest launch was off-queue (W10.3).
+   */
+  function* runningBuilds(): Iterable<{ threadId: string; offQueue: boolean }> {
     for (const threadId of activeRuns()) {
-      if (projection.thread(threadId)?.doc.mode === "build") yield threadId;
+      const doc = projection.thread(threadId)?.doc;
+      if (doc?.mode === "build") yield { threadId, offQueue: doc.build?.offQueue === true };
     }
   }
 
@@ -363,6 +371,8 @@ export function createBuildRuns({
     await harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, item.threadId, thread.doc);
       row.build ??= { branch: ready.branch, worktree: ready.path, startSha: ready.startSha };
+      if (item.offQueue === true) row.build.offQueue = true;
+      else delete row.build.offQueue;
       await configure(tx, conversation.id, settings);
       await conversation.submit(tx, { type: "input", content, requestId: pending.requestId });
       await tx.retireDoc(PendingBuilds, item.threadId);
@@ -503,7 +513,7 @@ export function createBuildRuns({
   const unsubscribe = projection.subscribe((change) => {
     const thread = projection.thread(change.threadId);
     const gone = change.kind === "remove" || thread === undefined || isRetired(thread.doc);
-    if (gone && scheduler.position(change.threadId) !== null) {
+    if (gone && scheduler.has(change.threadId)) {
       scheduler.remove(change.threadId).catch((err: unknown) => {
         log.error({ err, threadId: change.threadId }, "could not unqueue a build");
       });
@@ -537,7 +547,12 @@ export function createBuildRuns({
           : { images: input.images.map((image) => ({ ...image })) }),
       };
       const result = await scheduler.enqueue(
-        { threadId, requestId: input.requestId, enqueuedAt: Date.now() },
+        {
+          threadId,
+          requestId: input.requestId,
+          enqueuedAt: Date.now(),
+          ...(settings(threadId)?.buildExecution === "off_queue" ? { offQueue: true } : {}),
+        },
         async (tx) => {
           const row = await tx.doc(ThreadDocs, threadId, thread.doc);
           row.mode = "build";
@@ -572,7 +587,7 @@ export function createBuildRuns({
       await projection.ready();
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.mode !== "build") return { kind: "ok" };
-      if (scheduler.position(threadId) !== null) {
+      if (scheduler.has(threadId)) {
         return { kind: "conflict", message: "A build is queued for this thread" };
       }
       const conversation = await harness.conversation(thread.conversationId, context);
@@ -623,7 +638,7 @@ export function createBuildRuns({
       return {
         queuePosition: scheduler.position(threadId),
         // A queued retry hides the conflict; the launch clears it or sets it again.
-        needsYou: conflict && scheduler.position(threadId) === null ? "merge_conflict" : null,
+        needsYou: conflict && !scheduler.has(threadId) ? "merge_conflict" : null,
         lastRunFailure: failures.get(threadId) ?? null,
         behindDep: behindDep(threadId),
       };

@@ -41,16 +41,26 @@ export function enqueueDecision(
     : { kind: "already_queued", requestId: queued.requestId };
 }
 
-/** Pure: 1-based queue position of `threadId`, or null when it is not queued. */
+/** Pure: whether `threadId` has an item, queued or off-queue. */
+export function isQueued(items: readonly BuildQueueItem[], threadId: string): boolean {
+  return items.some((item) => item.threadId === threadId);
+}
+
+/**
+ * Pure: 1-based `Queued #n` position of `threadId` among the items that wait for a slot, or null
+ * when it has no item or its item is off-queue (W10.3).
+ */
 export function queuePosition(items: readonly BuildQueueItem[], threadId: string): number | null {
-  const index = items.findIndex((item) => item.threadId === threadId);
+  const index = items
+    .filter((item) => item.offQueue !== true)
+    .findIndex((item) => item.threadId === threadId);
   return index === -1 ? null : index + 1;
 }
 
 /**
  * Pure: the items to start now, FIFO. `active` is the number of build runs that hold a slot;
  * `canStart` skips an item whose thread cannot start yet (its conversation is still busy), without
- * giving its place away.
+ * giving its place away. Off-queue items (W10.3) start whenever they can and use no slot.
  */
 export function itemsToStart(input: {
   readonly items: readonly BuildQueueItem[];
@@ -58,12 +68,16 @@ export function itemsToStart(input: {
   readonly active: number;
   readonly canStart: (item: BuildQueueItem) => boolean;
 }): BuildQueueItem[] {
-  const free = Math.max(0, input.cap - input.active);
-  if (free === 0) return [];
+  let free = Math.max(0, input.cap - input.active);
   const picked: BuildQueueItem[] = [];
   for (const item of input.items) {
-    if (picked.length === free) break;
-    if (input.canStart(item)) picked.push(item);
+    if (!input.canStart(item)) continue;
+    if (item.offQueue === true) {
+      picked.push(item);
+    } else if (free > 0) {
+      picked.push(item);
+      free -= 1;
+    }
   }
   return picked;
 }

@@ -184,6 +184,50 @@ describe("POST /threads/:id/messages mode build", () => {
   });
 });
 
+describe("off-queue builds (W10.3)", () => {
+  it("a root's off_queue override reaches a child's build, which launches off-queue", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    const patched = await callApi(booted, "PATCH", `/threads/${rootId}`, {
+      requestId: nextRequestId(),
+      settings: { buildExecution: "off_queue" },
+    });
+    expect(patched.status).toBe(200);
+    // The add-branch route needs an anchor: give the root one entry.
+    const rootConversation = thread(booted, rootId).conversationId;
+    await booted.server.harness.commit(async (tx) => {
+      await tx.appendEntry(rootConversation, {
+        kind: "canopy.test.message",
+        model: [{ role: "user", content: "plan", timestamp: 1 }],
+      });
+    }, ctx);
+    const branch = await callApi(booted, "POST", `/threads/${rootId}/branches`, {
+      requestId: nextRequestId(),
+      title: "Child",
+      brief: "Build the child.",
+      mode: "build",
+    });
+    expect(branch.status).toBe(201);
+    const childId = CreatedThreadResponseSchema.parse(branch.json).threadId;
+
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    const build = await waitBuildDone(booted, childId);
+    expect(build.offQueue).toBe(true);
+
+    // The child's own `queued` masks the root's: the next launch holds a slot again.
+    await callApi(booted, "PATCH", `/threads/${childId}`, {
+      requestId: nextRequestId(),
+      settings: { buildExecution: "queued" },
+    });
+    provider.enqueue(answer("built again"));
+    expect((await sendBuild(booted, childId, "again")).status).toBe(202);
+    await vi.waitFor(() => expect(thread(booted, childId).doc.build?.offQueue).toBeUndefined(), {
+      timeout: 10_000,
+    });
+  });
+});
+
 describe("build launch recovery", () => {
   it("a crash between worktree creation and submit recovers without a second worktree", async () => {
     // First boot without the runs feature: nothing launches. Write the state a crash after

@@ -35,6 +35,8 @@ export const ThreadDocSchema = z.object({
       startSha: z.string(),
       headSha: z.string().optional(),
       commits: z.array(z.string()).optional(),
+      /** The latest launch was off-queue (W10.3): its run holds no build slot, also after a restart. */
+      offQueue: z.boolean().optional(),
     })
     .optional(),
   deletedAt: z.number().optional(),

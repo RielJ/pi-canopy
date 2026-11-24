@@ -27,7 +27,7 @@ import {
   ProviderDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ThreadDoc, ThreadMode } from "@pi-canopy/shared";
+import type { BuildExecution, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import { joinOpenGroup } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "./projection";
@@ -47,6 +47,8 @@ export type ForkInput = {
   readonly requestId: string;
   readonly title: string;
   readonly anchorEntryId?: string;
+  /** Written into the branch's run settings (W10.4); without it the branch inherits. */
+  readonly execution?: BuildExecution;
 };
 
 export type SideQuestInput = {
@@ -63,6 +65,8 @@ export type AddBranchInput = {
   readonly brief: string;
   readonly mode: ThreadMode;
   readonly dependsOn?: readonly string[];
+  /** Written into the branch's run settings (W10.4); without it the branch inherits. */
+  readonly execution?: BuildExecution;
 };
 
 export type BranchService = {
@@ -102,6 +106,8 @@ export function branchRow(input: {
   lifecycle: "draft" | "active";
   dependsOn: string[];
   now: number;
+  /** W10.4: the new branch's `buildExecution` override; absent, it inherits. */
+  execution?: BuildExecution | undefined;
 }): ThreadDoc {
   return {
     kind: input.kind,
@@ -118,6 +124,7 @@ export function branchRow(input: {
     summary: null,
     dropReason: null,
     createdAt: input.now,
+    ...(input.execution === undefined ? {} : { settings: { buildExecution: input.execution } }),
   };
 }
 
@@ -224,6 +231,7 @@ export function createBranchService({
                 lifecycle: "active",
                 dependsOn: [],
                 now: created,
+                execution: input.execution,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
@@ -322,6 +330,7 @@ export function createBranchService({
                 lifecycle: "draft",
                 dependsOn,
                 now: created,
+                execution: input.execution,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });

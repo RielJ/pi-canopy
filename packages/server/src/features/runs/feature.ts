@@ -265,6 +265,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         cap: () => modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
         activeRuns: () => runTracker.activeRuns(),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
+        settings: (threadId) => options.threads.settings(threadId),
         log,
         context,
       });

@@ -622,3 +622,43 @@ describe("PATCH /threads/:id mode (FR-4)", () => {
     expect(projectedDoc(booted, root.id).mode).toBe("discuss");
   });
 });
+
+describe("execution on fork and add branch (W10.4)", () => {
+  it("writes execution into the new branch's settings; without it the branch inherits", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, root.id),
+      text: "hello",
+      timestamp: 1000,
+    });
+    const created = async (path: string, body: object) => {
+      const res = await call(booted, "POST", path, {
+        requestId: `e-${path}-${JSON.stringify(body)}`,
+        ...body,
+      });
+      expect(res.status).toBe(201);
+      return CreatedThreadResponseSchema.parse(res.json).threadId;
+    };
+    const forked = await created(`/threads/${root.id}/fork`, {
+      title: "Fork",
+      execution: "off_queue",
+    });
+    const added = await created(`/threads/${root.id}/branches`, {
+      title: "Branch",
+      brief: "b",
+      mode: "build",
+      execution: "off_queue",
+    });
+    const plain = await created(`/threads/${root.id}/branches`, {
+      title: "Plain",
+      brief: "p",
+      mode: "build",
+    });
+    expect(projectedDoc(booted, forked).settings).toEqual({ buildExecution: "off_queue" });
+    expect(projectedDoc(booted, added).settings).toEqual({ buildExecution: "off_queue" });
+    expect(projectedDoc(booted, plain).settings).toBeUndefined();
+  });
+});
