@@ -1,6 +1,7 @@
 /** LF.12: the loop-factory fields on root and chat-list rows, and the resolve-integration route. */
 import { describe, expect, it } from "vitest";
 import { defaultRunSettingsView } from "../threads/run-settings";
+import { apiRoutes } from "./endpoints";
 import { ChatListItemSchema, RootSummarySchema } from "./views";
 
 const root = {
@@ -80,6 +81,18 @@ describe("feature, driver and pendingCompletion (FR-I6, FR-I12, FR-I11)", () => 
     expect(
       ChatListItemSchema.safeParse({ ...chat, pendingCompletion: { summary: "" } }).success,
     ).toBe(false);
+  });
+});
+
+describe("resolveIntegration (FR-M2)", () => {
+  it("is POST /threads/:id/resolve-integration with a requestId and answers the sha", () => {
+    const route = apiRoutes.resolveIntegration;
+    expect(`${route.method} ${route.path}`).toBe("POST /threads/:id/resolve-integration");
+    const requestId = "resolve-1";
+    expect(route.body.parse({ requestId })).toEqual({ requestId });
+    expect(route.body.safeParse({}).success).toBe(false);
+    expect(route.response.parse({ sha: "abc" })).toEqual({ sha: "abc" });
+    expect(route.response.safeParse({ sha: "" }).success).toBe(false);
   });
 });
 
