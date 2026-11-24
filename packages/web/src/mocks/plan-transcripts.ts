@@ -1,0 +1,116 @@
+import type { PlanView } from "@pi-canopy/shared/api/views";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { launchPlan, pendingPlan, planBranch } from "./plans-mock";
+import {
+  assistantEntry,
+  assistantMessage,
+  threadView,
+  toolResultEntry,
+  userEntry,
+  type WireAssistantPart,
+} from "./thread-fixtures";
+
+/** The dev-mock chat that shows each plan card state and thread links (W12.2–5). */
+export const PLAN_THREAD_ID = "t-theme";
+
+const USAGE = { input: 4_200, output: 610, cacheRead: 88_000, totalTokens: 92_810 };
+
+const LINKS = `The three branches are running. Two older chats matter here:
+
+- [Cookie sessions](/r/root-canopy/t/t-auth) still needs your answer on the cookie name.
+- [The router decision](thread:t-ro) is settled: TanStack Router.
+- [The old token spike](thread:zz99) was deleted, so its link no longer opens.
+
+See the [TanStack Router docs](https://tanstack.com/router) for the typed search params.`;
+
+const call = (id: string): WireAssistantPart => ({
+  type: "toolCall",
+  id,
+  name: PROPOSE_THREADS_TOOL_NAME,
+  arguments: { branches: [] },
+});
+
+const result = (id: number, toolCallId: string) =>
+  toolResultEntry(id, {
+    toolCallId,
+    toolName: PROPOSE_THREADS_TOOL_NAME,
+    text: "Plan proposed. The user reviews it before any thread starts.",
+  });
+
+const reply = (id: number, content: readonly WireAssistantPart[]) =>
+  assistantEntry(id, assistantMessage({ content, usage: USAGE }));
+
+/**
+ * `PLAN_THREAD_ID`'s transcript and plans for the dev mock: a discarded plan, a launched plan, a
+ * pending plan, then a reply with a route link, a short-id link, a deleted target and a web link.
+ */
+export function planTranscripts(): {
+  threadViews: Record<string, unknown>;
+  threadPlans: Record<string, PlanView[]>;
+} {
+  const authDependency = {
+    kind: "thread",
+    threadId: "t-auth",
+    shortId: "t-au",
+    title: "Cookie sessions with better-auth one-time tokens",
+  } as const;
+  const discarded: PlanView = {
+    ...pendingPlan({ id: "plan-dark-1", threadId: PLAN_THREAD_ID, toolCallId: "call-plan-1" }),
+    state: "discarded",
+  };
+  const launched = launchPlan(
+    pendingPlan({
+      id: "plan-dark-2",
+      threadId: PLAN_THREAD_ID,
+      toolCallId: "call-plan-2",
+      branches: [
+        planBranch({ key: "tokens", title: "Dark colour tokens", tags: ["ui"] }),
+        planBranch({
+          key: "contrast",
+          title: "Contrast audit for muted text",
+          mode: "discuss",
+          dependsOn: [{ kind: "branch", key: "tokens" }],
+        }),
+      ],
+    }),
+  );
+  const pending = pendingPlan({
+    id: "plan-dark-3",
+    threadId: PLAN_THREAD_ID,
+    toolCallId: "call-plan-3",
+    branches: [
+      planBranch({
+        key: "toggle",
+        title: "Theme toggle in settings",
+        brief: "Add a light, dark and system toggle to `features/settings/settings-page.tsx`.",
+        tags: ["web", "ui"],
+      }),
+      planBranch({
+        key: "graph",
+        title: "Graph edge colours in dark mode",
+        mode: "discuss",
+        dependsOn: [{ kind: "branch", key: "toggle" }, authDependency],
+      }),
+    ],
+  });
+  return {
+    threadViews: {
+      [PLAN_THREAD_ID]: threadView({
+        entries: [
+          userEntry(1, "Split the dark theme into threads."),
+          reply(2, [{ type: "text", text: "Here is a first split." }, call("call-plan-1")]),
+          result(3, "call-plan-1"),
+          userEntry(4, "Too broad. Tokens first, then the contrast audit."),
+          reply(5, [call("call-plan-2")]),
+          result(6, "call-plan-2"),
+          userEntry(7, "Now the follow-ups."),
+          reply(8, [call("call-plan-3")]),
+          result(9, "call-plan-3"),
+          userEntry(10, "Which older chats should I look at?"),
+          reply(11, [{ type: "text", text: LINKS }]),
+        ],
+      }),
+    },
+    threadPlans: { [PLAN_THREAD_ID]: [discarded, launched, pending] },
+  };
+}

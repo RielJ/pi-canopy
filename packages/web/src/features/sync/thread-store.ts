@@ -5,7 +5,7 @@ import {
   type EntryLoader,
   type TranscriptItem,
 } from "@earendil-works/pi-durable";
-import type { ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupView, PlanView } from "@pi-canopy/shared/api/views";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { parseThreadOps, parseThreadValue } from "./thread-view";
 
@@ -20,6 +20,8 @@ export type ThreadState = {
   readonly error: string | undefined;
   /** The latest `thread.forks` groups (FR-8, FR-10); empty until the first one arrives. */
   readonly forks: readonly ForkGroupView[];
+  /** The latest `thread.plans` (W12), in creation order; empty until the first one arrives. */
+  readonly plans: readonly PlanView[];
 };
 
 export type ThreadSync = {
@@ -31,6 +33,8 @@ export type ThreadSync = {
   applyOps(ops: unknown): void;
   /** Take a `thread.forks`: its groups replace the previous list. */
   applyForks(groups: readonly ForkGroupView[]): void;
+  /** Take a `thread.plans`: its plans replace the previous list. */
+  applyPlans(plans: readonly PlanView[]): void;
   /** Record an error the server sent about this subscription. */
   fail(message: string): void;
   /** The subscribe `from` that resumes this transcript (FR-29), or undefined for the newest window. */
@@ -46,6 +50,7 @@ const noEntriesEndpoint: EntryLoader = () =>
 
 /** One empty list, so selectors on a thread without forks keep a stable reference. */
 const NO_FORKS: readonly ForkGroupView[] = [];
+const NO_PLANS: readonly PlanView[] = [];
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,6 +65,7 @@ export function createThreadSync(id: string): ThreadSync {
     loaded: false,
     error: undefined,
     forks: NO_FORKS,
+    plans: NO_PLANS,
   }));
 
   function take(next: ConversationView): void {
@@ -90,6 +96,9 @@ export function createThreadSync(id: string): ThreadSync {
     },
     applyForks(groups) {
       store.setState({ forks: groups.length === 0 ? NO_FORKS : groups });
+    },
+    applyPlans(plans) {
+      store.setState({ plans: plans.length === 0 ? NO_PLANS : plans });
     },
     fail(message) {
       store.setState({ error: message });

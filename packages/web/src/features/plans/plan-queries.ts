@@ -1,0 +1,62 @@
+import { apiRequest } from "@/lib/api/client";
+import { apiErrorCode, errorMessage } from "@/lib/api/errors";
+import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
+import { useMutation } from "@tanstack/react-query";
+import { toast } from "sonner";
+
+/**
+ * Plan actions (W12.2). None is optimistic: the card changes when the server pushes
+ * `thread.plans`. Every failure shows as a toast.
+ */
+
+function failed(action: string) {
+  return (error: unknown) => {
+    // Launched from another tab: the push brings the launched card, so this is not an error.
+    if (apiErrorCode(error) === "plan_launched") {
+      toast.info("This plan was already launched");
+      return;
+    }
+    toast.error(`Couldn't ${action}`, { description: errorMessage(error) });
+  };
+}
+
+/**
+ * POST /plans/:id/launch. The caller keeps one `requestId` per card, so a retry of the same
+ * Launch gets the first result.
+ */
+export function useLaunchPlan(planId: string) {
+  return useMutation({
+    mutationKey: ["launchPlan", planId],
+    mutationFn: (requestId: string) =>
+      apiRequest("launchPlan", { params: { id: planId }, body: {}, requestId }),
+    onError: failed("launch the plan"),
+  });
+}
+
+/** POST /plans/:id/discard. */
+export function useDiscardPlan(planId: string) {
+  return useMutation({
+    mutationKey: ["discardPlan", planId],
+    mutationFn: () => apiRequest("discardPlan", { params: { id: planId }, body: {} }),
+    onError: failed("discard the plan"),
+  });
+}
+
+/** POST /plans/:id/restore. */
+export function useRestorePlan(planId: string) {
+  return useMutation({
+    mutationKey: ["restorePlan", planId],
+    mutationFn: () => apiRequest("restorePlan", { params: { id: planId }, body: {} }),
+    onError: failed("restore the plan"),
+  });
+}
+
+/** PUT /plans/:id: Save in the plan editor. */
+export function useUpdatePlan(planId: string) {
+  return useMutation({
+    mutationKey: ["updatePlan", planId],
+    mutationFn: (branches: readonly PlanBranchInput[]) =>
+      apiRequest("updatePlan", { params: { id: planId }, body: { branches: [...branches] } }),
+    onError: failed("save the plan"),
+  });
+}

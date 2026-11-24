@@ -1,6 +1,7 @@
 import { setupWorker } from "msw/browser";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
+import { planTranscripts } from "./plan-transcripts";
 import { sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
@@ -15,6 +16,8 @@ export async function startMockWorker(): Promise<void> {
   const now = Date.now();
   const data = sampleData(now);
   Object.assign(data.threadViews, fileLinkTranscripts());
+  const plans = planTranscripts();
+  Object.assign(data.threadViews, plans.threadViews);
   if (new URLSearchParams(window.location.search).get("data") === "worst") {
     const worst = worstCase(now);
     data.roots.push(worst.root);
@@ -31,6 +34,7 @@ export async function startMockWorker(): Promise<void> {
     // Long enough to see a build's queued bubble (W7.2) before it starts.
     buildQueueMs: 8_000,
     ...data,
+    threadPlans: plans.threadPlans,
   });
   await setupWorker(...mock.handlers, ...fileHandlers()).start({
     onUnhandledFrame: "bypass",

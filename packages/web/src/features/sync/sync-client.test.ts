@@ -148,6 +148,46 @@ describe("sync client", () => {
     await vi.waitFor(() => expect(thread.store.getState().forks).toEqual([]));
   });
 
+  it("routes thread.plans into the thread store, replacing the list", async () => {
+    const { client, connections } = start();
+    const { thread } = client.subscribeThread("t1");
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(1));
+    const plan = {
+      id: "p1",
+      threadId: "t1",
+      toolCallId: "call-1",
+      createdAt: 1,
+      updatedAt: 1,
+      state: "pending",
+      branches: [{ key: "b1", title: "A", brief: "Do A", mode: "build", dependsOn: [], tags: [] }],
+    };
+    connections[0]?.send({ type: "thread.plans", id: "t1", plans: [plan] });
+    await vi.waitFor(() => expect(thread.store.getState().plans).toEqual([plan]));
+    connections[0]?.send({ type: "thread.plans", id: "t1", plans: [] });
+    await vi.waitFor(() => expect(thread.store.getState().plans).toEqual([]));
+  });
+
+  it("routes next.rows by root into the graph store", async () => {
+    const { client, connections } = start();
+    const { graph } = client.subscribeGraph("r1");
+    const all = client.subscribeGraph(undefined);
+    await vi.waitFor(() => expect(connections[0]?.messages).toHaveLength(2));
+    const row = {
+      group: "ready",
+      threadId: "t1",
+      shortId: "84a3",
+      rootId: "r1",
+      title: "A",
+      lastActivityAt: 1,
+      meta: "",
+    };
+    connections[0]?.send({ type: "next.rows", rootId: "r1", rows: [row] });
+    await vi.waitFor(() => expect(graph.store.getState().nextRows).toEqual([row]));
+    expect(all.graph.store.getState().nextRows).toEqual([]);
+    connections[0]?.send({ type: "next.rows", rows: [row, { ...row, threadId: "t2" }] });
+    await vi.waitFor(() => expect(all.graph.store.getState().nextRows).toHaveLength(2));
+  });
+
   it("routes graph.patch by root and resubscribes the graph after a drop", async () => {
     const { client, connections } = start();
     const { graph } = client.subscribeGraph("r1");

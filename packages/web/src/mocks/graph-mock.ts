@@ -1,5 +1,6 @@
 import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { sampleData } from "./fixtures";
 
@@ -345,8 +346,11 @@ export function mockGraphPatch(
 
 /** One graph per root, in list order, so the graph matches the chat list. */
 function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
+  // Like the server, short ids are computed over every thread in every root (W11.1).
+  const short = shortIds(threads.map((thread) => thread.id));
   const seeds = threads.map((thread): GraphNode =>
     graphNode(thread.id, {
+      shortId: short.get(thread.id) ?? thread.id,
       rootId: thread.rootId,
       parentId: thread.parentId,
       forkGroupId:
