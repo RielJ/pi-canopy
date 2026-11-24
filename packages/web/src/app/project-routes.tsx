@@ -80,23 +80,28 @@ export function ProjectRedirect() {
 
 /**
  * `/p/$projectId`: remembers the project as this device's last one and bumps its `lastUsedAt`
- * (FR-U4), then renders the page. An unknown id shows a way back instead of empty pages.
+ * (FR-U4), then renders the page. An unknown id shows a way back instead of empty pages. A root
+ * link waits until the root is known to belong here (AC-P1), so another project's root never shows
+ * under this one.
  */
 export function ProjectLayout() {
   const { projectId } = projectRoute.useParams();
   const projects = useProjects();
   const { mutate: touch } = useTouchProject();
-  useWrongProjectRedirect(projectId);
+  const rootBelongsHere = useWrongProjectRedirect(projectId);
 
   const known = projects.data?.some((project) => project.id === projectId);
 
   useEffect(() => {
-    // Only a project that exists becomes the start project, so `/` never loops back here.
-    if (known !== true) return;
+    // Only a project that exists becomes the start project, so `/` never loops back here; a root
+    // link that is moving to its own project does not count as a visit.
+    if (known !== true || !rootBelongsHere) return;
     writeLastProjectId(projectId);
     touch(projectId);
-  }, [known, projectId, touch]);
+  }, [known, rootBelongsHere, projectId, touch]);
 
+  // Before Project not found: a root link under a removed project still moves to the root's own.
+  if (!rootBelongsHere) return <RoutePending />;
   if (known === false) return <NotFound title="Project not found" />;
   return <Outlet />;
 }

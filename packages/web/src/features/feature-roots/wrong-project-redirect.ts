@@ -14,8 +14,12 @@ export function underProject(
 /**
  * AC-P1: a root link opened under another project (`/p/B/r/<root>/…` for a root of project A)
  * moves to the same path under `/p/A/`. A root with no `projectId` stays where it is.
+ *
+ * Returns whether the page may render. Under `/r/<root>` it is false until the every-project root
+ * list names the root's project, and while the move is under way, so project B's view of the root
+ * never shows (F47). A failed list lets the page render. Paths without a root render at once.
  */
-export function useWrongProjectRedirect(projectId: string): void {
+export function useWrongProjectRedirect(projectId: string): boolean {
   const { rootId } = useParams({ strict: false });
   const location = useLocation();
   const { history } = useRouter();
@@ -28,4 +32,7 @@ export function useWrongProjectRedirect(projectId: string): void {
     // `navigate({ to })` needs a typed route; the target is only known as text.
     if (target !== undefined) history.replace(target);
   }, [history, target]);
+
+  if (rootId === undefined || roots.isError) return true;
+  return roots.data !== undefined && target === undefined;
 }
