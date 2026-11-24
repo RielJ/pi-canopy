@@ -30,7 +30,7 @@ import {
 } from "@pi-canopy/shared";
 import { z } from "zod";
 import type { BranchService } from "./branches";
-import { openGroup } from "./fork-groups";
+import { openGroup, type SplitRef } from "./fork-groups";
 import type { ThreadProjection } from "./projection";
 import { BranchRequests } from "./thread-docs";
 
@@ -154,6 +154,8 @@ export type ProposeThreads = (input: {
   readonly execution?: BuildExecution;
   /** Replaces every proposal's own mode (Split with AI's Default mode, W10.4). */
   readonly mode?: ThreadMode;
+  /** Split with AI: create drafts only while this split still runs on its group. */
+  readonly split?: SplitRef;
 }) => Promise<ProposeOutcome>;
 
 export function createProposeThreads({
@@ -167,7 +169,7 @@ export function createProposeThreads({
   branches: BranchService;
   context: Context;
 }): ProposeThreads {
-  return async ({ callerId, taskId, threads, execution, mode }) => {
+  return async ({ callerId, taskId, threads, execution, mode, split }) => {
     await projection.ready();
     const created = new Map<number, string>();
     for (const [index] of threads.entries()) {
@@ -200,6 +202,7 @@ export function createProposeThreads({
         mode: mode ?? thread.mode,
         dependsOn,
         ...(execution === undefined ? {} : { execution }),
+        ...(split === undefined ? {} : { split }),
       });
       if (result.kind !== "created" && result.kind !== "existing") {
         return { ok: false, message: `"${thread.title}": ${result.message}` };

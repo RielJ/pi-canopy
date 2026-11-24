@@ -38,7 +38,13 @@ import {
   type ThreadDoc,
 } from "@pi-canopy/shared";
 import { branchesToCancel, shouldSettle } from "./fork-groups";
-import { type CompletionFailureDoc, Completions, ForksDocs, ThreadDocs } from "./thread-docs";
+import {
+  type CompletionFailureDoc,
+  Completions,
+  ForksDocs,
+  SplitJobs,
+  ThreadDocs,
+} from "./thread-docs";
 
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {
@@ -329,14 +335,54 @@ export async function dropInTx(
 }
 
 /**
+ * W10.4: cancelling a group stops its split. The job turns `cancelled`, so the splitter's
+ * `split_threads` refuses, `BranchService.addBranch` creates none of its drafts, and its settling
+ * records no failure; the group's `split` is cleared, so the card shows no Splitting and no error.
+ * Returns the writer to abort, if the split was running.
+ */
+async function stopSplit(
+  tx: Tx,
+  input: { readonly parentThreadId: string; readonly group: ForkGroup },
+): Promise<string | null> {
+  const split = input.group.split;
+  delete input.group.split;
+  if (split?.state !== "running") return null;
+  // The job was written with `split`; the seed only covers a missing one.
+  const job = await tx.doc(SplitJobs, split.requestId, {
+    parentId: input.parentThreadId,
+    groupId: input.group.id,
+    anchorEntryId: input.group.anchorEntryId,
+    hint: null,
+    execution: null,
+    mode: null,
+    writerId: null,
+    state: "cancelled",
+    proposed: false,
+  });
+  if (job.state === "running") job.state = "cancelled";
+  return job.writerId;
+}
+
+/**
  * Cancel fork (W6.3): drop every branch of the open group that has not settled and mark the group
- * `cancelled`. Returns the dropped branch ids, so the caller can abort their runs.
+ * `cancelled`. Returns the dropped branch ids, so the caller can abort their runs. A running split
+ * on the group stops (W10.4): its `split` is cleared, so the splitter creates no more drafts.
  */
 export async function cancelGroupInTx(
   tx: Tx,
-  input: { readonly parentId: ConversationId; readonly groupId: string; readonly known: Known },
+  input: {
+    readonly parentId: ConversationId;
+    readonly parentThreadId: string;
+    readonly groupId: string;
+    readonly known: Known;
+  },
 ): Promise<
-  | { readonly kind: "changed"; readonly dropped: readonly string[] }
+  | {
+      readonly kind: "changed";
+      readonly dropped: readonly string[];
+      /** The stopped split's writer, whose run the caller aborts; null when none was running. */
+      readonly splitWriterId: string | null;
+    }
   | { readonly kind: "unchanged" }
   | { readonly kind: "conflict"; readonly message: string }
 > {
@@ -358,5 +404,6 @@ export async function cancelGroupInTx(
     await endCompletion(tx, thread);
   }
   group.state = "cancelled";
-  return { kind: "changed", dropped };
+  const splitWriterId = await stopSplit(tx, { parentThreadId: input.parentThreadId, group });
+  return { kind: "changed", dropped, splitWriterId };
 }

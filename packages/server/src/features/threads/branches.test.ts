@@ -13,7 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createBranchService } from "./branches";
 import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import { ensureOpenGroup } from "./fork-groups";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
 import { BranchRequests, ForksDocs, SideQuestBriefs } from "./thread-docs";
 
@@ -382,6 +384,54 @@ describe("POST /threads/:id/branches (Add branch, FR-11)", () => {
       });
     }
     expect(booted.threads.projection().threads()).toHaveLength(2);
+  });
+});
+
+describe("addBranch for a split (W10.4)", () => {
+  it("creates a split's draft only while that split still runs on its group", async () => {
+    const booted = await boot();
+    const { rootId, conversationId, entryIds } = await rootWithEntries(booted);
+    const { harness } = booted.server;
+    const projection = booted.threads.projection();
+    const branches = createBranchService({ harness, projection, context: ctx });
+    const groupId = await harness.commit(async (tx) => {
+      const forks = await tx.doc(ForksDocs, conversationId);
+      const group = ensureOpenGroup(forks, {
+        parentId: rootId,
+        latestEntryId: entryIds.at(-1) ?? "",
+        now: 1,
+      });
+      group.split = { state: "running", requestId: "s1" };
+      return group.id;
+    }, ctx);
+    const draft = (requestId: string, split: { groupId: string; requestId: string }) =>
+      branches.addBranch({
+        parentId: rootId,
+        requestId,
+        title: "T",
+        brief: "b",
+        mode: "build",
+        split,
+      });
+
+    expect((await draft("d1", { groupId, requestId: "s1" })).kind).toBe("created");
+    // Another split's request, or a group that is no longer the open one, creates nothing.
+    expect(await draft("d2", { groupId, requestId: "other" })).toEqual({
+      kind: "conflict",
+      message: "The split was cancelled",
+    });
+    // Cancel fork lands between `split_threads`' check and the create.
+    await harness.commit(async (tx) => {
+      const group = (await tx.doc(ForksDocs, conversationId)).groups[0];
+      if (group === undefined) return;
+      group.state = "cancelled";
+      delete group.split;
+    }, ctx);
+    expect((await draft("d3", { groupId, requestId: "s1" })).kind).toBe("conflict");
+    const forks = await harness.snapshot(ForksDocs, conversationId, ctx);
+    expect(forks?.groups).toHaveLength(1);
+    expect(forks?.groups[0]?.branchIds).toHaveLength(1);
+    expect(projection.threads()).toHaveLength(2);
   });
 });
 

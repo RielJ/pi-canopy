@@ -285,6 +285,47 @@ describe("split with AI (W10.4)", () => {
     await vi.waitFor(() => expect(groups(booted, rootId)[0]?.split?.state).toBe("failed"));
   });
 
+  it("Cancel fork stops a running split: no drafts, no new group, no Splitting, no failure", async () => {
+    const booted = await boot();
+    const rootId = await rootAnswered(booted);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.enqueue(async () => {
+      await gate;
+      return callTools(toolCall(SPLIT_THREADS_TOOL_NAME, { threads: PROPOSALS }));
+    }, answer("split done"));
+    expect((await split(booted, rootId)).status).toBe(200);
+    await vi.waitFor(() => expect(groups(booted, rootId)[0]?.split).toEqual({ state: "running" }));
+    await vi.waitFor(() => expect(provider.requests.some(isSplitRequest)).toBe(true));
+    const groupId = groups(booted, rootId)[0]?.id ?? "";
+
+    // Cancel waits for the splitter to stop; the gated faux step ignores the abort signal, so
+    // release it only after the cancel committed.
+    const cancelling = callApi(booted, "POST", `/forks/${groupId}/cancel`, { requestId: rid() });
+    await vi.waitFor(() => expect(groups(booted, rootId)[0]?.state).toBe("cancelled"));
+    expect(groups(booted, rootId)[0]?.split).toBeUndefined();
+    expect(status(booted, rootId)).not.toBe("splitting");
+
+    release();
+    expect((await cancelling).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The aborted splitter never asks the model again, so its closing answer stays queued.
+    expect(provider.pending()).toBe(1);
+    const all = groups(booted, rootId);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ id: groupId, state: "cancelled", branches: [] });
+    expect(all[0]?.split).toBeUndefined();
+    expect(
+      booted.threads
+        .projection()
+        .threads()
+        .map((thread) => thread.id),
+    ).toEqual([rootId]);
+    expect(status(booted, rootId)).not.toBe("splitting");
+  });
+
   it("answers 400 for an anchor that is not an entry of the thread, 404 for an unknown thread", async () => {
     const booted = await boot();
     const rootId = await rootAnswered(booted);

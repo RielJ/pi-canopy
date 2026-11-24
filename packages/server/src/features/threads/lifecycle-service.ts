@@ -12,7 +12,12 @@
  * holding the line (`ConversationHandle.submit(tx, …)`, `dist/harness/types.d.ts:870-878`).
  */
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationHandle, Harness, ToolRegistration } from "@earendil-works/pi-durable";
+import type {
+  ConversationHandle,
+  ConversationId,
+  Harness,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
 import {
   cancelGroupInTx,
   completeInTx,
@@ -56,6 +61,11 @@ export type LifecycleService = {
   writeSummary: WriteSummaryHandler;
 };
 
+/** Durable conversation ids are positive safe integers. */
+function isConversationId(value: number): value is ConversationId {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
 const NO_THREAD: LifecycleResult = { kind: "not_found", message: "No such thread" };
 
 /** Reads a conversation handle: the Harness outside a tool, the call's api inside one. */
@@ -95,11 +105,16 @@ export function createLifecycleService({
     return parent === undefined ? undefined : handles(parent.conversationId);
   }
 
+  async function abortConversation(id: number): Promise<void> {
+    if (!isConversationId(id)) return;
+    const conversation = await harness.conversation(id, context);
+    await conversation?.abort(context);
+  }
+
   async function abortRun(threadId: string): Promise<void> {
     const thread = projection.thread(threadId);
     if (thread === undefined) return;
-    const conversation = await harness.conversation(thread.conversationId, context);
-    await conversation?.abort(context);
+    await abortConversation(thread.conversationId);
   }
 
   async function complete(
@@ -161,10 +176,19 @@ export function createLifecycleService({
       const parent = located === undefined ? undefined : liveThread(located.parentId);
       if (parent === undefined) return { kind: "not_found", message: "No such fork group" };
       const outcome = await harness.commit(
-        (tx) => cancelGroupInTx(tx, { parentId: parent.conversationId, groupId, known }),
+        (tx) =>
+          cancelGroupInTx(tx, {
+            parentId: parent.conversationId,
+            parentThreadId: parent.id,
+            groupId,
+            known,
+          }),
         context,
       );
       if (outcome.kind === "conflict") return outcome;
+      if (outcome.kind === "changed" && outcome.splitWriterId !== null) {
+        await abortConversation(Number(outcome.splitWriterId));
+      }
       // A retry aborts again: the first attempt may have crashed between its commit and the aborts.
       const branchIds =
         outcome.kind === "changed" ? outcome.dropped : (located?.group.branchIds ?? []);
