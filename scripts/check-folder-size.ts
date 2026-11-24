@@ -1,7 +1,8 @@
 /**
  * Warns about feature folders that hold too many files at their top level (AGENTS.md,
  * "Code layout"). Prints one warning per folder and always exits 0: the fix is a judgement
- * call (which sub-feature folders to create), so it never blocks a check.
+ * call (which sub-feature folders to create), so it never blocks a check. Skips `vendor/`
+ * folders: vendored code keeps its upstream layout.
  *
  * Run: `node scripts/check-folder-size.ts [repoRoot]` (or `just folder-size`).
  */
@@ -12,10 +13,14 @@ export const MAX_FILES_PER_FOLDER = 15;
 
 const SOURCE_FILE = /\.tsx?$/;
 const TEST_FILE = /\.test\.tsx?$/;
+const SKIPPED_DIRS = new Set(["node_modules", "vendor"]);
 
 export type OversizedFolder = { folder: string; count: number };
 
-/** Every folder under `packages/*\/src/features/` with more than the limit of non-test files. */
+/**
+ * Every folder under `packages/*\/src/features/` with more than the limit of non-test files.
+ * `vendor/` and `node_modules/` folders and everything below them are skipped.
+ */
 export function findOversizedFolders({ root }: { root: string }): OversizedFolder[] {
   const found: OversizedFolder[] = [];
   const packagesDir = path.join(root, "packages");
@@ -33,7 +38,7 @@ export function findOversizedFolders({ root }: { root: string }): OversizedFolde
       found.push({ folder: path.relative(root, dir).split(path.sep).join("/"), count });
     }
     for (const e of entries) {
-      if (e.isDirectory() && e.name !== "node_modules") walk(path.join(dir, e.name));
+      if (e.isDirectory() && !SKIPPED_DIRS.has(e.name)) walk(path.join(dir, e.name));
     }
   }
 }
