@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFixture, tempDir, type Fixture } from "./testing/git-fixture";
 import { buildLocation } from "./naming";
-import { ensureWorktree, recordBuildResult, removeWorktree } from "./worktrees";
+import { ensureWorktree, recordBuildResult, removeWorktree, worktreeBase } from "./worktrees";
 
 let root: string;
 let repo: Fixture;
@@ -80,6 +80,34 @@ describe("ensureWorktree", () => {
     });
     expect(result).toMatchObject({ kind: "ready", startSha: depSha });
     expect(existsSync(join(path, "dep.txt"))).toBe(true);
+    expect(tip("main")).toBe(baseSha);
+  });
+
+  it("starts a feature node from the feature branch, cut from main when missing (FR-M1)", async () => {
+    expect(worktreeBase({ baseBranch: "main" })).toEqual({ base: "main" });
+    const base = worktreeBase({ baseBranch: "main", featureBranch: "canopy/feat-oauth" });
+    expect(base).toEqual({ base: "canopy/feat-oauth", baseFrom: "main" });
+
+    const first = location("3", "First node");
+    const made = await ensureWorktree({ repoPath: repo.path, ...first, ...base, dependencies: [] });
+    expect(made).toMatchObject({ kind: "ready", startSha: baseSha });
+    expect(tip("canopy/feat-oauth")).toBe(baseSha);
+
+    // The feature branch moved on (an integrated node): the next node starts from its tip.
+    repo.git("switch", "--quiet", "canopy/feat-oauth");
+    await repo.write("feature.txt", "integrated\n");
+    const featureSha = repo.commit("integrated node");
+    repo.git("switch", "--quiet", "main");
+    const second = location("4", "Second node");
+    const next = await ensureWorktree({
+      repoPath: repo.path,
+      ...second,
+      ...base,
+      dependencies: [],
+    });
+    expect(next).toMatchObject({ kind: "ready", startSha: featureSha });
+    expect(existsSync(join(second.path, "feature.txt"))).toBe(true);
+    expect(tip("canopy/feat-oauth")).toBe(featureSha);
     expect(tip("main")).toBe(baseSha);
   });
 

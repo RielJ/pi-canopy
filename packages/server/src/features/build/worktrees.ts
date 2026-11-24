@@ -44,8 +44,16 @@ export type EnsureWorktreeInput = {
   readonly path: string;
   /** From `buildLocation`; must start with `pi-canopy/`. */
   readonly branch: string;
-  /** The root's base branch name, e.g. `main`. */
+  /**
+   * The branch builds start from: the root's base branch (`main`), or a feature root's feature
+   * branch (FR-M1). Pick it with {@link worktreeBase}.
+   */
   readonly base: string;
+  /**
+   * When `base` does not exist yet, create it at this branch's tip first (a feature branch is cut
+   * from the project's base). An existing `base` is never moved.
+   */
+  readonly baseFrom?: string;
   /**
    * Branch names of the thread's build dependencies, in `dependsOn` order. The caller passes only
    * blocking dependencies: it filters out dropped and deleted ones with `isBlockingDependency`
@@ -80,6 +88,19 @@ export type EnsureWorktreeResult =
       readonly files: readonly string[];
     }
   | { readonly kind: "failed"; readonly message: string };
+
+/**
+ * FR-M1: the branch a build node's worktree starts from. A feature root's nodes start from its
+ * feature branch, cut from the repository's base branch when missing; every other root's nodes
+ * start from the base branch. Spread the result into {@link EnsureWorktreeInput}.
+ */
+export function worktreeBase(root: {
+  readonly baseBranch: string;
+  readonly featureBranch?: string | undefined;
+}): { readonly base: string; readonly baseFrom?: string } {
+  if (root.featureBranch === undefined) return { base: root.baseBranch };
+  return { base: root.featureBranch, baseFrom: root.baseBranch };
+}
 
 type Git = (
   cwd: string,
@@ -172,6 +193,10 @@ async function ensureBranch(
   // One dependency: its branch tip. None or several: the base tip (merges follow in the worktree).
   const [only, ...rest] = input.dependencies;
   const from = only !== undefined && rest.length === 0 ? only : input.base;
+  if (from === input.base && input.baseFrom !== undefined) {
+    const base = await ensureBaseBranch(git, input.repoPath, input.base, input.baseFrom);
+    if (base.kind === "failed") return base;
+  }
   const fromSha = await commitOf(git, input.repoPath, `refs/heads/${from}`);
   if (fromSha === undefined)
     return { kind: "failed", message: `Branch "${from}" does not exist in ${input.repoPath}.` };
@@ -180,6 +205,25 @@ async function ensureBranch(
   if (created.kind === "ok") return { kind: "ok" };
   // Lost a race with another create: the branch is there now, which is all this step needs.
   if ((await commitOf(git, input.repoPath, ref)) !== undefined) return { kind: "ok" };
+  return { kind: "failed", message: describeFailure(args, created) };
+}
+
+/** `base` exists; created at `baseFrom`'s tip when missing (FR-M1 feature branch). Never moved. */
+async function ensureBaseBranch(
+  git: Git,
+  repoPath: string,
+  base: string,
+  baseFrom: string,
+): Promise<{ kind: "ok" } | { kind: "failed"; message: string }> {
+  const ref = `refs/heads/${base}`;
+  if ((await commitOf(git, repoPath, ref)) !== undefined) return { kind: "ok" };
+  const fromSha = await commitOf(git, repoPath, `refs/heads/${baseFrom}`);
+  if (fromSha === undefined)
+    return { kind: "failed", message: `Branch "${baseFrom}" does not exist in ${repoPath}.` };
+  const args = ["branch", "--no-track", base, fromSha];
+  const created = await git(repoPath, args);
+  if (created.kind === "ok" || (await commitOf(git, repoPath, ref)) !== undefined)
+    return { kind: "ok" };
   return { kind: "failed", message: describeFailure(args, created) };
 }
 
