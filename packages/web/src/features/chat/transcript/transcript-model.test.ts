@@ -278,6 +278,21 @@ describe("outlineOf", () => {
     });
   });
 
+  it("puts leading /skill: refs after the words of a user message (F54)", () => {
+    const rows = toRows(
+      itemsOf([
+        userEntry(1, "/skill:tdd /skill:systematic-debugging\nfix the login bug"),
+        userEntry(2, "fix it with /skill:tdd"),
+        userEntry(3, "/skill:tdd"),
+      ]),
+    );
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual([
+      "fix the login bug /skill:tdd /skill:systematic-debugging",
+      "fix it with /skill:tdd",
+      "/skill:tdd",
+    ]);
+  });
+
   it("labels a reply with no text by its failure", () => {
     const failed = assistantMessage({ content: [], stopReason: "error", errorMessage: "529" });
     const outline = outlineOf(toRows(itemsOf([userEntry(1, "go"), assistantEntry(2, failed)])));

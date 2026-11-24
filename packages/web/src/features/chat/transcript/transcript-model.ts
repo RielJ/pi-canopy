@@ -455,12 +455,22 @@ export function outlineLabel(text: string): string {
   return plain.length > 120 ? `${plain.slice(0, 119)}…` : plain;
 }
 
-/** A user's message for the outline: all of it on one line, which the outline clamps to two. */
+/**
+ * The `/skill:name` refs a message starts with, and the space after them. Same name pattern as
+ * `content/skill-ref.tsx`.
+ */
+const LEADING_SKILL_REFS = /^(?:\/skill:[A-Za-z0-9][\w-]*(?: |$))+/;
+
+/**
+ * A user's message for the outline: all of it on one line, which the outline clamps to two.
+ * Refs it starts with move after its words (F54), so a short label shows what was asked.
+ */
 function userLabel(text: string): string {
-  const plain = text
-    .replaceAll(/\s+/g, " ")
-    .replace(/^#+\s*/, "")
-    .trim();
+  const line = text.replaceAll(/\s+/g, " ").trim();
+  const refs = LEADING_SKILL_REFS.exec(line)?.[0] ?? "";
+  const words = line.slice(refs.length).replace(/^#+\s*/, "");
+  const plain =
+    refs === "" || words === "" ? line.replace(/^#+\s*/, "") : `${words} ${refs.trim()}`;
   return plain.length > 240 ? `${plain.slice(0, 239)}…` : plain;
 }
 
