@@ -1,15 +1,10 @@
-import {
-  AckResponseSchema,
-  PullSummaryRequestSchema,
-  type ApiError,
-  type PullSummaryRequest,
-} from "@pi-canopy/shared/api/endpoints";
+import { type PullSummaryRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { formatDependsOnError, validateDependsOn } from "@pi-canopy/shared/threads/dependencies";
-import { http, HttpResponse } from "msw";
 import { z } from "zod";
 import { graphEdge, graphPatch } from "./graph-mock";
+import { mockError, mockRoute } from "./mock-route";
 import { pulledSummaryEntry } from "./thread-fixtures";
 
 /** What the W10.2 lineage routes read and write. */
@@ -23,12 +18,6 @@ export interface LineageMockState {
 }
 
 const EntriesSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
-
-type ApiErrorResponse = (
-  status: number,
-  code: ApiError["error"]["code"],
-  message: string,
-) => Response;
 
 /**
  * The server's FR-11 check on a PATCH's `dependsOn`: a 400 (`cycle` for a cycle, else
@@ -115,34 +104,34 @@ export function pullSummaryInto({
 export function lineageHandlers({
   state,
   wait,
-  apiError,
   broadcast,
   onPulled,
 }: {
   state: LineageMockState;
   wait: () => Promise<void>;
-  apiError: ApiErrorResponse;
   broadcast: (threadId: string, frame: unknown) => void;
   onPulled?: (threadId: string) => void;
 }) {
   return [
-    http.post("/api/threads/:id/pull", async ({ request, params }) => {
+    mockRoute("pull", async ({ body, params }) => {
       await wait();
-      const body = PullSummaryRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const threadId = String(params.id);
       const thread = state.threads.find((t) => t.id === threadId);
-      const source = state.threads.find((t) => t.id === body.data.fromThreadId);
+      const source = state.threads.find((t) => t.id === body.fromThreadId);
       if (thread === undefined || source === undefined) {
-        return apiError(404, "not_found", "No such thread");
+        return mockError({ status: 404, code: "not_found", message: "No such thread" });
       }
       if (source.status.kind !== "done" || source.rootId !== thread.rootId) {
-        return apiError(409, "conflict", `"${source.title}" has no summary to pull yet`);
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `"${source.title}" has no summary to pull yet`,
+        });
       }
-      state.pulls.push({ ...body.data, threadId });
+      state.pulls.push({ ...body, threadId });
       pullSummaryInto({ state, broadcast, threadId, source });
       onPulled?.(threadId);
-      return HttpResponse.json(AckResponseSchema.parse({ ok: true }));
+      return { ok: true };
     }),
   ];
 }
