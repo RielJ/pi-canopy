@@ -23,7 +23,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import type { ForkContext, ForkTab } from "./actions-context";
 import { titleFrom, useAnnounceBranch } from "./create-branch-dialogs";
-import { useFork, useSetBranchMode, useSideQuest } from "./queries";
+import { useFork, useSideQuest } from "./queries";
 
 /** Above this, the dialog suggests a side quest: it starts fresh from a short brief (spec §12). */
 export const SIDE_QUEST_SUGGESTION_TOKENS = 60_000;
@@ -132,7 +132,6 @@ function MultiBranchForm({
   const [mode, setMode] = useState<ThreadMode>(parentMode);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const fork = useFork(threadId);
-  const setBranchMode = useSetBranchMode();
   const requestId = useRequestId();
   const announce = useAnnounceBranch(rootId);
   const ids = { hint: useId(), execution: useId(), from: useId(), mode: useId() };
@@ -140,24 +139,17 @@ function MultiBranchForm({
   const anchorEntryId = fromAnchor ? anchor?.entryId : undefined;
   const tokens = context.inheritedTokens(anchorEntryId);
   const heavy = tokens !== undefined && tokens > SIDE_QUEST_SUGGESTION_TOKENS;
-  const pending = fork.isPending || setBranchMode.isPending;
+  const pending = fork.isPending;
 
   const manualDraft = async () => {
     const title = manualDraftTitle(hint, context.nextBranchNumber);
     const body = {
       title,
       execution,
+      mode,
       ...(anchorEntryId === undefined ? {} : { anchorEntryId }),
     };
-    const id = requestId({ ...body, mode });
-    const created = await fork.mutateAsync({ ...body, requestId: id });
-    if (mode !== parentMode) {
-      await setBranchMode.mutateAsync({
-        threadId: created.threadId,
-        mode,
-        requestId: `${id}:mode`,
-      });
-    }
+    const created = await fork.mutateAsync({ ...body, requestId: requestId(body) });
     onDone();
     announce(`Forked “${title}”`, created.threadId);
   };

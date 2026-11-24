@@ -88,7 +88,12 @@ describe("thread actions", () => {
       {
         route: "fork",
         id: ROOT,
-        body: { title: "Try React Router", execution: "queued", requestId: expect.any(String) },
+        body: {
+          title: "Try React Router",
+          execution: "queued",
+          mode: "discuss",
+          requestId: expect.any(String),
+        },
       },
     ]);
     const card = await screen.findByRole("region", { name: "Fork · 0/1 settled" });

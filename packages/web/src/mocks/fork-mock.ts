@@ -14,6 +14,7 @@ import {
   type ForkGroupState,
   type ForkGroupView,
   type ThreadForksMessage,
+  type ThreadMode,
   type ThreadStatus,
 } from "@pi-canopy/shared";
 import { http, HttpResponse, type AnyHandler } from "msw";
@@ -157,6 +158,7 @@ export function forkHandlers({
     status,
     anchorEntryId,
     execution,
+    mode,
     view,
   }: {
     parentId: string;
@@ -167,6 +169,7 @@ export function forkHandlers({
     status: ThreadStatus;
     anchorEntryId?: string;
     execution?: BuildExecution;
+    mode?: ThreadMode;
     view: unknown;
   }) => {
     const earlier = created.get(requestId);
@@ -182,8 +185,9 @@ export function forkHandlers({
         parentId,
         kind,
         title,
-        // Like the server: a fork keeps its parent's mode; a side quest starts in Discuss.
-        mode: kind === "fork" ? parent.mode : "discuss",
+        // Like the server: the request's mode, else a fork keeps its parent's and a side quest
+        // starts in Discuss.
+        mode: mode ?? (kind === "fork" ? parent.mode : "discuss"),
         lifecycle,
         archived: false,
         messageCount: 0,
@@ -233,6 +237,7 @@ export function forkHandlers({
         status: { kind: "idle" },
         anchorEntryId: body.data.anchorEntryId,
         execution: body.data.execution,
+        mode: body.data.mode,
         // The child shares the parent's history; the mock copies it whole.
         view: state.threadViews[parentId] ?? threadView({ entries: [] }),
       });
@@ -251,6 +256,7 @@ export function forkHandlers({
         title: body.data.title,
         lifecycle: "draft",
         status: { kind: "ready" },
+        mode: body.data.mode,
         view: threadView({ entries: [] }),
       });
       // Like the server (W4.2), the parent agent writes the brief after the draft exists.

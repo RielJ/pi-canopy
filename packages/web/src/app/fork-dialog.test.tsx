@@ -111,6 +111,7 @@ describe("fork conversation dialog", () => {
     expect(app.mock.state.forkCalls[0]?.body).toEqual({
       title: "Compare routers",
       execution: "off_queue",
+      mode: "discuss",
       requestId: expect.any(String),
     });
     expect(app.mock.state.patches).toEqual([]);
@@ -135,21 +136,24 @@ describe("fork conversation dialog", () => {
     expect(app.mock.state.forkCalls[0]?.body).toMatchObject({ title: "Branch 3" });
   });
 
-  it("sets the branch's mode after the fork when Options picks another default", async () => {
+  it("sends Options' default mode on the fork, in exactly one request", async () => {
     const app = await openThread();
+    const writes: string[] = [];
+    app.server.events.on("request:start", ({ request }) => {
+      if (request.method !== "GET")
+        writes.push(`${request.method} ${new URL(request.url).pathname}`);
+    });
     const dialog = await openForkDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "Options" }));
     expect(within(dialog).getByText(/inherits about 4\.5k tokens/)).toBeVisible();
     await userEvent.click(within(dialog).getByRole("radio", { name: "Build" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Manual draft" }));
 
-    await waitFor(() => expect(app.mock.state.patches).toHaveLength(1));
-    const created = app.mock.state.threads.find((t) => t.title === "Branch 1");
-    expect(app.mock.state.patches[0]).toEqual({
-      threadId: created?.id,
-      mode: "build",
-      requestId: expect.stringMatching(/:mode$/),
-    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(writes).toEqual([`POST /api/threads/${ROOT}/fork`]);
+    expect(app.mock.state.forkCalls[0]?.body).toMatchObject({ title: "Branch 1", mode: "build" });
+    expect(app.mock.state.patches).toEqual([]);
+    expect(app.mock.state.threads.find((t) => t.title === "Branch 1")?.mode).toBe("build");
   });
 
   it("suggests a side quest when the fork inherits more than 60k tokens", async () => {
