@@ -31,12 +31,13 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { callTools, toolCall } from "@/lib/durable/testing/scripted-provider";
 import { createImproveFeature } from "../../feature";
 import { createDriverExtension } from "../driver";
+import type { LaunchPlan } from "../driver-tools";
 import { createDriverFeature } from "../driver-feature";
 
 const ctx = BACKGROUND_CONTEXT;
 export const StartResponseSchema = CreatedThreadResponseSchema.extend({ rootId: z.string() });
 
-export type LaunchInput = { planId: string; requestId: string };
+export type LaunchInput = Parameters<LaunchPlan>[0];
 
 export type DriverServer = {
   server: CanopyServer;

@@ -193,9 +193,31 @@ export type WriteSummaryResult = z.infer<typeof WriteSummaryResultSchema>;
  * `launch_plan` arguments (FR-I5), drivers only. Fails unless the plan is pending and a user
  * message follows the `propose_threads` call that wrote it; the failure text tells the agent to
  * ask for approval.
+ *
+ * `brief` (F3) is the feature brief the driver writes for the plan's first launch: the feature
+ * root's title and the text at the start of its HEAD. Without it the server writes one from the
+ * driver's title, summary and node list. Later launches ignore it.
  */
 export const LaunchPlanArgsSchema = z.strictObject({
   planId: z.string().min(1).describe("The planId from your propose_threads result."),
+  brief: z
+    .strictObject({
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .describe("The feature's name, a few words. It also names the feature branch."),
+      text: z
+        .string()
+        .trim()
+        .min(1)
+        .describe(
+          "Markdown: what the feature is, the acceptance bar (when it is done), and the " +
+            "constraints the nodes must respect.",
+        ),
+    })
+    .optional()
+    .describe("The feature brief, written by you. Send it on the plan's first launch."),
 });
 export type LaunchPlanArgs = z.infer<typeof LaunchPlanArgsSchema>;
 

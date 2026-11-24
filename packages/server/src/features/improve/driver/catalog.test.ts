@@ -88,4 +88,10 @@ describe("driverCatalog", () => {
     expect(section).toContain("- global:a: Guards pushes.");
     expect(section).toMatch(/^- global:c$/m);
   });
+
+  it("tells the driver to write the feature brief on launch_plan (F3)", () => {
+    const section = renderDriverSection({ skills: [], extensions: [] });
+    expect(section).toContain("pass launch_plan a brief");
+    expect(section).toContain("the acceptance bar");
+  });
 });

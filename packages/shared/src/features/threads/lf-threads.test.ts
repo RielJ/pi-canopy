@@ -172,6 +172,17 @@ describe("loop factory agent tools", () => {
 
   it("parses the driver and feature-HEAD tool arguments", () => {
     expect(LaunchPlanArgsSchema.parse({ planId: "p1" })).toEqual({ planId: "p1" });
+    const brief = { title: " Dark mode ", text: "# Dark mode" };
+    expect(LaunchPlanArgsSchema.parse({ planId: "p1", brief })).toEqual({
+      planId: "p1",
+      brief: { title: "Dark mode", text: "# Dark mode" },
+    });
+    expect(LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { title: "A" } }).success).toBe(
+      false,
+    );
+    expect(
+      LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { title: " ", text: "x" } }).success,
+    ).toBe(false);
     expect(ProposeCompleteArgsSchema.safeParse({ summary: " " }).success).toBe(false);
     expect(MergeFeatureArgsSchema.parse({})).toEqual({});
     expect(MergeFeatureArgsSchema.safeParse({ force: true }).success).toBe(false);

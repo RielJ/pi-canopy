@@ -13,6 +13,7 @@ import {
   WRITE_SUMMARY_TOOL_NAME,
 } from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FEATURE_BRIEF_ENTRY } from "@/features/feature-roots/launch/feature-launch";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
@@ -197,6 +198,55 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     });
     expect(first.wave).toBe(1);
     for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
+  }, 30_000);
+});
+
+describe("launch_plan brief (F3)", () => {
+  const BRIEF = {
+    title: "Dark mode",
+    text: "# Dark mode\n\nA dark theme for every page.\n\nDone when: contrast passes AA.",
+  };
+
+  /** Propose, approve, launch with `brief`; the feature root's row and its HEAD's first entry. */
+  async function launchWith(brief: typeof BRIEF | undefined) {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+    provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSAL)), answer("approve?"));
+    await send(booted, started.threadId, "m-1", "split it up");
+    const planId = booted.threads.plans().all()[0]!.id;
+    const call =
+      brief === undefined
+        ? toolCall(LAUNCH_PLAN_TOOL_NAME, { planId })
+        : toolCall(LAUNCH_PLAN_TOOL_NAME, { planId, brief });
+    provider.enqueue(callTools(call), answer("launched"), answer("branch"));
+    await send(booted, started.threadId, "m-yes", "yes");
+    for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
+    const launched = (await launchResults(booted, started.threadId)).at(-1);
+    expect(launched?.isError).toBe(false);
+    const rootId = LaunchPlanResultSchema.parse(launched?.details).featureRootId;
+    const root = booted.threads.projection().thread(rootId)!.doc;
+    const conversation = await conversationOf(booted, rootId);
+    const first = (await conversation.entries({}, 1, undefined, ctx)).items[0];
+    expect(first?.kind).toBe(FEATURE_BRIEF_ENTRY);
+    return { root, first: first?.model?.[0], booted };
+  }
+
+  it("creates the feature root from the brief the model wrote", async () => {
+    const { root, first, booted } = await launchWith(BRIEF);
+    expect(root.title).toBe(BRIEF.title);
+    expect(first).toMatchObject({ role: "user", content: BRIEF.text });
+    expect(booted.launches.at(-1)?.brief).toEqual(BRIEF);
+  }, 30_000);
+
+  it("falls back to the generated brief when the model sends none", async () => {
+    const { root, first } = await launchWith(undefined);
+    expect(root.title).toBe("Add dark mode");
+    expect(first).toMatchObject({ role: "user" });
+    const content = first?.role === "user" ? first.content : undefined;
+    expect(content).toContain("# Add dark mode");
+    expect(content).toContain("- **API** (discuss): Build the API");
   }, 30_000);
 });
 
