@@ -20,7 +20,7 @@ function renderPage(tab: "project" | "global", edit?: (state: SettingsMockState)
   server.listen({ onUnhandledFrame: "error" });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SettingsPage projectId="proj-shop" tab={tab} />
+      <SettingsPage projectId="p-ship" tab={tab} />
     </QueryClientProvider>,
   );
   return { state };
@@ -43,13 +43,13 @@ describe("Skills section", () => {
 
     await userEvent.click(design);
     await waitFor(() =>
-      expect(state.projectSettings.get("proj-shop")?.skills).toEqual({ design: false }),
+      expect(state.projectSettings.get("p-ship")?.skills).toEqual({ design: false }),
     );
     expect(screen.getByRole("switch", { name: "design" })).not.toBeChecked();
     expect(row("Skills", "design").getByText("Set off for this project.")).toBeInTheDocument();
 
     await userEvent.click(row("Skills", "design").getByRole("button", { name: /global/ }));
-    await waitFor(() => expect(state.projectSettings.get("proj-shop")?.skills).toEqual({}));
+    await waitFor(() => expect(state.projectSettings.get("p-ship")?.skills).toEqual({}));
     expect(screen.getByRole("switch", { name: "design" })).toBeChecked();
   });
 
@@ -58,7 +58,7 @@ describe("Skills section", () => {
     await userEvent.click(await screen.findByRole("switch", { name: "design" }));
     await userEvent.click(screen.getByRole("switch", { name: "tdd" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("proj-shop")?.skills).toEqual({
+      expect(state.projectSettings.get("p-ship")?.skills).toEqual({
         design: false,
         tdd: false,
       }),
@@ -77,7 +77,7 @@ describe("Skills section", () => {
     const { state } = renderPage("global");
     await userEvent.click(await screen.findByRole("switch", { name: "tdd" }));
     await waitFor(() => expect(state.global.skills).toEqual({ tdd: false }));
-    expect(state.projectSettings.get("proj-shop")?.skills).toEqual({});
+    expect(state.projectSettings.get("p-ship")?.skills).toEqual({});
   });
 
   it("badges a missing skill and lists the ignored duplicates", async () => {
@@ -119,7 +119,7 @@ describe("Extensions section", () => {
     const { state } = renderPage("project");
     await userEvent.click(await screen.findByRole("switch", { name: "guard" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("proj-shop")?.extensions).toEqual({ guard: true }),
+      expect(state.projectSettings.get("p-ship")?.extensions).toEqual({ guard: true }),
     );
   });
 });

@@ -2,8 +2,9 @@
  * The driver's own tools: `launch_plan` (FR-I5) and `propose_complete` (FR-I11). Both refuse any
  * thread that is not a driver (`isDriver`).
  *
- * `launch_plan` launches a pending plan only when the driver's history has a user message after
- * the `propose_threads` result that made the plan: the agent must not launch without approval. It
+ * `launch_plan` launches a pending plan only when the newest user message after the
+ * `propose_threads` result that made the plan is a clear yes (`isClearApproval`, F1): the agent
+ * must not launch without approval, and "no" or "change X" is not approval. It
  * calls the same `launch` the card's Launch calls, with one requestId per plan, so a rerun after a
  * crash finds the launch done (`PlanService.launch` returns the launched plan for its own
  * requestId) and creates nothing.
@@ -31,8 +32,10 @@ import {
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
 import type { PlanResult } from "@/features/plans/plan-service";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
+import { isClearApproval } from "./approval";
 
 type DriverProjection = Pick<ThreadProjection, "ready" | "thread">;
 
@@ -47,8 +50,8 @@ export type DriverToolOptions = {
 
 export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
 export const NO_APPROVAL =
-  "The user has not approved this plan. Ask the user to approve it, end your turn, and call " +
-  "launch_plan only after they reply.";
+  "The user has not clearly approved this plan. Ask the user to approve it, end your turn, and " +
+  "call launch_plan only after they reply with a clear yes.";
 export const PROPOSE_COMPLETE_RESULT_TEXT =
   "The Feature complete card is shown. End your turn: the user confirms it.";
 
@@ -83,9 +86,17 @@ function toolResultOf(entry: EntryRecord) {
   return message?.role === "toolResult" ? message : undefined;
 }
 
+/** The text of a user entry's message, or "" for an entry with no user text. */
+function userText(entry: EntryRecord): string {
+  const message = entry.model?.[0];
+  if (message?.role !== "user") return "";
+  if (typeof message.content === "string") return message.content;
+  return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+}
+
 /**
- * FR-I5: whether a user message follows the `propose_threads` result `toolCallId` in the history.
- * False when the proposal is not found.
+ * FR-I5, F1: whether the newest user message after the `propose_threads` result `toolCallId` is
+ * a clear yes. False when no user message follows the proposal or the proposal is not found.
  */
 export async function approvedAfter(
   tx: Tx,
@@ -93,7 +104,7 @@ export async function approvedAfter(
   toolCallId: string,
 ): Promise<boolean> {
   const found = await findNewest(tx, conversationId, (entry) => {
-    if (UserEntry.is(entry)) return true;
+    if (UserEntry.is(entry)) return isClearApproval(userText(entry));
     return toolResultOf(entry)?.toolCallId === toolCallId ? false : undefined;
   });
   return found === true;
@@ -137,7 +148,7 @@ export function createDriverTools({
     name: LAUNCH_PLAN_TOOL_NAME,
     description:
       "Launch a plan you proposed with propose_threads. Drivers only. Call it only after the " +
-      "user approved the plan in a message after your proposal.",
+      "user replied to your proposal with a clear yes; a reply asking for changes is not a yes.",
     parameters: parameters(LaunchPlanArgsSchema),
     // A rerun repeats the launch's requestId, which `launch` answers with the launched plan.
     replay: "safe",
@@ -165,11 +176,21 @@ export function createDriverTools({
       const outcome = await launch({ planId: plan.id, requestId });
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);
-      const row = projection().thread(threadId)?.doc;
+      // The stored row, not the projection: the launch's commit set `featureRootId` and counted
+      // the wave (`countWave`), and the projection may not have seen it yet.
+      const seed = projection().thread(threadId)?.doc;
+      if (seed === undefined) return failed(NOT_A_DRIVER);
+      const row = await api.commit(async (tx) => {
+        const doc = await tx.doc(ThreadDocs, threadId, seed);
+        return { featureRootId: doc.featureRootId, waves: doc.waves };
+      }, context);
+      if (row.featureRootId === undefined || row.waves === undefined || row.waves < 1) {
+        return failed(`Plan ${plan.id} launched, but the driver has no feature root or wave.`);
+      }
       const details: LaunchPlanResult = {
         planId: plan.id,
-        featureRootId: row?.featureRootId ?? row?.rootId ?? "",
-        wave: Math.max(1, row?.waves ?? 1),
+        featureRootId: row.featureRootId,
+        wave: row.waves,
         threadIds: outcome.plan.launched.threadIds,
       };
       return {

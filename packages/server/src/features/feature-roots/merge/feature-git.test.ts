@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -368,5 +369,75 @@ describe("cleanupFeature (FR-M4, FR-M5)", () => {
     expect(existsSync(node)).toBe(true);
     expect(existsSync(integration)).toBe(true);
     expect(branches()).toContain(FEATURE);
+  });
+});
+
+/** A `Git` that really spawns `file`, mapped the way `runGit` maps execFile's callback. */
+function spawnGit(file: string): Git {
+  return (cwd, args) =>
+    new Promise((done) => {
+      execFile(file, [...args], { cwd }, (error, stdout, stderr) => {
+        if (error === null) done({ kind: "ok", stdout });
+        else if (typeof error.code === "number")
+          done({ kind: "exit", exitCode: error.code, stderr: stderr.trim() });
+        else done({ kind: "failed", message: error.message });
+      });
+    });
+}
+
+describe("a git that never starts (F12)", () => {
+  it("reports a missing cwd as spawn ENOENT, not as a timeout", async () => {
+    await nodeBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    const result = await integrateNode({
+      repoPath: join(root, "missing"),
+      featureBranch: FEATURE,
+      nodeBranch: "pi-canopy/a-000001",
+      path: integration,
+    });
+    expect(result).toEqual({
+      kind: "failed",
+      message: expect.stringMatching(/^git worktree list .* failed: spawn git ENOENT$/),
+    });
+    expect(tip(FEATURE)).toBe(tip("main"));
+  });
+
+  it("reports a git binary that does not exist as spawn ENOENT", async () => {
+    const result = await finishIntegration({
+      path: repo.path,
+      git: spawnGit(join(root, "no-such-git")),
+    });
+    expect(result).toMatchObject({ kind: "failed", message: expect.stringContaining("ENOENT") });
+  });
+
+  it("reports a git binary that cannot run as spawn EACCES and leaves base alone", async () => {
+    const notExecutable = join(root, "git-no-exec");
+    await writeFile(notExecutable, "#!/bin/sh\n", { mode: 0o644 });
+    const before = tip("main");
+    const result = await mergeIntoBase({
+      repoPath: repo.path,
+      baseBranch: "main",
+      featureBranch: FEATURE,
+      tempPath: join(root, "data", "tmp-merge"),
+      git: spawnGit(notExecutable),
+    });
+    expect(result).toEqual({
+      kind: "failed",
+      message: expect.stringMatching(/failed: spawn .*git-no-exec EACCES$/),
+    });
+    expect(result).not.toHaveProperty("message", GIT_TIMED_OUT);
+    expect(tip("main")).toBe(before);
+  });
+
+  it("keeps the timeout message for a git killed by the timeout", async () => {
+    const killed: Git = (cwd) =>
+      new Promise((done) => {
+        execFile("sleep", ["5"], { cwd, timeout: 50, killSignal: "SIGKILL" }, (error) =>
+          done({ kind: "failed", message: error?.message ?? "no error" }),
+        );
+      });
+    expect(await finishIntegration({ path: repo.path, git: killed })).toEqual({
+      kind: "timeout",
+      message: GIT_TIMED_OUT,
+    });
   });
 });

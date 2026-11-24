@@ -18,6 +18,7 @@ import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings } from "../run-settings";
 import { isDriver } from "@/features/improve/start";
+import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 
 export function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;
@@ -132,8 +133,8 @@ function driverView(projection: ThreadProjection, thread: ProjectedThread): Driv
 
 /** A feature root's fields (FR-I6, FR-M3, FR-M4); undefined on every other root. */
 function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
+  if (!isFeatureRoot(doc)) return undefined;
   const { featureOf, featureBranch, mergeState = "none", mergeConflictFiles, cleanup } = doc;
-  if (featureOf === undefined || featureBranch === undefined) return undefined;
   return {
     of: featureOf,
     branch: featureBranch,

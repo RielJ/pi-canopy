@@ -9,8 +9,8 @@ import type { CatalogSkill } from "@/features/skills/catalog";
 
 export type DriverCatalog = {
   readonly skills: readonly { readonly name: string; readonly description: string }[];
-  /** Extensions have no description in detection; `id` is what nodes name. */
-  readonly extensions: readonly { readonly id: string }[];
+  /** `id` is what nodes name; `description` is detection's, when the extension has one. */
+  readonly extensions: readonly { readonly id: string; readonly description?: string }[];
 };
 
 /** The enabled subset of a project's detected skills and extensions. */
@@ -20,7 +20,7 @@ export function driverCatalog({
   settings,
 }: {
   skills: readonly Pick<CatalogSkill, "name" | "description" | "enabled">[];
-  extensions: readonly Pick<DetectedExtension, "id">[];
+  extensions: readonly Pick<DetectedExtension, "id" | "description">[];
   settings: Pick<EffectiveSettings, "isSkillEnabled" | "isExtensionEnabled">;
 }): DriverCatalog {
   return {
@@ -29,7 +29,10 @@ export function driverCatalog({
       .map(({ name, description }) => ({ name, description })),
     extensions: extensions
       .filter((extension) => settings.isExtensionEnabled(extension.id))
-      .map(({ id }) => ({ id })),
+      .map(({ id, description }) => ({
+        id,
+        ...(description === undefined ? {} : { description }),
+      })),
   };
 }
 

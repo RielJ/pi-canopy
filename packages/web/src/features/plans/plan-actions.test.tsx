@@ -1,6 +1,8 @@
+import { SyncProvider } from "@/features/sync/sync-provider";
+import { sampleData } from "@/mocks/fixtures";
 import { graphNode } from "@/mocks/graph-mock";
 import { createMockApi } from "@/mocks/handlers";
-import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
+import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -9,7 +11,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
 import type { ReactNode } from "react";
@@ -109,5 +111,46 @@ describe("PlanCardWithActions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
     await waitFor(() => expect(toast.info).toHaveBeenCalledWith("This plan was already launched"));
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("a thread parent outside a root route (F48)", () => {
+  const parentRow = (branch: string) =>
+    within(screen.getByRole("heading", { level: 4, name: branch }).closest("li")!);
+
+  it("reads the parent's title from the thread list when the graph lacks it", async () => {
+    const plan = pendingPlan({
+      branches: [
+        planBranch({ key: "b1", parent: { kind: "thread", threadId: "t-auth" } }),
+        planBranch({ key: "b2", parent: { kind: "thread", threadId: "t-gone" } }),
+      ],
+    });
+    // The sample threads, but no graph for the plan's thread: the route has no root.
+    const mock = createMockApi({
+      signedIn: true,
+      ...sampleData(Date.now()),
+      threadPlans: { [plan.threadId]: [plan] },
+    });
+    server = setupServer(...mock.handlers);
+    server.listen({ onUnhandledFrame: "error" });
+
+    const router = createRouter({
+      routeTree: createRootRoute({ component: () => <PlanCardWithActions plan={plan} /> }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SyncProvider>
+          <RouterProvider router={router} />
+        </SyncProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("region", { name: "Plan" });
+
+    expect(
+      await parentRow("Branch b1").findByText("Cookie sessions with better-auth one-time tokens"),
+    ).toBeInTheDocument();
+    // A thread neither source knows (deleted, or another project's) keeps the fallback.
+    expect(parentRow("Branch b2").getByText("another thread")).toBeInTheDocument();
   });
 });

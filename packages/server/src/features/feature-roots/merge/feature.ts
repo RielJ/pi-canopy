@@ -59,7 +59,12 @@ function failureResponse(failure: FeatureMergeFailure): Response {
   if (failure.kind === "not_found")
     return apiErrorResponse({ status: 404, code: "not_found", message: failure.message });
   if (failure.kind === "refused")
-    return apiErrorResponse({ status: 409, code: "conflict", message: failure.message });
+    return apiErrorResponse({
+      status: 409,
+      code: "conflict",
+      message: failure.message,
+      ...(failure.files === undefined ? {} : { details: { files: [...failure.files] } }),
+    });
   return apiErrorResponse({ status: 500, code: "internal", message: failure.message });
 }
 

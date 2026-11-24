@@ -14,7 +14,12 @@ import { PlanLaunchSchema } from "@pi-canopy/shared/threads/plan";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { answer, createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
-import { bootDriverServer, conversationOf, type DriverServer } from "./testing/driver-server";
+import {
+  bootDriverServer,
+  conversationOf,
+  type DriverServer,
+  featureNodes,
+} from "./testing/driver-server";
 
 const ctx = BACKGROUND_CONTEXT;
 const CHILD = fileURLToPath(new URL("./testing/launch-crash-child.ts", import.meta.url));
@@ -88,7 +93,7 @@ describe("launch_plan crash rerun (AC-I2)", () => {
       const plans = booted.threads.plans();
       await plans.ready();
       expect(plans.get(planId)).toMatchObject({ state: "launched", launched: launch });
-      const children = projection.threads().filter((t) => t.doc.parentId === driverId);
+      const children = featureNodes(booted, driverId);
       expect(children.map((t) => t.id).sort()).toEqual(Object.values(launch.threadIds).sort());
 
       const list = (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;

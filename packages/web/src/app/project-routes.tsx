@@ -7,14 +7,7 @@ import {
 } from "@/features/projects/active-project";
 import { useProjects, useTouchProject } from "@/features/projects/queries";
 import { Button } from "@/components/ui/button";
-import {
-  getRouteApi,
-  Link,
-  Outlet,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { getRouteApi, Link, Outlet, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RoutePending } from "./route-pending";
 
@@ -33,16 +26,22 @@ export function projectHref(projectId: string, pathname: string, searchStr: stri
 export function ProjectRedirect() {
   const projects = useProjects();
   const { pathname, searchStr } = useLocation();
-  const navigate = useNavigate();
   const { history } = useRouter();
   const [addOpen, setAddOpen] = useState(true);
+  // Set once the list loads empty. Add project then lists the new project before its setup step,
+  // so the redirect waits for the dialog to close (F29).
+  const [firstRun, setFirstRun] = useState(false);
+  if (!firstRun && projects.data?.length === 0) setFirstRun(true);
+  const [addedId, setAddedId] = useState<string>();
   // An unknown path under `/p/` is not a legacy path: prefixing it again would never end.
   const legacy = !pathname.startsWith("/p/");
-  const start =
-    projects.data === undefined || !legacy
+  const startId =
+    addedId ??
+    (projects.data === undefined || (firstRun && addOpen)
       ? undefined
-      : pickStartProject(projects.data, readLastProjectId());
-  const target = start === undefined ? undefined : projectHref(start.id, pathname, searchStr);
+      : pickStartProject(projects.data, readLastProjectId())?.id);
+  const target =
+    startId === undefined || !legacy ? undefined : projectHref(startId, pathname, searchStr);
 
   useEffect(() => {
     // `navigate({ to })` needs a typed route; the legacy path is only known as text.
@@ -67,36 +66,35 @@ export function ProjectRedirect() {
         A project is a git repository on this machine. Every chat and build runs inside one.
       </p>
       <Button onClick={() => setAddOpen(true)}>Add project</Button>
-      <AddProjectDialog
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdded={(projectId) =>
-          void navigate({ to: "/p/$projectId", params: { projectId }, replace: true })
-        }
-      />
+      <AddProjectDialog open={addOpen} onOpenChange={setAddOpen} onAdded={setAddedId} />
     </div>
   );
 }
 
 /**
  * `/p/$projectId`: remembers the project as this device's last one and bumps its `lastUsedAt`
- * (FR-U4), then renders the page. An unknown id shows a way back instead of empty pages.
+ * (FR-U4), then renders the page. An unknown id shows a way back instead of empty pages. A root
+ * link waits until the root is known to belong here (AC-P1), so another project's root never shows
+ * under this one.
  */
 export function ProjectLayout() {
   const { projectId } = projectRoute.useParams();
   const projects = useProjects();
   const { mutate: touch } = useTouchProject();
-  useWrongProjectRedirect(projectId);
+  const rootBelongsHere = useWrongProjectRedirect(projectId);
 
   const known = projects.data?.some((project) => project.id === projectId);
 
   useEffect(() => {
-    // Only a project that exists becomes the start project, so `/` never loops back here.
-    if (known !== true) return;
+    // Only a project that exists becomes the start project, so `/` never loops back here; a root
+    // link that is moving to its own project does not count as a visit.
+    if (known !== true || !rootBelongsHere) return;
     writeLastProjectId(projectId);
     touch(projectId);
-  }, [known, projectId, touch]);
+  }, [known, rootBelongsHere, projectId, touch]);
 
+  // Before Project not found: a root link under a removed project still moves to the root's own.
+  if (!rootBelongsHere) return <RoutePending />;
   if (known === false) return <NotFound title="Project not found" />;
   return <Outlet />;
 }

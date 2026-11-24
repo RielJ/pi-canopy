@@ -2,7 +2,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { SyncStatus } from "@/features/sync/sync-client";
 import { cn } from "@/lib/utils";
 import type { StatusView } from "@pi-canopy/shared/projects/status-view";
-import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -27,8 +26,6 @@ export interface StatusCardProps {
   onOpenSwitcher: () => void;
   syncStatus: SyncStatus;
   status: { data: StatusView | undefined; isError: boolean };
-  model: ModelRef | undefined;
-  modelPending: boolean;
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -64,16 +61,10 @@ function Pending({ failed }: { failed: boolean }) {
 
 /**
  * The status card (FR-U1): Project (opens the switcher), Server (the sync socket), Runs, Queue,
- * Version and Model. `/status` is polled only while the menu is open.
+ * Version and Model, all but the first two from `/status`. `/status` is polled only while the menu
+ * is open.
  */
-export function StatusCard({
-  projectName,
-  onOpenSwitcher,
-  syncStatus,
-  status,
-  model,
-  modelPending,
-}: StatusCardProps) {
+export function StatusCard({ projectName, onOpenSwitcher, syncStatus, status }: StatusCardProps) {
   const data = status.data;
   return (
     <dl className="flex flex-col rounded-lg bg-muted/50 px-3 py-2 text-sm">
@@ -105,7 +96,11 @@ export function StatusCard({
         {data === undefined ? <Pending failed={status.isError} /> : <Mono>{data.commit}</Mono>}
       </Row>
       <Row label="Model">
-        {modelPending ? <Skeleton className="h-4 w-24" /> : <Mono>{modelText(model)}</Mono>}
+        {data === undefined ? (
+          <Pending failed={status.isError} />
+        ) : (
+          <Mono>{modelText(data.model)}</Mono>
+        )}
       </Row>
     </dl>
   );

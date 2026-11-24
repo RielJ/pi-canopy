@@ -118,9 +118,12 @@ export const ApiErrorSchema = z.object({
     candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
     /** `project_busy` only: the threads that block the removal. */
     liveThreads: z.array(LiveThreadRefSchema).optional(),
+    /** Structured facts behind the message (F42); `files`: repo-relative paths still unmerged. */
+    details: z.object({ files: z.array(z.string()).optional() }).optional(),
   }),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+export type ApiErrorDetails = NonNullable<ApiError["error"]["details"]>;
 
 // ---- projects (loop factory FR-P1–P10, FR-U1) ----
 
@@ -188,8 +191,7 @@ export type StopAllProjectResponse = z.infer<typeof StopAllProjectResponseSchema
 
 /**
  * POST /projects/:id/improve (FR-I1, FR-I2): creates the project's Improve root on first use, then
- * a Discuss driver thread from `text` and `images`. Replaces `POST /improve`. Response:
- * `CreatedThreadResponse`.
+ * a Discuss driver thread from `text` and `images`. Response: `CreatedThreadResponse`.
  */
 export const StartProjectImproveRequestSchema = z
   .object({
@@ -247,7 +249,10 @@ export const BrowseFsResponseSchema = z.object({
 });
 export type BrowseFsResponse = z.infer<typeof BrowseFsResponseSchema>;
 
-/** POST /fs/git-init: `git init` an existing folder under the browse roots. */
+/**
+ * POST /fs/git-init: `git init` a folder under the browse roots. A missing folder is created first,
+ * with any missing parent folders.
+ */
 export const GitInitRequestSchema = z.object({
   requestId: RequestIdSchema,
   path: AbsolutePathSchema,
@@ -338,40 +343,6 @@ export type CreateRootRequest = z.infer<typeof CreateRootRequestSchema>;
 /** M1. POST /roots response. */
 export const CreateRootResponseSchema = z.object({ root: RootSummarySchema });
 export type CreateRootResponse = z.infer<typeof CreateRootResponseSchema>;
-
-// ---- improve (W13) ----
-// @deprecated: the three /improve routes give way to `POST /projects/:id/improve` (loop factory
-// FR-I1). The server removes them in LF wave 2.
-
-/** W13. GET /improve. `repoPath` is null when unset and the server is not in a git checkout. */
-export const ImproveStateResponseSchema = z.object({
-  repoPath: z.string().nullable(),
-  /** Null until the first Start creates the Improve root. */
-  rootId: z.string().nullable(),
-});
-export type ImproveStateResponse = z.infer<typeof ImproveStateResponseSchema>;
-
-/** W13.2. PUT /improve/config. Validated like `POST /roots` (FR-1); saved to `improve.repoPath`. */
-export const ImproveConfigRequestSchema = z.object({
-  requestId: RequestIdSchema,
-  repoPath: z.string().startsWith("/", { message: "repoPath must be absolute" }),
-});
-export type ImproveConfigRequest = z.infer<typeof ImproveConfigRequestSchema>;
-
-/**
- * W13.3. POST /improve. Creates the Improve root if needed, then a side quest of its HEAD titled
- * with the first line of `text` (cut to 80 characters), whose brief and first message are the
- * full text with the images. `mode` defaults to `build`. Response: `CreatedThreadResponse`.
- */
-export const StartImproveRequestSchema = z
-  .object({
-    requestId: RequestIdSchema,
-    text: z.string().trim().default(""),
-    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
-    mode: ThreadModeSchema.default("build"),
-  })
-  .refine((b) => b.text.length > 0, { message: "Describe the change", path: ["text"] });
-export type StartImproveRequest = z.infer<typeof StartImproveRequestSchema>;
 
 // ---- threads ----
 
@@ -1024,29 +995,6 @@ export const apiRoutes = {
     params: PlanParamsSchema,
     body: RestorePlanRequestSchema,
     response: PlanResponseSchema,
-  },
-  /** @deprecated Use `listProjects`; removed in LF wave 2. */
-  improveState: {
-    milestone: "later",
-    method: "GET",
-    path: "/improve",
-    response: ImproveStateResponseSchema,
-  },
-  /** @deprecated Use `putProjectSettings`; removed in LF wave 2. */
-  improveConfig: {
-    milestone: "later",
-    method: "PUT",
-    path: "/improve/config",
-    body: ImproveConfigRequestSchema,
-    response: ImproveStateResponseSchema,
-  },
-  /** @deprecated Use `startProjectImprove`; removed in LF wave 2. */
-  startImprove: {
-    milestone: "later",
-    method: "POST",
-    path: "/improve",
-    body: StartImproveRequestSchema,
-    response: CreatedThreadResponseSchema,
   },
   // ---- loop factory: projects, settings, status, folder browser ----
   listProjects: {

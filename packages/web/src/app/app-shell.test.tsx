@@ -73,9 +73,8 @@ describe("the header nav", () => {
 
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
     expect(await currentNavLinks("/p/p-canopy/settings")).toEqual([]);
-    // The app header is the first banner; the settings page may render its own.
-    const [header] = screen.getAllByRole("banner");
-    expect(header?.querySelector("span.text-lg")?.textContent).toBe("Settings");
+    // The app header is named by its title, so other banners on the page cannot match.
+    expect(screen.getByRole("banner", { name: "Settings" })).toBeInTheDocument();
   });
 });
 

@@ -80,6 +80,7 @@ function rootDoc(): ThreadDoc {
     parentId: null,
     title: "OAuth",
     repo: { path: repo.path, baseBranch: "main", baseSha: tip("main") },
+    featureOf: "driver",
     featureBranch: FEATURE,
   } as unknown as ThreadDoc;
 }

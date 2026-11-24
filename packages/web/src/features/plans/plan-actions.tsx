@@ -1,11 +1,12 @@
 import { Button } from "@/components/ui/button";
+import { useThreads } from "@/features/chat-list/queries";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import type { GraphNode, PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
 import { useParams } from "@tanstack/react-router";
 import { PencilIcon, Undo2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LaunchButton } from "./launch-button";
-import { PlanCard } from "./plan-card";
+import { type NamedThread, PlanCard } from "./plan-card";
 import { type DependencyThread, PlanEditor } from "./plan-editor";
 import { useDiscardPlan, useRestorePlan } from "./plan-queries";
 
@@ -78,7 +79,33 @@ function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () 
   );
 }
 
-/** The pending card, with the root's live threads so a thread parent reads by title (FR-I4). */
+/**
+ * The plan's thread parents by title: the root's live graph first, then the thread list for a
+ * parent the graph lacks. Outside a root route (the Improve chat) the graph is the plan thread's
+ * own, so without the list every parent read "another thread" (F48).
+ */
+function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {
+  const { rootId = plan.threadId } = useParams({ strict: false });
+  const live = useLiveThreads(rootId, plan.threadId);
+  const { data: listed } = useThreads(false);
+  return useMemo(() => {
+    const named = new Set(live.map((thread) => thread.id));
+    const missing = new Set(
+      plan.branches.flatMap((branch) =>
+        branch.parent?.kind === "thread" && !named.has(branch.parent.threadId)
+          ? [branch.parent.threadId]
+          : [],
+      ),
+    );
+    if (missing.size === 0 || listed === undefined) return live;
+    const fromList = listed
+      .filter((item) => missing.has(item.id))
+      .map((item) => ({ id: item.id, title: item.title }));
+    return [...live, ...fromList];
+  }, [live, listed, plan.branches]);
+}
+
+/** The pending card, with its thread parents named by title (FR-I4). */
 function PendingCardWithThreadParents({
   plan,
   onEdit,
@@ -86,8 +113,7 @@ function PendingCardWithThreadParents({
   plan: PendingPlanView;
   onEdit: () => void;
 }) {
-  const { rootId = plan.threadId } = useParams({ strict: false });
-  const threads = useLiveThreads(rootId, plan.threadId);
+  const threads = useParentThreads(plan);
   return (
     <PlanCard
       plan={plan}

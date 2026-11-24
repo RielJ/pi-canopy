@@ -12,6 +12,7 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
+import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import {
   createScopedThreads,
@@ -28,7 +29,7 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import { createDriverProposeCheck, renderDriverSection } from "./driver/driver";
 import { createImproveFeature } from "./feature";
-import { isDriver } from "./start";
+import { improveTitle, isDriver } from "./start";
 
 const StartResponseSchema = CreatedThreadResponseSchema.extend({ rootId: z.string() });
 
@@ -56,7 +57,7 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-async function boot(): Promise<Booted> {
+async function boot(enabledExtensions?: EnabledExtensions): Promise<Booted> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
   await writeJson(join(agentDir, "settings.json"), {
@@ -79,7 +80,12 @@ async function boot(): Promise<Booted> {
       threads,
       projects,
       runs,
-      createImproveFeature({ threads, runs, projects: () => projects.service() }),
+      createImproveFeature({
+        threads,
+        runs,
+        projects: () => projects.service(),
+        ...(enabledExtensions === undefined ? {} : { enabledExtensions }),
+      }),
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,
@@ -97,7 +103,66 @@ async function start(booted: Booted, projectId: string, body: object, status = 2
   return StartResponseSchema.parse(res.json);
 }
 
+describe("improveTitle", () => {
+  it("keeps the first line, cut to 80 characters", () => {
+    expect(improveTitle("  Fix the toolbar  \nmore detail")).toBe("Fix the toolbar");
+    expect(improveTitle("x".repeat(100))).toBe("x".repeat(80));
+  });
+});
+
+describe("the removed W13 routes (F6)", () => {
+  it("boots with an old improve.repoPath key and serves no /improve route", async () => {
+    await writeJson(join(dir, "config", "config.json"), { improve: { repoPath: dir } });
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    expect((await callApi(booted, "GET", "/improve")).status).toBe(404);
+    expect((await callApi(booted, "PUT", "/improve/config", { repoPath: dir })).status).toBe(404);
+    const old = await callApi(booted, "POST", "/improve", { requestId: "o-1", text: "Hi" });
+    expect(old.status).toBe(404);
+    expect(booted.threads.projection().threads()).toEqual([]);
+
+    const started = await start(booted, project.id, { requestId: "s-1", text: "Dark mode" });
+    expect(booted.threads.projection().thread(started.threadId)?.doc.mode).toBe("discuss");
+  }, 30_000);
+});
+
 describe("POST /projects/:id/improve", () => {
+  it("fixes the driver's skills and extensions when it is created (F4, FR-E8)", async () => {
+    provider.enqueue(answer("noted"));
+    const switches = new Map<string, string[]>();
+    const booted = await boot(async (projectId) => switches.get(projectId) ?? []);
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    switches.set(project.id, ["lint-guard", "notify"]);
+    const started = await start(booted, project.id, { requestId: "e-1", text: "Dark mode" });
+    switches.set(project.id, ["other"]);
+
+    const driver = booted.threads.projection().thread(started.threadId)?.doc;
+    expect(driver?.skills).toEqual({ picked: [], runFirst: [] });
+    expect(driver?.extensions).toEqual(["lint-guard", "notify"]);
+  }, 30_000);
+
+  it("two concurrent first Starts in a project make one root", async () => {
+    provider.enqueue(answer("a"), answer("b"));
+    const booted = await boot();
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    const [a, b] = await Promise.all([
+      start(booted, project.id, { requestId: "c-1", text: "One" }),
+      start(booted, project.id, { requestId: "c-2", text: "Two" }),
+    ]);
+    expect(a.rootId).toBe(b.rootId);
+    expect(a.threadId).not.toBe(b.threadId);
+  }, 30_000);
+
   it("creates a Discuss driver in each project's own Improve root (AC-I1)", async () => {
     provider.enqueue(answer("noted"), answer("noted"), answer("noted"));
     const booted = await boot();

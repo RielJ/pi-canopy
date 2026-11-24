@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelRefSchema } from "../threads/run-settings";
 
 /**
  * The ⋯ menu status card (loop factory spec FR-U1, FR-Q3): `GET /status?projectId=`. The Server row
@@ -17,5 +18,11 @@ export const StatusViewSchema = z.object({
   globalRunning: z.int().min(0),
   /** Queue row: the global build cap. */
   globalCap: z.int().min(1),
+  /**
+   * Model row: the model a new run in the project starts with (project settings, then global
+   * settings, then the pi CLI default). Absent when none of them names one. Optional so an older
+   * server or mock still parses.
+   */
+  model: ModelRefSchema.optional(),
 });
 export type StatusView = z.infer<typeof StatusViewSchema>;
