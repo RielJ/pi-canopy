@@ -55,6 +55,8 @@ export interface MockApiOptions {
   splitMs?: number;
   /** How many of the next splits fail, to show the failed card and Retry. Default 0. */
   splitFailures?: number;
+  /** How long a Complete's summary turn takes, in ms. Default 0: Done at once. */
+  completeMs?: number;
   /** Done threads' summaries by thread id: fork rows' Summary and what a pull copies. */
   summaries?: Record<string, string>;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
@@ -162,6 +164,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     forkCalls: [],
     splitMs: options.splitMs ?? 1_500,
     splitFailures: options.splitFailures ?? 0,
+    completeMs: options.completeMs ?? 0,
     summaries: { ...options.summaries },
     pulls: [],
   };
@@ -394,6 +397,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       wait,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+      pushGraph: (rootId) => pushRootGraph(rootId),
     }),
 
     // Pull a Done thread's summary (W10.2).

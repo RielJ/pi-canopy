@@ -50,6 +50,8 @@ export interface ForkMockState {
   splitMs: number;
   /** How many of the next splits fail; each failure counts it down. */
   splitFailures: number;
+  /** How long a completion's summary turn takes, in ms; the branch shows Completing… meanwhile. */
+  completeMs: number;
   /** Done threads' summaries by thread id: a branch row's Summary (W10.5). */
   summaries: Record<string, string>;
 }
@@ -154,10 +156,13 @@ export function forkHandlers({
   state,
   wait,
   broadcast,
+  pushGraph,
 }: {
   state: ForkMockState;
   wait: () => Promise<unknown>;
   broadcast: (threadId: string, frame: unknown) => void;
+  /** Resends a root's graph, as the server pushes every status change to it. */
+  pushGraph: (rootId: string) => void;
 }): AnyHandler[] {
   const created = new Map<string, string>();
   /** Split request ids already accepted: a replay is acknowledged and changes nothing. */
@@ -189,6 +194,8 @@ export function forkHandlers({
       const { completion: _settled, ...rest } = thread;
       return { ...rest, status, lifecycle, lastActivityAt: Date.now() };
     });
+    const rootId = state.threads.find((thread) => thread.id === threadId)?.rootId;
+    if (rootId !== undefined) pushGraph(rootId);
   };
 
   const groupOf = (branchId: string) =>
@@ -391,7 +398,7 @@ export function forkHandlers({
       return HttpResponse.json(AckResponseSchema.parse({ ok: true }));
     }),
 
-    // The mock settles a completion at once; the server runs a summary turn first (§12.3).
+    // The server runs a summary turn first (§12.3); the mock settles after `completeMs`.
     http.post("/api/threads/:id/complete", async ({ request, params }) => {
       await wait();
       const body = CompleteRequestSchema.safeParse(await request.json());
@@ -399,9 +406,16 @@ export function forkHandlers({
       const threadId = String(params.id);
       state.forkCalls.push({ route: "complete", id: threadId, body: body.data });
       const group = groupOf(threadId);
-      setStatus(threadId, { kind: "done" }, "completed");
-      settleGroups();
-      if (group !== undefined) pushForks(group.parentId);
+      const finish = () => {
+        setStatus(threadId, { kind: "done" }, "completed");
+        settleGroups();
+        if (group !== undefined) pushForks(group.parentId);
+      };
+      if (state.completeMs > 0) {
+        setStatus(threadId, { kind: "completing" }, "active");
+        if (group !== undefined) pushForks(group.parentId);
+        setTimeout(finish, state.completeMs);
+      } else finish();
       return HttpResponse.json({ ok: true });
     }),
 
