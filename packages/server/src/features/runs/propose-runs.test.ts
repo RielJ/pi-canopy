@@ -157,6 +157,50 @@ describe("propose_threads (FR-15)", () => {
     expect(plan?.branches[0]?.dependsOn).toEqual([{ kind: "thread", threadId: existingId }]);
   });
 
+  it("stores a thread parent's title in the plan (F48)", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("root answer"));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: "root",
+      title: "Root",
+      repoPath: repo.path,
+      message: "start",
+    });
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    await waitIdle(booted, rootId);
+    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: "fork-existing",
+      title: "Existing",
+    });
+    const existingId = CreatedThreadResponseSchema.parse(fork.json).threadId;
+
+    provider.enqueue(
+      callTools(
+        toolCall(PROPOSE_THREADS_TOOL_NAME, {
+          threads: [
+            {
+              title: "Under",
+              brief: "u",
+              mode: "discuss",
+              parent: { kind: "thread", threadId: existingId },
+            },
+          ],
+        }),
+      ),
+      answer("proposed"),
+    );
+    await callApi(booted, "POST", `/threads/${rootId}/messages`, { requestId: "m", text: "go" });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(3));
+    await waitIdle(booted, rootId);
+    const [plan] = booted.threads.plans().list(rootId);
+    expect(plan?.branches[0]?.parent).toEqual({
+      kind: "thread",
+      threadId: existingId,
+      title: "Existing",
+    });
+  });
+
   it("returns the plan id and branch keys in the tool result details", async () => {
     const booted = await boot();
     const rootId = await rootProposing(booted, {

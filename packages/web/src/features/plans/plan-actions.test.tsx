@@ -126,26 +126,7 @@ describe("a thread parent outside a root route (F48)", () => {
       ],
     });
     // The sample threads, but no graph for the plan's thread: the route has no root.
-    const mock = createMockApi({
-      signedIn: true,
-      ...sampleData(Date.now()),
-      threadPlans: { [plan.threadId]: [plan] },
-    });
-    server = setupServer(...mock.handlers);
-    server.listen({ onUnhandledFrame: "error" });
-
-    const router = createRouter({
-      routeTree: createRootRoute({ component: () => <PlanCardWithActions plan={plan} /> }),
-      history: createMemoryHistory({ initialEntries: ["/"] }),
-    });
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <SyncProvider>
-          <RouterProvider router={router} />
-        </SyncProvider>
-      </QueryClientProvider>,
-    );
-    await screen.findByRole("region", { name: "Plan" });
+    await renderOutsideRoot(plan, { withThreads: true });
 
     expect(
       await parentRow("Branch b1").findByText("Cookie sessions with better-auth one-time tokens"),
@@ -153,4 +134,43 @@ describe("a thread parent outside a root route (F48)", () => {
     // A thread neither source knows (deleted, or another project's) keeps the fallback.
     expect(parentRow("Branch b2").getByText("another thread")).toBeInTheDocument();
   });
+
+  it("shows the title stored in the plan with no graph and no thread list", async () => {
+    const plan = pendingPlan({
+      branches: [
+        planBranch({
+          key: "b1",
+          parent: { kind: "thread", threadId: "t-other-project", title: "Billing export" },
+        }),
+      ],
+    });
+    await renderOutsideRoot(plan, { withThreads: false });
+
+    expect(parentRow("Branch b1").getByText("Billing export")).toBeInTheDocument();
+    expect(screen.queryByText("another thread")).not.toBeInTheDocument();
+  });
 });
+
+/** The card outside a root route (no graph), with or without the sample thread list. */
+async function renderOutsideRoot(plan: PlanView, { withThreads }: { withThreads: boolean }) {
+  const mock = createMockApi({
+    signedIn: true,
+    ...(withThreads ? sampleData(Date.now()) : {}),
+    threadPlans: { [plan.threadId]: [plan] },
+  });
+  server = setupServer(...mock.handlers);
+  server.listen({ onUnhandledFrame: "error" });
+
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <PlanCardWithActions plan={plan} /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SyncProvider>
+        <RouterProvider router={router} />
+      </SyncProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("region", { name: "Plan" });
+}

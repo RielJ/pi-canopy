@@ -36,6 +36,7 @@ import {
   PlanBranchesSchema,
   planBranchKey,
   type PlanDependency,
+  type PlanParent,
 } from "@pi-canopy/shared/threads/plan";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
@@ -298,6 +299,31 @@ export function proposalBranches(input: {
 }
 
 /**
+ * Pure, F48: `branches` with each `thread` parent's `title` set from `titleOf`, the server's thread
+ * list, so the plan card can name the parent after it is deleted or from another project. A title
+ * the model sent is replaced; one for a thread `titleOf` does not know, or an empty one, is dropped.
+ */
+export function withParentTitles({
+  branches,
+  titleOf,
+}: {
+  readonly branches: readonly PlanBranch[];
+  readonly titleOf: (threadId: string) => string | undefined;
+}): PlanBranch[] {
+  return branches.map((branch) => {
+    if (branch.parent?.kind !== "thread") return branch;
+    const { threadId } = branch.parent;
+    const title = titleOf(threadId);
+    // An empty title would fail `PlanParentSchema`; store none instead.
+    const parent: PlanParent =
+      title === undefined || title === ""
+        ? { kind: "thread", threadId }
+        : { kind: "thread", threadId, title };
+    return { ...branch, parent };
+  });
+}
+
+/**
  * A caller-specific check of a built plan (FR-I4: drivers validate against their project).
  * Returns the failure message, naming the bad node, or null when the plan may be written.
  */
@@ -344,7 +370,11 @@ export function createProposePlan({
       });
       const built = proposalBranches({ threads, siblings });
       if (!built.ok) return built;
-      const refusal = await check?.()?.({ callerId, branches: built.branches });
+      const branches = withParentTitles({
+        branches: built.branches,
+        titleOf: (id) => projection.thread(id)?.doc.title,
+      });
+      const refusal = await check?.()?.({ callerId, branches });
       if (refusal !== undefined && refusal !== null) return { ok: false, message: refusal };
       const created = now();
       plan = await plans.create({
@@ -352,7 +382,7 @@ export function createProposePlan({
         threadId: callerId,
         toolCallId,
         taskId,
-        branches: built.branches,
+        branches,
         state: "pending",
         createdAt: created,
         updatedAt: created,
