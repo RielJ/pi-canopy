@@ -38,9 +38,9 @@ afterEach(() => {
   resize = undefined;
 });
 
-function List({ nav }: { nav: TranscriptNav }) {
+function List({ nav, scroller = null }: { nav: TranscriptNav; scroller?: HTMLElement | null }) {
   const list = useRef<HTMLDivElement>(null);
-  useWindowFollow(list, nav);
+  useWindowFollow(list, nav, scroller);
   return (
     <>
       <header data-testid="header" />
@@ -109,5 +109,61 @@ describe("useWindowFollow", () => {
     boxes.set("h-1", { top: 70, bottom: 90 });
     scrollTo(2000);
     expect(nav.store.getState()).toMatchObject({ topRow: 5, headingsAbove: 2 });
+  });
+});
+
+describe("useWindowFollow in the chat card (lg+)", () => {
+  /** The card: its view is 100..900 in the viewport; it scrolls 4000 px of content. */
+  function card(): HTMLElement {
+    const element = document.createElement("div");
+    element.dataset.testid = "card";
+    document.body.append(element);
+    boxes.set("card", { top: 100, bottom: 900 });
+    Object.defineProperty(element, "scrollHeight", { configurable: true, value: 4000 });
+    Object.defineProperty(element, "clientHeight", { configurable: true, value: 800 });
+    return element;
+  }
+
+  function scrollCard(scroller: HTMLElement, listBottom: number) {
+    boxes.set("list", { top: listBottom - 2000, bottom: listBottom });
+    act(() => scroller.dispatchEvent(new Event("scroll")));
+  }
+
+  afterEach(() => document.body.replaceChildren());
+
+  it("takes the card's bottom on resize while the list's end shows in it, never the window's", () => {
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const scroller = card();
+    render(<List nav={createTranscriptNav()} scroller={scroller} />);
+
+    // The list ends above the pinned composer, inside the card's view: stuck.
+    scrollCard(scroller, 820);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(4000 - 800);
+
+    // Scrolled up: the list ends far below the card's bottom edge.
+    scroller.scrollTop = 1000;
+    scrollCard(scroller, 1600);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(1000);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
+  it("ignores the window's scroll and reads the top row under the card's top edge", () => {
+    const nav = createTranscriptNav();
+    const scroller = card();
+    render(<List nav={nav} scroller={scroller} />);
+    // The app header ends at 56, the card's view at 100: row 4 ends between them.
+    boxes.set("header", { top: 0, bottom: 56 });
+    boxes.set("row-4", { top: -500, bottom: 80 });
+    boxes.set("row-5", { top: 80, bottom: 1000 });
+    boxes.set("h-0", { top: 300, bottom: 320 });
+
+    boxes.set("list", { top: -1000, bottom: 1000 });
+    act(() => window.dispatchEvent(new Event("scroll")));
+    expect(nav.store.getState()).toEqual({ topRow: 0, headingsAbove: 0, atBottom: true });
+
+    scrollCard(scroller, 1000);
+    expect(nav.store.getState()).toEqual({ topRow: 5, headingsAbove: 0, atBottom: false });
   });
 });

@@ -60,6 +60,50 @@ describe("createTranscriptNav", () => {
     expect(scroll).toHaveBeenLastCalledWith({ top: 640 + 1000 - 20 - 8 });
   });
 
+  it("scrolls the chat card, not the window, once a card scroller is attached (lg+)", () => {
+    render(
+      <>
+        <header data-testid="header" />
+        <div data-testid="card">
+          <div data-row-key="m2">
+            <div className="chat-markdown">
+              <h2 data-testid="h-0">Plan</h2>
+            </div>
+          </div>
+        </div>
+      </>,
+    );
+    const card = document.querySelector<HTMLElement>("[data-testid=card]");
+    if (card === null) throw new Error("no card");
+    // The card's view starts at 72; it is scrolled 300 px of its 5000.
+    boxes.set("card", 72);
+    boxes.set("h-0", 640);
+    card.scrollTop = 300;
+    Object.defineProperty(card, "scrollHeight", { configurable: true, value: 5000 });
+    Object.defineProperty(card, "clientHeight", { configurable: true, value: 800 });
+    const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const scrollToIndex = vi.fn<VirtuosoHandle["scrollToIndex"]>();
+    const nav = createTranscriptNav();
+    nav.attach({
+      autoscrollToBottom: vi.fn<VirtuosoHandle["autoscrollToBottom"]>(),
+      getState: vi.fn<VirtuosoHandle["getState"]>(),
+      scrollBy: vi.fn<VirtuosoHandle["scrollBy"]>(),
+      scrollIntoView: vi.fn<VirtuosoHandle["scrollIntoView"]>(),
+      scrollTo: vi.fn<VirtuosoHandle["scrollTo"]>(),
+      scrollToIndex,
+    });
+    nav.attachScroller(card);
+
+    nav.scrollToHeading({ row: 1, key: "m2", index: 0 });
+    // The card's top edge is the view's top: no app-header offset.
+    expect(scrollToIndex).toHaveBeenCalledWith(expect.objectContaining({ index: 1, offset: 0 }));
+    expect(card.scrollTop).toBe(640 - 72 + 300 - 8);
+
+    nav.scrollToLatest();
+    expect(card.scrollTop).toBe(5000 - 800);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it("scrolls by row index when activity groups hold several rows (FR-30a)", () => {
     const scrollToIndex = vi.fn<VirtuosoHandle["scrollToIndex"]>();
     const handle: VirtuosoHandle = {

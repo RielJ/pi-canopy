@@ -42,6 +42,19 @@ describe("planScrollTop", () => {
     expect(planScrollTop(placed("div", { top: 4, bottom: 60 }))).toBe(0);
     expect(planScrollTop(placed("div", { top: 900, bottom: 960 }))).toBe(156);
   });
+
+  it("puts the card's top 8px below the chat card's top edge when the card scrolls (lg+)", () => {
+    placed("header", { top: 0, bottom: 56 });
+    const scroller = placed("div", { top: 73, bottom: 884 });
+    scroller.scrollTop = 3000;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 6000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 811 });
+    const card = placed("div", { top: -1200, bottom: -900 });
+    // The window's scroll and the app header play no part: 3000 - 1200 - 73 - 8.
+    page({ scrollY: 500, scrollHeight: 900 });
+    expect(planScrollTop(card, scroller)).toBe(1719);
+    expect(planScrollTop(placed("div", { top: 9000, bottom: 9100 }), scroller)).toBe(6000 - 811);
+  });
 });
 
 describe("usePlanAnchor", () => {
@@ -62,6 +75,28 @@ describe("usePlanAnchor", () => {
 
     vi.advanceTimersToNextFrame();
     expect(scrollTo).toHaveBeenCalledWith({ top: 5156 - 4000 - 56 - 8 });
+  });
+
+  it("aligns the card in the chat card's scroll, not the window's, from lg up", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    placed("header", { top: 0, bottom: 56 });
+    const scroller = placed("div", { top: 73, bottom: 884 });
+    scroller.scrollTop = 5189;
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 6000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 811 });
+    placed("div", { top: -4000, bottom: -3700 }, planAnchorId("p1"));
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const nav: TranscriptNav = {
+      ...createTranscriptNav(),
+      scrollToRow: vi.fn<(row: number) => void>(),
+    };
+    const plans = [{ id: "p1", toolCallId: "c2" }] as unknown as PlanView[];
+    const rows = [assistant("a", ["c1"]), assistant("b", ["c2"])];
+
+    renderHook(() => usePlanAnchor({ rows, plans, nav, hash: "#plan-p1", scroller }));
+    vi.advanceTimersToNextFrame();
+    expect(scroller.scrollTop).toBe(5189 - 4000 - 73 - 8);
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 

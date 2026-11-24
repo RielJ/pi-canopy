@@ -14,8 +14,9 @@ import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
-import { useTranscriptNav, withRowIndexes } from "./transcript-nav";
+import { useTranscriptNav, withRowIndexes, type TranscriptNav } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
+import { useScroller, type Scroller } from "./scroller";
 import { usePlanAnchor } from "./plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
 import { OpenQuestionContext, openQuestionId } from "../ask-user/ask-user";
@@ -237,7 +238,24 @@ function useRowIndexHandle(
 }
 
 /**
- * The thread's transcript (FR-30), virtualized with the window as the scroller. Rows come from a
+ * The page's scroller, handed to the nav once known. `undefined` while the chat card that scrolls
+ * (lg+) has not mounted: the list waits for it rather than mount on the window and move.
+ */
+function useAttachedScroller(nav: TranscriptNav | null): Scroller | undefined {
+  const scroller = useScroller();
+  useEffect(() => {
+    if (scroller !== undefined) nav?.attachScroller(scroller);
+  }, [nav, scroller]);
+  return scroller;
+}
+
+/** Virtuoso's scroller props: the window below lg, the chat card from lg up. */
+function scrollProps(scroller: Scroller) {
+  return scroller === null ? { useWindowScroll: true } : { customScrollParent: scroller };
+}
+
+/**
+ * The thread's transcript (FR-30), virtualized in the chat card from lg up, else the window. Rows come from a
  * memoized selector, so streamed tokens re-render the live row only. Fork group cards (FR-8) sit
  * under their anchor's row; a change to `groups` re-runs the visible rows, whose memoized message
  * bodies stay put.
@@ -299,10 +317,12 @@ export function Transcript({
   const nav = useTranscriptNav();
   const attach = useRowIndexHandle(nav?.attach, itemOfRow);
   const list = useRef<HTMLDivElement>(null);
-  useWindowFollow(list, nav);
+  const scroller = useAttachedScroller(nav);
+  const scrolledIn = scroller ?? null;
+  useWindowFollow(list, nav, scrolledIn);
   // Each plan renders as a card at its `propose_threads` call (W12.2).
   const plans = useStore(sync.store, (state) => state.plans);
-  usePlanAnchor({ rows, plans, nav, hash });
+  usePlanAnchor({ rows, plans, nav, hash, scroller: scrolledIn });
   // The `ask_user` question still waiting for an answer points to the composer (§12.3).
   const openQuestion = useMemo(() => openQuestionId(rows), [rows]);
 
@@ -347,17 +367,21 @@ export function Transcript({
             </p>
           )}
           <div ref={list}>
-            <Virtuoso
-              ref={attach}
-              useWindowScroll
-              data={items}
-              context={context}
-              components={COMPONENTS}
-              computeItemKey={itemKey}
-              itemContent={renderItem}
-              initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-              increaseViewportBy={{ top: 600, bottom: 600 }}
-            />
+            {scroller === undefined ? null : (
+              <Virtuoso
+                // A new scroller (crossing lg) remounts the list, which opens at the latest row.
+                key={scroller === null ? "window" : "card"}
+                ref={attach}
+                {...scrollProps(scroller)}
+                data={items}
+                context={context}
+                components={COMPONENTS}
+                computeItemKey={itemKey}
+                itemContent={renderItem}
+                initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+                increaseViewportBy={{ top: 600, bottom: 600 }}
+              />
+            )}
           </div>
         </PlansProvider>
       </OpenQuestionContext>

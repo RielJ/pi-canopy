@@ -2,6 +2,7 @@ import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
 import { topBarsBottom } from "../header/top-bars";
+import { maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
 export type NavState = {
@@ -26,6 +27,8 @@ export type TranscriptNav = {
   readonly store: StoreApi<NavState>;
   /** A ref callback for the transcript's list. */
   readonly attach: (handle: VirtuosoHandle | null) => void;
+  /** What the list scrolls in: the chat card from lg up, the window (`null`, the default) below. */
+  readonly attachScroller: (scroller: Scroller) => void;
   readonly scrollToRow: (row: number) => void;
   readonly scrollToHeading: (target: HeadingTarget) => void;
   readonly scrollToLatest: () => void;
@@ -39,9 +42,9 @@ export const MARKDOWN_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
   .map((tag) => `.chat-markdown ${tag}`)
   .join(", ");
 
-/** A heading scrolled to sits this far below the sticky bars. */
+/** A heading scrolled to sits this far below the top of the view. */
 const HEADING_GAP = 8;
-/** A heading this close below the bars counts as reached, so a heading just jumped to is marked. */
+/** A heading this close below the view's top counts as reached, so a heading just jumped to is marked. */
 export const HEADING_REACHED_PX = HEADING_GAP * 3;
 /** Frames to wait for a row scrolled to by index to render its headings. */
 const MAX_FRAMES = 30;
@@ -53,9 +56,13 @@ function rowElement(key: string): Element | null {
 export function createTranscriptNav(): TranscriptNav {
   const store = createStore<NavState>(() => ({ topRow: 0, headingsAbove: 0, atBottom: true }));
   const handle: { current: VirtuosoHandle | null } = { current: null };
+  let scroller: Scroller = null;
 
+  // In the window the row would land under the sticky app header; the card's view starts at its
+  // own top edge.
   const scrollToRow = (row: number) => {
-    handle.current?.scrollToIndex({ index: row, align: "start", offset: -topBarsBottom() });
+    const offset = scroller === null ? -topBarsBottom() : 0;
+    handle.current?.scrollToIndex({ index: row, align: "start", offset });
   };
 
   return {
@@ -63,10 +70,13 @@ export function createTranscriptNav(): TranscriptNav {
     attach: (next) => {
       handle.current = next;
     },
+    attachScroller: (next) => {
+      scroller = next;
+    },
     scrollToRow,
-    // The page bottom, not the last row's: the sticky composer sits after the list.
+    // The scroller's end, not the last row's: the sticky composer sits after the list.
     scrollToLatest: () => {
-      window.scrollTo({ top: document.documentElement.scrollHeight });
+      scrollToTop(scroller, maxScrollTop(scroller));
     },
     scrollToHeading: ({ row, key, index }) => {
       // The row may be outside the rendered range, so bring it in first, then find the heading
@@ -76,9 +86,7 @@ export function createTranscriptNav(): TranscriptNav {
       const find = () => {
         const heading = rowElement(key)?.querySelectorAll(MARKDOWN_HEADINGS)[index];
         if (heading !== undefined) {
-          const top =
-            heading.getBoundingClientRect().top + window.scrollY - topBarsBottom() - HEADING_GAP;
-          window.scrollTo({ top });
+          scrollToTop(scroller, scrollTopFor(scroller, heading, HEADING_GAP));
           return;
         }
         frames += 1;

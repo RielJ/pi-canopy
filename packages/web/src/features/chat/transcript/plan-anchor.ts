@@ -1,7 +1,7 @@
 import { planAnchorId } from "@/features/plans/plan-card";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { useEffect, useRef } from "react";
-import { topBarsBottom } from "../header/top-bars";
+import { maxScrollTop, scrollTopFor, scrollTopOf, scrollToTop, type Scroller } from "./scroller";
 import type { TranscriptRow } from "./transcript-model";
 import type { TranscriptNav } from "./transcript-nav";
 
@@ -16,7 +16,7 @@ const STABLE_FRAMES = 20;
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 /** Re-issue the row scroll this often while the card has not rendered. */
 const RETRY_ROW_EVERY = 10;
-/** The card's top sits this far below the sticky bars. */
+/** The card's top sits this far below the top of the view. */
 const PLAN_GAP = 8;
 
 /** The row whose assistant message holds tool call `toolCallId`, or -1. */
@@ -34,17 +34,19 @@ export function planIdFromHash(hash: string): string | undefined {
   return match?.[1];
 }
 
-/** The window scroll that puts `card`'s top just below the sticky bars, clamped to the page. */
-export function planScrollTop(card: Element): number {
-  const top = card.getBoundingClientRect().top + window.scrollY - topBarsBottom() - PLAN_GAP;
-  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-  return Math.round(Math.min(Math.max(0, top), max));
+/**
+ * The scroll that puts `card`'s top just below the top of the view (under the sticky app header in
+ * the window, the chat card's top edge from lg up), clamped to what the scroller can scroll.
+ */
+export function planScrollTop(card: Element, scroller: Scroller = null): number {
+  const top = scrollTopFor(scroller, card, PLAN_GAP);
+  return Math.round(Math.min(Math.max(0, top), maxScrollTop(scroller)));
 }
 
 /**
  * W11.2: `#plan-<planId>` scrolls the transcript to that plan's card, once per hash. The list is
- * virtual, so it brings the row in first, then scrolls the window so the card's top sits below
- * the sticky bars. It re-aligns each frame until the card stays put: rows above it measure late,
+ * virtual, so it brings the row in first, then scrolls the scroller so the card's top sits at
+ * the top of the view. It re-aligns each frame until the card stays put: rows above it measure late,
  * and a transcript pinned to the bottom follows the first resizes. The first scroll away from the
  * bottom unpins it. Wheel, touch, key or pointer input stops the loop.
  */
@@ -53,11 +55,14 @@ export function usePlanAnchor({
   plans,
   nav,
   hash,
+  scroller = null,
 }: {
   rows: readonly TranscriptRow[];
   plans: readonly PlanView[];
   nav: TranscriptNav | null;
   hash: string;
+  /** The chat card from lg up, else the window (`null`). */
+  scroller?: Scroller;
 }) {
   const done = useRef<string | undefined>(undefined);
   // The loop outlives row updates (they re-run the effect); only a new jump or unmount stops it.
@@ -89,17 +94,17 @@ export function usePlanAnchor({
       if (card === null) {
         if (frames % RETRY_ROW_EVERY === 0) nav?.scrollToRow(row);
       } else {
-        const top = planScrollTop(card);
-        if (Math.abs(top - window.scrollY) <= 1) {
+        const top = planScrollTop(card, scroller);
+        if (Math.abs(top - scrollTopOf(scroller)) <= 1) {
           stable += 1;
           if (stable >= STABLE_FRAMES) return;
         } else {
           stable = 0;
-          window.scrollTo({ top });
+          scrollToTop(scroller, top);
         }
       }
       if (frames < MAX_FRAMES) loop.current = requestAnimationFrame(step);
     };
     loop.current = requestAnimationFrame(step);
-  }, [hash, rows, plans, nav]);
+  }, [hash, rows, plans, nav, scroller]);
 }
