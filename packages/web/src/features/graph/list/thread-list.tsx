@@ -1,0 +1,181 @@
+import { Link } from "@tanstack/react-router";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Spinner } from "@/components/ui/spinner";
+import type { GraphSync } from "@/features/sync/graph-store";
+import { useGraphState } from "@/features/sync/sync-provider";
+import { ThreadStatusChip } from "@/features/threads/status-chip";
+import { cn } from "@/lib/utils";
+import { activeFilterCount, type ThreadFilter } from "../filter/filter";
+import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
+import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
+import { threadListRows, type ThreadListRow } from "./thread-list-rows";
+
+/** Indent per tree level, capped so a deep chain still leaves room for the title on a phone. */
+const INDENT_REM = 1;
+const MAX_INDENT_LEVELS = 8;
+
+/** The row's accessible name: the card's, plus what a sighted reader sees on the row. */
+function rowLabel({
+  node,
+  waitsOn,
+  matched,
+}: Pick<ThreadListRow, "node" | "waitsOn" | "matched">): string {
+  const unblocks = unblocksCount(node);
+  return [
+    threadAriaLabel(node),
+    threadFooter(node),
+    ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+    ...(waitsOn.length > 0 ? [`waits on ${waitsOn.join(", ")}`] : []),
+    ...(matched ? [] : ["doesn't match the filter"]),
+  ].join(", ");
+}
+
+/**
+ * The graph as an indented list (W8, §8): the accessible alternative to the canvas, and the
+ * default on phones. One link per thread, indented by depth. Up and Down move between rows,
+ * Home and End jump to the ends, Enter opens the chat. Rows outside the filter are left out,
+ * except ancestors that place a match in the tree, which are muted.
+ */
+export function ThreadList({
+  graph,
+  filter,
+  onClearFilter,
+}: {
+  graph: GraphSync;
+  filter: ThreadFilter;
+  onClearFilter?: () => void;
+}) {
+  const loaded = useGraphState(graph, (s) => s.loaded);
+  const error = useGraphState(graph, (s) => s.error);
+  const nodes = useGraphState(graph, (s) => s.nodes);
+  const edges = useGraphState(graph, (s) => s.edges);
+  const rows = useMemo(() => threadListRows(nodes, edges.values(), filter), [nodes, edges, filter]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  if (error !== undefined) {
+    return (
+      <Alert variant="destructive" className="m-4 w-auto self-start">
+        <AlertTitle>Couldn't load the graph</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  }
+  if (!loaded) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Spinner />
+        Loading threads…
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return nodes.size > 0 && activeFilterCount(filter) > 0 ? (
+      <NoThreadsMatch onClear={onClearFilter} />
+    ) : (
+      <NoThreadsYet />
+    );
+  }
+
+  // The tab stop: the last focused row while it is listed, else the first row.
+  const tabStop = rows.some((row) => row.node.id === activeId) ? activeId : rows[0]?.node.id;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    const links = [...(listRef.current?.querySelectorAll<HTMLAnchorElement>("a[data-row]") ?? [])];
+    const from = links.findIndex((link) => link === document.activeElement);
+    if (from === -1) return;
+    const to =
+      event.key === "ArrowDown"
+        ? Math.min(from + 1, links.length - 1)
+        : event.key === "ArrowUp"
+          ? Math.max(from - 1, 0)
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? links.length - 1
+              : undefined;
+    if (to === undefined) return;
+    event.preventDefault();
+    links[to]?.focus();
+  };
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <ul
+        ref={listRef}
+        aria-label="Threads"
+        className="flex flex-col gap-px p-1.5"
+        onKeyDown={onKeyDown}
+      >
+        {rows.map(({ node, depth, waitsOn, matched }) => {
+          const unblocks = unblocksCount(node);
+          return (
+            <li key={node.id}>
+              <Link
+                to="/r/$rootId/t/$threadId"
+                params={{ rootId: node.rootId, threadId: node.id }}
+                data-row=""
+                data-matched={matched}
+                tabIndex={node.id === tabStop ? 0 : -1}
+                onFocus={() => setActiveId(node.id)}
+                aria-label={rowLabel({ node, waitsOn, matched })}
+                style={{
+                  paddingLeft: `calc(0.75rem + ${Math.min(depth, MAX_INDENT_LEVELS) * INDENT_REM}rem)`,
+                }}
+                className={cn(
+                  "relative flex min-h-11 flex-col gap-1 rounded-lg py-2 pr-3 outline-none",
+                  "hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50",
+                  "[-webkit-tap-highlight-color:transparent]",
+                  !matched && "opacity-50",
+                )}
+              >
+                {depth > 0 ? (
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-1 w-px bg-border"
+                    style={{
+                      left: `calc(0.25rem + ${Math.min(depth, MAX_INDENT_LEVELS) * INDENT_REM}rem)`,
+                    }}
+                  />
+                ) : null}
+                <span aria-hidden className="flex min-w-0 items-start gap-2">
+                  <span className="shrink-0 pt-0.5 text-[10px] leading-4 font-semibold tracking-wider text-muted-foreground">
+                    {node.label}
+                  </span>
+                  {/* Two lines, as on the canvas; `dir="auto"` clamps a right-to-left title
+                      from its own start. */}
+                  <span
+                    dir="auto"
+                    className="line-clamp-2 min-w-0 flex-1 text-start text-sm leading-5 font-medium [overflow-wrap:anywhere]"
+                    title={node.title}
+                  >
+                    {node.title}
+                  </span>
+                  <ThreadStatusChip
+                    status={node.status}
+                    className="h-5 max-w-36 shrink-0 truncate text-[11px]"
+                  />
+                </span>
+                <span
+                  aria-hidden
+                  className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground"
+                >
+                  <span className="truncate">{threadFooter(node)}</span>
+                  {unblocks > 0 ? (
+                    <span className="shrink-0 font-medium text-primary">unblocks {unblocks}</span>
+                  ) : null}
+                </span>
+                {waitsOn.length > 0 ? (
+                  <span aria-hidden className="truncate text-xs text-muted-foreground">
+                    Waits on: {waitsOn.join(", ")}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createGraphSync } from "@/features/sync";
+import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
-import type { ThreadFilter } from "./filter";
+import type { ThreadFilter } from "./filter/filter";
 import { GraphCanvas } from "./graph-view";
 
 // Reduced motion on: jsdom can't run d3-zoom's animated pan (it yields NaN transforms).
@@ -40,7 +40,7 @@ afterAll(() => {
 });
 
 // The bundled ELK runs on this thread; the app runs the same code in a Web Worker.
-vi.mock("./layout-engine", () => {
+vi.mock("./layout/layout-engine", () => {
   const elk = new ELK();
   return { layoutEngine: () => elk };
 });
@@ -185,7 +185,7 @@ describe("GraphCanvas", () => {
   });
 
   it("lays out again on a topology change but not on a status change", async () => {
-    const { layoutEngine } = await import("./layout-engine");
+    const { layoutEngine } = await import("./layout/layout-engine");
     const spy = vi.spyOn(layoutEngine(), "layout");
     const { graph } = setup();
     await waitFor(() => expect(card(/^Thread Alpha, Building/)).toBeInTheDocument());
@@ -254,7 +254,7 @@ describe("GraphCanvas", () => {
   describe("thread filter", () => {
     // jsdom renders no edges (handles have no size); `edgeMatchesFilter` is covered in filter.test.
     it("dims the cards that don't match, without a new layout", async () => {
-      const { layoutEngine } = await import("./layout-engine");
+      const { layoutEngine } = await import("./layout/layout-engine");
       const spy = vi.spyOn(layoutEngine(), "layout");
       const { setFilter } = setup();
       await waitFor(() => expect(card(/^Thread Alpha/)).toBeInTheDocument());

@@ -1,4 +1,4 @@
-import { markSignedOut } from "@/features/auth";
+import { markSignedOut } from "@/features/auth/session";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";

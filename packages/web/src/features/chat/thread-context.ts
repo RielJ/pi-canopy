@@ -1,4 +1,5 @@
-import { liveOf, type ThreadState } from "@/features/sync";
+import type { ThreadState } from "@/features/sync/thread-store";
+import { liveOf } from "@/features/sync/thread-view";
 import type { ToolSlot } from "@earendil-works/pi-durable";
 import { createContext, use } from "react";
 import { useStore } from "zustand";

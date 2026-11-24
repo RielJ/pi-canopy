@@ -1,4 +1,4 @@
-import type { ThreadFilter } from "./filter";
+import type { ThreadFilter } from "./filter/filter";
 
 /** Canvas or the indented list (W8, §8). */
 export type GraphViewMode = "graph" | "list";
