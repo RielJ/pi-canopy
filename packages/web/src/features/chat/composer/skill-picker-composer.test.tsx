@@ -21,12 +21,12 @@ afterEach(() => {
   server = undefined;
 });
 
-/** A composer in `proj-shop`, where `design` is switched off for the project. */
+/** A composer in `p-ship`, where `design` is switched off for the project. */
 function renderComposer() {
   const settings = createSettingsMockState();
-  const shop = settings.projectSettings.get("proj-shop");
-  if (shop === undefined) throw new Error("no proj-shop in the settings mock");
-  settings.projectSettings.set("proj-shop", { ...shop, skills: { design: false } });
+  const shop = settings.projectSettings.get("p-ship");
+  if (shop === undefined) throw new Error("no p-ship in the settings mock");
+  settings.projectSettings.set("p-ship", { ...shop, skills: { design: false } });
   const mock = createMockApi({ signedIn: true, settings });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
@@ -34,7 +34,7 @@ function renderComposer() {
   sync.applyValue(threadView({ entries: [userEntry(1, "question")] }));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChatDropzone threadId="t1" store={sync.store} projectId="proj-shop">
+      <ChatDropzone threadId="t1" store={sync.store} projectId="p-ship">
         <div />
       </ChatDropzone>
     </QueryClientProvider>,

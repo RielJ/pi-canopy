@@ -7,14 +7,7 @@ import {
 } from "@/features/projects/active-project";
 import { useProjects, useTouchProject } from "@/features/projects/queries";
 import { Button } from "@/components/ui/button";
-import {
-  getRouteApi,
-  Link,
-  Outlet,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
+import { getRouteApi, Link, Outlet, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RoutePending } from "./route-pending";
 
@@ -33,16 +26,22 @@ export function projectHref(projectId: string, pathname: string, searchStr: stri
 export function ProjectRedirect() {
   const projects = useProjects();
   const { pathname, searchStr } = useLocation();
-  const navigate = useNavigate();
   const { history } = useRouter();
   const [addOpen, setAddOpen] = useState(true);
+  // Set once the list loads empty. Add project then lists the new project before its setup step,
+  // so the redirect waits for the dialog to close (F29).
+  const [firstRun, setFirstRun] = useState(false);
+  if (!firstRun && projects.data?.length === 0) setFirstRun(true);
+  const [addedId, setAddedId] = useState<string>();
   // An unknown path under `/p/` is not a legacy path: prefixing it again would never end.
   const legacy = !pathname.startsWith("/p/");
-  const start =
-    projects.data === undefined || !legacy
+  const startId =
+    addedId ??
+    (projects.data === undefined || (firstRun && addOpen)
       ? undefined
-      : pickStartProject(projects.data, readLastProjectId());
-  const target = start === undefined ? undefined : projectHref(start.id, pathname, searchStr);
+      : pickStartProject(projects.data, readLastProjectId())?.id);
+  const target =
+    startId === undefined || !legacy ? undefined : projectHref(startId, pathname, searchStr);
 
   useEffect(() => {
     // `navigate({ to })` needs a typed route; the legacy path is only known as text.
@@ -67,13 +66,7 @@ export function ProjectRedirect() {
         A project is a git repository on this machine. Every chat and build runs inside one.
       </p>
       <Button onClick={() => setAddOpen(true)}>Add project</Button>
-      <AddProjectDialog
-        open={addOpen}
-        onOpenChange={setAddOpen}
-        onAdded={(projectId) =>
-          void navigate({ to: "/p/$projectId", params: { projectId }, replace: true })
-        }
-      />
+      <AddProjectDialog open={addOpen} onOpenChange={setAddOpen} onAdded={setAddedId} />
     </div>
   );
 }

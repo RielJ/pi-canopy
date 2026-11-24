@@ -1,6 +1,7 @@
 import { LAST_PROJECT_KEY } from "@/features/projects/active-project";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "./render-app";
 
@@ -61,5 +62,24 @@ describe("project routes (FR-P4)", () => {
     expect(
       screen.getByRole("heading", { name: "Add your first project", hidden: true }),
     ).toBeTruthy();
+  });
+
+  it("shows the setup step for the first project, then redirects (F29)", async () => {
+    const { router, mock } = open("/chats", { projects: [] });
+    const dialog = await screen.findByRole("dialog", { name: "Add project" });
+    const input = within(dialog).getByLabelText("Folder path");
+    await userEvent.clear(input);
+    await userEvent.type(input, "/Users/dev/code/blog");
+    await within(dialog).findByText("Git repository.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add project" }));
+
+    // The added project lists at once, but the redirect waits for the setup step.
+    const setup = await screen.findByRole("dialog", { name: "Set up blog" });
+    await waitFor(() => expect(mock.state.settings.projects).toHaveLength(1));
+    expect(router.state.location.pathname).toBe("/chats");
+
+    await userEvent.click(within(setup).getByRole("button", { name: "Skip" }));
+    const id = mock.state.settings.projects[0]?.id ?? "";
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${id}/chats`));
   });
 });

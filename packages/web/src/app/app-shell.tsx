@@ -6,7 +6,7 @@ import { useNextRows } from "@/features/sync/sync-provider";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { useId, type ComponentType, type ReactNode } from "react";
 
 type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
 
@@ -107,11 +107,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   // W11.3: the Next badge counts its rows (`next.rows` on the all-roots graph topic).
   const nextCount = useNextRows().length;
   const improveCount = useImproveBadgeCount();
+  const titleId = useId();
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]">
+      <header
+        aria-labelledby={titleId}
+        className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
+      >
         <div className="flex h-14 w-full items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-4 lg:pr-4 lg:pl-6">
-          <span className="min-w-0 truncate text-lg font-semibold tracking-tight">
+          <span id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
             {SECTION_TITLE[section]}
           </span>
           {projectId === undefined ? (

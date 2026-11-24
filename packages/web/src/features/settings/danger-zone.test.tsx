@@ -62,27 +62,27 @@ describe("nextProjectAfterRemove", () => {
 
 describe("DangerZone", () => {
   it("removes an idle project after confirming and names the next project", async () => {
-    const { state, onRemoved } = renderZone("proj-shop");
+    const { state, onRemoved } = renderZone("p-ship");
     const dialog = await openRemove();
     expect(within(dialog).getByRole("heading")).toHaveTextContent("Remove shop?");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith("proj-canopy"));
-    expect(state.projects.find((project) => project.id === "proj-shop")?.removedAt).toBeTypeOf(
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith("p-canopy"));
+    expect(state.projects.find((project) => project.id === "p-ship")?.removedAt).toBeTypeOf(
       "number",
     );
   });
 
   it("does nothing when the confirmation is cancelled", async () => {
-    const { state, onRemoved } = renderZone("proj-shop");
+    const { state, onRemoved } = renderZone("p-ship");
     const dialog = await openRemove();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(onRemoved).not.toHaveBeenCalled();
-    expect(state.projects.find((project) => project.id === "proj-shop")?.removedAt).toBeUndefined();
+    expect(state.projects.find((project) => project.id === "p-ship")?.removedAt).toBeUndefined();
   });
 
   it("lists the live threads of a busy project, stops them, then removes", async () => {
-    const { state, onRemoved } = renderZone("proj-canopy");
+    const { state, onRemoved } = renderZone("p-canopy");
     const dialog = await openRemove();
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     const live = await within(dialog).findByRole("list", { name: "Live threads" });
@@ -95,15 +95,15 @@ describe("DangerZone", () => {
     await waitFor(() =>
       expect(within(dialog).queryByRole("list", { name: "Live threads" })).not.toBeInTheDocument(),
     );
-    expect(state.liveThreads.has("proj-canopy")).toBe(false);
+    expect(state.liveThreads.has("p-canopy")).toBe(false);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith("proj-shop"));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith("p-ship"));
   });
 
   it("reports null when the last project is removed", async () => {
-    const { onRemoved } = renderZone("proj-shop", (state) => {
-      state.projects = state.projects.filter((project) => project.id === "proj-shop");
+    const { onRemoved } = renderZone("p-ship", (state) => {
+      state.projects = state.projects.filter((project) => project.id === "p-ship");
     });
     const dialog = await openRemove();
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));

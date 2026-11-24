@@ -246,7 +246,10 @@ export const BrowseFsResponseSchema = z.object({
 });
 export type BrowseFsResponse = z.infer<typeof BrowseFsResponseSchema>;
 
-/** POST /fs/git-init: `git init` an existing folder under the browse roots. */
+/**
+ * POST /fs/git-init: `git init` a folder under the browse roots. A missing folder is created first,
+ * with any missing parent folders.
+ */
 export const GitInitRequestSchema = z.object({
   requestId: RequestIdSchema,
   path: AbsolutePathSchema,

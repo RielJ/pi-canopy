@@ -29,6 +29,7 @@ import { readGlobalSettings, type ServerPaths, writeGlobalSettings } from "@/app
 import { readHead, resolveRepo } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isInside } from "./fs-browse";
+import { type LegacyRoot, legacyRootAssignments } from "./legacy-roots";
 import { type ProjectsDoc, ProjectsDocs } from "./project-docs";
 
 /** Project settings merged over the global ones (FR-P8, FR-S2, FR-E2, FR-Q2). */
@@ -80,6 +81,11 @@ export type ProjectService = {
   view(project: Project, needsYou: number): Promise<ProjectView>;
   /** Called after every record or settings change with the project id. */
   subscribe(listener: ProjectListener): () => void;
+  /**
+   * F28: give each head without `projectId` the live project that contains its repo path (longest
+   * path wins). Idempotent. Logs one line with the count and returns it. `add` runs it too.
+   */
+  assignLegacyRoots(): Promise<number>;
 };
 
 /** Canopy worktrees are never projects (FR-P2). */
@@ -96,6 +102,7 @@ export function createProjectService({
   paths,
   rootProject,
   projectThreads = () => [],
+  heads = () => [],
   log,
   now = Date.now,
 }: {
@@ -108,6 +115,8 @@ export function createProjectService({
   projectThreads?: (
     projectId: string,
   ) => readonly { readonly id: string; readonly doc: ThreadDoc }[];
+  /** Every head (root thread) with its current row, tombstoned ones included (F28). */
+  heads?: () => readonly { readonly id: string; readonly doc: ThreadDoc }[];
   log?: Logger;
   now?: () => number;
 }): ProjectService {
@@ -275,6 +284,43 @@ export function createProjectService({
     return { kind: "ok", project: await save(project, input.requestId) };
   }
 
+  /** F28, inside `exclusive`: assign every legacy head some live project contains. */
+  async function assignLegacy(): Promise<number> {
+    const legacy = heads().filter(
+      (head) => head.doc.projectId === undefined && head.doc.repo !== undefined,
+    );
+    const live = [...projects.values()].filter((p) => p.removedAt === undefined);
+    if (legacy.length === 0 || live.length === 0) return 0;
+    const rows = new Map(legacy.map((head) => [head.id, head.doc]));
+    const roots: LegacyRoot[] = await Promise.all(
+      legacy.map(async (head) => {
+        const path = resolve(head.doc.repo?.path ?? "");
+        return { id: head.id, repoPath: await realpath(path).catch(() => path) };
+      }),
+    );
+    const assignments = legacyRootAssignments({ roots, projects: live });
+    if (assignments.size === 0) return 0;
+    let assigned = 0;
+    await harness.commit(async (tx) => {
+      assigned = 0;
+      for (const [rootId, projectId] of assignments) {
+        const seed = rows.get(rootId);
+        if (seed === undefined) continue;
+        const row = await tx.doc(ThreadDocs, rootId, seed);
+        if (row.projectId !== undefined) continue;
+        row.projectId = projectId;
+        assigned += 1;
+      }
+    }, context);
+    return assigned;
+  }
+
+  async function assignLegacyLogged(): Promise<number> {
+    const assigned = await assignLegacy();
+    log?.info({ assigned }, "assigned legacy roots");
+    return assigned;
+  }
+
   const notFound = (id: string): ProjectResult => ({
     kind: "not_found",
     message: `No project ${id}`,
@@ -336,7 +382,19 @@ export function createProjectService({
         for (const id of projects.keys()) emit(id);
         return saved;
       }),
-    add: (input) => exclusive(() => addOnce(input)),
+    add: (input) =>
+      exclusive(async () => {
+        const result = await addOnce(input);
+        if (result.kind !== "ok") return result;
+        // F28: the new project may contain roots from before projects existed.
+        await assignLegacy().then(
+          (assigned) => {
+            if (assigned > 0) log?.info({ assigned }, "assigned legacy roots");
+          },
+          (error: unknown) => log?.warn({ err: error }, "could not assign legacy roots"),
+        );
+        return result;
+      }),
     update: (id, input) =>
       exclusive(async () => {
         const project = projects.get(id);
@@ -384,5 +442,6 @@ export function createProjectService({
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    assignLegacyRoots: () => exclusive(assignLegacyLogged),
   };
 }
