@@ -6,10 +6,12 @@ import { useActiveProject } from "@/features/projects/active-project";
 import { ImproveComposer } from "./improve-composer";
 import { ImproveList } from "./improve-list";
 import { useImproveRoot } from "./queries";
+import { useRef } from "react";
 
 /**
  * `/p/$projectId/improve` (FR-I1, FR-P5): describe a feature at the top, this project's drivers
- * below. Before the first Start the list shows its empty state under the composer.
+ * below. Before the first Start the list shows its empty state under the composer; its one
+ * action puts the caret in the composer.
  */
 export function ImprovePage() {
   const improve = useImproveRoot();
@@ -23,6 +25,7 @@ export function ImprovePage() {
 
 function ImproveBody({ improve }: { improve: ReturnType<typeof useImproveRoot> }) {
   const { projectId } = useActiveProject();
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   if (improve.isPending) {
     return <Skeleton aria-label="Loading Improve" className="h-36 w-full rounded-[14px]" />;
   }
@@ -41,8 +44,8 @@ function ImproveBody({ improve }: { improve: ReturnType<typeof useImproveRoot> }
   }
   return (
     <>
-      <ImproveComposer projectId={projectId} />
-      <ImproveList rootId={improve.data} />
+      <ImproveComposer projectId={projectId} inputRef={composerRef} />
+      <ImproveList rootId={improve.data} onDescribe={() => composerRef.current?.focus()} />
     </>
   );
 }

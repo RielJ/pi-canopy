@@ -87,7 +87,9 @@ describe("Improve page", () => {
     });
     server = app.server;
 
-    expect(await screen.findByLabelText("Change description")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Change description")).toHaveAccessibleDescription(
+      "Start opens a planning chat. Nothing is built until you approve.",
+    );
     expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Repo path")).not.toBeInTheDocument();
@@ -189,7 +191,7 @@ describe("Improve page", () => {
 
     const list = await screen.findByRole("list", { name: "Improve threads" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((row) => row.querySelector(".line-clamp-1")?.textContent)).toEqual([
+    expect(rows.map((row) => within(row).getAllByRole("link")[0]?.textContent)).toEqual([
       "New open change",
       "Old open change",
       "Dropped change",
@@ -259,6 +261,9 @@ describe("Improve page", () => {
     server = app.server;
     expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
     expect(screen.getByText("Describe a feature to build above.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Describe a feature" }));
+    expect(screen.getByLabelText("Change description")).toHaveFocus();
   });
 });
 
