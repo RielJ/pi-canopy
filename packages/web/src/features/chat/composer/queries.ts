@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api/client";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export type SendInput = {
@@ -9,6 +10,8 @@ export type SendInput = {
   readonly requestId: string;
   /** W5.2: start a draft branch although a dependency is not Done (after the user confirms). */
   readonly startAnyway?: true;
+  /** W7.1: ▷ Build sends with `build`, which switches the thread to build mode. */
+  readonly mode?: ThreadMode;
 };
 
 /**
@@ -19,13 +22,14 @@ export type SendInput = {
 export function useSendMessage(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ text, images, requestId, startAnyway }: SendInput) =>
+    mutationFn: ({ text, images, requestId, startAnyway, mode }: SendInput) =>
       apiRequest("sendMessage", {
         params: { id: threadId },
         body: {
           text,
           ...(images.length === 0 ? {} : { images: [...images] }),
           ...(startAnyway === undefined ? {} : { startAnyway }),
+          ...(mode === undefined ? {} : { mode }),
         },
         requestId,
       }),

@@ -7,6 +7,8 @@ export type FileResult =
   | { readonly kind: "file"; readonly file: FileView }
   | { readonly kind: "not_found"; readonly message: string }
   | { readonly kind: "invalid"; readonly message: string }
+  /** 403 `secret`: the viewer hides files that may hold secrets (spec §8). */
+  | { readonly kind: "secret" }
   | { readonly kind: "ambiguous"; readonly candidates: readonly string[] };
 
 async function readJson(response: Response): Promise<unknown> {
@@ -18,8 +20,8 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 /**
- * Reads `path` as the thread's agent sees it. Not found, invalid and ambiguous are results the
- * viewer shows; any other failure (network, 401, 5xx) throws an `ApiRequestError`.
+ * Reads `path` as the thread's agent sees it. Not found, invalid, secret and ambiguous are results
+ * the viewer shows; any other failure (network, 401, 5xx) throws an `ApiRequestError`.
  */
 export async function fetchFile({
   threadId,
@@ -62,6 +64,7 @@ export async function fetchFile({
     const { code, message, candidates } = failure.data.error;
     if (response.status === 404 && code === "not_found") return { kind: "not_found", message };
     if (response.status === 400 && code === "invalid") return { kind: "invalid", message };
+    if (response.status === 403 && code === "secret") return { kind: "secret" };
     if (response.status === 409 && code === "ambiguous") {
       return { kind: "ambiguous", candidates: candidates ?? [] };
     }

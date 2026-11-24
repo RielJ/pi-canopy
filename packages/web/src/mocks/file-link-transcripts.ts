@@ -14,7 +14,8 @@ const SUMMARY = `**Changed:**
 **Open caveats / Follow-ups:**
 
 - Map pattern matching in \`match\` stays open in \`tasks/questions/6df2-maps-and-sets.md\`.
-- \`crates/ship-lsp/tests/lsp.rs\` has two failures about the renamed \`apps/tasks/03-cli.sexp\`, unrelated to this change. The build log is \`logs/build.log\`; the old \`docs/removed.md\` is gone.`;
+- \`crates/ship-lsp/tests/lsp.rs\` has two failures about the renamed \`apps/tasks/03-cli.sexp\`, unrelated to this change. The build log is \`logs/build.log\`; the old \`docs/removed.md\` is gone.
+- The deploy key \`deploy/server.pem\` stays out of the repo.`;
 
 const USAGE = { input: 12_000, output: 2_900, cacheRead: 2_100_000, totalTokens: 2_114_900 };
 

@@ -69,6 +69,15 @@ const handlers = [
         );
       case "big.log":
         return HttpResponse.json(fileBody("big.log", { truncated: true, size: 1_048_576 }));
+      case "deploy/server.pem":
+        return HttpResponse.json(
+          { error: { code: "secret", message: "deploy/server.pem may contain secrets." } },
+          { status: 403 },
+        );
+      case "gone/root.ts":
+        return HttpResponse.json(fileBody("gone/root.ts", { source: "root" }));
+      case "done/branch.ts":
+        return HttpResponse.json(fileBody("done/branch.ts", { source: "branch" }));
       default:
         return HttpResponse.json({ error: { code: "internal", message: "boom" } }, { status: 500 });
     }
@@ -207,6 +216,37 @@ describe("FileViewer", () => {
     const viewer = await openLink("../etc/passwd.txt");
     expect(await within(viewer).findByText("Can't open this path")).toBeInTheDocument();
     expect(within(viewer).getByText("The path leaves the thread's directory")).toBeInTheDocument();
+  });
+
+  it("hides a file that may contain secrets", async () => {
+    renderLinks({ path: "deploy/server.pem" });
+    const viewer = await openLink("deploy/server.pem");
+    expect(
+      await within(viewer).findByText("Hidden: this file may contain secrets."),
+    ).toBeInTheDocument();
+    expect(within(viewer).queryByText("Couldn't load the file")).not.toBeInTheDocument();
+    expect(within(viewer).queryAllByTestId("file-line")).toHaveLength(0);
+  });
+
+  it("says the root's current version is shown when the thread's branch is gone", async () => {
+    renderLinks({ path: "gone/root.ts" });
+    const viewer = await openLink("gone/root.ts");
+    expect(await within(viewer).findAllByTestId("file-line")).toHaveLength(5);
+    expect(
+      within(viewer).getByText(
+        "Showing the current version; this thread's branch no longer exists.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no notice for a file read from the thread's branch or worktree", async () => {
+    renderLinks({ path: "done/branch.ts" }, { path: "src/app.ts" });
+    for (const path of ["done/branch.ts", "src/app.ts"]) {
+      const viewer = await openLink(path);
+      await within(viewer).findByRole("heading", { name: path });
+      expect(await within(viewer).findAllByTestId("file-line")).toHaveLength(5);
+      expect(within(viewer).queryByText(/Showing the current version/)).not.toBeInTheDocument();
+    }
   });
 
   it("lists the candidates of an ambiguous path, and each opens its file", async () => {

@@ -107,6 +107,8 @@ export function FileViewerPanel({
           <Notice title="File not found" detail={result.message} />
         ) : result.kind === "invalid" ? (
           <Notice title="Can't open this path" detail={result.message} />
+        ) : result.kind === "secret" ? (
+          <Notice title="Hidden: this file may contain secrets." />
         ) : result.kind === "ambiguous" ? (
           <Candidates
             path={fileRef.path}
@@ -177,9 +179,23 @@ function Candidates({
 }
 
 function FileBody({ file, lines }: { file: FileView; lines: LineRange | undefined }) {
-  if (file.binary) return <Notice title={`Binary file, ${kb(file.size)}`} />;
+  const stale =
+    file.source === "root" ? (
+      <p className="border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+        Showing the current version; this thread's branch no longer exists.
+      </p>
+    ) : null;
+  if (file.binary) {
+    return (
+      <>
+        {stale}
+        <Notice title={`Binary file, ${kb(file.size)}`} />
+      </>
+    );
+  }
   return (
     <>
+      {stale}
       {file.truncated && (
         <p className="border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
           Showing the first {TRUNCATE_KB} KB of {kb(file.size)}.
