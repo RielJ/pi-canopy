@@ -46,6 +46,7 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { projectIdOf } from "@/features/threads/views/views";
 import { createBuildLimitsCache } from "./build-limits";
+import { createDefaultModelsCache } from "./default-models";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
 import type { ServerFeature } from "./feature";
@@ -120,9 +121,11 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
 } {
   // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
   // FR-I4: a driver's `propose_threads` plan is checked against its project's catalog.
+  // F49: a thread's model falls back to its project's default model, then the global one.
   const threads = createThreadsFeature({
     projects: () => projects.service(),
     proposeCheck: () => driverCheck,
+    defaultModels: createDefaultModelsCache(() => projects.service()),
   });
   // Stop all (FR-P6) stops threads through runs, which is created below; the thunk runs per request.
   // FR-P6: an awake driver blocks Remove; the auto-wake is built in the driver feature's `routes`.

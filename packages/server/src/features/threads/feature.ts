@@ -61,7 +61,12 @@ import {
   createSplitThreadsTool,
   watchSplits,
 } from "./forks/split";
-import { effectiveSettings } from "./run-settings";
+import {
+  type DefaultModels,
+  effectiveSettings,
+  type RunSettingsDefaults,
+  runSettingsDefaults,
+} from "./run-settings";
 import { createSuggestTagsTool } from "./tags/suggest-tags";
 import { editTags } from "./tags/tag-edits";
 import { registerTagRoutes } from "./tags/tag-routes";
@@ -81,10 +86,16 @@ export type ThreadsFeature = ServerFeature & {
    */
   projection(): ThreadProjection;
   /**
-   * A live thread's effective run settings (W10.3): its override, else its HEAD's, else global.
+   * A live thread's effective run settings (W10.3): its override, else its HEAD's, else its
+   * project's default model, else the canopy global one, else the pi CLI default (F49).
    * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
    */
   settings(threadId: string): RunSettingsView | undefined;
+  /**
+   * Resolves once `settings` reflects every project and global settings change seen so far (the
+   * default models are a snapshot of files). Await it before `settings` on a request path.
+   */
+  settingsSettled(): Promise<void>;
   /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
   plans(): PlanStore;
   branches(): BranchService;
@@ -104,6 +115,11 @@ export type ThreadsFeatureOptions = {
    * read per call. Unwired: plans are not checked.
    */
   readonly proposeCheck?: () => ProposeCheck | undefined;
+  /**
+   * The project and canopy global default models (F49), under a root's own model setting. The
+   * server composes it from the projects service. Unwired: only the pi CLI default applies.
+   */
+  readonly defaultModels?: DefaultModels;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -192,6 +208,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const needsYouMode = options.needsYouMode ?? (() => "ask_user");
   /** The global level of the run settings; set by `routes`, which has the model config. */
   let globalSettings: () => RunSettingsView = defaultRunSettingsView;
+  /** The level under a root's settings: `globalSettings` with the project's default model. */
+  const defaults: RunSettingsDefaults = runSettingsDefaults({
+    base: () => globalSettings(),
+    defaultModels: options.defaultModels,
+  });
+  const settingsSettled = (): Promise<void> =>
+    options.defaultModels?.settled() ?? Promise.resolve();
   let patchQueue: Promise<unknown> = Promise.resolve();
   function serialPatch(run: () => Promise<Response>): Promise<Response> {
     const next = patchQueue.then(run);
@@ -249,8 +272,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       if (projection === undefined) throw new Error("threads projection is not built yet");
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
-      return effectiveSettings(projection, thread, globalSettings());
+      return effectiveSettings(projection, thread, defaults);
     },
+    settingsSettled,
     plans() {
       if (planStore === undefined) throw new Error("threads plan store is not built yet");
       return planStore;
@@ -318,7 +342,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         enabled: (threadId) => {
           const thread = built.thread(threadId);
           if (thread === undefined || thread.doc.deletedAt !== undefined) return false;
-          return effectiveSettings(built, thread, globalSettings()).autoComplete;
+          return effectiveSettings(built, thread, defaults).autoComplete;
         },
         log,
       });
@@ -375,9 +399,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ),
         async (c) => {
           await built.ready();
+          await settingsSettled();
           const query = c.req.valid("query");
           return c.json({
-            threads: listThreads(built, query, globalSettings()),
+            threads: listThreads(built, query, defaults),
           } satisfies ListThreadsResponse);
         },
       );
@@ -608,7 +633,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         harness,
         projection: built,
         context,
-        row: (thread) => chatListItem(built, thread, globalSettings()),
+        row: (thread) => chatListItem(built, thread, defaults),
         invalid: badRequest,
         serial: serialPatch,
       });
@@ -692,8 +717,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
             // The commit resolves after publication, and the row observer runs at publication.
             const updated = built.thread(id);
             if (updated === undefined) throw new Error(`thread ${id} left the projection`);
+            await settingsSettled();
             return Response.json({
-              thread: chatListItem(built, updated, globalSettings()),
+              thread: chatListItem(built, updated, defaults),
             } satisfies PatchThreadResponse);
           }),
       );
