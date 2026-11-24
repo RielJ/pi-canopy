@@ -101,4 +101,47 @@ describe("driver section snapshot", () => {
     expect(section).toContain("- after: Added after the abort");
     expect(section).not.toContain("- before:");
   });
+
+  it("takes a new catalog snapshot after a failed driver run (F58)", async () => {
+    let catalog: DriverCatalog = {
+      skills: [{ name: "before", description: "Seen first" }],
+      extensions: [],
+    };
+    booted = await bootDriverServer({
+      dir,
+      provider: provider.provider,
+      catalog: async () => catalog,
+    });
+    provider.enqueue(answer("noted"));
+    const { threadId } = await startDriver(booted, dir);
+    await idle(booted, threadId);
+
+    // Run 2 fails: its request is recorded, then the provider throws.
+    provider.enqueue(() => {
+      throw new Error("provider down");
+    });
+    const sent = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
+      requestId: "m2",
+      text: "go",
+    });
+    expect(sent.status).toBeLessThan(300);
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
+    expect(sectionOf(provider.requests[1], DRIVER_SECTION_KEY)).toContain("- before: Seen first");
+    await idle(booted, threadId);
+
+    catalog = {
+      skills: [{ name: "after", description: "Added after the failure" }],
+      extensions: [],
+    };
+    provider.enqueue(answer("again"));
+    const next = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
+      requestId: "m3",
+      text: "next",
+    });
+    expect(next.status).toBeLessThan(300);
+    await vi.waitFor(() => expect(provider.requests.length).toBeGreaterThanOrEqual(3));
+    const section = sectionOf(provider.requests.at(-1), DRIVER_SECTION_KEY);
+    expect(section).toContain("- after: Added after the failure");
+    expect(section).not.toContain("- before:");
+  });
 });
