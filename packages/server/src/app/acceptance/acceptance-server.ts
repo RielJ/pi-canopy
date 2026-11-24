@@ -15,6 +15,7 @@ import { type ServerMessage, ServerMessageSchema } from "@pi-canopy/shared/sync/
 import { pino } from "pino";
 import WebSocket from "ws";
 import { createFilesFeature } from "@/features/files/feature";
+import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createRunsFeature } from "@/features/runs/feature";
@@ -114,6 +115,7 @@ export async function bootAcceptanceServer({
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),
       createFilesFeature({ threads }),
+      createImproveFeature({ threads }),
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,
