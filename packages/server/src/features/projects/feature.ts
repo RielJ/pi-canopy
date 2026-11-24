@@ -15,11 +15,12 @@ import {
   type ProjectResponse,
   type ProjectSettingsResponse,
 } from "@pi-canopy/shared/api/endpoints";
-import type { Project } from "@pi-canopy/shared/projects/project";
+import type { Project, ProjectNeedsYou } from "@pi-canopy/shared/projects/project";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import { needsYouByProject } from "@/features/threads/views/views";
 import { browseFs, gitInit } from "./fs-browse";
 import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
 
@@ -39,6 +40,8 @@ const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
 export type ProjectsFeature = ServerFeature & {
   /** Available from this feature's `routes` hook on; throws before that. */
   service(): ProjectService;
+  /** The FR-P5 `needsYou` count of every project without `removedAt`, in list order. */
+  needsYou(): ProjectNeedsYou[];
 };
 
 export function createProjectsFeature({
@@ -47,11 +50,18 @@ export function createProjectsFeature({
   threads: Pick<ThreadsFeature, "projection">;
 }): ProjectsFeature {
   let service: ProjectService | undefined;
+  function ready(): ProjectService {
+    if (service === undefined) throw new Error("projects service is not ready");
+    return service;
+  }
   return {
     name: "projects",
-    service() {
-      if (service === undefined) throw new Error("projects service is not ready");
-      return service;
+    service: ready,
+    needsYou() {
+      const counts = needsYouByProject(threads.projection());
+      return ready()
+        .list()
+        .map((project) => ({ projectId: project.id, needsYou: counts.get(project.id) ?? 0 }));
     },
     routes({ api, harness, paths, log }) {
       const projects = createProjectService({
@@ -63,8 +73,8 @@ export function createProjectsFeature({
       });
       service = projects;
 
-      const needsYou = (_project: Project): number => 0;
-      const view = (project: Project) => projects.view(project, needsYou(project));
+      const view = (project: Project, counts = needsYouByProject(threads.projection())) =>
+        projects.view(project, counts.get(project.id) ?? 0);
       const browseRoots = async () => (await projects.globalSettings()).browseRoots ?? [homedir()];
 
       async function respond(result: ProjectResult, status: 200 | 201 = 200): Promise<Response> {
@@ -91,7 +101,8 @@ export function createProjectsFeature({
 
       api.get(apiRoutes.listProjects.path, async (c) => {
         await projects.ready();
-        const views = await Promise.all(projects.list().map(view));
+        const counts = needsYouByProject(threads.projection());
+        const views = await Promise.all(projects.list().map((project) => view(project, counts)));
         return c.json({ projects: views } satisfies ListProjectsResponse);
       });
 

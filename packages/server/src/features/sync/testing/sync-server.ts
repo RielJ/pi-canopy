@@ -16,12 +16,15 @@ import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
 import { createRunsFeature } from "@/features/runs/feature";
+import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createSyncFeature, type SyncFeature, type SyncFeatureOptions } from "../feature";
 
 export type SyncServer = {
   readonly server: CanopyServer;
   readonly threads: ThreadsFeature;
+  /** Set when booted with `withProjects`; roots then need a project (FR-P3). */
+  readonly projects: ProjectsFeature | undefined;
   readonly sync: SyncFeature;
   readonly token: string;
   readonly cookie: string;
@@ -54,10 +57,13 @@ export async function bootSyncServer({
   dir,
   provider,
   sync: syncOptions = {},
+  withProjects = false,
 }: {
   dir: string;
   provider: Provider;
-  sync?: Omit<SyncFeatureOptions, "threads">;
+  sync?: Omit<SyncFeatureOptions, "threads" | "projects">;
+  /** Compose the projects feature as `run-server.ts` does: roots need a project, and the `projects` topic answers. */
+  withProjects?: boolean;
 }): Promise<SyncServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -66,8 +72,16 @@ export async function bootSyncServer({
     defaultModel: "faux-1",
   });
   const repoPath = await createRepo(join(dir, "repo"));
-  const threads = createThreadsFeature();
-  const sync = createSyncFeature({ threads, ...syncOptions });
+  let projects: ProjectsFeature | undefined;
+  const threads = createThreadsFeature(
+    withProjects ? { projects: () => (projects ?? never()).service() } : {},
+  );
+  projects = withProjects ? createProjectsFeature({ threads }) : undefined;
+  const sync = createSyncFeature({
+    threads,
+    ...syncOptions,
+    ...(projects === undefined ? {} : { projects }),
+  });
   const server = await createServer({
     paths,
     modelsPaths: {
@@ -78,7 +92,13 @@ export async function bootSyncServer({
     },
     // Port 0: a free port. The web origin stays `TEST_ORIGIN`, as a Vite dev server's would.
     network: networkConfigFor({ port: 0, trustedOrigins: [TEST_ORIGIN] }),
-    features: [modelsFeature, threads, createRunsFeature({ threads, cavemanMode: "off" }), sync],
+    features: [
+      modelsFeature,
+      threads,
+      ...(projects === undefined ? [] : [projects]),
+      createRunsFeature({ threads, cavemanMode: "off" }),
+      sync,
+    ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,
     providers: () => [provider],
@@ -86,11 +106,15 @@ export async function bootSyncServer({
   try {
     const { token, cookie } = await pair(server);
     const { port } = await server.listen();
-    return { server, threads, sync, token, cookie, port, repoPath };
+    return { server, threads, projects, sync, token, cookie, port, repoPath };
   } catch (error) {
     await server.close();
     throw error;
   }
+}
+
+function never(): never {
+  throw new Error("projects feature is not composed");
 }
 
 /** One `/api` request with the bearer token. */
@@ -117,11 +141,15 @@ export function nextRequestId(): string {
   return `sync-req-${requestCount}`;
 }
 
-export async function createRoot(booted: SyncServer, title = "Sync root"): Promise<string> {
+export async function createRoot(
+  booted: SyncServer,
+  title = "Sync root",
+  repoPath = booted.repoPath,
+): Promise<string> {
   const res = await callApi(booted, "POST", "/roots", {
     requestId: nextRequestId(),
     title,
-    repoPath: booted.repoPath,
+    repoPath,
   });
   if (res.status !== 201) throw new Error(`POST /roots: ${res.status} ${JSON.stringify(res.json)}`);
   return CreateRootResponseSchema.parse(res.json).root.id;

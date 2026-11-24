@@ -9,7 +9,14 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isBlockingDependency } from "../lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
-import { byLastActivity, isArchivedInTree, isLive, statusOf } from "./views";
+import {
+  byLastActivity,
+  inScope,
+  isArchivedInTree,
+  isLive,
+  type ListScope,
+  statusOf,
+} from "./views";
 
 /**
  * Tracker rank. Active statuses come first in FR-12 order, then idle, then the settled ones (Done,
@@ -86,7 +93,7 @@ function rankOf(row: TrackerRow): number {
 
 export function listTracker(
   projection: ThreadProjection,
-  { rootId, archived = false }: { rootId?: string | undefined; archived?: boolean | undefined },
+  { archived = false, ...scope }: ListScope & { archived?: boolean | undefined },
 ): TrackerRow[] {
   const shortIds = liveShortIds(projection);
   return projection
@@ -94,7 +101,7 @@ export function listTracker(
     .filter(
       (thread) =>
         isLive(thread) &&
-        (rootId === undefined || thread.doc.rootId === rootId) &&
+        inScope(projection, thread, scope) &&
         (archived || !isArchivedInTree(projection, thread)),
     )
     .map((thread) => trackerRow(projection, thread, shortIds))

@@ -54,9 +54,10 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
-  const threads = createThreadsFeature();
-  const next = createNextFeature({ threads });
+  // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
+  const threads = createThreadsFeature({ projects: () => projects.service() });
   const projects = createProjectsFeature({ threads });
+  const next = createNextFeature({ threads });
   // The projects service is created in `routes`; these callbacks run per request, after start.
   const skills = createSkillsFeature({
     projectFor: (rootId) => projects.service().forRoot(rootId),
@@ -84,7 +85,7 @@ export async function runServer({
       runs,
       createStatusFeature({ runs }),
       next,
-      createSyncFeature({ threads, next, shortName: shortNameOf }),
+      createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
       createFilesFeature({ threads }),
       createImproveFeature({ threads, runs }),
     ],
