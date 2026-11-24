@@ -19,12 +19,13 @@ import { z } from "zod";
 export const SKILL_RECORD_FILE = ".canopy-install.json";
 export const PACKAGE_RECORDS_FILE = "canopy-installs.json";
 
+/** FR-22. */
 export const SkillRecordSchema = z.object({
-  kind: z.literal("skill"),
+  version: z.literal(1),
   /** The source as typed or picked: `owner/repo`, a GitHub URL. */
   source: z.string().min(1),
   /** The skill's name in its source; the folder name differs after a rename (FR-17). */
-  sourceName: z.string().min(1),
+  skill: z.string().min(1),
   /** Pinned git commit (FR-12). */
   commit: z.string().min(1),
   scope: z.enum(["global", "project"]),
@@ -32,6 +33,7 @@ export const SkillRecordSchema = z.object({
 });
 export type SkillRecord = z.infer<typeof SkillRecordSchema>;
 
+/** FR-23. The scope is the folder the records file lives in. */
 export const PackageRecordSchema = z.object({
   /** Pinned source written to pi's settings, e.g. `npm:pi-foo@1.2.3` (FR-13). */
   source: z.string().min(1),

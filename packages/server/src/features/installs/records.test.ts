@@ -40,9 +40,9 @@ describe("scopeDirs", () => {
 
 describe("skill records", () => {
   const record = {
-    kind: "skill",
+    version: 1,
     source: "owner/repo",
-    sourceName: "grill-me",
+    skill: "grill-me",
     commit: "abc123",
     scope: "project",
     installedAt: 1,
