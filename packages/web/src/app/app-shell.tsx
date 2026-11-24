@@ -1,32 +1,14 @@
-import { APP_NAME } from "@/app/app-name";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { AppMenu } from "@/features/app-menu/app-menu";
 import { useThreads } from "@/features/chat-list/queries";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
-import {
-  ArchiveIcon,
-  EllipsisIcon,
-  InboxIcon,
-  ListTodoIcon,
-  MessagesSquareIcon,
-  NetworkIcon,
-  WrenchIcon,
-} from "lucide-react";
+import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
-type Section = "next" | "graph" | "tracker" | "improve" | "chats";
+type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
 
 const SECTION_TITLE = {
   next: "Next",
@@ -34,14 +16,17 @@ const SECTION_TITLE = {
   tracker: "Tracker",
   improve: "Improve",
   chats: "Chats",
+  settings: "Settings",
 } as const satisfies Record<Section, string>;
 
 /**
  * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
- * the graph routes (`/`, `/r/$rootId`) to Graph. Paths are read without their `/p/$projectId` prefix.
+ * the graph routes (`/`, `/r/$rootId`) to Graph. `/settings` has no nav tab (FR-U2). Paths are read
+ * without their `/p/$projectId` prefix.
  */
 export function sectionOf(fullPath: string): Section {
   const pathname = fullPath.replace(/^\/p\/[^/]+/, "") || "/";
+  if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/next")) return "next";
   if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";
@@ -176,35 +161,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               />
             </nav>
           )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-lg"
-                aria-label="More"
-                className="text-muted-foreground pointer-coarse:size-10"
-              >
-                <EllipsisIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuLabel>{APP_NAME}</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem asChild disabled={projectId === undefined}>
-                  <Link
-                    to="/p/$projectId/chats"
-                    params={{ projectId: projectId ?? "" }}
-                    search={{ archived: true }}
-                  >
-                    <ArchiveIcon aria-hidden />
-                    Archived chats
-                  </Link>
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <AppMenu projectId={projectId} />
         </div>
       </header>
       <main className="flex flex-1 flex-col pb-[env(safe-area-inset-bottom)]">{children}</main>
