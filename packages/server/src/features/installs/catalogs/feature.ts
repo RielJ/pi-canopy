@@ -6,9 +6,13 @@
  */
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
-import type { SearchSkillsResponse } from "@pi-canopy/shared/installs/install";
+import type {
+  SearchPackagesResponse,
+  SearchSkillsResponse,
+} from "@pi-canopy/shared/installs/install";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { createPackageSearch } from "./npm";
 import { createSkillSearch } from "./skills-sh";
 import { CatalogError } from "./upstream";
 
@@ -27,6 +31,7 @@ export function createCatalogsFeature(options: CatalogsFeatureOptions = {}): Ser
   const fetch = options.fetch ?? globalThis.fetch;
   const now = options.now ?? Date.now;
   const searchSkills = createSkillSearch({ fetch, now });
+  const searchPackages = createPackageSearch({ fetch });
 
   return {
     name: "catalogs",
@@ -46,6 +51,24 @@ export function createCatalogsFeature(options: CatalogsFeatureOptions = {}): Ser
           } catch (error) {
             if (!(error instanceof CatalogError)) throw error;
             log.warn({ err: error, q }, "skill catalog search failed");
+            return unavailable(error);
+          }
+        },
+      );
+
+      const packages = apiRoutes.searchPackageCatalog;
+      api.get(
+        packages.path,
+        zValidator("query", packages.query, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const query = c.req.valid("query");
+          try {
+            return c.json((await searchPackages(query)) satisfies SearchPackagesResponse);
+          } catch (error) {
+            if (!(error instanceof CatalogError)) throw error;
+            log.warn({ err: error, ...query }, "package catalog search failed");
             return unavailable(error);
           }
         },
