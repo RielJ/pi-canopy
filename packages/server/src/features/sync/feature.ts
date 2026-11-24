@@ -43,6 +43,8 @@ import { getSessionFromRequest } from "@/features/auth/session";
 import { forkGroupViews } from "@/features/threads/forks/fork-views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { NextFeature, NextSource } from "@/features/next/feature";
+import type { NextRow } from "@pi-canopy/shared/api/views";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
@@ -56,6 +58,8 @@ export const DEFAULT_CLOSE_GRACE_MS = 1_000;
 
 export type SyncFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection">;
+  /** When set, graph subscriptions also get `next.rows` (W11.2). */
+  readonly next?: Pick<NextFeature, "source">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -84,6 +88,9 @@ type GraphSub = {
   readonly topic: GraphTopic;
   /** What this client was last sent; the next patch is the diff from it. */
   sent: Graph | undefined;
+  /** The JSON of the last `next.rows` sent, and the number of the newest rows read started. */
+  nextSent: string | undefined;
+  nextSeq: number;
 };
 
 type Client = {
@@ -160,8 +167,10 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         for (const cookie of pendingCookies.get(req) ?? []) headers.push(`Set-Cookie: ${cookie}`);
       });
 
+      const next = options.next?.source();
       const hub = createHub({
         projection,
+        next,
         harness,
         auth,
         log,
@@ -207,6 +216,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         hub.graphChanged();
         hub.forksChanged();
       });
+      const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
 
@@ -215,6 +225,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         server.off("upgrade", onUpgrade);
         clearInterval(heartbeat);
         unsubscribe();
+        unsubscribeNext?.();
         await hub.closeAll(closeGraceMs);
         await new Promise<void>((resolve) => wss.close(() => resolve()));
       };
@@ -229,6 +240,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 
 function createHub({
   projection,
+  next,
   harness,
   auth,
   log,
@@ -237,6 +249,7 @@ function createHub({
   clients,
 }: {
   projection: ThreadProjection;
+  next: NextSource | undefined;
   harness: Harness;
   auth: CanopyAuth;
   log: Logger;
@@ -247,6 +260,7 @@ function createHub({
   const context = BACKGROUND_CONTEXT;
   let graphFlush: NodeJS.Immediate | undefined;
   let forksFlush: NodeJS.Immediate | undefined;
+  let nextFlush: NodeJS.Immediate | undefined;
 
   function send(client: Client, message: ServerMessage): void {
     if (client.ws.readyState !== client.ws.OPEN) return;
@@ -372,9 +386,29 @@ function createHub({
   async function subscribeGraph(client: Client, topic: GraphTopic): Promise<void> {
     await projection.ready();
     const key = subKey(topic);
-    const sub: GraphSub = { kind: "graph", topic, sent: undefined };
+    const sub: GraphSub = {
+      kind: "graph",
+      topic,
+      sent: undefined,
+      nextSent: undefined,
+      nextSeq: 0,
+    };
+    // Read the rows first so `next.rows` goes out right after the reset patch, in the same turn.
+    const seq = ++sub.nextSeq;
+    const rows = await next?.rows(topic.rootId);
     client.subs.set(key, sub);
     flushGraphSub(client, sub, buildGraph(projection, graphOptions));
+    if (rows !== undefined) sendNextRows(client, sub, seq, rows);
+  }
+
+  /** Sends `rows` unless a newer read started since `seq` or they equal what was last sent. */
+  function sendNextRows(client: Client, sub: GraphSub, seq: number, rows: NextRow[]): void {
+    if (seq !== sub.nextSeq) return;
+    const json = JSON.stringify(rows);
+    if (json === sub.nextSent) return;
+    sub.nextSent = json;
+    const { rootId } = sub.topic;
+    send(client, { type: "next.rows", ...(rootId === undefined ? {} : { rootId }), rows });
   }
 
   function flushGraphSub(client: Client, sub: GraphSub, graph: Graph): void {
@@ -465,6 +499,31 @@ function createHub({
       });
     },
 
+    nextChanged(): void {
+      if (next === undefined || nextFlush !== undefined) return;
+      nextFlush = setImmediate(() => {
+        nextFlush = undefined;
+        // One read per scope, shared by every sub on it.
+        const reads = new Map<string, Promise<NextRow[]>>();
+        for (const client of clients) {
+          for (const sub of client.subs.values()) {
+            if (sub.kind !== "graph" || sub.sent === undefined) continue;
+            const scope = sub.topic.rootId ?? "*";
+            let read = reads.get(scope);
+            if (read === undefined) {
+              read = next.rows(sub.topic.rootId);
+              reads.set(scope, read);
+            }
+            const seq = ++sub.nextSeq;
+            read.then(
+              (rows) => sendNextRows(client, sub, seq, rows),
+              (err: unknown) => log.error({ err, topic: sub.topic }, "next rows failed"),
+            );
+          }
+        }
+      });
+    },
+
     forksChanged(): void {
       if (forksFlush !== undefined) return;
       forksFlush = setImmediate(() => {
@@ -494,6 +553,7 @@ function createHub({
 
     async closeAll(graceMs: number): Promise<void> {
       if (graphFlush !== undefined) clearImmediate(graphFlush);
+      if (nextFlush !== undefined) clearImmediate(nextFlush);
       if (forksFlush !== undefined) clearImmediate(forksFlush);
       const sockets = [...clients].map((client) => client.ws);
       const closed = sockets.map(
