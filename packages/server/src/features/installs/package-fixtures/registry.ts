@@ -2,7 +2,8 @@
  * Test helper: a local npm registry on 127.0.0.1 that serves fixture packages built with
  * `npm pack`. Real `npm install` and real `fetch` run against it, so tests never touch the
  * internet. Serves the packument (`/<name>`), version documents (`/<name>/<version|latest>`),
- * tarballs and the downloads API (`/downloads/point/last-week/<name>`).
+ * tarballs and the downloads API (`/downloads/point/last-week/<name>`). Pass `npmArgs` to every
+ * npm call.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -89,10 +90,17 @@ export async function startFixtureRegistry(): Promise<FixtureRegistry> {
     return address;
   })();
   baseUrl = `http://127.0.0.1:${port}`;
+  // An empty user config keeps the developer's ~/.npmrc (e.g. ignore-scripts=true) out of tests.
+  const userConfig = join(workDir, "npmrc");
+  await writeFile(userConfig, "");
 
   return {
     url: baseUrl,
-    npmArgs: [`--registry=${baseUrl}/`, `--cache=${join(workDir, "cache")}`],
+    npmArgs: [
+      `--registry=${baseUrl}/`,
+      `--cache=${join(workDir, "cache")}`,
+      `--userconfig=${userConfig}`,
+    ],
     async publish(pkg) {
       const dir = join(workDir, "src", pkg.name.replace("/", "__"), pkg.version);
       await mkdir(dir, { recursive: true });
