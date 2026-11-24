@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
-import { topBarsBottom } from "../header/top-bars";
+import { topBarsBottom } from "../../header/top-bars";
 import { maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */

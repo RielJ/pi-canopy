@@ -5,7 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
 import { JumpBar, Outline, OutlineSheet } from "./outline";
-import { createTranscriptNav, TranscriptNavContext, type TranscriptNav } from "./transcript-nav";
+import {
+  createTranscriptNav,
+  TranscriptNavContext,
+  type TranscriptNav,
+} from "./scroll/transcript-nav";
 
 const plan = assistantMessage({
   content: [

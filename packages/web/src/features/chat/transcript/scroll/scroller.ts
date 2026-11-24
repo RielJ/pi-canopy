@@ -1,5 +1,5 @@
 import { createContext, use } from "react";
-import { topBarsBottom } from "../header/top-bars";
+import { topBarsBottom } from "../../header/top-bars";
 
 /**
  * What the transcript scrolls in: the chat card from `lg` up, where the page itself does not

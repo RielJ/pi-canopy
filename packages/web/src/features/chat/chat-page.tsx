@@ -44,10 +44,10 @@ import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
-import { ScrollerContext } from "./transcript/scroller";
+import { ScrollerContext } from "./transcript/scroll/scroller";
 import { Transcript } from "./transcript/transcript";
 import { inheritedTokens } from "./transcript/transcript-model";
-import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
+import { createTranscriptNav, TranscriptNavContext } from "./transcript/scroll/transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
   reconnecting: "Reconnecting… new messages will appear when the connection is back.",

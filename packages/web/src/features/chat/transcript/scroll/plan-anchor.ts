@@ -2,7 +2,7 @@ import { planAnchorId } from "@/features/plans/plan-card";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { useEffect, useRef } from "react";
 import { maxScrollTop, scrollTopFor, scrollTopOf, scrollToTop, type Scroller } from "./scroller";
-import type { TranscriptRow } from "./transcript-model";
+import type { TranscriptRow } from "../transcript-model";
 import type { TranscriptNav } from "./transcript-nav";
 
 /** Frames to keep aligning the card: rows above it measure, and the list may follow the bottom. */

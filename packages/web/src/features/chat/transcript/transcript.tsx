@@ -14,10 +14,10 @@ import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
-import { useTranscriptNav, withRowIndexes, type TranscriptNav } from "./transcript-nav";
-import { useWindowFollow } from "./window-follow";
-import { useScroller, type Scroller } from "./scroller";
-import { usePlanAnchor } from "./plan-anchor";
+import { useTranscriptNav, withRowIndexes, type TranscriptNav } from "./scroll/transcript-nav";
+import { useWindowFollow } from "./scroll/window-follow";
+import { useScroller, type Scroller } from "./scroll/scroller";
+import { usePlanAnchor } from "./scroll/plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
 import { OpenQuestionContext, openQuestionId } from "../ask-user/ask-user";
 

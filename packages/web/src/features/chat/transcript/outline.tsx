@@ -15,7 +15,7 @@ import { useStore, type StoreApi } from "zustand";
 import { groupActivity, groupOutline } from "./activity";
 import { rowsSelectorFor } from "./rows-selector";
 import { activeOutlineItem, outlineItems, outlineOf, type OutlineItem } from "./transcript-model";
-import { useRequiredNav, type TranscriptNav } from "./transcript-nav";
+import { useRequiredNav, type TranscriptNav } from "./scroll/transcript-nav";
 
 /** Runs an outline move: right away in the sidebar, after the sheet closes on a phone. */
 type Navigate = (move: () => void) => void;

@@ -3,7 +3,7 @@ import type { PlanView } from "@pi-canopy/shared/api/views";
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { planIdFromHash, planScrollTop, toolCallRow, usePlanAnchor } from "./plan-anchor";
-import type { TranscriptRow } from "./transcript-model";
+import type { TranscriptRow } from "../transcript-model";
 import { createTranscriptNav, type TranscriptNav } from "./transcript-nav";
 
 /** An element at `top`/`bottom` in the viewport. */
