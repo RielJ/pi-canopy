@@ -1,10 +1,13 @@
 import { createThreadSync } from "@/features/sync/thread-store";
+import { createMockApi } from "@/mocks/handlers";
 import { assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { setupServer, type SetupServer } from "msw/node";
 import { VirtuosoMockContext } from "react-virtuoso";
-import { describe, expect, it, vi } from "vitest";
-import { ChatDropzone } from "./composer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { BUSY_PLACEHOLDER, ChatDropzone } from "./composer";
 import { Transcript } from "../transcript/transcript";
 
 /** Counts composer renders: the composer re-renders its textarea every time it renders. */
@@ -94,5 +97,110 @@ describe("ChatDropzone", () => {
     act(() => sync.applyOps([["d", ["docs", "pi.live", "run"]]]));
     expect(screen.queryByRole("button", { name: "Stop the run (Esc)" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+});
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+/** The composer against the mock API, with or without a run in flight. */
+function renderComposer({ running }: { running: boolean }) {
+  const mock = createMockApi({ signedIn: true });
+  server = setupServer(...mock.handlers);
+  server.listen({ onUnhandledFrame: "error" });
+  const sync = createThreadSync("t1");
+  sync.applyValue(
+    threadView({
+      entries: [userEntry(1, "question")],
+      docs: running ? { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } } : {},
+    }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatDropzone threadId="t1" store={sync.store} placeholder="Discuss…">
+        <div />
+      </ChatDropzone>
+    </QueryClientProvider>,
+  );
+  return { mock, sync, textbox: screen.getByRole("textbox", { name: "Message text" }) };
+}
+
+describe("Composer while a run is active (FR-22a)", () => {
+  it("offers Interrupt / Queue / Steer with Steer selected, and Enter steers", async () => {
+    const user = userEvent.setup();
+    const { mock, textbox } = renderComposer({ running: true });
+    expect(textbox).toHaveAttribute("placeholder", BUSY_PLACEHOLDER);
+    // An empty draft shows Stop alone.
+    expect(screen.queryByRole("radiogroup", { name: /Send mode/ })).not.toBeInTheDocument();
+
+    await user.type(textbox, "look at the tests too");
+    const modes = within(screen.getByRole("radiogroup", { name: /Send mode/ }));
+    const names = modes.getAllByRole("radio").map((radio) => radio.textContent);
+    expect(names).toEqual(["Interrupt", "Queue", "Steer"]);
+    expect(screen.getByRole("radio", { name: "Steer" })).toBeChecked();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]).toMatchObject({
+      text: "look at the tests too",
+      whenBusy: "steer",
+    });
+    expect(mock.state.aborts).toHaveLength(0);
+  });
+
+  it.each([
+    ["Queue", "followUp"],
+    ["Interrupt", "interrupt"],
+    ["Steer", "steer"],
+  ] as const)("%s sends whenBusy %s, then the mode resets to Steer", async (label, whenBusy) => {
+    const user = userEvent.setup();
+    const { mock, textbox } = renderComposer({ running: true });
+    await user.type(textbox, "change of plan");
+    await user.click(screen.getByRole("radio", { name: label }));
+    expect(screen.getByRole("radio", { name: label })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]?.whenBusy).toBe(whenBusy);
+    expect(mock.state.aborts).toHaveLength(0);
+    await waitFor(() => expect(textbox).toHaveValue(""));
+    await user.type(textbox, "again");
+    expect(screen.getByRole("radio", { name: "Steer" })).toBeChecked();
+  });
+
+  it("keeps the mode when the selected segment is clicked again", async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderComposer({ running: true });
+    await user.type(textbox, "x");
+    await user.click(screen.getByRole("radio", { name: "Queue" }));
+    await user.click(screen.getByRole("radio", { name: "Queue" }));
+    expect(screen.getByRole("radio", { name: "Queue" })).toBeChecked();
+  });
+
+  it("Stop only aborts, even with a draft", async () => {
+    const user = userEvent.setup();
+    const { mock, textbox } = renderComposer({ running: true });
+    await user.type(textbox, "keep me");
+    await user.click(screen.getByRole("button", { name: "Stop the run (Esc)" }));
+
+    await waitFor(() => expect(mock.state.aborts).toHaveLength(1));
+    expect(mock.state.sentMessages).toHaveLength(0);
+    expect(textbox).toHaveValue("keep me");
+  });
+
+  it("leaves the idle composer unchanged: its placeholder, Send, no modes", async () => {
+    const user = userEvent.setup();
+    const { mock, textbox } = renderComposer({ running: false });
+    expect(textbox).toHaveAttribute("placeholder", "Discuss…");
+    await user.type(textbox, "hello");
+    expect(screen.queryByRole("radiogroup", { name: /Send mode/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop the run (Esc)" })).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]).toMatchObject({ text: "hello" });
+    expect(mock.state.sentMessages[0]?.whenBusy).toBeUndefined();
   });
 });

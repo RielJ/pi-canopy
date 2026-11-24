@@ -34,6 +34,7 @@ import {
   type QueuedSend,
 } from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
+import { interruptMockRun } from "./live-mock";
 import { plansHandlers } from "./plans-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
@@ -444,6 +445,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (!body.success) return apiError(400, "bad_request", body.error.message);
       state.sentMessages.push({ ...body.data, threadId: String(params.id) });
       if (state.failSends) return apiError(500, "internal", "The model provider is unavailable.");
+      if (body.data.whenBusy === "interrupt") interruptMockRun(state, String(params.id));
       // W5.1/W5.2 like the server: the first send activates a draft, unless it waits on a sibling.
       const index = state.threads.findIndex((thread) => thread.id === String(params.id));
       const target = state.threads[index];
