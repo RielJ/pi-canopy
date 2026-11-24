@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { PlanDependencyView, PlanView } from "@pi-canopy/shared/api/views";
+import type { PendingPlanView, PlanDependencyView } from "@pi-canopy/shared/api/views";
 import type { PlanDependency } from "@pi-canopy/shared/threads/plan";
 import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
 import { PlusIcon, Trash2Icon } from "lucide-react";
@@ -39,8 +39,6 @@ export type DependencyThread = {
   readonly title: string;
   readonly shortId?: string;
 };
-
-export type PendingPlanView = Extract<PlanView, { state: "pending" }>;
 
 type Option = { readonly dep: PlanDependency; readonly label: string; readonly deleted?: boolean };
 

@@ -1,12 +1,12 @@
 import { Button } from "@/components/ui/button";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
-import type { GraphNode, PlanView } from "@pi-canopy/shared/api/views";
+import type { GraphNode, PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
 import { useParams } from "@tanstack/react-router";
 import { PencilIcon, Undo2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { LaunchButton } from "./launch-button";
 import { PlanCard } from "./plan-card";
-import { type DependencyThread, type PendingPlanView, PlanEditor } from "./plan-editor";
+import { type DependencyThread, PlanEditor } from "./plan-editor";
 import { useDiscardPlan, useRestorePlan } from "./plan-queries";
 
 function PendingActions({ plan, onEdit }: { plan: PlanView; onEdit: () => void }) {
@@ -48,28 +48,31 @@ function RestoreButton({ plan }: { plan: PlanView }) {
   );
 }
 
-/** A thread a plan may wait on: in the root, not archived and not dropped (FR-11). */
-function isLive(node: GraphNode): boolean {
-  return !node.archived && node.lifecycle !== "dropped";
+/**
+ * The threads a plan's branches may wait on: every graph node of the root (the graph holds only
+ * live, that is not deleted, threads, the same rule as the server's Launch check, FR-11), except
+ * the thread that proposed the plan. The branches fork from it, so waiting on it means nothing.
+ */
+export function dependencyThreads(
+  nodes: Iterable<GraphNode>,
+  planThreadId: string,
+): DependencyThread[] {
+  return [...nodes]
+    .filter((node) => node.id !== planThreadId)
+    .map((node) => ({ id: node.id, title: node.title, shortId: node.shortId }));
 }
 
 /** Live threads of the plan's root from the graph topic, for the dependency picker. */
-function useLiveThreads(rootId: string): readonly DependencyThread[] {
+function useLiveThreads(rootId: string, planThreadId: string): readonly DependencyThread[] {
   const graph = useGraphSubscription(rootId);
   const nodes = useGraphState(graph, (state) => state.nodes);
-  return useMemo(
-    () =>
-      [...nodes.values()]
-        .filter(isLive)
-        .map((node) => ({ id: node.id, title: node.title, shortId: node.shortId })),
-    [nodes],
-  );
+  return useMemo(() => dependencyThreads(nodes.values(), planThreadId), [nodes, planThreadId]);
 }
 
 function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () => void }) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const { rootId = plan.threadId } = useParams({ strict: false });
-  const threads = useLiveThreads(rootId);
+  const threads = useLiveThreads(rootId, plan.threadId);
   return (
     <PlanCard plan={plan} editor={<PlanEditor plan={plan} threads={threads} onClose={onClose} />} />
   );
