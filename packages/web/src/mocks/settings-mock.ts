@@ -5,7 +5,6 @@ import {
   PutProjectSettingsRequestSchema,
   RemoveProjectRequestSchema,
   StopAllProjectRequestSchema,
-  UpdateProjectRequestSchema,
   type ApiError,
   type BrowseFsResponse,
 } from "@pi-canopy/shared/api/endpoints";
@@ -25,9 +24,13 @@ export interface MockFolder {
   branch?: string;
 }
 
-/** The mock server's projects, settings and filesystem (loop factory FR-P1–P10). */
+/**
+ * The mock server's projects, settings and filesystem (loop factory FR-P1–P10). `createMockApi`
+ * holds one of these; `projects-mock.ts` lists and patches the same `projects`.
+ */
 export interface SettingsMockState {
-  projects: Project[];
+  /** Every project, removed ones too. `needsYou` is filled in per response by the list. */
+  projects: ProjectView[];
   projectSettings: Map<string, ProjectSettings>;
   global: GlobalSettings;
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
@@ -43,7 +46,7 @@ const HOME = "/Users/dev";
  * all. The home folder holds repos, a plain folder with a repo inside, and an empty folder.
  */
 export function createSettingsMockState(now: number = Date.now()): SettingsMockState {
-  const projects: Project[] = [
+  const records: Project[] = [
     {
       id: "proj-canopy",
       path: `${HOME}/code/pi-canopy`,
@@ -62,7 +65,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     },
   ];
   const projectSettings = new Map<string, ProjectSettings>(
-    projects.map((project) => [
+    records.map((project) => [
       project.id,
       ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
     ]),
@@ -89,7 +92,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
     ],
   ]);
   return {
-    projects,
+    projects: records.map((project) => projectView(folders, project)),
     projectSettings,
     global: GlobalSettingsSchema.parse({}),
     folders,
@@ -145,8 +148,8 @@ function childEntries(state: SettingsMockState, path: string): FsEntry[] {
     .toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
-function projectView(state: SettingsMockState, project: Project): ProjectView {
-  const folder = state.folders.get(project.path);
+function projectView(folders: Map<string, MockFolder>, project: Project): ProjectView {
+  const folder = folders.get(project.path);
   const pathMissing = folder?.isGit !== true;
   return {
     ...project,
@@ -157,30 +160,21 @@ function projectView(state: SettingsMockState, project: Project): ProjectView {
   };
 }
 
-function liveProjects(state: SettingsMockState): Project[] {
-  return state.projects
-    .filter((project) => project.removedAt === undefined)
-    .toSorted((a, b) => b.lastUsedAt - a.lastUsedAt);
+function liveProjects(state: SettingsMockState): ProjectView[] {
+  return state.projects.filter((project) => project.removedAt === undefined);
 }
 
-function findProject(state: SettingsMockState, id: string): Project | undefined {
+function findProject(state: SettingsMockState, id: string): ProjectView | undefined {
   return state.projects.find((project) => project.id === id && project.removedAt === undefined);
 }
 
 /**
- * The projects, settings and folder browser endpoints over `state`. The default state is fresh
- * per call; tests pass their own to read what the UI wrote.
+ * Add, remove and stop-all projects, project and global settings, and the folder browser, over
+ * `state`. `GET /api/projects`, `PATCH /api/projects/:id` and `GET /api/status` live in
+ * `projects-mock.ts` over the same state. Tests read `state` to see what the UI wrote.
  */
-export function settingsHandlers(
-  state: SettingsMockState = createSettingsMockState(),
-): AnyHandler[] {
+export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
   return [
-    http.get("/api/projects", () =>
-      HttpResponse.json({
-        projects: liveProjects(state).map((project) => projectView(state, project)),
-      }),
-    ),
-
     http.post("/api/projects", async ({ request }) => {
       const body = AddProjectRequestSchema.safeParse(await request.json());
       if (!body.success) return apiError(400, "bad_request", body.error.message);
@@ -205,41 +199,22 @@ export function settingsHandlers(
       if (removed !== undefined) {
         delete removed.removedAt;
         removed.lastUsedAt = now;
-        return HttpResponse.json({ project: projectView(state, removed) }, { status: 201 });
+        return HttpResponse.json({ project: removed }, { status: 201 });
       }
-      const project: Project = {
+      const project = projectView(state.folders, {
         id: `proj-${crypto.randomUUID().slice(0, 8)}`,
         path,
         name: body.data.name ?? baseName(path),
         baseBranch: body.data.baseBranch ?? folder.branch ?? "main",
         createdAt: now,
         lastUsedAt: now,
-      };
+      });
       state.projects.push(project);
       state.projectSettings.set(
         project.id,
         ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
       );
-      return HttpResponse.json({ project: projectView(state, project) }, { status: 201 });
-    }),
-
-    http.patch("/api/projects/:id", async ({ params, request }) => {
-      const project = findProject(state, String(params.id));
-      if (project === undefined) return apiError(404, "not_found", "No such project.");
-      const body = UpdateProjectRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      if (body.data.name !== undefined) project.name = body.data.name;
-      if (body.data.baseBranch !== undefined) project.baseBranch = body.data.baseBranch;
-      if (body.data.touch === true) project.lastUsedAt = Date.now();
-      const settings = state.projectSettings.get(project.id);
-      if (settings !== undefined) {
-        state.projectSettings.set(project.id, {
-          ...settings,
-          name: project.name,
-          baseBranch: project.baseBranch,
-        });
-      }
-      return HttpResponse.json({ project: projectView(state, project) });
+      return HttpResponse.json({ project }, { status: 201 });
     }),
 
     http.delete("/api/projects/:id", async ({ params, request }) => {

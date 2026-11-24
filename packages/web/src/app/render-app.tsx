@@ -1,4 +1,5 @@
 import { createMockApi, type MockApiOptions } from "@/mocks/handlers";
+import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
@@ -11,6 +12,11 @@ import { createAppRouter } from "./router";
 import "./chats-route";
 import "./graph-route";
 import "./thread-route";
+
+/** `path` under the mock app's start project: `inProject("/chats")` is `/p/p-canopy/chats`. */
+export function inProject(path: string): string {
+  return `/p/${MOCK_PROJECT_ID}${path === "/" ? "" : path}`;
+}
 
 /**
  * Test harness: the real router and query client against msw handlers. `path` may carry a

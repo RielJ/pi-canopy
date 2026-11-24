@@ -104,7 +104,12 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
   }, [highlighted]);
 
   const setSearch = (next: TrackerSearch) =>
-    void navigate({ to: "/tracker", search: compactTrackerSearch(next), replace: true });
+    void navigate({
+      from: "/p/$projectId",
+      to: "/p/$projectId/tracker",
+      search: compactTrackerSearch(next),
+      replace: true,
+    });
   const setFilter = (next: ThreadFilter) => setSearch({ ...next, root: rootId, sort });
   const clearFilter = () => setFilter({});
 
@@ -138,7 +143,8 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
 
   const showInGraph = (row: TrackerRow) =>
     void navigate({
-      to: "/r/$rootId",
+      from: "/p/$projectId",
+      to: "/p/$projectId/r/$rootId",
       params: { rootId: row.rootId },
       search: { ...filter, focus: row.id },
     });
@@ -151,7 +157,13 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
         currentRootTitle={currentRootTitle}
         rootMissing={rootMissing}
         onSelectRoot={(root) => setSearch({ ...search, root })}
-        onRootCreated={(id) => void navigate({ to: "/r/$rootId", params: { rootId: id } })}
+        onRootCreated={(id) =>
+          void navigate({
+            from: "/p/$projectId",
+            to: "/p/$projectId/r/$rootId",
+            params: { rootId: id },
+          })
+        }
       >
         <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
         <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
@@ -216,7 +228,13 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
       <CreateRootDialog
         open={creating}
         onOpenChange={setCreating}
-        onCreated={({ root }) => void navigate({ to: "/r/$rootId", params: { rootId: root.id } })}
+        onCreated={({ root }) =>
+          void navigate({
+            from: "/p/$projectId",
+            to: "/p/$projectId/r/$rootId",
+            params: { rootId: root.id },
+          })
+        }
       />
     </div>
   );

@@ -10,8 +10,16 @@ class StubResizeObserver {
   unobserve() {}
   disconnect() {}
 }
+/** jsdom has no `Worker`; ELK's layout worker never answers, so the graph stays in its loading state. */
+class StubWorker {
+  postMessage() {}
+  addEventListener() {}
+  removeEventListener() {}
+  terminate() {}
+}
 beforeAll(() => {
   vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  vi.stubGlobal("Worker", StubWorker);
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
@@ -48,6 +56,8 @@ async function currentNavLinks(path: string): Promise<string[]> {
 describe("the header nav", () => {
   it.each([
     ["/", "Graph"],
+    ["/p/p-canopy", "Graph"],
+    ["/p/p-canopy/chats", "Chats"],
     ["/?view=list", "Graph"],
     ["/r/root-canopy?view=graph&focus=t-msw", "Graph"],
     ["/r/root-canopy", "Graph"],

@@ -39,28 +39,48 @@ wait_js() {
 }
 CONVERSATION='document.querySelector("section[aria-label=Conversation]")?.innerText ?? ""'
 
-# 1. Pair from the printed link.
+# 1. Pair from the printed link. A fresh server has no projects, so the app asks for one (FR-P4).
 "$DRIVER" pair "$RUN"
-if wait_js 'location.pathname === "/chats"' 15; then
+if wait_js 'location.pathname.endsWith("/chats") || !!document.querySelector("input[aria-label=\"Folder path\"]")' 15; then
   status="$(js 'fetch("/api/threads").then(r => r.status)')"
-  [[ "$status" == 200 ]] && record pair PASS "landed on /chats; GET /api/threads $status" ||
-    record pair FAIL "landed on /chats but GET /api/threads $status"
+  [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/threads $status" ||
+    record pair FAIL "landed on $(js 'location.pathname') but GET /api/threads $status"
 else
   record pair FAIL "still on $(js 'location.href') after 15 s"
 fi
 shot 01-paired
 
-# 2. Create a chat on a temp git repo.
-SCRATCH_REPO="$(mktemp -d "${TMPDIR:-/tmp}/pi-canopy-verify-repo.XXXXXX")"
+# 1b. Add a temp git repo as the first project. It sits in the throwaway HOME, which the folder
+# browser can reach.
+SCRATCH_REPO="$(mktemp -d "$SCRATCH_HOME/verify-repo.XXXXXX")"
 echo "SCRATCH_REPO='$SCRATCH_REPO'" >>"$RUN/state.env"
 (cd "$SCRATCH_REPO" && git init -q -b main && echo "# verify" >README.md && git add -A &&
   git -c user.name=verify -c user.email=verify@example.com commit -qm init)
+ab find label "Folder path" fill "$SCRATCH_REPO" >/dev/null
+wait_js '[...document.querySelectorAll("[role=dialog] button[type=submit]")].some(b => b.innerText.trim() === "Add project" && !b.disabled)' 10 || true
+shot 01b-add-project
+ab find role button click --name "Add project" >/dev/null
+# The setup step (Save / Skip) only shows when the dialog outlives the add: from a legacy path the
+# redirect to the new project closes it first.
+if wait_js '[...document.querySelectorAll("[role=dialog] button")].some(b => b.innerText.trim() === "Skip") || /^\/p\/[^/]+/.test(location.pathname)' 10 &&
+  [[ "$(js '[...document.querySelectorAll("[role=dialog] button")].some(b => b.innerText.trim() === "Skip")')" == true ]]; then
+  ab find role button click --name "Skip" >/dev/null
+fi
+if wait_js '/^\/p\/[^/]+(\/chats)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15; then
+  record add-project PASS "added $SCRATCH_REPO; on $(js 'location.pathname')"
+else
+  record add-project FAIL "no project page; at $(js 'location.href')"
+fi
+ab find role link click --name "Chats" >/dev/null
+wait_js 'location.pathname.endsWith("/chats")' 10 || true
+
+# 2. Create a chat in that project.
 ab find role button click --name "New chat" >/dev/null
 ab find label "Title" fill "Verify chat" >/dev/null
 ab find label "Repo path" fill "$SCRATCH_REPO" >/dev/null
 shot 02-new-chat-dialog
 ab find role button click --name "Start chat" >/dev/null
-if wait_js 'location.pathname.startsWith("/r/") && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15; then
+if wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15; then
   record create-chat PASS "on $(js 'location.pathname') with the composer"
 else
   record create-chat FAIL "no chat page; at $(js 'location.href')"
@@ -162,8 +182,10 @@ ab find role button click --name "New chat" >/dev/null
 ab find label "Title" fill "Not a repo" >/dev/null
 ab find label "Repo path" fill "$SCRATCH_HOME" >/dev/null
 ab find role button click --name "Start chat" >/dev/null
-if wait_js 'document.querySelector("#root-repo")?.getAttribute("aria-invalid") === "true"' 10; then
-  record bad-repo-refused PASS "Repo path marked invalid: $(js '[...document.querySelectorAll("[role=dialog] [data-slot=field-error], [role=dialog] [role=alert]")].map(e => e.innerText).join(" ")')"
+# FR-P3: the server refuses a path outside every project before it checks for a repo, with a
+# generic code, so the dialog shows it as a form alert rather than on the Repo path field.
+if wait_js 'document.querySelector("#root-repo")?.getAttribute("aria-invalid") === "true" || [...document.querySelectorAll("[role=dialog] [role=alert]")].some(e => e.innerText.includes("not a project"))' 10; then
+  record bad-repo-refused PASS "refused in the dialog: $(js '[...document.querySelectorAll("[role=dialog] [data-slot=field-error], [role=dialog] [role=alert]")].map(e => e.innerText).join(" ")')"
 else
   record bad-repo-refused FAIL "no inline error for a non-repo path"
 fi

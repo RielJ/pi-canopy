@@ -4,7 +4,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -81,7 +81,7 @@ describe("Tracker (W11.1)", () => {
     expect(rowTitles(list)).toHaveLength(4);
     const auth = screen.getByRole("link", { name: /^Cookie sessions, / });
     expect(auth.getAttribute("aria-label")).toContain("waits on");
-    expect(auth.getAttribute("href")).toBe("/r/r-web/t/t-auth");
+    expect(auth.getAttribute("href")).toBe(inProject("/r/r-web/t/t-auth"));
     const router = screen.getByRole("link", { name: /^Pick a router, / });
     expect(router.getAttribute("aria-label")).toContain("Web shell, frontend");
   });

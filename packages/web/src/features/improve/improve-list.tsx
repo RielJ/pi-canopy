@@ -69,7 +69,8 @@ function ImproveRow({ thread }: { thread: ChatListItem }) {
   const count = thread.messageCount;
   return (
     <Link
-      to="/improve/t/$threadId"
+      from="/p/$projectId"
+      to="/p/$projectId/improve/t/$threadId"
       params={{ threadId: thread.id }}
       data-settled={settled ? "" : undefined}
       className={cn(

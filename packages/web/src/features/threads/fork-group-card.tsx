@@ -187,7 +187,7 @@ export function ForkGroupCard({
           className={cn("ml-auto text-muted-foreground", HIT.y)}
           asChild
         >
-          <Link to="/r/$rootId" params={{ rootId }}>
+          <Link from="/p/$projectId" to="/p/$projectId/r/$rootId" params={{ rootId }}>
             <NetworkIcon data-icon="inline-start" />
             Graph
           </Link>
@@ -369,7 +369,8 @@ function BranchRow({
       {/* Narrow cards stack the title over the chip and actions; wide ones share a line. */}
       <div className="flex flex-col gap-2 @md:flex-row @md:items-center @md:gap-3">
         <Link
-          to="/r/$rootId/t/$threadId"
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
           params={{ rootId, threadId: branch.id }}
           className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere] underline-offset-4 outline-none focus-visible:underline [@media(hover:hover)]:hover:underline"
         >

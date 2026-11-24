@@ -52,7 +52,8 @@ export function useOriginNotice(threadId: string): ReactNode {
       <NoticeLine icon={sideQuest ? SignpostIcon : GitForkIcon}>
         {sideQuest ? "Side quest from " : "Forked from "}
         <Link
-          to="/r/$rootId/t/$threadId"
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
           params={{ rootId: thread.rootId, threadId: parentId }}
           className="font-medium text-foreground underline-offset-3 hover:underline"
         >

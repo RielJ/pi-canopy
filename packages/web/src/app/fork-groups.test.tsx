@@ -5,7 +5,7 @@ import type { ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderApp } from "./render-app";
+import { inProject, renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -71,7 +71,10 @@ describe("fork groups in the parent chat", () => {
     pushForks([group("open", false)]);
     const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
     expect(card.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
-    expect(within(card).getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/r/root-1");
+    expect(within(card).getByRole("link", { name: "Graph" })).toHaveAttribute(
+      "href",
+      inProject("/r/root-1"),
+    );
     const form = screen.getByRole("form", { name: "Message" });
     expect(
       within(form).getByText(
