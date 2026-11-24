@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { apiRequest } from "@/lib/api/client";
@@ -8,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useMutation, useQueryClient, type Query } from "@tanstack/react-query";
 import { FlagIcon } from "lucide-react";
+import { useId } from "react";
 import { toast } from "sonner";
 
 type ThreadList = { threads: ChatListItem[] };
@@ -67,7 +67,8 @@ export function useConfirmFeatureComplete(threadId: string) {
 /**
  * The driver's `propose_complete` waiting for the user (FR-I11): its summary and **Confirm
  * feature complete**. Shown on the Improve row and in the driver's chat. One click sends one
- * request; a retry after a failure reuses its `requestId`.
+ * request; a retry after a failure reuses its `requestId`. A tinted section with no border of its
+ * own: on the Improve page it sits inside a bordered list row, and a second border nests a card.
  */
 export function FeatureCompleteCard({
   threadId,
@@ -80,12 +81,21 @@ export function FeatureCompleteCard({
 }) {
   const confirm = useConfirmFeatureComplete(threadId);
   const requestId = useRequestId();
+  const titleId = useId();
   return (
-    <Alert className={cn("relative z-10", className)}>
-      <FlagIcon aria-hidden />
-      <AlertTitle>Feature ready to confirm</AlertTitle>
-      <AlertDescription className="flex flex-col items-start gap-3">
-        <p className="line-clamp-6 whitespace-pre-wrap break-words text-pretty">{summary}</p>
+    <section
+      aria-labelledby={titleId}
+      className={cn(
+        "relative z-10 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 rounded-lg bg-muted/60 px-3 py-2.5 text-sm",
+        className,
+      )}
+    >
+      <FlagIcon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
+      <h2 id={titleId} className="font-medium">
+        Feature ready to confirm
+      </h2>
+      <div className="col-start-2 flex flex-col items-start gap-3">
+        <p className="line-clamp-6 whitespace-pre-wrap text-pretty wrap-break-word">{summary}</p>
         <Button
           type="button"
           size="sm"
@@ -95,7 +105,7 @@ export function FeatureCompleteCard({
           {confirm.isPending ? <Spinner data-icon="inline-start" /> : null}
           Confirm feature complete
         </Button>
-      </AlertDescription>
-    </Alert>
+      </div>
+    </section>
   );
 }

@@ -2,7 +2,7 @@ import { improveThread } from "@/mocks/improve-mock";
 import { renderInProject } from "@/test/project-router";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { QueryClient } from "@tanstack/react-query";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -75,8 +75,9 @@ function cachedDriver(queryClient: QueryClient): ChatListItem | undefined {
 describe("FeatureCompleteCard", () => {
   it("shows the summary and sends one confirm, disabled while it is pending", async () => {
     renderInProject(<FeatureCompleteCard threadId="d-1" summary={SUMMARY} />);
-    expect(await screen.findByText(SUMMARY)).toBeInTheDocument();
-    const button = screen.getByRole("button", { name: "Confirm feature complete" });
+    const section = await screen.findByRole("region", { name: "Feature ready to confirm" });
+    expect(within(section).getByText(SUMMARY)).toBeInTheDocument();
+    const button = within(section).getByRole("button", { name: "Confirm feature complete" });
 
     await userEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());

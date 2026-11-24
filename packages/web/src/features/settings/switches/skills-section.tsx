@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSectionUpdates } from "@/features/settings/installs/manage/check-updates";
@@ -60,7 +61,10 @@ export function SkillsSection({
       </SectionToolbar>
       {updates.summary}
       {skills.data === undefined ? (
-        <ListStatus error={skills.isError ? skills.error : null} />
+        <ListStatus
+          error={skills.isError ? skills.error : null}
+          onRetry={() => void skills.refetch()}
+        />
       ) : skills.data.skills.length === 0 ? (
         <NoneFound title="No skills found" where="~/.pi/agent/skills or .agents/skills" />
       ) : (
@@ -127,13 +131,18 @@ function Duplicates({ duplicates }: { duplicates: DuplicateSkill[] }) {
   );
 }
 
-/** A loading or failed list. */
-export function ListStatus({ error }: { error: unknown }) {
+/** A loading or failed list. A failed one offers Retry. */
+export function ListStatus({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   if (error) {
     return (
-      <p role="alert" className="text-sm text-destructive">
-        {errorMessage(error)}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <p role="alert" className="min-w-0 text-sm wrap-break-word text-destructive">
+          {errorMessage(error)}
+        </p>
+        <Button type="button" variant="outline" size="sm" className="h-11 md:h-7" onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
     );
   }
   return (
@@ -144,14 +153,14 @@ export function ListStatus({ error }: { error: unknown }) {
   );
 }
 
-/** An empty list, naming where detection looked. */
+/** An empty list, naming where detection looked and pointing at Add above it. */
 export function NoneFound({ title, where }: { title: string; where: string }) {
   return (
     <Empty className="border border-dashed p-6 md:p-6">
       <EmptyHeader>
         <EmptyTitle className="text-sm">{title}</EmptyTitle>
         <EmptyDescription className="text-xs">
-          Looked in <span className="font-mono break-all">{where}</span>.
+          Looked in <span className="font-mono break-all">{where}</span>. Use Add to install one.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

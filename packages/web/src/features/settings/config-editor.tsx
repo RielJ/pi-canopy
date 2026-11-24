@@ -101,7 +101,13 @@ export function ConfigEditor<S extends z.ZodType>({
         >
           Revert
         </Button>
-        <Button type="submit" disabled={!dirty || saving} className="h-11 md:h-9">
+        {/* Filled only with changes to save, like the General form's Save. */}
+        <Button
+          type="submit"
+          variant={dirty ? "default" : "secondary"}
+          disabled={!dirty || saving}
+          className="h-11 md:h-9"
+        >
           {saving ? <Spinner /> : null}
           Save config
         </Button>

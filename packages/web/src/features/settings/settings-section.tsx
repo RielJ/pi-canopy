@@ -21,7 +21,7 @@ export function SettingsSection({
     <section
       id={id}
       aria-labelledby={headingId}
-      className="flex scroll-mt-4 flex-col gap-4 border-t py-6 first:border-t-0 first:pt-2"
+      className="flex scroll-mt-4 flex-col gap-4 border-t py-6 first-of-type:border-t-0 first-of-type:pt-2"
     >
       <div className="flex flex-col gap-1">
         <h2
