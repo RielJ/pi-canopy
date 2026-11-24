@@ -14,9 +14,10 @@ install:
 [parallel]
 dev: server web
 
-# Server only, in watch mode, on 127.0.0.1:7420. Prints a pairing link at startup.
+# Server only, in watch mode, on 127.0.0.1:7420. Prints a pairing link at startup. Reruns on code
+# edits and on a restart request from the app (scripts/watch-server.sh).
 server:
-    pnpm --filter @pi-canopy/server dev
+    scripts/watch-server.sh
 
 # Web dev server only, on 127.0.0.1:5173. Needs `just server` for live data.
 web:
@@ -65,12 +66,14 @@ build:
 
 # Build the web app, then run the server once (no watch) on 127.0.0.1:7420. It serves the web
 # app and prints a pairing link that opens on the same origin. NODE_ENV=production: the menu chip
-# says prod, and better-auth rate-limits its own /api/auth routes.
+# says prod, and better-auth rate-limits its own /api/auth routes. A restart request from the app
+# (exit code 75) starts the server again; any other exit stops (scripts/relaunch.sh). `--dir`, not
+# `--filter`: a filtered (recursive) run turns every failing exit code into 1.
 start: build
-    NODE_ENV=production pnpm --filter @pi-canopy/server start
+    NODE_ENV=production scripts/relaunch.sh pnpm --dir packages/server start
 
 # `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
 # For verification only. Refuses your real HOME; set HOME to a throwaway directory whose
 # ~/.pi/agent/settings.json names faux / faux-1 (see .agents/skills/verify-pi-canopy).
 start-faux: build
-    cd packages/server && exec node --import tsx src/app/main-faux.ts
+    cd packages/server && exec ../../scripts/relaunch.sh node --import tsx src/app/main-faux.ts

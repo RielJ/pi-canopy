@@ -26,6 +26,8 @@ import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
+import { touchRestartFile } from "@/features/restart/restart-file";
+import { createRestartTrigger } from "@/features/restart/restart-trigger";
 import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -69,6 +71,14 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
+  // FR-29: POST /server/restart reuses the one graceful shutdown below and exits 75. Under
+  // `tsx watch` (`just server`) the touched restart file makes tsx rerun the server.
+  const restart = createRestartTrigger({
+    exit: (code) => {
+      touchRestartFile();
+      process.exit(code);
+    },
+  });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -79,11 +89,15 @@ export async function runServer({
     ...(providers === undefined ? {} : { providers }),
   });
 
-  closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+  const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
+    restart.shuttingDown();
     if (err !== undefined) log.error({ err }, "shutting down after an error");
+    else if (restart.requested()) log.info("restarting");
     else log.info({ signal }, "shutting down");
     await server.close();
+    restart.afterClose();
   });
+  restart.attach(() => void grace.close());
 
   const { port } = await server.listen();
   log.info({ host: network.bind, port, dataDir: paths.dataDir }, "server listening");
