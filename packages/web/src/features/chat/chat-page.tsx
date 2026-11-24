@@ -247,7 +247,7 @@ function ChatBody({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        className="hidden shrink-0 text-muted-foreground first:-ml-2 lg:inline-flex"
+                        className="hidden shrink-0 text-muted-foreground lg:-ml-2 lg:inline-flex"
                         aria-label="Show outline"
                         onClick={() => onOutlineOpenChange(true)}
                       >

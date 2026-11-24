@@ -74,9 +74,10 @@ export function ChatTopBar({
   return (
     <div
       {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:px-4"
+      className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] bg-background sm:px-4"
     >
-      {/* The rule spans the chat column only, the composer's width, not the whole pane. */}
+      {/* Solid, so scrolled cards never ghost through behind the title. The rule spans the chat
+          column only, the composer's width, not the whole pane. */}
       <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 border-b px-4 py-1.5">
         {back === undefined ? null : (
           <Button
