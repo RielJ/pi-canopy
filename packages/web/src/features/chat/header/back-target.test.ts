@@ -25,4 +25,14 @@ describe("backTarget", () => {
     const improve = { to: "/p/$projectId/improve", label: "Back to Improve" } as const;
     expect(backTarget([root], improve)).toEqual({ kind: "list", ...improve });
   });
+
+  it("treats the list's own root as the list: an Improve chat goes back to Improve, not its root", () => {
+    const improve = { to: "/p/$projectId/improve", label: "Back to Improve" } as const;
+    expect(backTarget([root, mid], improve)).toEqual({ kind: "list", ...improve });
+    // A side quest inside that list still goes to its parent thread.
+    expect(backTarget([root, mid, leaf], improve)).toMatchObject({
+      kind: "thread",
+      threadId: "mid",
+    });
+  });
 });

@@ -281,8 +281,8 @@ describe("Improve chat and nav", () => {
     expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
     expect(await screen.findByText("Restart pi-canopy to use this change.")).toBeInTheDocument();
     // The subline drops the execution ("queued"); the status is the chip, said once.
-    expect(await screen.findByText("opus · Build")).toBeInTheDocument();
-    expect(screen.queryByText("opus · Build · Done")).toBeNull();
+    expect(await screen.findByText("Build", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByText("Build · Done", { selector: "p" })).toBeNull();
     const main = screen.getByRole("navigation", { name: "Main" });
     expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
       "aria-current",
