@@ -223,6 +223,35 @@ describe("thread.forks (M2-D)", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ws.frames.filter((frame) => forksOf(rootId)(frame.message))).toHaveLength(1);
   });
+
+  it("pushes pulled: true for a branch once the parent pulls its summary (W10.2)", async () => {
+    const booted = await boot();
+    const rootId = await answeredRoot(booted);
+    const done = await fork(booted, rootId, "Done branch");
+    // A second branch keeps the group open, so completing the first starts no synthesis run.
+    await fork(booted, rootId, "Open branch");
+    const completed = await callApi(booted, "POST", `/threads/${done}/complete`, {
+      requestId: nextRequestId(),
+      summary: "Decided.",
+    });
+    expect(completed.status).toBe(200);
+    const ws = await client(booted);
+    subscribeThread(ws, rootId);
+    const before = await ws.next(forksOf(rootId));
+    expect(before.groups[0]?.branches.map((branch) => branch.pulled)).toEqual([false, false]);
+
+    const mark = ws.frames.length;
+    const pulled = await callApi(booted, "POST", `/threads/${rootId}/pull`, {
+      requestId: nextRequestId(),
+      fromThreadId: done,
+    });
+    expect(pulled.status).toBe(200);
+    const after = await ws.next(
+      forksOf(rootId, (m) => m.groups[0]?.branches[0]?.pulled === true),
+      { start: mark },
+    );
+    expect(after.groups[0]?.branches.map((branch) => branch.pulled)).toEqual([true, false]);
+  });
 });
 
 describe("Draft activation (W5.1)", () => {

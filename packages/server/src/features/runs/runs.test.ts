@@ -436,3 +436,46 @@ describe("run settings (W10.3)", () => {
     expect(booted.threads.projection().thread(rootId)?.model?.modelId).toBe("faux-2");
   });
 });
+
+describe("pull summary (W10.2)", () => {
+  it("the next run's context contains the pulled summary; the pull itself starts no run", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    provider.enqueue(answer("plan"));
+    await send(booted, rootId, "plan it");
+    await waitIdle(booted, rootId);
+
+    const fork = async (title: string) => {
+      const res = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+        requestId: nextRequestId(),
+        title,
+      });
+      expect(res.status).toBe(201);
+      return CreatedThreadResponseSchema.parse(res.json).threadId;
+    };
+    // Two branches, so completing one does not settle the group (no synthesis run).
+    const done = await fork("Pick a DB");
+    await fork("Other");
+    const completed = await callApi(booted, "POST", `/threads/${done}/complete`, {
+      requestId: nextRequestId(),
+      summary: "Use SQLite.",
+    });
+    expect(completed.status).toBe(200);
+
+    const requestsBefore = provider.requests.length;
+    const pulled = await callApi(booted, "POST", `/threads/${rootId}/pull`, {
+      requestId: nextRequestId(),
+      fromThreadId: done,
+    });
+    expect(pulled.status).toBe(200);
+    await waitIdle(booted, rootId);
+    expect(provider.requests.length).toBe(requestsBefore);
+
+    provider.enqueue(answer("noted"));
+    await send(booted, rootId, "what did we pick?");
+    await waitIdle(booted, rootId);
+    const context = JSON.stringify(provider.requests.at(-1)?.messages);
+    expect(context).toContain("Use SQLite.");
+    expect(context).toContain("Pick a DB");
+  });
+});

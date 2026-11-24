@@ -17,6 +17,12 @@ export const ThreadDocSchema = z.object({
   lifecycle: z.enum(["draft", "active", "completed", "dropped"]),
   archived: z.boolean(),
   dependsOn: z.array(z.string()),
+  /**
+   * Threads whose summaries were pulled into this thread as `canopy.pulled_summary` entries
+   * (W10.2), in pull order. Written in the commit that appends the entry, so a pull is idempotent
+   * per source. Absent on rows from before W10.2.
+   */
+  pulledFrom: z.array(z.string()).optional(),
   summary: z.string().nullable(),
   dropReason: z.string().nullable(),
   createdAt: z.number(),
