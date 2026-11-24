@@ -6,7 +6,7 @@
  * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { defineExtension } from "@earendil-works/pi-durable";
+import { defineExtension, type Harness } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import {
   type AckResponse,
@@ -44,6 +44,12 @@ import {
 } from "./propose-threads";
 import { createPullService } from "./pull";
 import { createRootService } from "./roots";
+import {
+  createSplitService,
+  createSplitterExtension,
+  createSplitThreadsTool,
+  watchSplits,
+} from "./split";
 import { effectiveSettings } from "./run-settings";
 import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views";
@@ -144,6 +150,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   let completionWatch: { stop(): void } | undefined;
   let autoCompleteWatch: { stop(): void } | undefined;
   let briefWatch: { stop(): void } | undefined;
+  let splitWatch: { stop(): void } | undefined;
+  /** Set by `routes`; `split_threads` runs only after the Harness opened. */
+  let openHarness: Harness | undefined;
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => {
     if (lifecycle === undefined) throw new Error("threads lifecycle is not built yet");
@@ -154,6 +163,18 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     if (propose === undefined) throw new Error("threads propose_threads is not built yet");
     return propose;
   });
+  const splitThreadsTool = createSplitThreadsTool({
+    propose: () => {
+      if (propose === undefined) throw new Error("threads propose_threads is not built yet");
+      return propose;
+    },
+    harness: () => {
+      if (openHarness === undefined) throw new Error("threads split_threads is not built yet");
+      return openHarness;
+    },
+    context,
+  });
+  const splitterExtension = createSplitterExtension(splitThreadsTool);
 
   return {
     name: "threads",
@@ -175,6 +196,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
             tools: [writeSummaryTool, proposeThreadsTool],
           }),
         ],
+        optionalExtensions: [splitterExtension],
       };
     },
     routes({ api, harness, models, modelConfig, log }) {
@@ -199,6 +221,17 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       });
       lifecycle = lifecycleService;
       const pullService = createPullService({ harness, projection: built, context });
+      openHarness = harness;
+      const splitService = createSplitService({ harness, projection: built, context });
+      splitWatch = watchSplits({
+        harness,
+        projection: built,
+        extension: splitterExtension,
+        tool: splitThreadsTool,
+        splitterModel: modelConfig.splitterModel,
+        log,
+        context,
+      });
       briefWatch = watchSideQuestBriefs({ harness, projection: built, log, context });
       completionWatch = watchCompletions({
         harness,
@@ -402,6 +435,40 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         },
       );
 
+      api.post(
+        apiRoutes.split.path,
+        zValidator("param", apiRoutes.split.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.split.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          const { id } = c.req.valid("param");
+          const result = await splitService.split({ threadId: id, ...c.req.valid("json") });
+          switch (result.kind) {
+            case "accepted":
+            case "replayed":
+              return c.json({ ok: true } satisfies AckResponse);
+            case "not_found":
+              return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
+            case "bad_request":
+              return apiErrorResponse({
+                status: 400,
+                code: "bad_request",
+                message: result.message,
+              });
+            case "conflict":
+              return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
+            default: {
+              const exhaustive: never = result;
+              return exhaustive;
+            }
+          }
+        },
+      );
+
       api.patch(
         apiRoutes.patchThread.path,
         zValidator("param", apiRoutes.patchThread.params, (result) =>
@@ -488,6 +555,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       completionWatch?.stop();
       autoCompleteWatch?.stop();
       briefWatch?.stop();
+      splitWatch?.stop();
       projection?.stop();
     },
   };

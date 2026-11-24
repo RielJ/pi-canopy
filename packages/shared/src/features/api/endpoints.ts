@@ -222,13 +222,15 @@ export type PullSummaryRequest = z.infer<typeof PullSummaryRequestSchema>;
  * background and its proposals arrive by push as DRAFTs in the open fork group (one is created when
  * none is open). Progress and failure show as `ForkGroupView.split`. Replay-safe by `requestId`;
  * Retry sends a new one. No `anchorEntryId` means the latest entry. `execution` goes into every
- * created branch's run settings.
+ * created branch's run settings. `mode` (the dialog's Default mode) overrides the splitter's mode on
+ * every draft; without it each draft keeps the mode the splitter proposed.
  */
 export const SplitRequestSchema = z.object({
   requestId: RequestIdSchema,
   hint: Instructions.optional(),
   anchorEntryId: z.string().min(1).optional(),
   execution: BuildExecutionSchema.optional(),
+  mode: ThreadModeSchema.optional(),
 });
 export type SplitRequest = z.infer<typeof SplitRequestSchema>;
 

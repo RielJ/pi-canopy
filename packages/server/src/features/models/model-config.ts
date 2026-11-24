@@ -30,6 +30,8 @@ export type ModelConfig = {
   readonly defaultModel: { readonly provider: string; readonly id: string } | undefined;
   /** `config.json` `maxConcurrentBuilds`: the build queue cap (FR-21); unset means the default, 2. */
   readonly maxConcurrentBuilds?: number;
+  /** `config.json` `splitterModel` (`"provider/modelId"`): the Split with AI model (W10.4); unset means the thread's. */
+  readonly splitterModel?: { readonly provider: string; readonly id: string };
 };
 
 export type ConfigFileErrorKind = "unreadable" | "invalid_json" | "invalid_shape";
@@ -111,6 +113,7 @@ const CanopyConfigSchema = z.looseObject({
   modelOverrides: z.record(z.string(), LimitsSchema).optional(),
   compaction: CompactionSchema.optional(),
   maxConcurrentBuilds: z.int().min(1).max(64).optional(),
+  splitterModel: z.string().refine(isModelKey, "must be provider/modelId").optional(),
 });
 
 type CompactionInput = z.infer<typeof CompactionSchema>;
@@ -162,6 +165,9 @@ export async function loadModelConfig({
     ...(canopy?.maxConcurrentBuilds === undefined
       ? {}
       : { maxConcurrentBuilds: canopy.maxConcurrentBuilds }),
+    ...(canopy?.splitterModel === undefined
+      ? {}
+      : { splitterModel: splitModelKey(canopy.splitterModel) }),
   };
 }
 
@@ -243,6 +249,12 @@ function compactionFields(fields: CompactionFields | undefined): Partial<Compact
     ...(keepRecentTokens === undefined ? {} : { keepRecentTokens }),
     ...(backgroundTokens === undefined ? {} : { backgroundTokens }),
   };
+}
+
+/** `"provider/modelId"` split at the first slash (model ids may contain slashes). */
+function splitModelKey(key: string): { provider: string; id: string } {
+  const slash = key.indexOf("/");
+  return { provider: key.slice(0, slash), id: key.slice(slash + 1) };
 }
 
 function isModelKey(key: string): key is ModelKey {

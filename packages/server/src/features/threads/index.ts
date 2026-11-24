@@ -37,6 +37,7 @@ export { createThreadsFeature, type ThreadsFeature, type ThreadsFeatureOptions }
 export { forkGroupViews } from "./fork-views";
 export { COMPLETION_PROMPT } from "./lifecycle";
 export { SIDE_QUEST_BRIEF_HEADER } from "./side-quest-briefs";
+export { SPLIT_HEADER, SPLIT_THREADS_TOOL_NAME } from "./split";
 export {
   type LocatedForkGroup,
   type ProjectedThread,
