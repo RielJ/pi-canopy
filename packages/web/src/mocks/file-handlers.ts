@@ -1,0 +1,191 @@
+import { http, HttpResponse } from "msw";
+
+/** Where the dev mock pretends every thread's checkout lives (absolute paths resolve under it). */
+export const MOCK_REPO_DIR = "/Users/dev/code/pi-canopy";
+
+/** What the server sends at most; a longer file comes back cut, with `truncated`. */
+const MAX_CONTENT_BYTES = 512 * 1024;
+
+const SEXP = (name: string) =>
+  [
+    `;; ${name}`,
+    "(module ship.std",
+    "  (import core)",
+    "",
+    "  (defn singleton [k v]",
+    "    ;; one entry",
+    "    (put_kv (empty) k v))",
+    "",
+    "  (defn from_sorted_trusted [pairs]",
+    "    (reduce put_kv (empty) pairs))",
+    "",
+    "  (defn union_right [a b]",
+    "    (reduce put_kv a (entries b)))",
+    "",
+    "  (impl Display Map",
+    '    (fn show [m] (str "%{" (join ", " (entries m)) "}")))',
+    "",
+    "  (impl Inspect Map",
+    "    (fn inspect [m] (show m))))",
+  ].join("\n");
+
+const BUILD_LOG = Array.from(
+  { length: 30_000 },
+  (_, i) => `[build] ${String(i + 1).padStart(5, "0")} compiled packages/web/src/module-${i}.ts`,
+).join("\n");
+
+/** The mock repo: repo-relative path → content, or `binary` with its size. */
+const FILES: Record<string, string | { binary: number }> = {
+  "README.md": "# pi-canopy\n\nRun `just dev` to start the server and the web app.\n",
+  "packages/server/src/features/auth/auth.ts": [
+    'import { betterAuth } from "better-auth";',
+    'import { oneTimeToken } from "better-auth/plugins";',
+    "",
+    "export const auth = betterAuth({",
+    "  plugins: [oneTimeToken()],",
+    "  advanced: {",
+    '    cookiePrefix: "canopy",',
+    "  },",
+    "});",
+  ].join("\n"),
+  "packages/server/src/index.ts": 'export { auth } from "./features/auth/auth";\n',
+  "packages/web/src/features/files/index.ts": 'export { FileLink } from "./file-link";\n',
+  "packages/web/src/app/index.css": [
+    '@import "tailwindcss";',
+    "",
+    ":root {",
+    "  --radius: 0.625rem;",
+    "}",
+    "",
+    ".dark {",
+    "  --background: oklch(0.145 0 0);",
+    "  --foreground: oklch(0.93 0.005 60);",
+    "  --primary: oklch(0.72 0.17 45);",
+    "}",
+  ].join("\n"),
+  "crates/ship/std/01-core.sexp": SEXP("01-core"),
+  "crates/ship/std/11-map.sexp": SEXP("11-map"),
+  "crates/ship/std/12-set.sexp": SEXP("12-set"),
+  "crates/ship/tests/language/maps/02-words.sexp": SEXP("maps/02-words"),
+  "crates/ship/tests/language/maps/15-literals.sexp": SEXP("maps/15-literals"),
+  "crates/ship/tests/surface.rs": [
+    "#[test]",
+    "fn map_and_set_literals_render_with_percent_braces_and_round_trip() {",
+    '    let source = "%{1 => 2}";',
+    "    assert_eq!(render(&parse(source)), source);",
+    "}",
+  ].join("\n"),
+  "crates/ship-lsp/tests/lsp.rs": [
+    "#[test]",
+    "fn lsp_fixture_stale_tasks_layout() {",
+    '    let fixture = fixture("apps/tasks/03-cli.sexp");',
+    "    assert!(fixture.exists());",
+    "}",
+  ].join("\n"),
+  "apps/tasks/03-cli.sexp": SEXP("03-cli"),
+  "tasks/questions/6df2-maps-and-sets.md": [
+    "# Maps and sets",
+    "",
+    "## Open",
+    "",
+    "- Map pattern matching in `match`: scoped to its sibling branch.",
+    "- Should `%{}` print for an empty set?",
+  ].join("\n"),
+  "logs/build.log": BUILD_LOG,
+  "assets/logo.png": { binary: 2_048 },
+};
+
+/** `.env` files and `.git` are never shown (spec W10.7). */
+function isProtected(path: string): boolean {
+  return path.split("/").some((part) => part === ".git" || part.startsWith(".env"));
+}
+
+type Resolved =
+  | { kind: "file"; path: string }
+  | { kind: "invalid"; message: string }
+  | { kind: "not_found" }
+  | { kind: "ambiguous"; candidates: string[] };
+
+/** The server's lookup, simplified: exact, then absolute under the repo, then a unique suffix. */
+function resolve(raw: string): Resolved {
+  let path = raw;
+  if (path.startsWith("/")) {
+    if (!path.startsWith(`${MOCK_REPO_DIR}/`)) {
+      return { kind: "invalid", message: "The path is outside the thread's directory." };
+    }
+    path = path.slice(MOCK_REPO_DIR.length + 1);
+  }
+  if (path.split("/").includes("..")) {
+    return { kind: "invalid", message: "The path is outside the thread's directory." };
+  }
+  if (isProtected(path)) return { kind: "invalid", message: "This file is never shown." };
+  if (Object.hasOwn(FILES, path)) return { kind: "file", path };
+  const candidates = Object.keys(FILES).filter((known) => known.endsWith(`/${path}`));
+  if (candidates.length === 1) return { kind: "file", path: candidates[0]! };
+  if (candidates.length > 1) return { kind: "ambiguous", candidates };
+  return { kind: "not_found" };
+}
+
+/** Byte length of `text` as UTF-8. */
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** `GET /api/threads/:id/files` for the dev mock (spec W10.7), serving `FILES` for every thread. */
+export function fileHandlers() {
+  return [
+    http.get("/api/threads/:id/files", ({ request }) => {
+      const raw = new URL(request.url).searchParams.get("path") ?? "";
+      const resolved = resolve(raw);
+      switch (resolved.kind) {
+        case "invalid":
+          return HttpResponse.json(
+            { error: { code: "invalid", message: resolved.message } },
+            { status: 400 },
+          );
+        case "not_found":
+          return HttpResponse.json(
+            { error: { code: "not_found", message: `No file matches ${raw}.` } },
+            { status: 404 },
+          );
+        case "ambiguous":
+          return HttpResponse.json(
+            {
+              error: {
+                code: "ambiguous",
+                message: `${resolved.candidates.length} files match ${raw}.`,
+                candidates: resolved.candidates,
+              },
+            },
+            { status: 409 },
+          );
+        case "file": {
+          const entry = FILES[resolved.path]!;
+          const base = { path: resolved.path, source: "worktree" as const };
+          if (typeof entry !== "string") {
+            return HttpResponse.json({
+              ...base,
+              content: "",
+              truncated: false,
+              binary: true,
+              size: entry.binary,
+            });
+          }
+          const size = byteLength(entry);
+          const truncated = size > MAX_CONTENT_BYTES;
+          return HttpResponse.json({
+            ...base,
+            content: truncated ? entry.slice(0, MAX_CONTENT_BYTES) : entry,
+            truncated,
+            binary: false,
+            size,
+          });
+        }
+        default: {
+          const unreachable: never = resolved;
+          return unreachable;
+        }
+      }
+    }),
+  ];
+}

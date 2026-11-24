@@ -23,6 +23,7 @@ import {
   type ForkGroupView,
 } from "@pi-canopy/shared";
 import { Button } from "@/components/ui/button";
+import { FileViewerProvider } from "@/features/files";
 import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
@@ -118,82 +119,87 @@ function ChatBody({
   return (
     <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>
       <TranscriptNavContext value={nav}>
-        <div
-          className={cn("flex flex-1", outlineOpen && "lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]")}
-        >
-          {outlineOpen ? (
-            <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start flex-col overflow-hidden py-4 pr-2 pl-4 lg:flex">
-              <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
-            </aside>
-          ) : null}
-          <ChatDropzone
-            threadId={threadId}
-            store={sync.store}
-            above={<JumpBar store={sync.store} />}
-            banner={banner === null ? undefined : formatComposerBanner(banner)}
-            startable={canStartBranch(thread)}
-            placeholder={composerPlaceholder(
-              mode,
-              thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+        <FileViewerProvider threadId={threadId}>
+          <div
+            className={cn(
+              "flex flex-1",
+              outlineOpen && "lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]",
             )}
-            slots={{
-              mode: (
-                <RunSettingsPanel
-                  panel={runSettings}
-                  thread={thread}
-                  anchor={
-                    <ModeChip
-                      mode={mode}
-                      disabled={thread === undefined}
-                      onOpen={runSettings.openFrom}
-                    />
-                  }
-                />
-              ),
-              leading: (
-                <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
-                  <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
-                </LineagePanel>
-              ),
-              // On a phone Build and Done move into ⋯ (spec, Responsive).
-              trailing: (
-                <>
-                  <BuildButton className="hidden sm:inline-flex" />
-                  <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
-                </>
-              ),
-              menu: (
-                <ThreadActionsMenu
-                  thread={thread}
-                  onOpenLineage={lineage.openFrom}
-                  onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
-                />
-              ),
-            }}
           >
-            <ChatTopBar
+            {outlineOpen ? (
+              <aside className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] hidden h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] self-start flex-col overflow-hidden py-4 pr-2 pl-4 lg:flex">
+                <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
+              </aside>
+            ) : null}
+            <ChatDropzone
               threadId={threadId}
-              rootId={rootId}
-              notice={notice}
-              leading={
-                outlineOpen ? null : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="hidden text-muted-foreground lg:inline-flex"
-                    aria-label="Show outline"
-                    onClick={() => onOutlineOpenChange(true)}
-                  >
-                    <PanelLeftOpenIcon />
-                  </Button>
-                )
-              }
-            />
-            <ThreadCrumbs path={path} />
-            <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
-          </ChatDropzone>
-        </div>
+              store={sync.store}
+              above={<JumpBar store={sync.store} />}
+              banner={banner === null ? undefined : formatComposerBanner(banner)}
+              startable={canStartBranch(thread)}
+              placeholder={composerPlaceholder(
+                mode,
+                thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
+              )}
+              slots={{
+                mode: (
+                  <RunSettingsPanel
+                    panel={runSettings}
+                    thread={thread}
+                    anchor={
+                      <ModeChip
+                        mode={mode}
+                        disabled={thread === undefined}
+                        onOpen={runSettings.openFrom}
+                      />
+                    }
+                  />
+                ),
+                leading: (
+                  <LineagePanel panel={lineage} rootId={rootId} threadId={threadId} path={path}>
+                    <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />
+                  </LineagePanel>
+                ),
+                // On a phone Build and Done move into ⋯ (spec, Responsive).
+                trailing: (
+                  <>
+                    <BuildButton className="hidden sm:inline-flex" />
+                    <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
+                  </>
+                ),
+                menu: (
+                  <ThreadActionsMenu
+                    thread={thread}
+                    onOpenLineage={lineage.openFrom}
+                    onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
+                  />
+                ),
+              }}
+            >
+              <ChatTopBar
+                threadId={threadId}
+                rootId={rootId}
+                notice={notice}
+                leading={
+                  outlineOpen ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="hidden text-muted-foreground lg:inline-flex"
+                      aria-label="Show outline"
+                      onClick={() => onOutlineOpenChange(true)}
+                    >
+                      <PanelLeftOpenIcon />
+                    </Button>
+                  )
+                }
+              />
+              <ThreadCrumbs path={path} />
+              <Transcript sync={sync} groups={groups} renderGroup={renderGroup} origin={origin} />
+            </ChatDropzone>
+          </div>
+        </FileViewerProvider>
       </TranscriptNavContext>
     </ThreadActionsProvider>
   );

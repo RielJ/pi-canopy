@@ -15,7 +15,9 @@
  *   cache (spike M0.4, spec §11 "Spike results" 10b); Anthropic ignores it.
  * - Side quest: a fresh draft conversation. A `canopy.sideQuestBriefs` member in the same commit
  *   asks for its brief; `side-quest-briefs.ts` has the parent agent write it in a hidden fork (W4).
- *   Add branch: a fresh draft with the user's brief.
+ *   Add branch: a fresh draft with the user's brief. Its `dependsOn` may name any live thread in
+ *   the parent's root (FR-11, `checkDependsOn`); the dialog offers siblings only. A new branch has
+ *   no descendants and nothing depends on it yet, so it cannot close a cycle.
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -25,13 +27,9 @@ import {
   ProviderDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
-import {
-  formatDependsOnError,
-  type ThreadDoc,
-  type ThreadMode,
-  validateDependsOn,
-} from "@pi-canopy/shared";
-import { joinOpenGroup, openGroup } from "./fork-groups";
+import type { ThreadDoc, ThreadMode } from "@pi-canopy/shared";
+import { checkDependsOn, dependsOnRejection } from "./dependencies";
+import { joinOpenGroup } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "./thread-docs";
 
@@ -85,9 +83,6 @@ export function parseEntryId(text: string): EntryId | undefined {
   return isEntryId(id) ? id : undefined;
 }
 
-/** Thrown inside a creating commit to roll it back with a client-facing conflict. */
-class BranchConflict extends Error {}
-
 type Parent = {
   readonly thread: ProjectedThread;
   readonly conversation: Conversation;
@@ -126,17 +121,13 @@ export function branchRow(input: {
   };
 }
 
-/**
- * In a creating commit: add the new branch to the parent's open group and write its row. When
- * `expectGroupId` is set, the branch must join that group (its `dependsOn` was checked against it).
- */
+/** In a creating commit: add the new branch to the parent's open group and write its row. */
 export async function writeBranch(
   tx: Tx,
   input: {
     parent: ProjectedThread;
     branchId: string;
     latestEntryId: EntryId;
-    expectGroupId?: string;
     now: number;
     row: (forkGroupId: string) => ThreadDoc;
   },
@@ -148,9 +139,6 @@ export async function writeBranch(
     latestEntryId: String(input.latestEntryId),
     now: input.now,
   });
-  if (input.expectGroupId !== undefined && group.id !== input.expectGroupId) {
-    throw new BranchConflict("The fork group changed; check dependsOn and retry");
-  }
   await tx.doc(ThreadDocs, input.branchId, input.row(group.id));
   return group.id;
 }
@@ -189,16 +177,6 @@ export function createBranchService({
   async function earlier(requestId: string): Promise<BranchResult | undefined> {
     const found = await harness.snapshot(BranchRequests, requestId, context);
     return found === undefined ? undefined : { kind: "existing", threadId: found.threadId };
-  }
-
-  /** Run `create`, turning a `BranchConflict` thrown in its commit into a result. */
-  async function guarded(create: () => Promise<BranchResult>): Promise<BranchResult> {
-    try {
-      return await create();
-    } catch (err) {
-      if (err instanceof BranchConflict) return { kind: "conflict", message: err.message };
-      throw err;
-    }
   }
 
   async function forkOnce(input: ForkInput): Promise<BranchResult> {
@@ -313,23 +291,13 @@ export function createBranchService({
     const parent = await parentOf(input.parentId);
     if (!("conversation" in parent)) return parent;
     const dependsOn = [...(input.dependsOn ?? [])];
-    const group = openGroup({ groups: [...projection.forkGroups(parent.thread.id)] });
-    let expectGroupId: string | undefined;
-    if (dependsOn.length > 0) {
-      const siblings = (group?.branchIds ?? []).flatMap((id) => {
-        const row = projection.thread(id);
-        return row === undefined ? [] : [{ id, dependsOn: row.doc.dependsOn }];
-      });
-      // A new branch has no id yet and nothing depends on it; any non-id placeholder works.
-      const check = validateDependsOn({ threadId: "(new branch)", dependsOn, siblings });
-      if (!check.ok) {
-        return {
-          kind: check.error.kind === "cycle" ? "cycle" : "bad_request",
-          message: formatDependsOnError(check.error),
-        };
-      }
-      expectGroupId = group?.id;
-    }
+    // A new branch has no id yet; any non-id placeholder works (real ids are decimal).
+    const check = checkDependsOn({
+      projection,
+      thread: { id: "(new branch)", rootId: parent.thread.doc.rootId },
+      dependsOn,
+    });
+    if (!check.ok) return dependsOnRejection(check.error);
     const created = now();
     const conversation = await harness.createConversation(
       {
@@ -341,7 +309,6 @@ export function createBranchService({
             branchId,
             latestEntryId: parent.latestEntryId,
             now: created,
-            ...(expectGroupId === undefined ? {} : { expectGroupId }),
             row: (forkGroupId) =>
               branchRow({
                 parent: parent.thread.doc,
@@ -369,7 +336,7 @@ export function createBranchService({
   // One request at a time: the `requestId` check and the create must not interleave.
   let queue: Promise<unknown> = Promise.resolve();
   function serial(run: () => Promise<BranchResult>): Promise<BranchResult> {
-    const next = queue.then(() => guarded(run));
+    const next = queue.then(run);
     queue = next.catch(() => undefined);
     return next;
   }

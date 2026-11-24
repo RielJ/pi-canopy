@@ -21,6 +21,7 @@ import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BranchResult, createBranchService } from "./branches";
+import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import {
   createLifecycleService,
   type LifecycleResult,
@@ -110,6 +111,12 @@ function lifecycleResponse(result: LifecycleResult): Response {
 
 export function createThreadsFeature(): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
+  let patchQueue: Promise<unknown> = Promise.resolve();
+  function serialPatch(run: () => Promise<Response>): Promise<Response> {
+    const next = patchQueue.then(run);
+    patchQueue = next.catch(() => undefined);
+    return next;
+  }
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
   let completionWatch: { stop(): void } | undefined;
@@ -331,32 +338,58 @@ export function createThreadsFeature(): ThreadsFeature {
         zValidator("json", apiRoutes.patchThread.body, (result) =>
           result.success ? undefined : badRequest(result.error),
         ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          if (body.dependsOn !== undefined || body.settings !== undefined) {
-            return apiErrorResponse({
-              status: 400,
-              code: "bad_request",
-              message: "only title and archived can be changed yet",
-            });
-          }
-          const thread = built.thread(id);
-          if (thread === undefined || thread.doc.deletedAt !== undefined) {
-            return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
-          }
-          await harness.commit(async (tx) => {
-            // The row exists, so the seed is never used to create one.
-            const row = await tx.doc(ThreadDocs, id, thread.doc);
-            if (body.title !== undefined) row.title = body.title;
-            if (body.archived !== undefined) row.archived = body.archived;
-          }, context);
-          // The commit resolves after publication, and the row observer runs at publication.
-          const updated = built.thread(id);
-          if (updated === undefined) throw new Error(`thread ${id} left the projection`);
-          return c.json({ thread: chatListItem(built, updated) } satisfies PatchThreadResponse);
-        },
+        (c) =>
+          // One PATCH at a time: two dependency links checked before either commits could close
+          // a cycle between them (FR-11). The commit updates the projection before it resolves.
+          serialPatch(async () => {
+            await built.ready();
+            const { id } = c.req.valid("param");
+            const body = c.req.valid("json");
+            if (body.settings !== undefined) {
+              return apiErrorResponse({
+                status: 400,
+                code: "bad_request",
+                message: "only title, archived and dependsOn can be changed yet",
+              });
+            }
+            const thread = built.thread(id);
+            if (thread === undefined || thread.doc.deletedAt !== undefined) {
+              return apiErrorResponse({
+                status: 404,
+                code: "not_found",
+                message: "No such thread",
+              });
+            }
+            const { dependsOn } = body;
+            if (dependsOn !== undefined) {
+              const check = checkDependsOn({
+                projection: built,
+                thread: { id, rootId: thread.doc.rootId },
+                dependsOn,
+              });
+              if (!check.ok) {
+                const rejected = dependsOnRejection(check.error);
+                return apiErrorResponse({
+                  status: 400,
+                  code: rejected.kind,
+                  message: rejected.message,
+                });
+              }
+            }
+            await harness.commit(async (tx) => {
+              // The row exists, so the seed is never used to create one.
+              const row = await tx.doc(ThreadDocs, id, thread.doc);
+              if (body.title !== undefined) row.title = body.title;
+              if (body.archived !== undefined) row.archived = body.archived;
+              if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
+            }, context);
+            // The commit resolves after publication, and the row observer runs at publication.
+            const updated = built.thread(id);
+            if (updated === undefined) throw new Error(`thread ${id} left the projection`);
+            return Response.json({
+              thread: chatListItem(built, updated),
+            } satisfies PatchThreadResponse);
+          }),
       );
     },
     close() {

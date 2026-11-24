@@ -1,6 +1,8 @@
 import { setMockBranchDetails } from "@/features/threads";
 import { setupWorker } from "msw/browser";
 import { sampleBranchDetails } from "./branch-details";
+import { fileHandlers } from "./file-handlers";
+import { fileLinkTranscripts } from "./file-link-transcripts";
 import { sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
@@ -14,6 +16,7 @@ import { createMockApi } from "./handlers";
 export async function startMockWorker(): Promise<void> {
   const now = Date.now();
   const data = sampleData(now);
+  Object.assign(data.threadViews, fileLinkTranscripts());
   let branchDetails = sampleBranchDetails;
   if (new URLSearchParams(window.location.search).get("data") === "worst") {
     const worst = worstCase(now);
@@ -31,5 +34,8 @@ export async function startMockWorker(): Promise<void> {
     fakeReplies: { stepMs: 60 },
     ...data,
   });
-  await setupWorker(...mock.handlers).start({ onUnhandledFrame: "bypass", quiet: true });
+  await setupWorker(...mock.handlers, ...fileHandlers()).start({
+    onUnhandledFrame: "bypass",
+    quiet: true,
+  });
 }

@@ -4,6 +4,8 @@
  *
  * - `status` is the projection's `deriveStatus` (FR-12).
  * - `completion` is the branch's running or failed completion turn ({@link completionView}).
+ * - `waitsOn` is the branch's `dependsOn` with titles, in order, without deleted or unknown ids. A
+ *   dependency may sit anywhere in the root (FR-11), not only in this group.
  * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
  *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
  * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
@@ -37,7 +39,12 @@ export function forkGroupViews(
         // W10.5 fills these (slice F).
         canReopen: false,
         pulled: false,
-        waitsOn: [],
+        waitsOn: row.dependsOn.flatMap((depId) => {
+          const dep = projection.thread(depId)?.doc;
+          return dep === undefined || dep.deletedAt !== undefined
+            ? []
+            : [{ id: depId, title: dep.title }];
+        }),
       });
     }
     return {
