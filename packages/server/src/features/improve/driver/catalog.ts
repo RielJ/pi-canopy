@@ -4,6 +4,7 @@
  */
 import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { DetectedExtension } from "@/features/extensions/detect";
+import type { Project } from "@pi-canopy/shared/projects/project";
 import type { EffectiveSettings } from "@/features/projects/project-service";
 import type { CatalogSkill } from "@/features/skills/catalog";
 
@@ -34,6 +35,41 @@ export function driverCatalog({
         ...(description === undefined ? {} : { description }),
       })),
   };
+}
+
+/**
+ * A project's enabled skills and extensions for the driver, read now; an unknown project has none.
+ * Its readers are injected: the composition root wires the projects service, the skills catalog
+ * and extension detection.
+ */
+export async function readDriverCatalog({
+  projects,
+  skillCatalog,
+  detectExtensions,
+  projectId,
+}: {
+  projects: {
+    get(id: string): Pick<Project, "path"> | undefined;
+    settings(
+      id: string,
+    ): Promise<Pick<EffectiveSettings, "isSkillEnabled" | "isExtensionEnabled"> | undefined>;
+  };
+  skillCatalog: (projectId: string) => Promise<{
+    readonly skills: readonly Pick<CatalogSkill, "name" | "description" | "enabled">[];
+  }>;
+  detectExtensions: (
+    projectPath: string,
+  ) => Promise<readonly Pick<DetectedExtension, "id" | "description">[]>;
+  projectId: string;
+}): Promise<DriverCatalog> {
+  const project = projects.get(projectId);
+  const settings = await projects.settings(projectId);
+  if (project === undefined || settings === undefined) return { skills: [], extensions: [] };
+  const [catalog, detected] = await Promise.all([
+    skillCatalog(projectId),
+    detectExtensions(project.path),
+  ]);
+  return driverCatalog({ skills: catalog.skills, extensions: detected, settings });
 }
 
 /**

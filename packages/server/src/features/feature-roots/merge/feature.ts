@@ -3,12 +3,10 @@
  * `POST /roots/:id/cleanup`, `POST /threads/:id/resolve-integration`, and the `canopy-feature-merge` extension with `merge_feature` and
  * `cleanup_feature`. The service is in `feature-merge.ts`, the git steps in `feature-git.ts`.
  *
- * Wiring (done by `app/run-server.ts`, not here):
- * - `createFeatureMergeFeature({ service: createFeatureMerge({ projection, dataDir,
- *   updateThread: harnessThreadWriter(harness, projection), notice }) })`, then `service.start()`
- *   once the projection is ready.
- * - `projection.setRuntimeSource(service.wrapRuntime(buildRuns.runtime))`, so an integration
- *   conflict shows Needs you (`merge_conflict`).
+ * The feature builds its service in its own `routes` hook (it needs the Harness, the projection and
+ * the data dir), starts it there, and stops it on close. List it before `runs`, whose `routes`
+ * wraps the runtime with `service().wrapRuntime(...)`, so an integration conflict shows Needs you
+ * (`merge_conflict`).
  */
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -31,12 +29,21 @@ import {
   MergeFeatureArgsSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import {
+  CANOPY_NOTICE_KIND,
+  type CanopyNoticeData,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { toolParameters } from "@/features/runs/tools/schema";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import type { FeatureMergeProjection, FeatureMerge, FeatureMergeFailure } from "./feature-merge";
+import {
+  createFeatureMerge,
+  type FeatureMergeProjection,
+  type FeatureMerge,
+  type FeatureMergeFailure,
+} from "./feature-merge";
 
 export const FEATURE_MERGE_EXTENSION = "canopy-feature-merge";
 
@@ -101,8 +108,32 @@ function failureText(failure: FeatureMergeFailure): string {
     : failure.message;
 }
 
-/** `merge_feature` and `cleanup_feature`; they act on the calling conversation's feature root. */
-export function createFeatureMergeExtension(service: FeatureMerge): Extension {
+/** Appends a `canopy.notice` to a thread's transcript (display only, no model message). */
+async function appendNotice({
+  harness,
+  projection,
+  threadId,
+  data,
+}: {
+  harness: Pick<Harness, "commit" | "conversation">;
+  projection: Pick<FeatureMergeProjection, "thread">;
+  threadId: string;
+  data: CanopyNoticeData;
+}): Promise<void> {
+  const thread = projection.thread(threadId);
+  if (thread === undefined) return;
+  const conversation = await harness.conversation(thread.conversationId, BACKGROUND_CONTEXT);
+  if (conversation === undefined) return;
+  await harness.commit(async (tx) => {
+    await conversation.submit(tx, { type: "write", entry: { kind: CANOPY_NOTICE_KIND, data } });
+  }, BACKGROUND_CONTEXT);
+}
+
+/**
+ * `merge_feature` and `cleanup_feature`; they act on the calling conversation's feature root.
+ * `service` is read per call: tools run after `routes` built it.
+ */
+export function createFeatureMergeExtension(service: () => FeatureMerge): Extension {
   const text = (value: string) => [{ type: "text" as const, text: value }];
   return defineExtension({
     name: FEATURE_MERGE_EXTENSION,
@@ -117,7 +148,7 @@ export function createFeatureMergeExtension(service: FeatureMerge): Extension {
         execute: async (rawArgs, api) => {
           const args = MergeFeatureArgsSchema.safeParse(rawArgs);
           if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
-          const result = await service.mergeFeature(String(api.conversationId));
+          const result = await service().mergeFeature(String(api.conversationId));
           if (isFailure(result)) return { output: text(failureText(result)), isError: true };
           return { output: text(mergeSummary(result)), details: result };
         },
@@ -132,7 +163,7 @@ export function createFeatureMergeExtension(service: FeatureMerge): Extension {
         execute: async (rawArgs, api) => {
           const args = CleanupFeatureArgsSchema.safeParse(rawArgs);
           if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
-          const result = await service.cleanupFeature(String(api.conversationId), {
+          const result = await service().cleanupFeature(String(api.conversationId), {
             keep: args.data.keep ?? false,
           });
           if (isFailure(result)) return { output: text(result.message), isError: true };
@@ -152,26 +183,53 @@ export function createFeatureMergeExtension(service: FeatureMerge): Extension {
   });
 }
 
-export type FeatureMergeFeature = ServerFeature & { readonly extension: Extension };
+export type FeatureMergeFeature = ServerFeature & {
+  readonly extension: Extension;
+  /**
+   * The service. Available from this feature's `routes` hook on, so a feature listed after it (runs)
+   * may call it in its own `routes`; throws before that.
+   */
+  service(): FeatureMerge;
+};
 
 export function createFeatureMergeFeature({
-  service,
+  projection,
 }: {
-  service: FeatureMerge;
+  /** Read in `routes`. */
+  projection: () => FeatureMergeProjection;
 }): FeatureMergeFeature {
+  let built: FeatureMerge | undefined;
+  const service = (): FeatureMerge => {
+    if (built === undefined) throw new Error("feature merge is read before its routes hook");
+    return built;
+  };
   const extension = createFeatureMergeExtension(service);
   return {
     name: "feature-merge",
     extension,
+    service,
     harness: () => ({ extensions: [extension] }),
-    routes({ api }) {
+    close() {
+      built?.stop();
+    },
+    routes({ api, harness, paths, log }) {
+      const live = projection();
+      const merger = createFeatureMerge({
+        projection: live,
+        dataDir: paths.dataDir,
+        updateThread: harnessThreadWriter(harness, live),
+        notice: (threadId, data) => appendNotice({ harness, projection: live, threadId, data }),
+        log,
+      });
+      built = merger;
+      merger.start().catch((err: unknown) => log.error({ err }, "feature merge did not start"));
       const merge = apiRoutes.mergeFeature;
       api.post(
         merge.path,
         zValidator("param", merge.params, (r) => (r.success ? undefined : badRequest(r.error))),
         zValidator("json", merge.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
-          const result = await service.mergeFeature(c.req.valid("param").id);
+          const result = await merger.mergeFeature(c.req.valid("param").id);
           return isFailure(result) ? failureResponse(result) : c.json(result);
         },
       );
@@ -182,7 +240,7 @@ export function createFeatureMergeFeature({
         zValidator("json", cleanup.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
           const body = c.req.valid("json");
-          const result = await service.cleanupFeature(c.req.valid("param").id, {
+          const result = await merger.cleanupFeature(c.req.valid("param").id, {
             keep: body.keep ?? false,
           });
           return isFailure(result) ? failureResponse(result) : c.json(result);
@@ -195,7 +253,7 @@ export function createFeatureMergeFeature({
         zValidator("param", resolve.params, (r) => (r.success ? undefined : badRequest(r.error))),
         zValidator("json", resolve.body, (r) => (r.success ? undefined : badRequest(r.error))),
         async (c) => {
-          const result = await service.resolveIntegration(c.req.valid("param").id);
+          const result = await merger.resolveIntegration(c.req.valid("param").id);
           return "kind" in result ? failureResponse(result) : c.json({ sha: result.sha });
         },
       );
