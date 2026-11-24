@@ -13,6 +13,8 @@
  * - The side-quest brief turn (`SIDE_QUEST_BRIEF_HEADER`, sent by the brief writer): the brief
  *   `Faux brief. Goal: <title>. <instruction>`, read from the input's `Side quest:` and
  *   `Instruction:` lines.
+ * - The Split with AI turn (`SPLIT_HEADER`, sent by the splitter): `split_threads` with the drafts
+ *   {@link FAUX_SPLIT_TITLES}, the second depending on the first.
  * - A tool result: a short text answer, so a tool loop ends.
  * - Anything else: it echoes the newest user message and counts its images, so a driver can prove
  *   what reached the model.
@@ -26,7 +28,12 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared";
-import { COMPLETION_PROMPT, SIDE_QUEST_BRIEF_HEADER } from "@/features/threads";
+import {
+  COMPLETION_PROMPT,
+  SIDE_QUEST_BRIEF_HEADER,
+  SPLIT_HEADER,
+  SPLIT_THREADS_TOOL_NAME,
+} from "@/features/threads";
 
 /** The model a throwaway HOME's settings.json must name. */
 export const FAUX_MODEL = { provider: "faux", id: "faux-1" } as const;
@@ -39,6 +46,9 @@ export const FAUX_SUMMARY_PREFIX = "Faux summary.";
 
 /** The opening of every side-quest brief the faux model writes. */
 export const FAUX_BRIEF_PREFIX = "Faux brief.";
+
+/** The drafts the faux splitter proposes, in order; the second depends on the first. */
+export const FAUX_SPLIT_TITLES = ["Faux part 1", "Faux part 2"] as const;
 
 /** Send this in a branch to make its next completion turn end without `write_summary`. */
 export const FAUX_NO_SUMMARY = "[faux: no summary]";
@@ -90,6 +100,23 @@ function briefReply(input: string): AssistantMessage {
   return fauxAssistantMessage(`${FAUX_BRIEF_PREFIX} ${brief}`);
 }
 
+/** The splitter's answer: one `split_threads` call with {@link FAUX_SPLIT_TITLES}. */
+function splitReply(): AssistantMessage {
+  const [first, second] = FAUX_SPLIT_TITLES;
+  const call = fauxToolCall(SPLIT_THREADS_TOOL_NAME, {
+    threads: [
+      { title: first, brief: "Faux brief. Goal: the first part.", mode: "discuss" },
+      {
+        title: second,
+        brief: "Faux brief. Goal: the second part.",
+        mode: "discuss",
+        dependsOnTitles: [first],
+      },
+    ],
+  });
+  return fauxAssistantMessage([call], { stopReason: "toolUse" });
+}
+
 function newestUser(messages: readonly Message[]): { text: string; images: number } {
   const user = messages.findLast((message) => message.role === "user");
   if (user === undefined) return { text: "", images: 0 };
@@ -114,6 +141,7 @@ function echoReply(queue: (next: FauxResponseFactory) => void): FauxResponseFact
     const newest = users.at(-1) ?? "";
     if (isCompletionInput(newest)) return completionReply(users);
     if (newest.startsWith(SIDE_QUEST_BRIEF_HEADER)) return briefReply(newest);
+    if (newest.startsWith(SPLIT_HEADER)) return splitReply();
     const { text, images } = newestUser(context.messages);
     return fauxAssistantMessage(
       `${FAUX_REPLY_PREFIX} You said: "${text.trim()}". Images received: ${images}. ` +

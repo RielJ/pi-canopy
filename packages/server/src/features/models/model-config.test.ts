@@ -152,6 +152,19 @@ describe("loadModelConfig", () => {
     });
   });
 
+  it("reads splitterModel as provider/modelId and rejects a bare id", async () => {
+    await write(paths.canopyConfigJson, { splitterModel: "openrouter/anthropic/claude" });
+    expect((await loadModelConfig({ paths })).splitterModel).toEqual({
+      provider: "openrouter",
+      id: "anthropic/claude",
+    });
+    await write(paths.canopyConfigJson, { splitterModel: "claude" });
+    await expect(loadModelConfig({ paths })).rejects.toMatchObject({
+      kind: "invalid_shape",
+      issues: ["splitterModel"],
+    });
+  });
+
   it("rejects a pi-canopy override key that is not provider/modelId", async () => {
     await write(paths.canopyConfigJson, {
       modelOverrides: { "claude-opus-5": { contextWindow: 1 } },

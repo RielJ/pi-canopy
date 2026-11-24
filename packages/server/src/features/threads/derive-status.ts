@@ -50,8 +50,12 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   behindDep: false,
 };
 
-/** Settled and total branches of a fork group (FR-6, FR-8). */
-export type ForkGroupProgress = { readonly settled: number; readonly total: number };
+/** Settled and total branches of a fork group (FR-6, FR-8); `splitting`: a split runs on it (W10.4). */
+export type ForkGroupProgress = {
+  readonly settled: number;
+  readonly total: number;
+  readonly splitting: boolean;
+};
 
 /** What `deriveStatus` reads from the graph projection besides the thread itself. */
 export type ThreadGraph = {
@@ -104,8 +108,8 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     runtime.run === "active" && thread.mode === "build" ? { kind: "building" } : null,
   discussing: ({ thread, runtime }) =>
     runtime.run === "active" && thread.mode === "discuss" ? { kind: "discussing" } : null,
-  // W10.4: derived from the running split task in slice E; nothing sets it yet.
-  splitting: () => null,
+  splitting: ({ id, graph }) =>
+    graph.openForkGroup(id)?.splitting === true ? { kind: "splitting" } : null,
   queued: ({ runtime }) =>
     runtime.queuePosition === null ? null : { kind: "queued", position: runtime.queuePosition },
   // A failed completion is the actionable failure (Retry), so it wins over the run's own failure.
@@ -115,7 +119,9 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   },
   waiting: ({ id, graph }) => {
     const group = graph.openForkGroup(id);
-    return group === null ? null : { kind: "waiting", settled: group.settled, total: group.total };
+    // An empty group (a split that failed or has not proposed yet) waits on nothing: no "waiting 0/0".
+    if (group === null || group.total === 0) return null;
+    return { kind: "waiting", settled: group.settled, total: group.total };
   },
   waiting_on_sibling: ({ thread, graph }) =>
     thread.dependsOn.some((id) => isBlockingDependency(graph.thread(id)))

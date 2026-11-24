@@ -6,6 +6,15 @@ export const ForkGroupStateSchema = z.enum(["open", "settled", "cancelled"]);
 export type ForkGroupState = z.infer<typeof ForkGroupStateSchema>;
 
 /**
+ * The latest Split with AI request on a group (W10.4), as stored. Absent when none ran or once the
+ * latest one succeeded. `ForkGroupView.split` shows it.
+ */
+const ForkGroupSplitSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("running"), requestId: z.string().min(1) }),
+  z.object({ state: z.literal("failed"), requestId: z.string().min(1), error: z.string() }),
+]);
+
+/**
  * One fork group of a parent thread (spec §5.2, FR-6, FR-7). Anchored at one parent entry, with
  * its branches in order. A fork at an older entry joins the open group but keeps its own
  * `ThreadDoc.anchorEntryId`.
@@ -18,6 +27,7 @@ export const ForkGroupSchema = z.object({
   state: ForkGroupStateSchema,
   createdAt: z.number(),
   settledAt: z.number().optional(),
+  split: ForkGroupSplitSchema.optional(),
 });
 export type ForkGroup = z.infer<typeof ForkGroupSchema>;
 

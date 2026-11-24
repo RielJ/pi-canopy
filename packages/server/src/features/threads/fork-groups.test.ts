@@ -84,6 +84,7 @@ describe("settling and cancel (FR-9, W6.3)", () => {
     expect(groupProgress(group({ branchIds: ["a", "b", "c", "d", "gone"] }), lookup)).toEqual({
       settled: 4,
       total: 5,
+      splitting: false,
     });
   });
 

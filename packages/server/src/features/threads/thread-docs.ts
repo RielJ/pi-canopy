@@ -5,7 +5,7 @@
  * (`dist/types.d.ts:1000`), which creates the member from `initial(seed)` when it is absent.
  */
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
-import type { ForksDoc, ThreadDoc } from "@pi-canopy/shared";
+import type { BuildExecution, ForksDoc, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
 
 /** Every write is a complete base, never a delta: thread rows are small and change rarely. */
 const alwaysCheckpoint = (): boolean => true;
@@ -127,5 +127,49 @@ export const Completions = defineDoc<CompletionsDoc>({
   version: 1,
   scope: "session",
   initial: () => ({ active: {}, failed: {} }),
+  checkpointWhen: alwaysCheckpoint,
+});
+
+/**
+ * Split with AI requests (W10.4, `split.ts`), keyed by `requestId`. Written in the commit that
+ * accepts the request and kept afterwards, so a replay of the same `requestId` is acknowledged and
+ * starts nothing. `writerId` is the hidden fork of the parent that runs the splitter, once made;
+ * `proposed` turns true once its `split_threads` call created the drafts. `mode` is the request's
+ * override of every draft's mode, or null to keep the splitter's.
+ */
+export type SplitJobDoc = {
+  parentId: string;
+  groupId: string;
+  anchorEntryId: string;
+  hint: string | null;
+  execution: BuildExecution | null;
+  mode: ThreadMode | null;
+  writerId: string | null;
+  state: "running" | "done" | "failed";
+  proposed: boolean;
+};
+
+export const SplitJobs = defineDocFamily<SplitJobDoc, SplitJobDoc>({
+  kind: "canopy.splitJobs",
+  version: 1,
+  scope: "session",
+  family: true,
+  initial: (seed) => seed,
+  checkpointWhen: alwaysCheckpoint,
+});
+
+/**
+ * On a splitter's hidden fork: the split request it serves, so `split_threads` finds its job from
+ * the calling conversation. `fork: "initial"`, so nothing forked from the writer inherits it.
+ */
+export type SplitWriterDoc = { requestId: string };
+
+export const SplitWriters = defineDoc<SplitWriterDoc>({
+  kind: "canopy.splitWriter",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  initial: () => ({ requestId: "" }),
   checkpointWhen: alwaysCheckpoint,
 });

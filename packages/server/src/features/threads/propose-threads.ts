@@ -16,6 +16,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type Harness, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
+  type BuildExecution,
   type DependencyNode,
   type DependencyThread,
   formatDependsOnError,
@@ -23,6 +24,7 @@ import {
   type ProposedThread,
   ProposeThreadsArgsSchema,
   type ProposeThreadsResult,
+  type ThreadMode,
   resolveDependsOnTitles,
   validateDependsOn,
 } from "@pi-canopy/shared";
@@ -148,6 +150,10 @@ export type ProposeThreads = (input: {
   readonly callerId: string;
   readonly taskId: string;
   readonly threads: readonly ProposedThread[];
+  /** Written into every created branch's run settings (Split with AI, W10.4). */
+  readonly execution?: BuildExecution;
+  /** Replaces every proposal's own mode (Split with AI's Default mode, W10.4). */
+  readonly mode?: ThreadMode;
 }) => Promise<ProposeOutcome>;
 
 export function createProposeThreads({
@@ -161,7 +167,7 @@ export function createProposeThreads({
   branches: BranchService;
   context: Context;
 }): ProposeThreads {
-  return async ({ callerId, taskId, threads }) => {
+  return async ({ callerId, taskId, threads, execution, mode }) => {
     await projection.ready();
     const created = new Map<number, string>();
     for (const [index] of threads.entries()) {
@@ -191,8 +197,9 @@ export function createProposeThreads({
         requestId: proposeRequestId(taskId, step.index),
         title: thread.title,
         brief: thread.brief,
-        mode: thread.mode,
+        mode: mode ?? thread.mode,
         dependsOn,
+        ...(execution === undefined ? {} : { execution }),
       });
       if (result.kind !== "created" && result.kind !== "existing") {
         return { ok: false, message: `"${thread.title}": ${result.message}` };
