@@ -66,7 +66,10 @@ export function ExtensionsSection({
       </SectionToolbar>
       {updates.summary}
       {extensions.data === undefined ? (
-        <ListStatus error={extensions.isError ? extensions.error : null} />
+        <ListStatus
+          error={extensions.isError ? extensions.error : null}
+          onRetry={() => void extensions.refetch()}
+        />
       ) : extensions.data.extensions.length === 0 ? (
         <NoneFound
           title="No extensions found"
