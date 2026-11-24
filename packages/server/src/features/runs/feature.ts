@@ -52,6 +52,12 @@ import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecy
 import type { ExtensionsFeature, RunExtensions } from "@/features/extensions/feature";
 import type { SkillsAtSend } from "@/features/skills/send-skills";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
+import {
+  type AgentResolve,
+  type AgentResolveIntegration,
+  createAgentResolve,
+  registerAgentResolveRoute,
+} from "./agent-resolve";
 import { createAskUserTool } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
@@ -131,6 +137,8 @@ export type RunsFeatureOptions = {
   readonly buildLimits?: () => BuildLimits;
   /** The project of a thread, for its project's build limit. Default: none (one bucket). */
   readonly projectOf?: ProjectOf;
+  /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
+  readonly integration?: () => AgentResolveIntegration;
 };
 
 const NO_COMMANDS: RunAllowlist = { commands: [] };
@@ -208,6 +216,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   });
   let tracker: RunTracker | undefined;
   let builds: BuildRuns | undefined;
+  let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
   let stopAutoStart: (() => void) | undefined;
   let sendWith: RunsFeature["send"] | undefined;
@@ -334,6 +343,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         runEnded: (threadId) => {
           builds?.runEnded(threadId);
           piExtensions?.runEnded(threadId);
+          agentResolve?.runEnded(threadId);
         },
         log,
         context,
@@ -412,6 +422,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         return messages.abort(threadId);
       };
       stopWith = stop;
+      agentResolve = createAgentResolve({
+        harness,
+        projection,
+        ...(options.integration === undefined ? {} : { integration: options.integration }),
+        buildExtension: extensionsFor.build,
+        discussExtension: extensionsFor.canopy,
+        isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
+        log,
+        context,
+      });
+      registerAgentResolveRoute(api, agentResolve, badRequest);
       buildRuns.start().catch((err: unknown) => log.error({ err }, "build queue start failed"));
 
       // First messages (FR-1): each thread is checked once, at boot or when it first appears.

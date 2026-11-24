@@ -9,13 +9,17 @@ import type { MockApiOptions } from "@/mocks/handlers";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { underProject } from "./wrong-project-redirect";
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn<() => void>(), error: vi.fn<() => void>() } }));
 
 let server: SetupServer | undefined;
 afterEach(() => {
   server?.close();
   server = undefined;
+  vi.mocked(toast.success).mockClear();
 });
 
 /** The sample app plus the three feature roots, signed in. */
@@ -103,12 +107,37 @@ describe("I resolved it", () => {
     await userEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent("Still unmerged");
 
+    expect(toast.success).not.toHaveBeenCalled();
+
     await userEvent.click(button);
     await waitFor(() =>
       expect(
         screen.queryByRole("region", { name: "Integration conflict" }),
       ).not.toBeInTheDocument(),
     );
+    expect(toast.success).toHaveBeenCalledWith("Merged into the feature branch");
+  });
+});
+
+describe("Let agent resolve", () => {
+  it("starts the agent, toasts, and keeps both buttons off while it works", async () => {
+    open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));
+    const notice = within(await screen.findByRole("region", { name: "Integration conflict" }));
+    const agent = notice.getByRole("button", { name: "Let agent resolve" });
+    const resolved = notice.getByRole("button", { name: "I resolved it" });
+    await userEvent.click(agent);
+    // While pending, both buttons are off.
+    expect(agent).toBeDisabled();
+    expect(resolved).toBeDisabled();
+    expect(agent).toHaveAttribute("aria-busy", "true");
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Agent started on the conflict"),
+    );
+    expect(notice.getByText(/The agent is resolving the conflict/)).toBeVisible();
+    expect(agent).toBeDisabled();
+    expect(resolved).toBeEnabled();
+    expect(notice.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 

@@ -314,6 +314,21 @@ export type ResolveIntegrationRequest = z.infer<typeof ResolveIntegrationRequest
 export const ResolveIntegrationResponseSchema = z.object({ sha: z.string().min(1) });
 export type ResolveIntegrationResponse = z.infer<typeof ResolveIntegrationResponseSchema>;
 
+/**
+ * POST /threads/:id/agent-resolve-integration (FR-M2 "Let agent resolve"): start a run on the
+ * node's conversation in the feature's integration worktree, prompted with the conflicting files
+ * and both branches. When the run ends the server runs the "I resolved it" check: the node goes
+ * Done, or stays Needs you while files are unmerged. 404 `not_found` when the node has no
+ * integration conflict; 409 `conflict` while another resolve or run is active. The same
+ * `requestId` twice starts one run.
+ */
+export const AgentResolveIntegrationRequestSchema = z.object({ requestId: RequestIdSchema });
+export type AgentResolveIntegrationRequest = z.infer<typeof AgentResolveIntegrationRequestSchema>;
+
+/** The thread whose run resolves the conflict (the node itself). */
+export const AgentResolveIntegrationResponseSchema = z.object({ threadId: z.string().min(1) });
+export type AgentResolveIntegrationResponse = z.infer<typeof AgentResolveIntegrationResponseSchema>;
+
 // ---- roots ----
 
 /** GET /roots?projectId=. `projectId` is optional until every root has one (loop factory FR-P4). */
@@ -1137,6 +1152,14 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: ResolveIntegrationRequestSchema,
     response: ResolveIntegrationResponseSchema,
+  },
+  agentResolveIntegration: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/agent-resolve-integration",
+    params: ThreadParamsSchema,
+    body: AgentResolveIntegrationRequestSchema,
+    response: AgentResolveIntegrationResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 
