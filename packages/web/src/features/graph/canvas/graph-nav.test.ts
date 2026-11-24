@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { graphEdge } from "@/mocks/graph-mock";
 import { focusViewport, lineageOf, nextInDirection } from "./graph-nav";
-import { CARD_HEIGHT, CARD_WIDTH } from "./layout";
+import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 describe("lineageOf", () => {
   // a → b → d, a → c, and c depends on b (b ⇢ c).

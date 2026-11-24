@@ -1,7 +1,7 @@
 import { ListTreeIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { GraphViewMode } from "./search";
+import type { GraphViewMode } from "../search";
 
 /**
  * Switches between the canvas and the list (W8, §8). A toggle button with the list icon: pressed

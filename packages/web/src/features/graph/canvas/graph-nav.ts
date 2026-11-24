@@ -1,6 +1,6 @@
 import type { GraphEdge } from "@pi-canopy/shared/api/views";
 import { getViewportForBounds } from "@xyflow/react";
-import { CARD_HEIGHT, CARD_WIDTH, type Point } from "./layout";
+import { CARD_HEIGHT, CARD_WIDTH, type Point } from "../layout/layout";
 
 /**
  * A thread's lineage: itself, everything upstream (parents and dependencies, transitively) and

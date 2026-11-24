@@ -1,7 +1,7 @@
 import { createContext, use } from "react";
 import { createStore, useStore, type StoreApi } from "zustand";
 import type { GraphSync } from "@/features/sync/graph-store";
-import type { ThreadFilter } from "./filter";
+import type { ThreadFilter } from "../filter/filter";
 import type { Direction } from "./graph-nav";
 
 /** Canvas UI state that many cards read: kept out of React Flow's node data so cards re-render alone. */

@@ -2,7 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { useGraphNode } from "@/features/sync/sync-provider";
-import { matchesFilter } from "./filter";
+import { matchesFilter } from "../filter/filter";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { ThreadCard } from "./thread-card";

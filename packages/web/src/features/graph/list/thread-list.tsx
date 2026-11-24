@@ -6,9 +6,9 @@ import type { GraphSync } from "@/features/sync/graph-store";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import { activeFilterCount, type ThreadFilter } from "./filter";
-import { NoThreadsMatch, NoThreadsYet } from "./graph-empty";
-import { threadAriaLabel, threadFooter, unblocksCount } from "./thread-card";
+import { activeFilterCount, type ThreadFilter } from "../filter/filter";
+import { NoThreadsMatch, NoThreadsYet } from "../graph-empty";
+import { threadAriaLabel, threadFooter, unblocksCount } from "../canvas/thread-card";
 import { threadListRows, type ThreadListRow } from "./thread-list-rows";
 
 /** Indent per tree level, capped so a deep chain still leaves room for the title on a phone. */

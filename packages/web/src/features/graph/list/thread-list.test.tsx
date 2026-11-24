@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
-import type { ThreadFilter } from "./filter";
+import type { ThreadFilter } from "../filter/filter";
 import { ThreadList } from "./thread-list";
 
 function seededGraph() {

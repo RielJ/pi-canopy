@@ -5,7 +5,7 @@ import { useGraphState } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
 import { cn } from "@/lib/utils";
-import { edgeMatchesFilter } from "./filter";
+import { edgeMatchesFilter } from "../filter/filter";
 import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
 export type ThreadFlowEdge = Edge<{ kind: GraphEdge["kind"] }, "thread">;

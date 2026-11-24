@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GraphViewMode } from "./search";
+import type { GraphViewMode } from "../search";
 import { GraphViewToggle } from "./graph-view-toggle";
 import { useMediaQuery } from "@/lib/use-media-query";
 

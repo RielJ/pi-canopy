@@ -4,7 +4,7 @@ import type { KeyboardEvent, MouseEvent, Ref } from "react";
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { Emphasis } from "./graph-context";
-import { CARD_HEIGHT, CARD_WIDTH } from "./layout";
+import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 const LABEL_WORD: Record<GraphNode["label"], string> = {
   HEAD: "Head",

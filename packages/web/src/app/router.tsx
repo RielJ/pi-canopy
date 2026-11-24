@@ -1,6 +1,6 @@
 import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
-import type { StatusGroup } from "@/features/graph/filter";
+import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
 import { SyncProvider } from "@/features/sync/sync-provider";
 import type { QueryClient } from "@tanstack/react-query";

@@ -26,21 +26,21 @@ import {
   keptThreadIds,
   matchesFilter,
   type ThreadFilter,
-} from "./filter";
-import { GraphContext, createGraphViewStore, type GraphContextValue } from "./graph-context";
-import { focusViewport, lineageOf, nextInDirection, type Direction } from "./graph-nav";
-import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout";
-import { layoutEngine } from "./layout-engine";
+} from "./filter/filter";
+import { GraphContext, createGraphViewStore, type GraphContextValue } from "./canvas/graph-context";
+import { focusViewport, lineageOf, nextInDirection, type Direction } from "./canvas/graph-nav";
+import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout/layout";
+import { layoutEngine } from "./layout/layout-engine";
 import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
-import { GraphFilter } from "./graph-filter";
-import { GraphViewToggle } from "./graph-view-toggle";
-import { GraphToolbar } from "./graph-toolbar";
+import { GraphFilter } from "./filter/graph-filter";
+import { GraphViewToggle } from "./toolbar/graph-view-toggle";
+import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
-import { ThreadList } from "./thread-list";
+import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./thread-edge";
-import { ThreadNode, type ThreadFlowNode } from "./thread-node";
+import { edgeTone, ThreadEdge, type ThreadFlowEdge } from "./canvas/thread-edge";
+import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
 const nodeTypes = { thread: ThreadNode };
 const edgeTypes = { thread: ThreadEdge };
