@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { PlanBranchKeySchema } from "./plan";
+import {
+  CleanupFeatureResultSchema,
+  MergeFeatureResultSchema,
+} from "../feature-roots/feature-root";
+import { ExtensionIdSchema, SkillNameSchema } from "./picks";
+import {
+  PlanBranchKeySchema,
+  PlanParentSchema,
+  planBranchKey,
+  planBranchParent,
+  runFirstOutsideSkills,
+} from "./plan";
 import { TagListInputSchema, TagSchema } from "./tags";
 import { ThreadModeSchema } from "./thread-fields";
 
@@ -15,6 +26,12 @@ const Text = z.string().trim().min(1);
 export const PROPOSE_THREADS_TOOL_NAME = "propose_threads";
 export const WRITE_SUMMARY_TOOL_NAME = "write_summary";
 export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
+/** Loop factory driver tools (FR-I5, FR-I11). */
+export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
+export const PROPOSE_COMPLETE_TOOL_NAME = "propose_complete";
+/** Loop factory feature-HEAD tools (FR-M3, FR-M4, FR-M5): its only write tools. */
+export const MERGE_FEATURE_TOOL_NAME = "merge_feature";
+export const CLEANUP_FEATURE_TOOL_NAME = "cleanup_feature";
 
 /**
  * The `propose_threads` tool-result text once the call has written a pending plan (W12.1). The
@@ -40,8 +57,60 @@ export const ProposedThreadSchema = z.strictObject({
   tags: TagListInputSchema.optional().describe(
     "Tags for the branch: lowercase words joined by -, at most 8.",
   ),
+  // ---- loop factory FR-I4 (all optional, so pre-LF calls parse unchanged) ----
+  key: PlanBranchKeySchema.optional().describe(
+    "Key other nodes of this call use in parent. Default: b1, b2, … in call order.",
+  ),
+  parent: PlanParentSchema.optional().describe(
+    "Where the node goes: head (default), an existing thread id, or the key of an earlier node " +
+      "in this call.",
+  ),
+  skills: z
+    .array(SkillNameSchema)
+    .optional()
+    .describe("Enabled skills to inline in the node's prompt, in order."),
+  runFirst: z
+    .array(SkillNameSchema)
+    .optional()
+    .describe("Skills from skills to run before the brief, like /skill:name."),
+  extensions: z
+    .array(ExtensionIdSchema)
+    .optional()
+    .describe("Enabled extension ids the node needs on top of the project's set."),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
+
+/** The plan key of the node at `index` (0-based): its own `key`, else `planBranchKey(index)`. */
+export function proposedThreadKey(thread: Pick<ProposedThread, "key">, index: number): string {
+  return thread.key ?? planBranchKey(index);
+}
+
+/** FR-I4 checks across one call: unique keys, earlier-node parents, `runFirst` ⊆ `skills`. */
+function checkProposedNodes(threads: readonly ProposedThread[], ctx: z.RefinementCtx): void {
+  const keys = new Set<string>();
+  threads.forEach((thread, i) => {
+    const key = proposedThreadKey(thread, i);
+    if (keys.has(key)) {
+      ctx.addIssue({ code: "custom", message: `duplicate key "${key}"`, path: [i, "key"] });
+    }
+    const parent = planBranchParent(thread);
+    if (parent.kind === "branch" && !keys.has(parent.key)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `parent "${parent.key}" is not an earlier node in this call`,
+        path: [i, "parent"],
+      });
+    }
+    keys.add(key);
+    for (const name of runFirstOutsideSkills(thread)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `runFirst skill "${name}" is not in skills`,
+        path: [i, "runFirst"],
+      });
+    }
+  });
+}
 
 /**
  * `propose_threads` arguments (FR-15): creates DRAFT branches in the caller's open fork group.
@@ -55,7 +124,8 @@ export const ProposeThreadsArgsSchema = z.strictObject({
     .max(MAX_PROPOSED_THREADS)
     .refine((threads) => new Set(threads.map((t) => t.title)).size === threads.length, {
       message: "titles must be unique within one call",
-    }),
+    })
+    .superRefine(checkProposedNodes),
 });
 export type ProposeThreadsArgs = z.infer<typeof ProposeThreadsArgsSchema>;
 
@@ -118,3 +188,52 @@ export type WriteSummaryArgs = z.infer<typeof WriteSummaryArgsSchema>;
 /** `write_summary` result `details`: the summary as stored in `ThreadDoc.summary`. */
 export const WriteSummaryResultSchema = z.object({ summary: z.string().min(1) });
 export type WriteSummaryResult = z.infer<typeof WriteSummaryResultSchema>;
+
+/**
+ * `launch_plan` arguments (FR-I5), drivers only. Fails unless the plan is pending and a user
+ * message follows the `propose_threads` call that wrote it; the failure text tells the agent to
+ * ask for approval.
+ */
+export const LaunchPlanArgsSchema = z.strictObject({
+  planId: z.string().min(1).describe("The planId from your propose_threads result."),
+});
+export type LaunchPlanArgs = z.infer<typeof LaunchPlanArgsSchema>;
+
+/** `launch_plan` result `details`: the feature root and the thread created per branch key. */
+export const LaunchPlanResultSchema = z.object({
+  planId: z.string().min(1),
+  featureRootId: z.string().min(1),
+  /** The driver's wave count after this launch (FR-I7). */
+  wave: z.int().min(1),
+  threadIds: z.record(PlanBranchKeySchema, z.string().min(1)),
+});
+export type LaunchPlanResult = z.infer<typeof LaunchPlanResultSchema>;
+
+/** `propose_complete` arguments (FR-I11), drivers only: shows the Feature complete confirm card. */
+export const ProposeCompleteArgsSchema = z.strictObject({
+  summary: Text.describe("What shipped, commits per branch, and open questions."),
+});
+export type ProposeCompleteArgs = z.infer<typeof ProposeCompleteArgsSchema>;
+
+/** `propose_complete` result `details`: the card waits for your confirm. */
+export const ProposeCompleteResultSchema = z.object({ summary: z.string().min(1) });
+export type ProposeCompleteResult = z.infer<typeof ProposeCompleteResultSchema>;
+
+/** `merge_feature` arguments (FR-M3): none. Feature HEADs only. */
+export const MergeFeatureArgsSchema = z.strictObject({});
+export type MergeFeatureArgs = z.infer<typeof MergeFeatureArgsSchema>;
+
+/** `merge_feature` result `details`, as `POST /roots/:id/merge-feature`. */
+export const MergeFeatureToolResultSchema = MergeFeatureResultSchema;
+
+/** `cleanup_feature` arguments (FR-M4). `keep: true` only hides the offer. Feature HEADs only. */
+export const CleanupFeatureArgsSchema = z.strictObject({
+  keep: z
+    .boolean()
+    .optional()
+    .describe("true to keep every worktree and branch and only hide the offer."),
+});
+export type CleanupFeatureArgs = z.infer<typeof CleanupFeatureArgsSchema>;
+
+/** `cleanup_feature` result `details`, as `POST /roots/:id/cleanup`. */
+export const CleanupFeatureToolResultSchema = CleanupFeatureResultSchema;

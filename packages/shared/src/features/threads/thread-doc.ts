@@ -1,8 +1,32 @@
 import { z } from "zod";
+import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { RunSettingsOverridesSchema } from "./run-settings";
 import { TagListSchema, TagSchema } from "./tags";
 
 /** Thread metadata stored in the `canopy.threads` document family (spec §5.2). */
+/** Merge of a feature branch into the project's base branch (loop factory FR-M3, §6.3). */
+export const FeatureMergeStateSchema = z.enum(["none", "merged", "conflict"]);
+export type FeatureMergeState = z.infer<typeof FeatureMergeStateSchema>;
+
+/** The Clean up offer after a merge (FR-M4, §6.3): shown, cleaned up, or hidden by Keep. */
+export const FeatureCleanupStateSchema = z.enum(["offered", "done", "kept"]);
+export type FeatureCleanupState = z.infer<typeof FeatureCleanupStateSchema>;
+
+/**
+ * Skills picked for a thread (FR-I4, FR-S4, FR-S5): `picked` are inlined in `thread_skills` in
+ * order; `runFirst` (a subset of `picked`) are prepended to the first user turn.
+ */
+export const ThreadSkillsSchema = z
+  .object({
+    picked: z.array(SkillNameSchema),
+    runFirst: z.array(SkillNameSchema),
+  })
+  .refine((s) => s.runFirst.every((name) => s.picked.includes(name)), {
+    message: "runFirst must be a subset of picked",
+    path: ["runFirst"],
+  });
+export type ThreadSkills = z.infer<typeof ThreadSkillsSchema>;
+
 export const ThreadDocSchema = z.object({
   kind: z.enum(["head", "fork", "side_quest"]),
   title: z.string(),
@@ -76,6 +100,38 @@ export const ThreadDocSchema = z.object({
   autoStart: z.boolean().optional(),
   /** The plan whose Launch created this thread (W12). */
   planId: z.string().min(1).optional(),
+  // ---- loop factory (LF) ----
+  /**
+   * Heads: the project the root belongs to (FR-P3). Absent on rows from before LF; the server's
+   * migration assigns them to the project of their `repo.path`. Read absent as "not yet migrated".
+   */
+  projectId: z.string().min(1).optional(),
+  /** Feature-root heads: the driver thread whose first Launch created the root (FR-I6). */
+  featureOf: z.string().min(1).optional(),
+  /** Feature-root heads: `canopy/feat-<slug>`, the base of every build node (FR-I6, FR-M1). */
+  featureBranch: z.string().min(1).optional(),
+  /** Feature-root heads: merge into base (FR-M3). Absent reads as `none`. */
+  mergeState: FeatureMergeStateSchema.optional(),
+  /** Feature-root heads, `mergeState: conflict` only: the conflicting repo-relative files. */
+  mergeConflictFiles: z.array(z.string()).optional(),
+  /** Feature-root heads: the Clean up offer (FR-M4). Absent: not offered yet (no merge). */
+  cleanup: FeatureCleanupStateSchema.optional(),
+  /** Drivers: the feature root created by their first Launch (FR-I6). Absent before it. */
+  featureRootId: z.string().min(1).optional(),
+  /** Drivers: Launches since your last message (FR-I7, FR-I10). Absent reads as `0`. */
+  waves: z.int().min(0).optional(),
+  /**
+   * Drivers: auto-wake on feature-root node events (FR-I8). Set false when `waves` reaches
+   * `driverWaveCap` (FR-I10), true again on your next message. Absent reads as `true`.
+   */
+  autoWake: z.boolean().optional(),
+  /** Every thread: skills picked at creation (FR-I4). Absent reads as `{ picked: [], runFirst: [] }`. */
+  skills: ThreadSkillsSchema.optional(),
+  /**
+   * Every thread: the extension set fixed at creation (FR-E8), the project's enabled set plus
+   * picks. Absent reads as `[]` (rows from before LF run without extensions).
+   */
+  extensions: z.array(ExtensionIdSchema).optional(),
 });
 
 export type ThreadDoc = z.infer<typeof ThreadDocSchema>;

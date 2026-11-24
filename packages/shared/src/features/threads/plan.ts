@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { findDependencyCycle } from "./dependencies";
+import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { TagListInputSchema, TagListSchema } from "./tags";
 import { ThreadModeSchema } from "./thread-fields";
 
@@ -41,6 +42,17 @@ export const PlanDependencySchema = z.discriminatedUnion("kind", [
 ]);
 export type PlanDependency = z.infer<typeof PlanDependencySchema>;
 
+/**
+ * Where a plan node is created (loop factory FR-I4): under the root's HEAD, under an existing live
+ * thread of the (feature) root, or under a node earlier in the same plan. Absent reads as `head`.
+ */
+export const PlanParentSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("head") }),
+  z.strictObject({ kind: z.literal("thread"), threadId: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("branch"), key: PlanBranchKeySchema }),
+]);
+export type PlanParent = z.infer<typeof PlanParentSchema>;
+
 const Title = z.string().trim().min(1).max(200);
 const Brief = z.string().trim().min(1);
 
@@ -52,14 +64,36 @@ export const PlanBranchSchema = z.strictObject({
   mode: ThreadModeSchema,
   dependsOn: z.array(PlanDependencySchema),
   tags: TagListSchema,
+  /** Loop factory FR-I4. Absent reads as `{ kind: "head" }` (every plan from before LF). */
+  parent: PlanParentSchema.optional(),
+  /** Skills inlined in the node's `thread_skills` section, in pick order (FR-S4). Absent: `[]`. */
+  skills: z.array(SkillNameSchema).optional(),
+  /** Skills prepended to the node's first user turn (FR-S5); a subset of `skills`. Absent: `[]`. */
+  runFirst: z.array(SkillNameSchema).optional(),
+  /** Extensions added to the project's enabled set for the node (FR-E8). Absent: `[]`. */
+  extensions: z.array(ExtensionIdSchema).optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
+
+/** The node's parent with the absent-reads-as-head default applied. */
+export function planBranchParent(branch: Pick<PlanBranch, "parent">): PlanParent {
+  return branch.parent ?? { kind: "head" };
+}
 
 /** A plan branch from Edit plan: tags are normalised (FR-11a) before they are checked. */
 export const PlanBranchInputSchema = PlanBranchSchema.extend({ tags: TagListInputSchema });
 export type PlanBranchInput = z.input<typeof PlanBranchInputSchema>;
 
-type BranchShape = Pick<PlanBranch, "key" | "dependsOn">;
+type BranchShape = Pick<PlanBranch, "key" | "dependsOn" | "parent" | "skills" | "runFirst">;
+
+/** The `runFirst` names that are not in `skills` (FR-I4); empty when the pick is valid. */
+export function runFirstOutsideSkills(input: {
+  skills?: readonly string[] | undefined;
+  runFirst?: readonly string[] | undefined;
+}): string[] {
+  const skills = new Set(input.skills ?? []);
+  return (input.runFirst ?? []).filter((name) => !skills.has(name));
+}
 
 function dependencyKey(dep: PlanDependency): string {
   return dep.kind === "branch" ? `branch:${dep.key}` : `thread:${dep.threadId}`;
@@ -75,7 +109,23 @@ function checkBranches(branches: readonly BranchShape[], ctx: z.RefinementCtx): 
     if (keys.has(branch.key)) {
       ctx.addIssue({ code: "custom", message: `duplicate key "${branch.key}"`, path: [i, "key"] });
     }
+    const parent = planBranchParent(branch);
+    // Checked before `keys.add`, so a node names only an earlier node: parents never form a cycle.
+    if (parent.kind === "branch" && !keys.has(parent.key)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `parent "${parent.key}" is not a branch earlier in the plan`,
+        path: [i, "parent"],
+      });
+    }
     keys.add(branch.key);
+    for (const name of runFirstOutsideSkills(branch)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `runFirst skill "${name}" is not in skills`,
+        path: [i, "runFirst"],
+      });
+    }
   });
   branches.forEach((branch, i) => {
     const seen = new Set<string>();

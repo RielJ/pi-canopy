@@ -20,6 +20,12 @@ import {
 } from "../projects/project";
 import { GlobalSettingsSchema, ProjectSettingsSchema } from "../projects/settings";
 import { StatusViewSchema } from "../projects/status-view";
+import { DuplicateSkillSchema, SkillViewSchema } from "../skills/skill-view";
+import { ExtensionViewSchema } from "../extensions/extension-view";
+import {
+  CleanupFeatureResultSchema,
+  MergeFeatureResultSchema,
+} from "../feature-roots/feature-root";
 import { TagInputSchema, TagListInputSchema } from "../threads/tags";
 import {
   ChatListItemSchema,
@@ -250,6 +256,46 @@ export type GitInitRequest = z.infer<typeof GitInitRequestSchema>;
 
 export const GitInitResponseSchema = z.object({ entry: FsEntrySchema });
 export type GitInitResponse = z.infer<typeof GitInitResponseSchema>;
+
+// ---- skills and extensions (FR-S1–S7, FR-E1–E3) ----
+
+/**
+ * GET /projects/:id/skills: every detected skill, project skills shadowing global ones, by name.
+ * `enabled` is the effective switch for the project; the Global tab derives its own from
+ * `GlobalSettings` with `isSkillEnabled`.
+ */
+export const ListSkillsResponseSchema = z.object({
+  skills: z.array(SkillViewSchema),
+  duplicates: z.array(DuplicateSkillSchema),
+});
+export type ListSkillsResponse = z.infer<typeof ListSkillsResponseSchema>;
+
+/** GET /projects/:id/extensions: every detected extension, by id. Detection runs no code. */
+export const ListExtensionsResponseSchema = z.object({ extensions: z.array(ExtensionViewSchema) });
+export type ListExtensionsResponse = z.infer<typeof ListExtensionsResponseSchema>;
+
+// ---- feature roots (FR-I11, FR-M3, FR-M4) ----
+
+/**
+ * POST /threads/:id/feature-complete (FR-I11): confirm a driver's `propose_complete` card. The
+ * driver writes its final summary and goes Done. 409 `conflict` when no card is pending.
+ */
+export const ConfirmFeatureCompleteRequestSchema = z.object({ requestId: RequestIdSchema });
+export type ConfirmFeatureCompleteRequest = z.infer<typeof ConfirmFeatureCompleteRequestSchema>;
+
+/**
+ * POST /roots/:id/merge-feature (FR-M3): merge the feature branch into the project's base. 409
+ * `conflict` with the refusal text for a dirty checkout or a base checked out elsewhere.
+ */
+export const MergeFeatureRequestSchema = z.object({ requestId: RequestIdSchema });
+export type MergeFeatureRequest = z.infer<typeof MergeFeatureRequestSchema>;
+
+/** POST /roots/:id/cleanup (FR-M4). `keep: true` is Keep: it only hides the offer. */
+export const CleanupFeatureRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  keep: z.boolean().optional(),
+});
+export type CleanupFeatureRequest = z.infer<typeof CleanupFeatureRequestSchema>;
 
 // ---- roots ----
 
@@ -1079,6 +1125,45 @@ export const apiRoutes = {
     path: "/fs/git-init",
     body: GitInitRequestSchema,
     response: GitInitResponseSchema,
+  },
+  // ---- loop factory: skills, extensions, feature roots ----
+  listSkills: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/skills",
+    params: ProjectParamsSchema,
+    response: ListSkillsResponseSchema,
+  },
+  listExtensions: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/extensions",
+    params: ProjectParamsSchema,
+    response: ListExtensionsResponseSchema,
+  },
+  confirmFeatureComplete: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/feature-complete",
+    params: ThreadParamsSchema,
+    body: ConfirmFeatureCompleteRequestSchema,
+    response: AckResponseSchema,
+  },
+  mergeFeature: {
+    milestone: "later",
+    method: "POST",
+    path: "/roots/:id/merge-feature",
+    params: ThreadParamsSchema,
+    body: MergeFeatureRequestSchema,
+    response: MergeFeatureResultSchema,
+  },
+  cleanupFeature: {
+    milestone: "later",
+    method: "POST",
+    path: "/roots/:id/cleanup",
+    params: ThreadParamsSchema,
+    body: CleanupFeatureRequestSchema,
+    response: CleanupFeatureResultSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 
