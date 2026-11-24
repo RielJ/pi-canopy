@@ -6,11 +6,20 @@ import { useRoots } from "@/features/threads/queries";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import { Button } from "@/components/ui/button";
+import { Link, type LinkProps } from "@tanstack/react-router";
+import { ArrowLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
+
+/** Where the chat header's back arrow goes, and its accessible name. */
+export interface ChatBack {
+  to: LinkProps["to"];
+  label: string;
+}
 
 /** The open thread's list item (title, kind, status), or undefined until the list loads. */
 export function useThreadItem(threadId: string): ChatListItem | undefined {
@@ -31,12 +40,18 @@ export function ChatTopBar({
   rootId,
   notice,
   leading,
+  back,
+  titleNote,
 }: {
   threadId: string;
   rootId: string;
   notice?: ReactNode;
   /** Before the title: the desktop "Show outline" button while the outline is hidden. */
   leading?: ReactNode;
+  /** A back arrow before the title, for a chat opened inside another tab (Improve). */
+  back?: ChatBack;
+  /** Under the title and subline, e.g. Improve's restart note. */
+  titleNote?: ReactNode;
 }) {
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
@@ -54,12 +69,25 @@ export function ChatTopBar({
       className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-[5] border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80"
     >
       <div className="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 px-4 py-1.5">
+        {back === undefined ? null : (
+          <Button
+            asChild
+            variant="ghost"
+            size="icon-sm"
+            className="-ml-2 shrink-0 text-muted-foreground"
+          >
+            <Link to={back.to} aria-label={back.label}>
+              <ArrowLeftIcon />
+            </Link>
+          </Button>
+        )}
         {leading}
         <div className="flex min-w-0 flex-1 flex-col">
           <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
           {subline === undefined ? null : (
             <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
           )}
+          {titleNote}
           <HeaderTagRow {...tags} panel={tagPanel} />
         </div>
         {thread === undefined ? null : (

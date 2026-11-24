@@ -54,6 +54,73 @@ function improveThread(fields: Pick<ChatListItem, "id" | "kind" | "title" | "mod
   } satisfies ChatListItem;
 }
 
+type MockData = {
+  roots: RootSummary[];
+  threads: ChatListItem[];
+  threadViews: Record<string, unknown>;
+};
+
+/** Adds the Improve root (`system: "improve"`) and its HEAD; returns the root id. */
+function addImproveRoot(state: MockData, repoPath: string, now: number): string {
+  const id = MOCK_IMPROVE_ROOT_ID;
+  state.roots.push({
+    id,
+    title: "Improve pi-canopy",
+    system: "improve",
+    repo: { path: repoPath, baseBranch: "main", baseSha: "0000000" },
+    baseShortSha: "0000000",
+    createdAt: now,
+    lastActivityAt: now,
+    threadCount: 1,
+    statusCounts: { idle: 1 },
+  });
+  state.threads.push(
+    improveThread({
+      id,
+      kind: "head",
+      title: "Improve pi-canopy",
+      mode: "discuss",
+      parentId: null,
+    }),
+  );
+  state.threadViews[id] = threadView({ entries: [] });
+  return id;
+}
+
+/**
+ * The dev mock's `?improve=` scenarios (`just mock`): `empty` saves a repo path and makes the
+ * Improve root with no threads; `sample` adds open, Done (restart note) and Dropped threads.
+ */
+export function seedImprove(state: MockData, scenario: "empty" | "sample", now: number) {
+  const repoPath = "/Users/me/code/pi-canopy";
+  const rootId = addImproveRoot(state, repoPath, now);
+  if (scenario === "sample") {
+    const rows: [string, string, ChatListItem["mode"], ChatListItem["status"], number][] = [
+      ["improve-run", "Show token counts in the graph tooltip", "build", { kind: "building" }, 4],
+      [
+        "improve-ask",
+        "Paste screenshots straight into the Improve composer without opening a picker first",
+        "discuss",
+        { kind: "needs_you", cause: "ask_user" },
+        7,
+      ],
+      ["improve-queued", "Keyboard shortcut for Next", "build", { kind: "queued", position: 1 }, 1],
+      ["improve-done", "Faster graph layout on big roots", "build", { kind: "done" }, 12],
+      ["improve-dropped", "Dark mode for the file viewer", "discuss", { kind: "dropped" }, 3],
+    ];
+    rows.forEach(([id, title, mode, status, messageCount], index) => {
+      state.threads.push({
+        ...improveThread({ id, kind: "side_quest", title, mode, parentId: rootId }),
+        status,
+        messageCount,
+        lastActivityAt: now - index * 3_600_000,
+      });
+      state.threadViews[id] = threadView({ entries: [userEntry(1, title, [])] });
+    });
+  }
+  return improveMockState({ repoPath, rootId });
+}
+
 /**
  * `GET /improve`, `PUT /improve/config` and `POST /improve`, like the server: the first Start
  * creates the Improve root (`system: "improve"`), each Start a side quest of its HEAD titled with
@@ -65,7 +132,7 @@ export function improveHandlers({
   wait,
 }: {
   improve: ImproveMockState | undefined;
-  state: { roots: RootSummary[]; threads: ChatListItem[]; threadViews: Record<string, unknown> };
+  state: MockData;
   wait: () => Promise<unknown>;
 }): AnyHandler[] {
   const current = improve ?? improveMockState();
@@ -75,30 +142,8 @@ export function improveHandlers({
     );
   const ensureRoot = (now: number): string => {
     if (current.rootId !== null) return current.rootId;
-    const id = MOCK_IMPROVE_ROOT_ID;
-    state.roots.push({
-      id,
-      title: "Improve pi-canopy",
-      system: "improve",
-      repo: { path: current.repoPath ?? "/", baseBranch: "main", baseSha: "0000000" },
-      baseShortSha: "0000000",
-      createdAt: now,
-      lastActivityAt: now,
-      threadCount: 1,
-      statusCounts: { idle: 1 },
-    });
-    state.threads.push(
-      improveThread({
-        id,
-        kind: "head",
-        title: "Improve pi-canopy",
-        mode: "discuss",
-        parentId: null,
-      }),
-    );
-    state.threadViews[id] = threadView({ entries: [] });
-    current.rootId = id;
-    return id;
+    current.rootId = addImproveRoot(state, current.repoPath ?? "/", now);
+    return current.rootId;
   };
 
   return [

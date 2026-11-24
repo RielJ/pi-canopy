@@ -93,9 +93,7 @@ describe("Improve page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByLabelText("Change description")).toBeInTheDocument();
     expect(improve.configs).toEqual(["/tmp/not-a-repo", "/code/pi-canopy"]);
-    expect(
-      screen.getByText("Nothing to improve yet. Describe a change above."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
   });
 
   it("Start sends text, images and mode, then opens the new thread", async () => {
@@ -186,8 +184,61 @@ describe("Improve page", () => {
       api: { signedIn: true, improve: configured(MOCK_IMPROVE_ROOT_ID), threads: [HEAD] },
     });
     server = app.server;
-    expect(
-      await screen.findByText("Nothing to improve yet. Describe a change above."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
+    expect(screen.getByText("Describe a change above.")).toBeInTheDocument();
+  });
+});
+
+describe("Improve chat and nav", () => {
+  const api = {
+    signedIn: true,
+    improve: configured(MOCK_IMPROVE_ROOT_ID),
+    threads: THREADS,
+    roots: [],
+  };
+
+  it("opens the chat in the Improve tab with a back arrow and the restart note", async () => {
+    const app = renderApp({ path: "/improve/t/t-done", api });
+    server = app.server;
+
+    expect(await screen.findByRole("heading", { name: "Done change" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
+    expect(await screen.findByText("Restart pi-canopy to use this change.")).toBeInTheDocument();
+    const main = screen.getByRole("navigation", { name: "Main" });
+    expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await userEvent.click(screen.getByRole("link", { name: "Back to Improve" }));
+    await waitFor(() => expect(app.router.state.location.pathname).toBe("/improve"));
+  });
+
+  it("shows no restart note on an open thread", async () => {
+    const app = renderApp({ path: "/improve/t/t-new", api });
+    server = app.server;
+    expect(await screen.findByRole("heading", { name: "New open change" })).toBeInTheDocument();
+    expect(screen.queryByText("Restart pi-canopy to use this change.")).not.toBeInTheDocument();
+  });
+
+  it("badges the Improve nav item with running, queued and needs-you threads", async () => {
+    const app = renderApp({
+      path: "/tracker",
+      api: {
+        ...api,
+        threads: [
+          ...THREADS,
+          improveThread("t-queued", { title: "Queued", status: { kind: "queued", position: 1 } }),
+          improveThread("t-idle", { title: "Idle", status: { kind: "idle" } }),
+        ],
+      },
+    });
+    server = app.server;
+    const main = await screen.findByRole("navigation", { name: "Main" });
+    // Building, Needs you and Queued; Done, Dropped, Idle and the HEAD don't count.
+    expect(await within(main).findByRole("link", { name: "Improve, 3 active" })).toHaveAttribute(
+      "href",
+      "/improve",
+    );
   });
 });

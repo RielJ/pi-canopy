@@ -13,7 +13,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
-import { SparklesIcon } from "lucide-react";
+import { WrenchIcon } from "lucide-react";
 import { isSettled, useImproveThreads } from "./queries";
 import { RestartNote } from "./restart-note";
 
@@ -43,10 +43,11 @@ export function ImproveList({ rootId }: { rootId: string | null }) {
       <Empty className="border">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <SparklesIcon />
+            <WrenchIcon />
           </EmptyMedia>
-          <EmptyTitle>Nothing to improve yet</EmptyTitle>
-          <EmptyDescription>Nothing to improve yet. Describe a change above.</EmptyDescription>
+          {/* W13.3's text, split into the title and its description. */}
+          <EmptyTitle>Nothing to improve yet.</EmptyTitle>
+          <EmptyDescription>Describe a change above.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );

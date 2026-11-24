@@ -78,6 +78,13 @@ export function countsForImproveBadge(thread: ChatListItem): boolean {
   }
 }
 
+/** The nav badge (W13.5): Improve threads that are running, queued or need the user. */
+export function useImproveBadgeCount(): number {
+  const { data } = useImprove();
+  const { data: threads } = useImproveThreads(data?.rootId);
+  return threads?.filter(countsForImproveBadge).length ?? 0;
+}
+
 /** The client adds the `requestId`; callers that retry pass the one they reuse. */
 type WithRequestId<T> = Omit<T, "requestId"> & { readonly requestId?: string };
 
