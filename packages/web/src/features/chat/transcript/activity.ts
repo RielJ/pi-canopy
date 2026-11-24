@@ -6,7 +6,7 @@
  */
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
-import { ASK_USER_TOOL_NAME } from "./ask-user";
+import { ASK_USER_TOOL_NAME } from "../ask-user/ask-user";
 import type { OutlineEntry, ToolCallPart, TranscriptRow } from "./transcript-model";
 
 export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;

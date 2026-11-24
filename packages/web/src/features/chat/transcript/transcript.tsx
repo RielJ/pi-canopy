@@ -18,7 +18,7 @@ import { useTranscriptNav, withRowIndexes } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";
 import { usePlanAnchor } from "./plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
-import { OpenQuestionContext, openQuestionId } from "./ask-user";
+import { OpenQuestionContext, openQuestionId } from "../ask-user/ask-user";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;

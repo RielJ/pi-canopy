@@ -6,7 +6,11 @@
  */
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { createContext, use, useId } from "react";
-import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
+import type {
+  ToolCallPart,
+  ToolResultMessage,
+  TranscriptRow,
+} from "../transcript/transcript-model";
 
 /** The server's tool name (`ASK_USER_TOOL_NAME` in `server/src/features/runs/ask-user.ts`). */
 export const ASK_USER_TOOL_NAME = "ask_user";

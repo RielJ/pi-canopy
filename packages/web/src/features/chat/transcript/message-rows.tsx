@@ -21,7 +21,7 @@ import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
-import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "./ask-user";
+import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "../ask-user/ask-user";
 import {
   formatCount,
   formatTokens,

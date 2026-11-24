@@ -2,7 +2,7 @@ import { createThreadSync } from "@/features/sync/thread-store";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import { describe, expect, it } from "vitest";
 import { askedQuestion, openQuestionId } from "./ask-user";
-import { toRows, type ToolCallPart, type ToolResultMessage } from "./transcript-model";
+import { toRows, type ToolCallPart, type ToolResultMessage } from "../transcript/transcript-model";
 
 function rowsOf(entries: readonly unknown[]) {
   const sync = createThreadSync("t1");
