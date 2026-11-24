@@ -1,6 +1,15 @@
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { Link, useParams } from "@tanstack/react-router";
+import { MessageSquareIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { resolveThreadLink, type ThreadLinkTarget } from "./thread-link-target";
 
@@ -14,9 +23,10 @@ function useTargetRoot(target: ThreadLinkTarget): string | undefined {
 }
 
 /**
- * A Markdown link to a thread (W12.5): an orange in-app link with the thread title as its tooltip.
- * An unknown or deleted thread is plain text with a "not found" tooltip; until the graph loads it
- * is plain text with no tooltip.
+ * A Markdown link to a thread (W12.5): an orange in-app link with a chat icon before the text, so
+ * it reads apart from external links, and the thread title as its tooltip. An unknown or deleted
+ * thread is text with a dotted underline; a click or tap opens a popover with the reason, so touch
+ * reaches it too. Until the graph loads it is plain text.
  */
 export function ThreadLink({
   target,
@@ -32,14 +42,21 @@ export function ThreadLink({
   if (!loaded) return <span>{children}</span>;
   if (resolved === null) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span data-thread-link="not-found" className="cursor-help">
-            {children}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>Thread not found</TooltipContent>
-      </Tooltip>
+      <Popover>
+        <PopoverTrigger
+          data-thread-link="not-found"
+          className="cursor-help rounded-xs underline decoration-muted-foreground/60 decoration-dotted underline-offset-[3px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {children}
+          <span className="sr-only">{" (thread not found)"}</span>
+        </PopoverTrigger>
+        <PopoverContent side="top" className="w-auto max-w-64">
+          <PopoverHeader>
+            <PopoverTitle>Thread not found</PopoverTitle>
+            <PopoverDescription>It was deleted, or it lives in another root.</PopoverDescription>
+          </PopoverHeader>
+        </PopoverContent>
+      </Popover>
     );
   }
   return (
@@ -51,6 +68,11 @@ export function ThreadLink({
           data-thread-link="found"
           className="rounded-xs font-medium text-primary underline decoration-primary/50 underline-offset-[3px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-fine:hover:decoration-primary"
         >
+          <MessageSquareIcon
+            aria-hidden
+            data-thread-link-icon
+            className="mr-0.5 inline size-[0.85em] -translate-y-px align-middle"
+          />
           {children}
         </Link>
       </TooltipTrigger>

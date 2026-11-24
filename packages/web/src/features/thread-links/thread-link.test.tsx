@@ -71,6 +71,8 @@ describe("Markdown thread links (W12.5)", () => {
     const link = await screen.findByRole("link", { name: "the refresh branch" });
     expect(link).toHaveAttribute("href", "/r/r1/t/t2");
     expect(link).toHaveAttribute("data-thread-link", "found");
+    // A chat icon marks it as in-app, apart from external links; screen readers skip it.
+    expect(link.querySelector("svg[data-thread-link-icon]")).toHaveAttribute("aria-hidden");
     await userEvent.hover(link);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Token refresh");
     await userEvent.click(link);
@@ -85,13 +87,18 @@ describe("Markdown thread links (W12.5)", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Auth rewrite");
   });
 
-  it("renders an unknown target as plain text with a not-found tooltip", async () => {
+  it("renders an unknown target as text whose reason a click or tap shows", async () => {
     await renderMarkdown("Gone: [old branch](thread:dead) and [route](/r/r1/t/nope).");
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    await userEvent.hover(screen.getByText("old branch"));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Thread not found");
-    expect(screen.getByText("route")).toHaveAttribute("data-thread-link", "not-found");
+    // jsdom trims the space before the screen-reader suffix; browsers keep it.
+    const missing = screen.getByRole("button", { name: /^old branch ?\(thread not found\)$/ });
+    expect(missing).toHaveAttribute("data-thread-link", "not-found");
+    expect(screen.getByRole("button", { name: /^route ?\(thread not found\)$/ })).toBeVisible();
+    // A tap fires click, not hover, so the reason must open on click.
+    await userEvent.click(missing);
+    const reason = await screen.findByRole("dialog");
+    expect(reason).toHaveTextContent("Thread not found");
+    expect(reason).toHaveTextContent("deleted, or it lives in another root");
   });
 
   it("keeps an external link as streamdown's confirm-first link", async () => {

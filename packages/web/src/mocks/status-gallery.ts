@@ -8,9 +8,13 @@ import {
 import type { MockForkGroup } from "./fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "./thread-fixtures";
 
-/** One branch per status kind, so `just mock` shows every chip on one card. */
+/**
+ * One branch per status kind, so `just mock` shows every chip on one card. Each id is a hex string
+ * with its own first character, so short ids read like real ones (`a4e1`), not `status-gallery-bu`.
+ */
 const GALLERY: {
   readonly [K in ThreadStatusKind]: {
+    id: string;
     title: string;
     status: ThreadStatus;
     completion?: CompletionView;
@@ -18,33 +22,56 @@ const GALLERY: {
     brief?: string;
   };
 } = {
-  archived: { title: "Retired migration guide", status: { kind: "archived" } },
-  dropped: { title: "Generate docs from JSDoc", status: { kind: "dropped" } },
-  done: { title: "Pick a docs theme", status: { kind: "done" } },
+  archived: { id: "a4e1c9f2", title: "Retired migration guide", status: { kind: "archived" } },
+  dropped: { id: "d7b20f6e", title: "Generate docs from JSDoc", status: { kind: "dropped" } },
+  done: { id: "0d3e5a71", title: "Pick a docs theme", status: { kind: "done" } },
   completing: {
+    id: "c18f42b0",
     title: "Fix broken links",
     status: { kind: "completing" },
     completion: { state: "running" },
   },
-  building: { title: "Port the examples to TypeScript", status: { kind: "building" } },
-  discussing: { title: "Outline the tutorial", status: { kind: "discussing" } },
-  splitting: { title: "Plan the API reference", status: { kind: "splitting" } },
-  queued: { title: "Add a changelog page", status: { kind: "queued", position: 2 } },
-  failed: { title: "Screenshot the chat view", status: { kind: "failed", reason: "Timed out" } },
-  waiting: { title: "Restructure the guides", status: { kind: "waiting", settled: 1, total: 3 } },
-  waiting_on_sibling: { title: "Publish the docs site", status: { kind: "waiting_on_sibling" } },
-  behind_dep: { title: "Add search", status: { kind: "behind_dep" } },
+  building: {
+    id: "b6a07e39",
+    title: "Port the examples to TypeScript",
+    status: { kind: "building" },
+  },
+  discussing: { id: "9f2c1d84", title: "Outline the tutorial", status: { kind: "discussing" } },
+  splitting: { id: "5e8b3a17", title: "Plan the API reference", status: { kind: "splitting" } },
+  queued: {
+    id: "4a7d90c5",
+    title: "Add a changelog page",
+    status: { kind: "queued", position: 2 },
+  },
+  failed: {
+    id: "f03b6c28",
+    title: "Screenshot the chat view",
+    status: { kind: "failed", reason: "Timed out" },
+  },
+  waiting: {
+    id: "7c5e2b90",
+    title: "Restructure the guides",
+    status: { kind: "waiting", settled: 1, total: 3 },
+  },
+  waiting_on_sibling: {
+    id: "8b1f4d63",
+    title: "Publish the docs site",
+    status: { kind: "waiting_on_sibling" },
+  },
+  behind_dep: { id: "2e9a6f05", title: "Add search", status: { kind: "behind_dep" } },
   ready: {
+    id: "e5d8c3a6",
     title: "Write the FAQ",
     status: { kind: "ready" },
     brief:
       "Goal: a FAQ page that answers the ten questions users ask most in issues.\nContext: the docs theme is picked; reuse its callout component.\nConstraints: no new dependencies; link to the guides instead of repeating them.",
   },
   needs_you: {
+    id: "3b6f0a92",
     title: "Pick the docs host",
     status: { kind: "needs_you", cause: "ask_user" },
   },
-  idle: { title: "Review the glossary", status: { kind: "idle" } },
+  idle: { id: "6d4a8e17", title: "Review the glossary", status: { kind: "idle" } },
 };
 
 /** The gallery's root and head thread: `/r/status-gallery`, the id the graph mock serves too. */
@@ -61,8 +88,8 @@ const LIFECYCLE: Partial<Record<ThreadStatusKind, ChatListItem["lifecycle"]>> = 
 /**
  * Its own root (`STATUS_GALLERY_ROOT_ID`, "Every status"): a head whose one fork group has a branch
  * per status kind (task C: "a group with every branch status"), so the chat list and the fork card
- * show every chip, and the sample roots stay small. Branch ids match the graph mock's nodes
- * (`status-gallery-<kind>`), so a graph card opens its chat.
+ * show every chip, and the sample roots stay small. The graph mock builds this root's graph from
+ * these threads, so a graph card opens its chat.
  */
 export function statusGallery(now: number): {
   root: RootSummary;
@@ -103,8 +130,7 @@ export function statusGallery(now: number): {
     }),
   };
   const branchIds = THREAD_STATUS_PRECEDENCE.map((kind, index) => {
-    const { title, status, completion, brief } = GALLERY[kind];
-    const id = `${rootId}-${kind}`;
+    const { id, title, status, completion, brief } = GALLERY[kind];
     threads.push({
       id,
       rootId,

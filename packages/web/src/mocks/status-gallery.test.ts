@@ -1,3 +1,4 @@
+import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "./fixtures";
@@ -24,6 +25,17 @@ describe("sampleData fork groups", () => {
     expect(inRoot("root-docs")).toEqual(["root-docs", "t-docs-build", "t-old"]);
     const samples = data.roots.filter((each) => each.id !== STATUS_GALLERY_ROOT_ID);
     for (const each of samples) expect(inRoot(each.id).length).toBeLessThanOrEqual(6);
+  });
+
+  it("gives gallery branches short ids of 4 to 6 characters, like real ones", () => {
+    const short = shortIds(data.threads.map((thread) => thread.id));
+    const branchIds =
+      data.forkGroups.find((group) => group.parentId === STATUS_GALLERY_ROOT_ID)?.branchIds ?? [];
+    expect(branchIds).toHaveLength(THREAD_STATUS_PRECEDENCE.length);
+    for (const id of branchIds) {
+      expect(short.get(id)?.length).toBeGreaterThanOrEqual(4);
+      expect(short.get(id)?.length).toBeLessThanOrEqual(6);
+    }
   });
 
   it("gives each chat a title no other chat has", () => {
