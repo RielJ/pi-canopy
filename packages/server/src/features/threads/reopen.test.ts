@@ -177,6 +177,38 @@ describe("POST /threads/:id/reopen (W10.5)", () => {
     expect(await syntheses(harness, rootConversation)).toHaveLength(2);
   });
 
+  it("a second branch reopened while the group is open again joins the same round's synthesis", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation, branchIds, groupId } = await groupOf(booted, ["A", "B", "C"]);
+    const [a, b, c] = branchIds;
+    await complete(booted, a, "A first");
+    await complete(booted, b, "B first");
+    await complete(booted, c, "C first");
+    expect(await syntheses(harness, rootConversation)).toHaveLength(1);
+
+    expect((await call(booted, `/threads/${a}/reopen`, { requestId: rid() })).status).toBe(200);
+    expect((await call(booted, `/threads/${b}/reopen`, { requestId: rid() })).status).toBe(200);
+    expect(await group(harness, rootConversation, groupId)).toMatchObject({
+      state: "open",
+      round: 1,
+      reopened: [a, b],
+    });
+
+    expect((await complete(booted, a, "A second")).status).toBe(200);
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("open");
+    expect(await syntheses(harness, rootConversation)).toHaveLength(1);
+    expect((await complete(booted, b, "B second")).status).toBe(200);
+
+    const all = await syntheses(harness, rootConversation);
+    expect(all).toHaveLength(2);
+    const next = all[1] ?? "";
+    expect(next.split("### A: done\n\nA second")).toHaveLength(2);
+    expect(next.split("### B: done\n\nB second")).toHaveLength(2);
+    expect(next.match(/^### /gm)).toHaveLength(2);
+    expect(next).not.toContain("### C");
+  });
+
   it("reopening in a group that has not settled yet keeps the one full synthesis", async () => {
     const booted = await boot();
     const { harness } = booted.server;
