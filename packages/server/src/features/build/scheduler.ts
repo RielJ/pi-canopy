@@ -14,7 +14,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
-import type { BuildQueueItem } from "@pi-canopy/shared";
+import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 import type { Logger } from "pino";
 import { BuildQueue, enqueueDecision, isQueued, itemsToStart, queuePosition } from "./queue";
 

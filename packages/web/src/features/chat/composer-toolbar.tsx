@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BUILD_UNAVAILABLE } from "@/features/thread-actions";
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { GitForkIcon, PlayIcon } from "lucide-react";
 import { useId } from "react";
 

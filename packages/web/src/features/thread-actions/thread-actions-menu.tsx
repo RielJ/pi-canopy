@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ChatListItem } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,

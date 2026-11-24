@@ -1,5 +1,5 @@
 import { sampleData } from "@/mocks/fixtures";
-import { formatThreadStatus } from "@pi-canopy/shared";
+import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

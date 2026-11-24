@@ -6,7 +6,7 @@
  */
 import { stat } from "node:fs/promises";
 import { zValidator } from "@hono/zod-validator";
-import { type ApiError, apiRoutes, type FileView } from "@pi-canopy/shared";
+import { type ApiError, apiRoutes, type FileView } from "@pi-canopy/shared/api/endpoints";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";

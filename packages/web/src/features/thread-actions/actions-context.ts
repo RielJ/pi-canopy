@@ -1,4 +1,4 @@
-import type { ChatListItem, ForkGroupView } from "@pi-canopy/shared";
+import type { ChatListItem, ForkGroupView } from "@pi-canopy/shared/api/views";
 import { createContext, use } from "react";
 
 /** A branch as the dialogs name it. */

@@ -12,7 +12,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import type { ModelRef } from "@earendil-works/pi-durable";
-import { CreateRootResponseSchema } from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { networkConfigFor, serverPathsFor } from "@/app/config";

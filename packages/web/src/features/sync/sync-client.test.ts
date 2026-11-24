@@ -1,4 +1,4 @@
-import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared";
+import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared/sync/messages";
 import { ws } from "msw";
 import { setupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";

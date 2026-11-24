@@ -4,7 +4,8 @@
 // published: the call has created two of three branches and has not returned.
 //
 // argv: <dir> <repoPath>
-import { CreateRootResponseSchema, PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import {
   callTools,
   createScriptedProvider,

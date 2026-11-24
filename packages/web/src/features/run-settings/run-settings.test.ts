@@ -1,4 +1,7 @@
-import { defaultRunSettingsView, type RunSettingsView } from "@pi-canopy/shared";
+import {
+  defaultRunSettingsView,
+  type RunSettingsView,
+} from "@pi-canopy/shared/threads/run-settings";
 import { describe, expect, it } from "vitest";
 import {
   draftOf,

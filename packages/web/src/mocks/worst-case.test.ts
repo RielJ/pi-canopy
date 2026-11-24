@@ -1,4 +1,4 @@
-import { ChatListItemSchema, RootSummarySchema } from "@pi-canopy/shared";
+import { ChatListItemSchema, RootSummarySchema } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
 import { WORST_CASE_ROOT_ID, worstCase } from "./worst-case";
 

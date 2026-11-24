@@ -10,7 +10,11 @@ import {
   type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
-import { IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, type ImageMimeType } from "@pi-canopy/shared";
+import {
+  IMAGE_MIME_TYPES,
+  MAX_IMAGE_BYTES,
+  type ImageMimeType,
+} from "@pi-canopy/shared/api/image-attachment";
 import { z } from "zod";
 import { entryAt, grepTree, listTree, readBlob, type GitTree, type TreeEntry } from "./git-tree";
 import { normalizeRepoPath } from "./paths";

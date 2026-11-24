@@ -7,11 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import {
-  CreatedThreadResponseSchema,
-  type ServerMessage,
-  WRITE_SUMMARY_TOOL_NAME,
-} from "@pi-canopy/shared";
+import { CreatedThreadResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   answer,

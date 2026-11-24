@@ -8,7 +8,7 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
   PatchThreadResponseSchema,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";

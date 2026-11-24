@@ -1,7 +1,8 @@
 import { useThreads } from "@/features/chat-list";
 import { useGraphNode, useGraphSubscription } from "@/features/sync";
 import { BranchChip, ThreadStatusChip, useRoots } from "@/features/threads";
-import { defaultRunSettingsView, type ChatListItem, type GraphNode } from "@pi-canopy/shared";
+import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ReactNode } from "react";
 import { headerSubline } from "./thread-header";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";

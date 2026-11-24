@@ -8,9 +8,11 @@ import type { Message } from "@earendil-works/pi-ai";
 import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
+import {
   PROPOSE_THREADS_TOOL_NAME,
   ProposeThreadsResultSchema,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,

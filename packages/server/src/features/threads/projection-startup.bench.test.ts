@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, type Harness } from "@earendil-works/pi-durable";
-import type { ThreadDoc } from "@pi-canopy/shared";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { openSqliteHarness } from "@/lib/durable";

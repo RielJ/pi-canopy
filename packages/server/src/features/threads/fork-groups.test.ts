@@ -1,4 +1,5 @@
-import type { ForkGroup, ForksDoc, ThreadDoc } from "@pi-canopy/shared";
+import type { ForkGroup, ForksDoc } from "@pi-canopy/shared/threads/fork-group";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { describe, expect, it } from "vitest";
 import {
   branchesToCancel,

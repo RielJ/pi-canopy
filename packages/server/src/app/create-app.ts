@@ -1,12 +1,5 @@
-/**
- * The HTTP app. Order matters:
- * 1. Host check on every request (DNS-rebinding guard, spec §8).
- * 2. `/healthz`: public.
- * 3. `/api/*`: body limit, then better-auth's own routes under `/api/auth/*` (public: pairing),
- *    then a session check, then the feature routes.
- * 4. Every other GET: the built web app, with an SPA fallback to `index.html` ({@link mountWebApp}).
- */
-import { apiRoutes, MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared";
+import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
+import { MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared/api/image-attachment";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";

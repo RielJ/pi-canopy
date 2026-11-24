@@ -1,5 +1,5 @@
 import { ForkGroupCard } from "@/features/threads";
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { useThreadActions } from "./actions-context";
 import {
   useCompleteBranch,

@@ -14,12 +14,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  BuildExecutionSchema,
-  ThreadModeSchema,
-  type BuildExecution,
-  type ForkGroupView,
-} from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
+import { BuildExecutionSchema, type BuildExecution } from "@pi-canopy/shared/threads/run-settings";
+import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";

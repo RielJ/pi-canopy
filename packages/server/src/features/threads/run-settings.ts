@@ -1,8 +1,4 @@
-/**
- * Effective run settings (W10.3) over the projection: a thread's `settings` override, else its
- * HEAD's (the root level), else the global value (spec §5, §12.3).
- */
-import { type RunSettingsView, resolveRunSettings } from "@pi-canopy/shared";
+import { type RunSettingsView, resolveRunSettings } from "@pi-canopy/shared/threads/run-settings";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 
 export function effectiveSettings(

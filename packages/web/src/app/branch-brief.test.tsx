@@ -1,5 +1,6 @@
 import { threadView } from "@/mocks/thread-fixtures";
-import { defaultRunSettingsView, type ChatListItem } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { screen, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";

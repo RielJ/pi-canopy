@@ -1,4 +1,8 @@
-import { THREAD_STATUS_PRECEDENCE, type GraphNode, type ThreadStatus } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import {
+  THREAD_STATUS_PRECEDENCE,
+  type ThreadStatus,
+} from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { graphNode } from "@/mocks/graph-mock";
 import {

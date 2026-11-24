@@ -1,5 +1,6 @@
 import { apiRequest } from "@/lib/api";
-import type { ChatListItem, CreateRootRequest } from "@pi-canopy/shared";
+import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const threadsQueryKey = (archived: boolean) => ["threads", { archived }] as const;

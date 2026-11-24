@@ -16,7 +16,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
-import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { type ThreadProjection, ThreadDocs } from "@/features/threads";
 
 /**

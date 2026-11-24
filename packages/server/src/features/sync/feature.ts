@@ -34,7 +34,7 @@ import {
   type SyncTopic,
   type ThreadTopic,
   WS_CLOSE,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/sync/messages";
 import type { Logger } from "pino";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { ServerFeature } from "@/app/feature";

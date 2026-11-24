@@ -1,4 +1,4 @@
-import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared";
+import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "./fixtures";
 import { STATUS_GALLERY_ROOT_ID } from "./status-gallery";

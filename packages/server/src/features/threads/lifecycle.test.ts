@@ -13,8 +13,8 @@ import {
   ApiErrorSchema,
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
-  SYNTHESIS_ENTRY_KIND,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";

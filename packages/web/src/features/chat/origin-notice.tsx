@@ -1,6 +1,6 @@
 import { useThreads } from "@/features/chat-list";
 import { Spinner } from "@/components/ui/spinner";
-import type { ChatListItem } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitForkIcon, SignpostIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";

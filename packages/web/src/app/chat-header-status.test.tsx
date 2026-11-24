@@ -6,7 +6,9 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import { defaultRunSettingsView, type ChatListItem, type ServerMessage } from "@pi-canopy/shared";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";

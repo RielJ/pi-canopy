@@ -1,4 +1,5 @@
-import { ServerMessageSchema, THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared";
+import { ServerMessageSchema } from "@pi-canopy/shared/sync/messages";
+import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { sampleData } from "./fixtures";
 import { STATUS_ROOT_ID, STRESS_ROOT_ID, WORST_ROOT_ID, mockGraphPatch } from "./graph-mock";

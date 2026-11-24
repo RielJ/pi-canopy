@@ -9,7 +9,7 @@ import {
   type SyncClientOptions,
   type SyncState,
 } from "./sync-client";
-import type { ForkGroupView, GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { ForkGroupView, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphState, GraphSync } from "./graph-store";
 import type { ThreadSync } from "./thread-store";
 

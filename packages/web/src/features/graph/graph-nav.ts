@@ -1,4 +1,4 @@
-import type { GraphEdge } from "@pi-canopy/shared";
+import type { GraphEdge } from "@pi-canopy/shared/api/views";
 import { getViewportForBounds } from "@xyflow/react";
 import { CARD_HEIGHT, CARD_WIDTH, type Point } from "./layout";
 

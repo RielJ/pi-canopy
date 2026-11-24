@@ -2,13 +2,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import {
-  assertNever,
-  type ForkBranchView,
-  type ForkGroupState,
-  type ForkGroupView,
-  type ThreadStatus,
-} from "@pi-canopy/shared";
+import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
+import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
+import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import {
   CheckIcon,

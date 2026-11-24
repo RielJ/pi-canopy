@@ -7,7 +7,7 @@
  * are tested without a Harness.
  */
 import { defineDoc } from "@earendil-works/pi-durable";
-import type { BuildQueueDoc, BuildQueueItem } from "@pi-canopy/shared";
+import type { BuildQueueDoc, BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 
 /** Default for `maxConcurrentBuilds` (FR-21). */
 export const DEFAULT_BUILD_CAP = 2;

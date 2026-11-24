@@ -1,19 +1,9 @@
-/**
- * Fork group rules (spec FR-6, FR-7, FR-9, W6): pure functions over `canopy.forks` and thread rows,
- * so the server runs them inside a commit and tests run them without a harness.
- *
- * - Join (FR-7): a new branch joins the parent's open group; with none open, a new group anchored at
- *   the parent's latest entry is created. A fork at an older entry joins the same way and keeps its
- *   own anchor in `ThreadDoc.anchorEntryId`.
- * - Settle (FR-9): an open group with at least one branch settles when every branch has settled.
- * - Cancel (W6.3): drops the branches that have not settled; the group becomes `cancelled`.
- */
 import {
   type ForkGroup,
   type ForksDoc,
   isSettledLifecycle,
-  type ThreadDoc,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/fork-group";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ForkGroupProgress } from "./derive-status";
 
 /**

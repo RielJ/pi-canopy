@@ -1,10 +1,6 @@
-/** API rows built from the projection: chat-list items (FR-33) and root summaries (W1, FR-1). */
-import {
-  type ChatListItem,
-  type RootSummary,
-  type RunSettingsView,
-  type ThreadStatus,
-} from "@pi-canopy/shared";
+import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { effectiveSettings } from "./run-settings";

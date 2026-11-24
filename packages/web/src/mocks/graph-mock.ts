@@ -1,10 +1,6 @@
-import type {
-  ChatListItem,
-  GraphEdge,
-  GraphNode,
-  GraphPatchMessage,
-  ThreadStatus,
-} from "@pi-canopy/shared";
+import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { sampleData } from "./fixtures";
 
 /** A graph node with defaults; override what the test or mock cares about. */

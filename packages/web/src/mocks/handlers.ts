@@ -1,6 +1,5 @@
 import {
   AbortRequestSchema,
-  ClientMessageSchema,
   CreateRootRequestSchema,
   CreateRootResponseSchema,
   ListRootsResponseSchema,
@@ -10,15 +9,17 @@ import {
   PatchThreadRequestSchema,
   PatchThreadResponseSchema,
   SendMessageRequestSchema,
-  defaultRunSettingsView,
   type ApiError,
-  type ChatListItem,
   type ListModelsResponse,
   type PatchThreadRequest,
-  type RunSettingsView,
-  type RootSummary,
   type SendMessageRequest,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import { ClientMessageSchema } from "@pi-canopy/shared/sync/messages";
+import {
+  defaultRunSettingsView,
+  type RunSettingsView,
+} from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 import { streamFakeReply } from "./fake-reply";

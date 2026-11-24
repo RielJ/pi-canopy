@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiErrorSchema, MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared";
+import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
+import { MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared/api/image-attachment";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_API_BODY_BYTES } from "./create-app";
 import type { CanopyServer } from "./create-server";

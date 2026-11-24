@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode } from "@pi-canopy/shared";
+import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
 
 /** Fixed card size (spec §6.7), so layout needs no measuring pass. */

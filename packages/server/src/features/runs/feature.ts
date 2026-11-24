@@ -29,12 +29,8 @@ import {
   type Extension,
 } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
-import {
-  apiRoutes,
-  type AckResponse,
-  type DiffResponse,
-  type NeedsYouMode,
-} from "@pi-canopy/shared";
+import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
+import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";

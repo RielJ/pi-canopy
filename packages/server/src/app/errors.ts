@@ -1,5 +1,4 @@
-/** Every non-2xx `/api` response has the shared `ApiError` shape. Internals never reach the client. */
-import type { ApiError } from "@pi-canopy/shared";
+import type { ApiError } from "@pi-canopy/shared/api/endpoints";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";

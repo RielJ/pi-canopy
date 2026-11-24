@@ -7,21 +7,25 @@ import {
   CompleteRequestSchema,
   CreatedThreadResponseSchema,
   DropRequestSchema,
-  ForkGroupViewSchema,
   ForkRequestSchema,
   SideQuestRequestSchema,
   SplitRequestSchema,
-  defaultRunSettingsView,
   type ApiError,
-  type BuildExecution,
+} from "@pi-canopy/shared/api/endpoints";
+import {
+  ForkGroupViewSchema,
   type ChatListItem,
-  type ForkGroupState,
   type ForkGroupView,
   type SplitView,
-  type ThreadForksMessage,
-  type ThreadMode,
-  type ThreadStatus,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/views";
+import type { ThreadForksMessage } from "@pi-canopy/shared/sync/messages";
+import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
+import {
+  defaultRunSettingsView,
+  type BuildExecution,
+} from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { http, HttpResponse, type AnyHandler } from "msw";
 import { z } from "zod";
 import { pullSummaryInto } from "./lineage-mock";

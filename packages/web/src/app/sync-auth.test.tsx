@@ -1,4 +1,4 @@
-import { WS_CLOSE } from "@pi-canopy/shared";
+import { WS_CLOSE } from "@pi-canopy/shared/sync/messages";
 import { screen, waitFor } from "@testing-library/react";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";

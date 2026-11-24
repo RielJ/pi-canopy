@@ -1,4 +1,4 @@
-import type { ForkGroupView } from "@pi-canopy/shared";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import type { TranscriptRow } from "./transcript-model";
 
 export type GroupPlacement = {

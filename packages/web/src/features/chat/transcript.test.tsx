@@ -1,5 +1,8 @@
 import { createThreadSync, type ThreadSync } from "@/features/sync";
-import { PULLED_SUMMARY_ENTRY_KIND, PulledSummaryEntryDataSchema } from "@pi-canopy/shared";
+import {
+  PULLED_SUMMARY_ENTRY_KIND,
+  PulledSummaryEntryDataSchema,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import {
   assistantEntry,

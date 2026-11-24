@@ -50,14 +50,14 @@ import {
   type Harness,
   type Tx,
 } from "@earendil-works/pi-durable";
+import type { ImageMimeType } from "@pi-canopy/shared/api/image-attachment";
+import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
+import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
-  type BuildQueueItem,
   CANOPY_NOTICE_KIND,
   type CanopyNoticeData,
-  type ImageMimeType,
-  type RunSettingsView,
-  type ThreadDoc,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
 import {
   buildLocation,

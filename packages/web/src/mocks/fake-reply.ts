@@ -1,4 +1,4 @@
-import type { SendMessageRequest } from "@pi-canopy/shared";
+import type { SendMessageRequest } from "@pi-canopy/shared/api/endpoints";
 import { delay } from "msw";
 import { z } from "zod";
 import { assistantEntry, assistantMessage, userEntry } from "./thread-fixtures";

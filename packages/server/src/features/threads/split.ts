@@ -29,7 +29,8 @@ import {
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
-import { ProposeThreadsArgsSchema, type SplitRequest } from "@pi-canopy/shared";
+import type { SplitRequest } from "@pi-canopy/shared/api/endpoints";
+import { ProposeThreadsArgsSchema } from "@pi-canopy/shared/threads/agent-tools";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { parseEntryId } from "./branches";

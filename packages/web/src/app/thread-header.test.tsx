@@ -5,13 +5,9 @@
  */
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
-import {
-  defaultRunSettingsView,
-  type ChatListItem,
-  type GraphNode,
-  type RootSummary,
-  type ServerMessage,
-} from "@pi-canopy/shared";
+import type { ChatListItem, GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ServerMessage } from "@pi-canopy/shared/sync/messages";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";

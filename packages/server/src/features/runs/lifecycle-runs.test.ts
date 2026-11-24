@@ -11,8 +11,8 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
   ListThreadsResponseSchema,
-  WRITE_SUMMARY_TOOL_NAME,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/api/endpoints";
+import { WRITE_SUMMARY_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,

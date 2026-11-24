@@ -1,25 +1,5 @@
-/**
- * `ForkGroupView`s of a parent thread for `thread.forks` (FR-8, FR-10): its `canopy.forks` groups in
- * creation order, each with one row per branch in group order.
- *
- * - `status` is the projection's `deriveStatus` (FR-12).
- * - `completion` is the branch's running or failed completion turn ({@link completionView}).
- * - `waitsOn` is the branch's `dependsOn` with titles, in order, without deleted or unknown ids. A
- *   dependency may sit anywhere in the root (FR-11), not only in this group.
- * - `pulled` is whether the parent's `pulledFrom` lists the branch (W10.2, W10.5).
- * - `summary` is shown once the branch is Done; `canReopen` is `reopenBlocker(…) === null`, the
- *   rule `POST /threads/:id/reopen` applies (W10.5).
- * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
- *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
- * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
- *   and `total` count the rows shown, so the view always satisfies `ForkGroupViewSchema`.
- */
-import {
-  type ForkBranchView,
-  type ForkGroup,
-  type ForkGroupView,
-  isSettledLifecycle,
-} from "@pi-canopy/shared";
+import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
+import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { withCompletion } from "./completion-view";
 import { completionBlocker, reopenBlocker } from "./lifecycle";
 import type { ThreadProjection } from "./projection";

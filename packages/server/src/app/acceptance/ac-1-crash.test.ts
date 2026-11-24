@@ -12,7 +12,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ListThreadsResponseSchema } from "@pi-canopy/shared";
+import { ListThreadsResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { answer, createScriptedProvider } from "@/lib/durable/testing/scripted-provider";

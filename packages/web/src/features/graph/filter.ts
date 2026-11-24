@@ -1,4 +1,6 @@
-import { assertNever, type GraphNode, type ThreadMode, type ThreadStatus } from "@pi-canopy/shared";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
 /**
  * W8 status groups, in the order the filter shows them. `idle` (active, nothing running, nothing

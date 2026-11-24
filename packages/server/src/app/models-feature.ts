@@ -4,7 +4,8 @@
  * missing from `auth.json` is hidden (spec §7).
  */
 import type { Model, Api } from "@earendil-works/pi-ai";
-import { apiRoutes, type ListModelsResponse, type ModelInfo } from "@pi-canopy/shared";
+import { apiRoutes, type ListModelsResponse } from "@pi-canopy/shared/api/endpoints";
+import type { ModelInfo } from "@pi-canopy/shared/api/views";
 import type { ServerFeature } from "./feature";
 
 /** `claude-opus-5-5` → `opus-5-5`; other ids unchanged. The card footer shows it (FR-14). */

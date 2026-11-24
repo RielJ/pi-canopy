@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { apiErrorCode, errorMessage } from "@/lib/api";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CreateRootRequestSchema, type CreateRootResponse } from "@pi-canopy/shared";
+import { CreateRootRequestSchema, type CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
 import { useNavigate } from "@tanstack/react-router";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";

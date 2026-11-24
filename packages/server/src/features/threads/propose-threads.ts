@@ -16,18 +16,20 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type Harness, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
-  type BuildExecution,
-  type DependencyNode,
-  type DependencyThread,
-  formatDependsOnError,
   PROPOSE_THREADS_TOOL_NAME,
   type ProposedThread,
   ProposeThreadsArgsSchema,
   type ProposeThreadsResult,
-  type ThreadMode,
+} from "@pi-canopy/shared/threads/agent-tools";
+import {
+  type DependencyNode,
+  type DependencyThread,
+  formatDependsOnError,
   resolveDependsOnTitles,
   validateDependsOn,
-} from "@pi-canopy/shared";
+} from "@pi-canopy/shared/threads/dependencies";
+import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";

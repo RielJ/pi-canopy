@@ -1,5 +1,5 @@
 import { createMockApi } from "@/mocks/handlers";
-import type { CreateRootResponse } from "@pi-canopy/shared";
+import type { CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

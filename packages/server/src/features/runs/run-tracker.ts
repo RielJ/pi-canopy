@@ -29,7 +29,7 @@ import {
   LiveDoc,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
-import type { NeedsYouMode } from "@pi-canopy/shared";
+import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
 import {

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, type Harness } from "@earendil-works/pi-durable";
-import type { BuildQueueItem } from "@pi-canopy/shared";
+import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openSqliteHarness } from "@/lib/durable";

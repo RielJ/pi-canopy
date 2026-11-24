@@ -7,7 +7,7 @@ import { FileWarningIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import type { HighlightToken } from "streamdown";
 import { fetchFile } from "./api";
-import type { FileView } from "@pi-canopy/shared";
+import type { FileView } from "@pi-canopy/shared/api/endpoints";
 import { CopyButton, copyText } from "./copy-button";
 import { languageForPath } from "./file-language";
 import { clampLineRange, type FileRef, type LineRange } from "./parse-file-ref";

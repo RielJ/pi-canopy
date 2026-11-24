@@ -6,7 +6,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { CreateRootResponseSchema, type ForkGroupView } from "@pi-canopy/shared";
+import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answer,

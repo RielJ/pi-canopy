@@ -1,5 +1,5 @@
 import { createMockApi } from "@/mocks/handlers";
-import type { RootSummary } from "@pi-canopy/shared";
+import type { RootSummary } from "@pi-canopy/shared/api/views";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

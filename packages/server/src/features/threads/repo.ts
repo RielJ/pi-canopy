@@ -8,7 +8,7 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { Repo } from "@pi-canopy/shared";
+import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 
 const execFileAsync = promisify(execFile);
 
