@@ -53,6 +53,8 @@ export type ProjectsFeature = ServerFeature & {
   service(): ProjectService;
   /** The FR-P5 `needsYou` count of every project without `removedAt`, in list order. */
   needsYou(): ProjectNeedsYou[];
+  /** F28: how many legacy roots the startup migration assigned to a project. */
+  legacyRootsAssigned(): Promise<number>;
 };
 
 export function createProjectsFeature({
@@ -70,6 +72,7 @@ export function createProjectsFeature({
   isDriverAwake?: IsDriverAwake;
 }): ProjectsFeature {
   let service: ProjectService | undefined;
+  let legacy: Promise<number> = Promise.resolve(0);
   function ready(): ProjectService {
     if (service === undefined) throw new Error("projects service is not ready");
     return service;
@@ -77,6 +80,7 @@ export function createProjectsFeature({
   return {
     name: "projects",
     service: ready,
+    legacyRootsAssigned: () => legacy,
     needsYou() {
       const counts = needsYouByProject(threads.projection());
       return ready()
@@ -91,8 +95,22 @@ export function createProjectsFeature({
         log,
         rootProject: (rootId) => threads.projection().thread(rootId)?.doc.projectId,
         projectThreads: (projectId) => projectThreads(threads.projection(), projectId),
+        heads: () =>
+          threads
+            .projection()
+            .threads()
+            .filter((thread) => thread.id === thread.doc.rootId),
       });
       service = projects;
+      // F28: once the projection has scanned, assign roots from before projects to a project.
+      legacy = threads
+        .projection()
+        .ready()
+        .then(() => projects.assignLegacyRoots())
+        .catch((error: unknown) => {
+          log.warn({ err: error }, "could not assign legacy roots");
+          return 0;
+        });
 
       const view = (project: Project, counts = needsYouByProject(threads.projection())) =>
         projects.view(project, counts.get(project.id) ?? 0);
