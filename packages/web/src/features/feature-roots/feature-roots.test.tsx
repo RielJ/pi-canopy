@@ -8,6 +8,7 @@ import {
 import type { MockApiOptions } from "@/mocks/handlers";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { delay, http } from "msw";
 import type { SetupServer } from "msw/node";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -140,7 +141,14 @@ describe("I resolved it", () => {
 
 describe("Let agent resolve", () => {
   it("starts the agent, toasts, and keeps both buttons off while it works", async () => {
-    open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));
+    const app = open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));
+    // Hold the start (then fall through to the mock), so it is still in flight when `click`
+    // returns; at 0 ms latency the reply can land first.
+    app.server.use(
+      http.post("/api/threads/:id/agent-resolve-integration", async () => {
+        await delay(100);
+      }),
+    );
     const notice = within(await screen.findByRole("region", { name: "Integration conflict" }));
     const agent = notice.getByRole("button", { name: "Let agent resolve" });
     const resolved = notice.getByRole("button", { name: "I resolved it" });

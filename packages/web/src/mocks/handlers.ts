@@ -1,19 +1,4 @@
 import {
-  AbortRequestSchema,
-  CreateRootRequestSchema,
-  CreateRootResponseSchema,
-  ListRootsQuerySchema,
-  ListRootsResponseSchema,
-  ListThreadsQuerySchema,
-  ListModelsResponseSchema,
-  ListThreadsResponseSchema,
-  TrackerQuerySchema,
-  TrackerResponseSchema,
-  PatchThreadRequestSchema,
-  PatchThreadResponseSchema,
-  SendMessageRequestSchema,
-  StartThreadRequestSchema,
-  type ApiError,
   type ListModelsResponse,
   type PatchThreadRequest,
   type SendMessageRequest,
@@ -42,6 +27,7 @@ import {
 } from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
+import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
@@ -215,10 +201,6 @@ const PROJECT_TOPIC = "project:";
 function graphTopicKey({ rootId, projectId }: { rootId?: string; projectId?: string }): string {
   if (rootId !== undefined) return rootId;
   return projectId === undefined ? ALL_ROOTS : `${PROJECT_TOPIC}${projectId}`;
-}
-
-function apiError(status: number, code: ApiError["error"]["code"], message: string) {
-  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
 }
 
 /**
@@ -447,144 +429,155 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     http.all("/api/*", ({ request }) => {
       if (new URL(request.url).pathname.startsWith("/api/auth/")) return undefined;
-      if (!state.signedIn) return apiError(401, "unauthorized", "Sign in by pairing this device.");
+      if (!state.signedIn) {
+        return mockError({
+          status: 401,
+          code: "unauthorized",
+          message: "Sign in by pairing this device.",
+        });
+      }
       return undefined;
     }),
 
-    http.get("/api/roots", async ({ request }) => {
+    mockRoute("listRoots", async ({ query }) => {
       await wait();
-      const url = new URL(request.url);
-      const query = ListRootsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
-      if (!query.success) return apiError(400, "bad_request", query.error.message);
       const roots = state.roots
-        .filter((root) => inProject(query.data.projectId, root.id))
+        .filter((root) => inProject(query.projectId, root.id))
         .map((root) => ({ ...root, projectId: root.projectId ?? projectOfRoot(root.id) }))
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-      return HttpResponse.json(ListRootsResponseSchema.parse({ roots }));
+      return { roots };
     }),
 
-    http.get("/api/threads", async ({ request }) => {
+    mockRoute("listThreads", async ({ query }) => {
       await wait();
-      const url = new URL(request.url);
-      const query = ListThreadsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
-      if (!query.success) return apiError(400, "bad_request", query.error.message);
       const threads = state.threads
-        .filter((t) => (query.data.archived ?? false) || !t.archived)
-        .filter((t) => query.data.rootId === undefined || t.rootId === query.data.rootId)
-        .filter((t) => inProject(query.data.projectId, t.rootId))
+        .filter((t) => (query.archived ?? false) || !t.archived)
+        .filter((t) => query.rootId === undefined || t.rootId === query.rootId)
+        .filter((t) => inProject(query.projectId, t.rootId))
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-      return HttpResponse.json(ListThreadsResponseSchema.parse({ threads }));
+      return { threads };
     }),
 
-    http.get("/api/tracker", async ({ request }) => {
+    mockRoute("tracker", async ({ query }) => {
       await wait();
-      const url = new URL(request.url);
-      const query = TrackerQuerySchema.safeParse(Object.fromEntries(url.searchParams));
-      if (!query.success) return apiError(400, "bad_request", query.error.message);
       const rows = mockTrackerRows({
         threads: state.threads,
         roots: state.roots,
-        rootId: query.data.rootId,
-        archived: query.data.archived,
-      }).filter((row) => inProject(query.data.projectId, row.rootId));
-      return HttpResponse.json(TrackerResponseSchema.parse({ rows }));
+        rootId: query.rootId,
+        archived: query.archived,
+      }).filter((row) => inProject(query.projectId, row.rootId));
+      return { rows };
     }),
 
-    http.post("/api/roots", async ({ request }) => {
+    mockRoute(
+      "createRoot",
+      async ({ body }) => {
+        await wait();
+        state.createRootRequestIds.push(body.requestId);
+        if (body.repoPath.includes("not-a-repo")) {
+          return mockError({
+            status: 400,
+            code: "repo_invalid",
+            message: `${body.repoPath} is not a git repository.`,
+          });
+        }
+        const now = Date.now();
+        const id = `root-${state.roots.length + 1}-${now}`;
+        const root: RootSummary = {
+          id,
+          title: body.title,
+          repo: {
+            path: body.repoPath,
+            baseBranch: body.baseBranch ?? "main",
+            baseSha: "0000000",
+          },
+          baseShortSha: "0000000",
+          createdAt: now,
+          lastActivityAt: now,
+          threadCount: 1,
+          statusCounts: { [body.message ? "discussing" : "idle"]: 1 },
+        };
+        state.roots.push(root);
+        state.threads.push({
+          id,
+          rootId: id,
+          parentId: null,
+          kind: "head",
+          title: body.title,
+          mode: "discuss",
+          lifecycle: "active",
+          archived: false,
+          messageCount: body.message ? 1 : 0,
+          status: body.message ? { kind: "discussing" } : { kind: "idle" },
+          dependsOn: [],
+          pulledFrom: [],
+          settings: defaultRunSettingsView(),
+          lastActivityAt: now,
+        });
+        return { root };
+      },
+      { status: 201 },
+    ),
+
+    mockRoute("sendMessage", async ({ body, params }) => {
       await wait();
-      const body = CreateRootRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      state.createRootRequestIds.push(body.data.requestId);
-      if (body.data.repoPath.includes("not-a-repo")) {
-        return apiError(400, "repo_invalid", `${body.data.repoPath} is not a git repository.`);
+      state.sentMessages.push({ ...body, threadId: String(params.id) });
+      if (state.failSends) {
+        return mockError({
+          status: 500,
+          code: "internal",
+          message: "The model provider is unavailable.",
+        });
       }
-      const now = Date.now();
-      const id = `root-${state.roots.length + 1}-${now}`;
-      const root: RootSummary = {
-        id,
-        title: body.data.title,
-        repo: {
-          path: body.data.repoPath,
-          baseBranch: body.data.baseBranch ?? "main",
-          baseSha: "0000000",
-        },
-        baseShortSha: "0000000",
-        createdAt: now,
-        lastActivityAt: now,
-        threadCount: 1,
-        statusCounts: { [body.data.message ? "discussing" : "idle"]: 1 },
-      };
-      state.roots.push(root);
-      state.threads.push({
-        id,
-        rootId: id,
-        parentId: null,
-        kind: "head",
-        title: body.data.title,
-        mode: "discuss",
-        lifecycle: "active",
-        archived: false,
-        messageCount: body.data.message ? 1 : 0,
-        status: body.data.message ? { kind: "discussing" } : { kind: "idle" },
-        dependsOn: [],
-        pulledFrom: [],
-        settings: defaultRunSettingsView(),
-        lastActivityAt: now,
-      });
-      return HttpResponse.json(CreateRootResponseSchema.parse({ root }), { status: 201 });
-    }),
-
-    http.post("/api/threads/:id/messages", async ({ request, params }) => {
-      await wait();
-      const body = SendMessageRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      state.sentMessages.push({ ...body.data, threadId: String(params.id) });
-      if (state.failSends) return apiError(500, "internal", "The model provider is unavailable.");
-      if (body.data.whenBusy === "interrupt") interruptMockRun(state, String(params.id));
+      if (body.whenBusy === "interrupt") interruptMockRun(state, String(params.id));
       // W5.1/W5.2 like the server: the first send activates a draft, unless it waits on a sibling.
       const index = state.threads.findIndex((thread) => thread.id === String(params.id));
       const target = state.threads[index];
       if (target?.lifecycle === "draft") {
-        if (target.status.kind === "waiting_on_sibling" && body.data.startAnyway !== true) {
-          return apiError(409, "waiting_on_sibling", "1 dependency isn't Done");
+        if (target.status.kind === "waiting_on_sibling" && body.startAnyway !== true) {
+          return mockError({
+            status: 409,
+            code: "waiting_on_sibling",
+            message: "1 dependency isn't Done",
+          });
         }
         state.threads[index] = { ...target, lifecycle: "active", status: { kind: "idle" } };
       }
       // A send with `mode` switches the thread to it (§12.4), like the server.
       const sent = state.threads[index];
-      if (sent !== undefined && body.data.mode !== undefined) {
-        state.threads[index] = { ...sent, mode: body.data.mode };
+      if (sent !== undefined && body.mode !== undefined) {
+        state.threads[index] = { ...sent, mode: body.mode };
       }
       const queued = state.threads[index];
-      if (queued !== undefined && waitsInQueue(queued, body.data)) {
+      if (queued !== undefined && waitsInQueue(queued, body)) {
         // W7.2: it waits for a worktree; the list row carries the message until the run starts.
-        enqueueBuild(state, index, body.data);
+        enqueueBuild(state, index, body);
         pushRootGraph(queued.rootId);
         if (options.buildQueueMs !== undefined) {
           setTimeout(() => startBuild(queued.id), options.buildQueueMs);
         }
-        return HttpResponse.json({ ok: true });
+        return { ok: true };
       }
       const after = state.threads[index];
       if (after !== undefined && after !== target) pushRootGraph(after.rootId);
       if (options.fakeReplies !== undefined) {
-        fakeReply(String(params.id), body.data, options.fakeReplies.stepMs);
+        fakeReply(String(params.id), body, options.fakeReplies.stepMs);
       }
-      return HttpResponse.json({ ok: true });
+      return { ok: true };
     }),
 
     // W11.2 Start on a Ready row: the brief goes out as the first message, like auto-start.
-    http.post("/api/threads/:id/start", async ({ request, params }) => {
+    mockRoute("startThread", async ({ body, params }) => {
       await wait();
-      const body = StartThreadRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const threadId = String(params.id);
-      state.starts.push({ threadId, requestId: body.data.requestId });
+      state.starts.push({ threadId, requestId: body.requestId });
       const index = state.threads.findIndex((thread) => thread.id === threadId);
       const target = state.threads[index];
-      if (target === undefined) return apiError(404, "not_found", "No such thread.");
+      if (target === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such thread." });
+      }
       if (target.status.kind !== "ready") {
-        return apiError(409, "conflict", "The thread isn't Ready.");
+        return mockError({ status: 409, code: "conflict", message: "The thread isn't Ready." });
       }
       state.threads[index] = {
         ...target,
@@ -595,58 +588,55 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         lastActivityAt: Date.now(),
       };
       pushRootGraph(target.rootId);
-      return HttpResponse.json({ ok: true });
+      return { ok: true };
     }),
 
-    http.post("/api/threads/:id/abort", async ({ request, params }) => {
+    mockRoute("abort", async ({ body, params }) => {
       await wait();
-      const body = AbortRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const threadId = String(params.id);
-      state.aborts.push({ threadId, requestId: body.data.requestId });
+      state.aborts.push({ threadId, requestId: body.requestId });
       // On a queued thread, abort cancels the queue item and its waiting message (W7.2).
       if (cancelQueuedBuild(state, threadId)) {
         const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
         if (rootId !== undefined) pushRootGraph(rootId);
       }
-      return HttpResponse.json({ ok: true });
+      return { ok: true };
     }),
 
-    http.patch("/api/threads/:id", async ({ request, params }) => {
+    mockRoute("patchThread", async ({ body, params }) => {
       await wait();
-      const body = PatchThreadRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
       const threadId = String(params.id);
       const current = state.threads.find((t) => t.id === threadId);
-      if (current === undefined) return apiError(404, "not_found", "No such thread");
-      if (body.data.dependsOn !== undefined) {
-        const rejected = dependsOnRejection(state.threads, threadId, body.data.dependsOn);
-        if (rejected !== null) return apiError(400, rejected.code, rejected.message);
+      if (current === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such thread" });
       }
-      state.patches.push({ ...body.data, threadId });
-      const updated = patchThread(current, body.data);
+      if (body.dependsOn !== undefined) {
+        const rejected = dependsOnRejection(state.threads, threadId, body.dependsOn);
+        if (rejected !== null) return mockError({ status: 400, ...rejected });
+      }
+      state.patches.push({ ...body, threadId });
+      const updated = patchThread(current, body);
       state.threads = state.threads.map((t) => (t.id === threadId ? updated : t));
-      if (body.data.dependsOn !== undefined) {
+      if (body.dependsOn !== undefined) {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
-      if (updated.mode !== current.mode || body.data.tags !== undefined) {
+      if (updated.mode !== current.mode || body.tags !== undefined) {
         pushRootGraph(updated.rootId);
       }
-      return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
+      return { thread: updated };
     }),
 
     // Accept or dismiss a suggested tag (FR-11a).
     ...tagHandlers({
       state,
       wait,
-      apiError,
       onChanged: (thread) => pushRootGraph(thread.rootId),
     }),
 
-    http.get("/api/models", async () => {
+    mockRoute("listModels", async () => {
       await wait();
-      return HttpResponse.json(ListModelsResponseSchema.parse(state.models));
+      return state.models;
     }),
 
     // Forks, side quests, Complete, Drop and Cancel fork (M2).
@@ -662,7 +652,6 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...lineageHandlers({
       state,
       wait,
-      apiError,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
       onPulled: (threadId) =>
