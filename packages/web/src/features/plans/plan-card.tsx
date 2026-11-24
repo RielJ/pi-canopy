@@ -39,7 +39,9 @@ export type NamedThread = { readonly id: string; readonly title: string };
 
 /**
  * Where a node is created (FR-I4): "HEAD", the parent thread's title, or the earlier node's
- * title. A thread the card cannot name (not loaded, or deleted) reads "another thread".
+ * title. A thread parent's title is the one stored in the plan when it was proposed (F48), else
+ * the one in `threads`. A thread the card cannot name (an old plan whose parent is not loaded or
+ * is deleted) reads "another thread".
  */
 export function parentLabel(
   parent: PlanParent,
@@ -50,7 +52,11 @@ export function parentLabel(
     case "head":
       return "HEAD";
     case "thread":
-      return threads.find((thread) => thread.id === parent.threadId)?.title ?? "another thread";
+      return (
+        parent.title ??
+        threads.find((thread) => thread.id === parent.threadId)?.title ??
+        "another thread"
+      );
     case "branch":
       return branches.find((branch) => branch.key === parent.key)?.title ?? parent.key;
     default: {
@@ -233,8 +239,8 @@ function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; ro
 /**
  * The plan card at its `propose_threads` tool call (W12.2–3). `actions` is the pending card's
  * action row, or the discarded card's Restore. `editor`, on a pending card, replaces the branch
- * list and the action row (Edit plan). `threads` names a node's parent thread; without it the
- * parent reads "another thread".
+ * list and the action row (Edit plan). `threads` names a node's parent thread the plan stored no
+ * title for; without either the parent reads "another thread".
  */
 export function PlanCard({
   plan,

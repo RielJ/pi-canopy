@@ -45,10 +45,22 @@ export type PlanDependency = z.infer<typeof PlanDependencySchema>;
 /**
  * Where a plan node is created (loop factory FR-I4): under the root's HEAD, under an existing live
  * thread of the (feature) root, or under a node earlier in the same plan. Absent reads as `head`.
+ *
+ * A `thread` parent's `title` (F48) is the parent's title when the plan was proposed, written by
+ * the server from its thread list so the plan card can name a parent it can no longer look up (a
+ * deleted thread, another project). Plans from before F48 have none.
  */
 export const PlanParentSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("head") }),
-  z.strictObject({ kind: z.literal("thread"), threadId: z.string().min(1) }),
+  z.strictObject({
+    kind: z.literal("thread"),
+    threadId: z.string().min(1),
+    title: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Set by the server from the thread's title. Leave it out."),
+  }),
   z.strictObject({ kind: z.literal("branch"), key: PlanBranchKeySchema }),
 ]);
 export type PlanParent = z.infer<typeof PlanParentSchema>;

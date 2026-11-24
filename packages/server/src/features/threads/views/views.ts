@@ -6,7 +6,6 @@ import type {
   RootSummary,
 } from "@pi-canopy/shared/api/views";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import {
   threadAutoStart,
   threadSuggestedTags,
@@ -16,7 +15,7 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
-import { effectiveSettings } from "../run-settings";
+import { effectiveSettings, type RunSettingsDefaults } from "../run-settings";
 import { isDriver } from "@/features/improve/start";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 
@@ -177,13 +176,14 @@ function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
 }
 
 /**
- * `global` is the global level of the run settings (W10.3); the row shows the effective values.
+ * `defaults` is the level under a root's run settings, per project (W10.3, F49); the row shows the
+ * effective values.
  * `index` is `rowIndex(projection)`; pass one when building many rows.
  */
 export function chatListItem(
   projection: ThreadProjection,
   thread: ProjectedThread,
-  global: RunSettingsView,
+  defaults: RunSettingsDefaults,
   index: RowIndex = rowIndex(projection),
 ): ChatListItem {
   const { doc } = thread;
@@ -210,7 +210,7 @@ export function chatListItem(
     ...(queuedMessage === null ? {} : { queuedMessage }),
     dependsOn: doc.dependsOn,
     pulledFrom: doc.pulledFrom ?? [],
-    settings: effectiveSettings(projection, thread, global),
+    settings: effectiveSettings(projection, thread, defaults),
     tags: [...threadTags(doc)],
     suggestedTags: [...threadSuggestedTags(doc)],
     autoStart: threadAutoStart(doc),
@@ -227,7 +227,7 @@ export function chatListItem(
 export function listThreads(
   projection: ThreadProjection,
   { archived = false, ...scope }: ListScope & { archived?: boolean | undefined },
-  global: RunSettingsView,
+  defaults: RunSettingsDefaults,
 ): ChatListItem[] {
   const index = rowIndex(projection);
   return projection
@@ -239,7 +239,7 @@ export function listThreads(
         (archived || !isArchivedInTree(projection, thread)),
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
-    .map((thread) => chatListItem(projection, thread, global, index));
+    .map((thread) => chatListItem(projection, thread, defaults, index));
 }
 
 function withFeature(doc: ThreadDoc): { feature?: FeatureRootView } {
