@@ -9,7 +9,8 @@
  * - `projectById(projectId)`: for `GET /projects/:id/skills`. Unwired: every id is unknown (404).
  * - `switches(projectId)`: the effective switches (project over global). Unwired: none, all on.
  *
- * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension.
+ * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension,
+ * and its message service takes {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
  */
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -27,7 +28,9 @@ import {
   skillViews,
 } from "./catalog";
 import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
+import { NO_SEND_SKILLS, type SkillsAtSend } from "./send-skills";
 import { createSkillsExtension } from "./section";
+import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -39,6 +42,8 @@ export type SkillsFeatureOptions = {
   readonly switches?: (projectId: string | undefined) => MaybePromise<SkillSwitches>;
   /** Default `os.homedir()`; tests use a temp directory. */
   readonly homeDir?: string;
+  /** Reads a picked skill's file. Default: `readFileSync` as UTF-8; tests inject one. */
+  readonly readSkillFile?: ReadSkillFile;
 };
 
 export type SkillsFeature = ServerFeature & {
@@ -53,6 +58,11 @@ export type SkillsFeature = ServerFeature & {
    * an id the registry does not know: global skills and global switches only.
    */
   skillCatalog(projectId: string | undefined): Promise<SkillCatalog>;
+  /**
+   * A thread's picks at send time, read from disk now: the run-first prefix for its first user turn
+   * (FR-S5) and the picks gone from disk (FR-S7). Pass it to the runs feature as `skillsAtSend`.
+   */
+  readonly skillsAtSend: SkillsAtSend;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -97,10 +107,28 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
       : catalogAt(project.id, project.path);
   }
 
+  const skillsAtSend: SkillsAtSend = async ({ thread, root }) => {
+    const picked = thread.skills;
+    if (picked === undefined || (picked.picked.length === 0 && picked.runFirst.length === 0)) {
+      return NO_SEND_SKILLS;
+    }
+    // Picks ignore the switches: a pick switched off after the thread was made still loads.
+    const catalog = await catalogForRoot(thread.rootId, root);
+    const run = runFirstPrefix(picked.runFirst, catalog, options.readSkillFile);
+    const onDisk = new Set(catalog.skills.map((skill) => skill.name));
+    const missing = new Set(run.missing);
+    for (const name of picked.picked) if (!onDisk.has(name)) missing.add(name);
+    const ordered = [...new Set([...picked.picked, ...picked.runFirst])].filter((name) =>
+      missing.has(name),
+    );
+    return { prefix: run.text, missing: ordered };
+  };
+
   return {
     name: "skills",
-    extension: createSkillsExtension({ catalogForRoot }),
+    extension: createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile }),
     skillCatalog,
+    skillsAtSend,
     routes({ api }) {
       const route = apiRoutes.listSkills;
       api.get(

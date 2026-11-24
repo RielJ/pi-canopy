@@ -93,6 +93,29 @@ describe("toRows", () => {
     ]);
   });
 
+  it("reads skill_missing and extension_failed notices as their text (FR-S7, FR-E10)", () => {
+    const rows = toRows(
+      itemsOf([
+        {
+          id: 1,
+          conversationId: 1,
+          kind: "canopy.notice",
+          data: { cause: "skill_missing", text: "Skill tdd is missing.", skills: ["tdd"] },
+        },
+        {
+          id: 2,
+          conversationId: 1,
+          kind: "canopy.notice",
+          data: { cause: "extension_failed", text: "Extension e1 failed.", extensionId: "e1" },
+        },
+      ]),
+    );
+    expect(rows).toEqual([
+      { kind: "notice", key: "1", notice: "skill_missing", text: "Skill tdd is missing." },
+      { kind: "notice", key: "2", notice: "extension_failed", text: "Extension e1 failed." },
+    ]);
+  });
+
   it("turns missed entries into their own row", () => {
     const sync = synced([userEntry(4, "x")]);
     sync.applyValue(threadView({ entries: [userEntry(9, "y")], before: 8 }));

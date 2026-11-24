@@ -1,10 +1,33 @@
 import { describe, expect, it } from "vitest";
 import {
+  CanopyNoticeDataSchema,
   MODE_CHANGE_ENTRY_KIND,
   ModeChangeEntryDataSchema,
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
 } from "./transcript-entries";
+
+describe("canopy.notice causes (FR-S7, FR-E10)", () => {
+  it("parses skill_missing and extension_failed with their text", () => {
+    const skill = { cause: "skill_missing", text: "Skill tdd is missing.", skills: ["tdd"] };
+    expect(CanopyNoticeDataSchema.parse(skill)).toEqual(skill);
+    const ext = { cause: "extension_failed", text: "Extension e1 failed.", extensionId: "e1" };
+    expect(CanopyNoticeDataSchema.parse(ext)).toEqual(ext);
+  });
+
+  it("rejects a skill_missing with no skills or an extension_failed with no id", () => {
+    expect(
+      CanopyNoticeDataSchema.safeParse({ cause: "skill_missing", text: "x", skills: [] }).success,
+    ).toBe(false);
+    expect(
+      CanopyNoticeDataSchema.safeParse({ cause: "extension_failed", text: "x", extensionId: "" })
+        .success,
+    ).toBe(false);
+    expect(
+      CanopyNoticeDataSchema.safeParse({ cause: "skill_missing", skills: ["a"] }).success,
+    ).toBe(false);
+  });
+});
 
 describe("canopy.pulled_summary (W10.2)", () => {
   it("names the entry kind", () => {
