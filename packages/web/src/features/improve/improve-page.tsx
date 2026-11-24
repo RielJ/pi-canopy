@@ -2,17 +2,17 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/errors";
+import { useActiveProject } from "@/features/projects/active-project";
 import { ImproveComposer } from "./improve-composer";
-import { ImproveConfigForm } from "./improve-config-form";
 import { ImproveList } from "./improve-list";
-import { useImprove } from "./queries";
+import { useImproveRoot } from "./queries";
 
 /**
- * `/improve` (W13.3): describe a change to pi-canopy at the top, the Improve threads below. Without
- * a repo path, the page asks for one first (W13.2).
+ * `/p/$projectId/improve` (FR-I1, FR-P5): describe a feature at the top, this project's drivers
+ * below. Before the first Start the list shows its empty state under the composer.
  */
 export function ImprovePage() {
-  const improve = useImprove();
+  const improve = useImproveRoot();
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6">
       <h1 className="sr-only">Improve</h1>
@@ -21,7 +21,8 @@ export function ImprovePage() {
   );
 }
 
-function ImproveBody({ improve }: { improve: ReturnType<typeof useImprove> }) {
+function ImproveBody({ improve }: { improve: ReturnType<typeof useImproveRoot> }) {
+  const { projectId } = useActiveProject();
   if (improve.isPending) {
     return <Skeleton aria-label="Loading Improve" className="h-36 w-full rounded-[14px]" />;
   }
@@ -38,11 +39,10 @@ function ImproveBody({ improve }: { improve: ReturnType<typeof useImprove> }) {
       </Alert>
     );
   }
-  if (improve.data.repoPath === null) return <ImproveConfigForm />;
   return (
     <>
-      <ImproveComposer />
-      <ImproveList rootId={improve.data.rootId} />
+      <ImproveComposer projectId={projectId} />
+      <ImproveList rootId={improve.data} />
     </>
   );
 }
