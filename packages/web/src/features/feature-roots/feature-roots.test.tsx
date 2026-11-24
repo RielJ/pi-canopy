@@ -53,7 +53,14 @@ describe("feature root bar on the HEAD chat", () => {
     );
 
     await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
-    expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
+    const refusal = await bar.findByRole("alert");
+    expect(refusal).toHaveTextContent("uncommitted changes");
+    // F42: the 409's `details.files` as a list, under the message.
+    expect(
+      within(within(refusal).getByRole("list", { name: "Files" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["README.md", ".env"]);
 
     await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
     expect(await bar.findByRole("button", { name: "Clean up" })).toBeEnabled();
@@ -105,7 +112,16 @@ describe("I resolved it", () => {
     open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));
     const button = await screen.findByRole("button", { name: "I resolved it" });
     await userEvent.click(button);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Still unmerged");
+    const refusal = await screen.findByRole("alert");
+    expect(refusal).toHaveTextContent("Still unmerged");
+    expect(
+      within(within(refusal).getByRole("list", { name: "Unmerged files" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "packages/web/src/features/graph/tooltip.tsx",
+      "packages/web/src/features/graph/graph-canvas.tsx",
+    ]);
 
     expect(toast.success).not.toHaveBeenCalled();
 

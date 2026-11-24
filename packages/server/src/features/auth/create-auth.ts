@@ -52,6 +52,13 @@ function authOptions(input: AuthOptionsInput) {
       expiresIn: SESSION_EXPIRES_IN_SECONDS,
       updateAge: SESSION_UPDATE_AGE_SECONDS,
     },
+    // F50: better-auth turns its rate limit on when NODE_ENV=production and keys it by a client IP
+    // read from `x-forwarded-for` (`@better-auth/core/dist/utils/ip.mjs:217-233`). pi-canopy binds
+    // directly (loopback, Tailscale or LAN; no proxy sets that header), so every request fell into
+    // one shared per-path bucket: no per-client protection, and anyone who can reach the port could
+    // drain it and lock the owner out. There is no password to guess: pairing tokens are minted
+    // server-side only and single-use, so the limiter is off.
+    rateLimit: { enabled: false },
     advanced: {
       defaultCookieAttributes: { httpOnly: true, sameSite: "strict" },
     },

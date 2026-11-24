@@ -1,20 +1,40 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFixture, tempDir, type Fixture } from "./testing/git-fixture";
 import { buildLocation } from "./naming";
 import { ensureWorktree, recordBuildResult, removeWorktree, worktreeBase } from "./worktrees";
 
+// Every test spawns real git processes: about 15 for one `ensureWorktree`, 150 for the whole
+// lifecycle test. That is 2 s alone and more than the 5 s default when several agents run tests
+// at once (F37), so this file gets 30 s. The global timeout stays at the default.
+vi.setConfig({ testTimeout: 30_000 });
+
+let template: string;
+let templateSha: string;
 let root: string;
 let repo: Fixture;
 let baseSha: string;
 
+// One `git init` and base commit for the file; each test copies it, which skips seven git
+// processes per test.
+beforeAll(async () => {
+  template = await tempDir("canopy-wt-template-");
+  const fixture = await createFixture(template);
+  await fixture.write("shared.txt", "one\ntwo\nthree\n");
+  templateSha = fixture.commit("base");
+});
+
+afterAll(async () => {
+  await rm(template, { recursive: true, force: true });
+});
+
 beforeEach(async () => {
   root = await tempDir("canopy-wt-");
-  repo = await createFixture(join(root, "repo"));
-  await repo.write("shared.txt", "one\ntwo\nthree\n");
-  baseSha = repo.commit("base");
+  await cp(template, join(root, "repo"), { recursive: true });
+  repo = await createFixture(join(root, "repo"), { existing: true });
+  baseSha = templateSha;
 });
 
 afterEach(async () => {
@@ -339,6 +359,10 @@ describe("removeWorktree", () => {
 
 describe("hooks in the repository", () => {
   it("do not run during worktree add or dependency merges", async () => {
+    await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
+    // Install the hooks after the fixture's own git calls: macOS checks a new executable on its
+    // first run, which cost about 1 s per test when the fixture's `switch` ran them.
     const marker = join(root, "hook-ran");
     for (const hook of [
       "post-checkout",
@@ -349,9 +373,6 @@ describe("hooks in the repository", () => {
       await repo.write(`.git/hooks/${hook}`, `#!/bin/sh\necho ${hook} >> "${marker}"\n`);
       await chmod(join(repo.path, ".git/hooks", hook), 0o755);
     }
-    await dependencyBranch("pi-canopy/a-000001", "a.txt", "a\n");
-    await dependencyBranch("pi-canopy/b-000002", "b.txt", "b\n");
-    await rm(marker, { force: true });
     const { path, branch } = location("14", "Hooks");
     const result = await ensureWorktree({
       repoPath: repo.path,
@@ -409,7 +430,7 @@ describe("whole lifecycle", () => {
     expect(repo.git("for-each-ref", "refs/remotes")).toBe(
       `${tip("origin/main")} commit\trefs/remotes/origin/main\n`,
     );
-  }, 30_000);
+  });
 });
 
 describe("paths with spaces", () => {

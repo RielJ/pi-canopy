@@ -5,6 +5,9 @@ export type ApiErrorCode = ApiError["error"]["code"];
 /** The threads a 409 `project_busy` lists (loop factory FR-P6). */
 export type ApiLiveThreads = NonNullable<ApiError["error"]["liveThreads"]>;
 
+/** Structured data a refusal carries, e.g. the files a 409 merge refusal names. */
+type ApiErrorDetails = NonNullable<ApiError["error"]["details"]>;
+
 /**
  * Why a request failed. `api` is a typed `ApiError` body from the server; `http` is any other
  * non-2xx response (for example a better-auth error or a proxy page); `network` means no response;
@@ -19,6 +22,7 @@ export type ApiFailure =
       message: string;
       /** `project_busy` only: the threads that block the action. */
       liveThreads?: ApiLiveThreads;
+      details?: ApiErrorDetails;
     }
   | { kind: "http"; status: number; message: string }
   | { kind: "network"; message: string }
@@ -74,6 +78,12 @@ export function busyLiveThreads(error: unknown): ApiLiveThreads | null {
   if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return null;
   if (error.failure.code !== "project_busy") return null;
   return error.failure.liveThreads ?? [];
+}
+
+/** The files a typed API error names in `details.files` (a refused merge or resolve), else `[]`. */
+export function apiErrorFiles(error: unknown): readonly string[] {
+  if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return [];
+  return error.failure.details?.files ?? [];
 }
 
 /** A message safe to show the user. */

@@ -1,12 +1,11 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitBranchIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useThreads } from "@/features/chat-list/queries";
-import { errorMessage } from "@/lib/api/errors";
+import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
 import type { FeatureRootActions } from "./queries";
 
 /** A short label for the merge state, for the toolbar button and screen readers. */
@@ -80,7 +79,7 @@ function MergeStateBody({
   actions: FeatureRootActions;
 }) {
   const { merge, pending } = actions;
-  const mergeError = merge.isError ? <ErrorNote>{errorMessage(merge.error)}</ErrorNote> : null;
+  const mergeError = merge.isError ? <ErrorNote error={merge.error} /> : null;
   const mergeButton = (label: string) => (
     <ActionButton
       label={label}
@@ -135,7 +134,7 @@ function MergedBody({
   feature: FeatureRootView;
   actions: FeatureRootActions;
 }) {
-  const error = cleanup.isError ? <ErrorNote>{errorMessage(cleanup.error)}</ErrorNote> : null;
+  const error = cleanup.isError ? <ErrorNote error={cleanup.error} /> : null;
   // The result names the branches cleanup kept; the root only says it is done.
   const result = cleanup.data;
   if (result !== undefined) {
@@ -222,15 +221,19 @@ function ActionButton({
   );
 }
 
-function ErrorNote({ children }: { children: ReactNode }) {
+/** A refused merge or cleanup: the server's message, then the files its 409 names (F42). */
+function ErrorNote({ error }: { error: unknown }) {
   return (
     <Alert variant="destructive" role="alert">
-      <AlertDescription className="break-words">{children}</AlertDescription>
+      <AlertDescription className="flex min-w-0 flex-col gap-2 break-words">
+        <p>{errorMessage(error)}</p>
+        <FileList label="Files" files={apiErrorFiles(error)} />
+      </AlertDescription>
     </Alert>
   );
 }
 
-function FileList({ label, files }: { label: string; files: readonly string[] }) {
+export function FileList({ label, files }: { label: string; files: readonly string[] }) {
   if (files.length === 0) return null;
   return (
     <ul

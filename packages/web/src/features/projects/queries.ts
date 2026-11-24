@@ -73,13 +73,3 @@ export function useStatus(projectId: string, { enabled }: { enabled: boolean }) 
     refetchInterval: enabled ? 5_000 : false,
   });
 }
-
-/** The project's settings, for the menu's Model row. */
-export function useProjectSettings(projectId: string, { enabled }: { enabled: boolean }) {
-  return useQuery({
-    queryKey: ["projectSettings", { projectId }] as const,
-    queryFn: ({ signal }) =>
-      apiRequest("getProjectSettings", { params: { id: projectId }, signal }),
-    enabled,
-  });
-}

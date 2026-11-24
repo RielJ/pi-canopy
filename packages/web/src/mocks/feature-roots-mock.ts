@@ -40,9 +40,26 @@ type MockData = {
   threadViews: Record<string, unknown>;
 };
 
-function apiError(status: number, code: ApiError["error"]["code"], message: string) {
-  return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
+function apiError(
+  status: number,
+  code: ApiError["error"]["code"],
+  message: string,
+  files?: readonly string[],
+) {
+  return HttpResponse.json(
+    {
+      error: { code, message, ...(files === undefined ? {} : { details: { files: [...files] } }) },
+    } satisfies ApiError,
+    { status },
+  );
 }
+
+/** The files the mocked 409s name, in the message and in `details.files`, like the server. */
+const DIRTY_FILES = ["README.md", ".env"] as const;
+const UNMERGED_FILES = [
+  "packages/web/src/features/graph/tooltip.tsx",
+  "packages/web/src/features/graph/graph-canvas.tsx",
+] as const;
 
 function featureThread(
   fields: Pick<ChatListItem, "id" | "rootId" | "kind" | "title" | "status" | "parentId">,
@@ -165,7 +182,12 @@ export function featureRootsHandlers({
       }
       if (root.id === MOCK_FEATURE_ROOT_IDS.ready && !refused.has(root.id)) {
         refused.add(root.id);
-        return apiError(409, "conflict", "Main checkout has uncommitted changes: README.md, .env");
+        return apiError(
+          409,
+          "conflict",
+          `Main checkout has uncommitted changes: ${DIRTY_FILES.join(", ")}`,
+          DIRTY_FILES,
+        );
       }
       setFeature(root, {
         of: feature.of,
@@ -217,7 +239,8 @@ export function featureRootsHandlers({
         return apiError(
           409,
           "conflict",
-          "Still unmerged: packages/web/src/features/graph/tooltip.tsx",
+          `Still unmerged in /Users/dev/code/.canopy/${thread.rootId}-integration: ${UNMERGED_FILES.join(", ")}`,
+          UNMERGED_FILES,
         );
       }
       state.threads = state.threads.map((t) =>

@@ -102,21 +102,55 @@ export function statusOf(projection: ThreadProjection, id: string): ThreadStatus
   return status;
 }
 
-/** FR-I12: the live nodes of feature root `rootId`, HEAD excluded, by derived status. */
-export function featureProgress(projection: ThreadProjection, rootId: string): DriverProgress {
-  const progress = { done: 0, total: 0, needsYou: 0 };
+/**
+ * FR-I12: for every root, its live nodes (HEAD excluded) by derived status. One pass over the
+ * projection, so a list with many drivers stays O(threads) (F41).
+ */
+function featureProgressByRoot(projection: ThreadProjection): Map<string, DriverProgress> {
+  const byRoot = new Map<string, { done: number; total: number; needsYou: number }>();
   for (const thread of projection.threads()) {
-    if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
+    const { rootId } = thread.doc;
+    if (thread.id === rootId || !isLive(thread)) continue;
+    let progress = byRoot.get(rootId);
+    if (progress === undefined) {
+      progress = { done: 0, total: 0, needsYou: 0 };
+      byRoot.set(rootId, progress);
+    }
     progress.total += 1;
     const kind = statusOf(projection, thread.id).kind;
     if (kind === "done") progress.done += 1;
     else if (kind === "needs_you") progress.needsYou += 1;
   }
-  return progress;
+  return byRoot;
+}
+
+/**
+ * Lookups that cost O(threads) to build. Build one per list and share it across the rows; a
+ * single row builds its own.
+ */
+export type RowIndex = {
+  readonly shortIds: ReadonlyMap<string, string>;
+  /** A feature root's progress; the per-root index is built on the first call. */
+  readonly progressOf: (rootId: string) => DriverProgress;
+};
+
+export function rowIndex(projection: ThreadProjection): RowIndex {
+  let byRoot: Map<string, DriverProgress> | undefined;
+  return {
+    shortIds: liveShortIds(projection),
+    progressOf: (rootId) => {
+      byRoot ??= featureProgressByRoot(projection);
+      return { ...(byRoot.get(rootId) ?? { done: 0, total: 0, needsYou: 0 }) };
+    },
+  };
 }
 
 /** A driver's row fields (FR-I2, FR-I12); undefined on every other thread. */
-function driverView(projection: ThreadProjection, thread: ProjectedThread): DriverView | undefined {
+function driverView(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+  index: RowIndex,
+): DriverView | undefined {
   if (!isDriver(projection, thread.id)) return undefined;
   const { featureRootId, waves = 0, autoWake = true } = thread.doc;
   const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
@@ -124,9 +158,7 @@ function driverView(projection: ThreadProjection, thread: ProjectedThread): Driv
     ...(featureRootId === undefined ? {} : { featureRootId }),
     waves,
     autoWake,
-    ...(root === undefined || !isLive(root)
-      ? {}
-      : { progress: featureProgress(projection, root.id) }),
+    ...(root === undefined || !isLive(root) ? {} : { progress: index.progressOf(root.id) }),
   };
 }
 
@@ -146,24 +178,24 @@ function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
 /**
  * `defaults` is the level under a root's run settings, per project (W10.3, F49); the row shows the
  * effective values.
- * `shortIds` is `liveShortIds(projection)`; pass it when building many rows.
+ * `index` is `rowIndex(projection)`; pass one when building many rows.
  */
 export function chatListItem(
   projection: ThreadProjection,
   thread: ProjectedThread,
   defaults: RunSettingsDefaults,
-  shortIds: ReadonlyMap<string, string> = liveShortIds(projection),
+  index: RowIndex = rowIndex(projection),
 ): ChatListItem {
   const { doc } = thread;
   const { queuedMessage } = projection.runtime(thread.id);
   const projectId = projectIdOf(projection, thread);
-  const driver = driverView(projection, thread);
+  const driver = driverView(projection, thread, index);
   // FR-I11: the card waits while the driver is active; Done (the confirm's summary turn) clears it.
   const pendingCompletion =
     driver === undefined || doc.lifecycle !== "active" ? undefined : thread.proposedCompletion;
   return {
     id: thread.id,
-    shortId: shortIdOf(shortIds, thread.id),
+    shortId: shortIdOf(index.shortIds, thread.id),
     rootId: doc.rootId,
     parentId: doc.parentId,
     kind: doc.kind,
@@ -197,7 +229,7 @@ export function listThreads(
   { archived = false, ...scope }: ListScope & { archived?: boolean | undefined },
   defaults: RunSettingsDefaults,
 ): ChatListItem[] {
-  const shortIds = liveShortIds(projection);
+  const index = rowIndex(projection);
   return projection
     .threads()
     .filter(
@@ -207,7 +239,7 @@ export function listThreads(
         (archived || !isArchivedInTree(projection, thread)),
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
-    .map((thread) => chatListItem(projection, thread, defaults, shortIds));
+    .map((thread) => chatListItem(projection, thread, defaults, index));
 }
 
 function withFeature(doc: ThreadDoc): { feature?: FeatureRootView } {

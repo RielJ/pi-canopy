@@ -4,8 +4,10 @@
  */
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureOwner, mintPairingLink, PAIRING_SESSION_MS } from "./owner";
@@ -197,6 +199,21 @@ describe("pairing one-time token", () => {
     expect(session?.session.expiresAt.getTime()).toBeGreaterThan(expected - 5000);
     expect(session?.session.expiresAt.getTime()).toBeLessThanOrEqual(expected);
   });
+});
+
+describe("production boot (F50)", () => {
+  it("turns better-auth's rate limit off and logs no client-IP warning", () => {
+    const fixture = fileURLToPath(new URL("./prod-boot.fixture.ts", import.meta.url));
+    // Resolve tsx from this package: `--import tsx` resolves from the cwd, which is the repo root under `just check`.
+    const out = execFileSync(process.execPath, ["--import", import.meta.resolve("tsx"), fixture], {
+      // tsx reads `@/` from the cwd's tsconfig: run in packages/server, not the repo root.
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      env: { ...process.env, NODE_ENV: "production", TEST: "", VITEST: "" },
+      encoding: "utf8",
+    });
+    expect(out).toContain('{"rateLimitEnabled":false}');
+    expect(out).not.toMatch(/client IP/i);
+  }, 30_000);
 });
 
 describe("sign-up", () => {

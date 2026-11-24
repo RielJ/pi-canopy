@@ -2,7 +2,8 @@ import { BotIcon, GitMergeIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/api/errors";
+import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
+import { FileList } from "./feature-root-details";
 import { useAgentResolveIntegration, useResolveIntegration } from "./queries";
 
 /**
@@ -67,9 +68,10 @@ export function ResolveIntegration({ threadId }: { threadId: string }) {
           </p>
         ) : null}
         {error !== null ? (
-          <p role="alert" className="break-words text-destructive">
-            {errorMessage(error)}
-          </p>
+          <div role="alert" className="flex min-w-0 flex-col gap-2">
+            <p className="break-words text-destructive">{errorMessage(error)}</p>
+            <FileList label="Unmerged files" files={apiErrorFiles(error)} />
+          </div>
         ) : null}
       </AlertDescription>
     </Alert>
