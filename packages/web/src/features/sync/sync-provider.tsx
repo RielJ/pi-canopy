@@ -1,4 +1,6 @@
 import { markSignedOut } from "@/features/auth/session";
+import { useActiveProjectId } from "@/features/projects/active-project";
+import { applyProjectsNeedsYou } from "@/features/projects/queries";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
@@ -38,6 +40,7 @@ export function SyncProvider({
     createSyncClient({
       url: defaultSyncUrl,
       onAuthLost: () => markSignedOut(queryClient),
+      onProjectsNeedsYou: (projects) => applyProjectsNeedsYou(queryClient, projects),
       ...options,
     }),
   );
@@ -84,7 +87,8 @@ export function useThreadPlans(threadId: string): readonly PlanView[] {
 }
 
 /**
- * The Next rows (W11.2) for one root, or every root when `rootId` is undefined, from `next.rows` on
+ * The Next rows (W11.2) for one root, or every root of the active project when `rootId` is
+ * undefined, from `next.rows` on
  * the graph topic. Subscribes that topic while mounted. Empty until the first message; the nav
  * badge is `rows.length`.
  */
@@ -94,12 +98,14 @@ export function useNextRows(rootId?: string): readonly NextRow[] {
 }
 
 /**
- * The graph topic for one root (or every root when `rootId` is undefined), subscribed while a
- * component using this is mounted. Read it with the selector hooks below, not as a whole.
+ * The graph topic for one root, or every root of the active project (FR-P4) when `rootId` is
+ * undefined, subscribed while a component using this is mounted. Read it with the selector hooks
+ * below, not as a whole.
  */
 export function useGraphSubscription(rootId: string | undefined): GraphSync {
   const client = useSyncClient();
-  const graph = client.graph(rootId);
+  const projectId = useActiveProjectId();
+  const graph = client.graph(rootId, projectId);
   useEffect(() => client.retainGraph(graph), [client, graph]);
   return graph;
 }
