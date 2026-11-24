@@ -18,6 +18,8 @@ import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
+import { projectIdOf } from "@/features/threads/views/views";
+import { createBuildLimitsCache } from "./build-limits";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
@@ -70,7 +72,19 @@ export async function runServer({
       return { skills: { ...global.skills, ...project?.skills } };
     },
   });
-  const runs = createRunsFeature({ threads, skillsExtension: skills.extension });
+  // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
+  const buildLimits = createBuildLimitsCache(() => projects.service());
+  const projectOf = (threadId: string): string | undefined => {
+    const projection = threads.projection();
+    const thread = projection.thread(threadId);
+    return thread === undefined ? undefined : projectIdOf(projection, thread);
+  };
+  const runs = createRunsFeature({
+    threads,
+    skillsExtension: skills.extension,
+    buildLimits: buildLimits.limits,
+    projectOf,
+  });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -83,7 +97,7 @@ export async function runServer({
       skills,
       createPlansFeature({ threads }),
       runs,
-      createStatusFeature({ runs }),
+      createStatusFeature({ runs, limits: buildLimits.limits, projectOf }),
       next,
       createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
       createFilesFeature({ threads }),
