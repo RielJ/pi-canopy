@@ -36,6 +36,7 @@ import {
 import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { plansHandlers } from "./plans-mock";
+import { settingsHandlers } from "./settings-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
@@ -579,6 +580,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     // Plan Launch, Save, Discard and Restore (W12).
     ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
+    ...settingsHandlers(),
     ...improveHandlers({ improve: options.improve, state, wait }),
   ];
 
