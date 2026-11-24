@@ -63,7 +63,7 @@ export type SplitInput = Omit<SplitRequest, "requestId"> & WithRequestId;
 const splitKey = (threadId: string) => ["split", threadId] as const;
 
 /** What Retry reuses from a sent split. */
-const SplitInputSchema = SplitRequestSchema.pick({ hint: true, execution: true });
+const SplitInputSchema = SplitRequestSchema.pick({ hint: true, execution: true, mode: true });
 
 /**
  * POST /threads/:id/split (W10.4). Only acknowledged: the card shows the split from
@@ -79,20 +79,21 @@ export function useSplit(threadId: string) {
 }
 
 /**
- * The hint and execution of the latest split sent from this thread, for Retry: the group view
+ * The hint, execution and mode of the latest split sent from this thread, for Retry: the group view
  * keeps only the failure. Empty after a reload, when Retry splits without a hint.
  */
-export function useLastSplit(threadId: string): Pick<SplitRequest, "hint" | "execution"> {
+export function useLastSplit(threadId: string): Pick<SplitRequest, "hint" | "execution" | "mode"> {
   const sent = useMutationState({
     filters: { mutationKey: splitKey(threadId) },
     select: (mutation) => mutation.state.variables,
   });
   const last = SplitInputSchema.safeParse(sent.at(-1));
   if (!last.success) return {};
-  const { hint, execution } = last.data;
+  const { hint, execution, mode } = last.data;
   return {
     ...(hint === undefined ? {} : { hint }),
     ...(execution === undefined ? {} : { execution }),
+    ...(mode === undefined ? {} : { mode }),
   };
 }
 
