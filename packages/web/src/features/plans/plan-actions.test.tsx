@@ -14,7 +14,8 @@ import { setupServer, type SetupServer } from "msw/node";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { launchLabel, PlanCardWithActions } from "./plan-actions";
+import { launchLabel } from "./launch-button";
+import { PlanCardWithActions } from "./plan-actions";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn<(message: string) => void>(), info: vi.fn<(message: string) => void>() },

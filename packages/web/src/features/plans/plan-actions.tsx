@@ -1,46 +1,23 @@
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import type { PlanView } from "@pi-canopy/shared/api/views";
-import { RocketIcon, Undo2Icon } from "lucide-react";
-import { useState } from "react";
-import { branchCount, PlanCard } from "./plan-card";
-import { useDiscardPlan, useLaunchPlan, useRestorePlan } from "./plan-queries";
+import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
+import type { GraphNode, PlanView } from "@pi-canopy/shared/api/views";
+import { useParams } from "@tanstack/react-router";
+import { PencilIcon, Undo2Icon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { LaunchButton } from "./launch-button";
+import { PlanCard } from "./plan-card";
+import { type DependencyThread, type PendingPlanView, PlanEditor } from "./plan-editor";
+import { useDiscardPlan, useRestorePlan } from "./plan-queries";
 
-/** "Launch 1 branch", "Launch 3 branches". */
-export function launchLabel(n: number): string {
-  return `Launch ${branchCount(n)}`;
-}
-
-/** Launch with this card's `requestId`, so a retry or a double tap gets the first result. */
-export function LaunchButton({ plan, disabled = false }: { plan: PlanView; disabled?: boolean }) {
-  const [requestId] = useState(() => crypto.randomUUID());
-  const launch = useLaunchPlan(plan.id);
-  return (
-    <Button
-      type="button"
-      disabled={disabled || launch.isPending || plan.branches.length === 0}
-      onClick={() => launch.mutate(requestId)}
-    >
-      {launch.isPending ? (
-        <Spinner data-icon="inline-start" />
-      ) : (
-        <RocketIcon data-icon="inline-start" />
-      )}
-      {launchLabel(plan.branches.length)}
-    </Button>
-  );
-}
-
-function PendingActions({ plan, onEdit }: { plan: PlanView; onEdit?: () => void }) {
+function PendingActions({ plan, onEdit }: { plan: PlanView; onEdit: () => void }) {
   const discard = useDiscardPlan(plan.id);
   return (
     <div className="flex flex-wrap items-center gap-2 border-t pt-3">
       <LaunchButton plan={plan} />
-      {onEdit === undefined ? null : (
-        <Button type="button" variant="outline" onClick={onEdit}>
-          Edit plan
-        </Button>
-      )}
+      <Button type="button" variant="outline" onClick={onEdit}>
+        <PencilIcon data-icon="inline-start" />
+        Edit plan
+      </Button>
       <Button
         type="button"
         variant="ghost"
@@ -71,11 +48,49 @@ function RestoreButton({ plan }: { plan: PlanView }) {
   );
 }
 
-/** The plan card with its actions: Launch, Edit plan and Discard while pending; Restore once discarded. */
-export function PlanCardWithActions({ plan, onEdit }: { plan: PlanView; onEdit?: () => void }) {
+/** A thread a plan may wait on: in the root, not archived and not dropped (FR-11). */
+function isLive(node: GraphNode): boolean {
+  return !node.archived && node.lifecycle !== "dropped";
+}
+
+/** Live threads of the plan's root from the graph topic, for the dependency picker. */
+function useLiveThreads(rootId: string): readonly DependencyThread[] {
+  const graph = useGraphSubscription(rootId);
+  const nodes = useGraphState(graph, (state) => state.nodes);
+  return useMemo(
+    () =>
+      [...nodes.values()]
+        .filter(isLive)
+        .map((node) => ({ id: node.id, title: node.title, shortId: node.shortId })),
+    [nodes],
+  );
+}
+
+function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () => void }) {
+  // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
+  const { rootId = plan.threadId } = useParams({ strict: false });
+  const threads = useLiveThreads(rootId);
+  return (
+    <PlanCard plan={plan} editor={<PlanEditor plan={plan} threads={threads} onClose={onClose} />} />
+  );
+}
+
+/**
+ * The plan card with its actions: Launch, Edit plan and Discard while pending; Restore once
+ * discarded. Edit plan swaps the branch list for the editor until Save or Cancel.
+ */
+export function PlanCardWithActions({ plan }: { plan: PlanView }) {
+  const [editing, setEditing] = useState(false);
   switch (plan.state) {
     case "pending":
-      return <PlanCard plan={plan} actions={<PendingActions plan={plan} onEdit={onEdit} />} />;
+      return editing ? (
+        <PlanEditorCard plan={plan} onClose={() => setEditing(false)} />
+      ) : (
+        <PlanCard
+          plan={plan}
+          actions={<PendingActions plan={plan} onEdit={() => setEditing(true)} />}
+        />
+      );
     case "discarded":
       return <PlanCard plan={plan} actions={<RestoreButton plan={plan} />} />;
     case "launched":

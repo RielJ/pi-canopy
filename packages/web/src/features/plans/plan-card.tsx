@@ -137,18 +137,31 @@ function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; ro
 
 /**
  * The plan card at its `propose_threads` tool call (W12.2–3). `actions` is the pending card's
- * action row, or the discarded card's Restore.
+ * action row, or the discarded card's Restore. `editor`, on a pending card, replaces the branch
+ * list and the action row (Edit plan).
  */
-export function PlanCard({ plan, actions }: { plan: PlanView; actions?: ReactNode }) {
+export function PlanCard({
+  plan,
+  actions,
+  editor,
+}: {
+  plan: PlanView;
+  actions?: ReactNode;
+  editor?: ReactNode;
+}) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
   const { rootId = plan.threadId } = useParams({ strict: false });
   const count = branchCount(plan.branches.length);
   switch (plan.state) {
     case "pending":
       return (
-        <PlanFrame plan={plan} heading={`Plan · ${count}`}>
-          <BranchList branches={plan.branches} />
-          {actions}
+        <PlanFrame plan={plan} heading={editor === undefined ? `Plan · ${count}` : "Edit plan"}>
+          {editor ?? (
+            <>
+              <BranchList branches={plan.branches} />
+              {actions}
+            </>
+          )}
         </PlanFrame>
       );
     case "discarded":
