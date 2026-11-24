@@ -7,12 +7,16 @@ export const CARD_HEIGHT = 96;
 /** Horizontal gap between two roots laid out side by side. */
 export const ROOT_GAP = 160;
 
-/** ELK layered settings from spec §6.7; spacing tuned to the 260×96 card. */
+/**
+ * ELK layered settings from spec §6.7; spacing tuned to the 260×96 card. Edges are drawn with
+ * React Flow's bezier path and ELK's routes are discarded, so routing uses the cheap POLYLINE
+ * mode instead of SPLINES (warm median about 69 → 53 ms on 500 nodes).
+ */
 export const LAYOUT_OPTIONS: LayoutOptions = {
   "elk.algorithm": "layered",
   "elk.direction": "DOWN",
   "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-  "elk.edgeRouting": "SPLINES",
+  "elk.edgeRouting": "POLYLINE",
   "elk.spacing.nodeNode": "40",
   "elk.layered.spacing.nodeNodeBetweenLayers": "72",
   "elk.spacing.edgeNode": "24",
