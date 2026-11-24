@@ -17,6 +17,7 @@ import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
+import { createDriverTools, type DriverToolOptions } from "./driver-tools";
 
 /** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
 export const DRIVER_SECTION_KEY = "feature_driver";
@@ -90,7 +91,16 @@ export function createDriverProposeCheck({ projection, catalog }: DriverOptions)
   };
 }
 
-export function createDriverExtension({ projection, catalog }: DriverOptions): Extension {
+export type DriverExtensionOptions = DriverOptions & {
+  /** `launch_plan` and `propose_complete` (FR-I5, FR-I11): the plan store and the card's Launch. */
+  readonly tools?: Omit<DriverToolOptions, "projection">;
+};
+
+export function createDriverExtension({
+  projection,
+  catalog,
+  tools,
+}: DriverExtensionOptions): Extension {
   const snapshots = new Map<string, Promise<string | undefined>>();
   async function render(threadId: string): Promise<string | undefined> {
     const built = projection();
@@ -100,6 +110,7 @@ export function createDriverExtension({ projection, catalog }: DriverOptions): E
   }
   return defineExtension({
     name: DRIVER_EXTENSION,
+    tools: tools === undefined ? [] : createDriverTools({ projection, ...tools }),
     sections: [
       section(DRIVER_SECTION_KEY, (input) => {
         const threadId = String(input.conversationId);

@@ -1,0 +1,218 @@
+/**
+ * LF.10 driver tools and routes (FR-I5, FR-I11, FR-I13): real server and Harness on temp SQLite,
+ * the scripted faux provider, a temp git repository registered as a project, and the driver
+ * extension installed by the test server (the run-server wiring is the orchestrator's).
+ */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
+import {
+  LAUNCH_PLAN_TOOL_NAME,
+  LaunchPlanResultSchema,
+  PROPOSE_COMPLETE_TOOL_NAME,
+  PROPOSE_THREADS_TOOL_NAME,
+  WRITE_SUMMARY_TOOL_NAME,
+} from "@pi-canopy/shared/threads/agent-tools";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callApi } from "@/features/runs/testing/runs-server";
+import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import {
+  answer,
+  callTools,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+  toolResultTexts,
+} from "@/lib/durable/testing/scripted-provider";
+import { NO_APPROVAL } from "./driver-tools";
+import {
+  bootDriverServer,
+  conversationOf,
+  type DriverServer,
+  launchCall,
+  PROPOSAL,
+  StartResponseSchema,
+  startDriver,
+} from "./testing/driver-server";
+
+const ctx = BACKGROUND_CONTEXT;
+
+let dir: string;
+let provider: ScriptedProvider;
+const open: DriverServer[] = [];
+
+beforeEach(async () => {
+  dir = await tempDir("pi-canopy-driver-tools-");
+  provider = createScriptedProvider();
+});
+
+afterEach(async () => {
+  for (const booted of open.splice(0)) await booted.server.close();
+  await removeDir(dir);
+});
+
+async function boot(): Promise<DriverServer> {
+  const booted = await bootDriverServer({ dir, provider: provider.provider });
+  open.push(booted);
+  return booted;
+}
+
+async function idle(booted: DriverServer, threadId: string) {
+  const conversation = await conversationOf(booted, threadId);
+  await vi.waitFor(async () => {
+    await conversation.waitForIdle(ctx);
+    expect(provider.pending()).toBe(0);
+  });
+  await conversation.waitForIdle(ctx);
+}
+
+async function send(booted: DriverServer, threadId: string, requestId: string, text: string) {
+  const res = await callApi(booted, "POST", `/threads/${threadId}/messages`, { requestId, text });
+  expect(res.status).toBeLessThan(300);
+  await idle(booted, threadId);
+}
+
+describe("launch_plan (FR-I5, AC-I2)", () => {
+  it("fails without approval, launches once after it, and a repeated call creates nothing", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+
+    // Proposal and launch in the same turn: no user message after the proposal.
+    provider.enqueue(
+      callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSAL)),
+      () => launchCall(booted),
+      answer("waiting for approval"),
+    );
+    await send(booted, started.threadId, "m-1", "split it up");
+    const refused = provider.requests.at(-1)!;
+    expect(toolResultTexts(refused).at(-1)).toBe(NO_APPROVAL);
+    expect(booted.launches).toEqual([]);
+    expect(booted.threads.plans().all()[0]?.state).toBe("pending");
+
+    // "go ahead": the launch. The launched discuss branch takes one answer of its own.
+    provider.enqueue(() => launchCall(booted), answer("launched"), answer("branch"));
+    await send(booted, started.threadId, "m-2", "go ahead");
+    const plan = booted.threads.plans().all()[0]!;
+    expect(plan.state).toBe("launched");
+    const children = () =>
+      booted.threads
+        .projection()
+        .threads()
+        .filter((t) => t.doc.parentId === started.threadId);
+    for (const child of children()) await idle(booted, child.id);
+
+    // A second launch_plan repeats the launch's requestId: it creates nothing.
+    provider.enqueue(() => launchCall(booted), answer("already launched"));
+    await send(booted, started.threadId, "m-3", "launch it again");
+    expect(booted.launches).toEqual([
+      { planId: plan.id, requestId: `launch_plan:${plan.id}` },
+      { planId: plan.id, requestId: `launch_plan:${plan.id}` },
+    ]);
+    expect(children().map((t) => t.doc.title)).toEqual(["API"]);
+    const conversation = await conversationOf(booted, started.threadId);
+    const entries = (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items;
+    const launched = entries.flatMap((entry) => {
+      const message = entry.model?.[0];
+      return message?.role === "toolResult" && message.toolName === LAUNCH_PLAN_TOOL_NAME
+        ? [message]
+        : [];
+    });
+    expect(launched.map((m) => m.isError)).toEqual([true, false, false]);
+    const details = LaunchPlanResultSchema.parse(launched[1]?.details);
+    expect(details.threadIds).toEqual({ [plan.branches[0]!.key]: children()[0]!.id });
+    expect(LaunchPlanResultSchema.parse(launched[2]?.details)).toEqual(details);
+  }, 30_000);
+});
+
+describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () => {
+  it("confirms the card with a summary turn and the driver goes Done", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+    const confirm = (requestId: string) =>
+      callApi(booted, "POST", `/threads/${started.threadId}/feature-complete`, { requestId });
+
+    // No card yet.
+    const early = await confirm("c-0");
+    expect(early.status).toBe(409);
+
+    provider.enqueue(
+      callTools(toolCall(PROPOSE_COMPLETE_TOOL_NAME, { summary: "Dark mode shipped" })),
+      answer("confirm when ready"),
+    );
+    await send(booted, started.threadId, "m-1", "all done?");
+
+    provider.enqueue(
+      callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Shipped: dark mode. Open: none." })),
+      answer("done"),
+    );
+    const res = await confirm("c-1");
+    expect(res.status).toBe(200);
+    await idle(booted, started.threadId);
+    await vi.waitFor(() =>
+      expect(booted.threads.projection().thread(started.threadId)?.doc).toMatchObject({
+        lifecycle: "completed",
+        summary: "Shipped: dark mode. Open: none.",
+      }),
+    );
+    // A retried confirm after Done is a no-op.
+    expect((await confirm("c-1")).status).toBe(200);
+  }, 30_000);
+
+  it("refuses a thread that is not a driver", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const started = await startDriver(booted, dir);
+    await idle(booted, started.threadId);
+    const res = await callApi(booted, "POST", `/threads/${started.rootId}/feature-complete`, {
+      requestId: "c-1",
+    });
+    expect(res.status).toBe(409);
+  }, 30_000);
+});
+
+describe("DELETE /threads/:id of a driver (FR-I13)", () => {
+  it("is refused with 409 project_busy while its feature root has a running node", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const driver = await startDriver(booted, dir);
+    await idle(booted, driver.threadId);
+
+    // The Improve root stands in for the feature root; a second driver under it is running.
+    const projection = booted.threads.projection();
+    const row = projection.thread(driver.threadId)!;
+    await booted.server.harness.commit(async (tx) => {
+      const doc = await tx.doc(ThreadDocs, row.id, row.doc);
+      doc.featureRootId = driver.rootId;
+    }, ctx);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    provider.enqueue(async () => {
+      await held;
+      return answer("noted");
+    });
+    const other = await callApi(booted, "POST", `/projects/${driver.projectId}/improve`, {
+      requestId: "s-2",
+      text: "Fix login",
+    });
+    const otherId = StartResponseSchema.parse(other.json).threadId;
+    await vi.waitFor(() => expect(projection.runtime(otherId).run).toBe("active"));
+
+    const res = await callApi(booted, "DELETE", `/threads/${driver.threadId}`, {
+      requestId: "d-1",
+      confirm: "Add dark mode",
+    });
+    expect(res.status).toBe(409);
+    const error = ApiErrorSchema.parse(res.json).error;
+    expect(error.code).toBe("project_busy");
+    expect(error.liveThreads?.map((t) => t.id)).toContain(otherId);
+    expect(projection.thread(driver.threadId)?.doc.deletedAt).toBeUndefined();
+    release();
+    await idle(booted, otherId);
+  }, 30_000);
+});
