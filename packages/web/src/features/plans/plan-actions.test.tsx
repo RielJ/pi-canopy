@@ -1,0 +1,90 @@
+import { createMockApi } from "@/mocks/handlers";
+import { launchPlan, pendingPlan } from "@/mocks/plans-mock";
+import type { PlanView } from "@pi-canopy/shared/api/views";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { setupServer, type SetupServer } from "msw/node";
+import type { ReactNode } from "react";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { launchLabel, PlanCardWithActions } from "./plan-actions";
+
+vi.mock("sonner", () => ({
+  toast: { error: vi.fn<(message: string) => void>(), info: vi.fn<(message: string) => void>() },
+}));
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  vi.clearAllMocks();
+});
+
+function setup(plan: PlanView) {
+  const mock = createMockApi({ signedIn: true, threadPlans: { [plan.threadId]: [plan] } });
+  server = setupServer(...mock.handlers);
+  server.listen({ onUnhandledFrame: "error" });
+  return mock;
+}
+
+async function renderCard(ui: ReactNode) {
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => ui }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("region", { name: "Plan" });
+}
+
+const current = (mock: ReturnType<typeof setup>) => mock.state.threadPlans["thread-1"]?.[0];
+
+describe("launchLabel", () => {
+  it("uses the right plural", () => {
+    expect(launchLabel(1)).toBe("Launch 1 branch");
+    expect(launchLabel(2)).toBe("Launch 2 branches");
+  });
+});
+
+describe("PlanCardWithActions", () => {
+  it("launches a pending plan", async () => {
+    const mock = setup(pendingPlan());
+    await renderCard(<PlanCardWithActions plan={pendingPlan()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
+    await waitFor(() => expect(current(mock)?.state).toBe("launched"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("discards a pending plan", async () => {
+    const mock = setup(pendingPlan());
+    await renderCard(<PlanCardWithActions plan={pendingPlan()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(current(mock)?.state).toBe("discarded"));
+  });
+
+  it("restores a discarded plan", async () => {
+    const discarded: PlanView = { ...pendingPlan(), state: "discarded" };
+    const mock = setup(discarded);
+    await renderCard(<PlanCardWithActions plan={discarded} />);
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(current(mock)?.state).toBe("pending"));
+  });
+
+  it("treats a Launch from another tab after the first as launched, not an error", async () => {
+    // Launched elsewhere with another requestId; this tab still shows the pending card.
+    setup(launchPlan(pendingPlan()));
+    await renderCard(<PlanCardWithActions plan={pendingPlan()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("This plan was already launched"));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
