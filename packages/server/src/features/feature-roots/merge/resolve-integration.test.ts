@@ -115,11 +115,11 @@ describe("POST /threads/:id/resolve-integration (FR-M2)", { timeout: 30_000 }, (
 
     const unmerged = await resolve(booted, second);
     expect(unmerged.status).toBe(409);
-    // F42: the message text stays; the files come as data too.
+    // F42, F55: the files come as data; the message does not list them again.
     expect(ApiErrorSchema.parse(unmerged.json)).toEqual({
       error: {
         code: "conflict",
-        message: `Still unmerged in ${integrationPath({ dataDir: join(dir, "data"), rootId, featureBranch: FEATURE })}: shared.txt`,
+        message: `Still unmerged in ${integrationPath({ dataDir: join(dir, "data"), rootId, featureBranch: FEATURE })}.`,
         details: { files: ["shared.txt"] },
       },
     });

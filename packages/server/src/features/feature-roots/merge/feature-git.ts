@@ -244,7 +244,7 @@ export function finishIntegration(input: {
     if (files.length > 0)
       throw new StepStop({
         kind: "refused",
-        message: `Still unmerged in ${input.path}: ${files.join(", ")}`,
+        message: `Still unmerged in ${input.path}.`,
         files,
       });
     const env = identityEnv(input.identity ?? DEFAULT_MERGE_IDENTITY);
@@ -302,7 +302,8 @@ export function mergeIntoBase(input: {
       if (files.length > 0)
         throw new StepStop({
           kind: "refused",
-          message: `Main checkout has uncommitted changes: ${files.join(", ")}`,
+          message: "Main checkout has uncommitted changes.",
+          files,
         });
     } else {
       throw new StepStop({

@@ -61,6 +61,8 @@ describe("feature root bar on the HEAD chat", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["README.md", ".env"]);
+    // F55: the message does not name the files a second time.
+    expect(refusal.textContent?.match(/README\.md/g)).toHaveLength(1);
 
     await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
     expect(await bar.findByRole("button", { name: "Clean up" })).toBeEnabled();
@@ -122,6 +124,7 @@ describe("I resolved it", () => {
       "packages/web/src/features/graph/tooltip.tsx",
       "packages/web/src/features/graph/graph-canvas.tsx",
     ]);
+    expect(refusal.textContent?.match(/tooltip\.tsx/g)).toHaveLength(1);
 
     expect(toast.success).not.toHaveBeenCalled();
 
