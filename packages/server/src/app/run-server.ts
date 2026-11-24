@@ -10,6 +10,7 @@ import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models/paths";
 import { createFilesFeature } from "@/features/files/feature";
+import { createPlansFeature } from "@/features/plans/feature";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createThreadsFeature } from "@/features/threads/feature";
@@ -57,6 +58,7 @@ export async function runServer({
     features: [
       modelsFeature,
       threads,
+      createPlansFeature({ threads }),
       createRunsFeature({ threads }),
       createSyncFeature({ threads, shortName: shortNameOf }),
       createFilesFeature({ threads }),
