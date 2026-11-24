@@ -1,3 +1,4 @@
+import type { FileView } from "@pi-canopy/shared/api/endpoints";
 import { http, HttpResponse } from "msw";
 
 /** Where the dev mock pretends every thread's checkout lives (absolute paths resolve under it). */
@@ -95,14 +96,31 @@ const FILES: Record<string, string | { binary: number }> = {
   "assets/logo.png": { binary: 2_048 },
 };
 
-/** `.env` files and `.git` are never shown (spec W10.7). */
+/** `.git` is never shown (spec W10.7). */
 function isProtected(path: string): boolean {
-  return path.split("/").some((part) => part === ".git" || part.startsWith(".env"));
+  return path.split("/").includes(".git");
 }
+
+/** Files that may hold secrets, at any depth (spec §8): the viewer hides them with a 403. */
+const SECRET_NAME = /^(?:\.env(?:\..*)?|.*\.(?:pem|key|p12|pfx)|id_(?!.*\.pub$).*)$/;
+
+function isSecret(path: string): boolean {
+  return SECRET_NAME.test(path.split("/").at(-1) ?? "");
+}
+
+/**
+ * Where a mock thread's files come from (default `worktree`). The Done `t-theme` lost its branch,
+ * so it reads the root's checkout and the viewer says so; the archived `t-old` reads its branch.
+ */
+const SOURCES: Record<string, FileView["source"]> = {
+  "t-theme": "root",
+  "t-old": "branch",
+};
 
 type Resolved =
   | { kind: "file"; path: string }
   | { kind: "invalid"; message: string }
+  | { kind: "secret" }
   | { kind: "not_found" }
   | { kind: "ambiguous"; candidates: string[] };
 
@@ -119,6 +137,7 @@ function resolve(raw: string): Resolved {
     return { kind: "invalid", message: "The path is outside the thread's directory." };
   }
   if (isProtected(path)) return { kind: "invalid", message: "This file is never shown." };
+  if (isSecret(path)) return { kind: "secret" };
   if (Object.hasOwn(FILES, path)) return { kind: "file", path };
   const candidates = Object.keys(FILES).filter((known) => known.endsWith(`/${path}`));
   if (candidates.length === 1) return { kind: "file", path: candidates[0]! };
@@ -134,7 +153,7 @@ function byteLength(text: string): number {
 /** `GET /api/threads/:id/files` for the dev mock (spec W10.7), serving `FILES` for every thread. */
 export function fileHandlers() {
   return [
-    http.get("/api/threads/:id/files", ({ request }) => {
+    http.get("/api/threads/:id/files", ({ request, params }) => {
       const raw = new URL(request.url).searchParams.get("path") ?? "";
       const resolved = resolve(raw);
       switch (resolved.kind) {
@@ -142,6 +161,11 @@ export function fileHandlers() {
           return HttpResponse.json(
             { error: { code: "invalid", message: resolved.message } },
             { status: 400 },
+          );
+        case "secret":
+          return HttpResponse.json(
+            { error: { code: "secret", message: `${raw} may contain secrets.` } },
+            { status: 403 },
           );
         case "not_found":
           return HttpResponse.json(
@@ -161,7 +185,7 @@ export function fileHandlers() {
           );
         case "file": {
           const entry = FILES[resolved.path]!;
-          const base = { path: resolved.path, source: "worktree" as const };
+          const base = { path: resolved.path, source: SOURCES[String(params.id)] ?? "worktree" };
           if (typeof entry !== "string") {
             return HttpResponse.json({
               ...base,

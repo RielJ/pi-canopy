@@ -59,6 +59,26 @@ describe("mock files route", () => {
     expect(big.size).toBeGreaterThan(big.content.length);
   });
 
+  it("answers 403 secret for files that may hold secrets, at any depth", async () => {
+    for (const path of [
+      ".env",
+      "apps/web/.env.local",
+      "deploy/server.pem",
+      "certs/a.key",
+      "id_ed25519",
+    ]) {
+      const { status, body } = await get(path);
+      expect([path, status, body.error.code]).toEqual([path, 403, "secret"]);
+    }
+    expect((await get("keys/id_ed25519.pub")).status).toBe(404);
+  });
+
+  it("reads the Done t-theme from the root's checkout", async () => {
+    const query = new URLSearchParams({ path: "README.md" });
+    const response = await fetch(`/api/threads/t-theme/files?${query}`);
+    expect(await response.json()).toMatchObject({ path: "README.md", source: "root" });
+  });
+
   it("can open every inline path in the sample reply", async () => {
     const transcript = JSON.stringify(fileLinkTranscripts());
     const paths = [...transcript.matchAll(/`([^`\s]+\.(?:sexp|md|ts|rs))`/g)].map((m) => m[1]!);

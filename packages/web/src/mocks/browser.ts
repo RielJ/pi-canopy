@@ -28,6 +28,8 @@ export async function startMockWorker(): Promise<void> {
     oneTimeTokens: ["dev"],
     latencyMs: 300,
     fakeReplies: { stepMs: 60 },
+    // Long enough to see a build's queued bubble (W7.2) before it starts.
+    buildQueueMs: 8_000,
     ...data,
   });
   await setupWorker(...mock.handlers, ...fileHandlers()).start({

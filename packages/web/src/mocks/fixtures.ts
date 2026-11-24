@@ -102,6 +102,8 @@ export function sampleData(now: number): {
       mode: "build",
       messageCount: 3,
       status: { kind: "queued", position: 1 },
+      // W7.2: the retried build waits for a worktree, so the chat shows it as a queued bubble.
+      queuedMessage: { text: "Retry the build now that the router merged.", imageCount: 0 },
       dependsOn: ["t-router", "t-theme"],
       lastActivityAt: now - 3 * HOUR,
     }),
