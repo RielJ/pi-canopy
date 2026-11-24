@@ -307,6 +307,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
             text: body.text,
             ...(body.images === undefined ? {} : { images: body.images }),
             ...(body.startAnyway === undefined ? {} : { startAnyway: body.startAnyway }),
+            ...(body.whenBusy === undefined ? {} : { whenBusy: body.whenBusy }),
           };
           if (body.mode === "build") {
             const result = await buildRuns.send(id, input);
