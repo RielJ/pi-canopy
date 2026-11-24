@@ -1,5 +1,5 @@
 import type { FileView } from "@pi-canopy/shared/api/endpoints";
-import { http, HttpResponse } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 
 /** Where the dev mock pretends every thread's checkout lives (absolute paths resolve under it). */
 export const MOCK_REPO_DIR = "/Users/dev/code/pi-canopy";
@@ -153,57 +153,38 @@ function byteLength(text: string): number {
 /** `GET /api/threads/:id/files` for the dev mock (spec W10.7), serving `FILES` for every thread. */
 export function fileHandlers() {
   return [
-    http.get("/api/threads/:id/files", ({ request, params }) => {
-      const raw = new URL(request.url).searchParams.get("path") ?? "";
+    mockRoute("file", ({ params, query }) => {
+      const raw = query.path;
       const resolved = resolve(raw);
       switch (resolved.kind) {
         case "invalid":
-          return HttpResponse.json(
-            { error: { code: "invalid", message: resolved.message } },
-            { status: 400 },
-          );
+          return mockError({ status: 400, code: "invalid", message: resolved.message });
         case "secret":
-          return HttpResponse.json(
-            { error: { code: "secret", message: `${raw} may contain secrets.` } },
-            { status: 403 },
-          );
+          return mockError({ status: 403, code: "secret", message: `${raw} may contain secrets.` });
         case "not_found":
-          return HttpResponse.json(
-            { error: { code: "not_found", message: `No file matches ${raw}.` } },
-            { status: 404 },
-          );
+          return mockError({ status: 404, code: "not_found", message: `No file matches ${raw}.` });
         case "ambiguous":
-          return HttpResponse.json(
-            {
-              error: {
-                code: "ambiguous",
-                message: `${resolved.candidates.length} files match ${raw}.`,
-                candidates: resolved.candidates,
-              },
-            },
-            { status: 409 },
-          );
+          return mockError({
+            status: 409,
+            code: "ambiguous",
+            message: `${resolved.candidates.length} files match ${raw}.`,
+            candidates: resolved.candidates,
+          });
         case "file": {
           const entry = FILES[resolved.path]!;
-          const base = { path: resolved.path, source: SOURCES[String(params.id)] ?? "worktree" };
+          const base = { path: resolved.path, source: SOURCES[params.id] ?? "worktree" };
           if (typeof entry !== "string") {
-            return HttpResponse.json({
-              ...base,
-              content: "",
-              truncated: false,
-              binary: true,
-              size: entry.binary,
-            });
+            return { ...base, content: "", truncated: false, binary: true, size: entry.binary };
           }
           const size = byteLength(entry);
           const truncated = size > MAX_CONTENT_BYTES;
-          return HttpResponse.json({
+          return {
             ...base,
             content: truncated ? entry.slice(0, MAX_CONTENT_BYTES) : entry,
             truncated,
             binary: false,
             size,
-          });
+          };
         }
         default: {
           const unreachable: never = resolved;

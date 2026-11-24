@@ -1,13 +1,8 @@
-import {
-  ListProjectsResponseSchema,
-  ProjectResponseSchema,
-  StatusQuerySchema,
-  UpdateProjectRequestSchema,
-} from "@pi-canopy/shared/api/endpoints";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import { effectiveDefaultModel, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
-import { http, HttpResponse, type AnyHandler } from "msw";
+import { type AnyHandler } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 import { createSettingsMockState, type SettingsMockState } from "./settings-mock";
 
 const DAY = 86_400_000;
@@ -127,25 +122,17 @@ export function projectsHandlers({
     needsYou: needsYou(project.id),
   });
   return [
-    http.get("/api/projects", () =>
-      HttpResponse.json(
-        ListProjectsResponseSchema.parse({
-          projects: state.settings.projects.filter((p) => p.removedAt === undefined).map(view),
-        }),
-      ),
-    ),
-    http.patch("/api/projects/:id", async ({ request, params }) => {
-      const body = UpdateProjectRequestSchema.safeParse(await request.json());
+    mockRoute("listProjects", () => ({
+      projects: state.settings.projects.filter((p) => p.removedAt === undefined).map(view),
+    })),
+    mockRoute("updateProject", ({ body, params }) => {
       const project = state.settings.projects.find(
         (p) => p.id === params.id && p.removedAt === undefined,
       );
-      if (!body.success || project === undefined) {
-        return HttpResponse.json(
-          { error: { code: "not_found", message: "No such project" } },
-          { status: body.success ? 404 : 400 },
-        );
+      if (project === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such project" });
       }
-      const { requestId: _requestId, ...patch } = body.data;
+      const { requestId: _requestId, ...patch } = body;
       state.projectPatches.push({ id: project.id, ...patch });
       if (patch.touch === true) project.lastUsedAt = Date.now();
       if (patch.name !== undefined) project.name = patch.name;
@@ -158,26 +145,17 @@ export function projectsHandlers({
           baseBranch: project.baseBranch,
         });
       }
-      return HttpResponse.json(ProjectResponseSchema.parse({ project: view(project) }));
+      return { project: view(project) };
     }),
-    http.get("/api/status", ({ request }) => {
-      const query = StatusQuerySchema.safeParse(
-        Object.fromEntries(new URL(request.url).searchParams),
-      );
-      const projectId = query.success ? query.data.projectId : undefined;
+    mockRoute("getStatus", ({ query }) => {
+      const { projectId } = query;
       // The Model row (F31): project, then global settings, then the status state's own model.
       const own =
         projectId === undefined ? undefined : state.settings.projectSettings.get(projectId);
       const model =
         effectiveDefaultModel({ global: state.settings.global, project: own ?? {} }) ??
         state.status.model;
-      return HttpResponse.json(
-        StatusViewSchema.parse({
-          ...state.status,
-          ...counts(projectId),
-          ...(model === undefined ? {} : { model }),
-        }),
-      );
+      return { ...state.status, ...counts(projectId), ...(model === undefined ? {} : { model }) };
     }),
   ];
 }

@@ -1,19 +1,7 @@
-import {
-  AgentResolveIntegrationRequestSchema,
-  AgentResolveIntegrationResponseSchema,
-  CleanupFeatureRequestSchema,
-  MergeFeatureRequestSchema,
-  ResolveIntegrationRequestSchema,
-  ResolveIntegrationResponseSchema,
-  type ApiError,
-} from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem, FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
-import {
-  CleanupFeatureResultSchema,
-  MergeFeatureResultSchema,
-} from "@pi-canopy/shared/feature-roots/feature-root";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import { http, HttpResponse, type AnyHandler } from "msw";
+import { type AnyHandler } from "msw";
+import { mockError, mockRoute } from "./mock-route";
 import { threadView, userEntry } from "./thread-fixtures";
 
 /** The dev mock's feature roots (`?feature=sample`), all in `p-canopy`. */
@@ -40,19 +28,10 @@ type MockData = {
   threadViews: Record<string, unknown>;
 };
 
-function apiError(
-  status: number,
-  code: ApiError["error"]["code"],
-  message: string,
-  files?: readonly string[],
-) {
-  return HttpResponse.json(
-    {
-      error: { code, message, ...(files === undefined ? {} : { details: { files: [...files] } }) },
-    } satisfies ApiError,
-    { status },
-  );
-}
+const notFeatureRoot = () =>
+  mockError({ status: 404, code: "not_found", message: "Not a feature root." });
+const noConflict = () =>
+  mockError({ status: 404, code: "not_found", message: "No open integration conflict." });
 
 /** The files the mocked 409s name in `details.files`, like the server (F55). */
 const DIRTY_FILES = ["README.md", ".env"] as const;
@@ -170,19 +149,20 @@ export function featureRootsHandlers({
   };
 
   return [
-    http.post("/api/roots/:id/merge-feature", async ({ request, params }) => {
+    mockRoute("mergeFeature", async ({ params }) => {
       await wait();
-      const body = MergeFeatureRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const found = featureRoot(String(params.id));
-      if (found === undefined) return apiError(404, "not_found", "Not a feature root.");
+      const found = featureRoot(params.id);
+      if (found === undefined) return notFeatureRoot();
       const { root, feature } = found;
-      if (feature.mergeState === "merged") {
-        return HttpResponse.json(MergeFeatureResultSchema.parse({ result: "already_merged" }));
-      }
+      if (feature.mergeState === "merged") return { result: "already_merged" };
       if (root.id === MOCK_FEATURE_ROOT_IDS.ready && !refused.has(root.id)) {
         refused.add(root.id);
-        return apiError(409, "conflict", "Main checkout has uncommitted changes.", DIRTY_FILES);
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: "Main checkout has uncommitted changes.",
+          details: { files: [...DIRTY_FILES] },
+        });
       }
       setFeature(root, {
         of: feature.of,
@@ -190,77 +170,69 @@ export function featureRootsHandlers({
         mergeState: "merged",
         cleanup: "offered",
       });
-      return HttpResponse.json(
-        MergeFeatureResultSchema.parse({ result: "merged", sha: "9c0ffee" }),
-      );
+      return { result: "merged", sha: "9c0ffee" };
     }),
 
-    http.post("/api/roots/:id/cleanup", async ({ request, params }) => {
+    mockRoute("cleanupFeature", async ({ body, params }) => {
       await wait();
-      const body = CleanupFeatureRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const found = featureRoot(String(params.id));
-      if (found === undefined) return apiError(404, "not_found", "Not a feature root.");
+      const found = featureRoot(params.id);
+      if (found === undefined) return notFeatureRoot();
       const { root, feature } = found;
       if (feature.mergeState !== "merged") {
-        return apiError(409, "conflict", "Merge the feature into base first.");
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: "Merge the feature into base first.",
+        });
       }
-      const keep = body.data.keep ?? false;
+      const keep = body.keep ?? false;
       setFeature(root, { ...feature, cleanup: keep ? "kept" : "done" });
-      return HttpResponse.json(
-        CleanupFeatureResultSchema.parse({
-          cleanup: keep ? "kept" : "done",
-          removedWorktrees: keep ? [] : [`/Users/dev/code/.canopy/${root.id}-integration`],
-          deletedBranches: keep ? [] : [feature.branch],
-          unmergedBranches: keep ? [] : (UNMERGED[root.id] ?? []),
-        }),
-      );
+      return {
+        cleanup: keep ? "kept" : "done",
+        removedWorktrees: keep ? [] : [`/Users/dev/code/.canopy/${root.id}-integration`],
+        deletedBranches: keep ? [] : [feature.branch],
+        unmergedBranches: keep ? [] : (UNMERGED[root.id] ?? []),
+      };
     }),
 
-    http.post("/api/threads/:id/resolve-integration", async ({ request, params }) => {
+    mockRoute("resolveIntegration", async ({ params }) => {
       await wait();
-      const body = ResolveIntegrationRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const thread = state.threads.find((t) => t.id === String(params.id));
+      const thread = state.threads.find((t) => t.id === params.id);
       if (
         thread === undefined ||
         thread.status.kind !== "needs_you" ||
         thread.status.cause !== "merge_conflict"
       ) {
-        return apiError(404, "not_found", "No open integration conflict.");
+        return noConflict();
       }
       if (!refused.has(thread.id)) {
         refused.add(thread.id);
-        return apiError(
-          409,
-          "conflict",
-          `Still unmerged in /Users/dev/code/.canopy/${thread.rootId}-integration.`,
-          UNMERGED_FILES,
-        );
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `Still unmerged in /Users/dev/code/.canopy/${thread.rootId}-integration.`,
+          details: { files: [...UNMERGED_FILES] },
+        });
       }
       state.threads = state.threads.map((t) =>
         t.id === thread.id ? { ...t, status: { kind: "done" } } : t,
       );
       onChanged(thread.rootId);
-      return HttpResponse.json(ResolveIntegrationResponseSchema.parse({ sha: "5eed1e5" }));
+      return { sha: "5eed1e5" };
     }),
 
     // FR-M2 "Let agent resolve": the node's own agent takes the conflict; the mock only answers.
-    http.post("/api/threads/:id/agent-resolve-integration", async ({ request, params }) => {
+    mockRoute("agentResolveIntegration", async ({ params }) => {
       await wait();
-      const body = AgentResolveIntegrationRequestSchema.safeParse(await request.json());
-      if (!body.success) return apiError(400, "bad_request", body.error.message);
-      const thread = state.threads.find((t) => t.id === String(params.id));
+      const thread = state.threads.find((t) => t.id === params.id);
       if (
         thread === undefined ||
         thread.status.kind !== "needs_you" ||
         thread.status.cause !== "merge_conflict"
       ) {
-        return apiError(404, "not_found", "No open integration conflict.");
+        return noConflict();
       }
-      return HttpResponse.json(
-        AgentResolveIntegrationResponseSchema.parse({ threadId: thread.id }),
-      );
+      return { threadId: thread.id };
     }),
   ];
 }
