@@ -74,7 +74,7 @@ export function improveRootId(projection: ThreadProjection, projectId?: string):
 }
 
 /** A driver (FR-I2) is a non-HEAD thread under a live project's Improve root. */
-export function isDriver(projection: ThreadProjection, threadId: string): boolean {
+export function isDriver(projection: Pick<ThreadProjection, "thread">, threadId: string): boolean {
   const thread = projection.thread(threadId);
   if (thread === undefined || thread.doc.kind === "head") return false;
   const root = projection.thread(thread.doc.rootId);

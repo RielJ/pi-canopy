@@ -239,18 +239,20 @@ export function createProposeThreads({
 }
 
 /**
- * Pure: the plan branches of a `propose_threads` call (W12). Keys are `planBranchKey(i)` in call
- * order. A `dependsOnTitles` title names a branch of the call (a `branch` dependency) or a branch of
- * the caller's open fork group (a `thread` dependency).
+ * Pure: the plan branches of a `propose_threads` call (W12). Keys are the node's `key`, else
+ * `planBranchKey(i)` in call order. A `dependsOnTitles` title names a branch of the call (a `branch`
+ * dependency) or a branch of the caller's open fork group (a `thread` dependency). `parent`,
+ * `skills`, `runFirst` and `extensions` (FR-I4) are kept as given. A failure names the bad node.
  */
 export function proposalBranches(input: {
   readonly threads: readonly ProposedThread[];
   readonly siblings: readonly ExistingSibling[];
 }): { ok: true; branches: PlanBranch[] } | { ok: false; message: string } {
-  const keys = new Set(input.threads.map((_, index) => planBranchKey(index)));
+  const keyOf = (thread: ProposedThread, index: number) => thread.key ?? planBranchKey(index);
+  const keys = new Set(input.threads.map(keyOf));
   const titled = [
     ...input.siblings.map(({ id, title }) => ({ id, title })),
-    ...input.threads.map((thread, index) => ({ id: planBranchKey(index), title: thread.title })),
+    ...input.threads.map((thread, index) => ({ id: keyOf(thread, index), title: thread.title })),
   ];
   const branches: PlanBranch[] = [];
   for (const [index, thread] of input.threads.entries()) {
@@ -267,7 +269,7 @@ export function proposalBranches(input: {
       };
     }
     branches.push({
-      key: planBranchKey(index),
+      key: keyOf(thread, index),
       title: thread.title,
       brief: thread.brief,
       mode: thread.mode,
@@ -275,14 +277,34 @@ export function proposalBranches(input: {
         keys.has(id) ? { kind: "branch", key: id } : { kind: "thread", threadId: id },
       ),
       tags: thread.tags ?? [],
+      ...(thread.parent === undefined ? {} : { parent: thread.parent }),
+      ...(thread.skills === undefined ? {} : { skills: thread.skills }),
+      ...(thread.runFirst === undefined ? {} : { runFirst: thread.runFirst }),
+      ...(thread.extensions === undefined ? {} : { extensions: thread.extensions }),
     });
   }
   const checked = PlanBranchesSchema.safeParse(branches);
   if (!checked.success) {
-    return { ok: false, message: checked.error.issues.map((issue) => issue.message).join("; ") };
+    const message = checked.error.issues
+      .map((issue) => {
+        const at = issue.path[0];
+        const node = typeof at === "number" ? branches[at] : undefined;
+        return node === undefined ? issue.message : `"${node.title}": ${issue.message}`;
+      })
+      .join("; ");
+    return { ok: false, message };
   }
   return { ok: true, branches: checked.data };
 }
+
+/**
+ * A caller-specific check of a built plan (FR-I4: drivers validate against their project).
+ * Returns the failure message, naming the bad node, or null when the plan may be written.
+ */
+export type ProposeCheck = (input: {
+  readonly callerId: string;
+  readonly branches: readonly PlanBranch[];
+}) => Promise<string | null>;
 
 export type ProposePlan = (input: {
   readonly callerId: string;
@@ -298,10 +320,13 @@ export type ProposePlan = (input: {
 export function createProposePlan({
   projection,
   plans,
+  check,
   now = Date.now,
 }: {
   projection: ThreadProjection;
   plans: PlanStore;
+  /** Read per call, so it may name a feature built later (the Improve driver check). */
+  check?: () => ProposeCheck | undefined;
   now?: () => number;
 }): ProposePlan {
   return async ({ callerId, taskId, toolCallId, threads }) => {
@@ -319,6 +344,8 @@ export function createProposePlan({
       });
       const built = proposalBranches({ threads, siblings });
       if (!built.ok) return built;
+      const refusal = await check?.()?.({ callerId, branches: built.branches });
+      if (refusal !== undefined && refusal !== null) return { ok: false, message: refusal };
       const created = now();
       plan = await plans.create({
         id: planId,

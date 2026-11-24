@@ -26,6 +26,7 @@ import {
   createScriptedProvider,
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
+import { createDriverProposeCheck, renderDriverSection } from "./driver/driver";
 import { createImproveFeature } from "./feature";
 import { isDriver } from "./start";
 
@@ -123,6 +124,43 @@ describe("POST /projects/:id/improve", () => {
     expect(driver).toMatchObject({ rootId: first.rootId, mode: "discuss", title: "Add dark mode" });
     expect(isDriver(projection, first.threadId)).toBe(true);
     expect(isDriver(projection, first.rootId)).toBe(false);
+  }, 30_000);
+
+  it("checks a driver's propose_threads against its project (AC-I1, FR-I3)", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    const started = await start(booted, project.id, { requestId: "s-1", text: "Dark mode" });
+    const catalog = {
+      skills: [{ name: "tdd", description: "Test first" }],
+      extensions: [{ id: "global:lint" }],
+    };
+    const asked: string[] = [];
+    const check = createDriverProposeCheck({
+      projection: () => booted.threads.projection(),
+      catalog: async (projectId) => {
+        asked.push(projectId);
+        return catalog;
+      },
+    });
+    const node = { key: "b1", title: "API", brief: "b", mode: "build" as const, dependsOn: [] };
+    const unknown = [{ ...node, tags: [], skills: ["nope"] }];
+    expect(await check({ callerId: started.threadId, branches: unknown })).toBe(
+      '"API": skill "nope" is not enabled for this project',
+    );
+    expect(asked).toEqual([project.id]);
+    const known = [{ ...node, tags: [], skills: ["tdd"], extensions: ["global:lint"] }];
+    expect(await check({ callerId: started.threadId, branches: known })).toBeNull();
+    // Not a driver: the Improve root HEAD itself.
+    expect(await check({ callerId: started.rootId, branches: unknown })).toBeNull();
+
+    const section = renderDriverSection(catalog);
+    expect(section).toContain("- tdd: Test first");
+    expect(section).toContain("- global:lint");
+    expect(section).toContain("Never launch without approval");
   }, 30_000);
 
   it("is idempotent per requestId", async () => {
