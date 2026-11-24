@@ -5,7 +5,7 @@ import { ApiRequestError } from "./errors";
 export interface RequestJsonOptions<S extends z.ZodType> {
   /** Same-origin path, for example `/api/threads`. */
   url: string;
-  method: "GET" | "POST" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** Serialized as JSON when set. */
   body?: unknown;
   /** Validates the 2xx response body. */

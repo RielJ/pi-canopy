@@ -498,8 +498,36 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4 endpoints and the 5 W10 ones", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(22);
+  it("covers the 17 §5.4 endpoints, the 5 W10 ones and the 10 M5 ones", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(32);
+  });
+
+  it("routes the M5 endpoints (W11, W12, FR-11a)", () => {
+    expect(
+      [
+        apiRoutes.acceptTag,
+        apiRoutes.dismissTag,
+        apiRoutes.tracker,
+        apiRoutes.next,
+        apiRoutes.startThread,
+        apiRoutes.listPlans,
+        apiRoutes.updatePlan,
+        apiRoutes.launchPlan,
+        apiRoutes.discardPlan,
+        apiRoutes.restorePlan,
+      ].map((r) => `${r.method} ${r.path}`),
+    ).toEqual([
+      "POST /threads/:id/tags/accept",
+      "POST /threads/:id/tags/dismiss",
+      "GET /tracker",
+      "GET /next",
+      "POST /threads/:id/start",
+      "GET /threads/:id/plans",
+      "PUT /plans/:id",
+      "POST /plans/:id/launch",
+      "POST /plans/:id/discard",
+      "POST /plans/:id/restore",
+    ]);
   });
 
   it("routes file links as GET /threads/:id/files?path= (W10.7)", () => {

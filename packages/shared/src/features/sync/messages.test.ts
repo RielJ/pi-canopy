@@ -3,12 +3,14 @@ import type { z } from "zod";
 import {
   ClientMessageSchema,
   GraphPatchMessageSchema,
+  NextRowsMessageSchema,
   ServerErrorMessageSchema,
   ServerMessageSchema,
   SubscribeMessageSchema,
   SyncTopicSchema,
   ThreadForksMessageSchema,
   ThreadOpsMessageSchema,
+  ThreadPlansMessageSchema,
   ThreadValueMessageSchema,
   UnsubscribeMessageSchema,
 } from "./messages";
@@ -122,6 +124,47 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { type: "thread.forks", id: "t1" },
   },
   {
+    name: "thread.plans",
+    schema: ThreadPlansMessageSchema,
+    valid: {
+      type: "thread.plans",
+      id: "t1",
+      plans: [
+        {
+          id: "p1",
+          threadId: "t1",
+          toolCallId: "call-1",
+          createdAt: 1,
+          updatedAt: 1,
+          state: "discarded",
+          branches: [
+            { key: "b1", title: "A", brief: "Do A", mode: "build", dependsOn: [], tags: [] },
+          ],
+        },
+      ],
+    },
+    invalid: { type: "thread.plans", id: "t1" },
+  },
+  {
+    name: "next.rows",
+    schema: NextRowsMessageSchema,
+    valid: {
+      type: "next.rows",
+      rows: [
+        {
+          group: "failed",
+          threadId: "t1",
+          shortId: "t1ab",
+          rootId: "r1",
+          title: "Root",
+          lastActivityAt: 1,
+          meta: "provider error",
+        },
+      ],
+    },
+    invalid: { type: "next.rows", rows: [{ group: "blocked" }] },
+  },
+  {
     name: "error",
     schema: ServerErrorMessageSchema,
     valid: { type: "error", code: "not_found", message: "no thread t9" },
@@ -147,6 +190,17 @@ describe("sync schemas", () => {
       "thread.ops",
     );
     expect(ServerMessageSchema.safeParse({ type: "auth", token: "t" }).success).toBe(false);
+  });
+
+  it("routes thread.plans and next.rows through ServerMessageSchema", () => {
+    for (const name of ["thread.plans", "next.rows"]) {
+      const sample = cases.find((c) => c.name === name);
+      expect(ServerMessageSchema.parse(sample?.valid).type).toBe(name);
+    }
+    expect(ServerMessageSchema.parse({ type: "next.rows", rows: [] })).toEqual({
+      type: "next.rows",
+      rows: [],
+    });
   });
 
   it("routes thread.forks through ServerMessageSchema and requires groups", () => {

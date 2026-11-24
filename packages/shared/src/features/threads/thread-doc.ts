@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RunSettingsOverridesSchema } from "./run-settings";
+import { TagListSchema, TagSchema } from "./tags";
 
 /** Thread metadata stored in the `canopy.threads` document family (spec §5.2). */
 export const ThreadDocSchema = z.object({
@@ -57,6 +58,22 @@ export const ThreadDocSchema = z.object({
    * are the defaults of every thread in its root. Absent on rows from before W10.3.
    */
   settings: RunSettingsOverridesSchema.optional(),
+  /**
+   * User-set tags (FR-11a). Forks and side quests copy the parent's tags at creation. Absent on
+   * rows from before W11: read absent as `[]`.
+   */
+  tags: TagListSchema.optional(),
+  /** Agent suggestions (`suggest_tags`), never one already in `tags`. Absent reads as `[]`. */
+  suggestedTags: z.array(TagSchema).optional(),
+  /** Suggestions the user dismissed; the agent cannot suggest them again. Absent reads as `[]`. */
+  dismissedTags: z.array(TagSchema).optional(),
+  /**
+   * Start by itself when the status becomes Ready (FR-12a): set by plan Launch, cleared when the
+   * auto-start fires, on archive, and when the first message is edited. Absent reads as `false`.
+   */
+  autoStart: z.boolean().optional(),
+  /** The plan whose Launch created this thread (W12). */
+  planId: z.string().min(1).optional(),
 });
 
 export type ThreadDoc = z.infer<typeof ThreadDocSchema>;

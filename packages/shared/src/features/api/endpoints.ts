@@ -8,12 +8,17 @@ import {
   NeedsYouModeSchema,
   ThinkingLevelSchema,
 } from "../threads/run-settings";
+import { PlanBranchesInputSchema } from "../threads/plan";
+import { TagInputSchema, TagListInputSchema } from "../threads/tags";
 import {
   ChatListItemSchema,
   GraphEdgeSchema,
   GraphNodeSchema,
   ModelInfoSchema,
+  NextRowSchema,
+  PlanViewSchema,
   RootSummarySchema,
+  TrackerRowSchema,
 } from "./views";
 
 /**
@@ -34,6 +39,10 @@ const Instructions = z.string().trim().min(1).max(8000);
 /** `:id` path parameter. */
 export const ThreadParamsSchema = z.object({ id: z.string().min(1) });
 export type ThreadParams = z.infer<typeof ThreadParamsSchema>;
+
+/** `:id` path parameter of `/plans/:id` (a `canopy.plans` document id). */
+export const PlanParamsSchema = z.object({ id: z.string().min(1) });
+export type PlanParams = z.infer<typeof PlanParamsSchema>;
 
 /** `:groupId` path parameter. */
 export const ForkGroupParamsSchema = z.object({ groupId: z.string().min(1) });
@@ -71,6 +80,11 @@ export const ApiErrorSchema = z.object({
        * `*.pfx`, `id_*` (not `id_*.pub`), at any depth, unless `config.json` `files.allowSecrets`.
        */
       "secret",
+      /**
+       * 409: the plan was launched already (W12.3), by another `requestId` (another tab), or an
+       * edit, discard or restore came after Launch. The card refetches and shows the launched state.
+       */
+      "plan_launched",
       "internal",
     ]),
     message: z.string(),
@@ -284,8 +298,14 @@ export const PatchThreadRequestSchema = z
     title: Title.optional(),
     mode: ThreadModeSchema.optional(),
     dependsOn: z.array(z.string().min(1)).optional(),
+    /** Archiving clears `autoStart` (FR-12a). */
     archived: z.boolean().optional(),
     settings: RunSettingsPatchSchema.optional(),
+    /**
+     * FR-11a tag edit: replaces the thread's `tags`. Each is normalised (`normalizeTag`), then
+     * deduped; at most `MAX_TAGS_PER_THREAD`. A tag that becomes a user tag leaves `suggestedTags`.
+     */
+    tags: TagListInputSchema.optional(),
   })
   .refine(
     (b) =>
@@ -293,7 +313,8 @@ export const PatchThreadRequestSchema = z
       b.mode !== undefined ||
       b.dependsOn !== undefined ||
       b.archived !== undefined ||
-      b.settings !== undefined,
+      b.settings !== undefined ||
+      b.tags !== undefined,
     { message: "PATCH needs at least one field to change" },
   );
 export type PatchThreadRequest = z.infer<typeof PatchThreadRequestSchema>;
@@ -301,6 +322,108 @@ export type PatchThreadRequest = z.infer<typeof PatchThreadRequestSchema>;
 /** M1. PATCH /threads/:id response: the updated chat-list row. */
 export const PatchThreadResponseSchema = z.object({ thread: ChatListItemSchema });
 export type PatchThreadResponse = z.infer<typeof PatchThreadResponseSchema>;
+
+// ---- tags (FR-11a) ----
+
+/**
+ * POST /threads/:id/tags/accept: move one suggested tag to `tags`. A no-op when it is already in
+ * `tags`. 409 `conflict` when it is not in `suggestedTags`, or `tags` already has
+ * `MAX_TAGS_PER_THREAD`. Response: the updated chat-list row.
+ */
+export const AcceptTagRequestSchema = z.object({ requestId: RequestIdSchema, tag: TagInputSchema });
+export type AcceptTagRequest = z.infer<typeof AcceptTagRequestSchema>;
+
+/**
+ * POST /threads/:id/tags/dismiss: remove one suggested tag and add it to `dismissedTags`, so
+ * `suggest_tags` skips it for this thread from now on. A no-op when it is already dismissed. 409
+ * `conflict` when it is not in `suggestedTags`. Response: the updated chat-list row.
+ */
+export const DismissTagRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  tag: TagInputSchema,
+});
+export type DismissTagRequest = z.infer<typeof DismissTagRequestSchema>;
+
+/** Response of tag accept and dismiss: the updated chat-list row. */
+export const ThreadRowResponseSchema = z.object({ thread: ChatListItemSchema });
+export type ThreadRowResponse = z.infer<typeof ThreadRowResponseSchema>;
+
+// ---- tracker and next (W11) ----
+
+/**
+ * GET /tracker?rootId=&archived= (W11.1). A separate route, not `GET /threads`: rows carry
+ * `rootTitle` and `waitsOn` short ids, which the chat list does not need. No `rootId` means every
+ * root. Filters other than root and archived run in the web, from the URL. Keep it fresh by
+ * refetching on `graph.patch`.
+ */
+export const TrackerQuerySchema = z.object({
+  rootId: z.string().min(1).optional(),
+  /** Include archived threads. Default false. */
+  archived: z.stringbool().optional(),
+});
+export type TrackerQuery = z.infer<typeof TrackerQuerySchema>;
+
+export const TrackerResponseSchema = z.object({ rows: z.array(TrackerRowSchema) });
+export type TrackerResponse = z.infer<typeof TrackerResponseSchema>;
+
+/**
+ * GET /next?rootId= (W11.2). Rows in display order (`sortNextRows`); the nav badge is
+ * `rows.length`. The same rows arrive live as `next.rows` on the graph topic.
+ */
+export const NextQuerySchema = z.object({ rootId: z.string().min(1).optional() });
+export type NextQuery = z.infer<typeof NextQuerySchema>;
+
+export const NextResponseSchema = z.object({ rows: z.array(NextRowSchema) });
+export type NextResponse = z.infer<typeof NextResponseSchema>;
+
+/**
+ * POST /threads/:id/start (W11.2 Start on a Ready row): send the thread's brief as its first
+ * message, as auto-start does (FR-12a), with the same idempotency key `autostart:<threadId>`, so
+ * Start and auto-start never both send. Clears `autoStart`. 409 `conflict` when the status is not
+ * Ready or the thread has no brief.
+ */
+export const StartThreadRequestSchema = z.object({ requestId: RequestIdSchema });
+export type StartThreadRequest = z.infer<typeof StartThreadRequestSchema>;
+
+// ---- plans (W12) ----
+
+/** GET /threads/:id/plans: every plan of the thread, any state, in creation order. */
+export const ListPlansResponseSchema = z.object({ plans: z.array(PlanViewSchema) });
+export type ListPlansResponse = z.infer<typeof ListPlansResponseSchema>;
+
+/** Response of every plan mutation: the plan after the change. */
+export const PlanResponseSchema = z.object({ plan: PlanViewSchema });
+export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+
+/**
+ * PUT /plans/:id (W12.2 Edit plan, Save): replace the branches; the plan stays pending. Branches
+ * may be added, removed or edited; keys of new branches are the client's, unique in the plan.
+ * Thread dependencies must be live threads in the plan's root (409 `conflict` otherwise). 409
+ * `plan_launched` after Launch; 409 `conflict` while discarded.
+ */
+export const UpdatePlanRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  branches: PlanBranchesInputSchema,
+});
+export type UpdatePlanRequest = z.infer<typeof UpdatePlanRequestSchema>;
+
+/**
+ * POST /plans/:id/launch (W12.3): create every branch in the thread's open fork group (one is
+ * created when none is open), in one request, with `autoStart` set and `planId` recorded. Branch
+ * keys in `dependsOn` map to the new thread ids. Idempotent per `requestId`: the same id returns
+ * the same plan. A different `requestId` after Launch gets 409 `plan_launched`. 409 `conflict`
+ * while discarded, or when a thread dependency is no longer live.
+ */
+export const LaunchPlanRequestSchema = z.object({ requestId: RequestIdSchema });
+export type LaunchPlanRequest = z.infer<typeof LaunchPlanRequestSchema>;
+
+/** POST /plans/:id/discard: pending → discarded. A no-op when discarded. 409 `plan_launched`. */
+export const DiscardPlanRequestSchema = z.object({ requestId: RequestIdSchema });
+export type DiscardPlanRequest = z.infer<typeof DiscardPlanRequestSchema>;
+
+/** POST /plans/:id/restore: discarded → pending. A no-op when pending. 409 `plan_launched`. */
+export const RestorePlanRequestSchema = z.object({ requestId: RequestIdSchema });
+export type RestorePlanRequest = z.infer<typeof RestorePlanRequestSchema>;
 
 /** POST /threads/:id/compact */
 export const CompactRequestSchema = z.object({
@@ -546,6 +669,83 @@ export const apiRoutes = {
     path: "/models",
     response: ListModelsResponseSchema,
   },
+  acceptTag: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/tags/accept",
+    params: ThreadParamsSchema,
+    body: AcceptTagRequestSchema,
+    response: ThreadRowResponseSchema,
+  },
+  dismissTag: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/tags/dismiss",
+    params: ThreadParamsSchema,
+    body: DismissTagRequestSchema,
+    response: ThreadRowResponseSchema,
+  },
+  tracker: {
+    milestone: "later",
+    method: "GET",
+    path: "/tracker",
+    query: TrackerQuerySchema,
+    response: TrackerResponseSchema,
+  },
+  next: {
+    milestone: "later",
+    method: "GET",
+    path: "/next",
+    query: NextQuerySchema,
+    response: NextResponseSchema,
+  },
+  startThread: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/start",
+    params: ThreadParamsSchema,
+    body: StartThreadRequestSchema,
+    response: AckResponseSchema,
+  },
+  listPlans: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/plans",
+    params: ThreadParamsSchema,
+    response: ListPlansResponseSchema,
+  },
+  updatePlan: {
+    milestone: "later",
+    method: "PUT",
+    path: "/plans/:id",
+    params: PlanParamsSchema,
+    body: UpdatePlanRequestSchema,
+    response: PlanResponseSchema,
+  },
+  launchPlan: {
+    milestone: "later",
+    method: "POST",
+    path: "/plans/:id/launch",
+    params: PlanParamsSchema,
+    body: LaunchPlanRequestSchema,
+    response: PlanResponseSchema,
+  },
+  discardPlan: {
+    milestone: "later",
+    method: "POST",
+    path: "/plans/:id/discard",
+    params: PlanParamsSchema,
+    body: DiscardPlanRequestSchema,
+    response: PlanResponseSchema,
+  },
+  restorePlan: {
+    milestone: "later",
+    method: "POST",
+    path: "/plans/:id/restore",
+    params: PlanParamsSchema,
+    body: RestorePlanRequestSchema,
+    response: PlanResponseSchema,
+  },
 } as const satisfies Record<string, ApiRoute>;
 
 /** Shape of one `apiRoutes` entry. Mutating methods must declare a body. */
@@ -560,7 +760,7 @@ export type ApiRoute =
     }
   | {
       milestone: "M1" | "later";
-      method: "POST" | "PATCH" | "DELETE";
+      method: "POST" | "PUT" | "PATCH" | "DELETE";
       path: string;
       params?: z.ZodType;
       body: z.ZodType<{ requestId: unknown }>;
