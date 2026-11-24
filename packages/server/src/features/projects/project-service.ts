@@ -103,6 +103,7 @@ export function createProjectService({
   rootProject,
   projectThreads = () => [],
   heads = () => [],
+  afterChange = () => Promise.resolve(),
   log,
   now = Date.now,
 }: {
@@ -117,6 +118,11 @@ export function createProjectService({
   ) => readonly { readonly id: string; readonly doc: ThreadDoc }[];
   /** Every head (root thread) with its current row, tombstoned ones included (F28). */
   heads?: () => readonly { readonly id: string; readonly doc: ThreadDoc }[];
+  /**
+   * Awaited after every record or settings write and before `subscribe` listeners and the write's
+   * caller see it: the settings snapshot reloads here (write-through, F53). Must not reject.
+   */
+  afterChange?: () => Promise<void>;
   log?: Logger;
   now?: () => number;
 }): ProjectService {
@@ -159,6 +165,7 @@ export function createProjectService({
       await within?.(tx, doc);
     }, context);
     projects.set(project.id, project);
+    await afterChange();
     emit(project.id);
     return project;
   }
@@ -379,6 +386,7 @@ export function createProjectService({
     putGlobalSettings: (settings) =>
       exclusive(async () => {
         const saved = await writeGlobalSettings({ paths, settings });
+        await afterChange();
         for (const id of projects.keys()) emit(id);
         return saved;
       }),

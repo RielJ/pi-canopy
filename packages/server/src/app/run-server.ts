@@ -17,6 +17,7 @@ import {
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models/paths";
+import type { BuildLimits } from "@/features/build/queue";
 import { detectExtensions } from "@/features/extensions/detect";
 import { createExtensionsFeature } from "@/features/extensions/feature";
 import { detectedEnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
@@ -45,8 +46,6 @@ import { createSkillsFeature, type SkillsFeature } from "@/features/skills/featu
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { projectIdOf } from "@/features/threads/views/views";
-import { createBuildLimitsCache } from "./build-limits";
-import { createDefaultModelsCache } from "./default-models";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
 import type { ServerFeature } from "./feature";
@@ -118,6 +117,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
   /** The driver auto-wake (FR-I8), once `routes` built it. */
   readonly driverWake: () => DriverWake | undefined;
+  /** The build slot limits the runs feature schedules with and `/status` shows (FR-Q1, FR-Q2). */
+  readonly buildLimits: () => BuildLimits;
 } {
   // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
   // FR-I4: a driver's `propose_threads` plan is checked against its project's catalog.
@@ -125,7 +126,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   const threads = createThreadsFeature({
     projects: () => projects.service(),
     proposeCheck: () => driverCheck,
-    defaultModels: createDefaultModelsCache(() => projects.service()),
+    defaultModels: { model: (projectId) => projects.settings.defaultModel(projectId) },
   });
   // Stop all (FR-P6) stops threads through runs, which is created below; the thunk runs per request.
   // FR-P6: an awake driver blocks Remove; the auto-wake is built in the driver feature's `routes`.
@@ -146,13 +147,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     homeDir,
     projectFor: (rootId) => projects.service().forRoot(rootId),
     projectById: (projectId) => projects.service().get(projectId),
-    switches: async (projectId) => {
-      const service = projects.service();
-      const global = await service.globalSettings();
-      const project =
-        projectId === undefined ? undefined : await service.projectSettings(projectId);
-      return { skills: { ...global.skills, ...project?.skills } };
-    },
+    switches: (projectId) => projects.settings.skillSwitches(projectId),
   });
   // pi extensions (FR-E7): the Settings route, and the dispatcher the runs feature installs.
   const extensions = createExtensionsFeature({
@@ -174,7 +169,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
   const featureMerge = createFeatureMergeHost({ threads });
   // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
-  const buildLimits = createBuildLimitsCache(() => projects.service());
+  const buildLimits = (): BuildLimits => projects.settings.buildLimits();
   const projectOf = (threadId: string): string | undefined => {
     const projection = threads.projection();
     const thread = projection.thread(threadId);
@@ -190,7 +185,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
     integration: () => featureMerge.service,
     projects: () => projects.service(),
-    buildLimits: buildLimits.limits,
+    buildLimits,
     projectOf,
   });
   // `detectedEnabledExtensions` reads the projects service per call; it exists after `routes`.
@@ -209,6 +204,8 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     enabledExtensions,
   });
   const features = [
+    // First: holds every `/api` request until the first project settings load completed.
+    projects.settingsGate,
     modelsFeature,
     driver,
     threads,
@@ -222,9 +219,9 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     runs,
     createStatusFeature({
       runs,
-      limits: buildLimits.limits,
+      limits: buildLimits,
       projectOf,
-      projects: () => projects.service(),
+      settings: projects.settings,
     }),
     next,
     createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
@@ -242,6 +239,7 @@ export function composeFeatures({ homeDir = homedir() }: { homeDir?: string } = 
     projects,
     featureMerge: featureMerge.service,
     driverWake: driver.wake,
+    buildLimits,
   };
 }
 

@@ -19,6 +19,7 @@ import {
   type StopAllProjectResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import type { Project, ProjectNeedsYou } from "@pi-canopy/shared/projects/project";
+import type { Logger } from "pino";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -34,6 +35,7 @@ import {
   stopAll,
 } from "./live-work";
 import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
+import { createSettingsSnapshot, type SettingsReader } from "./settings-snapshot/settings-snapshot";
 
 function badRequest(error: z.core.$ZodError): Response {
   const issue = error.issues[0];
@@ -55,6 +57,16 @@ export type ProjectsFeature = ServerFeature & {
   needsYou(): ProjectNeedsYou[];
   /** F28: how many legacy roots the startup migration assigned to a project. */
   legacyRootsAssigned(): Promise<number>;
+  /**
+   * The project and global settings, read synchronously (F49, F53, FR-Q1, FR-Q2). Every settings
+   * or registry write resolves only after this reader shows it.
+   */
+  readonly settings: SettingsReader;
+  /**
+   * List it first: its `/api` middleware holds every request until the first settings load (made in
+   * this feature's `routes`) completed, so no route serves the defaults of an empty snapshot.
+   */
+  readonly settingsGate: ServerFeature;
 };
 
 export function createProjectsFeature({
@@ -73,13 +85,27 @@ export function createProjectsFeature({
 }): ProjectsFeature {
   let service: ProjectService | undefined;
   let legacy: Promise<number> = Promise.resolve(0);
+  let logger: Logger | undefined;
   function ready(): ProjectService {
     if (service === undefined) throw new Error("projects service is not ready");
     return service;
   }
+  const snapshot = createSettingsSnapshot({ source: ready, log: () => logger });
+  /** The first load, started in `routes`. */
+  let firstLoad: Promise<void> | undefined;
   return {
     name: "projects",
     service: ready,
+    settings: snapshot,
+    settingsGate: {
+      name: "projects-settings-gate",
+      routes({ api }) {
+        api.use(async (_c, next) => {
+          await firstLoad;
+          await next();
+        });
+      },
+    },
     legacyRootsAssigned: () => legacy,
     needsYou() {
       const counts = needsYouByProject(threads.projection());
@@ -88,11 +114,15 @@ export function createProjectsFeature({
         .map((project) => ({ projectId: project.id, needsYou: counts.get(project.id) ?? 0 }));
     },
     routes({ api, harness, paths, log }) {
+      logger = log;
       const projects = createProjectService({
         harness,
         context: BACKGROUND_CONTEXT,
         paths,
         log,
+        // F53 write-through. Settings files edited by hand are not seen: a file watcher would
+        // call `snapshot.refresh()` too.
+        afterChange: () => snapshot.refresh(),
         rootProject: (rootId) => threads.projection().thread(rootId)?.doc.projectId,
         projectThreads: (projectId) => projectThreads(threads.projection(), projectId),
         heads: () =>
@@ -102,6 +132,7 @@ export function createProjectsFeature({
             .filter((thread) => thread.id === thread.doc.rootId),
       });
       service = projects;
+      firstLoad = snapshot.refresh();
       // F28: once the projection has scanned, assign roots from before projects to a project.
       legacy = threads
         .projection()

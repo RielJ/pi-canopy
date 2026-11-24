@@ -40,7 +40,6 @@ beforeEach(async () => {
     projection: built,
     models: provider.models,
     row: (thread) => chatListItem(built, thread, defaults),
-    settled: () => Promise.resolve(),
     context: ctx,
   });
 });

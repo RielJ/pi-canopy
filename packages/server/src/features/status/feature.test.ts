@@ -7,7 +7,11 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
-import { GlobalSettingsSchema, ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
+import {
+  effectiveDefaultModel,
+  GlobalSettingsSchema,
+  ProjectSettingsSchema,
+} from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema } from "@pi-canopy/shared/projects/status-view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -175,10 +179,13 @@ describe("GET /status", { timeout: 30_000 }, () => {
         createStatusFeature({
           runs,
           build: async () => ({ commit: "abc1234", env: "dev" }),
-          projects: () => ({
-            projectSettings: async (id) => own.get(id),
-            globalSettings: async () => global,
-          }),
+          settings: {
+            defaultModel: (id) =>
+              effectiveDefaultModel({
+                global,
+                project: (id === undefined ? undefined : own.get(id)) ?? {},
+              }) ?? undefined,
+          },
         }),
       ],
     });

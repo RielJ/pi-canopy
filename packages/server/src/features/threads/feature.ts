@@ -84,11 +84,6 @@ export type ThreadsFeature = ServerFeature & {
    * Undefined for an unknown or deleted thread. Available from `routes` on, like `projection`.
    */
   settings(threadId: string): RunSettingsView | undefined;
-  /**
-   * Resolves once `settings` reflects every project and global settings change seen so far (the
-   * default models are a snapshot of files). Await it before `settings` on a request path.
-   */
-  settingsSettled(): Promise<void>;
   /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
   plans(): PlanStore;
   branches(): BranchService;
@@ -206,8 +201,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     base: () => globalSettings(),
     defaultModels: options.defaultModels,
   });
-  const settingsSettled = (): Promise<void> =>
-    options.defaultModels?.settled() ?? Promise.resolve();
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
   let completionWatch: { stop(): void } | undefined;
@@ -261,7 +254,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
       return effectiveSettings(projection, thread, defaults);
     },
-    settingsSettled,
     plans() {
       if (planStore === undefined) throw new Error("threads plan store is not built yet");
       return planStore;
@@ -386,7 +378,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ),
         async (c) => {
           await built.ready();
-          await settingsSettled();
           const query = c.req.valid("query");
           return c.json({
             threads: listThreads(built, query, defaults),
@@ -620,7 +611,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         projection: built,
         models,
         row: (thread) => chatListItem(built, thread, defaults),
-        settled: settingsSettled,
         context,
       });
       registerTagRoutes({ api, updates, invalid: badRequest });

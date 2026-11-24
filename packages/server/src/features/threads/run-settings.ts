@@ -13,14 +13,12 @@ import type { ProjectedThread, ThreadProjection } from "./views/projection";
 export type RunSettingsDefaults = (projectId: string | undefined) => RunSettingsView;
 
 /**
- * A synchronous reader of the project and global default models (F49). The settings live in files
- * read asynchronously, so a reader keeps a snapshot; `settled` resolves once the snapshot reflects
- * every settings change seen so far. Async callers await it before they read.
+ * A synchronous reader of the project and global default models (F49). The projects feature's
+ * settings snapshot implements it; a settings save resolves only once the snapshot shows it.
  */
 export type DefaultModels = {
   /** The project's default, else the global default; undefined when neither is set. */
   model(projectId: string | undefined): ModelRef | undefined;
-  settled(): Promise<void>;
 };
 
 /** `base` with its model replaced by `defaults`' model for the project, when there is one. */
