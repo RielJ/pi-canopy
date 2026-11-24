@@ -10,6 +10,7 @@ import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { defaultModelsPaths } from "@/features/models/paths";
 import { createFilesFeature } from "@/features/files/feature";
+import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createRunsFeature } from "@/features/runs/feature";
@@ -52,6 +53,7 @@ export async function runServer({
   const network = await loadNetworkConfig({ paths });
   const threads = createThreadsFeature();
   const next = createNextFeature({ threads });
+  const runs = createRunsFeature({ threads });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -61,10 +63,11 @@ export async function runServer({
       modelsFeature,
       threads,
       createPlansFeature({ threads }),
-      createRunsFeature({ threads }),
+      runs,
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),
       createFilesFeature({ threads }),
+      createImproveFeature({ threads, runs }),
     ],
     log,
     ...(providers === undefined ? {} : { providers }),

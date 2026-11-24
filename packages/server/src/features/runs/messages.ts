@@ -7,6 +7,14 @@
  *   `requestId` returns the existing submission"), so a retried request adds nothing. `submit`
  *   resolves on durable admission, not when the run ends. Discuss runs are not queued by
  *   pi-canopy (FR-20); input to a busy conversation waits in its own `pi.inbox` as a follow-up.
+ * - Busy (FR-22a): `whenBusy` `steer` and `followUp` pass through to the submit draft's `whenBusy`
+ *   (`dist/harness/types.d.ts:43`): a steer joins the run after its current tool round, a follow-up
+ *   starts the next run. `interrupt` aborts first, then submits as a follow-up under the same
+ *   `requestId`. The abort is skipped when that `requestId` was already admitted
+ *   (`Tx.submissionByRequest`, `dist/types.d.ts:959`), so a retried interrupt neither aborts the
+ *   run it started nor sends twice. An idle conversation starts a run whatever `whenBusy` says. The
+ *   HTTP route reads an absent `whenBusy` as `steer`; internal callers that pass none (the
+ *   side-quest brief, Improve's first message) keep Durable's default, a follow-up.
  * - Abort: `Conversation.abort()` (`dist/harness/types.d.ts:917-921`) withdraws queued inputs,
  *   aborts the run, and resolves once the conversation is idle.
  * - First message: `POST /roots` stores it in `PendingFirstMessages`. It is admitted and the member
@@ -35,6 +43,7 @@ import {
 import { fitImages } from "@earendil-works/pi-durable/images/fit";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
+import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
@@ -48,6 +57,8 @@ export type SendInput = {
   readonly images?: readonly ImageAttachment[];
   /** W5.2: start a draft whose dependencies are not Done. */
   readonly startAnyway?: boolean;
+  /** FR-22a: what a send to a busy conversation does. Absent: Durable's default, a follow-up. */
+  readonly whenBusy?: WhenBusy;
 };
 
 export type SendResult =
@@ -207,14 +218,24 @@ export function createMessageService({
     async send(threadId, input, within) {
       const found = await target(threadId, input.startAnyway === true);
       if (found.kind !== "ok") return found;
-      const draft = await content(found.conversation, input);
-      await submitWithSettings(threadId, found.conversation, async (tx) => {
+      const { conversation } = found;
+      const draft = await content(conversation, input);
+      if (input.whenBusy === "interrupt") {
+        const seen = await harness.commit(
+          (tx) => tx.submissionByRequest(conversation.id, input.requestId),
+          context,
+        );
+        if (seen === undefined) await conversation.abort(context);
+      }
+      const whenBusy = input.whenBusy === "interrupt" ? "followUp" : input.whenBusy;
+      await submitWithSettings(threadId, conversation, async (tx) => {
         await activateInTx(tx, found.thread);
-        await within?.(tx, found.conversation);
-        await found.conversation.submit(tx, {
+        await within?.(tx, conversation);
+        await conversation.submit(tx, {
           type: "input",
           content: draft,
           requestId: input.requestId,
+          ...(whenBusy === undefined ? {} : { whenBusy }),
         });
       });
       return { kind: "accepted" };

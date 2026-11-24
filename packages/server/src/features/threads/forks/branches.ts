@@ -62,6 +62,11 @@ export type SideQuestInput = {
   readonly instruction?: string;
   /** The quest's mode; without it the quest discusses. */
   readonly mode?: ThreadMode;
+  /**
+   * The quest's brief as given (W13.3 Improve). Without it the parent agent writes one
+   * (`side-quest-briefs.ts`); with it no writer runs.
+   */
+  readonly brief?: string;
 };
 
 export type AddBranchInput = {
@@ -296,7 +301,7 @@ export function createBranchService({
                 title: input.title,
                 forkGroupId,
                 anchorEntryId: null,
-                brief: null,
+                brief: input.brief ?? null,
                 mode: input.mode ?? "discuss",
                 lifecycle: "draft",
                 dependsOn: [],
@@ -304,6 +309,7 @@ export function createBranchService({
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
+          if (input.brief !== undefined) return;
           await tx.doc(SideQuestBriefs, branchId, {
             parentId: parent.thread.id,
             title: input.title,

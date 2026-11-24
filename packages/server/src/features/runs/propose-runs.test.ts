@@ -224,9 +224,14 @@ describe("canopy_context siblings (FR-19)", () => {
     expect(sent.status).toBe(202);
     await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
     const system = canopyContext(provider.requests[1]!.messages);
-    expect(system).toContain(
-      'Fork-group siblings:\n- "Right" (Done) — Right is better.\n- "Up" (Dropped)',
-    );
-    expect(system).not.toContain('"Left" (');
+    const listed =
+      /Fork-group siblings:\n- "Right" \(thread:(\S+), Done\) — Right is better\.\n- "Up" \(thread:(\S+), Dropped\)/.exec(
+        system,
+      );
+    expect(listed).not.toBeNull();
+    // Short ids (W12.5): a prefix of each thread's id.
+    expect(right!.startsWith(listed![1]!)).toBe(true);
+    expect(up!.startsWith(listed![2]!)).toBe(true);
+    expect(system).not.toContain('- "Left" (');
   });
 });
