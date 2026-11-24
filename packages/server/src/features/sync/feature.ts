@@ -46,6 +46,8 @@ import { planViews } from "@/features/plans/plan-views";
 import { forkGroupViews } from "@/features/threads/forks/fork-views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import type { NextFeature, NextSource } from "@/features/next/feature";
+import type { NextRow } from "@pi-canopy/shared/api/views";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
@@ -59,6 +61,8 @@ export const DEFAULT_CLOSE_GRACE_MS = 1_000;
 
 export type SyncFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection" | "plans">;
+  /** When set, graph subscriptions also get `next.rows` (W11.2). */
+  readonly next?: Pick<NextFeature, "source">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -89,6 +93,9 @@ type GraphSub = {
   readonly topic: GraphTopic;
   /** What this client was last sent; the next patch is the diff from it. */
   sent: Graph | undefined;
+  /** The JSON of the last `next.rows` sent, and the number of the newest rows read started. */
+  nextSent: string | undefined;
+  nextSeq: number;
 };
 
 type Client = {
@@ -166,8 +173,10 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         for (const cookie of pendingCookies.get(req) ?? []) headers.push(`Set-Cookie: ${cookie}`);
       });
 
+      const next = options.next?.source();
       const hub = createHub({
         projection,
+        next,
         plans,
         harness,
         auth,
@@ -215,9 +224,11 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         hub.threadSubsChanged();
       });
       const unsubscribePlans = plans.subscribe(() => hub.threadSubsChanged());
+      const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
       const unsubscribe = () => {
         unsubscribeProjection();
         unsubscribePlans();
+        unsubscribeNext?.();
       };
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
@@ -241,6 +252,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 
 function createHub({
   projection,
+  next,
   plans,
   harness,
   auth,
@@ -250,6 +262,7 @@ function createHub({
   clients,
 }: {
   projection: ThreadProjection;
+  next: NextSource | undefined;
   plans: PlanStore;
   harness: Harness;
   auth: CanopyAuth;
@@ -261,6 +274,9 @@ function createHub({
   const context = BACKGROUND_CONTEXT;
   let graphFlush: NodeJS.Immediate | undefined;
   let forksFlush: NodeJS.Immediate | undefined;
+  let nextFlush: NodeJS.Immediate | undefined;
+  /** Bumped on every rows change, so a subscribe can tell its first read went stale. */
+  let nextVersion = 0;
 
   function send(client: Client, message: ServerMessage): void {
     if (client.ws.readyState !== client.ws.OPEN) return;
@@ -397,9 +413,58 @@ function createHub({
   async function subscribeGraph(client: Client, topic: GraphTopic): Promise<void> {
     await projection.ready();
     const key = subKey(topic);
-    const sub: GraphSub = { kind: "graph", topic, sent: undefined };
+    const sub: GraphSub = {
+      kind: "graph",
+      topic,
+      sent: undefined,
+      nextSent: undefined,
+      nextSeq: 0,
+    };
+    // Read the rows first so `next.rows` goes out right after the reset patch, in the same turn.
+    const seq = ++sub.nextSeq;
+    const version = nextVersion;
+    const rows = await next?.rows(topic.rootId);
     client.subs.set(key, sub);
     flushGraphSub(client, sub, buildGraph(projection, graphOptions));
+    if (rows !== undefined) sendNextRows(client, sub, seq, rows);
+    // The rows changed while they were read, before this sub could hear about it: read again.
+    if (nextVersion !== version) nextChanged();
+  }
+
+  /** Re-reads the rows for every graph sub on the next turn (one read per scope). */
+  function nextChanged(): void {
+    nextVersion += 1;
+    if (next === undefined || nextFlush !== undefined) return;
+    nextFlush = setImmediate(() => {
+      nextFlush = undefined;
+      const reads = new Map<string, Promise<NextRow[]>>();
+      for (const client of clients) {
+        for (const sub of client.subs.values()) {
+          if (sub.kind !== "graph" || sub.sent === undefined) continue;
+          const scope = sub.topic.rootId ?? "*";
+          let read = reads.get(scope);
+          if (read === undefined) {
+            read = next.rows(sub.topic.rootId);
+            reads.set(scope, read);
+          }
+          const seq = ++sub.nextSeq;
+          read.then(
+            (rows) => sendNextRows(client, sub, seq, rows),
+            (err: unknown) => log.error({ err, topic: sub.topic }, "next rows failed"),
+          );
+        }
+      }
+    });
+  }
+
+  /** Sends `rows` unless a newer read started since `seq` or they equal what was last sent. */
+  function sendNextRows(client: Client, sub: GraphSub, seq: number, rows: NextRow[]): void {
+    if (seq !== sub.nextSeq) return;
+    const json = JSON.stringify(rows);
+    if (json === sub.nextSent) return;
+    sub.nextSent = json;
+    const { rootId } = sub.topic;
+    send(client, { type: "next.rows", ...(rootId === undefined ? {} : { rootId }), rows });
   }
 
   function flushGraphSub(client: Client, sub: GraphSub, graph: Graph): void {
@@ -490,6 +555,8 @@ function createHub({
       });
     },
 
+    nextChanged,
+
     /** Fork groups or plans may have changed: re-send each thread sub's lists that differ. */
     threadSubsChanged(): void {
       if (forksFlush !== undefined) return;
@@ -521,6 +588,7 @@ function createHub({
 
     async closeAll(graceMs: number): Promise<void> {
       if (graphFlush !== undefined) clearImmediate(graphFlush);
+      if (nextFlush !== undefined) clearImmediate(nextFlush);
       if (forksFlush !== undefined) clearImmediate(forksFlush);
       const sockets = [...clients].map((client) => client.ws);
       const closed = sockets.map(
