@@ -80,9 +80,19 @@ function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () 
 }
 
 /**
- * The plan's thread parents by title: the root's live graph first, then the thread list for a
- * parent the graph lacks. Outside a root route (the Improve chat) the graph is the plan thread's
- * own, so without the list every parent read "another thread" (F48).
+ * A thread parent the plan stored no title for (F48): plans proposed before the server stored
+ * the parent's title. Only these need the live graph or the thread list.
+ */
+function untitledThreadParent(branch: PendingPlanView["branches"][number]): string | undefined {
+  return branch.parent?.kind === "thread" && branch.parent.title === undefined
+    ? branch.parent.threadId
+    : undefined;
+}
+
+/**
+ * The plan's untitled thread parents by title: the root's live graph first, then the thread list
+ * for a parent the graph lacks. Outside a root route (the Improve chat) the graph is the plan
+ * thread's own, so without the list every such parent read "another thread" (F48).
  */
 function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {
   const { rootId = plan.threadId } = useParams({ strict: false });
@@ -91,11 +101,10 @@ function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {
   return useMemo(() => {
     const named = new Set(live.map((thread) => thread.id));
     const missing = new Set(
-      plan.branches.flatMap((branch) =>
-        branch.parent?.kind === "thread" && !named.has(branch.parent.threadId)
-          ? [branch.parent.threadId]
-          : [],
-      ),
+      plan.branches.flatMap((branch) => {
+        const threadId = untitledThreadParent(branch);
+        return threadId === undefined || named.has(threadId) ? [] : [threadId];
+      }),
     );
     if (missing.size === 0 || listed === undefined) return live;
     const fromList = listed
@@ -126,14 +135,14 @@ function PendingCardWithThreadParents({
 /**
  * The plan card with its actions: Launch, Edit plan and Discard while pending; Restore once
  * discarded. Edit plan swaps the branch list for the editor until Save or Cancel. Only a plan
- * with a thread parent subscribes to the root's graph for thread titles.
+ * with a thread parent it stored no title for subscribes to the root's graph for thread titles.
  */
 export function PlanCardWithActions({ plan }: { plan: PlanView }) {
   const [editing, setEditing] = useState(false);
   switch (plan.state) {
     case "pending":
       if (editing) return <PlanEditorCard plan={plan} onClose={() => setEditing(false)} />;
-      return plan.branches.some((branch) => branch.parent?.kind === "thread") ? (
+      return plan.branches.some((branch) => untitledThreadParent(branch) !== undefined) ? (
         <PendingCardWithThreadParents plan={plan} onEdit={() => setEditing(true)} />
       ) : (
         <PlanCard
