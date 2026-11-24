@@ -123,7 +123,7 @@ export function createDriverWake({
   context,
   log,
 }: {
-  harness: Pick<Harness, "commit" | "conversation">;
+  harness: Pick<Harness, "commit" | "conversation" | "snapshot">;
   projection: ThreadProjection;
   waveCap: WaveCap;
   context: Context;
@@ -260,10 +260,12 @@ export function createDriverWake({
         if (change.kind === "upsert") consider(change.threadId);
       });
       for (const thread of projection.threads()) {
-        if (thread.doc.featureRootId !== undefined && isDriver(projection, thread.id)) {
-          // A wake a restart cut off: `wake` finds `pending` in the doc.
-          awake.add(thread.id);
-        }
+        if (thread.doc.featureRootId === undefined || !isDriver(projection, thread.id)) continue;
+        if (thread.doc.autoWake === false) continue;
+        // F44: only a wake a restart cut off (`pending` stored) reads awake; an idle driver
+        // with nothing pending can be deleted at once.
+        const stored = await harness.snapshot(DriverWakeDocs, thread.id, context);
+        if (stored?.pending === true) awake.add(thread.id);
       }
       for (const thread of projection.threads()) consider(thread.id);
     },

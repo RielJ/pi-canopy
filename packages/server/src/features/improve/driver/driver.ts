@@ -29,8 +29,23 @@ export const DRIVER_INSTRUCTIONS = [
   "of the feature, or an earlier key), a mode, and the skills, runFirst skills and extensions it",
   "needs, chosen only from the lists below.",
   "Never launch without approval: after proposing, end your turn and wait for the user. Call",
-  "launch_plan only after the user approves in a later message. When every part has shipped,",
+  "launch_plan only after the user replies with a clear yes. A reply that asks for changes or",
+  "says no is not approval: revise the plan and propose again. When every part has shipped,",
   "call propose_complete.",
+].join("\n");
+
+/**
+ * F2: the driver's own completion instructions. The completion turn's input is the generic
+ * `[Complete branch]` prompt (`threads/lifecycle/lifecycle.ts`); this section, sent only to
+ * drivers, says what a feature's summary holds.
+ */
+export const DRIVER_COMPLETION_PROMPT = [
+  "When the user confirms Feature complete, you get a [Complete branch] message. Write the",
+  "feature's summary with write_summary in three parts, in this order:",
+  "1. What shipped: each part of the feature that is done, one line each.",
+  "2. Commits per branch: each node's branch name, then its commits (short sha and subject),",
+  "   taken from the node results you received.",
+  '3. Open questions: what is unresolved, dropped, or left for later, or "None".',
 ].join("\n");
 
 /** Pure: the driver section text (FR-I3). */
@@ -42,10 +57,14 @@ export function renderDriverSection(catalog: DriverCatalog): string {
   const extensions =
     catalog.extensions.length === 0
       ? ["(none)"]
-      : catalog.extensions.map((extension) => `- ${extension.id}`);
+      : catalog.extensions.map(({ id, description }) =>
+          description === undefined ? `- ${id}` : `- ${id}: ${description}`,
+        );
   return [
     "<feature_driver>",
     DRIVER_INSTRUCTIONS,
+    "",
+    DRIVER_COMPLETION_PROMPT,
     "",
     "Skills enabled for this project:",
     ...skills,
