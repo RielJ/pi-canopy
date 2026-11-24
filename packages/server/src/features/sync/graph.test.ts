@@ -3,8 +3,8 @@ import type { ConversationId, ModelRef } from "@earendil-works/pi-durable";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
-import { IDLE_RUNTIME } from "@/features/threads/derive-status";
-import type { ProjectedThread, ThreadProjection } from "@/features/threads/projection";
+import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { buildGraph, diffGraph, EMPTY_GRAPH, scopeGraph } from "./graph";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {

@@ -17,8 +17,8 @@ import {
   type PulledSummaryEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { KnownThread, LifecycleOutcome, ParentHandle } from "./lifecycle";
-import type { ThreadProjection } from "./projection";
-import { ThreadDocs } from "./thread-docs";
+import type { ThreadProjection } from "../views/projection";
+import { ThreadDocs } from "../thread-docs";
 
 export type PullResult =
   | LifecycleOutcome

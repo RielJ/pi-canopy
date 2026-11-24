@@ -22,7 +22,7 @@ import {
 import { BuildQueue } from "@/features/build/queue";
 import { buildLocation } from "@/features/build/naming";
 import { ensureWorktree } from "@/features/build/worktrees";
-import { COMPLETION_PROMPT } from "@/features/threads/lifecycle";
+import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
 import { Completions, ThreadDocs } from "@/features/threads/thread-docs";
 import { BUILD_EXTENSION } from "./build-tools";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";

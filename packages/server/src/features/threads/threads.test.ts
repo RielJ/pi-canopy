@@ -19,7 +19,7 @@ import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "./feature";
-import { createThreadProjection, type ProjectionChange } from "./projection";
+import { createThreadProjection, type ProjectionChange } from "./views/projection";
 import { resolveRepo } from "./repo";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
 import { PendingFirstMessages, ThreadDocs } from "./thread-docs";

@@ -12,7 +12,7 @@
  * - `split_threads` takes `propose_threads` arguments and creates the drafts for the writer's
  *   parent through `ProposeThreads`, with the request's `execution`, and its `mode` over each
  *   proposal's own when set, and only while the split still runs on its group.
- * - Cancel: Cancel fork on the group stops the split (`stopSplit` in `lifecycle.ts`): the job turns
+ * - Cancel: Cancel fork on the group stops the split (`stopSplit` in `lifecycle/lifecycle.ts`): the job turns
  *   `cancelled`, its writer is aborted, and no draft or failure is left behind.
  */
 import type { Context } from "@earendil-works/chord/context";
@@ -35,9 +35,9 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { parseEntryId } from "./branches";
 import { ensureOpenGroup } from "./fork-groups";
-import type { ProjectedThread, ThreadProjection } from "./projection";
+import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import type { ProposeThreads } from "./propose-threads";
-import { ForksDocs, type SplitJobDoc, SplitJobs, SplitWriters } from "./thread-docs";
+import { ForksDocs, type SplitJobDoc, SplitJobs, SplitWriters } from "../thread-docs";
 
 /** First line of the input that asks the splitter for proposals (W10.4). */
 export const SPLIT_HEADER = "[Split into threads]";

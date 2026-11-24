@@ -33,8 +33,8 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
-import type { ThreadProjection } from "./projection";
-import { BranchRequests } from "./thread-docs";
+import type { ThreadProjection } from "../views/projection";
+import { BranchRequests } from "../thread-docs";
 
 /** A branch of the open group as the planner sees it. */
 export type ExistingSibling = DependencyNode & { readonly title: string };

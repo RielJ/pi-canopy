@@ -20,7 +20,7 @@ import {
   createScriptedProvider,
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
-import { SIDE_QUEST_BRIEF_HEADER } from "@/features/threads/side-quest-briefs";
+import { SIDE_QUEST_BRIEF_HEADER } from "@/features/threads/forks/side-quest-briefs";
 import { SideQuestBriefs } from "@/features/threads/thread-docs";
 import { CANOPY_CONTEXT_SECTION_KEY } from "./canopy-context";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";

@@ -4,7 +4,7 @@ import {
   isSettledLifecycle,
 } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import type { ForkGroupProgress } from "./derive-status";
+import type { ForkGroupProgress } from "../lifecycle/derive-status";
 
 /**
  * A branch counts as settled when it is completed or dropped (`isSettledLifecycle`). A deleted or

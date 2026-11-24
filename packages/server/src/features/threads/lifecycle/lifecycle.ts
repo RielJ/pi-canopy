@@ -37,14 +37,14 @@ import {
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
-import { branchesToCancel, shouldSettle } from "./fork-groups";
+import { branchesToCancel, shouldSettle } from "../forks/fork-groups";
 import {
   type CompletionFailureDoc,
   Completions,
   ForksDocs,
   SplitJobs,
   ThreadDocs,
-} from "./thread-docs";
+} from "../thread-docs";
 
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {

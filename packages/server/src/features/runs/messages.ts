@@ -39,7 +39,7 @@ import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { PendingFirstMessages } from "@/features/threads/thread-docs";
-import type { ProjectedThread, ThreadProjection } from "@/features/threads/projection";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { activateInTx, type SendBlocker, sendBlocker } from "./activation";
 
 export type SendInput = {

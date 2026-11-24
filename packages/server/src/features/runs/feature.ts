@@ -38,7 +38,7 @@ import { DEFAULT_BUILD_CAP } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
-import type { ThreadProjection } from "@/features/threads/projection";
+import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { createAskUserTool } from "./ask-user";

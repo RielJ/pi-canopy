@@ -14,10 +14,10 @@ import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createBranchService } from "./branches";
-import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import { createThreadsFeature, type ThreadsFeature } from "../feature";
 import { ensureOpenGroup } from "./fork-groups";
-import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
-import { BranchRequests, ForksDocs, SideQuestBriefs } from "./thread-docs";
+import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "../testing";
+import { BranchRequests, ForksDocs, SideQuestBriefs } from "../thread-docs";
 
 const ctx = BACKGROUND_CONTEXT;
 let dir: string;

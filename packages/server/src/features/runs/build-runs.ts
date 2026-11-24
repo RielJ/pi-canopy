@@ -67,8 +67,8 @@ import {
 } from "@/features/build/scheduler";
 import { ensureWorktree, recordBuildResult, removeWorktree } from "@/features/build/worktrees";
 import { buildDiff, isAncestor } from "@/features/build/history";
-import { isRetired, type ThreadRuntime } from "@/features/threads/derive-status";
-import type { ThreadProjection } from "@/features/threads/projection";
+import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
+import type { ThreadProjection } from "@/features/threads/views/projection";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { sendBlocker } from "./activation";

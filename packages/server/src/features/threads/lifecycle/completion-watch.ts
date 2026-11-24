@@ -17,7 +17,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness, SubmissionRecord } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 import type { LifecycleService } from "./lifecycle-service";
-import { Completions } from "./thread-docs";
+import { Completions } from "../thread-docs";
 
 /** The settled completion candidate in a submission change, or undefined. */
 function settledInput(

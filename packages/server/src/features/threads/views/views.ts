@@ -3,7 +3,7 @@ import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
-import { effectiveSettings } from "./run-settings";
+import { effectiveSettings } from "../run-settings";
 
 function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;

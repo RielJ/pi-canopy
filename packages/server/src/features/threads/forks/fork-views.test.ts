@@ -3,9 +3,9 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { describe, expect, it } from "vitest";
-import { IDLE_RUNTIME } from "./derive-status";
+import { IDLE_RUNTIME } from "../lifecycle/derive-status";
 import { forkGroupViews } from "./fork-views";
-import type { ProjectedThread } from "./projection";
+import type { ProjectedThread } from "../views/projection";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
   return {

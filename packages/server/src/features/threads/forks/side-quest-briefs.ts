@@ -30,8 +30,8 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
-import type { ThreadProjection } from "./projection";
-import { type SideQuestBriefDoc, SideQuestBriefs, ThreadDocs } from "./thread-docs";
+import type { ThreadProjection } from "../views/projection";
+import { type SideQuestBriefDoc, SideQuestBriefs, ThreadDocs } from "../thread-docs";
 
 /** First line of the input that asks the parent agent for a side quest's brief (W4.2). */
 export const SIDE_QUEST_BRIEF_HEADER = "[Write side-quest brief]";
