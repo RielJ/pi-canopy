@@ -7,6 +7,8 @@ import { homedir } from "node:os";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
 import {
+  type AckResponse,
+  type ApiError,
   apiRoutes,
   type BrowseFsResponse,
   type GitInitResponse,
@@ -14,6 +16,7 @@ import {
   type ListProjectsResponse,
   type ProjectResponse,
   type ProjectSettingsResponse,
+  type StopAllProjectResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import type { Project, ProjectNeedsYou } from "@pi-canopy/shared/projects/project";
 import type { z } from "zod";
@@ -22,6 +25,14 @@ import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { needsYouByProject } from "@/features/threads/views/views";
 import { browseFs, gitInit } from "./fs-browse";
+import {
+  type IsDriverAwake,
+  liveThreads,
+  NO_DRIVER_AWAKE,
+  type ProjectWork,
+  projectThreads,
+  stopAll,
+} from "./live-work";
 import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -46,8 +57,17 @@ export type ProjectsFeature = ServerFeature & {
 
 export function createProjectsFeature({
   threads,
+  work,
+  isDriverAwake = NO_DRIVER_AWAKE,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
+  /**
+   * Stop all (FR-P6) stops threads through it. Read per request, so it may name a feature created
+   * after this one. Absent: no runs feature, so nothing runs and Stop all stops nothing.
+   */
+  work?: () => ProjectWork;
+  /** FR-P6 "a driver is awake" blocks Remove. Wave 2 (drivers) wires it; default: never awake. */
+  isDriverAwake?: IsDriverAwake;
 }): ProjectsFeature {
   let service: ProjectService | undefined;
   function ready(): ProjectService {
@@ -70,6 +90,7 @@ export function createProjectsFeature({
         paths,
         log,
         rootProject: (rootId) => threads.projection().thread(rootId)?.doc.projectId,
+        projectThreads: (projectId) => projectThreads(threads.projection(), projectId),
       });
       service = projects;
 
@@ -117,6 +138,64 @@ export function createProjectsFeature({
         zValidator("param", apiRoutes.updateProject.params, invalid),
         zValidator("json", apiRoutes.updateProject.body, invalid),
         async (c) => respond(await projects.update(c.req.valid("param").id, c.req.valid("json"))),
+      );
+
+      api.delete(
+        apiRoutes.removeProject.path,
+        zValidator("param", apiRoutes.removeProject.params, invalid),
+        zValidator("json", apiRoutes.removeProject.body, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await projects.ready();
+          const project = projects.get(id);
+          if (project === undefined)
+            return respond({ kind: "not_found", message: `No project ${id}` });
+          if (project.removedAt === undefined) {
+            const projection = threads.projection();
+            const live = liveThreads({ projection, projectId: id, isDriverAwake });
+            if (live.length > 0) {
+              return Response.json(
+                {
+                  error: {
+                    code: "project_busy",
+                    message: `${project.name} has live work. Stop it before you remove the project.`,
+                    liveThreads: live,
+                  },
+                } satisfies ApiError,
+                { status: 409 },
+              );
+            }
+          }
+          const result = await projects.setRemoved(id, true);
+          if (result.kind !== "ok") return respond(result);
+          return c.json({ ok: true } satisfies AckResponse);
+        },
+      );
+
+      api.post(
+        apiRoutes.stopAllProject.path,
+        zValidator("param", apiRoutes.stopAllProject.params, invalid),
+        zValidator("json", apiRoutes.stopAllProject.body, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await projects.ready();
+          const project = projects.get(id);
+          if (project === undefined || project.removedAt !== undefined) {
+            return respond({ kind: "not_found", message: `No project ${id}` });
+          }
+          const stopper = work?.();
+          const stopped =
+            stopper === undefined
+              ? { aborted: [], dequeued: [] }
+              : await stopAll({
+                  projection: threads.projection(),
+                  projectId: id,
+                  work: stopper,
+                  onFailure: (threadId, result) =>
+                    log.warn({ threadId, result }, "stop all: could not stop a thread"),
+                });
+          return c.json({ ok: true, ...stopped } satisfies StopAllProjectResponse);
+        },
       );
 
       api.get(

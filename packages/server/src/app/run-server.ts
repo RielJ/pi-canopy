@@ -58,7 +58,8 @@ export async function runServer({
   const network = await loadNetworkConfig({ paths });
   // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
   const threads = createThreadsFeature({ projects: () => projects.service() });
-  const projects = createProjectsFeature({ threads });
+  // Stop all (FR-P6) stops threads through runs, which is created below; the thunk runs per request.
+  const projects = createProjectsFeature({ threads, work: () => runs });
   const next = createNextFeature({ threads });
   // The projects service is created in `routes`; these callbacks run per request, after start.
   const skills = createSkillsFeature({

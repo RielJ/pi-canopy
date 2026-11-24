@@ -12,15 +12,19 @@ import {
 } from "@/features/threads/feature";
 import { createTestRepo, type TestRepo } from "@/features/threads/testing";
 import { createProjectsFeature, type ProjectsFeature } from "../feature";
+import type { IsDriverAwake, ProjectWork } from "../live-work";
 import type { ProjectService } from "../project-service";
 
 /** The threads and projects features, wired as `run-server.ts` wires them. */
-export function createScopedThreads(options: Omit<ThreadsFeatureOptions, "projects"> = {}): {
+export function createScopedThreads(
+  options: Omit<ThreadsFeatureOptions, "projects"> = {},
+  projectOptions: { work?: () => ProjectWork; isDriverAwake?: IsDriverAwake } = {},
+): {
   threads: ThreadsFeature;
   projects: ProjectsFeature;
 } {
   const threads = createThreadsFeature({ ...options, projects: () => projects.service() });
-  const projects = createProjectsFeature({ threads });
+  const projects = createProjectsFeature({ threads, ...projectOptions });
   return { threads, projects };
 }
 

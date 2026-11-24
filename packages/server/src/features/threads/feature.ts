@@ -52,6 +52,7 @@ import {
   type ProposeThreads,
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
+import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
 import { checkRootProject, createRootService, type RootProjects } from "./roots";
 import {
   createSplitService,
@@ -96,7 +97,7 @@ export type ThreadsFeatureOptions = {
    * from the projects feature. When absent, roots are created without a project: only test
    * servers composed without the projects feature do that.
    */
-  readonly projects?: () => RootProjects;
+  readonly projects?: () => RootProjects & ProjectPaths;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -319,6 +320,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       branchService = branches;
       planStore = createPlanStore({ harness, context });
       proposePlan = createProposePlan({ projection: built, plans: planStore });
+      // §8: registered before the runs feature serves sends, so a missing folder refuses them.
+      refuseSendsWhilePathMissing({ api, projection: built, projects: () => options.projects?.() });
 
       api.get(
         apiRoutes.listRoots.path,

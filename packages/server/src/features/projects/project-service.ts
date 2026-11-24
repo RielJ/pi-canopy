@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, join, resolve, sep } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { AddProjectRequest, UpdateProjectRequest } from "@pi-canopy/shared/api/endpoints";
 import type { Project, ProjectView } from "@pi-canopy/shared/projects/project";
 import {
@@ -21,13 +21,15 @@ import {
   ProjectSettingsSchema,
 } from "@pi-canopy/shared/projects/settings";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import writeFileAtomic from "write-file-atomic";
 import { readGlobalSettings, type ServerPaths, writeGlobalSettings } from "@/app/config";
 import { readHead, resolveRepo } from "@/features/threads/repo";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isInside } from "./fs-browse";
-import { ProjectsDocs } from "./project-docs";
+import { type ProjectsDoc, ProjectsDocs } from "./project-docs";
 
 /** Project settings merged over the global ones (FR-P8, FR-S2, FR-E2, FR-Q2). */
 export type EffectiveSettings = {
@@ -67,7 +69,11 @@ export type ProjectService = {
   putGlobalSettings(settings: GlobalSettings): Promise<GlobalSettings>;
   add(input: AddProjectRequest): Promise<ProjectResult>;
   update(id: string, input: UpdateProjectRequest): Promise<ProjectResult>;
-  /** Set or clear `removedAt` (FR-P6, FR-P7). The caller checks for live work first. */
+  /**
+   * Set or clear `removedAt` (FR-P6, FR-P7). Removing tombstones every live thread of the project's
+   * roots in the same commit; restoring clears exactly those tombstones. The caller checks for live
+   * work first. Worktrees and branches stay.
+   */
   setRemoved(id: string, removed: boolean): Promise<ProjectResult>;
   /** Whether the project's folder is gone (§8). Checked on each call. */
   pathMissing(id: string): Promise<boolean>;
@@ -89,6 +95,7 @@ export function createProjectService({
   context,
   paths,
   rootProject,
+  projectThreads = () => [],
   log,
   now = Date.now,
 }: {
@@ -97,6 +104,10 @@ export function createProjectService({
   paths: Pick<ServerPaths, "configJson" | "configDir" | "projectSettingsDir" | "dataDir">;
   /** The `projectId` on a root's thread row (FR-P3); wired by the threads feature. */
   rootProject: (rootId: string) => string | undefined;
+  /** Every thread of the project's roots with its current row, tombstoned ones included. */
+  projectThreads?: (
+    projectId: string,
+  ) => readonly { readonly id: string; readonly doc: ThreadDoc }[];
   log?: Logger;
   now?: () => number;
 }): ProjectService {
@@ -125,17 +136,50 @@ export function createProjectService({
     for (const listener of listeners) listener(id);
   }
 
-  async function save(project: Project, requestId?: string): Promise<Project> {
+  async function save(
+    project: Project,
+    requestId?: string,
+    within?: (tx: Tx, doc: ProjectsDoc) => Promise<void>,
+  ): Promise<Project> {
     await harness.commit(async (tx) => {
       const doc = await tx.doc(ProjectsDocs);
       const at = doc.projects.findIndex((p) => p.id === project.id);
       if (at === -1) doc.projects.push(project);
       else doc.projects[at] = project;
       if (requestId !== undefined) doc.addRequests[requestId] = project.id;
+      await within?.(tx, doc);
     }, context);
     projects.set(project.id, project);
     emit(project.id);
     return project;
+  }
+
+  /** FR-P7 Remove: tombstone every live thread of the project and record which ones. */
+  function tombstone(projectId: string, at: number) {
+    return async (tx: Tx, doc: ProjectsDoc): Promise<void> => {
+      const ids: string[] = [];
+      for (const thread of projectThreads(projectId)) {
+        const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
+        if (row.deletedAt !== undefined) continue;
+        row.deletedAt = at;
+        ids.push(thread.id);
+      }
+      const tombstones = (doc.tombstones ??= {});
+      tombstones[projectId] = [...(tombstones[projectId] ?? []), ...ids];
+    };
+  }
+
+  /** FR-P7 restore: clear the tombstones Remove wrote, and only those. */
+  function untombstone(projectId: string) {
+    return async (tx: Tx, doc: ProjectsDoc): Promise<void> => {
+      const ids = new Set(doc.tombstones?.[projectId] ?? []);
+      for (const thread of projectThreads(projectId)) {
+        if (!ids.has(thread.id)) continue;
+        const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
+        delete row.deletedAt;
+      }
+      if (doc.tombstones !== undefined) delete doc.tombstones[projectId];
+    };
   }
 
   const settingsFile = (id: string): string => join(paths.projectSettingsDir, `${id}.json`);
@@ -212,7 +256,11 @@ export function createProjectService({
     const removed = all.find((p) => p.path === path && p.removedAt !== undefined);
     if (removed !== undefined) {
       const { removedAt: _removedAt, ...rest } = removed;
-      return { kind: "ok", project: await save({ ...rest, lastUsedAt: now() }, input.requestId) };
+      const restored = { ...rest, lastUsedAt: now() };
+      return {
+        kind: "ok",
+        project: await save(restored, input.requestId, untombstone(removed.id)),
+      };
     }
     const at = now();
     const project: Project = {
@@ -310,7 +358,11 @@ export function createProjectService({
         const project = projects.get(id);
         if (project === undefined) return notFound(id);
         const { removedAt: _removedAt, ...rest } = project;
-        return { kind: "ok", project: await save(removed ? { ...rest, removedAt: now() } : rest) };
+        if (!removed) return { kind: "ok", project: await save(rest, undefined, untombstone(id)) };
+        if (project.removedAt !== undefined) return { kind: "ok", project };
+        const at = now();
+        const next = { ...rest, removedAt: at };
+        return { kind: "ok", project: await save(next, undefined, tombstone(id, at)) };
       }),
     async pathMissing(id) {
       const project = projects.get(id);
