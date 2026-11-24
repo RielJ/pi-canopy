@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { BuildExecution, ThreadDoc, ThreadMode } from "@pi-canopy/shared";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
-import { joinOpenGroup } from "./fork-groups";
+import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "./thread-docs";
 
@@ -71,6 +71,8 @@ export type AddBranchInput = {
   readonly dependsOn?: readonly string[];
   /** Written into the branch's run settings (W10.4); without it the branch inherits. */
   readonly execution?: BuildExecution;
+  /** Split with AI's draft: created only while that split still runs on its group (W10.4). */
+  readonly split?: SplitRef;
 };
 
 export type BranchService = {
@@ -153,6 +155,9 @@ export async function writeBranch(
   await tx.doc(ThreadDocs, input.branchId, input.row(group.id));
   return group.id;
 }
+
+/** Thrown inside `addBranch`'s create commit to roll it back when its split has stopped. */
+class SplitStopped extends Error {}
 
 export function createBranchService({
   harness,
@@ -311,11 +316,17 @@ export function createBranchService({
     });
     if (!check.ok) return dependsOnRejection(check.error);
     const created = now();
-    const conversation = await harness.createConversation(
+    const { split } = input;
+    const create = harness.createConversation(
       {
         ownership: { kind: "ownerless" },
         init: async (tx, conversationId) => {
           const branchId = String(conversationId);
+          // Checked in the create commit: a Cancel fork that lands first leaves no draft behind.
+          if (split !== undefined) {
+            const forks = await tx.doc(ForksDocs, parent.thread.conversationId);
+            if (!splitStillRuns(forks, split)) throw new SplitStopped();
+          }
           await writeBranch(tx, {
             parent: parent.thread,
             branchId,
@@ -342,6 +353,13 @@ export function createBranchService({
       },
       context,
     );
+    const conversation = await create.catch((err: unknown) => {
+      if (err instanceof SplitStopped) return undefined;
+      throw err;
+    });
+    if (conversation === undefined) {
+      return { kind: "conflict", message: "The split was cancelled" };
+    }
     await projection.track(conversation.id);
     return { kind: "created", threadId: String(conversation.id) };
   }

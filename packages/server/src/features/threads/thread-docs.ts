@@ -135,7 +135,8 @@ export const Completions = defineDoc<CompletionsDoc>({
  * accepts the request and kept afterwards, so a replay of the same `requestId` is acknowledged and
  * starts nothing. `writerId` is the hidden fork of the parent that runs the splitter, once made;
  * `proposed` turns true once its `split_threads` call created the drafts. `mode` is the request's
- * override of every draft's mode, or null to keep the splitter's.
+ * override of every draft's mode, or null to keep the splitter's. `cancelled`: Cancel fork on the
+ * job's group stopped it; it creates no drafts and records no failure.
  */
 export type SplitJobDoc = {
   parentId: string;
@@ -145,7 +146,7 @@ export type SplitJobDoc = {
   execution: BuildExecution | null;
   mode: ThreadMode | null;
   writerId: string | null;
-  state: "running" | "done" | "failed";
+  state: "running" | "done" | "failed" | "cancelled";
   proposed: boolean;
 };
 

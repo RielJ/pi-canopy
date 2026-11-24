@@ -72,6 +72,22 @@ export function joinOpenGroup(
   return group;
 }
 
+/** A split request on a parent's fork group (W10.4). */
+export type SplitRef = { readonly groupId: string; readonly requestId: string };
+
+/**
+ * W10.4: the split still runs on its group: the group is the parent's open group and its `split`
+ * still names the request. Cancel fork clears `split`, so a cancelled split fails this.
+ */
+export function splitStillRuns(doc: ForksDoc, split: SplitRef): boolean {
+  const group = openGroup(doc);
+  return (
+    group?.id === split.groupId &&
+    group.split?.state === "running" &&
+    group.split.requestId === split.requestId
+  );
+}
+
 /** Settled and total branches of a group (FR-8), and whether a split runs on it (W10.4). */
 export function groupProgress(
   group: ForkGroup,

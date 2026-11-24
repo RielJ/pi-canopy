@@ -74,6 +74,12 @@ export async function pullInTx(
 
 export type PullService = {
   pull(input: { threadId: string; fromThreadId: string }): Promise<PullResult>;
+  /**
+   * "Pull N completed now" (W10.5): pull every Done branch of `groupId` the parent has not pulled
+   * yet into the parent. The rows are read in the commit, so a branch reopened meanwhile is skipped.
+   * Idempotent: a repeat pulls nothing.
+   */
+  pullGroup(input: { groupId: string }): Promise<PullResult>;
 };
 
 export function createPullService({
@@ -108,6 +114,30 @@ export function createPullService({
         (tx) => pullInTx(tx, { target, conversation, sources: [source], now: now() }),
         context,
       );
+      return pulled.length === 0 ? { kind: "unchanged" } : { kind: "changed" };
+    },
+
+    async pullGroup({ groupId }) {
+      const located = projection.forkGroup(groupId);
+      const target = located === undefined ? undefined : live(located.parentId);
+      if (located === undefined || target === undefined) {
+        return { kind: "not_found", message: "No such fork group" };
+      }
+      const conversation = await harness.conversation(target.conversationId, context);
+      if (conversation === undefined) return { kind: "not_found", message: "No such fork group" };
+      const pulled = await harness.commit(async (tx) => {
+        const sources: KnownThread[] = [];
+        for (const id of located.group.branchIds) {
+          const branch = live(id);
+          if (branch === undefined) continue;
+          const doc = await tx.doc(ThreadDocs, id, branch.doc);
+          const source = { ...branch, doc };
+          if (doc.deletedAt === undefined && pullBlocker(target, source) === null) {
+            sources.push(source);
+          }
+        }
+        return pullInTx(tx, { target, conversation, sources, now: now() });
+      }, context);
       return pulled.length === 0 ? { kind: "unchanged" } : { kind: "changed" };
     },
   };

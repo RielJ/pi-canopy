@@ -11,7 +11,9 @@
  *   clear the group's `split` (drafts were created) or set it to failed with the reason.
  * - `split_threads` takes `propose_threads` arguments and creates the drafts for the writer's
  *   parent through `ProposeThreads`, with the request's `execution`, and its `mode` over each
- *   proposal's own when set.
+ *   proposal's own when set, and only while the split still runs on its group.
+ * - Cancel: Cancel fork on the group stops the split (`stopSplit` in `lifecycle.ts`): the job turns
+ *   `cancelled`, its writer is aborted, and no draft or failure is left behind.
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -244,6 +246,7 @@ export function createSplitThreadsTool({
         threads: args.data.threads,
         ...(job.execution === null ? {} : { execution: job.execution }),
         ...(job.mode === null ? {} : { mode: job.mode }),
+        split: { groupId: job.groupId, requestId: link.requestId },
       });
       if (!outcome.ok) return fail(outcome.message);
       await harness().commit(async (tx) => {
