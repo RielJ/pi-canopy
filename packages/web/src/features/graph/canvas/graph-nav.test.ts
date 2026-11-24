@@ -6,6 +6,7 @@ import {
   lineageOf,
   nextInDirection,
   READABLE_ZOOM,
+  TOP_INSET,
 } from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
@@ -100,6 +101,8 @@ describe("initialViewport", () => {
   const size = { width: 1400, height: 760 };
   /** A screen x for a flow x under a viewport. */
   const screenX = (view: { x: number; zoom: number }, x: number) => view.x + x * view.zoom;
+  /** A screen y for a flow y under a viewport. */
+  const screenY = (view: { y: number; zoom: number }, y: number) => view.y + y * view.zoom;
 
   it("fits a graph that reads whole", () => {
     const positions = new Map([
@@ -122,8 +125,20 @@ describe("initialViewport", () => {
     const view = initialViewport({ positions, ...size });
     expect(view?.zoom).toBe(READABLE_ZOOM);
     expect(screenX(view!, 2100 + CARD_WIDTH / 2)).toBeCloseTo(size.width / 2);
-    // Two rows fit the height, so they sit in the middle.
-    expect(view!.y).toBeCloseTo((size.height - (200 + CARD_HEIGHT) * READABLE_ZOOM) / 2);
+    // Two rows would fit the height, but the head still pins near the top, not the middle.
+    expect(screenY(view!, 0)).toBeCloseTo(TOP_INSET);
+    expect(TOP_INSET).toBe(48);
+  });
+
+  it("pins the head near the top on a tall canvas too, wherever the head starts", () => {
+    // 1780×1000, the user's Chrome: the regression left ~300 px of empty canvas above the head.
+    const tall = { width: 1780, height: 1000 };
+    const positions = new Map([["head", { x: 2100, y: -500 }]]);
+    for (let i = 0; i < 15; i += 1) positions.set(`c${i}`, { x: i * 300, y: -300 });
+    const view = initialViewport({ positions, ...tall });
+    expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(screenY(view!, -500)).toBeCloseTo(TOP_INSET);
+    expect(screenX(view!, 2100 + CARD_WIDTH / 2)).toBeCloseTo(tall.width / 2);
   });
 
   it("puts the head's row at the top when the graph is too tall", () => {
@@ -131,7 +146,7 @@ describe("initialViewport", () => {
     for (let i = 0; i < 20; i += 1) positions.set(`c${i}`, { x: 0, y: i * 200 });
     const view = initialViewport({ positions, ...size });
     expect(view?.zoom).toBe(READABLE_ZOOM);
-    expect(view!.y).toBeCloseTo(24);
+    expect(screenY(view!, 0)).toBeCloseTo(TOP_INSET);
   });
 
   it("stops at the graph's edge instead of showing empty canvas", () => {

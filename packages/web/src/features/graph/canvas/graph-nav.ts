@@ -89,12 +89,17 @@ export const FOCUS_ZOOM = { min: READABLE_ZOOM, max: 1, padding: "8%" } as const
 /** Screen pixels kept between the graph's edge and the canvas's edge by the opening camera. */
 const EDGE_INSET = 24;
 
+/** Screen pixels between the canvas top and the head's top edge when the graph opens zoomed in. */
+export const TOP_INSET = 48;
+
 /**
  * The opening camera, as a React Flow viewport (`translate(x, y) scale(zoom)`). A graph that fits
  * at a readable zoom is fitted whole. A wider or taller one opens at {@link READABLE_ZOOM} on its
- * head (the top card; the leftmost one when several roots share the top row) with the head's
- * row at the top. The camera stops at the graph's edges, so it never shows empty canvas beside the
- * graph while the far side is cut off. Null until the canvas has a size, or with no cards.
+ * head (the top card; the leftmost one when several roots share the top row): the head's top edge
+ * {@link TOP_INSET} below the canvas top, even when the graph's height would fit (centring it left
+ * ~300 px of empty canvas above the head at 1780×1000). Horizontally the head's lineage is centred,
+ * and the camera stops at the graph's left and right edges, so it never shows empty canvas beside
+ * the graph while the far side is cut off. Null until the canvas has a size, or with no cards.
  */
 export function initialViewport({
   positions,
@@ -126,31 +131,15 @@ export function initialViewport({
   if (fit.zoom >= READABLE_ZOOM) return fit;
 
   const zoom = READABLE_ZOOM;
-  /** One axis: centre the span when it fits, else put `anchor` at `at`, within the edges. */
-  const place = (axis: {
-    start: number;
-    end: number;
-    size: number;
-    anchor: number;
-    at: number;
-  }) => {
-    const { start, end, size } = axis;
-    const span = (end - start) * zoom;
-    if (span + 2 * EDGE_INSET <= size) return (size - span) / 2 - start * zoom;
-    const t = axis.at - axis.anchor * zoom;
-    return Math.min(EDGE_INSET - start * zoom, Math.max(size - EDGE_INSET - end * zoom, t));
-  };
-  return {
-    x: place({
-      start: left,
-      end: right,
-      size: width,
-      anchor: head.x + CARD_WIDTH / 2,
-      at: width / 2,
-    }),
-    y: place({ start: top, end: bottom, size: height, anchor: head.y, at: EDGE_INSET }),
-    zoom,
-  };
+  /** Centre the graph's width when it fits; else centre the head, within the left and right edges. */
+  const span = (right - left) * zoom;
+  const headCentre = width / 2 - (head.x + CARD_WIDTH / 2) * zoom;
+  const x =
+    span + 2 * EDGE_INSET <= width
+      ? (width - span) / 2 - left * zoom
+      : Math.min(EDGE_INSET - left * zoom, Math.max(width - EDGE_INSET - right * zoom, headCentre));
+  // The head is the top card (`head.y === top`), so pinning it leaves no empty canvas above.
+  return { x, y: TOP_INSET - head.y * zoom, zoom };
 }
 
 /**
