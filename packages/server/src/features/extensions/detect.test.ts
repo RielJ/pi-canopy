@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -35,22 +35,97 @@ describe("detectExtensions", () => {
         id: "global:boom",
         path: join(agentDir, "extensions", "boom.js"),
         source: "global",
+        scope: "global",
+        installedBy: "local",
         description: 'Fixture: a factory that throws (FR-E3 "unsupported").',
       },
       {
         id: "project:guard",
         path: join(project, ".pi", "extensions", "guard"),
         source: "project",
+        scope: "project",
+        installedBy: "local",
         description:
           "Fixture: a guard that asks `ctx.ui.confirm` before every call (FR-E6 resolves it as denied).",
       },
       {
         // No package.json description: no description.
-        id: "package:npm:fixture-pkg",
+        id: "package:user:npm:fixture-pkg",
         path: join(agentDir, "npm", "node_modules", "fixture-pkg"),
         source: "package",
+        scope: "global",
+        installedBy: "local",
       },
     ]);
+  });
+
+  it("lists global and project packages with their scope; a record makes one canopy's (FR-32, AC-14)", async () => {
+    const home = join(tmp, "home-scoped");
+    const project = join(tmp, "project-scoped");
+    const agentDir = join(home, ".pi", "agent");
+    const projectPi = join(project, ".pi");
+    await cp(join(fixtures, "pkg"), join(agentDir, "npm", "node_modules", "fixture-pkg"), {
+      recursive: true,
+    });
+    // `pi install -l npm:fixture-pkg` outside canopy: a project install with no record (AC-14).
+    await cp(join(fixtures, "pkg"), join(projectPi, "npm", "node_modules", "fixture-pkg"), {
+      recursive: true,
+    });
+    await cp(join(fixtures, "pkg"), join(projectPi, "npm", "node_modules", "ours"), {
+      recursive: true,
+    });
+    await writeFile(
+      join(agentDir, "settings.json"),
+      JSON.stringify({ packages: ["npm:fixture-pkg"] }),
+    );
+    await writeFile(
+      join(projectPi, "settings.json"),
+      JSON.stringify({ packages: ["npm:fixture-pkg", "npm:ours@1.0.0"] }),
+    );
+    await writeFile(
+      join(projectPi, "canopy-installs.json"),
+      JSON.stringify({
+        version: 1,
+        packages: {
+          "npm:ours": {
+            source: "npm:ours@1.0.0",
+            version: "1.0.0",
+            scriptsAllowed: false,
+            installedAt: 1,
+          },
+        },
+      }),
+    );
+
+    const found = await detectExtensions({ homeDir: home, projectPath: project });
+
+    expect(found).toEqual([
+      {
+        id: "package:user:npm:fixture-pkg",
+        path: join(agentDir, "npm", "node_modules", "fixture-pkg"),
+        source: "package",
+        scope: "global",
+        installedBy: "local",
+      },
+      {
+        id: "package:project:npm:fixture-pkg",
+        path: join(projectPi, "npm", "node_modules", "fixture-pkg"),
+        source: "package",
+        scope: "project",
+        installedBy: "local",
+      },
+      {
+        id: "package:project:npm:ours@1.0.0",
+        path: join(projectPi, "npm", "node_modules", "ours"),
+        source: "package",
+        scope: "project",
+        installedBy: "canopy",
+      },
+    ]);
+    // Detection never writes pi's settings.
+    expect(await readFile(join(projectPi, "settings.json"), "utf8")).toBe(
+      JSON.stringify({ packages: ["npm:fixture-pkg", "npm:ours@1.0.0"] }),
+    );
   });
 
   it("reads a description from package.json, a block comment, or line comments (F5)", async () => {
