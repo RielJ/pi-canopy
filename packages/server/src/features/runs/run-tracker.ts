@@ -11,7 +11,7 @@
  *   tool result means the agent asked; a final assistant answer finishes a turn.
  * - `canopy.completions` (session doc, W6.1): a branch with an `active` entry is in its completion
  *   turn and shows `completing` while that turn's run is active (§12.3). A turn that ended without
- *   `write_summary` moves to `failed` (`threads/completion-watch.ts`); the runtime carries its error
+ *   `write_summary` moves to `failed` (`threads/lifecycle/completion-watch.ts`); the runtime carries its error
  *   as `completionFailure` until Retry, Complete, or Drop.
  * - One session-wide `observeCommits` observer (`dist/types.d.ts:1040-1046`, `:1135`) carries both,
  *   as the projection does (spec §5.3): no observer per conversation.
@@ -32,13 +32,13 @@ import {
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { Completions } from "@/features/threads/thread-docs";
 import {
-  Completions,
   IDLE_RUNTIME,
   type NeedsYouCause,
-  type ThreadProjection,
   type ThreadRuntime,
-} from "@/features/threads";
+} from "@/features/threads/lifecycle/derive-status";
+import type { ThreadProjection } from "@/features/threads/views/projection";
 import { ASK_USER_TOOL_NAME } from "./ask-user";
 
 /** The part of `ThreadRuntime` this tracker owns. */

@@ -6,7 +6,8 @@
  * cookie or a `Bearer` token.
  */
 import type { IncomingMessage } from "node:http";
-import { type CanopyAuth, getSessionFromRequest } from "@/features/auth";
+import type { CanopyAuth } from "@/features/auth/create-auth";
+import { getSessionFromRequest } from "@/features/auth/session";
 
 export const WS_PATH = "/ws";
 

@@ -11,7 +11,7 @@ import { createRegistry, type Harness } from "@earendil-works/pi-durable";
 import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
 import { BuildQueue, enqueueDecision, itemsToStart, queuePosition } from "./queue";
 import { type BuildScheduler, createBuildScheduler, type LaunchOutcome } from "./scheduler";

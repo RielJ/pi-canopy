@@ -30,10 +30,10 @@ import {
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
-import { checkDependsOn, dependsOnRejection } from "./dependencies";
+import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
-import type { ProjectedThread, ThreadProjection } from "./projection";
-import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "./thread-docs";
+import type { ProjectedThread, ThreadProjection } from "../views/projection";
+import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "../thread-docs";
 
 export type BranchResult =
   | { readonly kind: "created"; readonly threadId: string }

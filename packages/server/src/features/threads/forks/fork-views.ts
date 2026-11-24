@@ -1,8 +1,8 @@
 import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
 import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
-import { withCompletion } from "./completion-view";
-import { completionBlocker, reopenBlocker } from "./lifecycle";
-import type { ThreadProjection } from "./projection";
+import { withCompletion } from "../views/completion-view";
+import { completionBlocker, reopenBlocker } from "../lifecycle/lifecycle";
+import type { ThreadProjection } from "../views/projection";
 
 export function forkGroupViews(
   projection: Pick<ThreadProjection, "forkGroups" | "thread" | "status" | "runtime">,

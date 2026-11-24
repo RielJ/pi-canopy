@@ -17,7 +17,7 @@ import {
 import type { Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
   answer,
   callTools,

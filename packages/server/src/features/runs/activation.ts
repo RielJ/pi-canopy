@@ -11,12 +11,9 @@
  *   the first user message.
  */
 import type { Tx } from "@earendil-works/pi-durable";
-import {
-  isBlockingDependency,
-  type ProjectedThread,
-  type ThreadProjection,
-  ThreadDocs,
-} from "@/features/threads";
+import { isBlockingDependency } from "@/features/threads/lifecycle/derive-status";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 
 export type SendBlocker =
   | { readonly kind: "conflict"; readonly message: string }

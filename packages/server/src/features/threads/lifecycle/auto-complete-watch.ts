@@ -13,7 +13,7 @@
 import type { Harness } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 import type { LifecycleService } from "./lifecycle-service";
-import type { ThreadProjection } from "./projection";
+import type { ThreadProjection } from "../views/projection";
 
 export function watchAutoComplete({
   harness,

@@ -15,7 +15,7 @@ import type {
   ShellOutputWindow,
 } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { scrubbedEnv } from "@/lib/git";
+import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 
 export { scrubbedEnv };
 

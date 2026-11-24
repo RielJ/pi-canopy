@@ -134,7 +134,7 @@ export const Completions = defineDoc<CompletionsDoc>({
 });
 
 /**
- * Split with AI requests (W10.4, `split.ts`), keyed by `requestId`. Written in the commit that
+ * Split with AI requests (W10.4, `forks/split.ts`), keyed by `requestId`. Written in the commit that
  * accepts the request and kept afterwards, so a replay of the same `requestId` is acknowledged and
  * starts nothing. `writerId` is the hidden fork of the parent that runs the splitter, once made;
  * `proposed` turns true once its `split_threads` call created the drafts. `mode` is the request's

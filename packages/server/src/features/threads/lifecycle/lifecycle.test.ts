@@ -19,10 +19,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
-import { createThreadsFeature, type ThreadsFeature } from "./feature";
+import { createThreadsFeature, type ThreadsFeature } from "../feature";
 import { CANCELLED_DROP_REASON, settleInTx, synthesisRequestId } from "./lifecycle";
-import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "./testing";
-import { Completions, ForksDocs } from "./thread-docs";
+import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "../testing";
+import { Completions, ForksDocs } from "../thread-docs";
 
 const ctx = BACKGROUND_CONTEXT;
 let dir: string;

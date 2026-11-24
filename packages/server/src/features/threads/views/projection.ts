@@ -42,9 +42,14 @@ import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/threa
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { Logger } from "pino";
 import { z } from "zod";
-import { deriveStatus, IDLE_RUNTIME, type ThreadGraph, type ThreadRuntime } from "./derive-status";
-import { groupProgress, openGroup } from "./fork-groups";
-import { ForksDocs, ThreadDocs } from "./thread-docs";
+import {
+  deriveStatus,
+  IDLE_RUNTIME,
+  type ThreadGraph,
+  type ThreadRuntime,
+} from "../lifecycle/derive-status";
+import { groupProgress, openGroup } from "../forks/fork-groups";
+import { ForksDocs, ThreadDocs } from "../thread-docs";
 
 /** One thread as the projection holds it. Immutable: a change replaces the object. */
 export type ProjectedThread = {

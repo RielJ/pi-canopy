@@ -10,7 +10,7 @@
  */
 import { execFile } from "node:child_process";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import { scrubbedEnv } from "@/lib/git";
+import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 
 const GIT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;

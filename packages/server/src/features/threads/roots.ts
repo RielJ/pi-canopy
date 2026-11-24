@@ -7,7 +7,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import type { ThreadProjection } from "./projection";
+import type { ThreadProjection } from "./views/projection";
 import { resolveRepo } from "./repo";
 import { PendingFirstMessages, RootRequests, ThreadDocs } from "./thread-docs";
 

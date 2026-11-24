@@ -30,9 +30,9 @@ import {
   type ParentHandle,
   startCompletionInTx,
 } from "./lifecycle";
-import type { ThreadProjection } from "./projection";
-import { ThreadDocs } from "./thread-docs";
-import type { WriteSummaryHandler } from "./write-summary";
+import type { ThreadProjection } from "../views/projection";
+import { ThreadDocs } from "../thread-docs";
+import type { WriteSummaryHandler } from "../write-summary";
 
 export type LifecycleResult =
   | LifecycleOutcome

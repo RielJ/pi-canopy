@@ -11,7 +11,7 @@ import { type CanopyServer, createServer } from "@/app/create-server";
 import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, TEST_ORIGIN, writeJson } from "@/app/testing";
-import { createThreadsFeature, type ThreadsFeature } from "@/features/threads";
+import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createRunsFeature } from "../feature";
 
 export type RunsServer = {

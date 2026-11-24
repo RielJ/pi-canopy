@@ -59,24 +59,18 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
+import { buildLocation } from "@/features/build/naming";
 import {
-  buildLocation,
   type BuildScheduler,
   createBuildScheduler,
-  ensureWorktree,
   type LaunchOutcome,
-  buildDiff,
-  isAncestor,
-  recordBuildResult,
-  removeWorktree,
-} from "@/features/build";
-import {
-  isRetired,
-  type ThreadProjection,
-  type ThreadRuntime,
-  ThreadDocs,
-} from "@/features/threads";
-import { isCommitSha } from "@/lib/git";
+} from "@/features/build/scheduler";
+import { ensureWorktree, recordBuildResult, removeWorktree } from "@/features/build/worktrees";
+import { buildDiff, isAncestor } from "@/features/build/history";
+import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
+import type { ThreadProjection } from "@/features/threads/views/projection";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import { isCommitSha } from "@/lib/git/commit-sha";
 import { sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
 

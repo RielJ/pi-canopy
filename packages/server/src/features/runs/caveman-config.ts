@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { CAVEMAN_MODES, type CavemanMode } from "@/features/context-economy";
+import { CAVEMAN_MODES, type CavemanMode } from "@/features/context-economy/sections";
 
 export function defaultCavemanConfigPath(home: string = homedir()): string {
   return join(home, ".config", "caveman-milk-pi.json");

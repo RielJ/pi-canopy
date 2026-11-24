@@ -19,8 +19,11 @@ import {
   toolCall,
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
-import { BuildQueue, buildLocation, ensureWorktree } from "@/features/build";
-import { COMPLETION_PROMPT, Completions, ThreadDocs } from "@/features/threads";
+import { BuildQueue } from "@/features/build/queue";
+import { buildLocation } from "@/features/build/naming";
+import { ensureWorktree } from "@/features/build/worktrees";
+import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
+import { Completions, ThreadDocs } from "@/features/threads/thread-docs";
 import { BUILD_EXTENSION } from "./build-tools";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";

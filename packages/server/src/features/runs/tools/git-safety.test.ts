@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createScratchWorktrees } from "./scratch";
 import type { CommitSha } from "./git-tree";
-import { createDiscussTools } from "./index";
+import { createDiscussTools } from "./discuss-tools";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 import { openToolHarness, resultText, type ToolHarness } from "./testing/tool-harness";
 

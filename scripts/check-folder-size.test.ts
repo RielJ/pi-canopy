@@ -44,6 +44,18 @@ describe("findOversizedFolders", () => {
     ]);
   });
 
+  it("skips vendor folders and everything below them", () => {
+    const root = makeRoot();
+    const feature = path.join(root, "packages/server/src/features/context-economy");
+    makeFolder(path.join(feature, "vendor/condensed-milk"), names(22, ".ts"));
+    makeFolder(path.join(feature, "vendor/condensed-milk/deep"), names(16, ".ts"));
+    makeFolder(path.join(feature, "vendored"), names(16, ".ts"));
+
+    expect(findOversizedFolders({ root })).toEqual([
+      { folder: "packages/server/src/features/context-economy/vendored", count: 16 },
+    ]);
+  });
+
   it("names the fix in the warning", () => {
     expect(formatWarning({ folder: "packages/web/src/features/chat", count: 26 })).toBe(
       "warning: packages/web/src/features/chat has 26 non-test .ts/.tsx files (limit 15): split packages/web/src/features/chat into sub-feature folders (AGENTS.md)",

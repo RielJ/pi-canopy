@@ -10,14 +10,14 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { openSqliteHarness } from "@/lib/durable";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
   answer,
   createScriptedProvider,
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
 import type { CommitSha } from "./git-tree";
-import { createDiscussTools } from "./index";
+import { createDiscussTools } from "./discuss-tools";
 import { createScratchWorktrees } from "./scratch";
 import { waitArgv } from "./testing/run-crash-shared";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";

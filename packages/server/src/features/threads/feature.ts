@@ -30,33 +30,33 @@ import {
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { type BranchResult, createBranchService } from "./branches";
+import { type BranchResult, createBranchService } from "./forks/branches";
 import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import {
   createLifecycleService,
   type LifecycleResult,
   type LifecycleService,
-} from "./lifecycle-service";
-import { watchAutoComplete } from "./auto-complete-watch";
-import { watchCompletions } from "./completion-watch";
-import { watchSideQuestBriefs } from "./side-quest-briefs";
-import { createThreadProjection, type ThreadProjection } from "./projection";
+} from "./lifecycle/lifecycle-service";
+import { watchAutoComplete } from "./lifecycle/auto-complete-watch";
+import { watchCompletions } from "./lifecycle/completion-watch";
+import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
+import { createThreadProjection, type ThreadProjection } from "./views/projection";
 import {
   createProposeThreads,
   createProposeThreadsTool,
   type ProposeThreads,
-} from "./propose-threads";
-import { createPullService } from "./pull";
+} from "./forks/propose-threads";
+import { createPullService } from "./lifecycle/pull";
 import { createRootService } from "./roots";
 import {
   createSplitService,
   createSplitterExtension,
   createSplitThreadsTool,
   watchSplits,
-} from "./split";
+} from "./forks/split";
 import { effectiveSettings } from "./run-settings";
 import { ThreadDocs } from "./thread-docs";
-import { chatListItem, listRoots, listThreads, rootSummary } from "./views";
+import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
 
 /** The threads feature's harness extension (`write_summary`, `propose_threads`). */

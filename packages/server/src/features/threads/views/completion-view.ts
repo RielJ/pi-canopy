@@ -1,5 +1,5 @@
 import type { CompletionView } from "@pi-canopy/shared/api/views";
-import type { ThreadRuntime } from "./derive-status";
+import type { ThreadRuntime } from "../lifecycle/derive-status";
 
 /** A thread's completion turn for the API rows (§12.3); undefined when none is running or failed. */
 function completionView(

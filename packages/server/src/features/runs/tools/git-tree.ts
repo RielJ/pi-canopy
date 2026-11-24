@@ -4,7 +4,7 @@
  * `git grep <commit>`, so uncommitted changes are invisible and symlinks are never followed.
  */
 import type { Context } from "@earendil-works/chord/context";
-import { type CommitSha, isCommitSha } from "@/lib/git";
+import { type CommitSha, isCommitSha } from "@/lib/git/commit-sha";
 import { capture } from "./exec";
 import { safeGitArgv } from "./git-safety";
 import { escapeGlob } from "./paths";

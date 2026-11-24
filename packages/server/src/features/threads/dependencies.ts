@@ -5,7 +5,7 @@ import {
   formatDependsOnError,
   validateDependsOn,
 } from "@pi-canopy/shared/threads/dependencies";
-import type { ThreadProjection } from "./projection";
+import type { ThreadProjection } from "./views/projection";
 
 /** The live threads as the dependency check sees them. */
 function dependencyThreads(projection: Pick<ThreadProjection, "threads">): DependencyThread[] {

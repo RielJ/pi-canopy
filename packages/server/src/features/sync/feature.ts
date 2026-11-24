@@ -38,8 +38,11 @@ import {
 import type { Logger } from "pino";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 import type { ServerFeature } from "@/app/feature";
-import { type CanopyAuth, getSessionFromRequest } from "@/features/auth";
-import { forkGroupViews, type ThreadProjection, type ThreadsFeature } from "@/features/threads";
+import type { CanopyAuth } from "@/features/auth/create-auth";
+import { getSessionFromRequest } from "@/features/auth/session";
+import { forkGroupViews } from "@/features/threads/forks/fork-views";
+import type { ThreadProjection } from "@/features/threads/views/projection";
+import type { ThreadsFeature } from "@/features/threads/feature";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";

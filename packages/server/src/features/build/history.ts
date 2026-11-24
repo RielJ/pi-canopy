@@ -4,7 +4,7 @@
  * thread whose worktree was removed.
  */
 import type { Context } from "@earendil-works/chord/context";
-import { type CommitSha, isCommitSha } from "@/lib/git";
+import { type CommitSha, isCommitSha } from "@/lib/git/commit-sha";
 import { describeFailure, runGit } from "./git";
 
 export type BuildDiffResult =

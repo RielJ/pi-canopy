@@ -20,7 +20,7 @@ import {
   toolCall,
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
-import { PendingFirstMessages } from "@/features/threads";
+import { PendingFirstMessages } from "@/features/threads/thread-docs";
 import { CANOPY_CONTEXT_SECTION_KEY } from "./canopy-context";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";

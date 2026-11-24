@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toolResultTexts } from "@/lib/durable/testing/scripted-provider";
-import { createDiscussTools, type DiscussTarget } from "./index";
+import { createDiscussTools, type DiscussTarget } from "./discuss-tools";
 import { createScratchWorktrees } from "./scratch";
 import { createTempRepo, removeDir, tempDir } from "./testing/temp-repo";
 import { openToolHarness, resultText, type ToolHarness } from "./testing/tool-harness";
