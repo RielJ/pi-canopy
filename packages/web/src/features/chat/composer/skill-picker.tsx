@@ -148,8 +148,12 @@ export function useSkillPicker({
     const next = insertSkillRef(text, token, skillPickRef(skill));
     onPick(next.text);
     // The composer focuses the box and puts the caret at the end on the next frame; this frame
-    // callback runs after it and moves the caret to just after the ref.
-    requestAnimationFrame(() => textareaRef.current?.setSelectionRange(next.caret, next.caret));
+    // callback runs after it and moves the caret to just after the ref, unless the user has typed
+    // since: then the caret is already where they type.
+    requestAnimationFrame(() => {
+      const box = textareaRef.current;
+      if (box?.value === next.text) box.setSelectionRange(next.caret, next.caret);
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
