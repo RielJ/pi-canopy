@@ -317,16 +317,8 @@ function Composer({
   const picker = useSkillPicker({
     projectId,
     text,
-    onPick: (nextText) => {
-      setText(nextText);
-      // Keep typing after the block; the caret lands at its end once React applies the value.
-      requestAnimationFrame(() => {
-        const box = textbox.current;
-        if (box === null) return;
-        box.focus();
-        box.setSelectionRange(box.value.length, box.value.length);
-      });
-    },
+    // The picker focuses the box and places the caret after the ref itself (F57).
+    onPick: setText,
   });
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

@@ -3,6 +3,7 @@ import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
+import { flushSync } from "react-dom";
 import {
   useEffect,
   useId,
@@ -146,14 +147,13 @@ export function useSkillPicker({
   const pick = (skill: SkillView) => {
     if (token === undefined) return;
     const next = insertSkillRef(text, token, skillPickRef(skill));
-    onPick(next.text);
-    // The composer focuses the box and puts the caret at the end on the next frame; this frame
-    // callback runs after it and moves the caret to just after the ref, unless the user has typed
-    // since: then the caret is already where they type.
-    requestAnimationFrame(() => {
-      const box = textareaRef.current;
-      if (box?.value === next.text) box.setSelectionRange(next.caret, next.caret);
-    });
+    // F57: commit the new draft now and place the caret in this same event, so a key typed before
+    // the next frame lands after the ref instead of at the end where React's value write left it.
+    flushSync(() => onPick(next.text));
+    const box = textareaRef.current;
+    if (box === null) return;
+    box.focus();
+    box.setSelectionRange(next.caret, next.caret);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

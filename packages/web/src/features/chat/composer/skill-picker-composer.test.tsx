@@ -118,6 +118,19 @@ describe("the / skill picker (FR-S6, AC-S2)", () => {
     await waitFor(() => expect(textbox).toHaveProperty("selectionStart", 11));
   });
 
+  it("puts the caret after the ref in the same event, so a fast keystroke lands there (F57)", async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderComposer();
+    await user.type(textbox, "fix it");
+    await user.type(textbox, "/td", { initialSelectionStart: 0, initialSelectionEnd: 0 });
+    await screen.findByRole("listbox", { name: "Skills" });
+    await user.keyboard("{Enter}");
+    // No waitFor: a key typed before the next frame must land after the ref, not at the end.
+    expect(textbox).toHaveProperty("selectionStart", 11);
+    await user.keyboard("now ");
+    expect(textbox).toHaveValue("/skill:tdd now fix it");
+  });
+
   it("closes once the draft is more than a slash word", async () => {
     const user = userEvent.setup();
     const { textbox } = renderComposer();
