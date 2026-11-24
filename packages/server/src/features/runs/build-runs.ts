@@ -351,9 +351,11 @@ export function createBuildRuns({
       text: pending.text,
       ...(pending.images === undefined ? {} : { images: pending.images }),
     });
-    const defaults = await messages.missingDefaults(conversation);
+    // The run settings (W10.3) except `maxTurns`: a build has its own cap.
+    const { maxTurns: _discussCap, ...runSettings } =
+      (await messages.agentChange(item.threadId, conversation)) ?? {};
     const settings: AgentChange = {
-      ...(defaults?.model === undefined ? {} : { model: defaults.model }),
+      ...runSettings,
       extensions: { add: [buildExtension], remove: [discussExtension] },
       cwd: ready.path,
       maxTurns: BUILD_MAX_TURNS,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RunSettingsOverridesSchema } from "./run-settings";
 
 /** Thread metadata stored in the `canopy.threads` document family (spec §5.2). */
 export const ThreadDocSchema = z.object({
@@ -37,6 +38,11 @@ export const ThreadDocSchema = z.object({
     })
     .optional(),
   deletedAt: z.number().optional(),
+  /**
+   * Run settings overrides (W10.3). On a HEAD they are the root level: they apply to the HEAD and
+   * are the defaults of every thread in its root. Absent on rows from before W10.3.
+   */
+  settings: RunSettingsOverridesSchema.optional(),
 });
 
 export type ThreadDoc = z.infer<typeof ThreadDocSchema>;

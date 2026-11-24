@@ -43,6 +43,8 @@ export type ScriptedProviderOptions = {
   readonly modelId?: string;
   readonly contextWindow?: number;
   readonly maxTokens?: number;
+  /** More models on the same provider, with the same limits; `modelId` stays the first. */
+  readonly extraModelIds?: readonly string[];
 };
 
 /**
@@ -53,13 +55,11 @@ export type ScriptedProviderOptions = {
 export function createScriptedProvider(options: ScriptedProviderOptions = {}): ScriptedProvider {
   const modelId = options.modelId ?? "faux-1";
   const faux = fauxProvider({
-    models: [
-      {
-        id: modelId,
-        contextWindow: options.contextWindow ?? 128_000,
-        maxTokens: options.maxTokens ?? 16_384,
-      },
-    ],
+    models: [modelId, ...(options.extraModelIds ?? [])].map((id) => ({
+      id,
+      contextWindow: options.contextWindow ?? 128_000,
+      maxTokens: options.maxTokens ?? 16_384,
+    })),
   });
   const models = createModels();
   models.setProvider(faux.provider);

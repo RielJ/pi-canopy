@@ -1,12 +1,14 @@
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   ApiErrorSchema,
   CreateRootResponseSchema,
+  CreatedThreadResponseSchema,
   ListRootsResponseSchema,
   ListThreadsResponseSchema,
+  MODE_CHANGE_ENTRY_KIND,
   PatchThreadResponseSchema,
   defaultRunSettingsView,
   type ThreadDoc,
@@ -315,7 +317,7 @@ describe("PATCH /threads/:id", () => {
     expect(apiErrorCode(missing.json)).toBe("not_found");
     const settings = await call(booted, "PATCH", `/threads/${root.id}`, {
       requestId: "x",
-      settings: { thinkingLevel: "high" },
+      settings: { model: { provider: "nope", id: "missing" } },
     });
     expect(settings.status).toBe(400);
     expect(apiErrorCode(settings.json)).toBe("bad_request");
@@ -495,3 +497,128 @@ function projectedDoc(booted: Booted, id: string): ThreadDoc {
   if (thread === undefined) throw new Error(`no thread ${id}`);
   return thread.doc;
 }
+
+describe("PATCH /threads/:id settings (W10.3: global → root → thread)", () => {
+  async function settingsOf(booted: Booted, id: string) {
+    const all = await listThreads(booted);
+    const found = all.find((t) => t.id === id);
+    if (found === undefined) throw new Error(`thread ${id} not listed`);
+    return found.settings;
+  }
+
+  async function patchSettings(booted: Booted, id: string, settings: unknown) {
+    const res = await call(booted, "PATCH", `/threads/${id}`, {
+      requestId: `settings-${(requests += 1)}`,
+      settings,
+    });
+    expect(res.status).toBe(200);
+    return PatchThreadResponseSchema.parse(res.json).thread.settings;
+  }
+
+  it("a root override reaches a child without its own, and a child override masks it", async () => {
+    // Global level: the pi CLI default model.
+    await mkdir(join(dir, "pi-agent"), { recursive: true });
+    await writeFile(
+      join(dir, "pi-agent", "settings.json"),
+      JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-opus-5-5" }),
+    );
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const { harness } = booted.server;
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, root.id),
+      text: "hello",
+      timestamp: 1000,
+    });
+    const branch = await call(booted, "POST", `/threads/${root.id}/branches`, {
+      requestId: "child",
+      title: "Child",
+      brief: "child brief",
+      mode: "build",
+    });
+    expect(branch.status).toBe(201);
+    const childId = CreatedThreadResponseSchema.parse(branch.json).threadId;
+    const globalModel = { provider: "anthropic", id: "claude-opus-5-5" };
+
+    expect(await settingsOf(booted, childId)).toEqual({
+      ...defaultRunSettingsView(),
+      model: globalModel,
+    });
+
+    const rootLevel = {
+      thinkingLevel: "high",
+      needsYouMode: "text",
+      buildExecution: "off_queue",
+      autoComplete: true,
+      extraInstructions: "Root rules.",
+    } as const;
+    expect(await patchSettings(booted, root.id, rootLevel)).toEqual({
+      model: globalModel,
+      ...rootLevel,
+    });
+    expect(await settingsOf(booted, childId)).toEqual({ model: globalModel, ...rootLevel });
+
+    const childModel = { provider: "openai-codex", id: "gpt-6-luna" };
+    expect(
+      await patchSettings(booted, childId, {
+        model: childModel,
+        buildExecution: "queued",
+        extraInstructions: "Child rules.",
+      }),
+    ).toEqual({
+      ...rootLevel,
+      model: childModel,
+      buildExecution: "queued",
+      extraInstructions: "Child rules.",
+    });
+    // The root keeps its own values.
+    expect(await settingsOf(booted, root.id)).toEqual({ model: globalModel, ...rootLevel });
+
+    // Clearing the child override inherits the root's again; the overrides survive a restart.
+    await patchSettings(booted, childId, { extraInstructions: null });
+    await closeServer(booted.server);
+    const again = await boot();
+    expect(await settingsOf(again, childId)).toEqual({
+      ...rootLevel,
+      model: childModel,
+      buildExecution: "queued",
+    });
+  });
+});
+
+describe("PATCH /threads/:id mode (FR-4)", () => {
+  async function modeChanges(booted: Booted, id: string) {
+    const { harness } = booted.server;
+    const conversation = await harness.conversation(await conversationIdOf(harness, id), ctx);
+    if (conversation === undefined) throw new Error(`no conversation ${id}`);
+    const page = await conversation.entries({ order: "ascending" }, 100, undefined, ctx);
+    return page.items.filter((e) => e.kind === MODE_CHANGE_ENTRY_KIND).map((e) => e.data);
+  }
+
+  it("records one mode-change entry per change, and the same mode changes nothing", async () => {
+    const booted = await boot();
+    const root = await createRoot(booted);
+    const toBuild = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "m1",
+      mode: "build",
+    });
+    expect(toBuild.status).toBe(200);
+    expect(PatchThreadResponseSchema.parse(toBuild.json).thread.mode).toBe("build");
+    expect(projectedDoc(booted, root.id).mode).toBe("build");
+
+    const same = await call(booted, "PATCH", `/threads/${root.id}`, {
+      requestId: "m2",
+      mode: "build",
+    });
+    expect(same.status).toBe(200);
+    expect(await modeChanges(booted, root.id)).toEqual([{ from: "discuss", to: "build" }]);
+
+    await call(booted, "PATCH", `/threads/${root.id}`, { requestId: "m3", mode: "discuss" });
+    expect(await modeChanges(booted, root.id)).toEqual([
+      { from: "discuss", to: "build" },
+      { from: "build", to: "discuss" },
+    ]);
+    expect(projectedDoc(booted, root.id).mode).toBe("discuss");
+  });
+});
