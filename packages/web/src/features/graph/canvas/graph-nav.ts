@@ -76,8 +76,82 @@ export function nextInDirection({
   return best?.id;
 }
 
-/** `?focus=`'s zoom bounds: the canvas floor, and no closer than 1:1. */
-export const FOCUS_ZOOM = { min: 0.1, max: 1, padding: "8%" } as const;
+/**
+ * The lowest zoom at which a card's title still reads (13 px title → about 10 px; 0.6 gave 8 px,
+ * too small in the 1440×900 screenshot). The camera never places itself below it; the user can
+ * still zoom out to the canvas floor.
+ */
+export const READABLE_ZOOM = 0.8;
+
+/** `?focus=`'s zoom bounds: no further out than readable, and no closer than 1:1. */
+export const FOCUS_ZOOM = { min: READABLE_ZOOM, max: 1, padding: "8%" } as const;
+
+/** Screen pixels kept between the graph's edge and the canvas's edge by the opening camera. */
+const EDGE_INSET = 24;
+
+/**
+ * The opening camera, as a React Flow viewport (`translate(x, y) scale(zoom)`). A graph that fits
+ * at a readable zoom is fitted whole. A wider or taller one opens at {@link READABLE_ZOOM} on its
+ * head (the top card; the leftmost one when several roots share the top row) with the head's
+ * row at the top. The camera stops at the graph's edges, so it never shows empty canvas beside the
+ * graph while the far side is cut off. Null until the canvas has a size, or with no cards.
+ */
+export function initialViewport({
+  positions,
+  width,
+  height,
+}: {
+  positions: ReadonlyMap<string, Point>;
+  width: number;
+  height: number;
+}): { x: number; y: number; zoom: number } | null {
+  if (width <= 0 || height <= 0 || positions.size === 0) return null;
+  let head: Point | undefined;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const point of positions.values()) {
+    left = Math.min(left, point.x);
+    top = Math.min(top, point.y);
+    right = Math.max(right, point.x + CARD_WIDTH);
+    bottom = Math.max(bottom, point.y + CARD_HEIGHT);
+    if (head === undefined || point.y < head.y || (point.y === head.y && point.x < head.x)) {
+      head = point;
+    }
+  }
+  if (head === undefined) return null;
+  const bounds = { x: left, y: top, width: right - left, height: bottom - top };
+  const fit = getViewportForBounds(bounds, width, height, 0, FOCUS_ZOOM.max, FOCUS_ZOOM.padding);
+  if (fit.zoom >= READABLE_ZOOM) return fit;
+
+  const zoom = READABLE_ZOOM;
+  /** One axis: centre the span when it fits, else put `anchor` at `at`, within the edges. */
+  const place = (axis: {
+    start: number;
+    end: number;
+    size: number;
+    anchor: number;
+    at: number;
+  }) => {
+    const { start, end, size } = axis;
+    const span = (end - start) * zoom;
+    if (span + 2 * EDGE_INSET <= size) return (size - span) / 2 - start * zoom;
+    const t = axis.at - axis.anchor * zoom;
+    return Math.min(EDGE_INSET - start * zoom, Math.max(size - EDGE_INSET - end * zoom, t));
+  };
+  return {
+    x: place({
+      start: left,
+      end: right,
+      size: width,
+      anchor: head.x + CARD_WIDTH / 2,
+      at: width / 2,
+    }),
+    y: place({ start: top, end: bottom, size: height, anchor: head.y, at: EDGE_INSET }),
+    zoom,
+  };
+}
 
 /**
  * Where `?focus=<id>` puts the camera: the focused card at the centre, at the zoom that fits its

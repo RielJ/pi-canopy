@@ -21,6 +21,14 @@ describe("GraphViewToggle", () => {
     expect(onChange).toHaveBeenLastCalledWith("graph");
   });
 
+  it("names the next view in a tooltip on keyboard focus", async () => {
+    const user = userEvent.setup();
+    render(<GraphViewToggle view="graph" onChange={() => {}} />);
+    await user.tab();
+    expect(screen.getByRole("button", { name: "List view" })).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Show as a list");
+  });
+
   it("keeps the list icon in both states, so the icon and the pressed state agree", () => {
     const { rerender } = render(<GraphViewToggle view="graph" onChange={() => {}} />);
     const icon = () => screen.getByRole("button", { name: "List view" }).querySelector("svg");

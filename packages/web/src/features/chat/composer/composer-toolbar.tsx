@@ -55,8 +55,9 @@ export function BuildButton({ className }: { className?: string }) {
     <Button
       type="button"
       variant="outline"
+      size="lg"
       title="Send in build mode"
-      className={cn("pointer-coarse:h-10", composer.building && "cursor-progress", className)}
+      className={cn("px-3 pointer-coarse:h-10", composer.building && "cursor-progress", className)}
       disabled={composer.sending}
       onClick={composer.build}
     >

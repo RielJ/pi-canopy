@@ -184,7 +184,7 @@ describe("JumpBar", () => {
     const state = setup();
     render(
       <TranscriptNavContext value={state.nav}>
-        <JumpBar store={state.sync.store} />
+        <JumpBar />
       </TranscriptNavContext>,
     );
     expect(screen.queryByRole("button", { name: "Latest" })).toBeNull();

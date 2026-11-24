@@ -167,7 +167,8 @@ export function ThreadActionsMenu({
 
 /**
  * The composer's ✓ Done (spec §1): completes the open branch. Nothing on a HEAD thread or a
- * settled branch, and nothing until the thread list loads.
+ * settled branch, and nothing until the thread list loads. Neutral like Build, so Send stays the
+ * one primary button; the green check marks it.
  */
 export function CompleteBranchButton({
   thread,
@@ -184,10 +185,8 @@ export function CompleteBranchButton({
     <Button
       type="button"
       variant="outline"
-      className={cn(
-        "border-primary/60 text-primary hover:border-primary hover:text-primary dark:border-primary/60 dark:bg-transparent dark:hover:bg-primary/10",
-        className,
-      )}
+      size="lg"
+      className={cn("px-3 pointer-coarse:h-10 [&_svg]:text-status-done", className)}
       aria-label="Done: complete this branch"
       disabled={pending}
       onClick={() =>

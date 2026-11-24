@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToolbarTooltip } from "../toolbar/toolbar-tooltip";
 import {
   activeFilterCount,
   MODE_LABEL,
@@ -44,26 +45,27 @@ export function GraphFilter({
   const label = count === 0 ? "Filter threads" : `Filter threads, ${count} active`;
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-lg"
-          aria-label={label}
-          title="Filter threads"
-          className="relative size-10 shrink-0 bg-card"
-        >
-          <SlidersHorizontalIcon />
-          {count === 0 ? null : (
-            <span
-              aria-hidden
-              className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[0.7rem] font-semibold text-primary-foreground tabular-nums"
-            >
-              {count}
-            </span>
-          )}
-        </Button>
-      </PopoverTrigger>
+      <ToolbarTooltip label="Filter threads">
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            aria-label={label}
+            className="relative size-10 shrink-0 bg-card"
+          >
+            <SlidersHorizontalIcon />
+            {count === 0 ? null : (
+              <span
+                aria-hidden
+                className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[0.7rem] font-semibold text-primary-foreground tabular-nums"
+              >
+                {count}
+              </span>
+            )}
+          </Button>
+        </PopoverTrigger>
+      </ToolbarTooltip>
       <PopoverContent
         align="end"
         collisionPadding={12}

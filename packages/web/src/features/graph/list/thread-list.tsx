@@ -41,10 +41,13 @@ export function ThreadList({
   graph,
   filter,
   onClearFilter,
+  onCreateRoot,
 }: {
   graph: GraphSync;
   filter: ThreadFilter;
   onClearFilter?: () => void;
+  /** The empty list's action. */
+  onCreateRoot?: () => void;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
@@ -74,7 +77,7 @@ export function ThreadList({
     return nodes.size > 0 && activeFilterCount(filter) > 0 ? (
       <NoThreadsMatch onClear={onClearFilter} />
     ) : (
-      <NoThreadsYet />
+      <NoThreadsYet onCreateRoot={onCreateRoot} />
     );
   }
 
@@ -141,7 +144,8 @@ export function ThreadList({
                   />
                 ) : null}
                 <span aria-hidden className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 pt-0.5 text-[10px] leading-4 font-semibold tracking-wider text-muted-foreground">
+                  {/* Fixed width, so HEAD, THREAD and DRAFT rows start their titles in line. */}
+                  <span className="w-12 shrink-0 truncate pt-0.5 text-[10px] leading-4 font-semibold tracking-wider text-muted-foreground">
                     {node.label}
                   </span>
                   {/* Two lines, as on the canvas; `dir="auto"` clamps a right-to-left title
@@ -160,7 +164,7 @@ export function ThreadList({
                 </span>
                 <span
                   aria-hidden
-                  className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground"
+                  className="flex min-w-0 items-center justify-between gap-2 ps-14 text-xs text-muted-foreground"
                 >
                   <span className="truncate">{threadFooter(node)}</span>
                   {unblocks > 0 ? (
@@ -168,7 +172,7 @@ export function ThreadList({
                   ) : null}
                 </span>
                 {waitsOn.length > 0 ? (
-                  <span aria-hidden className="truncate text-xs text-muted-foreground">
+                  <span aria-hidden className="truncate ps-14 text-xs text-muted-foreground">
                     Waits on: {waitsOn.join(", ")}
                   </span>
                 ) : null}

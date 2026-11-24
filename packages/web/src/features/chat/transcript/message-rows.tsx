@@ -134,17 +134,20 @@ export const ASSISTANT_CARD =
 
 /**
  * FR-32: model, input, cache write, cache read and output tokens on one muted line,
- * `gemini-4-neon · 128k in · 0 cache write · 471k cache read · 9.6k out`. Each figure carries its
- * exact count in a tooltip.
+ * `gemini-4-neon · 128k in · 471k cache read · 9.6k out`. A zero figure is noise and is left out,
+ * so a reply with no counts shows the model alone. Each figure carries its exact count in a
+ * tooltip.
  */
 export function UsageFooter({ message }: { message: AssistantMessage }) {
   const usage = usageOf(message);
-  const figures = [
-    ["in", "Input", usage.input],
-    ["cache write", "Cache write", usage.cacheWrite],
-    ["cache read", "Cache read", usage.cacheRead],
-    ["out", "Output", usage.output],
-  ] as const;
+  const figures = (
+    [
+      ["in", "Input", usage.input],
+      ["cache write", "Cache write", usage.cacheWrite],
+      ["cache read", "Cache read", usage.cacheRead],
+      ["out", "Output", usage.output],
+    ] as const
+  ).filter(([, , value]) => value > 0);
   return (
     // Right padding clears the reply's ⋯ menu, which sits in the card's bottom-right corner.
     <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">

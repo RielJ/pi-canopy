@@ -1,4 +1,4 @@
-import { NetworkIcon, SearchXIcon, UnlinkIcon } from "lucide-react";
+import { NetworkIcon, PlusIcon, SearchXIcon, UnlinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -8,8 +8,8 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 
-/** The canvas and the list both show these. */
-export function NoThreadsYet() {
+/** The canvas and the list both show these. `onCreateRoot` adds the one action: a new root. */
+export function NoThreadsYet({ onCreateRoot }: { onCreateRoot?: () => void }) {
   return (
     <Empty className="min-h-0 flex-1">
       <EmptyHeader>
@@ -17,8 +17,14 @@ export function NoThreadsYet() {
           <NetworkIcon />
         </EmptyMedia>
         <EmptyTitle>No threads yet</EmptyTitle>
-        <EmptyDescription>Threads you fork appear here as a graph.</EmptyDescription>
+        <EmptyDescription>Start a root; the threads you fork from it appear here.</EmptyDescription>
       </EmptyHeader>
+      {onCreateRoot === undefined ? null : (
+        <Button type="button" variant="outline" onClick={onCreateRoot}>
+          <PlusIcon data-icon="inline-start" />
+          New root
+        </Button>
+      )}
     </Empty>
   );
 }

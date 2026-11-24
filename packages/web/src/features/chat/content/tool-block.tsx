@@ -210,7 +210,9 @@ export function ToolBlock({
 
   return (
     <Collapsible
-      className="rounded-lg border bg-background/40"
+      // `isolate`: the path link's `z-10` lifts it over the toggle only, never over the sticky
+      // chat header when the block scrolls under it.
+      className="isolate rounded-lg border bg-background/40"
       data-tool-state={state.kind}
       data-exit-code={state.kind === "exited" ? state.exitCode : undefined}
     >
