@@ -275,6 +275,8 @@ function createHub({
   let graphFlush: NodeJS.Immediate | undefined;
   let forksFlush: NodeJS.Immediate | undefined;
   let nextFlush: NodeJS.Immediate | undefined;
+  /** Bumped on every rows change, so a subscribe can tell its first read went stale. */
+  let nextVersion = 0;
 
   function send(client: Client, message: ServerMessage): void {
     if (client.ws.readyState !== client.ws.OPEN) return;
@@ -420,10 +422,39 @@ function createHub({
     };
     // Read the rows first so `next.rows` goes out right after the reset patch, in the same turn.
     const seq = ++sub.nextSeq;
+    const version = nextVersion;
     const rows = await next?.rows(topic.rootId);
     client.subs.set(key, sub);
     flushGraphSub(client, sub, buildGraph(projection, graphOptions));
     if (rows !== undefined) sendNextRows(client, sub, seq, rows);
+    // The rows changed while they were read, before this sub could hear about it: read again.
+    if (nextVersion !== version) nextChanged();
+  }
+
+  /** Re-reads the rows for every graph sub on the next turn (one read per scope). */
+  function nextChanged(): void {
+    nextVersion += 1;
+    if (next === undefined || nextFlush !== undefined) return;
+    nextFlush = setImmediate(() => {
+      nextFlush = undefined;
+      const reads = new Map<string, Promise<NextRow[]>>();
+      for (const client of clients) {
+        for (const sub of client.subs.values()) {
+          if (sub.kind !== "graph" || sub.sent === undefined) continue;
+          const scope = sub.topic.rootId ?? "*";
+          let read = reads.get(scope);
+          if (read === undefined) {
+            read = next.rows(sub.topic.rootId);
+            reads.set(scope, read);
+          }
+          const seq = ++sub.nextSeq;
+          read.then(
+            (rows) => sendNextRows(client, sub, seq, rows),
+            (err: unknown) => log.error({ err, topic: sub.topic }, "next rows failed"),
+          );
+        }
+      }
+    });
   }
 
   /** Sends `rows` unless a newer read started since `seq` or they equal what was last sent. */
@@ -524,30 +555,7 @@ function createHub({
       });
     },
 
-    nextChanged(): void {
-      if (next === undefined || nextFlush !== undefined) return;
-      nextFlush = setImmediate(() => {
-        nextFlush = undefined;
-        // One read per scope, shared by every sub on it.
-        const reads = new Map<string, Promise<NextRow[]>>();
-        for (const client of clients) {
-          for (const sub of client.subs.values()) {
-            if (sub.kind !== "graph" || sub.sent === undefined) continue;
-            const scope = sub.topic.rootId ?? "*";
-            let read = reads.get(scope);
-            if (read === undefined) {
-              read = next.rows(sub.topic.rootId);
-              reads.set(scope, read);
-            }
-            const seq = ++sub.nextSeq;
-            read.then(
-              (rows) => sendNextRows(client, sub, seq, rows),
-              (err: unknown) => log.error({ err, topic: sub.topic }, "next rows failed"),
-            );
-          }
-        }
-      });
-    },
+    nextChanged,
 
     /** Fork groups or plans may have changed: re-send each thread sub's lists that differ. */
     threadSubsChanged(): void {

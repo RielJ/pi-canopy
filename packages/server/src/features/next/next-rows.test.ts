@@ -1,4 +1,4 @@
-import type { ProjectedThread } from "@/features/threads/views/projection";
+import { fakeProjection, fakeThread } from "@/features/threads/views/testing";
 import { type Plan, PlanSchema } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -12,45 +12,17 @@ type Fixture = {
   doc?: Partial<ThreadDoc>;
 };
 
-function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
-  return {
-    kind: "fork",
-    title: "A thread",
-    rootId: "100",
-    parentId: "100",
-    forkGroupId: null,
-    anchorEntryId: null,
-    brief: null,
-    mode: "discuss",
-    lifecycle: "active",
-    archived: false,
-    dependsOn: [],
-    summary: null,
-    dropReason: null,
-    createdAt: 0,
-    ...overrides,
-  };
-}
-
 function projectionOf(fixtures: readonly Fixture[]): NextProjection {
-  const threads = new Map<string, ProjectedThread>();
-  const statuses = new Map<string, ThreadStatus>();
-  for (const fixture of fixtures) {
-    threads.set(fixture.id, {
-      id: fixture.id,
-      conversationId: Number(fixture.id) as ProjectedThread["conversationId"],
-      doc: doc(fixture.doc),
-      messageCount: 0,
-      lastActivityAt: fixture.lastActivityAt,
-      model: undefined,
-    });
-    statuses.set(fixture.id, fixture.status);
-  }
-  return {
-    thread: (id) => threads.get(id),
-    threads: () => [...threads.values()],
-    status: (id) => statuses.get(id),
-  };
+  return fakeProjection(
+    fixtures.map((fixture) =>
+      fakeThread(
+        fixture.id,
+        { title: "A thread", rootId: "100", parentId: "100", ...fixture.doc },
+        { messageCount: 0, lastActivityAt: fixture.lastActivityAt },
+      ),
+    ),
+    Object.fromEntries(fixtures.map((fixture) => [fixture.id, fixture.status])),
+  );
 }
 
 const BRANCH = {
@@ -250,6 +222,22 @@ describe("buildNextRows", () => {
       "201",
       "202",
     ]);
+  });
+
+  it("drops threads and plans under an archived ancestor", () => {
+    const projection = projectionOf([
+      { id: "301", status: { kind: "archived" }, lastActivityAt: 1, doc: { archived: true } },
+      {
+        id: "302",
+        status: { kind: "failed", reason: "boom" },
+        lastActivityAt: 2,
+        doc: { parentId: "301" },
+      },
+      { id: "303", status: { kind: "ready" }, lastActivityAt: 3, doc: { parentId: "302" } },
+      { id: "304", status: { kind: "ready" }, lastActivityAt: 4 },
+    ]);
+    const plans = { all: () => [plan({ id: "p1", threadId: "303" })] };
+    expect(buildNextRows(projection, plans).map((row) => row.threadId)).toEqual(["304"]);
   });
 
   it("gives short ids over every live thread", () => {

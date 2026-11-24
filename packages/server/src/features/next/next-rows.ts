@@ -2,18 +2,20 @@
  * The Next rows (W11.2), built from the thread projection and the pending plans. Pure: the caller
  * passes the needs-you meta lines it loaded (they come from transcripts and the build conflicts).
  *
- * A row per live thread that is `Needs you`, `Failed`, `Behind dep`, or `Ready` without
- * `autoStart`, plus one per pending plan whose thread is live and not archived.
+ * A row per live, unarchived thread that is `Needs you`, `Failed`, `Behind dep`, or `Ready`
+ * without `autoStart`, plus one per pending plan whose thread is live and unarchived. Archive hides
+ * a thread and its subtree (spec §3), so a thread under an archived ancestor gets no row.
  */
 import type { ThreadProjection, ProjectedThread } from "@/features/threads/views/projection";
+import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
+import { byLastActivity, isArchivedInTree, isLive } from "@/features/threads/views/views";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { sortNextRows } from "@pi-canopy/shared/api/views";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
-import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import { threadAutoStart } from "@pi-canopy/shared/threads/thread-fields";
 
 /** What `buildNextRows` reads from the projection. */
-export type NextProjection = Pick<ThreadProjection, "thread" | "threads" | "status">;
+export type NextProjection = ThreadProjection;
 
 /** What `buildNextRows` reads from the plan store. */
 export type NextPlans = { all(): readonly Plan[] };
@@ -38,8 +40,8 @@ export function firstLine(text: string): string {
   return line.length > MAX_META_LENGTH ? `${line.slice(0, MAX_META_LENGTH - 1)}…` : line;
 }
 
-function isLive(thread: ProjectedThread): boolean {
-  return thread.doc.deletedAt === undefined;
+function activityOf(thread: ProjectedThread) {
+  return { id: thread.id, createdAt: thread.doc.createdAt, lastActivityAt: thread.lastActivityAt };
 }
 
 /**
@@ -60,7 +62,7 @@ function movedDependency(
       const head = dep.doc.build?.headSha;
       return dep.doc.lifecycle !== "dropped" && head !== undefined && head !== start;
     })
-    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+    .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)));
   return moved[0] ?? deps[0];
 }
 
@@ -70,13 +72,14 @@ export function buildNextRows(
   plans: NextPlans,
   options: NextRowsOptions = {},
 ): NextRow[] {
-  const live = projection.threads().filter(isLive);
-  const short = shortIds(live.map((thread) => thread.id));
-  const inScope = (thread: ProjectedThread) =>
-    options.rootId === undefined || thread.doc.rootId === options.rootId;
+  const short = liveShortIds(projection);
+  const shown = (thread: ProjectedThread) =>
+    isLive(thread) &&
+    !isArchivedInTree(projection, thread) &&
+    (options.rootId === undefined || thread.doc.rootId === options.rootId);
   const base = (thread: ProjectedThread, meta: string) => ({
     threadId: thread.id,
-    shortId: short.get(thread.id) ?? thread.id,
+    shortId: shortIdOf(short, thread.id),
     rootId: thread.doc.rootId,
     title: thread.doc.title,
     lastActivityAt: thread.lastActivityAt,
@@ -84,8 +87,8 @@ export function buildNextRows(
   });
 
   const rows: NextRow[] = [];
-  for (const thread of live) {
-    if (!inScope(thread)) continue;
+  for (const thread of projection.threads()) {
+    if (!shown(thread)) continue;
     const status = projection.status(thread.id);
     switch (status?.kind) {
       case "needs_you":
@@ -100,7 +103,7 @@ export function buildNextRows(
         rows.push({
           ...base(thread, dep.doc.title),
           group: "behind-dep",
-          dependency: { id: dep.id, shortId: short.get(dep.id) ?? dep.id, title: dep.doc.title },
+          dependency: { id: dep.id, shortId: shortIdOf(short, dep.id), title: dep.doc.title },
         });
         break;
       }
@@ -116,8 +119,7 @@ export function buildNextRows(
   for (const plan of plans.all()) {
     if (plan.state !== "pending") continue;
     const thread = projection.thread(plan.threadId);
-    if (thread === undefined || !isLive(thread) || thread.doc.archived || !inScope(thread))
-      continue;
+    if (thread === undefined || !shown(thread)) continue;
     const branchCount = plan.branches.length;
     rows.push({
       ...base(thread, `Plan: ${branchCount} ${branchCount === 1 ? "branch" : "branches"}`),
