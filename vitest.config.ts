@@ -1,4 +1,5 @@
-import { configDefaults, defineConfig } from "vitest/config";
+import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
+import webConfig from "./packages/web/vite.config.ts";
 
 /**
  * Timing budgets (AC-9, the §6.7 layout budget, F20 projection startup) live in
@@ -7,22 +8,72 @@ import { configDefaults, defineConfig } from "vitest/config";
  */
 export const BENCH_FILES = "**/*.bench.test.{ts,tsx}";
 
-/** Each package's own config, plus the bench exclusion. */
-function packageProject(name: string, config: string) {
+const EXCLUDE = [...configDefaults.exclude, BENCH_FILES];
+
+/*
+ * Speed (measured in .pi/bench/vitest-ledger.tsv; full suite 61–81 s, 460–527 s CPU before,
+ * 43–44 s, 173–175 s CPU after):
+ * - Node-only tests share their workers across files (`isolate: false`). A test that changes
+ *   module state or globals must undo it in `afterEach`.
+ * - Web `*.test.ts` files run in plain Node. A web test that needs the DOM is `*.test.tsx`, even
+ *   without JSX ("window is not defined" means: rename it).
+ * - The `*.test.tsx` files run in `vmThreads`: one jsdom per worker, reused across files.
+ * - At most half the cores, so a run beside other agents does not starve the machine.
+ */
+/** Every project, or vitest refuses to group them ("different 'maxWorkers'"). Root `maxWorkers`
+ * does not reach projects built with `extends`. */
+const WORKERS = { maxWorkers: "50%" } as const;
+const NODE_ONLY = { ...WORKERS, pool: "threads", isolate: false } as const;
+
+/** The server and shared packages: their own config, plus the bench exclusion. */
+function packageProject(name: "shared" | "server"): TestProjectInlineConfiguration {
   return {
-    extends: `./packages/${name}/${config}`,
+    extends: `./packages/${name}/vitest.config.ts`,
     root: `./packages/${name}`,
-    test: { name, exclude: [...configDefaults.exclude, BENCH_FILES] },
+    test: { name, exclude: EXCLUDE, ...NODE_ONLY },
   };
+}
+
+/**
+ * The web package's Vite config (plugins, `@/` alias) with one test block. Spread, not `extends`:
+ * `extends` concatenates arrays, so `include` would keep the package's own pattern.
+ */
+function webProject(test: NonNullable<TestProjectInlineConfiguration["test"]>) {
+  const { test: packageTest = {}, ...vite } = webConfig;
+  return {
+    ...vite,
+    root: "./packages/web",
+    test: { ...packageTest, exclude: EXCLUDE, ...test },
+  } satisfies TestProjectInlineConfiguration;
 }
 
 export default defineConfig({
   test: {
     projects: [
-      packageProject("shared", "vitest.config.ts"),
-      packageProject("server", "vitest.config.ts"),
-      packageProject("web", "vite.config.ts"),
-      { test: { name: "scripts", include: ["scripts/**/*.test.ts"], environment: "node" } },
+      packageProject("shared"),
+      packageProject("server"),
+      webProject({
+        name: "web-unit",
+        include: ["src/**/*.test.ts"],
+        environment: "node",
+        setupFiles: [],
+        ...NODE_ONLY,
+      }),
+      webProject({
+        name: "web-dom",
+        include: ["src/**/*.test.tsx"],
+        ...WORKERS,
+        pool: "vmThreads",
+        setupFiles: ["./src/test/vm-globals.ts", "./src/test/setup.ts"],
+      }),
+      {
+        test: {
+          name: "scripts",
+          include: ["scripts/**/*.test.ts"],
+          environment: "node",
+          ...NODE_ONLY,
+        },
+      },
     ],
   },
 });
