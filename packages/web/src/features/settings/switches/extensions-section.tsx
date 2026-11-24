@@ -96,7 +96,10 @@ export function ExtensionsSection({
   );
 }
 
-/** The API calls pi-canopy skips for this extension (FR-E6). */
+/**
+ * The API calls pi-canopy skips for this extension (FR-E6). Lines wrap after the comma between
+ * names; a name breaks only when it is wider than the row by itself (F33).
+ */
 function Skipped({ extension }: { extension: ExtensionView }) {
   if (extension.skipped.length === 0) return null;
   return (
@@ -105,7 +108,7 @@ function Skipped({ extension }: { extension: ExtensionView }) {
       {extension.skipped.map((call, index) => (
         <span key={call}>
           {index > 0 ? ", " : null}
-          <code className="font-mono break-all text-foreground">{call}</code>
+          <code className="font-mono wrap-break-word text-foreground">{call}</code>
         </span>
       ))}
     </p>
