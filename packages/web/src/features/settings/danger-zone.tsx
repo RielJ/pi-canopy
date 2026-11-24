@@ -113,7 +113,9 @@ function RemoveDialogBody({
           <ul aria-label="Live threads" className="flex flex-col divide-y rounded-lg border">
             {live.map((thread) => (
               <li key={thread.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span className="min-w-0 truncate">{thread.title || "Untitled thread"}</span>
+                <span className="min-w-0 truncate" title={thread.title || undefined}>
+                  {thread.title || "Untitled thread"}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {REASON_LABEL[thread.reason]}
                 </span>
