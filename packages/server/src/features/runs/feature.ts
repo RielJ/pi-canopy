@@ -233,6 +233,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         return {
           ...run,
           queuePosition: build.queuePosition,
+          queuedMessage: build.queuedMessage,
           lastRunFailure: run.lastRunFailure ?? build.lastRunFailure,
           needsYou: run.needsYou ?? build.needsYou,
           behindDep: build.behindDep,
@@ -328,6 +329,9 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         ),
         async (c) => {
           const { id } = c.req.valid("param");
+          // A queued build is cancelled first (W7.2), so its slot cannot start it mid-abort.
+          const cancelled = await buildRuns.cancel(id);
+          if (cancelled.kind !== "accepted") return failure(cancelled);
           const result = await messages.abort(id);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse);
