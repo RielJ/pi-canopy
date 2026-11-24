@@ -211,6 +211,46 @@ describe("Improve page", () => {
     expect(within(rows[1] ?? list).getByText("2 messages")).toBeInTheDocument();
   });
 
+  it("Confirm feature complete on a row sends one confirm and the driver reads Done", async () => {
+    const improve = improveMockState();
+    const driver = improveThread("t-finish", {
+      title: "Finished feature",
+      kind: "side_quest",
+      mode: "discuss",
+      status: { kind: "needs_you", cause: "ask_user" },
+      driver: { waves: 1, autoWake: true, progress: { done: 4, total: 4, needsYou: 0 } },
+      pendingCompletion: { summary: "All four nodes merged." },
+    });
+    const app = renderApp({
+      path: "/improve",
+      api: { signedIn: true, improve, threads: [HEAD, driver], roots: ROOTS },
+    });
+    server = app.server;
+
+    expect(await screen.findByText("All four nodes merged.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm feature complete" }));
+    const list = screen.getByRole("list", { name: "Improve threads" });
+    await waitFor(() => expect(within(list).getByText("Done")).toBeInTheDocument());
+    expect(improve.confirms).toEqual(["t-finish"]);
+    expect(screen.queryByRole("button", { name: "Confirm feature complete" })).toBeNull();
+  });
+
+  it("shows the confirm card in the driver's chat", async () => {
+    const driver = improveThread("t-finish", {
+      title: "Finished feature",
+      status: { kind: "needs_you", cause: "ask_user" },
+      driver: { waves: 1, autoWake: true },
+      pendingCompletion: { summary: "All four nodes merged." },
+    });
+    const app = renderApp({
+      path: "/improve/t/t-finish",
+      api: { signedIn: true, improve: improveMockState(), threads: [HEAD, driver], roots: ROOTS },
+    });
+    server = app.server;
+    expect(await screen.findByText("All four nodes merged.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm feature complete" })).toBeEnabled();
+  });
+
   it("shows the empty state when the Improve root has no threads", async () => {
     const app = renderApp({
       path: "/improve",

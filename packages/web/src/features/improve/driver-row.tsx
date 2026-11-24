@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import type { ChatListItem, DriverProgress } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { NetworkIcon, PauseIcon } from "lucide-react";
+import { FeatureCompleteCard } from "./feature-complete-card";
 import { isSettled } from "./queries";
 import { RestartNote } from "./restart-note";
 
@@ -13,8 +14,9 @@ export function driverProgressText({ done, total, needsYou }: DriverProgress): s
 
 /**
  * One driver on the Improve page (FR-I12): title and status, then, once launched, its progress
- * and a link to the feature root's graph. The title link covers the row (`after:inset-0`), so the
- * graph link sits above it instead of nesting a link in a link.
+ * and a link to the feature root's graph, then the confirm card while a completion waits (FR-I11).
+ * The title link covers the row (`after:inset-0`), so the graph link and the card sit above it
+ * instead of nesting inside a link.
  */
 export function DriverRow({ thread }: { thread: ChatListItem }) {
   const settled = isSettled(thread);
@@ -71,6 +73,13 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
             </span>
           )}
         </span>
+      )}
+      {thread.pendingCompletion === undefined ? null : (
+        <FeatureCompleteCard
+          threadId={thread.id}
+          summary={thread.pendingCompletion.summary}
+          className="mt-1"
+        />
       )}
       <RestartNote thread={thread} />
     </div>
