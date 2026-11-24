@@ -4,6 +4,7 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { scopeGuard } from "../../scripts/vitest-scope-guard";
 
 /** The pi-canopy server (spec §5.4). Proxied in dev so the session cookie stays same-origin. */
 const SERVER_ORIGIN = "http://127.0.0.1:7420";
@@ -47,6 +48,8 @@ export default defineConfig({
     // Serves mockServiceWorker.js for `VITE_MSW=1` in dev only; never part of the build.
     { ...msw({ mode: "worker-only" }), apply: "serve" },
     chunkSizeLimit(),
+    // Test runs only: stops a subagent that runs more than 30 test files.
+    scopeGuard(),
   ],
   resolve: { tsconfigPaths: true },
   build: {

@@ -1,5 +1,6 @@
 import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
 import webConfig from "./packages/web/vite.config.ts";
+import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
 
 /**
  * Timing budgets (AC-9, the §6.7 layout budget, F20 projection startup) live in
@@ -67,6 +68,7 @@ export default defineConfig({
         setupFiles: ["./src/test/vm-globals.ts", "./src/test/setup.ts"],
       }),
       {
+        plugins: [scopeGuard()],
         test: {
           name: "scripts",
           include: ["scripts/**/*.test.ts"],
