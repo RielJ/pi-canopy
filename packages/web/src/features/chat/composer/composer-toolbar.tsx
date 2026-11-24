@@ -1,9 +1,11 @@
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { BUILD_UNAVAILABLE } from "@/features/thread-actions/thread-actions-menu";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { GitForkIcon, PlayIcon } from "lucide-react";
-import { useId } from "react";
+import { ThreadActionsMenu } from "@/features/thread-actions/thread-actions-menu";
+import type { ComponentProps } from "react";
+import { useComposerActions } from "./composer-actions";
 
 /** Branches still open across this thread's open fork groups. */
 export function openBranchCount(groups: readonly ForkGroupView[]): number {
@@ -42,25 +44,38 @@ export function ForkCountChip({
 }
 
 /**
- * ▷ Build, shown disabled: build mode needs the build queue (M4.2). The wrapper takes focus and
- * hover, since a disabled button gets neither, so the tooltip still explains why.
+ * ▷ Build (W7.1): sends the draft in build mode, which switches the thread to Build. Waits while
+ * any send is in flight. Reads the composer it sits in; nothing outside one.
  */
 export function BuildButton({ className }: { className?: string }) {
-  const hint = useId();
+  const composer = useComposerActions();
+  if (composer === null) return null;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className={className} aria-describedby={hint}>
-          <Button type="button" variant="outline" disabled className="pointer-coarse:h-10">
-            <PlayIcon />
-            Build
-          </Button>
-          <span id={hint} className="sr-only">
-            {BUILD_UNAVAILABLE}
-          </span>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="top">{BUILD_UNAVAILABLE}</TooltipContent>
-    </Tooltip>
+    <Button
+      type="button"
+      variant="outline"
+      title="Send in build mode"
+      className={cn("pointer-coarse:h-10", composer.building && "cursor-progress", className)}
+      disabled={composer.sending}
+      onClick={composer.build}
+    >
+      {composer.building ? <Spinner /> : <PlayIcon />}
+      Build
+    </Button>
+  );
+}
+
+/** ⋯ Thread actions with the composer's ▷ Build, which a phone shows only here (spec, Responsive). */
+export function ComposerThreadActionsMenu(
+  props: Omit<ComponentProps<typeof ThreadActionsMenu>, "build">,
+) {
+  const composer = useComposerActions();
+  return (
+    <ThreadActionsMenu
+      {...props}
+      build={
+        composer === null ? undefined : { onSelect: composer.build, disabled: composer.sending }
+      }
+    />
   );
 }

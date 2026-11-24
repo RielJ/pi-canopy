@@ -43,9 +43,6 @@ function copyLink() {
   );
 }
 
-/** Shown wherever Build would be: the build queue (M4.2) is not there yet. */
-export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
-
 /**
  * ⋯ Thread actions (spec §2, W3, W4, W6): the actions of the open thread that M2 supports.
  * `thread` is undefined until the thread list loads; the branch actions wait for it. On a phone
@@ -54,10 +51,13 @@ export const BUILD_UNAVAILABLE = "Build mode arrives with the build queue";
  */
 export function ThreadActionsMenu({
   thread,
+  build,
   onOpenLineage,
   onOpenRunSettings,
 }: {
   thread: ThreadActionTarget | undefined;
+  /** ▷ Build (W7.1), phone only: the composer's Build. No item without it. */
+  build?: { readonly onSelect: () => void; readonly disabled: boolean };
   /**
    * Opens the Lineage & dependencies panel (W10.2) with the ⋯ button to return focus to. Without
    * it, Lineage & graph opens the root's graph focused on the thread.
@@ -89,14 +89,19 @@ export function ThreadActionsMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuItem disabled className="sm:hidden">
-          <PlayIcon />
-          <span className="flex flex-col">
-            Build
-            <span className="text-xs text-muted-foreground">{BUILD_UNAVAILABLE}</span>
-          </span>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator className="sm:hidden" />
+        {build === undefined ? null : (
+          <>
+            <DropdownMenuItem
+              className="sm:hidden"
+              disabled={build.disabled}
+              onSelect={build.onSelect}
+            >
+              <PlayIcon />
+              Build
+            </DropdownMenuItem>
+            <DropdownMenuSeparator className="sm:hidden" />
+          </>
+        )}
         <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" }, trigger.current)}>
           <GitForkIcon />
           Fork conversation

@@ -2,6 +2,7 @@ import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { ComposerActionsContext } from "./composer-actions";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 
 describe("openBranchCount", () => {
@@ -43,12 +44,28 @@ describe("ForkCountChip", () => {
 });
 
 describe("BuildButton", () => {
-  it("is disabled and says why", () => {
-    render(<BuildButton />);
-    const build = screen.getByRole("button", { name: "Build" });
-    expect(build).toBeDisabled();
-    expect(build.parentElement).toHaveAccessibleDescription(
-      "Build mode arrives with the build queue",
+  it("calls build on click", async () => {
+    const build = vi.fn<() => void>();
+    render(
+      <ComposerActionsContext value={{ build, sending: false, building: false }}>
+        <BuildButton />
+      </ComposerActionsContext>,
     );
+    await userEvent.click(screen.getByRole("button", { name: "Build" }));
+    expect(build).toHaveBeenCalledOnce();
+  });
+
+  it("is disabled while any send is in flight", () => {
+    render(
+      <ComposerActionsContext value={{ build: () => {}, sending: true, building: false }}>
+        <BuildButton />
+      </ComposerActionsContext>,
+    );
+    expect(screen.getByRole("button", { name: "Build" })).toBeDisabled();
+  });
+
+  it("renders nothing outside a composer", () => {
+    const { container } = render(<BuildButton />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -9,10 +9,7 @@ import type { ThreadSync } from "@/features/sync/thread-store";
 import type { ForkContext } from "@/features/thread-actions/actions-context";
 import { ThreadActionsProvider } from "@/features/thread-actions/actions-provider";
 import { ForkGroupCardWithActions } from "@/features/thread-actions/fork-group-actions";
-import {
-  CompleteBranchButton,
-  ThreadActionsMenu,
-} from "@/features/thread-actions/thread-actions-menu";
+import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-menu";
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
 import { usePanelState } from "@/components/ui/responsive-panel";
@@ -30,7 +27,12 @@ import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
 import { ChatDropzone } from "./composer/composer";
-import { BuildButton, ForkCountChip, openBranchCount } from "./composer/composer-toolbar";
+import {
+  BuildButton,
+  ComposerThreadActionsMenu,
+  ForkCountChip,
+  openBranchCount,
+} from "./composer/composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./header/origin-notice";
 import { JumpBar, Outline } from "./transcript/outline";
 import { ThreadCrumbs, useThreadPath } from "./header/thread-crumbs";
@@ -177,7 +179,7 @@ function ChatBody({
                   </>
                 ),
                 menu: (
-                  <ThreadActionsMenu
+                  <ComposerThreadActionsMenu
                     thread={thread}
                     onOpenLineage={lineage.openFrom}
                     onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}

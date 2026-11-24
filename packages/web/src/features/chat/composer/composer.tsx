@@ -20,9 +20,11 @@ import TextareaAutosize from "react-textarea-autosize";
 import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
+import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { composerPlaceholder } from "../header/thread-header";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
 type Draft = {
   readonly attachments: readonly Attachment[];
@@ -69,7 +71,10 @@ function useDraftAttachments(): Draft {
   return { attachments, error, add, remove, clear };
 }
 
-/** What the chat adds to the composer toolbar, around the parts the composer owns. */
+/**
+ * What the chat adds to the composer toolbar, around the parts the composer owns. `trailing` and
+ * `menu` can read the composer's ▷ Build through `useComposerActions`.
+ */
 export type ComposerSlots = {
   /** After the image picker: the mode chip that opens Run settings. Default: a Discuss label. */
   readonly mode?: ReactNode;
@@ -147,9 +152,16 @@ export function ChatDropzone({
   );
 }
 
-/** The draft's identity: the same draft retried keeps its requestId; any edit gets a new one. */
-function draftKey(text: string, attachments: readonly Attachment[]): string {
-  return [text, ...attachments.map((attachment) => attachment.id)].join("\u0000");
+/**
+ * The draft's identity: the same draft retried keeps its requestId; any edit gets a new one. The
+ * mode is part of it, so a Build after a failed Send is a new request, not a replay.
+ */
+function draftKey(
+  text: string,
+  attachments: readonly Attachment[],
+  mode: ThreadMode | undefined,
+): string {
+  return [mode ?? "", text, ...attachments.map((attachment) => attachment.id)].join("\u0000");
 }
 
 /** Esc stops the run, unless it is closing a dialog or sheet first. */
@@ -211,16 +223,36 @@ function Composer({
       },
     });
 
-  const submit = () => {
+  const submit = (mode?: ThreadMode) => {
     if (!canSend) return;
-    const key = draftKey(trimmed, draft.attachments);
+    const key = draftKey(trimmed, draft.attachments, mode);
     if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
     deliver({
       text: trimmed,
       images: draft.attachments.map(({ mimeType, data }) => ({ mimeType, data })),
       requestId: attempt.current.requestId,
+      ...(mode === undefined ? {} : { mode }),
     });
   };
+
+  // W7.1: the typed message goes in build mode; an empty composer starts the build with `Start.`.
+  const build = () => {
+    if (send.isPending) return;
+    if (hasDraft) {
+      submit("build");
+      return;
+    }
+    const key = draftKey(START_MESSAGE, [], "build");
+    if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
+    deliver({
+      text: START_MESSAGE,
+      images: [],
+      requestId: attempt.current.requestId,
+      mode: "build",
+    });
+  };
+  const building = send.isPending && send.variables?.mode === "build";
+  const actions: ComposerActions = { build, sending: send.isPending, building };
 
   const start = () => {
     if (send.isPending) return;
@@ -347,7 +379,7 @@ function Composer({
             )}
             {slots.leading}
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              {slots.trailing}
+              <ComposerActionsContext value={actions}>{slots.trailing}</ComposerActionsContext>
               {running ? (
                 <Button
                   type="button"
@@ -380,11 +412,11 @@ function Composer({
                   aria-label="Send"
                   disabled={!canSend}
                 >
-                  {send.isPending ? <Spinner /> : <ArrowUpIcon />}
+                  {send.isPending && !building ? <Spinner /> : <ArrowUpIcon />}
                   Send
                 </Button>
               ) : null}
-              {slots.menu}
+              <ComposerActionsContext value={actions}>{slots.menu}</ComposerActionsContext>
             </div>
           </div>
         </div>
