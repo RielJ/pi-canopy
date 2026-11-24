@@ -13,6 +13,7 @@ import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { inScope, type ListScope } from "@/features/threads/views/views";
+import { late } from "@/lib/late";
 import { loadNeedsYouMeta } from "./needs-you-meta";
 import { buildNextRows } from "./next-rows";
 
@@ -36,7 +37,7 @@ export function createNextFeature({
   threads: Pick<ThreadsFeature, "projection" | "plans">;
   context?: Context;
 }): NextFeature {
-  let built: NextSource | undefined;
+  const built = late<NextSource>("next source");
 
   function createSource(harness: Harness): NextSource {
     const projection = threads.projection();
@@ -80,13 +81,10 @@ export function createNextFeature({
 
   return {
     name: "next",
-    source() {
-      if (built === undefined) throw new Error("next source is not built yet");
-      return built;
-    },
+    source: built.get,
     routes({ api, harness }) {
       const source = createSource(harness);
-      built = source;
+      built.set(source);
       api.get(
         apiRoutes.next.path,
         zValidator("query", apiRoutes.next.query, (result) =>
