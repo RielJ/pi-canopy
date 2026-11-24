@@ -43,6 +43,28 @@ describe("InlineImages copy and download (W10 item 8)", () => {
     expect(within(dialog).getByRole("button", { name: "Download image" })).toBeInTheDocument();
   });
 
+  it("focuses the full-size view itself on open, not one of its actions", async () => {
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },
+      configurable: true,
+    });
+    render(
+      <InlineImages
+        images={[{ type: "image", data: PNG, mimeType: "image/png" }]}
+        label="from you"
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Open image 1 from you full size" }));
+    const dialog = await screen.findByRole("dialog", { name: "Image 1 from you" });
+    expect(dialog).toHaveFocus();
+
+    // Tab still reaches the actions, in order.
+    await userEvent.tab();
+    expect(within(dialog).getByRole("button", { name: "Copy image" })).toHaveFocus();
+  });
+
   it("hides Copy image where the browser cannot copy images", () => {
     Object.defineProperty(navigator, "clipboard", { value: {}, configurable: true });
     render(
