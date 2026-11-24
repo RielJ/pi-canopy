@@ -112,7 +112,10 @@ export function TagEditor({
         data-invalid={error !== null ? true : undefined}
         data-disabled={full ? true : undefined}
       >
-        <FieldLabel htmlFor={inputId}>Tags</FieldLabel>
+        {/* The panel's title already reads "Tags"; the label only names the input. */}
+        <FieldLabel htmlFor={inputId} className="sr-only">
+          Tags
+        </FieldLabel>
         {current.length === 0 ? null : (
           <ul aria-label="Tags" className="flex flex-wrap gap-2">
             {current.map((tag) => (
