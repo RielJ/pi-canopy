@@ -15,6 +15,7 @@ export function SwitchRow({
   description,
   path,
   details,
+  actions,
   state,
   onChange,
   onReset,
@@ -25,6 +26,8 @@ export function SwitchRow({
   description?: string;
   path: string;
   details?: ReactNode;
+  /** Update and Uninstall for a canopy-installed item (install spec FR-24). */
+  actions?: ReactNode;
   state: SwitchState;
   onChange: (enabled: boolean) => void;
   /** Set when the project overrides the switch: removes the override. */
@@ -64,6 +67,7 @@ export function SwitchRow({
               </Button>
             ) : null}
           </p>
+          {actions}
         </FieldContent>
         <Switch
           id={id}

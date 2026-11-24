@@ -12,6 +12,7 @@ import { useModels } from "@/features/run-settings/queries";
 import { GlobalSettingsSchema, type GlobalSettings } from "@pi-canopy/shared/projects/settings";
 import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
+import { RestartBanner } from "./installs/restart/restart-banner";
 import { INHERIT, modelKey } from "./project-general";
 import { SaveRow, TabStatus } from "./project-settings-tab";
 import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
@@ -97,6 +98,7 @@ export function GlobalSettingsTab({
   const { skills, extensions, ...general } = current;
   return (
     <div className="flex flex-col">
+      <RestartBanner projectId={projectId} />
       <SettingsSection title="General">
         <GlobalGeneralForm key={JSON.stringify(general)} settings={current} />
       </SettingsSection>
