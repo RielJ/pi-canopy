@@ -50,7 +50,7 @@ export function ThreadLink({
           {children}
           <span className="sr-only">{" (thread not found)"}</span>
         </PopoverTrigger>
-        <PopoverContent side="top" className="w-auto max-w-64">
+        <PopoverContent side="top" collisionPadding={8} className="w-auto max-w-64">
           <PopoverHeader>
             <PopoverTitle>Thread not found</PopoverTitle>
             <PopoverDescription>It was deleted, or it lives in another root.</PopoverDescription>
