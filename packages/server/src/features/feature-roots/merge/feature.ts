@@ -34,7 +34,7 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
-import { apiErrorResponse } from "@/app/errors";
+import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { toolParameters } from "@/features/runs/tools/schema";
 import { ThreadDocs } from "@/features/threads/thread-docs";
@@ -80,15 +80,6 @@ function isFailure<T extends MergeFeatureResult | CleanupFeatureResult>(
   value: T | FeatureMergeFailure,
 ): value is FeatureMergeFailure {
   return "kind" in value;
-}
-
-function badRequest(error: z.core.$ZodError): Response {
-  const issue = error.issues[0];
-  return apiErrorResponse({
-    status: 400,
-    code: "bad_request",
-    message: issue?.message ?? "invalid request",
-  });
 }
 
 function mergeSummary(result: MergeFeatureResult): string {
