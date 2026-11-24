@@ -13,7 +13,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import { XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,13 @@ import {
   type ThreadFilter,
 } from "./filter/filter";
 import { GraphContext, createGraphViewStore, type GraphContextValue } from "./canvas/graph-context";
-import { focusViewport, lineageOf, nextInDirection, type Direction } from "./canvas/graph-nav";
+import {
+  focusViewport,
+  initialViewport,
+  lineageOf,
+  nextInDirection,
+  type Direction,
+} from "./canvas/graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout/layout";
 import { layoutEngine } from "./layout/layout-engine";
 import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
@@ -45,7 +51,8 @@ import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
 const nodeTypes = { thread: ThreadNode };
 const edgeTypes = { thread: ThreadEdge };
-// React Flow 13 reads a numeric padding as pixels; a percentage scales with the viewport.
+// The Controls' fit button. React Flow 13 reads a numeric padding as pixels; a percentage scales
+// with the viewport.
 const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
 
 export type GraphViewProps = {
@@ -112,6 +119,9 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   // Only a view that differs from this screen's default goes in the URL.
   const setView = (next: GraphViewMode) =>
     setSearch({ ...search, view: next === defaultView ? undefined : next });
+  // The new-root dialog lives in the toolbar; the empty graph opens it too.
+  const [creating, setCreating] = useState(false);
+  const createRoot = () => setCreating(true);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
@@ -128,6 +138,8 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             params: { rootId: id },
           })
         }
+        creating={creating}
+        onCreatingChange={setCreating}
       >
         <GraphViewToggle view={view} onChange={setView} />
         <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
@@ -136,7 +148,12 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
         {rootMissing ? (
           <RootNotFound onShowAll={() => showRoot(undefined)} />
         ) : view === "list" ? (
-          <ThreadList graph={graph} filter={filter} onClearFilter={() => setFilter({})} />
+          <ThreadList
+            graph={graph}
+            filter={filter}
+            onClearFilter={() => setFilter({})}
+            onCreateRoot={createRoot}
+          />
         ) : (
           <GraphCanvas
             // A new root gets a fresh canvas, so it fits the view again.
@@ -144,6 +161,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             graph={graph}
             filter={filter}
             onClearFilter={() => setFilter({})}
+            onCreateRoot={createRoot}
             focus={focus}
             onClearFocus={() => setSearch({ ...search, focus: undefined })}
             onOpenThread={(node) =>
@@ -172,6 +190,7 @@ export function GraphCanvas({
   graph,
   filter = NO_FILTER,
   onClearFilter,
+  onCreateRoot,
   focus,
   onClearFocus,
   onOpenThread,
@@ -181,6 +200,8 @@ export function GraphCanvas({
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
   onClearFilter?: () => void;
+  /** The empty graph's action. */
+  onCreateRoot?: () => void;
   /** A thread id: fit its ancestors and descendants and dim the rest (W8 "Lineage & graph"). */
   focus?: string;
   onClearFocus?: () => void;
@@ -250,7 +271,7 @@ export function GraphCanvas({
     );
   }
   if (!anyMatch) return <NoThreadsMatch onClear={onClearFilter} />;
-  if (layout.positions.size === 0) return <NoThreadsYet />;
+  if (layout.positions.size === 0) return <NoThreadsYet onCreateRoot={onCreateRoot} />;
   return (
     <ReactFlowProvider>
       <Canvas
@@ -308,9 +329,10 @@ function Canvas({
   const focusTitle = useGraphState(graph, (s) =>
     focusLineage === null || focus === undefined ? undefined : s.nodes.get(focus)?.title,
   );
-  // A deep link with `?focus=` skips the mount fit: `useFocusCamera` places the camera, and a
-  // late fit would undo it.
-  const [fitOnMount] = useState(() => focusLineage === null);
+  // A deep link with `?focus=` skips the opening camera: `useFocusCamera` places it, and a late
+  // opening move would undo it.
+  const [openOnMount] = useState(() => focusLineage === null);
+  useOpeningCamera({ enabled: openOnMount, positions: layout.positions });
   useFocusCamera({ focus, lineage: focusLineage, positions: layout.positions });
 
   // Latest props for the stable context callbacks below.
@@ -389,8 +411,6 @@ function Canvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             forceColorMode="dark"
-            fitView={fitOnMount}
-            fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.1}
             maxZoom={1.5}
             onlyRenderVisibleElements
@@ -428,7 +448,7 @@ function Canvas({
                 </div>
               </Panel>
             )}
-            <Controls showInteractive={false} />
+            <Controls showInteractive={false} fitViewOptions={FIT_VIEW_OPTIONS} />
             <MiniMap<ThreadFlowNode>
               pannable
               zoomable
@@ -441,6 +461,32 @@ function Canvas({
       </div>
     </GraphContext>
   );
+}
+
+/**
+ * The camera on first paint: the whole graph when it reads at that size, else the head at a
+ * readable zoom (`initialViewport`). Once, when the canvas first has a size; a layout effect, so
+ * the default 1:1 viewport never paints.
+ */
+function useOpeningCamera({
+  enabled,
+  positions,
+}: {
+  enabled: boolean;
+  positions: LayoutResult["positions"];
+}) {
+  const flow = useReactFlow();
+  const flowStore = useReactFlowStoreApi();
+  const sized = useStore(flowStore.viewportStore, (s) => s.width > 0 && s.height > 0);
+  const done = useRef(!enabled);
+  useLayoutEffect(() => {
+    if (!sized || done.current) return;
+    const { width, height } = flowStore.viewportStore.getState();
+    const target = initialViewport({ positions, width, height });
+    if (target === null) return;
+    done.current = true;
+    void flow.setViewport(target);
+  }, [sized, positions, flow, flowStore]);
 }
 
 /**

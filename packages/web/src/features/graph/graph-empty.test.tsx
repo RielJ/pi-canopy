@@ -1,7 +1,20 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { RootNotFound } from "./graph-empty";
+import { NoThreadsYet, RootNotFound } from "./graph-empty";
+
+describe("NoThreadsYet", () => {
+  it("offers one action, a new root, when it has a handler", async () => {
+    const onCreateRoot = vi.fn<() => void>();
+    const { rerender } = render(<NoThreadsYet onCreateRoot={onCreateRoot} />);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "New root" }));
+    expect(onCreateRoot).toHaveBeenCalledOnce();
+
+    rerender(<NoThreadsYet />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
 
 describe("RootNotFound", () => {
   it("says the root is missing and goes back to all roots", async () => {
