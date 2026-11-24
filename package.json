@@ -9,6 +9,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "vitest run",
+    "bench": "vitest run --config vitest.bench.config.ts .bench.test",
     "folder-size": "node scripts/check-folder-size.ts",
     "no-barrels": "node scripts/check-no-barrels.ts"
   },

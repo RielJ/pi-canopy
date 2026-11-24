@@ -50,9 +50,14 @@ folder-size:
 no-barrels:
     pnpm run no-barrels
 
-# All tests, or one path: `just test packages/web`.
+# All tests, or one path: `just test packages/web`. Skips the timing budgets (`just bench`).
 test *args:
     pnpm exec vitest run {{args}}
+
+# Timing budgets only (`*.bench.test.ts(x)`: AC-9 sync, 500-node layout, F20 projection startup),
+# one file at a time. Not part of `check`: machine load must not fail the gate.
+bench:
+    pnpm run bench
 
 # Production build of the web app.
 build:

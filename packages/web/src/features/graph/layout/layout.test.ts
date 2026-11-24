@@ -59,20 +59,10 @@ describe("layoutGraph", () => {
     expect(positions.size).toBe(2);
   });
 
-  // Spec §6.7 budget: layout < 300 ms for 500 nodes. Measured here on this thread for a signal in
-  // CI; the in-browser worker time is in the M3 report. The bound is loose so CI noise can't flake.
-  it("lays out 500 nodes within budget", async ({ annotate }) => {
+  // The §6.7 time budget for this graph runs in `layout.bench.test.ts` (`just bench`).
+  it("lays out 500 nodes", async () => {
     const graph = growRootGraph({ rootId: "big", count: 500, seed: 7, now: 0 });
-    // Warm the JIT first: the app warms its worker the same way (`layout-engine.ts`).
-    for (let i = 0; i < 2; i += 1) await layoutGraph({ elk, ...graph });
-    const runs: number[] = [];
-    for (let i = 0; i < 3; i += 1) {
-      const { positions, ms } = await layoutGraph({ elk, ...graph });
-      expect(positions.size).toBe(500);
-      runs.push(ms);
-    }
-    const best = Math.min(...runs);
-    await annotate(`layout 500 nodes: ${runs.map((ms) => ms.toFixed(0)).join(", ")} ms`);
-    expect(best).toBeLessThan(600);
+    const { positions } = await layoutGraph({ elk, ...graph });
+    expect(positions.size).toBe(500);
   });
 });

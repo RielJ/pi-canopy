@@ -1,6 +1,6 @@
 /**
  * F20 startup benchmark: how long the thread projection takes to become ready over a large store.
- * Opt-in, like the live tests: `PI_CANOPY_BENCH=1 pnpm exec vitest run projection-startup`.
+ * Runs in `just bench` only (`pnpm test` skips `*.bench.test.ts`).
  *
  * Input: 1,000 conversations, each with a `canopy.threads` row and 200 message entries of about
  * 1 KB. The store is seeded once into `$TMPDIR/pi-canopy-bench-<n>x<m>.sqlite` and reused (delete
@@ -94,7 +94,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-describe.skipIf(process.env.PI_CANOPY_BENCH !== "1")("projection startup benchmark (F20)", () => {
+describe("projection startup benchmark (F20)", () => {
   it(
     `becomes ready over ${CONVERSATIONS} conversations x ${ENTRIES} entries`,
     async () => {
