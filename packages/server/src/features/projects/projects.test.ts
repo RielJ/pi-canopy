@@ -1,0 +1,198 @@
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BrowseFsResponseSchema,
+  GlobalSettingsResponseSchema,
+  ListProjectsResponseSchema,
+  ProjectResponseSchema,
+  ProjectSettingsResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CanopyServer } from "@/app/create-server";
+import { modelsFeature } from "@/app/models-feature";
+import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
+import { createThreadsFeature } from "@/features/threads/feature";
+import { createTestRepo } from "@/features/threads/testing";
+import { createProjectsFeature } from "./feature";
+
+let dir: string;
+let server: CanopyServer;
+let token: string;
+
+async function call(method: string, path: string, body?: unknown) {
+  const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      origin: TEST_ORIGIN,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: res.status, json: (await res.json()) as unknown };
+}
+
+beforeEach(async () => {
+  dir = await realpath(await mkdtemp(join(tmpdir(), "canopy-projects-")));
+  const threads = createThreadsFeature();
+  server = await bootTestServer({
+    dir,
+    features: [modelsFeature, threads, createProjectsFeature({ threads })],
+  });
+  ({ token } = await pair(server));
+});
+
+afterEach(async () => {
+  await server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("project registry", () => {
+  it("adds, lists, updates and replays an add by requestId", async () => {
+    const repo = await createTestRepo(join(dir, "repos", "alpha"));
+    const added = await call("POST", "/projects", { requestId: "r1", path: repo.path });
+    expect(added.status).toBe(201);
+    const { project } = ProjectResponseSchema.parse(added.json);
+    expect(project).toMatchObject({
+      path: repo.path,
+      name: "alpha",
+      baseBranch: "main",
+      branch: "main",
+      pathMissing: false,
+    });
+
+    const replay = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "r1", path: repo.path })).json,
+    );
+    expect(replay.project.id).toBe(project.id);
+    const again = await call("POST", "/projects", { requestId: "r2", path: repo.path });
+    expect(again.status).toBe(409);
+
+    const renamed = await call("PATCH", `/projects/${project.id}`, {
+      requestId: "r3",
+      name: "Alpha",
+      touch: true,
+    });
+    expect(ProjectResponseSchema.parse(renamed.json).project.name).toBe("Alpha");
+    const settings = ProjectSettingsResponseSchema.parse(
+      (await call("GET", `/projects/${project.id}/settings`)).json,
+    );
+    expect(settings.settings).toMatchObject({ name: "Alpha", baseBranch: "main" });
+
+    const list = ListProjectsResponseSchema.parse((await call("GET", "/projects")).json);
+    expect(list.projects.map((p) => p.name)).toEqual(["Alpha"]);
+  });
+
+  it("refuses non-git, nested and worktree paths", async () => {
+    const plain = join(dir, "plain");
+    await mkdir(plain);
+    expect((await call("POST", "/projects", { requestId: "a", path: plain })).status).toBe(400);
+
+    const outer = await createTestRepo(join(dir, "outer"));
+    expect((await call("POST", "/projects", { requestId: "b", path: outer.path })).status).toBe(
+      201,
+    );
+    const inner = await createTestRepo(join(outer.path, "inner"));
+    expect((await call("POST", "/projects", { requestId: "c", path: inner.path })).status).toBe(
+      409,
+    );
+
+    const worktree = await createTestRepo(join(dir, "x", ".pi", "git-worktrees", "wt"));
+    expect((await call("POST", "/projects", { requestId: "d", path: worktree.path })).status).toBe(
+      409,
+    );
+  });
+
+  it("writes project and global settings files and caps buildLimit", async () => {
+    const repo = await createTestRepo(join(dir, "repo"));
+    const { project } = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "r", path: repo.path })).json,
+    );
+    await writeFile(join(dir, "config", "config.json"), JSON.stringify({ port: 7420 }));
+    const global = await call("PUT", "/settings", {
+      requestId: "g",
+      settings: { buildCap: 3, browseRoots: [dir] },
+    });
+    expect(GlobalSettingsResponseSchema.parse(global.json).settings.buildCap).toBe(3);
+    const config = JSON.parse(await readFile(join(dir, "config", "config.json"), "utf8"));
+    expect(config).toMatchObject({ port: 7420, settings: { buildCap: 3 } });
+
+    const tooHigh = await call("PUT", `/projects/${project.id}/settings`, {
+      requestId: "p1",
+      settings: { name: "repo", baseBranch: "main", buildLimit: 4 },
+    });
+    expect(tooHigh.status).toBe(400);
+    const ok = await call("PUT", `/projects/${project.id}/settings`, {
+      requestId: "p2",
+      settings: { name: "renamed", baseBranch: "main", buildLimit: 2, skills: { tdd: false } },
+    });
+    expect(ProjectSettingsResponseSchema.parse(ok.json).settings.buildLimit).toBe(2);
+    const file = JSON.parse(
+      await readFile(join(dir, "config", "projects", `${project.id}.json`), "utf8"),
+    );
+    expect(file).toMatchObject({ name: "renamed", buildLimit: 2 });
+
+    // A bad file is reported, not crashed on: GET falls back to defaults.
+    await writeFile(join(dir, "config", "projects", `${project.id}.json`), "{nope");
+    const fallback = await call("GET", `/projects/${project.id}/settings`);
+    expect(fallback.status).toBe(200);
+    expect(ProjectSettingsResponseSchema.parse(fallback.json).settings.name).toBe("renamed");
+  });
+});
+
+describe("folder browser", () => {
+  beforeEach(async () => {
+    await mkdir(join(dir, "config"), { recursive: true });
+    await writeFile(
+      join(dir, "config", "config.json"),
+      JSON.stringify({ settings: { browseRoots: [join(dir, "home")] } }),
+    );
+  });
+
+  it("lists only directories under the browse roots, after realpath", async () => {
+    const home = join(dir, "home");
+    await createTestRepo(join(home, "repo"));
+    await mkdir(join(home, "plain"));
+    await writeFile(join(home, "file.txt"), "x");
+    await mkdir(join(dir, "outside"));
+    await symlink(join(dir, "outside"), join(home, "escape"));
+
+    const roots = BrowseFsResponseSchema.parse((await call("GET", "/fs/browse")).json);
+    expect(roots.entries.map((e) => e.path)).toEqual([home]);
+
+    const listed = BrowseFsResponseSchema.parse(
+      (await call("GET", `/fs/browse?path=${encodeURIComponent(home)}`)).json,
+    );
+    expect(listed.entries.map((e) => [e.name, e.isGit])).toEqual([
+      ["plain", false],
+      ["repo", true],
+    ]);
+    expect(listed.parent).toBeNull();
+
+    const escaped = await call(
+      "GET",
+      `/fs/browse?path=${encodeURIComponent(join(home, "escape"))}`,
+    );
+    expect(escaped.status).toBe(403);
+  });
+
+  it("git init creates the folder on branch main, and refuses outside the roots", async () => {
+    await mkdir(join(dir, "home"), { recursive: true });
+    const target = join(dir, "home", "new", "proj");
+    const res = await call("POST", "/fs/git-init", { requestId: "i", path: target });
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ entry: { path: target, isGit: true } });
+    const head = await readFile(join(target, ".git", "HEAD"), "utf8");
+    expect(head.trim()).toBe("ref: refs/heads/main");
+
+    await mkdir(join(dir, "elsewhere"), { recursive: true });
+    await symlink(join(dir, "elsewhere"), join(dir, "home", "link"));
+    const outside = await call("POST", "/fs/git-init", {
+      requestId: "j",
+      path: join(dir, "home", "link", "x"),
+    });
+    expect(outside.status).toBe(403);
+    await expect(stat(join(dir, "elsewhere", "x"))).rejects.toThrow("ENOENT");
+  });
+});
