@@ -58,7 +58,7 @@ const HOME = "/Users/dev";
 export function createSettingsMockState(now: number = Date.now()): SettingsMockState {
   const records: Project[] = [
     {
-      id: "proj-canopy",
+      id: "p-canopy",
       path: `${HOME}/code/pi-canopy`,
       name: "pi-canopy",
       baseBranch: "main",
@@ -66,7 +66,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
       lastUsedAt: now - 60_000,
     },
     {
-      id: "proj-shop",
+      id: "p-ship",
       path: `${HOME}/code/shop`,
       name: "shop",
       baseBranch: "develop",
@@ -94,7 +94,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
   ]);
   const liveThreads = new Map<string, LiveThreadRef[]>([
     [
-      "proj-canopy",
+      "p-canopy",
       [
         { id: "t-build-1", rootId: "r-1", title: "Add rate limiting to sync", reason: "running" },
         { id: "t-build-2", rootId: "r-1", title: "Retry failed uploads", reason: "queued" },

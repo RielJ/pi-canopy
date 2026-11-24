@@ -19,7 +19,7 @@ function renderPage(props: Partial<SettingsPageProps> = {}) {
   server.listen({ onUnhandledFrame: "error" });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <SettingsPage projectId="proj-shop" tab="project" {...props} />
+      <SettingsPage projectId="p-ship" tab="project" {...props} />
     </QueryClientProvider>,
   );
   return { state };
@@ -40,7 +40,7 @@ describe("SettingsPage", () => {
     await userEvent.type(limit, "1");
     await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("proj-shop")).toMatchObject({
+      expect(state.projectSettings.get("p-ship")).toMatchObject({
         name: "Shop front",
         baseBranch: "develop",
         buildLimit: 1,
@@ -55,7 +55,7 @@ describe("SettingsPage", () => {
     await userEvent.type(branch, "bad branch");
     await userEvent.click(within(section("General")).getByRole("button", { name: "Save" }));
     expect(await within(section("General")).findByRole("alert")).toBeInTheDocument();
-    expect(state.projectSettings.get("proj-shop")?.baseBranch).toBe("develop");
+    expect(state.projectSettings.get("p-ship")?.baseBranch).toBe("develop");
   });
 
   it("rejects invalid JSON in the project config editor", async () => {
@@ -66,7 +66,7 @@ describe("SettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     const errors = await screen.findByRole("alert", { name: "Config errors" });
     expect(errors).toHaveTextContent(/^Invalid JSON/);
-    expect(state.projectSettings.get("proj-shop")?.name).toBe("shop");
+    expect(state.projectSettings.get("p-ship")?.name).toBe("shop");
   });
 
   it("lists schema errors with their field paths", async () => {
@@ -86,7 +86,7 @@ describe("SettingsPage", () => {
     const errors = await screen.findByRole("alert", { name: "Config errors" });
     expect(errors).toHaveTextContent("buildLimit:");
     expect(errors).toHaveTextContent("skills.tdd:");
-    expect(state.projectSettings.get("proj-shop")).not.toHaveProperty("buildLimit");
+    expect(state.projectSettings.get("p-ship")).not.toHaveProperty("buildLimit");
   });
 
   it("saves valid JSON from the project config editor", async () => {
@@ -97,7 +97,7 @@ describe("SettingsPage", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Save config" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("proj-shop")).toMatchObject({
+      expect(state.projectSettings.get("p-ship")).toMatchObject({
         name: "Shop",
         driverWaveCap: 3,
       }),
