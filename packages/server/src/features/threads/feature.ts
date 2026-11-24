@@ -607,6 +607,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               }
               if (body.title !== undefined) row.title = body.title;
               if (body.archived !== undefined) row.archived = body.archived;
+              // FR-12a: archiving clears auto-start.
+              if (body.archived === true) delete row.autoStart;
               if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
               if (body.tags !== undefined) Object.assign(row, editTags(row, body.tags));
               if (settings !== undefined) {

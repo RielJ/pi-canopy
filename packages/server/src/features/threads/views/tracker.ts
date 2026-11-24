@@ -6,6 +6,7 @@ import type { TrackerRow } from "@pi-canopy/shared/api/views";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { isBlockingDependency } from "../lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { byLastActivity, isArchivedInTree, isLive, statusOf } from "./views";
@@ -21,12 +22,9 @@ export function waitsOn(
   doc: ThreadDoc,
   shortIds: ReadonlyMap<string, string>,
 ): string[] {
-  return doc.dependsOn.flatMap((id) => {
-    const dep = projection.thread(id);
-    if (dep === undefined || !isLive(dep)) return [];
-    if (dep.doc.lifecycle === "completed" || dep.doc.lifecycle === "dropped") return [];
-    return [shortIdOf(shortIds, id)];
-  });
+  return doc.dependsOn.flatMap((id) =>
+    isBlockingDependency(projection.thread(id)?.doc) ? [shortIdOf(shortIds, id)] : [],
+  );
 }
 
 function trackerRow(
