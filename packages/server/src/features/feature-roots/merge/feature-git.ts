@@ -10,6 +10,8 @@
  * - A git call that does not exit (the 120 s timeout in `runGit`, an abort) stops the step with
  *   {@link GIT_TIMED_OUT}. Cleanup reads everything it needs before it changes anything, so a
  *   timeout while reading changes nothing.
+ * - A git that never starts (no binary, no permission, a missing `cwd`: Node's `spawn git ENOENT`)
+ *   stops the step as `failed` with that message, not as a timeout.
  */
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -30,9 +32,12 @@ export function defaultGit(context: Context = BACKGROUND_CONTEXT): Git {
   return (cwd, args, env) => runGit({ cwd, args, context, ...(env === undefined ? {} : { env }) });
 }
 
-/** A step stopped: `refused` names why (dirty files, another worktree), `failed` is git's error. */
+/**
+ * A step stopped: `refused` names why (dirty files, another worktree; `files` when the reason is a
+ * list of unmerged files), `failed` is git's error.
+ */
 export type StepFailure =
-  | { readonly kind: "refused"; readonly message: string }
+  | { readonly kind: "refused"; readonly message: string; readonly files?: readonly string[] }
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "timeout"; readonly message: typeof GIT_TIMED_OUT };
 
@@ -42,18 +47,31 @@ class StepStop extends Error {
   }
 }
 
-/** A git call that must succeed; a non-zero exit is `failed`, no exit at all is `timeout`. */
+/** Node's message for a process that never started: `spawn <file> <CODE>` (ENOENT, EACCES, …). */
+const SPAWN_ERROR = /^spawn\b/;
+
+/** A git call with no exit code: a spawn error is `failed` with its message; else `timeout`. */
+function noExit(
+  args: readonly string[],
+  result: Extract<GitResult, { readonly kind: "failed" }>,
+): StepStop {
+  if (SPAWN_ERROR.test(result.message))
+    return new StepStop({ kind: "failed", message: describeFailure(args, result) });
+  return new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+}
+
+/** A git call that must succeed; a non-zero exit is `failed`, no exit see {@link noExit}. */
 async function must(git: Git, cwd: string, args: readonly string[], env?: Record<string, string>) {
   const result = await git(cwd, args, env);
   if (result.kind === "ok") return result.stdout;
-  if (result.kind === "failed") throw new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+  if (result.kind === "failed") throw noExit(args, result);
   throw new StepStop({ kind: "failed", message: describeFailure(args, result) });
 }
 
-/** Whether a git question answered yes (exit 0) or no (any exit code); no exit is `timeout`. */
+/** Whether a git question answered yes (exit 0) or no (any exit code); no exit see {@link noExit}. */
 async function ask(git: Git, cwd: string, args: readonly string[]): Promise<boolean> {
   const result = await git(cwd, args);
-  if (result.kind === "failed") throw new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+  if (result.kind === "failed") throw noExit(args, result);
   return result.kind === "ok";
 }
 
@@ -150,8 +168,16 @@ async function ensureIntegrationWorktree(
 export type IntegrateResult =
   | { readonly kind: "merged"; readonly sha: string }
   | { readonly kind: "already_merged" }
-  /** The integration worktree stays mid-merge (FR-M2); `files` are repo-relative. */
-  | { readonly kind: "conflict"; readonly path: string; readonly files: readonly string[] };
+  /**
+   * The integration worktree stays mid-merge (FR-M2); `files` are repo-relative. `fresh`: this
+   * call's merge made the conflict; false when the merge was already open (a re-run, a restart).
+   */
+  | {
+      readonly kind: "conflict";
+      readonly path: string;
+      readonly files: readonly string[];
+      readonly fresh: boolean;
+    };
 
 /**
  * FR-M2: merge a Done node's branch `--no-ff` into the feature branch in the integration
@@ -174,7 +200,8 @@ export function integrateNode(input: {
     if (merging) {
       const pending = (await must(git, path, ["rev-parse", "MERGE_HEAD"])).trim();
       const tip = (await must(git, path, ["rev-parse", `refs/heads/${input.nodeBranch}`])).trim();
-      if (pending === tip) return { kind: "conflict", path, files: await unmergedFiles(git, path) };
+      if (pending === tip)
+        return { kind: "conflict", path, files: await unmergedFiles(git, path), fresh: false };
       throw new StepStop({
         kind: "refused",
         message: `The integration worktree ${path} has another merge open; resolve it first.`,
@@ -192,11 +219,11 @@ export function integrateNode(input: {
     ];
     const merge = await git(path, args, identityEnv(input.identity ?? DEFAULT_MERGE_IDENTITY));
     if (merge.kind === "ok") return { kind: "merged", sha: await head(git, path) };
-    if (merge.kind === "failed") throw new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+    if (merge.kind === "failed") throw noExit(args, merge);
     const files = await unmergedFiles(git, path);
     if (files.length === 0)
       throw new StepStop({ kind: "failed", message: describeFailure(args, merge) });
-    return { kind: "conflict", path, files };
+    return { kind: "conflict", path, files, fresh: true };
   });
 }
 
@@ -218,6 +245,7 @@ export function finishIntegration(input: {
       throw new StepStop({
         kind: "refused",
         message: `Still unmerged in ${input.path}: ${files.join(", ")}`,
+        files,
       });
     const env = identityEnv(input.identity ?? DEFAULT_MERGE_IDENTITY);
     await must(git, input.path, ["commit", "--no-edit", "--quiet"], env);
@@ -296,7 +324,7 @@ export function mergeIntoBase(input: {
       if (merge.kind === "ok") return { kind: "merged", sha: await head(git, cwd) };
       if (merge.kind === "failed") {
         await git(cwd, ["merge", "--abort"]);
-        throw new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+        throw noExit(args, merge);
       }
       const files = await unmergedFiles(git, cwd);
       await git(cwd, ["merge", "--abort"]);
@@ -397,8 +425,7 @@ export function cleanupFeature(input: {
       try {
         for (const branch of merged) {
           const deleted = await git(cwd, ["branch", "-d", branch]);
-          if (deleted.kind === "failed")
-            throw new StepStop({ kind: "timeout", message: GIT_TIMED_OUT });
+          if (deleted.kind === "failed") throw noExit(["branch", "-d", branch], deleted);
           // Still checked out somewhere the caller did not name: kept.
           (deleted.kind === "ok" ? deletedBranches : unmerged).push(branch);
         }

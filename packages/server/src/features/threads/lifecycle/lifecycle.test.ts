@@ -288,6 +288,7 @@ describe("fork groups in a feature root (FR-I9)", () => {
     if (root === undefined || node === undefined) throw new Error("no root");
     await harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, rootId, root.doc);
+      row.featureOf = "driver";
       row.featureBranch = "canopy/feat-x";
     }, ctx);
 
@@ -310,6 +311,26 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect((await call(booted, `/threads/${node}/complete`, done)).status).toBe(200);
     expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
     expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+  });
+
+  // F43: a feature root has both fields (isFeatureRoot); one alone is a plain HEAD.
+  it.each([
+    ["featureBranch", { featureBranch: "canopy/feat-x" }],
+    ["featureOf", { featureOf: "driver" }],
+  ] as const)("a HEAD with only %s keeps the synthesis turn", async (_field, fields) => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds } = await groupOf(booted, ["Node"]);
+    const [node] = branchIds;
+    const root = booted.threads.projection().thread(rootId);
+    if (root === undefined || node === undefined) throw new Error("no root");
+    await harness.commit(async (tx) => {
+      Object.assign(await tx.doc(ThreadDocs, rootId, root.doc), fields);
+    }, ctx);
+
+    const done = { requestId: rid(), summary: "Node done" };
+    expect((await call(booted, `/threads/${node}/complete`, done)).status).toBe(200);
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
   });
 });
 

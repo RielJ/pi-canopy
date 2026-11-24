@@ -1,4 +1,4 @@
-import type { ApiError } from "@pi-canopy/shared/api/endpoints";
+import type { ApiError, ApiErrorDetails } from "@pi-canopy/shared/api/endpoints";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -10,12 +10,15 @@ export function apiErrorResponse({
   status,
   code,
   message,
+  details,
 }: {
   status: ContentfulStatusCode;
   code: ApiErrorCode;
   message: string;
+  details?: ApiErrorDetails;
 }): Response {
-  return Response.json({ error: { code, message } } satisfies ApiError, { status });
+  const error = { code, message, ...(details === undefined ? {} : { details }) };
+  return Response.json({ error } satisfies ApiError, { status });
 }
 
 function codeFor(status: number): ApiErrorCode {
