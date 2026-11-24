@@ -26,6 +26,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import writeFileAtomic from "write-file-atomic";
 import { readGlobalSettings, type ServerPaths, writeGlobalSettings } from "@/app/config";
+import { migrateExtensionSwitches } from "@/features/extensions/package-id";
 import { readHead, resolveRepo } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isInside } from "./fs-browse";
@@ -215,7 +216,13 @@ export function createProjectService({
     try {
       const parsed = ProjectSettingsSchema.safeParse(JSON.parse(text));
       if (parsed.success)
-        return { ...parsed.data, name: project.name, baseBranch: project.baseBranch };
+        return {
+          ...parsed.data,
+          name: project.name,
+          baseBranch: project.baseBranch,
+          // install §9: `package:<source>` switches are `package:user:<source>` now.
+          extensions: migrateExtensionSwitches(parsed.data.extensions),
+        };
       log?.warn(
         { projectId: project.id, issues: parsed.error.issues },
         "bad project settings file",
@@ -237,7 +244,10 @@ export function createProjectService({
   async function globalSettings(): Promise<GlobalSettings> {
     const read = await readGlobalSettings({ paths });
     if (read.kind === "invalid") log?.warn({ message: read.message }, "bad global settings");
-    return read.settings;
+    return {
+      ...read.settings,
+      extensions: migrateExtensionSwitches(read.settings.extensions),
+    };
   }
 
   async function addOnce(input: AddProjectRequest): Promise<ProjectResult> {

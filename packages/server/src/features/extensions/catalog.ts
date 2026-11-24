@@ -109,15 +109,12 @@ export async function listExtensionViews(input: {
   return Promise.all(
     detected.map(async (d): Promise<ExtensionView> => {
       const enabled = input.isEnabled(d.id);
-      // Until install-detect: only global settings are read, so every package is global, and
-      // nothing carries a canopy install record yet.
-      const scope = d.source === "project" ? "project" : "global";
       const base = {
         id: d.id,
         path: d.path,
         source: d.source,
-        scope,
-        installedBy: "local",
+        scope: d.scope,
+        installedBy: d.installedBy,
         enabled,
       } as const;
       if (!enabled) return { ...base, level: "unknown", skipped: [] };
