@@ -3,6 +3,7 @@ import { activityTranscripts } from "./activity-mock";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
+import { polyglotRoot } from "./polyglot-mock";
 import { mockScenarios, sampleData } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
@@ -22,6 +23,11 @@ export async function startMockWorker(): Promise<void> {
   const data = sampleData(now);
   Object.assign(data.threadViews, fileLinkTranscripts());
   Object.assign(data.threadViews, activityTranscripts(window.location.search));
+  // `/r/polyglot`: a chat that edits TypeScript, Python and Go, to judge syntax highlighting.
+  const polyglot = polyglotRoot(now);
+  data.roots.push(polyglot.root);
+  data.threads.push(...polyglot.threads);
+  Object.assign(data.threadViews, polyglot.threadViews);
   const plans = planTranscripts();
   Object.assign(data.threadViews, plans.threadViews);
   if (new URLSearchParams(window.location.search).get("data") === "worst") {

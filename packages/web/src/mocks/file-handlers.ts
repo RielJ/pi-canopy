@@ -1,5 +1,6 @@
 import type { FileView } from "@pi-canopy/shared/api/endpoints";
 import { mockError, mockRoute } from "./mock-route";
+import { POLYGLOT_FILES } from "./polyglot-mock";
 
 /** Where the dev mock pretends every thread's checkout lives (absolute paths resolve under it). */
 export const MOCK_REPO_DIR = "/Users/dev/code/pi-canopy";
@@ -94,6 +95,7 @@ const FILES: Record<string, string | { binary: number }> = {
   ].join("\n"),
   "logs/build.log": BUILD_LOG,
   "assets/logo.png": { binary: 2_048 },
+  ...POLYGLOT_FILES,
 };
 
 /** `.git` is never shown (spec W10.7). */
