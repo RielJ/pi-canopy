@@ -35,7 +35,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
-import { DEFAULT_BUILD_CAP } from "@/features/build/queue";
+import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
@@ -83,6 +83,13 @@ export type RunsFeatureOptions = {
     readonly rootId: string;
     readonly repoPath: string;
   }) => RunAllowlist;
+  /**
+   * Build slot limits (loop factory FR-Q1, FR-Q2), read at every pump. Default: the global cap from
+   * `maxConcurrentBuilds` (else 2) and no project limits.
+   */
+  readonly buildLimits?: () => BuildLimits;
+  /** The project of a thread, for its project's build limit. Default: none (one bucket). */
+  readonly projectOf?: ProjectOf;
 };
 
 const NO_COMMANDS: RunAllowlist = { commands: [] };
@@ -277,7 +284,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         dataDir,
         buildExtension: extensionsFor.build,
         discussExtension: extensionsFor.canopy,
-        cap: () => modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
+        limits:
+          options.buildLimits ??
+          (() => ({
+            globalCap: modelConfig.maxConcurrentBuilds ?? DEFAULT_BUILD_CAP,
+            projectLimit: () => undefined,
+          })),
+        ...(options.projectOf === undefined ? {} : { projectOf: options.projectOf }),
         activeRuns: () => runTracker.activeRuns(),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
         settings: (threadId) => options.threads.settings(threadId),
