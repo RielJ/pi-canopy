@@ -27,6 +27,7 @@ function skill(name: string, body: string): CatalogSkill {
     path,
     baseDir,
     scope: "global",
+    installedBy: "local",
     enabled: true,
     skill: {
       name,
