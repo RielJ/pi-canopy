@@ -3,14 +3,52 @@ import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
+
+/** The `/word` the caret is on: its skill query and where it sits in the draft. */
+export interface SlashToken {
+  query: string;
+  /** Index of the `/`. */
+  start: number;
+  /** Index of the caret; the word ends here, and text after it stays as it is. */
+  end: number;
+}
 
 /**
- * The skill query when the whole draft is `/` plus one word (FR-S6): `/`, `/td`, or pi's
- * `/skill:td`. Undefined otherwise, so a space or a second line closes the picker.
+ * The skill query when the caret ends a `/` word (FR-S6, F54): `/`, `/td`, or pi's `/skill:td`,
+ * at the start of the draft or after whitespace. Undefined otherwise, so a space or a new line
+ * closes the picker, and a path (`a/b`, `/usr/bin`) never opens it. `caret` defaults to the end.
  */
-export function slashQuery(text: string): string | undefined {
-  return /^\/(?:skill:)?(\S*)$/.exec(text)?.[1];
+export function slashQuery(text: string, caret = text.length): SlashToken | undefined {
+  const match = /(?:^|\s)(\/(?:skill:)?([^\s/]*))$/.exec(text.slice(0, caret));
+  const [, word, query] = match ?? [];
+  if (word === undefined || query === undefined) return undefined;
+  return { query, start: caret - word.length, end: caret };
+}
+
+/**
+ * The draft after a pick (F54): `ref` replaces the typed `/word` and the rest stays. The caret
+ * lands after the ref. When a space already follows, the ref's own trailing space is dropped.
+ */
+export function insertSkillRef(
+  text: string,
+  token: SlashToken,
+  ref: string,
+): { text: string; caret: number } {
+  const rest = text.slice(token.end);
+  const inserted = /^\s/.test(rest) ? ref.trimEnd() : ref;
+  return {
+    text: `${text.slice(0, token.start)}${inserted}${rest}`,
+    caret: token.start + inserted.length,
+  };
 }
 
 /** The enabled, present skills that match `query`: name prefix first, then name, then description. */
@@ -54,14 +92,18 @@ export interface SkillPicker {
     "aria-controls": string | undefined;
     "aria-autocomplete": "list";
     "aria-activedescendant": string | undefined;
+    /** Track the caret, so the picker reads the `/word` it is on. */
+    onInput: (event: SyntheticEvent<HTMLTextAreaElement>) => void;
+    onSelect: (event: SyntheticEvent<HTMLTextAreaElement>) => void;
   };
   /** The list, plus a polite status that reads out how many skills match. */
   list: ReactNode;
 }
 
 /**
- * The `/` skill picker (FR-S6). Typing `/` at the start of an empty draft lists the skills enabled
- * for the project; more letters filter it. A pick replaces the `/word` with `/skill:name`.
+ * The `/` skill picker (FR-S6). Typing `/` at the start of the draft or after whitespace lists the
+ * skills enabled for the project; more letters filter it. A pick replaces the `/word` before the
+ * caret with `/skill:name` and keeps the rest of the draft (F54).
  * Without a `projectId` (a composer outside a project route) it never opens.
  */
 export function useSkillPicker({
@@ -74,7 +116,18 @@ export function useSkillPicker({
   onPick: (nextText: string) => void;
 }): SkillPicker {
   const listId = useId();
-  const query = projectId === undefined ? undefined : slashQuery(text);
+  // The caret, with the draft it was read on. A draft changed some other way (a pick, a clear)
+  // has no caret yet: read it as at the end.
+  const [selection, setSelection] = useState({ text: "", caret: 0 });
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const caret = selection.text === text ? selection.caret : text.length;
+  const token = projectId === undefined ? undefined : slashQuery(text, caret);
+  const query = token?.query;
+  const trackCaret = (event: SyntheticEvent<HTMLTextAreaElement>) => {
+    const box = event.currentTarget;
+    textareaRef.current = box;
+    setSelection({ text: box.value, caret: box.selectionStart });
+  };
   // Esc closes the list for this exact draft; typing another letter opens it again.
   const [dismissedAt, setDismissedAt] = useState<string | undefined>();
   const [active, setActive] = useState({ query: "", index: 0 });
@@ -88,10 +141,24 @@ export function useSkillPicker({
     active.query === query ? Math.min(active.index, Math.max(0, matches.length - 1)) : 0;
   const optionId = (i: number) => `${listId}-option-${i}`;
 
-  const pick = (skill: SkillView) => onPick(skillPickRef(skill));
+  const showList = open && (matches.length > 0 || skills.data === undefined || skills.isError);
+
+  const pick = (skill: SkillView) => {
+    if (token === undefined) return;
+    const next = insertSkillRef(text, token, skillPickRef(skill));
+    onPick(next.text);
+    // The composer focuses the box and puts the caret at the end on the next frame; this frame
+    // callback runs after it and moves the caret to just after the ref, unless the user has typed
+    // since: then the caret is already where they type.
+    requestAnimationFrame(() => {
+      const box = textareaRef.current;
+      if (box?.value === next.text) box.setSelectionRange(next.caret, next.caret);
+    });
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!open || event.nativeEvent.isComposing) return false;
+    // Keys pass through when no list shows, so arrows still move the caret in a long draft.
+    if (!showList || event.nativeEvent.isComposing) return false;
     const move = (delta: number) => {
       if (matches.length === 0) return;
       const next = (index + delta + matches.length) % matches.length;
@@ -125,7 +192,6 @@ export function useSkillPicker({
     return true;
   };
 
-  const showList = open && (matches.length > 0 || skills.data === undefined || skills.isError);
   return {
     open: showList,
     onKeyDown,
@@ -133,6 +199,8 @@ export function useSkillPicker({
       "aria-controls": showList ? listId : undefined,
       "aria-autocomplete": "list",
       "aria-activedescendant": showList && matches.length > 0 ? optionId(index) : undefined,
+      onInput: trackCaret,
+      onSelect: trackCaret,
     },
     list: (
       <>

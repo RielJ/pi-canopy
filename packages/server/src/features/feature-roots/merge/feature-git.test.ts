@@ -178,9 +178,9 @@ describe("mergeIntoBase (FR-M3)", () => {
     });
     expect(result).toMatchObject({ kind: "refused" });
     if (result.kind !== "refused") throw new Error("expected refused");
-    expect(result.message).toContain("Main checkout has uncommitted changes");
-    expect(result.message).toContain("shared.txt");
-    expect(result.message).toContain("new.txt");
+    // F55: the files come as data; the message says what is wrong without listing them again.
+    expect(result.message).toBe("Main checkout has uncommitted changes.");
+    expect(result.files?.toSorted()).toEqual(["new.txt", "shared.txt"]);
     expect(tip("main")).toBe(before);
   });
 

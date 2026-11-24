@@ -94,6 +94,13 @@ function mergeSummary(result: MergeFeatureResult): string {
   }
 }
 
+/** F55: a refusal's files are data for the web app; the model gets them in its tool output. */
+function failureText(failure: FeatureMergeFailure): string {
+  return failure.kind === "refused" && failure.files !== undefined && failure.files.length > 0
+    ? `${failure.message} Files: ${failure.files.join(", ")}`
+    : failure.message;
+}
+
 /** `merge_feature` and `cleanup_feature`; they act on the calling conversation's feature root. */
 export function createFeatureMergeExtension(service: FeatureMerge): Extension {
   const text = (value: string) => [{ type: "text" as const, text: value }];
@@ -111,7 +118,7 @@ export function createFeatureMergeExtension(service: FeatureMerge): Extension {
           const args = MergeFeatureArgsSchema.safeParse(rawArgs);
           if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
           const result = await service.mergeFeature(String(api.conversationId));
-          if (isFailure(result)) return { output: text(result.message), isError: true };
+          if (isFailure(result)) return { output: text(failureText(result)), isError: true };
           return { output: text(mergeSummary(result)), details: result };
         },
       }),

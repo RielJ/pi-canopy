@@ -99,6 +99,25 @@ describe("the / skill picker (FR-S6, AC-S2)", () => {
     expect(textbox).toHaveValue("/sys");
   });
 
+  it("opens on a slash after words and keeps them when it picks (F54)", async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderComposer();
+    await user.type(textbox, "Fix the flaky test /td");
+    await user.click(await screen.findByRole("option", { name: /tdd/ }));
+    expect(textbox).toHaveValue("Fix the flaky test /skill:tdd ");
+  });
+
+  it("opens on a slash typed at the start of a draft and puts the caret after the pick (F54)", async () => {
+    const user = userEvent.setup();
+    const { textbox } = renderComposer();
+    await user.type(textbox, "fix it");
+    await user.type(textbox, "/td", { initialSelectionStart: 0, initialSelectionEnd: 0 });
+    await screen.findByRole("listbox", { name: "Skills" });
+    await user.keyboard("{Enter}");
+    expect(textbox).toHaveValue("/skill:tdd fix it");
+    await waitFor(() => expect(textbox).toHaveProperty("selectionStart", 11));
+  });
+
   it("closes once the draft is more than a slash word", async () => {
     const user = userEvent.setup();
     const { textbox } = renderComposer();

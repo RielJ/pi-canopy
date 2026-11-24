@@ -49,7 +49,11 @@ export function skillRefName(href: string | undefined): string | undefined {
   return href.slice(SKILL_PATH.length) || undefined;
 }
 
-/** The chip a reference renders as. */
+/**
+ * The chip a reference renders as. Two texts (F54): a screen reader reads "skill tdd"
+ * (`select-none` keeps it out of a copied selection), and a selection copies `/skill:tdd` as
+ * typed (`aria-hidden` keeps it from the reader; the `/skill:` prefix is visually hidden).
+ */
 export function SkillRefChip({ name }: { name: string }) {
   return (
     <Badge
@@ -58,8 +62,11 @@ export function SkillRefChip({ name }: { name: string }) {
       title={`/skill:${name}`}
     >
       <PuzzleIcon data-icon="inline-start" aria-hidden />
-      <span className="sr-only">skill </span>
-      <span className="truncate">{name}</span>
+      <span className="sr-only select-none">skill {name}</span>
+      <span aria-hidden className="truncate">
+        <span className="sr-only">/skill:</span>
+        {name}
+      </span>
     </Badge>
   );
 }

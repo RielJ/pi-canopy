@@ -138,16 +138,18 @@ describe(
       expect(rows.threads.find((t) => t.id === s.rootId)).not.toHaveProperty("feature");
     });
 
-    it("merge answers 409 naming the dirty file and leaves base where it was", async () => {
+    it("merge answers 409 with the dirty files as data and leaves base where it was", async () => {
       const s = await setup({ feature: true });
       const before = git(s.repoPath, ["rev-parse", "HEAD"]);
       await writeFile(join(s.repoPath, "scratch.txt"), "wip\n");
 
       const res = await merge(s);
       expect(res.status).toBe(409);
-      expect(errorOf(res.json)).toMatchObject({
+      // F55: the web app lists `details.files`; the message does not name them again.
+      expect(errorOf(res.json)).toEqual({
         code: "conflict",
-        message: expect.stringContaining("scratch.txt"),
+        message: "Main checkout has uncommitted changes.",
+        details: { files: ["scratch.txt"] },
       });
       expect(git(s.repoPath, ["rev-parse", "HEAD"])).toBe(before);
     });
@@ -205,6 +207,23 @@ describe(
 );
 
 describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30_000 }, () => {
+  it("merge_feature names the dirty files to the model when it refuses (F55)", async () => {
+    const s = await setup({ feature: true });
+    await writeFile(join(s.repoPath, "scratch.txt"), "wip\n");
+    provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("refused"));
+    const sent = await callApi(s.booted, "POST", `/threads/${s.rootId}/messages`, {
+      requestId: nextRequestId(),
+      text: "ship it",
+      mode: "discuss",
+    });
+    expect(sent.status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
+      "Main checkout has uncommitted changes. Files: scratch.txt",
+    ]);
+  });
+
   it("merge the feature from the HEAD's conversation, then clean up", async () => {
     const s = await setup({ feature: true });
     provider.enqueue(
