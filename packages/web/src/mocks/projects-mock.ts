@@ -5,6 +5,7 @@ import {
   UpdateProjectRequestSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
+import { ProjectSettingsSchema } from "@pi-canopy/shared/projects/settings";
 import { StatusViewSchema, type StatusView } from "@pi-canopy/shared/projects/status-view";
 import { http, HttpResponse, type AnyHandler } from "msw";
 import { createSettingsMockState, type SettingsMockState } from "./settings-mock";
@@ -63,12 +64,31 @@ export interface ProjectsMockState {
   status: StatusView;
 }
 
+/**
+ * The default settings state with `projects` swapped in. Settings and live threads are keyed by
+ * project id, so they are rebuilt for the new ids; the live threads move to the first project so
+ * Remove is still refused there (FR-P6).
+ */
+function settingsFor(projects: ProjectView[]): SettingsMockState {
+  const base = createSettingsMockState();
+  const [first] = projects;
+  const [threads] = base.liveThreads.values();
+  return {
+    ...base,
+    projects,
+    projectSettings: new Map(
+      projects.map((project) => [
+        project.id,
+        ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
+      ]),
+    ),
+    liveThreads: new Map(first && threads ? [[first.id, threads]] : []),
+  };
+}
+
 export function projectsMockState(options: ProjectsMockOptions): ProjectsMockState {
   return {
-    settings: options.settings ?? {
-      ...createSettingsMockState(),
-      projects: structuredClone(options.projects ?? MOCK_PROJECTS),
-    },
+    settings: options.settings ?? settingsFor(structuredClone(options.projects ?? MOCK_PROJECTS)),
     projectPatches: [],
     status: StatusViewSchema.parse({
       commit: "79027907",

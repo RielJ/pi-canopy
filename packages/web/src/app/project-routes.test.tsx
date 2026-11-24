@@ -18,6 +18,12 @@ function open(path: string, api: Parameters<typeof renderApp>[0]["api"] = {}) {
 }
 
 describe("project routes (FR-P4)", () => {
+  it("opens the settings of every listed project", async () => {
+    open(`/p/${MOCK_PROJECT_ID}/settings`);
+    expect(await screen.findByDisplayValue("pi-canopy")).toBeTruthy();
+    expect(screen.queryByText("No such project.")).toBeNull();
+  });
+
   it("redirects / to the most recently used project", async () => {
     const { router } = open("/");
     await waitFor(() => expect(router.state.location.pathname).toBe(`/p/${MOCK_PROJECT_ID}`));
