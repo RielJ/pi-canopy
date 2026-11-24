@@ -308,6 +308,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         }
         state.threads[index] = { ...target, lifecycle: "active", status: { kind: "idle" } };
       }
+      // A send with `mode` switches the thread to it (§12.4), like the server.
+      const sent = state.threads[index];
+      if (sent !== undefined && body.data.mode !== undefined) {
+        state.threads[index] = { ...sent, mode: body.data.mode };
+      }
       if (options.fakeReplies !== undefined) {
         const threadId = String(params.id);
         void streamFakeReply({

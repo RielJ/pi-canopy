@@ -7,6 +7,7 @@ import type {
   RunSettingsPatch,
   ThinkingLevel,
   ThreadMode,
+  ThreadStatus,
 } from "@pi-canopy/shared";
 
 /** What the Run settings panel edits (W10.3): the thread's mode plus its run settings. */
@@ -70,6 +71,33 @@ export function settingsPatch(
   if (Object.keys(settings).length > 0) body.settings = settings;
   return body.mode === undefined && body.settings === undefined ? undefined : body;
 }
+
+/**
+ * What the panel's primary button does (spec W10.3):
+ * - `none`: nothing changed; Save is disabled.
+ * - `save`: PATCH the changes.
+ * - `startBuild`: Build is selected on an idle thread. PATCH the settings that changed (`body`,
+ *   without `mode`: the send switches it), then send `Start.` in build mode.
+ */
+export type SubmitPlan =
+  | { readonly kind: "none" }
+  | { readonly kind: "save"; readonly body: RunSettingsBody }
+  | { readonly kind: "startBuild"; readonly body: RunSettingsBody | undefined };
+
+export function submitPlan(
+  thread: RunSettingsThread & { readonly status: ThreadStatus },
+  draft: RunSettingsDraft,
+): SubmitPlan {
+  const body = settingsPatch(thread, draft);
+  if (draft.mode === "build" && thread.status.kind === "idle") {
+    const settings = body?.settings;
+    return { kind: "startBuild", body: settings === undefined ? undefined : { settings } };
+  }
+  return body === undefined ? { kind: "none" } : { kind: "save", body };
+}
+
+/** The message Start build sends (spec W10.3). */
+export const START_BUILD_TEXT = "Start.";
 
 /** Extra instructions go into the system context; the server caps them at 8,000 characters. */
 export const MAX_EXTRA_INSTRUCTIONS = 8000;

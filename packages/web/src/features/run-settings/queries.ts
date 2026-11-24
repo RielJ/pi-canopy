@@ -1,7 +1,7 @@
 import { apiRequest, errorMessage } from "@/lib/api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { RunSettingsBody } from "./run-settings";
+import { START_BUILD_TEXT, type RunSettingsBody } from "./run-settings";
 
 /** GET /models: what the model picker offers. Changes only when the server's config does. */
 export function useModels({ enabled }: { enabled: boolean }) {
@@ -26,5 +26,42 @@ export function usePatchRunSettings(threadId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
     onError: (error) =>
       toast.error("Couldn't save the run settings", { description: errorMessage(error) }),
+  });
+}
+
+/**
+ * Start build (W10.3): PATCH what changed (when anything did), then send `Start.` in build mode,
+ * which records the mode change. Each request has its own `requestId`, so a retry after a failed
+ * send repeats the PATCH as a no-op on the server.
+ */
+export function useStartBuild(threadId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["startBuild", threadId],
+    mutationFn: async ({
+      body,
+      patchRequestId,
+      sendRequestId,
+    }: {
+      body: RunSettingsBody | undefined;
+      patchRequestId: string;
+      sendRequestId: string;
+    }) => {
+      if (body !== undefined) {
+        await apiRequest("patchThread", {
+          params: { id: threadId },
+          body,
+          requestId: patchRequestId,
+        });
+      }
+      return apiRequest("sendMessage", {
+        params: { id: threadId },
+        body: { text: START_BUILD_TEXT, mode: "build" },
+        requestId: sendRequestId,
+      });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["threads"] }),
+    onError: (error) =>
+      toast.error("Couldn't start the build", { description: errorMessage(error) }),
   });
 }
