@@ -1,20 +1,18 @@
 /**
- * The threads server feature: `GET/POST /roots`, `GET /threads`, `PATCH /threads/:id`, and branch
- * creation (`POST /threads/:id/fork`, `/side-quest`, `/branches`; spec §5.4), the branch lifecycle
- * (`POST /threads/:id/complete`, `/drop`, `/forks/:groupId/cancel`), validated with the shared
- * `apiRoutes` schemas, served from the thread projection. Its harness extension `canopy-threads`
+ * The threads server feature: builds the thread projection and services, then registers each route
+ * group from the sub-feature that owns it: views and roots (`views/view-routes`), branch creation and
+ * fork groups (`forks/fork-routes`; spec §5.4), the branch lifecycle (`lifecycle/lifecycle-routes`),
+ * tags, and `PATCH /threads/:id` (`update/update-routes`). Its harness extension `canopy-threads`
  * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { defineExtension, type Harness } from "@earendil-works/pi-durable";
-import { zValidator } from "@hono/zod-validator";
-import { apiRoutes, type PatchThreadResponse } from "@pi-canopy/shared/api/endpoints";
 import {
   defaultRunSettingsView,
   type NeedsYouMode,
   type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
-import { apiErrorResponse, badRequest } from "@/app/errors";
+import { badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
 import { late } from "@/lib/late";
@@ -26,7 +24,7 @@ import {
   type LifecycleService,
 } from "./lifecycle/lifecycle-service";
 import { watchAutoComplete } from "./lifecycle/auto-complete-watch";
-import { lifecycleResponse } from "./lifecycle/lifecycle-response";
+import { registerLifecycleRoutes } from "./lifecycle/lifecycle-routes";
 import { watchCompletions } from "./lifecycle/completion-watch";
 import { watchSideQuestBriefs } from "./forks/side-quest-briefs";
 import { createThreadProjection, type ThreadProjection } from "./views/projection";
@@ -56,6 +54,7 @@ import {
 import { createSuggestTagsTool } from "./tags/suggest-tags";
 import { registerTagRoutes } from "./tags/tag-routes";
 import { createThreadUpdates } from "./update/thread-update";
+import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
@@ -255,76 +254,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ready: () => built.ready(),
       });
 
-      api.post(
-        apiRoutes.complete.path,
-        zValidator("param", apiRoutes.complete.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.complete.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return lifecycleResponse(
-            await completeThread({
-              threadId: id,
-              requestId: body.requestId,
-              summary: body.summary,
-            }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.drop.path,
-        zValidator("param", apiRoutes.drop.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.drop.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const body = c.req.valid("json");
-          return lifecycleResponse(
-            await lifecycleService.drop({ threadId: id, reason: body.reason ?? null }),
-          );
-        },
-      );
-
-      api.post(
-        apiRoutes.pull.path,
-        zValidator("param", apiRoutes.pull.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.pull.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const { fromThreadId } = c.req.valid("json");
-          return lifecycleResponse(await pullService.pull({ threadId: id, fromThreadId }));
-        },
-      );
-
-      api.post(
-        apiRoutes.reopen.path,
-        zValidator("param", apiRoutes.reopen.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.reopen.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          await built.ready();
-          const { id } = c.req.valid("param");
-          const { requestId } = c.req.valid("json");
-          return lifecycleResponse(await lifecycleService.reopen({ threadId: id, requestId }));
-        },
-      );
+      registerLifecycleRoutes({
+        api,
+        complete: completeThread,
+        lifecycle: lifecycleService,
+        pull: pullService,
+        ready: () => built.ready(),
+      });
 
       const updates = createThreadUpdates({
         harness,
@@ -334,39 +270,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         context,
       });
       registerTagRoutes({ api, updates, invalid: badRequest });
-
-      api.patch(
-        apiRoutes.patchThread.path,
-        zValidator("param", apiRoutes.patchThread.params, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        zValidator("json", apiRoutes.patchThread.body, (result) =>
-          result.success ? undefined : badRequest(result.error),
-        ),
-        async (c) => {
-          const { id } = c.req.valid("param");
-          const result = await updates.update({ threadId: id, patch: c.req.valid("json") });
-          switch (result.kind) {
-            case "updated":
-              return Response.json({ thread: result.thread } satisfies PatchThreadResponse);
-            case "not_found":
-              return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
-            case "invalid_model":
-            case "invalid_dependencies":
-              return apiErrorResponse({
-                status: 400,
-                code: "bad_request",
-                message: result.message,
-              });
-            case "cycle":
-              return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
-            default: {
-              const exhaustive: never = result;
-              return exhaustive;
-            }
-          }
-        },
-      );
+      registerUpdateRoutes({ api, updates });
     },
     close() {
       completionWatch?.stop();
