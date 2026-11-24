@@ -114,4 +114,50 @@ describe("proposalBranches (FR-15, W12)", () => {
     });
     expect(cycle.ok).toBe(false);
   });
+
+  it("keeps a tree node's key, parent, skills, runFirst and extensions (FR-I4)", () => {
+    const result = proposalBranches({
+      threads: [
+        { ...proposed("API"), key: "api", skills: ["tdd"], runFirst: ["tdd"] },
+        {
+          ...proposed("UI", ["API"]),
+          key: "ui",
+          parent: { kind: "branch", key: "api" },
+          extensions: ["global:lint"],
+        },
+      ],
+      siblings: [],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      branches: [
+        { key: "api", skills: ["tdd"], runFirst: ["tdd"] },
+        {
+          key: "ui",
+          parent: { kind: "branch", key: "api" },
+          dependsOn: [{ kind: "branch", key: "api" }],
+          extensions: ["global:lint"],
+        },
+      ],
+    });
+  });
+
+  it("names the node with an unknown parent key or a stray runFirst skill", () => {
+    const parent = proposalBranches({
+      threads: [{ ...proposed("UI"), parent: { kind: "branch", key: "nope" } }],
+      siblings: [],
+    });
+    expect(parent).toEqual({
+      ok: false,
+      message: '"UI": parent "nope" is not a branch earlier in the plan',
+    });
+    const runFirst = proposalBranches({
+      threads: [{ ...proposed("API"), runFirst: ["tdd"] }],
+      siblings: [],
+    });
+    expect(runFirst).toEqual({
+      ok: false,
+      message: '"API": runFirst skill "tdd" is not in skills',
+    });
+  });
 });
