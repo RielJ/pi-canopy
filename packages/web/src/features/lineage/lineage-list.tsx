@@ -211,10 +211,7 @@ export function GraphSection({
   // A `nav`, like the outline: it lists links between threads, and it sits inside the app's
   // `main`, where an `aside` would break axe's landmark-complementary-is-top-level.
   return (
-    <nav
-      aria-labelledby={titleId}
-      className={cn("flex min-h-0 flex-col gap-3 text-sm", className)}
-    >
+    <nav aria-labelledby={titleId} className={cn("flex min-h-0 flex-col gap-3 text-sm", className)}>
       <div className="flex h-8 shrink-0 items-center justify-between gap-2 pl-2">
         <h2 id={titleId} className="text-sm text-muted-foreground">
           Graph

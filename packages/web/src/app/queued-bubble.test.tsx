@@ -58,7 +58,7 @@ const EMPTY = threadView({ entries: [] });
 function emptyLines() {
   return screen
     .queryAllByText("No messages yet.")
-    .filter((element) => element.closest("aside") === null);
+    .filter((element) => element.closest('nav[aria-label="Outline"]') === null);
 }
 
 function bubbles(text: string) {
