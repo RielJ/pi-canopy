@@ -1,5 +1,5 @@
 import type { PatchThreadRequest, RunSettingsPatch } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, ModelInfo } from "@pi-canopy/shared/api/views";
 import type {
   BuildExecution,
   ModelRef,
@@ -104,4 +104,60 @@ export const MAX_EXTRA_INSTRUCTIONS = 8000;
 /** A model's form value, `provider/id`. Ids may contain `/`, so the provider is split off first. */
 export function modelKey(model: ModelRef): string {
   return `${model.provider}/${model.id}`;
+}
+
+/**
+ * The short name the header and graph cards show: the listed model's `shortName`, else the
+ * server's rule (`shortNameOf` in `server/src/app/models-feature.ts`): `claude-` dropped.
+ */
+export function modelShortName(model: ModelRef, listed: readonly ModelInfo[]): string {
+  const info = listed.find((m) => m.provider === model.provider && m.id === model.id);
+  if (info !== undefined) return info.shortName;
+  return model.id.startsWith("claude-") ? model.id.slice("claude-".length) : model.id;
+}
+
+/** One model the picker offers. */
+export type ModelOption = {
+  readonly key: string;
+  readonly ref: ModelRef;
+  readonly label: string;
+  readonly provider: string;
+};
+
+/**
+ * The picker's models: the listed ones, plus the current model first when the list lacks it (a
+ * model whose credentials went away must stay visible as the checked one).
+ */
+export function modelOptions(
+  current: ModelRef | null,
+  listed: readonly ModelInfo[],
+): readonly ModelOption[] {
+  const options: ModelOption[] = listed.map((model) => ({
+    key: modelKey(model),
+    ref: { provider: model.provider, id: model.id },
+    label: model.name,
+    provider: model.provider,
+  }));
+  if (current !== null && !options.some((option) => option.key === modelKey(current))) {
+    options.unshift({
+      key: modelKey(current),
+      ref: current,
+      label: current.id,
+      provider: current.provider,
+    });
+  }
+  return options;
+}
+
+/** Statuses with a turn running now: a model change applies from the next message. */
+export function hasRunningTurn(status: ThreadStatus): boolean {
+  switch (status.kind) {
+    case "discussing":
+    case "building":
+    case "completing":
+    case "splitting":
+      return true;
+    default:
+      return false;
+  }
 }
