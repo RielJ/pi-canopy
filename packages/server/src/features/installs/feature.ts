@@ -38,6 +38,7 @@ import type { Logger } from "pino";
 import type { z } from "zod";
 import { badRequest } from "@/app/errors";
 import type { ApiEnv, ServerFeature } from "@/app/feature";
+import { packageExtensionId } from "@/features/extensions/package-id";
 import {
   InstallError,
   type InstallOutcome,
@@ -46,6 +47,7 @@ import {
   type SkillInstaller,
 } from "./installer";
 import { createPreviewStore, PREVIEW_TTL_MS, type PreviewEntry } from "./previews";
+import { listPackageRecords } from "./records";
 import { createScopeQueue, INSTALL_TIMEOUT_MS, withTimeout } from "./queue";
 import { createSkillInstaller } from "./skill-installer";
 import { resolveGlobalTarget, resolveProjectTarget } from "./targets";
@@ -64,6 +66,8 @@ export type InstallSwitches = {
     id: string;
     enabled: boolean | undefined;
   }): MaybePromise<void>;
+  /** The extension's switch in the target's settings; `undefined` when none is set. */
+  getExtension(input: { target: InstallTarget; id: string }): MaybePromise<boolean | undefined>;
 };
 
 export type InstallsFeatureOptions = {
@@ -235,15 +239,64 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
       throw new InstallError({ code: "bad_request", message: "This is not an update preview" });
     }
     requireConfirmed(entry.target, body.globalConfirmed);
-    const outcome = await queue.run(entry.resolved.piDir, () =>
-      installerFor(entry.kind).applyUpdate({
+    const outcome = await queue.run(entry.resolved.piDir, async () => {
+      const result = await installerFor(entry.kind).applyUpdate({
         staged: entry.staged,
         target: entry.resolved,
         scriptsAllowed: body.scriptsAllowed,
-      }),
-    );
+      });
+      await movePackageSwitch(entry).catch((error: unknown) =>
+        log?.warn({ err: error }, "could not move an updated package's switch"),
+      );
+      return result;
+    });
     await previews.release(body.previewId);
     return { installed: [...outcome.installed], toolsNeedRestart: outcome.toolsNeedRestart };
+  }
+
+  /**
+   * FR-26 for packages: the extension id names the pinned version, so after an update the switch
+   * moves from `<source>@<from>` to `<source>@<to>` in the same scope with its value kept.
+   */
+  async function movePackageSwitch(entry: Extract<PreviewEntry, { type: "update" }>) {
+    const { ref, from, to } = entry.staged.preview;
+    if (ref.kind !== "package" || from === to) return;
+    const scope = entry.resolved.scope;
+    const oldId = packageExtensionId({ scope, source: `${ref.source}@${from}` });
+    const newId = packageExtensionId({ scope, source: `${ref.source}@${to}` });
+    const enabled = await options.switches.getExtension({ target: entry.target, id: oldId });
+    if (enabled === undefined) return;
+    await options.switches.setExtension({ target: entry.target, id: newId, enabled });
+    await options.switches.setExtension({ target: entry.target, id: oldId, enabled: undefined });
+  }
+
+  /**
+   * FR-28: switch the package's extensions off before its files go, and clear the key once they
+   * are gone. A failed uninstall puts the switch back as it was.
+   */
+  async function uninstallPackage(
+    ref: Extract<InstallRef, { kind: "package" }>,
+    target: InstallTarget,
+    resolved: ResolvedTarget,
+  ): Promise<{ toolsNeedRestart: boolean }> {
+    const record = (await listPackageRecords(resolved.piDir)).get(ref.source);
+    const id =
+      record === undefined
+        ? undefined
+        : packageExtensionId({ scope: resolved.scope, source: record.source });
+    if (id === undefined) return packages().uninstall({ ref, target: resolved });
+    const before = await options.switches.getExtension({ target, id });
+    await options.switches.setExtension({ target, id, enabled: false });
+    try {
+      const result = await packages().uninstall({ ref, target: resolved });
+      await options.switches.setExtension({ target, id, enabled: undefined });
+      return result;
+    } catch (error) {
+      await Promise.resolve(options.switches.setExtension({ target, id, enabled: before })).catch(
+        (reset: unknown) => log?.warn({ err: reset }, "could not restore a package's switch"),
+      );
+      throw error;
+    }
   }
 
   async function uninstall(body: {
@@ -253,7 +306,10 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
     const resolved = await resolveTarget(body.target);
     const { ref } = body;
     return queue.run(resolved.piDir, async () => {
-      const result = await installerFor(ref.kind).uninstall({ ref, target: resolved });
+      const result =
+        ref.kind === "package"
+          ? await uninstallPackage(ref, body.target, resolved)
+          : await skills().uninstall({ ref, target: resolved });
       if (ref.kind === "skill") {
         // FR-27: the folder is gone; its switch and last-seen row go with it.
         await options.switches.setSkill({

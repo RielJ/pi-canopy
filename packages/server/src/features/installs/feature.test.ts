@@ -6,15 +6,15 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { SkillPreview } from "@pi-canopy/shared/installs/install";
+import type { SkillPreview, UpdatePreview } from "@pi-canopy/shared/installs/install";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { createInstallsFeature, type InstallsFeatureOptions } from "./feature";
-import { InstallError, type SkillInstaller } from "./installer";
-import { readSkillRecord } from "./records";
+import { InstallError, type PackageInstaller, type SkillInstaller } from "./installer";
+import { readSkillRecord, setPackageRecord } from "./records";
 import { createSkillInstaller } from "./skill-installer";
 
 let dir: string;
@@ -94,9 +94,16 @@ function fakeSkills(overrides: Partial<SkillInstaller> = {}): SkillInstaller & {
 
 async function boot(
   options: Partial<InstallsFeatureOptions> & { skillInstaller: SkillInstaller },
-): Promise<{ switches: SwitchCall[]; forgotten: string[] }> {
+): Promise<{
+  switches: SwitchCall[];
+  forgotten: string[];
+  extensions: Map<string, boolean>;
+}> {
   const switches: SwitchCall[] = [];
   const forgotten: string[] = [];
+  /** Extension switches by `<scope> <id>`; a cleared key is deleted. */
+  const extensions = new Map<string, boolean>();
+  const key = (scope: string, id: string) => `${scope} ${id}`;
   const projects = new Map([["p1", join(dir, "project")]]);
   server = await bootTestServer({
     dir,
@@ -108,7 +115,11 @@ async function boot(
         switches: {
           setSkill: ({ target, name, enabled }) =>
             void switches.push({ scope: target.scope, name, enabled }),
-          setExtension: () => {},
+          setExtension: ({ target, id, enabled }) => {
+            if (enabled === undefined) extensions.delete(key(target.scope, id));
+            else extensions.set(key(target.scope, id), enabled);
+          },
+          getExtension: ({ target, id }) => extensions.get(key(target.scope, id)),
         },
         forgetLastSeen: ({ name }) => void forgotten.push(name),
         ...options,
@@ -116,7 +127,7 @@ async function boot(
     ],
   });
   token = (await pair(server)).token;
-  return { switches, forgotten };
+  return { switches, forgotten, extensions };
 }
 
 async function post(path: string, body: unknown): Promise<{ status: number; json: any }> {
@@ -361,6 +372,128 @@ describe("install routes", () => {
     });
     expect(res.status).toBe(400);
     expect(res.json.error.code).toBe("bad_request");
+  });
+});
+
+function fakePackages(overrides: Partial<PackageInstaller> = {}): PackageInstaller {
+  const unused = () => {
+    throw new InstallError({ code: "bad_request", message: "not in this test" });
+  };
+  return {
+    preview: unused,
+    install: unused,
+    async checkUpdates() {
+      return { updates: [], failed: [] };
+    },
+    async previewUpdate({ ref, previewId, expiresAt }) {
+      const preview: UpdatePreview = {
+        previewId,
+        ref,
+        target: project,
+        from: "1.0.0",
+        to: "1.1.0",
+        diff: "",
+        expiresAt,
+      };
+      return { preview, dispose: async () => {} };
+    },
+    async applyUpdate() {
+      return { installed: [], toolsNeedRestart: true };
+    },
+    async uninstall() {
+      return { toolsNeedRestart: true };
+    },
+    ...overrides,
+  };
+}
+
+describe("package switches around update and uninstall", () => {
+  const pkg = { kind: "package", source: "npm:pi-foo" } as const;
+  const oldId = "project package:project:npm:pi-foo@1.0.0";
+  const newId = "project package:project:npm:pi-foo@1.1.0";
+
+  async function recordPackage() {
+    await setPackageRecord({
+      piDir: join(dir, "project", ".pi"),
+      key: "npm:pi-foo",
+      record: {
+        source: "npm:pi-foo@1.0.0",
+        version: "1.0.0",
+        scriptsAllowed: false,
+        installedAt: 1,
+      },
+    });
+  }
+
+  async function applyPackageUpdate() {
+    const preview = await post("/installs/update-preview", {
+      requestId: rid(),
+      ref: pkg,
+      target: project,
+    });
+    expect(preview.status).toBe(200);
+    return post("/installs/update", { requestId: rid(), previewId: preview.json.previewId });
+  }
+
+  it("moves the switch to the new version's id with its value kept (FR-26)", async () => {
+    const { extensions } = await boot({
+      skillInstaller: fakeSkills(),
+      packageInstaller: fakePackages(),
+    });
+    extensions.set(oldId, true);
+    const res = await applyPackageUpdate();
+    expect(res).toEqual({ status: 200, json: { installed: [], toolsNeedRestart: true } });
+    expect([...extensions]).toEqual([[newId, true]]);
+  });
+
+  it("writes no switch on update when none was set", async () => {
+    const { extensions } = await boot({
+      skillInstaller: fakeSkills(),
+      packageInstaller: fakePackages(),
+    });
+    expect((await applyPackageUpdate()).status).toBe(200);
+    expect(extensions.size).toBe(0);
+  });
+
+  it("switches the package off, uninstalls, then clears the key (FR-28)", async () => {
+    let seenDuringUninstall: boolean | undefined;
+    const { extensions } = await boot({
+      skillInstaller: fakeSkills(),
+      packageInstaller: fakePackages({
+        async uninstall() {
+          seenDuringUninstall = extensions.get(oldId);
+          return { toolsNeedRestart: true };
+        },
+      }),
+    });
+    await recordPackage();
+    extensions.set(oldId, true);
+    const res = await post("/installs/uninstall", { requestId: rid(), ref: pkg, target: project });
+    expect(res).toEqual({ status: 200, json: { toolsNeedRestart: true } });
+    expect(seenDuringUninstall).toBe(false);
+    expect(extensions.size).toBe(0);
+  });
+
+  it("puts the switch back when the uninstall fails", async () => {
+    const { extensions } = await boot({
+      skillInstaller: fakeSkills(),
+      packageInstaller: fakePackages({
+        async uninstall() {
+          throw new InstallError({ code: "install_failed", message: "npm failed" });
+        },
+      }),
+    });
+    await recordPackage();
+    extensions.set(oldId, true);
+    const res = await post("/installs/uninstall", { requestId: rid(), ref: pkg, target: project });
+    expect(res.status).toBe(502);
+    expect([...extensions]).toEqual([[oldId, true]]);
+  });
+
+  it("answers 400 for package requests when no package installer is wired", async () => {
+    await boot({ skillInstaller: fakeSkills() });
+    const res = await post("/installs/uninstall", { requestId: rid(), ref: pkg, target: project });
+    expect(res.status).toBe(400);
   });
 });
 
