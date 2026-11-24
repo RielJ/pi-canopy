@@ -1,0 +1,84 @@
+# Loop factory follow-ups
+
+Open findings from the loop factory build agents (spec: `loop-factory-spec.md`). Each entry names what is wrong, where, which agent found it, and a suggested fix. Fixed findings are listed at the end so nobody reopens them.
+
+Status values: **open** (nobody owns it), **assigned** (a running agent's brief covers it).
+
+## Drivers and Improve
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F1 | `launch_plan` treats any user message after the proposal as approval, including "no". | `server/src/features/improve/driver/driver-tools.ts` (`approvedAfter`) | lf-driver-tools | Tell the driver in its `feature_driver` prompt section to call `launch_plan` only after a clear yes. If that is not enough, add an explicit Approve action on the plan card. | open |
+| F2 | The completion turn uses the generic `write_summary`, so the summary does not list commits per branch or open questions. | `server/src/features/threads/lifecycle/` | lf-driver-tools | Give driver completion its own prompt: what shipped, commits per branch, open questions. | open |
+| F3 | The default feature brief is built from the driver's title, summary and node list, not written by the model. | `feature-roots/launch/feature-launch.ts` (`planBrief`) | lf-feature-launch | Pass a `writeBrief` that runs `write_summary`, or have `launch_plan` pass `brief`. | open |
+| F4 | A driver's own skills and extensions are not fixed when the driver is created, because `branches.sideQuest` has no field for them (FR-E8). Extensions get fixed at the first run instead. | `threads/forks/branches.ts`, `improve/start.ts` | lf-driver-start | Add `skills` and `extensions` to the side-quest input and set them in `improve/start.ts`. | open |
+| F5 | The driver prompt lists extensions by id only, because detected extensions have no description. | `improve/driver/driver.ts` | lf-driver-start | Read a description from the extension's package `description` or the file's header comment during detection. | open |
+| F6 | The old `/improve` routes still read `improve.repoPath`. | `server/src/features/improve/feature.ts`, `web/src/features/improve/queries.ts` | lf-driver-start, lf-scope-web | Switch the web to `POST /projects/:id/improve`, scope the Improve lists by project, then delete the old routes and the config key. | assigned (Improve web slice) |
+| F7 | A sleeping driver does not block deleting it; only running feature nodes do. | `improve/driver/driver-feature.ts` | lf-driver-tools | Supply `isDriverAwake`. | assigned (lf-driver-wake) |
+| F8 | `DELETE /threads/:driverId` returned 404 when the driver middleware was removed in a test. The threads delete route may not reach driver threads. | `threads/feature.ts` delete route | lf-wire-1 | Reproduce in `app/run-server.test.ts` without `createDriverFeature`, then trace the route. | open |
+| F9 | The `LaunchPlanResult` falls back to `rootId` when `featureRootId` is unset, and reports `wave` as `max(1, waves)`. | `improve/driver/driver-tools.ts` | lf-driver-tools | Check both values against `countWave` once wake lands; remove the fallback if every driver plan now gets a feature root. | open |
+
+## Feature branches and merge
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F10 | Integration conflicts offer only "I resolved it". "Let agent resolve" is missing, because the build-runs conflict flow keeps its state private in `runs/`. | `feature-roots/merge/feature-merge.ts`, `runs/build-runs.ts:420,733` | lf-feature-merge | Add a launch path in `runs/` that starts an agent in the integration worktree, using `integrationConflict(nodeId)` for the path and files. | open |
+| F11 | Integration conflicts are held in memory. After a restart, a worktree left mid-merge reports the conflict again, so Needs you comes back. | `feature-roots/merge/feature-merge.ts` | lf-feature-merge | Store the conflict on the thread doc, or accept the rescan and test it. | open |
+| F12 | Any git spawn failure is reported as "git timed out; nothing changed". | `feature-roots/merge/feature-git.ts` | lf-feature-merge | Report spawn errors with their own message. | open |
+| F13 | The merge-feature and cleanup routes and the `merge_feature` / `cleanup_feature` tools have no HTTP or tool-execution tests. Only the merge route is reached once through the real server. | `feature-roots/merge/feature.ts` | lf-feature-merge | Add real-server tests for both routes (refused 409, not a feature root 404, git failure 500) and for both tools. | open |
+| F14 | Launch appends a hidden `canopy.feature_node_anchor` entry to a parent node that has no entries yet, so a child can branch from it. The web ignores that entry kind, but any UI that lists raw entry kinds will show it. | `feature-roots/launch/feature-launch.ts` (`anchorParent`) | lf-feature-launch | Keep it, or let `addBranch` accept an empty parent and delete the anchor. | open |
+
+## Skills and extensions
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F15 | After a failed or aborted run, the thread's next run reuses that run's cached skill list, because Durable runs no `afterRun` for those runs. A restart clears it. | `server/src/features/skills/section.ts` | lf-skills-server | Drop the snapshot from the same place that now calls the extensions' `runEnded` after every run. | open |
+| F16 | The server remembers which skills it saw only in memory, so a skill deleted while the server is down never shows as missing. | `server/src/features/skills/` | lf-skills-server | Persist the last-seen skill list, or compare thread picks against disk on startup. | open |
+| F17 | The missing-skill notice fires once per skill per thread; the brief said once per run. | `skills/send-skills.ts` | lf-skills-thread | Decide which you want; the current choice avoids repeating the line every turn. | open (decision) |
+| F18 | A skill picked for a thread still loads after it is switched off in settings. Only a skill gone from disk counts as missing. | `skills/section.ts` | lf-skills-server | Decide whether switches beat picks; the current rule treats a pick as an explicit choice. | open (decision) |
+| F19 | The tool catalog is built once at server start. Tools from an extension or project added afterwards fail with "Tool X is not available" until a restart. Hooks and prompt sections work right away. | `extensions/catalog.ts`, `extensions/feature.ts` | lf-ext-instances, lf-ext-wire | Show "restart to load tools" in Settings when an enabled extension has tools not in the catalog. | open |
+| F20 | Every thread sees every extension's tool names. Calling one from an extension the thread has not enabled fails at call time. | `extensions/instances/instances.ts` | lf-ext-instances | Leave as is unless pi-durable gains per-conversation tool lists. | open (limit) |
+| F21 | Extension tools cannot stream progress; only the final result arrives. | `extensions/adapter/adapt.ts` | lf-ext-adapter | Needs a streaming path in pi-durable tools. | open (limit) |
+| F22 | `before_agent_start` gets an empty prompt, because the section is built before the user's message is known. | `extensions/adapter/adapt.ts` | lf-ext-adapter | Pass the pending user input if pi-durable exposes it to `beforeRequest`. | open (limit) |
+| F23 | ES module extensions load through a wrapper with a unique query string. Files they import are still shared between threads, and each instance stays in memory until the server stops. | `extensions/instances/instances.ts` | lf-ext-instances | Measure memory with many threads; evict old module copies if it grows. | open |
+| F24 | If a run starts while an idle instance is shutting down, the new instance's start event can fire before the old one's shutdown event finishes. No test covers it. | `extensions/instances/instances.ts` | lf-ext-instances | Await the pending shutdown before starting a new instance, with a test. | open |
+| F25 | The abort test proves `runEnded` is reached after an abort, but not that the instance idle timer starts. | `extensions/feature.test.ts` | lf-ext-wire | Add an assertion on the idle timer with fake timers. | open |
+| F26 | The `/` picker inserts the skill's `SKILL.md` path, not its text, because no route reads files outside the project. Thread picks inline the text on the server. | `web/src/features/chat/composer/skill-picker.tsx` | lf-skills-web | Keep it, or add a route that returns an enabled skill's text. | open (decision) |
+
+## Projects
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F27 | A thread opened under the wrong project does not redirect to its own (AC-P1), because root and chat rows carry no `projectId`. | shared views, `web/src/app/` | lf-settings-web, lf-shell-finish | Add `projectId` to rows, then redirect in the web. | assigned (lf-feature-views, then Improve web slice) |
+| F28 | Roots created before projects existed have no project. They show only in unscoped lists and count toward no project's needs-you number. | `server/src/features/projects/` | lf-projects-scope | Write a migration that assigns each root to the project whose path contains its repo path. | open |
+| F29 | Adding the first project from a legacy path skips the setup step, because the redirect closes the dialog first. The user still lands in the project. | `web/src/features/projects/` Add project dialog | lf-shell-finish | Redirect after the setup step closes. | open |
+| F30 | `gitInit` creates missing parent folders, but the contract comment says the folder already exists. | `shared/src/features/api/endpoints.ts`, `projects/` | lf-projects-server | Fix the contract comment. | open |
+| F31 | The status card's Model row shows the project model, then the global one, then "Global default". `/status` has no model field. | `web/src/features/app-menu/status-labels.ts` | lf-queue-server, lf-menu-web | Confirm, or add `model` to the `/status` contract. | open (decision) |
+| F32 | `/status` reports `prod` only when `NODE_ENV=production`, and `just start` does not set it. | `justfile`, `server/src/features/status/` | lf-queue-server | Set `NODE_ENV=production` in `just start`. | open (decision) |
+
+## Web
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F33 | At 390 px, long skipped-call names in Settings › Extensions wrap mid-word (`registerCo` / `mmand`). | `web/src/features/settings/switches/switch-row.tsx` | lf-skills-web | Wrap at the comma between names, not inside a name. | open |
+| F34 | The browser mock uses `p-canopy` / `p-ship`; the unit-test settings mock uses `proj-canopy` / `proj-shop`. | `web/src/mocks/` | lf-skills-web | Use one set of ids. | open |
+| F35 | The Settings title test picks the first `banner` on the page, so header markup changes can break it. | `web/src/app/app-shell.test.tsx` | lf-menu-web | Select the header by an accessible name. | open |
+
+## Tests and tooling
+
+| ID | Finding | Where | Found by | Suggested fix | Status |
+|---|---|---|---|---|---|
+| F36 | `layout.bench.test.ts` ("lays out 500 nodes within budget") fails under heavy load (load average 32) and passes alone. | `web/src/features/graph/layout/layout.bench.test.ts` | lf-scope-web | Rerun when the machine is idle. If it still flakes, skip it in `just check` and run it in a perf job. | open |
+| F37 | Server socket tests time out at 5 s while several agents run tests; `worktrees.test.ts` takes 6–7 s alone. | `server/src/features/build/worktrees.test.ts` and other socket suites | lf-settings-web, lf-projects-scope | Raise slow suites to 30 s, as `worktrees.test.ts:384` does, or cut their setup time. | open |
+| F38 | The journey prints a `✗ … none match name 'You Hello from the verify run'` probe line even when every step passes. | `.agents/skills/verify-pi-canopy/scripts/journey.sh` | lf-menu-web, lf-skills-web | Fix the probe in the journey rewrite. | open |
+| F39 | Complexity keeps rising in server factories: `createBuildRuns` 128, `createRunsFeature` 59, `createMessageService` 46, `createSkillsFeature` 18 (lint warns over 15). | `runs/build-runs.ts`, `runs/feature.ts`, `runs/messages.ts`, `skills/feature.ts` | lf-queue-server, lf-ext-wire, lf-skills-thread | Split each factory along its options: extensions, skills, builds, sends. | open |
+
+## Fixed since they were found
+
+- Done node with an integration conflict showed Done instead of Needs you: fixed in `d4be20b`.
+- `request_test` ran `setup: null` as a command: fixed in `~/.pi/agent/extensions/subagents/test-coordinator/child.ts` (`optionalArg`); needs `/reload`.
+- Web relative evidence path deleted screenshots with the worktree: fixed in `.pi/tasks/lf-w2-web-common.md`.
+- Build cap input rendered full width: fixed by lf-skills-web.
+- Unused `SettingsSearch` export: used by the `section` search param since lf-menu-web.
+- Production wiring for the driver, feature merge, plan launch, run-first skills and the extension notice: done in lf-wire-1 (`0b2286c`).
+- Extensions not told about failed or aborted runs: `runEnded` now runs after every run (lf-ext-wire).
