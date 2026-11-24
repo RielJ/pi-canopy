@@ -58,3 +58,58 @@ describe("chat-list rows", () => {
     expect(chatListItem(projection, thread, global)).toEqual(byId.get("100003"));
   });
 });
+
+describe("driver progress with several drivers (FR-I12, F41)", () => {
+  // An Improve root with three drivers: two on feature root 10, one on feature root 20.
+  const threads = [
+    fakeThread("1", {
+      kind: "head",
+      rootId: "1",
+      parentId: null,
+      system: "improve",
+      projectId: "p",
+    }),
+    fakeThread("2", { rootId: "1", parentId: "1", featureRootId: "10" }),
+    fakeThread("3", { rootId: "1", parentId: "1", featureRootId: "10" }),
+    fakeThread("4", { rootId: "1", parentId: "1", featureRootId: "20" }),
+    fakeThread("10", { kind: "head", rootId: "10", parentId: null }),
+    fakeThread("11", { rootId: "10", parentId: "10" }),
+    fakeThread("12", { rootId: "10", parentId: "10" }),
+    fakeThread("13", { rootId: "10", parentId: "10" }),
+    fakeThread("14", { rootId: "10", parentId: "10", deletedAt: 1 }),
+    fakeThread("20", { kind: "head", rootId: "20", parentId: null }),
+    fakeThread("21", { rootId: "20", parentId: "20" }),
+  ];
+  const statuses = {
+    "10": { kind: "done" },
+    "11": { kind: "done" },
+    "12": { kind: "needs_you", cause: "ask_user" },
+    "21": { kind: "done" },
+  } as const;
+
+  it("counts each feature root's live nodes, HEAD excluded, on every driver row", () => {
+    const rows = listThreads(fakeProjection(threads, statuses), {}, global);
+    const progress = Object.fromEntries(rows.map((row) => [row.id, row.driver?.progress]));
+    expect(progress).toMatchObject({
+      "2": { done: 1, total: 3, needsYou: 1 },
+      "3": { done: 1, total: 3, needsYou: 1 },
+      "4": { done: 1, total: 1, needsYou: 0 },
+    });
+    expect(rows.filter((row) => row.driver !== undefined)).toHaveLength(3);
+  });
+
+  it("walks the threads once for progress, not once per driver", () => {
+    const base = fakeProjection(threads, statuses);
+    let walks = 0;
+    const counting = {
+      ...base,
+      threads: () => {
+        walks += 1;
+        return base.threads();
+      },
+    };
+    listThreads(counting, {}, global);
+    // The list itself, the short ids and the progress index: 3 walks for 3 drivers.
+    expect(walks).toBe(3);
+  });
+});
