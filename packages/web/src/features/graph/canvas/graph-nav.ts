@@ -77,10 +77,11 @@ export function nextInDirection({
 }
 
 /**
- * The lowest zoom at which a card's title and status still read (13 px title → about 8 px). The
- * camera never places itself below it; the user can still zoom out to the canvas floor.
+ * The lowest zoom at which a card's title still reads (13 px title → about 10 px; 0.6 gave 8 px,
+ * too small in the 1440×900 screenshot). The camera never places itself below it; the user can
+ * still zoom out to the canvas floor.
  */
-export const READABLE_ZOOM = 0.6;
+export const READABLE_ZOOM = 0.8;
 
 /** `?focus=`'s zoom bounds: no further out than readable, and no closer than 1:1. */
 export const FOCUS_ZOOM = { min: READABLE_ZOOM, max: 1, padding: "8%" } as const;
