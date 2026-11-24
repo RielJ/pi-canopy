@@ -1,4 +1,11 @@
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type {
+  ChatListItem,
+  DriverProgress,
+  DriverView,
+  FeatureRootView,
+  RootSummary,
+} from "@pi-canopy/shared/api/views";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import {
   threadAutoStart,
@@ -10,6 +17,7 @@ import { withCompletion } from "./completion-view";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings } from "../run-settings";
+import { isDriver } from "@/features/improve/start";
 
 export function isLive(thread: ProjectedThread): boolean {
   return thread.doc.deletedAt === undefined;
@@ -94,6 +102,47 @@ export function statusOf(projection: ThreadProjection, id: string): ThreadStatus
   return status;
 }
 
+/** FR-I12: the live nodes of feature root `rootId`, HEAD excluded, by derived status. */
+export function featureProgress(projection: ThreadProjection, rootId: string): DriverProgress {
+  const progress = { done: 0, total: 0, needsYou: 0 };
+  for (const thread of projection.threads()) {
+    if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
+    progress.total += 1;
+    const kind = statusOf(projection, thread.id).kind;
+    if (kind === "done") progress.done += 1;
+    else if (kind === "needs_you") progress.needsYou += 1;
+  }
+  return progress;
+}
+
+/** A driver's row fields (FR-I2, FR-I12); undefined on every other thread. */
+function driverView(projection: ThreadProjection, thread: ProjectedThread): DriverView | undefined {
+  if (!isDriver(projection, thread.id)) return undefined;
+  const { featureRootId, waves = 0, autoWake = true } = thread.doc;
+  const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
+  return {
+    ...(featureRootId === undefined ? {} : { featureRootId }),
+    waves,
+    autoWake,
+    ...(root === undefined || !isLive(root)
+      ? {}
+      : { progress: featureProgress(projection, root.id) }),
+  };
+}
+
+/** A feature root's fields (FR-I6, FR-M3, FR-M4); undefined on every other root. */
+function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
+  const { featureOf, featureBranch, mergeState = "none", mergeConflictFiles, cleanup } = doc;
+  if (featureOf === undefined || featureBranch === undefined) return undefined;
+  return {
+    of: featureOf,
+    branch: featureBranch,
+    mergeState,
+    ...(mergeConflictFiles === undefined ? {} : { conflictFiles: mergeConflictFiles }),
+    ...(cleanup === undefined ? {} : { cleanup }),
+  };
+}
+
 /**
  * `global` is the global level of the run settings (W10.3); the row shows the effective values.
  * `shortIds` is `liveShortIds(projection)`; pass it when building many rows.
@@ -107,6 +156,10 @@ export function chatListItem(
   const { doc } = thread;
   const { queuedMessage } = projection.runtime(thread.id);
   const projectId = projectIdOf(projection, thread);
+  const driver = driverView(projection, thread);
+  // FR-I11: the card waits while the driver is active; Done (the confirm's summary turn) clears it.
+  const pendingCompletion =
+    driver === undefined || doc.lifecycle !== "active" ? undefined : thread.proposedCompletion;
   return {
     id: thread.id,
     shortId: shortIdOf(shortIds, thread.id),
@@ -130,6 +183,10 @@ export function chatListItem(
     autoStart: threadAutoStart(doc),
     lastActivityAt: thread.lastActivityAt,
     ...(projectId === undefined ? {} : { projectId }),
+    ...(driver === undefined ? {} : { driver }),
+    ...(pendingCompletion === undefined
+      ? {}
+      : { pendingCompletion: { summary: pendingCompletion.summary } }),
   };
 }
 
@@ -150,6 +207,11 @@ export function listThreads(
     )
     .toSorted((a, b) => byLastActivity(activityOf(a), activityOf(b)))
     .map((thread) => chatListItem(projection, thread, global, shortIds));
+}
+
+function withFeature(doc: ThreadDoc): { feature?: FeatureRootView } {
+  const feature = featureRootView(doc);
+  return feature === undefined ? {} : { feature };
 }
 
 /** One root with its summary counts. Undefined when `rootId` is not a live HEAD. */
@@ -179,6 +241,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     statusCounts,
     ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
     ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
+    ...withFeature(root.doc),
   };
 }
 

@@ -14,6 +14,7 @@ import {
 import { RunSettingsViewSchema } from "../threads/run-settings";
 import { PlanBranchKeySchema, PlanBranchSchema } from "../threads/plan";
 import { ShortIdSchema } from "../threads/short-id";
+import { FeatureCleanupStateSchema, FeatureMergeStateSchema } from "../threads/thread-doc";
 import { TagSchema } from "../threads/tags";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
@@ -56,6 +57,49 @@ export const QueuedMessageSchema = z.object({
 });
 export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
 
+/** A feature root's feature (loop factory FR-I6, FR-M3, FR-M4), on its `RootSummary`. */
+export const FeatureRootViewSchema = z.object({
+  /** The driver thread whose first Launch created the root. */
+  of: z.string().min(1),
+  /** `canopy/feat-<slug>`. */
+  branch: z.string().min(1),
+  /** Merge into the base branch (FR-M3). */
+  mergeState: FeatureMergeStateSchema,
+  /** `mergeState: conflict` only: the conflicting repo-relative files. */
+  conflictFiles: z.array(z.string()).optional(),
+  /** The Clean up offer (FR-M4). Absent: not offered yet. */
+  cleanup: FeatureCleanupStateSchema.optional(),
+});
+export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
+
+/** FR-I12: a driver's feature root nodes (HEAD excluded) by derived status. */
+export const DriverProgressSchema = z.object({
+  /** Live nodes whose status is `done`. */
+  done: z.int().min(0),
+  /** Live nodes. */
+  total: z.int().min(0),
+  /** Live nodes whose status is `needs_you`. */
+  needsYou: z.int().min(0),
+});
+export type DriverProgress = z.infer<typeof DriverProgressSchema>;
+
+/** A driver's fields (loop factory FR-I2, FR-I7, FR-I8, FR-I12), on its `ChatListItem`. */
+export const DriverViewSchema = z.object({
+  /** The feature root its first Launch created. Absent before it. */
+  featureRootId: z.string().min(1).optional(),
+  /** Launches since your last message (FR-I7, FR-I10). */
+  waves: z.int().min(0),
+  /** Wakes on feature-root node events (FR-I8). */
+  autoWake: z.boolean(),
+  /** Present once the feature root exists. */
+  progress: DriverProgressSchema.optional(),
+});
+export type DriverView = z.infer<typeof DriverViewSchema>;
+
+/** A driver's Feature complete card waiting for `POST /threads/:id/feature-complete` (FR-I11). */
+export const PendingCompletionViewSchema = z.object({ summary: z.string().min(1) });
+export type PendingCompletionView = z.infer<typeof PendingCompletionViewSchema>;
+
 /** One root in `GET /roots` (W1, FR-1), with summary counts. */
 export const RootSummarySchema = z.object({
   id: z.string(),
@@ -73,6 +117,8 @@ export const RootSummarySchema = z.object({
   system: z.literal("improve").optional(),
   /** The root's project (loop factory FR-P3, AC-P1). Absent on a root from before LF. */
   projectId: z.string().min(1).optional(),
+  /** Present only on a feature root (FR-I6). */
+  feature: FeatureRootViewSchema.optional(),
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 
@@ -127,6 +173,13 @@ export const ChatListItemSchema = z.object({
    * to it. Absent when the root is from before LF.
    */
   projectId: z.string().min(1).optional(),
+  /** Present only on a driver (FR-I2). */
+  driver: DriverViewSchema.optional(),
+  /**
+   * Present only on an active driver whose newest `propose_complete` waits for confirmation
+   * (FR-I11). Gone once the driver is Done.
+   */
+  pendingCompletion: PendingCompletionViewSchema.optional(),
 });
 export type ChatListItem = z.infer<typeof ChatListItemSchema>;
 
