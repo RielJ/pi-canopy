@@ -23,6 +23,10 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 |---|---|---|---|---|---|
 | F43 | FR-I9 (no synthesis turn for HEAD-level groups) detects a feature root by `featureBranch` on the HEAD row, not `featureOf`. | `threads/lifecycle/lifecycle.ts:267` | lf-driver-wake | Use one predicate (`isFeatureRoot`) for both fields, shared by views, merge and lifecycle. | open |
 | F44 | At boot, every driver with `featureRootId` reads awake (blocks delete) until its first wake check runs. | `improve/driver/driver-wake.ts` | lf-driver-wake | Start with `pending` read from the stored marks instead of assuming awake. | open |
+| F45 | Feature root sample data shows in the dev mock only with `?feature=sample`; the Improve sample needs `?improve=sample`. `just mock` shows neither by default. | `web/src/mocks/browser.ts` | lf-feature-root-web, orchestrator | One `?sample=loop` switch, or a mock landing page that links each scenario. | open |
+| F46 | "I resolved it" has no success message; only the Needs you badge clearing tells the user it worked. Confirm feature complete shows Done only after a refetch. | `web/src/features/feature-roots/resolve-integration.tsx`, `improve/feature-complete-card.tsx` | lf-feature-root-web, lf-improve-web | A success toast for both, or an optimistic update. | open |
+| F47 | The wrong-project redirect runs in an effect after the full root list loads, so the wrong project shows briefly before it moves. | `web/src/features/feature-roots/wrong-project-redirect.ts` | lf-feature-root-web | Redirect from the route loader, or hide the page until the root's project is known. | open |
+| F48 | A plan card's thread-parent title comes from the live graph store, so outside a root route it reads "another thread". That path has no unit test. | `web/src/features/plans/plan-card.tsx` | lf-improve-web | Send the parent title in the plan document itself. | open |
 | F10 | Integration conflicts offer only "I resolved it". "Let agent resolve" is missing, because the build-runs conflict flow keeps its state private in `runs/`. | `feature-roots/merge/feature-merge.ts`, `runs/build-runs.ts:420,733` | lf-feature-merge | Add a launch path in `runs/` that starts an agent in the integration worktree, using `integrationConflict(nodeId)` for the path and files. | open |
 | F11 | Integration conflicts are held in memory. After a restart, a worktree left mid-merge reports the conflict again, so Needs you comes back. | `feature-roots/merge/feature-merge.ts` | lf-feature-merge | Store the conflict on the thread doc, or accept the rescan and test it. | open |
 | F12 | Any git spawn failure is reported as "git timed out; nothing changed". | `feature-roots/merge/feature-git.ts` | lf-feature-merge | Report spawn errors with their own message. | open |
@@ -80,6 +84,7 @@ Status values: **open** (nobody owns it), **assigned** (a running agent's brief 
 ## Fixed since they were found
 
 - Sleeping driver did not block its delete: `isDriverAwake` supplied by lf-driver-wake (`2a940a1`).
+- Completion card crowded the chat header at 390 px: moved under the crumbs (`ChatPage` `strip` slot).
 - Done node with an integration conflict showed Done instead of Needs you: fixed in `d4be20b`.
 - `request_test` ran `setup: null` as a command: fixed in `~/.pi/agent/extensions/subagents/test-coordinator/child.ts` (`optionalArg`); needs `/reload`.
 - Web relative evidence path deleted screenshots with the worktree: fixed in `.pi/tasks/lf-w2-web-common.md`.
