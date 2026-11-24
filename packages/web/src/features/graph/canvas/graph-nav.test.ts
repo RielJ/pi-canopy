@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { graphEdge } from "@/mocks/graph-mock";
-import { focusViewport, lineageOf, nextInDirection } from "./graph-nav";
+import {
+  focusViewport,
+  initialViewport,
+  lineageOf,
+  nextInDirection,
+  READABLE_ZOOM,
+} from "./graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 describe("lineageOf", () => {
@@ -69,7 +75,7 @@ describe("focusViewport", () => {
     expect(view).toEqual({ x: 400 + CARD_WIDTH / 2, y: 200 + CARD_HEIGHT / 2, zoom: 1 });
   });
 
-  it("zooms out until the lineage fits, never past the floor", () => {
+  it("zooms out until the lineage fits, never below a readable zoom", () => {
     const wide = focusViewport({
       focus: "a",
       lineage: new Set(["a", "b", "head"]),
@@ -79,7 +85,7 @@ describe("focusViewport", () => {
     expect(wide?.zoom).toBeLessThan(1);
     expect(wide?.zoom).toBeGreaterThan(0.5);
     const huge = focusViewport({ focus: "a", lineage: new Set(["a", "far"]), positions, ...size });
-    expect(huge?.zoom).toBe(0.1);
+    expect(huge?.zoom).toBe(READABLE_ZOOM);
     expect(huge).toMatchObject({ x: -400 + CARD_WIDTH / 2, y: 200 + CARD_HEIGHT / 2 });
   });
 
@@ -87,5 +93,59 @@ describe("focusViewport", () => {
     const lineage = new Set(["head"]);
     expect(focusViewport({ focus: "head", lineage, positions, width: 0, height: 0 })).toBeNull();
     expect(focusViewport({ focus: "gone", lineage, positions, ...size })).toBeNull();
+  });
+});
+
+describe("initialViewport", () => {
+  const size = { width: 1400, height: 760 };
+  /** A screen x for a flow x under a viewport. */
+  const screenX = (view: { x: number; zoom: number }, x: number) => view.x + x * view.zoom;
+
+  it("fits a graph that reads whole", () => {
+    const positions = new Map([
+      ["head", { x: 0, y: 0 }],
+      ["a", { x: -300, y: 200 }],
+      ["b", { x: 300, y: 200 }],
+    ]);
+    const view = initialViewport({ positions, ...size });
+    expect(view?.zoom).toBe(1);
+    // Centred: the gaps left of `a` and right of `b` match.
+    const leftGap = screenX(view!, -300);
+    const rightGap = size.width - screenX(view!, 300 + CARD_WIDTH);
+    expect(leftGap).toBeCloseTo(rightGap);
+  });
+
+  it("opens a wide root at a readable zoom on its head", () => {
+    // One head over 15 children: fitting all of them needs about 0.3.
+    const positions = new Map([["head", { x: 2100, y: 0 }]]);
+    for (let i = 0; i < 15; i += 1) positions.set(`c${i}`, { x: i * 300, y: 200 });
+    const view = initialViewport({ positions, ...size });
+    expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(screenX(view!, 2100 + CARD_WIDTH / 2)).toBeCloseTo(size.width / 2);
+    // Two rows fit the height, so they sit in the middle.
+    expect(view!.y).toBeCloseTo((size.height - (200 + CARD_HEIGHT) * READABLE_ZOOM) / 2);
+  });
+
+  it("puts the head's row at the top when the graph is too tall", () => {
+    const positions = new Map<string, { x: number; y: number }>();
+    for (let i = 0; i < 20; i += 1) positions.set(`c${i}`, { x: 0, y: i * 200 });
+    const view = initialViewport({ positions, ...size });
+    expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(view!.y).toBeCloseTo(24);
+  });
+
+  it("stops at the graph's edge instead of showing empty canvas", () => {
+    // Several roots in one row: the leftmost head is the anchor, and the graph's left edge holds.
+    const positions = new Map<string, { x: number; y: number }>();
+    for (let i = 0; i < 12; i += 1) positions.set(`h${i}`, { x: i * 400, y: 0 });
+    const view = initialViewport({ positions, ...size });
+    expect(view?.zoom).toBe(READABLE_ZOOM);
+    expect(screenX(view!, 0)).toBeCloseTo(24);
+  });
+
+  it("gives nothing before the canvas has a size or with no cards", () => {
+    const positions = new Map([["head", { x: 0, y: 0 }]]);
+    expect(initialViewport({ positions, width: 0, height: 0 })).toBeNull();
+    expect(initialViewport({ positions: new Map(), ...size })).toBeNull();
   });
 });

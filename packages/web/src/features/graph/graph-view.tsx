@@ -13,7 +13,7 @@ import {
   type Node,
 } from "@xyflow/react";
 import { XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,13 @@ import {
   type ThreadFilter,
 } from "./filter/filter";
 import { GraphContext, createGraphViewStore, type GraphContextValue } from "./canvas/graph-context";
-import { focusViewport, lineageOf, nextInDirection, type Direction } from "./canvas/graph-nav";
+import {
+  focusViewport,
+  initialViewport,
+  lineageOf,
+  nextInDirection,
+  type Direction,
+} from "./canvas/graph-nav";
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout/layout";
 import { layoutEngine } from "./layout/layout-engine";
 import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
@@ -45,7 +51,8 @@ import { ThreadNode, type ThreadFlowNode } from "./canvas/thread-node";
 
 const nodeTypes = { thread: ThreadNode };
 const edgeTypes = { thread: ThreadEdge };
-// React Flow 13 reads a numeric padding as pixels; a percentage scales with the viewport.
+// The Controls' fit button. React Flow 13 reads a numeric padding as pixels; a percentage scales
+// with the viewport.
 const FIT_VIEW_OPTIONS = { padding: "8%", maxZoom: 1 } as const;
 
 export type GraphViewProps = {
@@ -308,9 +315,10 @@ function Canvas({
   const focusTitle = useGraphState(graph, (s) =>
     focusLineage === null || focus === undefined ? undefined : s.nodes.get(focus)?.title,
   );
-  // A deep link with `?focus=` skips the mount fit: `useFocusCamera` places the camera, and a
-  // late fit would undo it.
-  const [fitOnMount] = useState(() => focusLineage === null);
+  // A deep link with `?focus=` skips the opening camera: `useFocusCamera` places it, and a late
+  // opening move would undo it.
+  const [openOnMount] = useState(() => focusLineage === null);
+  useOpeningCamera({ enabled: openOnMount, positions: layout.positions });
   useFocusCamera({ focus, lineage: focusLineage, positions: layout.positions });
 
   // Latest props for the stable context callbacks below.
@@ -389,8 +397,6 @@ function Canvas({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             forceColorMode="dark"
-            fitView={fitOnMount}
-            fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={0.1}
             maxZoom={1.5}
             onlyRenderVisibleElements
@@ -428,7 +434,7 @@ function Canvas({
                 </div>
               </Panel>
             )}
-            <Controls showInteractive={false} />
+            <Controls showInteractive={false} fitViewOptions={FIT_VIEW_OPTIONS} />
             <MiniMap<ThreadFlowNode>
               pannable
               zoomable
@@ -441,6 +447,32 @@ function Canvas({
       </div>
     </GraphContext>
   );
+}
+
+/**
+ * The camera on first paint: the whole graph when it reads at that size, else the head at a
+ * readable zoom (`initialViewport`). Once, when the canvas first has a size; a layout effect, so
+ * the default 1:1 viewport never paints.
+ */
+function useOpeningCamera({
+  enabled,
+  positions,
+}: {
+  enabled: boolean;
+  positions: LayoutResult["positions"];
+}) {
+  const flow = useReactFlow();
+  const flowStore = useReactFlowStoreApi();
+  const sized = useStore(flowStore.viewportStore, (s) => s.width > 0 && s.height > 0);
+  const done = useRef(!enabled);
+  useLayoutEffect(() => {
+    if (!sized || done.current) return;
+    const { width, height } = flowStore.viewportStore.getState();
+    const target = initialViewport({ positions, width, height });
+    if (target === null) return;
+    done.current = true;
+    void flow.setViewport(target);
+  }, [sized, positions, flow, flowStore]);
 }
 
 /**
