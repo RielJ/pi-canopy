@@ -49,6 +49,8 @@ export type ForkInput = {
   readonly anchorEntryId?: string;
   /** Written into the branch's run settings (W10.4); without it the branch inherits. */
   readonly execution?: BuildExecution;
+  /** The branch's mode; without it the branch takes its parent's. */
+  readonly mode?: ThreadMode;
 };
 
 export type SideQuestInput = {
@@ -56,6 +58,8 @@ export type SideQuestInput = {
   readonly requestId: string;
   readonly title: string;
   readonly instruction?: string;
+  /** The quest's mode; without it the quest discusses. */
+  readonly mode?: ThreadMode;
 };
 
 export type AddBranchInput = {
@@ -227,7 +231,7 @@ export function createBranchService({
                 forkGroupId,
                 anchorEntryId: String(at),
                 brief: null,
-                mode: parent.thread.doc.mode,
+                mode: input.mode ?? parent.thread.doc.mode,
                 lifecycle: "active",
                 dependsOn: [],
                 now: created,
@@ -272,7 +276,7 @@ export function createBranchService({
                 forkGroupId,
                 anchorEntryId: null,
                 brief: null,
-                mode: "discuss",
+                mode: input.mode ?? "discuss",
                 lifecycle: "draft",
                 dependsOn: [],
                 now: created,

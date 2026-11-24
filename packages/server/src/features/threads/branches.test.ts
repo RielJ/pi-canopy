@@ -228,6 +228,56 @@ describe("POST /threads/:id/fork (W3, FR-7)", () => {
   });
 });
 
+describe("mode on fork and side quest", () => {
+  it("writes the requested mode; without one a fork takes its parent's, a side quest discusses", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const projection = booted.threads.projection();
+    const modeOf = (id: string) => projection.thread(id)?.doc.mode;
+    const patched = await booted.server.app.request(`${TEST_ORIGIN}/api/threads/${rootId}`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${booted.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ requestId: "root-build", mode: "build" }),
+    });
+    expect(patched.status).toBe(200);
+
+    const talked = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "fm1",
+      title: "Talk it",
+      mode: "discuss",
+    });
+    const inherited = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "fm2",
+      title: "Build it",
+    });
+    const quest = await created(booted, `/threads/${rootId}/side-quest`, {
+      requestId: "sm1",
+      title: "Build a check",
+      mode: "build",
+    });
+    const plainQuest = await created(booted, `/threads/${rootId}/side-quest`, {
+      requestId: "sm2",
+      title: "Ask",
+    });
+    expect([talked, inherited, quest, plainQuest].map(modeOf)).toEqual([
+      "discuss",
+      "build",
+      "build",
+      "discuss",
+    ]);
+
+    // A retried request returns the first thread and changes nothing.
+    const retried = await call(booted, `/threads/${rootId}/fork`, {
+      requestId: "fm1",
+      title: "Talk it",
+      mode: "build",
+    });
+    expect(retried.status).toBe(200);
+    expect(CreatedThreadResponseSchema.parse(retried.json).threadId).toBe(talked);
+    expect(modeOf(talked)).toBe("discuss");
+  });
+});
+
 describe("POST /threads/:id/side-quest (W4)", () => {
   it("creates a fresh draft branch in the open group and asks for its brief", async () => {
     const booted = await boot();

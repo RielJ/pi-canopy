@@ -275,6 +275,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               title: body.title,
               ...(body.anchorEntryId === undefined ? {} : { anchorEntryId: body.anchorEntryId }),
               ...(body.execution === undefined ? {} : { execution: body.execution }),
+              ...(body.mode === undefined ? {} : { mode: body.mode }),
             }),
           );
         },
@@ -297,6 +298,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               requestId: body.requestId,
               title: body.title,
               ...(body.instruction === undefined ? {} : { instruction: body.instruction }),
+              ...(body.mode === undefined ? {} : { mode: body.mode }),
             }),
           );
         },
