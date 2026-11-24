@@ -28,7 +28,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadDoc, ThreadSkills } from "@pi-canopy/shared/threads/thread-doc";
 import { type ThreadMode, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
@@ -67,6 +67,13 @@ export type SideQuestInput = {
    * (`side-quest-briefs.ts`); with it no writer runs.
    */
   readonly brief?: string;
+  /** The quest's skills, fixed at creation (FR-I4); without them the row has none. */
+  readonly skills?: ThreadSkills;
+  /**
+   * The quest's extension set, fixed at creation (FR-E8). Without it the extensions feature
+   * stamps the project's enabled set when the quest's first run starts.
+   */
+  readonly extensions?: readonly string[];
 };
 
 export type AddBranchInput = {
@@ -131,6 +138,9 @@ export function branchRow(input: {
   tags?: readonly string[] | undefined;
   autoStart?: boolean | undefined;
   planId?: string | undefined;
+  /** FR-I4, FR-E8: the branch's skills and extension set, fixed at creation. */
+  skills?: ThreadSkills | undefined;
+  extensions?: readonly string[] | undefined;
 }): ThreadDoc {
   const tags = [...(input.tags ?? threadTags(input.parent))];
   return {
@@ -152,6 +162,10 @@ export function branchRow(input: {
     ...(tags.length === 0 ? {} : { tags }),
     ...(input.autoStart === true ? { autoStart: true } : {}),
     ...(input.planId === undefined ? {} : { planId: input.planId }),
+    ...(input.skills === undefined
+      ? {}
+      : { skills: { picked: [...input.skills.picked], runFirst: [...input.skills.runFirst] } }),
+    ...(input.extensions === undefined ? {} : { extensions: [...input.extensions] }),
   };
 }
 
@@ -306,6 +320,8 @@ export function createBranchService({
                 lifecycle: "draft",
                 dependsOn: [],
                 now: created,
+                skills: input.skills,
+                extensions: input.extensions,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });

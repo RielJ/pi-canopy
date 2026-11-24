@@ -10,6 +10,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
 import { type RequestId, RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { createRootService } from "@/features/threads/roots";
@@ -82,6 +83,7 @@ export function createImproveStarter({
   branches,
   send,
   target,
+  enabledExtensions,
   context,
 }: {
   harness: Harness;
@@ -90,6 +92,11 @@ export function createImproveStarter({
   send: RunsFeature["send"];
   /** Where a new root for `projectId` points, or null when there is no such project. */
   target: (projectId: string) => Promise<ImproveTarget | null>;
+  /**
+   * The project's enabled extensions, fixed on each new driver (FR-E8). Absent: the extensions
+   * feature stamps them when the driver's first run starts.
+   */
+  enabledExtensions?: EnabledExtensions | undefined;
   context: Context;
 }): ImproveStarter {
   const roots = createRootService({ harness, projection, context });
@@ -142,6 +149,8 @@ export function createImproveStarter({
     const root = await rootFor(input.requestId, input.projectId);
     if (root.kind !== "root") return root;
     await ensureAnchor(root.rootId);
+    const extensions =
+      enabledExtensions === undefined ? undefined : await enabledExtensions(input.projectId);
     const quest = await branches.sideQuest({
       parentId: root.rootId,
       requestId: input.requestId,
@@ -149,6 +158,9 @@ export function createImproveStarter({
       brief: input.text,
       // FR-I2: a driver always starts in Discuss.
       mode: "discuss",
+      // FR-E8: a driver picks no skills; its extension set is the project's, fixed now.
+      skills: { picked: [], runFirst: [] },
+      ...(extensions === undefined ? {} : { extensions }),
     });
     if (quest.kind !== "created" && quest.kind !== "existing") return quest;
     const sent = await send(quest.threadId, {

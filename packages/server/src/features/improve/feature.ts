@@ -10,6 +10,7 @@ import { apiRoutes, type CreatedThreadResponse } from "@pi-canopy/shared/api/end
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
@@ -24,6 +25,11 @@ export type ImproveFeatureOptions = {
    * is 404.
    */
   readonly projects?: () => ProjectService;
+  /**
+   * The project's enabled extensions, fixed on each new driver (FR-E8). Absent: the extensions
+   * feature stamps them when the driver's first run starts.
+   */
+  readonly enabledExtensions?: EnabledExtensions;
 };
 
 /** The Start response: `CreatedThreadResponse` plus the Improve root's id. */
@@ -78,6 +84,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
             ? null
             : { repoPath: project.path, baseBranch: project.baseBranch };
         },
+        enabledExtensions: options.enabledExtensions,
         context: BACKGROUND_CONTEXT,
       });
 

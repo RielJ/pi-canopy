@@ -12,6 +12,7 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
+import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import {
   createScopedThreads,
@@ -56,7 +57,7 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-async function boot(): Promise<Booted> {
+async function boot(enabledExtensions?: EnabledExtensions): Promise<Booted> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
   await writeJson(join(agentDir, "settings.json"), {
@@ -79,7 +80,12 @@ async function boot(): Promise<Booted> {
       threads,
       projects,
       runs,
-      createImproveFeature({ threads, runs, projects: () => projects.service() }),
+      createImproveFeature({
+        threads,
+        runs,
+        projects: () => projects.service(),
+        ...(enabledExtensions === undefined ? {} : { enabledExtensions }),
+      }),
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,
@@ -125,6 +131,23 @@ describe("the removed W13 routes (F6)", () => {
 });
 
 describe("POST /projects/:id/improve", () => {
+  it("fixes the driver's skills and extensions when it is created (F4, FR-E8)", async () => {
+    provider.enqueue(answer("noted"));
+    const switches = new Map<string, string[]>();
+    const booted = await boot(async (projectId) => switches.get(projectId) ?? []);
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    switches.set(project.id, ["lint-guard", "notify"]);
+    const started = await start(booted, project.id, { requestId: "e-1", text: "Dark mode" });
+    switches.set(project.id, ["other"]);
+
+    const driver = booted.threads.projection().thread(started.threadId)?.doc;
+    expect(driver?.skills).toEqual({ picked: [], runFirst: [] });
+    expect(driver?.extensions).toEqual(["lint-guard", "notify"]);
+  }, 30_000);
+
   it("two concurrent first Starts in a project make one root", async () => {
     provider.enqueue(answer("a"), answer("b"));
     const booted = await boot();
