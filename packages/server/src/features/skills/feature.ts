@@ -9,7 +9,8 @@
  * - `projectById(projectId)`: for `GET /projects/:id/skills`. Unwired: every id is unknown (404).
  * - `switches(projectId)`: the effective switches (project over global). Unwired: none, all on.
  *
- * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension.
+ * The runs feature installs {@link SkillsFeature.extension} after the context-economy extension,
+ * and its message service takes {@link SkillsFeature.runFirstText} (FR-S5).
  */
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -27,7 +28,9 @@ import {
   skillViews,
 } from "./catalog";
 import { type DetectedSkill, detectSkills, skillDirs } from "./detect";
+import type { RunFirstText } from "./run-first";
 import { createSkillsExtension } from "./section";
+import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
 type MaybePromise<T> = T | Promise<T>;
 
@@ -39,6 +42,8 @@ export type SkillsFeatureOptions = {
   readonly switches?: (projectId: string | undefined) => MaybePromise<SkillSwitches>;
   /** Default `os.homedir()`; tests use a temp directory. */
   readonly homeDir?: string;
+  /** Reads a picked skill's file. Default: `readFileSync` as UTF-8; tests inject one. */
+  readonly readSkillFile?: ReadSkillFile;
 };
 
 export type SkillsFeature = ServerFeature & {
@@ -53,6 +58,11 @@ export type SkillsFeature = ServerFeature & {
    * an id the registry does not know: global skills and global switches only.
    */
   skillCatalog(projectId: string | undefined): Promise<SkillCatalog>;
+  /**
+   * FR-S5: the blocks of a thread's `runFirst` skills, read from disk now, for the start of its
+   * first user turn. Pass it to the runs feature's message service as `runFirstText`.
+   */
+  readonly runFirstText: RunFirstText;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -97,10 +107,19 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
       : catalogAt(project.id, project.path);
   }
 
+  const runFirstText: RunFirstText = async ({ thread, root }) => {
+    const runFirst = thread.skills?.runFirst ?? [];
+    if (runFirst.length === 0) return undefined;
+    // Picks ignore the switches: a pick switched off after the thread was made still loads.
+    const catalog = await catalogForRoot(thread.rootId, root);
+    return runFirstPrefix(runFirst, catalog, options.readSkillFile).text;
+  };
+
   return {
     name: "skills",
-    extension: createSkillsExtension({ catalogForRoot }),
+    extension: createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile }),
     skillCatalog,
+    runFirstText,
     routes({ api }) {
       const route = apiRoutes.listSkills;
       api.get(

@@ -83,6 +83,7 @@ export async function runServer({
   const runs = createRunsFeature({
     threads,
     skillsExtension: skills.extension,
+    runFirstText: skills.runFirstText,
     buildLimits: buildLimits.limits,
     projectOf,
   });

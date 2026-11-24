@@ -1,10 +1,13 @@
 /**
- * The `skills` system prompt section (loop factory FR-S3): the thread's enabled skills (name,
- * description, absolute `SKILL.md` path) in pi's own format, `formatSkillsForPrompt` from
- * `@earendil-works/pi-coding-agent` 1.6.0 (`dist/core/skills.js:281`). The agent reads a skill
- * with its read tool when the task matches.
+ * The skills system prompt sections:
+ * - `skills` (loop factory FR-S3): the thread's enabled skills (name, description, absolute
+ *   `SKILL.md` path) in pi's own format, `formatSkillsForPrompt` from
+ *   `@earendil-works/pi-coding-agent` 1.6.0 (`dist/core/skills.js:281`). The agent reads a skill
+ *   with its read tool when the task matches.
+ * - `thread_skills` (FR-S4): the skills the thread picked, inlined up to the budget
+ *   (`renderThreadSkills`). It follows `skills`.
  *
- * Byte stability (context-economy-port skill): the text is computed once per run and reused for
+ * Byte stability (context-economy-port skill): both texts are computed once per run and reused for
  * every request of that run, so a skill added, removed or switched mid-run changes nothing until
  * the next run. The snapshot is taken at the run's first render and dropped in `afterRun`. A run
  * that fails or is aborted has no `afterRun`; its snapshot then serves the next run as well and is
@@ -23,6 +26,7 @@ import {
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { type CatalogSkill, enabledSkills, type SkillCatalog } from "./catalog";
+import { type ReadSkillFile, renderThreadSkills, THREAD_SKILLS_SECTION_KEY } from "./thread-skills";
 
 /** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
 export const SKILLS_SECTION_KEY = "skills";
@@ -47,36 +51,71 @@ async function readThread(
 export type SkillsSectionOptions = {
   /** The catalog of a thread's root, read from disk now. */
   catalogForRoot(rootId: string, root: ThreadDoc): Promise<SkillCatalog>;
+  /** Reads a picked skill's file; tests inject one. Default: `readFileSync` as UTF-8. */
+  readSkillFile?: ReadSkillFile;
 };
+
+/** One run's section texts; `undefined` renders no section. */
+type RunSnapshot = {
+  readonly skills: string | undefined;
+  readonly threadSkills: string | undefined;
+};
+
+const EMPTY_SNAPSHOT: RunSnapshot = { skills: undefined, threadSkills: undefined };
 
 /**
  * The extension holding the section and the `afterRun` hook that ends a run's snapshot. Renders
  * nothing for a conversation without a `canopy.threads` row (as `canopy_context`).
  */
-export function createSkillsExtension({ catalogForRoot }: SkillsSectionOptions): Extension {
-  const snapshots = new Map<string, Promise<string | undefined>>();
+export function createSkillsExtension({
+  catalogForRoot,
+  readSkillFile,
+}: SkillsSectionOptions): Extension {
+  const snapshots = new Map<string, Promise<RunSnapshot>>();
 
-  async function render(threadId: string, read: DocumentReader, context: Context) {
+  async function render(
+    threadId: string,
+    read: DocumentReader,
+    context: Context,
+  ): Promise<RunSnapshot> {
     const doc = await readThread(read, threadId, context);
-    if (doc === undefined) return undefined;
+    if (doc === undefined) return EMPTY_SNAPSHOT;
     const root = doc.rootId === threadId ? doc : await readThread(read, doc.rootId, context);
-    if (root === undefined) return undefined;
-    return renderSkillsSection(enabledSkills(await catalogForRoot(doc.rootId, root)));
+    if (root === undefined) return EMPTY_SNAPSHOT;
+    const catalog = await catalogForRoot(doc.rootId, root);
+    // Picks ignore the switches: a pick switched off after the thread was made still loads.
+    const picked =
+      doc.skills === undefined ? undefined : renderThreadSkills(doc.skills, catalog, readSkillFile);
+    return {
+      skills: renderSkillsSection(enabledSkills(catalog)),
+      threadSkills: picked?.text,
+    };
+  }
+
+  /** The run's snapshot: taken at its first section render, shared by both sections. */
+  function snapshot(threadId: string, read: DocumentReader, context: Context) {
+    let taken = snapshots.get(threadId);
+    if (taken === undefined) {
+      taken = render(threadId, read, context);
+      snapshots.set(threadId, taken);
+      taken.catch(() => snapshots.delete(threadId));
+    }
+    return taken;
   }
 
   return defineExtension({
     name: SKILLS_EXTENSION,
     sections: [
-      section(SKILLS_SECTION_KEY, (input, context) => {
-        const threadId = String(input.conversationId);
-        let text = snapshots.get(threadId);
-        if (text === undefined) {
-          text = render(threadId, input.read, context);
-          snapshots.set(threadId, text);
-          text.catch(() => snapshots.delete(threadId));
-        }
-        return text;
-      }),
+      section(
+        SKILLS_SECTION_KEY,
+        async (input, context) =>
+          (await snapshot(String(input.conversationId), input.read, context)).skills,
+      ),
+      section(
+        THREAD_SKILLS_SECTION_KEY,
+        async (input, context) =>
+          (await snapshot(String(input.conversationId), input.read, context)).threadSkills,
+      ),
     ],
     hooks: [
       hook(GenerationTask, {

@@ -40,6 +40,7 @@ import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/
 import type { ModelConfig } from "@/features/models/model-config";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
+import type { RunFirstText } from "@/features/skills/run-first";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
@@ -82,6 +83,8 @@ export type RunsFeatureOptions = {
    * and precedes `canopy_context`, which changes more often. Unwired: no skills section.
    */
   readonly skillsExtension?: Extension;
+  /** A first turn's run-first skill prefix (loop factory FR-S5, `SkillsFeature.runFirstText`). */
+  readonly runFirstText?: RunFirstText;
   /**
    * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
    * the default allows git read commands and `rg` only.
@@ -319,6 +322,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
         threadDefaults: () => threadDefaults(modelConfig),
         settings: (threadId) => options.threads.settings(threadId),
+        ...(options.runFirstText === undefined ? {} : { runFirstText: options.runFirstText }),
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");

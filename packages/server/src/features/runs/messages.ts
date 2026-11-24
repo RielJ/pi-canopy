@@ -28,6 +28,9 @@
  *   (thread override, else its HEAD's, else global) are written into its `pi.agent` in the
  *   submitting commit, only the fields that differ. A root override therefore reaches every thread
  *   in the root at its next send. The agent renders `instructions` as its last system section.
+ * - Run-first skills (loop factory FR-S5): with `runFirstText` wired, the thread's first user turn
+ *   (a send or its pending first message) starts with its `runFirst` skill blocks, once
+ *   (`skills/run-first.ts`).
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { ImageContent, Models, TextContent } from "@earendil-works/pi-ai";
@@ -47,6 +50,7 @@ import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { RunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
+import { firstTurnContent, type RunFirstText } from "@/features/skills/run-first";
 import { PendingFirstMessages } from "@/features/threads/thread-docs";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { activateInTx, type SendBlocker, sendBlocker } from "./activation";
@@ -93,6 +97,7 @@ export function createMessageService({
   context,
   threadDefaults,
   settings,
+  runFirstText,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -103,8 +108,21 @@ export function createMessageService({
   threadDefaults: () => AgentChange;
   /** A thread's effective run settings (W10.3); undefined for an unknown thread. */
   settings: (threadId: string) => RunSettingsView | undefined;
+  /** FR-S5: the thread's run-first prefix. Absent: no prefix. */
+  runFirstText?: RunFirstText;
 }): MessageService {
   let images: Promise<ImageProcessor> | undefined;
+
+  /** The run-first prefix of `thread`; applied by `firstTurnContent` in the submitting commit. */
+  async function runFirstOf(thread: ProjectedThread): Promise<string | undefined> {
+    if (runFirstText === undefined || (thread.doc.skills?.runFirst.length ?? 0) === 0) {
+      return undefined;
+    }
+    const root =
+      thread.doc.rootId === thread.id ? thread.doc : projection.thread(thread.doc.rootId)?.doc;
+    if (root === undefined) return undefined;
+    return runFirstText({ threadId: thread.id, thread: thread.doc, root });
+  }
 
   type Target =
     | {
@@ -198,10 +216,11 @@ export function createMessageService({
     if (thread === undefined) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
+    const prefix = await runFirstOf(thread);
     await submitWithSettings(threadId, conversation, async (tx) => {
       await conversation.submit(tx, {
         type: "input",
-        content: pending.text,
+        content: await firstTurnContent(tx, threadId, prefix, pending.text),
         requestId: pending.requestId,
       });
       await tx.retireDoc(PendingFirstMessages, threadId);
@@ -228,12 +247,13 @@ export function createMessageService({
         if (seen === undefined) await conversation.abort(context);
       }
       const whenBusy = input.whenBusy === "interrupt" ? "followUp" : input.whenBusy;
+      const prefix = await runFirstOf(found.thread);
       await submitWithSettings(threadId, conversation, async (tx) => {
         await activateInTx(tx, found.thread);
         await within?.(tx, conversation);
         await conversation.submit(tx, {
           type: "input",
-          content: draft,
+          content: await firstTurnContent(tx, threadId, prefix, draft),
           requestId: input.requestId,
           ...(whenBusy === undefined ? {} : { whenBusy }),
         });
