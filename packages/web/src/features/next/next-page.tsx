@@ -1,9 +1,10 @@
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CheckCheckIcon, PlayIcon } from "lucide-react";
+import { CheckCheckIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -17,7 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useGraphSubscription, useNextRows } from "@/features/sync/sync-provider";
 import { MetaLine, TrackerRowLayout } from "@/features/tracker/tracker-row";
 import { apiRequest } from "@/lib/api/client";
-import { nextRowHash, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
+import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
 
 /**
  * Next (W11.2): what needs the user across every root, in groups (Needs you, Failed, Behind dep,
@@ -26,42 +27,57 @@ import { nextRowHash, nextRowKey, nextRowLabel, nextSections } from "./next-rows
 export function NextPage() {
   const graph = useGraphSubscription(undefined);
   const loaded = useStore(graph.store, (state) => state.loaded);
+  const error = useStore(graph.store, (state) => state.error);
   const rows = useNextRows();
   const sections = nextSections(rows);
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
-        {!loaded && rows.length === 0 ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Spinner />
-            Loading…
-          </div>
-        ) : sections.length === 0 ? (
-          <NothingNeedsYou />
-        ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="flex flex-col gap-3 p-1.5">
-              {sections.map((section) => (
-                <section key={section.group} aria-labelledby={`next-${section.group}`}>
-                  <h2
-                    id={`next-${section.group}`}
-                    className="flex items-baseline gap-2 px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground"
-                  >
-                    {section.label}
-                    <span className="tabular-nums">{section.rows.length}</span>
-                  </h2>
-                  <ul className="flex flex-col gap-px">
-                    {section.rows.map((row) => (
-                      <NextRowItem key={nextRowKey(row)} row={row} />
-                    ))}
-                  </ul>
-                </section>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:py-6">
+      <h1 className="sr-only">Next</h1>
+      {error !== undefined && rows.length === 0 ? (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn't load what's next</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3">
+            {error}
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : !loaded && rows.length === 0 ? (
+        <p
+          role="status"
+          className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+        >
+          <Spinner />
+          Loading…
+        </p>
+      ) : sections.length === 0 ? (
+        <NothingNeedsYou />
+      ) : (
+        sections.map((section) => (
+          <section
+            key={section.group}
+            aria-labelledby={`next-${section.group}`}
+            className="flex flex-col gap-2"
+          >
+            <h2
+              id={`next-${section.group}`}
+              className="flex items-baseline gap-2 px-1 text-sm font-semibold tracking-tight"
+            >
+              {section.label}
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                {section.rows.length}
+              </span>
+            </h2>
+            <ul className="flex flex-col gap-px rounded-xl border p-1.5">
+              {section.rows.map((row) => (
+                <NextRowItem key={nextRowKey(row)} row={row} />
               ))}
-            </div>
-          </div>
-        )}
-      </div>
+            </ul>
+          </section>
+        ))
+      )}
     </div>
   );
 }
@@ -89,6 +105,14 @@ function NextRowItem({ row }: { row: NextRow }) {
               },
             ]}
           />
+        )
+      }
+      hint={
+        row.group === "ready" ? undefined : (
+          <>
+            <span className="max-sm:hidden">{nextRowHint(row)}</span>
+            <ChevronRightIcon className="size-4" />
+          </>
         )
       }
       actions={row.group === "ready" ? <StartButton row={row} /> : undefined}
@@ -124,18 +148,21 @@ function StartButton({ row }: { row: NextRow }) {
 
 function NothingNeedsYou() {
   return (
-    <Empty className="min-h-0 flex-1">
+    <Empty className="border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <CheckCheckIcon />
         </EmptyMedia>
         <EmptyTitle>Nothing needs you.</EmptyTitle>
-        <EmptyDescription>Every thread is running, waiting, or done.</EmptyDescription>
+        <EmptyDescription>
+          Every thread is running, waiting, or done. Questions, failures and plans to review show up
+          here.
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button asChild variant="outline">
-          <Link from="/p/$projectId" to="/p/$projectId/tracker">
-            Open the Tracker
+          <Link from="/p/$projectId" to="/p/$projectId/chats">
+            Open Chats
           </Link>
         </Button>
       </EmptyContent>

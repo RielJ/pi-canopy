@@ -21,7 +21,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
 import { activeFilterCount, type ThreadFilter } from "@/features/graph/filter/filter";
 import { GraphFilter } from "@/features/graph/filter/graph-filter";
@@ -150,35 +151,48 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
     });
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
-      <GraphToolbar
-        rootId={rootId}
-        roots={roots.data}
-        currentRootTitle={currentRootTitle}
-        rootMissing={rootMissing}
-        onSelectRoot={(root) => setSearch({ ...search, root })}
-        onRootCreated={(id) =>
-          void navigate({
-            from: "/p/$projectId",
-            to: "/p/$projectId/r/$rootId",
-            params: { rootId: id },
-          })
-        }
-      >
-        <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
-        <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
-      </GraphToolbar>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
+      <h1 className="sr-only">Tracker</h1>
+      {/* The graph's toolbar fills the row with its root select; here it sizes to the root's name. */}
+      <div className="[&_[data-slot=select-trigger]]:max-w-64 [&_[data-slot=select-trigger]]:flex-initial">
+        <GraphToolbar
+          rootId={rootId}
+          roots={roots.data}
+          currentRootTitle={currentRootTitle}
+          rootMissing={rootMissing}
+          onSelectRoot={(root) => setSearch({ ...search, root })}
+          onRootCreated={(id) =>
+            void navigate({
+              from: "/p/$projectId",
+              to: "/p/$projectId/r/$rootId",
+              params: { rootId: id },
+            })
+          }
+        >
+          <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
+          <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
+        </GraphToolbar>
+      </div>
+      <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-background">
         {tracker.error !== null ? (
-          <Alert variant="destructive" className="m-4 w-auto self-start">
+          <Alert variant="destructive" className="m-4 w-auto">
             <AlertTitle>Couldn't load the tracker</AlertTitle>
-            <AlertDescription>{tracker.error.message}</AlertDescription>
+            <AlertDescription>
+              <p>{tracker.error.message}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                disabled={tracker.isFetching}
+                onClick={() => void tracker.refetch()}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
           </Alert>
         ) : allRows === undefined ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Spinner />
-            Loading threads…
-          </div>
+          <TrackerSkeleton />
         ) : rows.length === 0 ? (
           allRows.length > 0 && activeFilterCount(filter) > 0 ? (
             <NoThreadsMatch onClear={clearFilter} />
@@ -186,7 +200,7 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
             <NoThreadsYet onNewRoot={() => setCreating(true)} />
           )
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
             <ul ref={listRef} aria-label="Threads" className="flex flex-col gap-px p-1.5">
               {rows.map((row) => {
                 const meta = trackerMeta(row, { showRoot: rootId === undefined });
@@ -204,19 +218,23 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
                         <MetaLine parts={metaParts(row, meta, jumpTo)} />
                       )
                     }
-                    status={<ThreadStatusChip status={row.status} className="max-w-40 truncate" />}
+                    status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
                     actions={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-lg"
-                        aria-label={`Show ${row.title} in graph`}
-                        title="Show in graph"
-                        className="size-11 text-muted-foreground"
-                        onClick={() => showInGraph(row)}
-                      >
-                        <NetworkIcon />
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-lg"
+                            aria-label={`Show ${row.title} in graph`}
+                            className="size-11 text-muted-foreground"
+                            onClick={() => showInGraph(row)}
+                          >
+                            <NetworkIcon />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Show in graph</TooltipContent>
+                      </Tooltip>
                     }
                   />
                 );
@@ -316,9 +334,24 @@ function SortMenu({ sort, onChange }: { sort: TrackerSort; onChange(sort: Tracke
   );
 }
 
+/** Rows of the same height as the real ones, so the list doesn't jump when it loads. */
+function TrackerSkeleton() {
+  return (
+    <ul aria-label="Loading threads" aria-busy className="flex flex-col gap-px p-1.5">
+      {Array.from({ length: 6 }, (_, i) => (
+        <li key={i} className="flex min-h-14 items-center gap-2 px-3 py-2.5">
+          <Skeleton className="h-4 w-[9ch]" />
+          <Skeleton className="h-4 w-48 max-w-[50%]" />
+          <Skeleton className="ml-auto hidden h-5 w-20 rounded-full md:block" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function NoThreadsYet({ onNewRoot }: { onNewRoot(): void }) {
   return (
-    <Empty className="min-h-0 flex-1">
+    <Empty className="py-12">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <ListTodoIcon />

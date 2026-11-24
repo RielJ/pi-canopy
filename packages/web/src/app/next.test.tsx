@@ -107,11 +107,11 @@ describe("Next (W11.2)", () => {
     );
   });
 
-  it("says nothing needs you, with a link to the Tracker", async () => {
+  it("says nothing needs you, with a link to Chats", async () => {
     openNext({ threads: [threads[0]!], nextPlanRows: [] });
     expect(await screen.findByText("Nothing needs you.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open the Tracker" }).getAttribute("href")).toBe(
-      inProject("/tracker"),
+    expect(screen.getByRole("link", { name: "Open Chats" }).getAttribute("href")).toBe(
+      inProject("/chats"),
     );
   });
 });
