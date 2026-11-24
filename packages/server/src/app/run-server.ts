@@ -52,7 +52,9 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
-  const threads = createThreadsFeature();
+  // `POST /roots` checks the project registry (FR-P3); the closure runs per request, after `routes`.
+  const threads = createThreadsFeature({ projects: () => projects.service() });
+  const projects = createProjectsFeature({ threads });
   const next = createNextFeature({ threads });
   const runs = createRunsFeature({ threads });
   const server = await createServer({
@@ -63,7 +65,7 @@ export async function runServer({
     features: [
       modelsFeature,
       threads,
-      createProjectsFeature({ threads }),
+      projects,
       createPlansFeature({ threads }),
       runs,
       next,

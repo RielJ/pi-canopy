@@ -3,9 +3,11 @@
  * also writes its `canopy.threads` row, the `requestId` record, and the optional first message
  * (`Harness.createConversation` with `init`, `pi-durable/dist/harness/types.d.ts:577-583`).
  */
+import { realpath } from "node:fs/promises";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
+import type { Project } from "@pi-canopy/shared/projects/project";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "./views/projection";
 import { resolveRepo } from "./repo";
@@ -17,12 +19,57 @@ export type CreateRootResult =
   | { readonly kind: "existing"; readonly rootId: string }
   | { readonly kind: "repo_invalid"; readonly message: string };
 
+/** The project registry as root creation reads it (the projects feature's `ProjectService`). */
+export type RootProjects = {
+  /** Live or removed. */
+  get(id: string): Project | undefined;
+  /** The live project whose path is `repoPath` (after realpath). */
+  forPath(repoPath: string): Promise<Project | undefined>;
+};
+
 /** `system` marks the one Improve root (W13.1); `POST /roots` never sets it. */
 export type CreateRootInput = CreateRootRequest & { readonly system?: "improve" };
 
 export type RootService = {
   createRoot(input: CreateRootInput): Promise<CreateRootResult>;
 };
+
+export type RootProjectCheck =
+  | { readonly kind: "ok"; readonly projectId: string }
+  /** `projectId` names no live project. */
+  | { readonly kind: "project_not_found"; readonly message: string }
+  /** `repoPath` is not the path of the named project, or of any project. */
+  | { readonly kind: "outside_project"; readonly message: string };
+
+/**
+ * FR-P3: the project of a `POST /roots` request, by `projectId` or else by `repoPath`. The root
+ * path must equal the project path after realpath.
+ */
+export async function checkRootProject(
+  projects: RootProjects,
+  input: Pick<CreateRootRequest, "projectId" | "repoPath">,
+): Promise<RootProjectCheck> {
+  if (input.projectId === undefined) {
+    const project = await projects.forPath(input.repoPath);
+    if (project !== undefined) return { kind: "ok", projectId: project.id };
+    return {
+      kind: "outside_project",
+      message: `${input.repoPath} is not a project; add it as a project first`,
+    };
+  }
+  const project = projects.get(input.projectId);
+  if (project === undefined || project.removedAt !== undefined) {
+    return { kind: "project_not_found", message: `No project ${input.projectId}` };
+  }
+  const path = await realpath(input.repoPath).catch(() => input.repoPath);
+  if (path !== project.path) {
+    return {
+      kind: "outside_project",
+      message: `${input.repoPath} is outside project ${project.name} (${project.path})`,
+    };
+  }
+  return { kind: "ok", projectId: project.id };
+}
 
 export function createRootService({
   harness,
@@ -63,6 +110,7 @@ export function createRootService({
             dropReason: null,
             createdAt: now(),
             repo: check.repo,
+            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
             ...(input.system === undefined ? {} : { system: input.system }),
           };
           await tx.doc(ThreadDocs, threadId, row);

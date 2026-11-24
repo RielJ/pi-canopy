@@ -12,6 +12,7 @@ import {
   type AckResponse,
   apiRoutes,
   type CreatedThreadResponse,
+  type CreateRootRequest,
   type CreateRootResponse,
   type ListRootsResponse,
   type ListThreadsResponse,
@@ -51,7 +52,7 @@ import {
   type ProposeThreads,
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
-import { createRootService } from "./roots";
+import { checkRootProject, createRootService, type RootProjects } from "./roots";
 import {
   createSplitService,
   createSplitterExtension,
@@ -90,6 +91,12 @@ export type ThreadsFeature = ServerFeature & {
 export type ThreadsFeatureOptions = {
   /** The global Needs-you mode (§12.3). Default `ask_user`. */
   readonly needsYouMode?: () => NeedsYouMode;
+  /**
+   * The project registry `POST /roots` checks (FR-P3), read on each request. The server composes it
+   * from the projects feature. When absent, roots are created without a project: only test
+   * servers composed without the projects feature do that.
+   */
+  readonly projects?: () => RootProjects;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -107,6 +114,30 @@ function createRootInvalid(error: z.core.$ZodError): Response {
   const repoIssue = error.issues.find((issue) => issue.path[0] === "repoPath");
   if (repoIssue === undefined) return badRequest(error);
   return apiErrorResponse({ status: 400, code: "repo_invalid", message: repoIssue.message });
+}
+
+/**
+ * FR-P3: the request with its checked `projectId`, or the refusal. Without a registry the request
+ * passes unchanged.
+ */
+async function withRootProject(
+  projects: RootProjects | undefined,
+  input: CreateRootRequest,
+): Promise<CreateRootRequest | Response> {
+  if (projects === undefined) return input;
+  const owner = await checkRootProject(projects, input);
+  switch (owner.kind) {
+    case "ok":
+      return { ...input, projectId: owner.projectId };
+    case "project_not_found":
+      return apiErrorResponse({ status: 404, code: "not_found", message: owner.message });
+    case "outside_project":
+      return apiErrorResponse({ status: 400, code: "bad_request", message: owner.message });
+    default: {
+      const exhaustive: never = owner;
+      return exhaustive;
+    }
+  }
 }
 
 /** A branch-creating result as a response: 201 for a new thread, 200 for a retried request. */
@@ -301,7 +332,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ),
         async (c) => {
           await built.ready();
-          const result = await roots.createRoot(c.req.valid("json"));
+          const input = await withRootProject(options.projects?.(), c.req.valid("json"));
+          if (input instanceof Response) return input;
+          const result = await roots.createRoot(input);
           if (result.kind === "repo_invalid") {
             return apiErrorResponse({ status: 400, code: "repo_invalid", message: result.message });
           }
