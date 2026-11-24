@@ -24,6 +24,14 @@ export function skillRefs(text: string): string[] {
   return [...new Set([...outside.matchAll(SKILL_REF)].map((match) => match[1] ?? ""))];
 }
 
+/** `text` without its `/skill:` references, spaces collapsed where they stood. */
+export function withoutSkillRefs(text: string): string {
+  return text
+    .replace(SKILL_REF, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
 /** The text parts of a user message, joined. */
 export function userMessageText(message: UserMessage): string {
   if (typeof message.content === "string") return message.content;

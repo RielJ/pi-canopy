@@ -12,6 +12,7 @@ import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints
 import { type RequestId, RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
+import { withoutSkillRefs } from "@/features/skills/skill-refs";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { createRootService } from "@/features/threads/roots";
 import type { ThreadProjection } from "@/features/threads/views/projection";
@@ -46,9 +47,14 @@ function rootRequestId(requestId: RequestId, projectId: string): RequestId {
   return RequestIdSchema.parse(`improve-root:${digest}`);
 }
 
-/** First line of `text`, cut to {@link IMPROVE_TITLE_MAX} characters (code points). */
+/**
+ * First line of `text` without its `/skill:` references, cut to {@link IMPROVE_TITLE_MAX}
+ * characters (code points). A line that is only references keeps them.
+ */
 export function improveTitle(text: string): string {
-  const first = text.trim().split(/\r?\n/, 1)[0] ?? "";
+  const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
+  // A `/skill:` reference steers the driver; it is not part of the feature's name.
+  const first = withoutSkillRefs(line) || line;
   return Array.from(first.trim()).slice(0, IMPROVE_TITLE_MAX).join("").trimEnd();
 }
 
