@@ -393,6 +393,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       apiError,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+      onPulled: (threadId) =>
+        state.sockets
+          .filter((s) => s.subscribed.has(threadId))
+          .forEach((s) => s.send(forksMessage(state, threadId))),
     }),
   ];
 

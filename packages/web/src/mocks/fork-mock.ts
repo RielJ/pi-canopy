@@ -2,6 +2,8 @@ import {
   AckResponseSchema,
   AddBranchRequestSchema,
   CancelForkRequestSchema,
+  PullForkGroupRequestSchema,
+  ReopenRequestSchema,
   CompleteRequestSchema,
   CreatedThreadResponseSchema,
   DropRequestSchema,
@@ -22,6 +24,7 @@ import {
 } from "@pi-canopy/shared";
 import { http, HttpResponse, type AnyHandler } from "msw";
 import { z } from "zod";
+import { pullSummaryInto } from "./lineage-mock";
 import { threadView } from "./thread-fixtures";
 
 /** A fork group as the mock keeps it; the wire view is derived from it and the thread list. */
@@ -58,7 +61,9 @@ export type ForkRoute =
   | "split"
   | "complete"
   | "drop"
-  | "cancelFork";
+  | "cancelFork"
+  | "reopen"
+  | "pullForkGroup";
 
 /** The mock splitter's error, the way the server reports a split that found nothing. */
 const MOCK_SPLIT_ERROR = "The splitter found no independent questions.";
@@ -427,6 +432,44 @@ export function forkHandlers({
           setStatus(id, { kind: "dropped" }, "dropped");
       }
       group.state = "cancelled";
+      pushForks(group.parentId);
+      return HttpResponse.json({ ok: true });
+    }),
+
+    // W10.5: a Done branch becomes active again, and a settled group opens again.
+    http.post("/api/threads/:id/reopen", async ({ request, params }) => {
+      await wait();
+      const body = ReopenRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const threadId = String(params.id);
+      const thread = state.threads.find((item) => item.id === threadId);
+      if (thread === undefined) return apiError(404, "not_found", "No such thread");
+      if (thread.lifecycle !== "completed") {
+        return apiError(409, "conflict", `"${thread.title}" is not done`);
+      }
+      state.forkCalls.push({ route: "reopen", id: threadId, body: body.data });
+      setStatus(threadId, { kind: "idle" }, "active");
+      const group = groupOf(threadId);
+      if (group === undefined) return HttpResponse.json({ ok: true });
+      if (group.state === "settled") group.state = "open";
+      pushForks(group.parentId);
+      return HttpResponse.json({ ok: true });
+    }),
+
+    // W10.5 "Pull N completed now": every Done branch the parent has not pulled yet.
+    http.post("/api/forks/:groupId/pull", async ({ request, params }) => {
+      await wait();
+      const body = PullForkGroupRequestSchema.safeParse(await request.json());
+      if (!body.success) return apiError(400, "bad_request", body.error.message);
+      const groupId = String(params.groupId);
+      const group = state.forkGroups.find((item) => item.id === groupId);
+      if (group === undefined) return apiError(404, "not_found", "No such fork group");
+      state.forkCalls.push({ route: "pullForkGroup", id: groupId, body: body.data });
+      for (const id of group.branchIds) {
+        const source = state.threads.find((thread) => thread.id === id);
+        if (source?.status.kind !== "done") continue;
+        pullSummaryInto({ state, broadcast, threadId: group.parentId, source });
+      }
       pushForks(group.parentId);
       return HttpResponse.json({ ok: true });
     }),
