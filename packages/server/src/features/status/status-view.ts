@@ -1,5 +1,6 @@
 /** The counts of `GET /status` (loop factory FR-Q3, FR-U1). Pure. */
 import type { StatusView } from "@pi-canopy/shared/projects/status-view";
+import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import type { BuildLimits, ProjectOf } from "@/features/build/queue";
 import type { RunActivity } from "@/features/runs/feature";
 import type { BuildInfo } from "./build-info";
@@ -14,12 +15,15 @@ export function statusView({
   projectOf,
   projectId,
   build,
+  model,
 }: {
   activity: RunActivity;
   limits: BuildLimits;
   projectOf: ProjectOf | undefined;
   projectId: string | undefined;
   build: BuildInfo;
+  /** Absent: the response has no `model` and the card says "Global default". */
+  model: ModelRef | undefined;
 }): StatusView {
   const inProject = (threadId: string): boolean =>
     projectId === undefined || projectOf === undefined || projectOf(threadId) === projectId;
@@ -29,5 +33,6 @@ export function statusView({
     queued: activity.buildsQueued.filter(inProject).length,
     globalRunning: activity.buildsRunning.length,
     globalCap: limits.globalCap,
+    ...(model === undefined ? {} : { model }),
   };
 }

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { AddProjectDialog } from "@/features/projects/add-project-dialog";
-import { useProject, useProjectSettings, useStatus } from "@/features/projects/queries";
+import { useProject, useStatus } from "@/features/projects/queries";
 import { ProjectSwitcher } from "@/features/projects/project-switcher";
 import { projectSubtitle } from "@/features/projects/project-switcher-labels";
 import { MenuRow, MenuRowText, menuRowClassName } from "@/features/projects/project-switcher-row";
@@ -38,7 +38,6 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const inProject = projectId !== undefined;
   const status = useStatus(projectId ?? "", { enabled: open && inProject });
-  const settings = useProjectSettings(projectId ?? "", { enabled: open && inProject });
   const sync = useSyncStatus();
   const project = useProject(projectId ?? "");
 
@@ -93,8 +92,6 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
             onOpenSwitcher={() => setView("switcher")}
             syncStatus={sync.status}
             status={status}
-            model={settings.data?.settings.defaultModel}
-            modelPending={settings.isPending && inProject}
           />
           <Separator />
           {view === "switcher" ? (
