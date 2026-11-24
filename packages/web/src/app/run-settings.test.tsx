@@ -154,29 +154,36 @@ describe("run settings", () => {
     expect(chip).toHaveFocus();
   });
 
-  it("opens from ⋯ and saves the Advanced model, thinking level and instructions", async () => {
+  it("opens from ⋯ and saves the Advanced instructions; the model is not in the panel", async () => {
     const app = await openThread();
     await userEvent.click(screen.getByRole("button", { name: "Thread actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Run settings" }));
     const panel = await screen.findByRole("dialog", { name: "Run settings" });
 
     await userEvent.click(within(panel).getByRole("button", { name: "Advanced" }));
-    await userEvent.click(within(panel).getByRole("combobox", { name: "Model" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Gemini 3 Pro" }));
-    await userEvent.click(within(panel).getByRole("combobox", { name: "Thinking level" }));
-    await userEvent.click(await screen.findByRole("option", { name: "High" }));
+    expect(within(panel).queryByRole("combobox", { name: "Model" })).toBeNull();
+    expect(within(panel).queryByRole("combobox", { name: "Thinking level" })).toBeNull();
     await userEvent.type(within(panel).getByLabelText("Extra instructions"), "Be brief.");
     await userEvent.click(within(panel).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(app.mock.state.patches).toHaveLength(1));
-    expect(app.mock.state.patches[0]).toMatchObject({
-      settings: {
-        model: { provider: "google", id: "gemini-3-pro" },
-        thinkingLevel: "high",
-        extraInstructions: "Be brief.",
-      },
-    });
+    expect(app.mock.state.patches[0]).toEqual(
+      expect.objectContaining({ settings: { extraInstructions: "Be brief." } }),
+    );
     expect(app.mock.state.patches[0]).not.toHaveProperty("mode");
+  });
+
+  it("changes the model from the composer chip (DR.6)", async () => {
+    const app = await openThread();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Model: .+\. Change model$/ }),
+    );
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Gemini 3 Pro" }));
+    await waitFor(() =>
+      expect(app.mock.state.patches[0]).toMatchObject({
+        settings: { model: { provider: "google", id: "gemini-3-pro" } },
+      }),
+    );
   });
 
   it("offers auto-complete on a branch only", async () => {
