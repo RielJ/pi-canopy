@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { topBarsBottom } from "./top-bars";
+import { topBarsBottom } from "../header/top-bars";
 import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
 
 /** How far past the window bottom the list may end and still count as "at the bottom". */

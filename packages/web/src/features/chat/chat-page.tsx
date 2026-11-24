@@ -28,16 +28,16 @@ import { cn } from "@/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { ChatTopBar, useThreadItem } from "./chat-top-bar";
-import { ChatDropzone } from "./composer";
-import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
-import { canStartBranch, useOriginNotice } from "./origin-notice";
-import { JumpBar, Outline } from "./outline";
-import { ThreadCrumbs, useThreadPath } from "./thread-crumbs";
-import { composerPlaceholder } from "./thread-header";
-import { Transcript } from "./transcript";
-import { inheritedTokens } from "./transcript-model";
-import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
+import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
+import { ChatDropzone } from "./composer/composer";
+import { BuildButton, ForkCountChip, openBranchCount } from "./composer/composer-toolbar";
+import { canStartBranch, useOriginNotice } from "./header/origin-notice";
+import { JumpBar, Outline } from "./transcript/outline";
+import { ThreadCrumbs, useThreadPath } from "./header/thread-crumbs";
+import { composerPlaceholder } from "./header/thread-header";
+import { Transcript } from "./transcript/transcript";
+import { inheritedTokens } from "./transcript/transcript-model";
+import { createTranscriptNav, TranscriptNavContext } from "./transcript/transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
   reconnecting: "Reconnecting… new messages will appear when the connection is back.",

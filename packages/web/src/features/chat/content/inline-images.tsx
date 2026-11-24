@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ImageActions } from "@/features/files/image-actions";
-import type { ImagePart } from "./transcript-model";
+import type { ImagePart } from "../transcript/transcript-model";
 
 function dataUrl(image: ImagePart): string {
   return `data:${image.mimeType};base64,${image.data}`;

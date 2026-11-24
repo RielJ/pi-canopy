@@ -7,14 +7,14 @@ import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
 import { InlineImages } from "./inline-images";
-import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "./thread-context";
+import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "../thread-context";
 import {
   formatCount,
   toolResultImages,
   toolResultText,
   type ToolCallPart,
   type ToolResultMessage,
-} from "./transcript-model";
+} from "../transcript/transcript-model";
 
 /**
  * Where a call stands. `exited` is a shell command that finished with an exit code (the `run`

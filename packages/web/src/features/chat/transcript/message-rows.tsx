@@ -12,10 +12,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Fragment, memo, type ReactNode } from "react";
-import { InlineImages } from "./inline-images";
-import { Markdown } from "./markdown";
+import { InlineImages } from "../content/inline-images";
+import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
-import { ToolBlock } from "./tool-block";
+import { ToolBlock } from "../content/tool-block";
 import {
   formatCount,
   formatTokens,

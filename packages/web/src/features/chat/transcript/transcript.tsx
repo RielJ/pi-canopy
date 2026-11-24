@@ -10,7 +10,7 @@ import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement
 import { LiveRow } from "./live-row";
 import { ASSISTANT_CARD, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
-import { ThreadStoreContext } from "./thread-context";
+import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
 import { useTranscriptNav } from "./transcript-nav";
 import { useWindowFollow } from "./window-follow";

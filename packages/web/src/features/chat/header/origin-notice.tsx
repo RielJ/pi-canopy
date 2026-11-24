@@ -4,7 +4,7 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitForkIcon, SignpostIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import { NoticeLine } from "./message-rows";
+import { NoticeLine } from "../transcript/message-rows";
 
 /**
  * What a draft branch shows of its brief (W5.1): the text, `pending` while the parent agent is

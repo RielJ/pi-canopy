@@ -22,7 +22,7 @@ import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
-import { composerPlaceholder } from "./thread-header";
+import { composerPlaceholder } from "../header/thread-header";
 
 type Draft = {
   readonly attachments: readonly Attachment[];

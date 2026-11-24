@@ -23,7 +23,7 @@ import { Transcript } from "./transcript";
 /** Markdown renders per text, so a test can tell which message re-rendered. */
 const markdownRenders = vi.hoisted(() => new Map<string, number>());
 
-vi.mock("./markdown", () => ({
+vi.mock("../content/markdown", () => ({
   Markdown: ({ text }: { text: string }) => {
     markdownRenders.set(text, (markdownRenders.get(text) ?? 0) + 1);
     return <div data-testid="markdown">{text}</div>;

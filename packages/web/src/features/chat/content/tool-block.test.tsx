@@ -3,9 +3,9 @@ import { createThreadSync } from "@/features/sync/thread-store";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { ThreadStoreContext } from "./thread-context";
+import { ThreadStoreContext } from "../thread-context";
 import { ToolBlock } from "./tool-block";
-import type { ToolCallPart, ToolResultMessage } from "./transcript-model";
+import type { ToolCallPart, ToolResultMessage } from "../transcript/transcript-model";
 
 function call(name: string, args: ToolCallPart["arguments"]): ToolCallPart {
   return { type: "toolCall", id: `${name}-1`, name, arguments: args };

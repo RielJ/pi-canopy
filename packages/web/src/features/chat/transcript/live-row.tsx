@@ -2,7 +2,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
 import { ASSISTANT_CARD, AssistantParts } from "./message-rows";
 import { cn } from "@/lib/utils";
-import { useLiveGeneration } from "./thread-context";
+import { useLiveGeneration } from "../thread-context";
 import type { ToolResultMessage } from "./transcript-model";
 
 const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();

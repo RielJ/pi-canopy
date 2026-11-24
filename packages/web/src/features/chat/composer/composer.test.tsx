@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { describe, expect, it, vi } from "vitest";
 import { ChatDropzone } from "./composer";
-import { Transcript } from "./transcript";
+import { Transcript } from "../transcript/transcript";
 
 /** Counts composer renders: the composer re-renders its textarea every time it renders. */
 const textareaRenders = vi.hoisted(() => ({ count: 0 }));
