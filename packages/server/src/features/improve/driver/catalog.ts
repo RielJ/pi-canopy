@@ -1,0 +1,74 @@
+/**
+ * What a driver may hand to plan nodes (FR-I3, FR-I4): the skills and extensions enabled for its
+ * project. Pure: callers read the skills catalog, extension detection and project settings.
+ */
+import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
+import type { DetectedExtension } from "@/features/extensions/detect";
+import type { EffectiveSettings } from "@/features/projects/project-service";
+import type { CatalogSkill } from "@/features/skills/catalog";
+
+export type DriverCatalog = {
+  readonly skills: readonly { readonly name: string; readonly description: string }[];
+  /** Extensions have no description in detection; `id` is what nodes name. */
+  readonly extensions: readonly { readonly id: string }[];
+};
+
+/** The enabled subset of a project's detected skills and extensions. */
+export function driverCatalog({
+  skills,
+  extensions,
+  settings,
+}: {
+  skills: readonly Pick<CatalogSkill, "name" | "description" | "enabled">[];
+  extensions: readonly Pick<DetectedExtension, "id">[];
+  settings: Pick<EffectiveSettings, "isSkillEnabled" | "isExtensionEnabled">;
+}): DriverCatalog {
+  return {
+    skills: skills
+      .filter((skill) => skill.enabled && settings.isSkillEnabled(skill.name))
+      .map(({ name, description }) => ({ name, description })),
+    extensions: extensions
+      .filter((extension) => settings.isExtensionEnabled(extension.id))
+      .map(({ id }) => ({ id })),
+  };
+}
+
+/**
+ * FR-I4: the first node naming a skill or extension outside `catalog`, or a `thread` parent that
+ * is not a live thread of the feature root. Returns the message naming that node, or null.
+ */
+export function checkDriverPlan({
+  branches,
+  catalog,
+  featureThreads,
+}: {
+  branches: readonly PlanBranch[];
+  catalog: DriverCatalog;
+  /** Live thread ids of the driver's feature root; empty before its first Launch. */
+  featureThreads: ReadonlySet<string>;
+}): string | null {
+  const skills = new Set(catalog.skills.map((skill) => skill.name));
+  const extensions = new Set(catalog.extensions.map((extension) => extension.id));
+  for (const branch of branches) {
+    const at = `"${branch.title}"`;
+    const skill = branch.skills?.find((name) => !skills.has(name));
+    if (skill !== undefined) {
+      return `${at}: skill "${skill}" is not enabled for this project`;
+    }
+    const extension = branch.extensions?.find((id) => !extensions.has(id));
+    if (extension !== undefined) {
+      return `${at}: extension "${extension}" is not enabled for this project`;
+    }
+    const parent = branch.parent;
+    if (parent?.kind === "thread" && !featureThreads.has(parent.threadId)) {
+      return `${at}: parent "${parent.threadId}" is not a live thread of this feature`;
+    }
+    const dep = branch.dependsOn.find(
+      (d) => d.kind === "thread" && !featureThreads.has(d.threadId),
+    );
+    if (dep?.kind === "thread") {
+      return `${at}: dependency "${dep.threadId}" is not a live thread of this feature`;
+    }
+  }
+  return null;
+}

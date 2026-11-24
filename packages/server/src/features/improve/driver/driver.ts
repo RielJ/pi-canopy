@@ -1,0 +1,135 @@
+/**
+ * The Improve driver extension (FR-I3): a driver-only prompt section with the project's enabled
+ * skills and extensions and the feature-driver instructions. Also the driver's `propose_threads`
+ * check (FR-I4), which the threads feature calls through `createProposePlan({ check })`.
+ *
+ * Byte stability (context-economy-port skill): as the `skills` section, the text is computed once
+ * per run and dropped in `afterRun`, so a catalog change mid-run takes effect on the next run.
+ */
+import {
+  defineExtension,
+  type Extension,
+  GenerationTask,
+  hook,
+  section,
+} from "@earendil-works/pi-durable";
+import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
+import type { ThreadProjection } from "@/features/threads/views/projection";
+import { isDriver } from "../start";
+import { checkDriverPlan, type DriverCatalog } from "./catalog";
+import { createDriverTools, type DriverToolOptions } from "./driver-tools";
+
+/** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
+export const DRIVER_SECTION_KEY = "feature_driver";
+export const DRIVER_EXTENSION = "canopy-improve-driver";
+
+export const DRIVER_INSTRUCTIONS = [
+  "You are a feature driver. Discuss the feature with the user until it is clear.",
+  "Then call propose_threads with a tree of nodes: each node has a key, a parent (head, a thread",
+  "of the feature, or an earlier key), a mode, and the skills, runFirst skills and extensions it",
+  "needs, chosen only from the lists below.",
+  "Never launch without approval: after proposing, end your turn and wait for the user. Call",
+  "launch_plan only after the user approves in a later message. When every part has shipped,",
+  "call propose_complete.",
+].join("\n");
+
+/** Pure: the driver section text (FR-I3). */
+export function renderDriverSection(catalog: DriverCatalog): string {
+  const skills =
+    catalog.skills.length === 0
+      ? ["(none)"]
+      : catalog.skills.map((skill) => `- ${skill.name}: ${skill.description}`);
+  const extensions =
+    catalog.extensions.length === 0
+      ? ["(none)"]
+      : catalog.extensions.map((extension) => `- ${extension.id}`);
+  return [
+    "<feature_driver>",
+    DRIVER_INSTRUCTIONS,
+    "",
+    "Skills enabled for this project:",
+    ...skills,
+    "",
+    "Extensions enabled for this project:",
+    ...extensions,
+    "</feature_driver>",
+  ].join("\n");
+}
+
+type DriverProjection = Pick<ThreadProjection, "ready" | "thread" | "threads">;
+
+export type DriverOptions = {
+  readonly projection: () => DriverProjection;
+  /** The enabled skills and extensions of a project, read now (see `driverCatalog`). */
+  readonly catalog: (projectId: string) => Promise<DriverCatalog>;
+};
+
+/** The project id of a driver thread, or undefined for any other thread. */
+function driverProject(projection: DriverProjection, threadId: string): string | undefined {
+  if (!isDriver(projection, threadId)) return undefined;
+  const thread = projection.thread(threadId);
+  return thread === undefined ? undefined : projection.thread(thread.doc.rootId)?.doc.projectId;
+}
+
+/** FR-I4: a driver's plan is checked against its project; other callers pass. */
+export function createDriverProposeCheck({ projection, catalog }: DriverOptions): ProposeCheck {
+  return async ({ callerId, branches }) => {
+    const built = projection();
+    await built.ready();
+    const projectId = driverProject(built, callerId);
+    if (projectId === undefined) return null;
+    const featureRootId = built.thread(callerId)?.doc.featureRootId;
+    const featureThreads = new Set(
+      featureRootId === undefined
+        ? []
+        : built
+            .threads()
+            .filter((t) => t.doc.rootId === featureRootId && t.doc.deletedAt === undefined)
+            .map((t) => t.id),
+    );
+    return checkDriverPlan({ branches, catalog: await catalog(projectId), featureThreads });
+  };
+}
+
+export type DriverExtensionOptions = DriverOptions & {
+  /** `launch_plan` and `propose_complete` (FR-I5, FR-I11): the plan store and the card's Launch. */
+  readonly tools?: Omit<DriverToolOptions, "projection">;
+};
+
+export function createDriverExtension({
+  projection,
+  catalog,
+  tools,
+}: DriverExtensionOptions): Extension {
+  const snapshots = new Map<string, Promise<string | undefined>>();
+  async function render(threadId: string): Promise<string | undefined> {
+    const built = projection();
+    await built.ready();
+    const projectId = driverProject(built, threadId);
+    return projectId === undefined ? undefined : renderDriverSection(await catalog(projectId));
+  }
+  return defineExtension({
+    name: DRIVER_EXTENSION,
+    tools: tools === undefined ? [] : createDriverTools({ projection, ...tools }),
+    sections: [
+      section(DRIVER_SECTION_KEY, (input) => {
+        const threadId = String(input.conversationId);
+        let text = snapshots.get(threadId);
+        if (text === undefined) {
+          text = render(threadId);
+          snapshots.set(threadId, text);
+          text.catch(() => snapshots.delete(threadId));
+        }
+        return text;
+      }),
+    ],
+    hooks: [
+      hook(GenerationTask, {
+        afterRun(_run, api) {
+          snapshots.delete(String(api.conversationId));
+          return undefined;
+        },
+      }),
+    ],
+  });
+}

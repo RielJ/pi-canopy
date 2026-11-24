@@ -1,4 +1,5 @@
 import { sampleData } from "@/mocks/fixtures";
+import { MOCK_ROOT_PROJECTS } from "@/mocks/projects-mock";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -26,7 +27,13 @@ describe("chat list", () => {
     // Hand the mock an unsorted list: the page must still show newest first.
     const app = renderApp({
       path: "/chats",
-      api: { signedIn: true, roots: data.roots, threads: data.threads.toReversed() },
+      // Every root in the start project, so the list shows them all.
+      api: {
+        signedIn: true,
+        rootProjects: {},
+        roots: data.roots,
+        threads: data.threads.toReversed(),
+      },
     });
     server = app.server;
 
@@ -49,7 +56,10 @@ describe("chat list", () => {
   });
 
   it("shows archived threads behind the Archived toggle and mirrors it in ?archived=", async () => {
-    const app = renderApp({ path: "/chats", api: { signedIn: true, ...sampleData(NOW) } });
+    const app = renderApp({
+      path: "/chats",
+      api: { signedIn: true, rootProjects: {}, ...sampleData(NOW) },
+    });
     server = app.server;
 
     await screen.findByRole("list", { name: "Chats" });
@@ -58,6 +68,32 @@ describe("chat list", () => {
     await userEvent.click(screen.getByRole("switch", { name: "Archived" }));
     expect(await screen.findByText("Old API reference draft")).toBeInTheDocument();
     expect(app.router.state.location.search).toEqual({ archived: true });
+  });
+
+  it("lists only the active project's threads, and switching the URL switches the list (AC-P1)", async () => {
+    const data = sampleData(NOW);
+    const app = renderApp({ path: inProject("/chats"), api: { signedIn: true, ...data } });
+    server = app.server;
+    const titlesIn = (projectId: string | undefined) =>
+      data.threads
+        .filter((t) => !t.archived && MOCK_ROOT_PROJECTS[t.rootId] === projectId)
+        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
+        .map((t) => t.title);
+    const canopy = titlesIn(undefined);
+    const ship = titlesIn("p-ship");
+    expect(ship.length).toBeGreaterThan(0);
+
+    const list = await screen.findByRole("list", { name: "Chats" });
+    expect(rowTitles(list)).toEqual(canopy);
+
+    await app.router.navigate({ to: "/p/$projectId/chats", params: { projectId: "p-ship" } });
+    await waitFor(() =>
+      expect(rowTitles(screen.getByRole("list", { name: "Chats" }))).toEqual(ship),
+    );
+    const shipList = screen.getByRole("list", { name: "Chats" });
+    for (const link of within(shipList).getAllByRole("link")) {
+      expect(link.getAttribute("href")).toMatch(/^\/p\/p-ship\/r\/root-docs\//);
+    }
   });
 
   it("shows the empty state with no threads", async () => {

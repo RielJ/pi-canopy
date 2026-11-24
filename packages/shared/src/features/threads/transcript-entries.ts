@@ -10,8 +10,12 @@ import { ThreadModeSchema } from "./thread-fields";
 export const CANOPY_NOTICE_KIND = "canopy.notice";
 
 /**
- * `merge_conflict`: a build could not start because merging a dependency's branch into the
- * thread's branch conflicted in `files` (FR-24, §12.4). `text` is a full sentence for the reader.
+ * Every cause carries `text`, a full sentence for the reader.
+ * - `merge_conflict`: a build could not start because merging a dependency's branch into the
+ *   thread's branch conflicted in `files` (FR-24, §12.4).
+ * - `skill_missing`: skills the thread picked are gone from disk; it runs without them (loop
+ *   factory FR-S7).
+ * - `extension_failed`: extension `extensionId` failed for this thread (loop factory FR-E10).
  */
 export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
   z.object({
@@ -20,6 +24,16 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     dependency: z.string(),
     branch: z.string(),
     files: z.array(z.string()),
+  }),
+  z.object({
+    cause: z.literal("skill_missing"),
+    text: z.string(),
+    skills: z.array(z.string()).min(1),
+  }),
+  z.object({
+    cause: z.literal("extension_failed"),
+    text: z.string(),
+    extensionId: z.string().min(1),
   }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;

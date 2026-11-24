@@ -5,7 +5,9 @@ import {
   CircleAlertIcon,
   ChevronRightIcon,
   ClockIcon,
+  FileWarningIcon,
   GitMergeIcon,
+  PuzzleIcon,
   RotateCcwIcon,
   UnplugIcon,
   type LucideIcon,
@@ -219,6 +221,8 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   compaction: ArchiveIcon,
   reset: RotateCcwIcon,
   merge_conflict: GitMergeIcon,
+  skill_missing: FileWarningIcon,
+  extension_failed: PuzzleIcon,
 };
 
 /** A notice row; a merge conflict lists its files under the line, each path free to wrap. */

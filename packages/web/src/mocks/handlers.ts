@@ -2,6 +2,7 @@ import {
   AbortRequestSchema,
   CreateRootRequestSchema,
   CreateRootResponseSchema,
+  ListRootsQuerySchema,
   ListRootsResponseSchema,
   ListThreadsQuerySchema,
   ListModelsResponseSchema,
@@ -18,7 +19,13 @@ import {
   type SendMessageRequest,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
-import { ClientMessageSchema, type ThreadPlansMessage } from "@pi-canopy/shared/sync/messages";
+import {
+  ClientMessageSchema,
+  type GraphPatchMessage,
+  type NextRowsMessage,
+  type ProjectsNeedsYouMessage,
+  type ThreadPlansMessage,
+} from "@pi-canopy/shared/sync/messages";
 import {
   defaultRunSettingsView,
   type RunSettingsView,
@@ -39,6 +46,7 @@ import { plansHandlers } from "./plans-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
   MOCK_PROJECT_ID,
+  MOCK_ROOT_PROJECTS,
   projectsHandlers,
   projectsMockState,
   type ProjectsMockOptions,
@@ -62,7 +70,10 @@ export interface MockSession {
 }
 
 export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions {
-  /** Root id to project id. A root not listed belongs to {@link MOCK_PROJECT_ID}. */
+  /**
+   * Root id to project id. A root not listed belongs to {@link MOCK_PROJECT_ID}. Default:
+   * {@link MOCK_ROOT_PROJECTS}, which gives `p-ship` the sample `root-docs`.
+   */
   rootProjects?: Record<string, string>;
   signedIn?: boolean;
   /** Valid one-time tokens. Each works once. */
@@ -126,8 +137,13 @@ export interface MockSocket {
   received: unknown[];
   /** Thread ids this connection is subscribed to now. */
   subscribed: Set<string>;
-  /** Graph topics this connection is subscribed to now: a root id, or `"*"` for every root. */
+  /**
+   * Graph topics this connection is subscribed to now: a root id, `"*"` for every root, or
+   * `"project:<id>"` for every root of one project (FR-P4).
+   */
   graphTopics: Set<string>;
+  /** Subscribed to the `projects` topic (FR-P5). */
+  projectsTopic: boolean;
   send(message: unknown): void;
   close(code: number, reason?: string): void;
 }
@@ -174,6 +190,8 @@ export interface MockApi {
   pushNextRows(): void;
   /** Push a thread's `thread.plans` to its subscribers, as the server does when a plan changes. */
   pushPlans(threadId: string): void;
+  /** Push `projects.needsYou` to the `projects` topic, as the server does when a count changes. */
+  pushProjectsNeedsYou(): void;
 }
 
 const MOCK_SESSION: MockSession = {
@@ -189,6 +207,14 @@ const VerifyBodySchema = z.object({ token: z.string() });
 
 /** The mock's key for the all-roots graph topic in {@link MockSocket.graphTopics}. */
 const ALL_ROOTS = "*";
+/** The prefix of a project's all-roots graph topic in {@link MockSocket.graphTopics}. */
+const PROJECT_TOPIC = "project:";
+
+/** The {@link MockSocket.graphTopics} key for a graph subscription. */
+function graphTopicKey({ rootId, projectId }: { rootId?: string; projectId?: string }): string {
+  if (rootId !== undefined) return rootId;
+  return projectId === undefined ? ALL_ROOTS : `${PROJECT_TOPIC}${projectId}`;
+}
 
 function apiError(status: number, code: ApiError["error"]["code"], message: string) {
   return HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
@@ -235,26 +261,62 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pulls: [],
     ...projectsMockState(options),
   };
-  const projectOfRoot = (rootId: string) => options.rootProjects?.[rootId] ?? MOCK_PROJECT_ID;
+  const rootProjects = options.rootProjects ?? MOCK_ROOT_PROJECTS;
+  const projectOfRoot = (rootId: string) => rootProjects[rootId] ?? MOCK_PROJECT_ID;
+  const inProject = (projectId: string | undefined, rootId: string) =>
+    projectId === undefined || projectOfRoot(rootId) === projectId;
   const projectThreads = (projectId: string | undefined) =>
     state.threads.filter(
       (t) => !t.archived && (projectId === undefined || projectOfRoot(t.rootId) === projectId),
     );
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
+  /** The project of a `"project:<id>"` graph topic key; undefined for a root or every root. */
+  const projectOfTopic = (topic: string) =>
+    topic.startsWith(PROJECT_TOPIC) ? topic.slice(PROJECT_TOPIC.length) : undefined;
+  /** The `reset` patch for one graph topic key; a project topic keeps only its roots' nodes. */
+  const graphPatchFor = (topic: string): GraphPatchMessage => {
+    const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
+    const patch = mockGraphPatch(rootId, Date.now(), state.threads);
+    const projectId = projectOfTopic(topic);
+    if (projectId === undefined) return patch;
+    const nodes = (patch.upsertNodes ?? []).filter((n) => inProject(projectId, n.rootId));
+    const ids = new Set(nodes.map((n) => n.id));
+    const edges = (patch.upsertEdges ?? []).filter((e) => ids.has(e.source));
+    return { ...patch, upsertNodes: nodes, upsertEdges: edges };
+  };
   /** The server pushes a node's new mode or lifecycle to its graph; the mock resends the root. */
   const pushRootGraph = (rootId: string) => {
     const patch = mockGraphPatch(rootId, Date.now(), state.threads);
     state.sockets.forEach((socket) => socket.send(patch));
     pushNextRows();
+    pushProjectsNeedsYou();
   };
-  /** `next.rows` for one graph topic: a root id, or `"*"` for every root. */
-  const nextRowsFor = (topic: string) =>
-    mockNextRowsMessage({
+  /** `next.rows` for one graph topic key: a root id, `"*"`, or `"project:<id>"`. */
+  const nextRowsFor = (topic: string): NextRowsMessage => {
+    const projectId = projectOfTopic(topic);
+    const message = mockNextRowsMessage({
       threads: state.threads,
-      rootId: topic === ALL_ROOTS ? undefined : topic,
+      rootId: topic === ALL_ROOTS || projectId !== undefined ? undefined : topic,
       planRows: state.nextPlanRows,
     });
+    if (projectId === undefined) return message;
+    return { ...message, rows: message.rows.filter((row) => inProject(projectId, row.rootId)) };
+  };
+  /** Every listed project's needs-you count (FR-P5); removed projects are left out. */
+  const projectsNeedsYouMessage = (): ProjectsNeedsYouMessage => ({
+    type: "projects.needsYou",
+    projects: state.settings.projects
+      .filter((project) => project.removedAt === undefined)
+      .map((project) => ({
+        projectId: project.id,
+        needsYou: projectThreads(project.id).filter((t) => t.status.kind === "needs_you").length,
+      })),
+  });
+  function pushProjectsNeedsYou() {
+    const message = projectsNeedsYouMessage();
+    state.sockets.filter((s) => s.projectsTopic).forEach((s) => s.send(message));
+  }
   const plansMessage = (threadId: string): ThreadPlansMessage => ({
     type: "thread.plans",
     id: threadId,
@@ -302,6 +364,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         received: [],
         subscribed: new Set(),
         graphTopics: new Set(),
+        projectsTopic: false,
         send: (message) => client.send(JSON.stringify(message)),
         close: (code, reason) => client.close(code, reason),
       };
@@ -309,6 +372,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       client.addEventListener("close", () => {
         socket.subscribed.clear();
         socket.graphTopics.clear();
+        socket.projectsTopic = false;
       });
       client.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
@@ -317,18 +381,21 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         socket.received.push(message.data);
         const { type, subscription } = message.data;
         if (subscription.topic === "graph") {
-          const topic = subscription.rootId ?? ALL_ROOTS;
+          const topic = graphTopicKey(subscription);
           if (type === "subscribe") {
             socket.graphTopics.add(topic);
-            socket.send(mockGraphPatch(subscription.rootId, Date.now(), state.threads));
+            socket.send(graphPatchFor(topic));
             socket.send(nextRowsFor(topic));
           } else {
             socket.graphTopics.delete(topic);
           }
           return;
         }
-        // The mock has no projects topic yet (lf-projects-web adds it).
-        if (subscription.topic === "projects") return;
+        if (subscription.topic === "projects") {
+          socket.projectsTopic = type === "subscribe";
+          if (socket.projectsTopic) socket.send(projectsNeedsYouMessage());
+          return;
+        }
         if (type === "unsubscribe") {
           socket.subscribed.delete(subscription.id);
           return;
@@ -383,9 +450,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return undefined;
     }),
 
-    http.get("/api/roots", async () => {
+    http.get("/api/roots", async ({ request }) => {
       await wait();
-      const roots = state.roots.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+      const url = new URL(request.url);
+      const query = ListRootsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
+      if (!query.success) return apiError(400, "bad_request", query.error.message);
+      const roots = state.roots
+        .filter((root) => inProject(query.data.projectId, root.id))
+        .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return HttpResponse.json(ListRootsResponseSchema.parse({ roots }));
     }),
 
@@ -397,6 +469,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       const threads = state.threads
         .filter((t) => (query.data.archived ?? false) || !t.archived)
         .filter((t) => query.data.rootId === undefined || t.rootId === query.data.rootId)
+        .filter((t) => inProject(query.data.projectId, t.rootId))
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return HttpResponse.json(ListThreadsResponseSchema.parse({ threads }));
     }),
@@ -411,7 +484,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         roots: state.roots,
         rootId: query.data.rootId,
         archived: query.data.archived,
-      });
+      }).filter((row) => inProject(query.data.projectId, row.rootId));
       return HttpResponse.json(TrackerResponseSchema.parse({ rows }));
     }),
 
@@ -614,7 +687,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...improveHandlers({ improve: options.improve, state, wait }),
   ];
 
-  return { handlers, state, startQueuedBuild: startBuild, pushNextRows, pushPlans };
+  return {
+    handlers,
+    state,
+    startQueuedBuild: startBuild,
+    pushNextRows,
+    pushPlans,
+    pushProjectsNeedsYou,
+  };
 }
 
 /** A PATCH applied to a list row. A `null` setting clears the override: the mock's default. */

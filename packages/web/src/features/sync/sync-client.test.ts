@@ -1,8 +1,12 @@
+import { applyProjectsNeedsYou, projectsQueryKey } from "@/features/projects/queries";
+import { MOCK_PROJECTS } from "@/mocks/projects-mock";
+import type { ListProjectsResponse } from "@pi-canopy/shared/api/endpoints";
 import { WS_CLOSE, type ClientMessage } from "@pi-canopy/shared/sync/messages";
+import { QueryClient } from "@tanstack/react-query";
 import { ws } from "msw";
 import { setupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSyncClient, type SyncClient } from "./sync-client";
+import { createSyncClient, type SyncClient, type SyncClientOptions } from "./sync-client";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 
@@ -41,11 +45,15 @@ afterEach(() => {
   cleanup = [];
 });
 
-function start(onAuthLost = vi.fn<() => void>()) {
+function start(
+  onAuthLost = vi.fn<() => void>(),
+  extra: Pick<SyncClientOptions, "onProjectsNeedsYou"> = {},
+) {
   const { server, connections } = startServer();
   const client: SyncClient = createSyncClient({
     url: URL,
     onAuthLost,
+    ...extra,
     minReconnectDelayMs: 5,
     maxReconnectDelayMs: 10,
   });
@@ -226,6 +234,82 @@ describe("sync client", () => {
         type: "unsubscribe",
         subscription: { topic: "graph" },
       }),
+    );
+  });
+
+  it("subscribes a project's all-roots graph by projectId and routes its rootless frames (FR-P4)", async () => {
+    const { client, connections } = start();
+    const ship = client.subscribeGraph(undefined, "p-ship");
+    expect(client.graph(undefined, "p-ship")).toBe(ship.graph);
+    expect(client.graph(undefined, "p-canopy")).not.toBe(ship.graph);
+    expect(client.graph("r1", "p-ship")).toBe(client.graph("r1"));
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages).toEqual([
+        { type: "subscribe", subscription: { topic: "graph", projectId: "p-ship" } },
+      ]),
+    );
+    connections[0]?.send(graphPatch({ reset: true, upsertNodes: [graphNode("a")] }));
+    await vi.waitFor(() => expect([...ship.graph.store.getState().nodes.keys()]).toEqual(["a"]));
+    connections[0]?.send({
+      type: "error",
+      code: "not_found",
+      message: "No such project",
+      subscription: { topic: "graph", projectId: "p-ship" },
+    });
+    await vi.waitFor(() => expect(ship.graph.store.getState().error).toBe("No such project"));
+
+    ship.release();
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages.at(-1)).toEqual({
+        type: "unsubscribe",
+        subscription: { topic: "graph", projectId: "p-ship" },
+      }),
+    );
+  });
+
+  it("subscribes the projects topic on open and writes projects.needsYou into the project cache (AC-P4)", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData<ListProjectsResponse>(projectsQueryKey, { projects: MOCK_PROJECTS });
+    const { connections } = start(undefined, {
+      onProjectsNeedsYou: (projects) => applyProjectsNeedsYou(queryClient, projects),
+    });
+    await vi.waitFor(() =>
+      expect(connections[0]?.messages).toEqual([
+        { type: "subscribe", subscription: { topic: "projects" } },
+      ]),
+    );
+    const needsYou = () =>
+      queryClient
+        .getQueryData<ListProjectsResponse>(projectsQueryKey)
+        ?.projects.map((p) => [p.id, p.needsYou]);
+
+    connections[0]?.send({
+      type: "projects.needsYou",
+      projects: [{ projectId: "p-ship", needsYou: 3 }],
+    });
+    await vi.waitFor(() =>
+      expect(needsYou()).toEqual([
+        ["p-canopy", 0],
+        ["p-ship", 3],
+      ]),
+    );
+    // A project left out of the frame has 0.
+    connections[0]?.send({
+      type: "projects.needsYou",
+      projects: [{ projectId: "p-canopy", needsYou: 1 }],
+    });
+    await vi.waitFor(() =>
+      expect(needsYou()).toEqual([
+        ["p-canopy", 1],
+        ["p-ship", 0],
+      ]),
+    );
+
+    connections[0]?.close(WS_CLOSE.slowConsumer);
+    await vi.waitFor(() =>
+      expect(connections[1]?.messages).toEqual([
+        { type: "subscribe", subscription: { topic: "projects" } },
+      ]),
     );
   });
 

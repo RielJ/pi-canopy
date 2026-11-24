@@ -6,8 +6,14 @@
  * with requestId `plan:<planId>:<key>`. `BranchRequests` remembers each, so a launch that stopped
  * halfway (crash, error) finds the branches it already made and creates no duplicates when it runs
  * again, whatever its own `requestId`.
+ *
+ * A driver's plan (loop factory FR-I6, FR-I7) launches into the driver's feature root, created by
+ * its first Launch (`feature-launch.ts`). Each node goes under its `parent`, is created without
+ * `autoStart`, then gets its skills, extensions and `autoStart` in one commit, so it never starts
+ * without them. The commit that marks the plan launched also counts the driver's wave.
  */
-import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
+import { type Plan, type PlanBranch, planBranchParent } from "@pi-canopy/shared/threads/plan";
+import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
 import type { BranchService } from "@/features/threads/forks/branches";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { PlanStore } from "./plan-store";
@@ -22,7 +28,11 @@ export type PlanService = {
   update(input: { planId: string; branches: PlanBranch[] }): Promise<PlanResult>;
   discard(planId: string): Promise<PlanResult>;
   restore(planId: string): Promise<PlanResult>;
-  launch(input: { planId: string; requestId: string }): Promise<PlanResult>;
+  /**
+   * `brief` is the feature brief of a driver's first Launch (FR-I6 step 1); without it the
+   * launcher writes one. Ignored for other plans and later Launches.
+   */
+  launch(input: { planId: string; requestId: string; brief?: FeatureBrief }): Promise<PlanResult>;
 };
 
 const NOT_FOUND = { kind: "not_found", message: "No such plan" } as const;
@@ -42,8 +52,14 @@ function dependenciesFirst(branches: readonly PlanBranch[]): PlanBranch[] {
     if (done.has(branch.key)) return;
     // The stored plan has no cycles (`PlanBranchesSchema`); marking first stops one anyway.
     done.add(branch.key);
-    for (const dep of branch.dependsOn) {
-      const next = dep.kind === "branch" ? byKey.get(dep.key) : undefined;
+    // A node's parent node is created before it, like its dependencies (FR-I4).
+    const parent = planBranchParent(branch);
+    const keys = [
+      ...(parent.kind === "branch" ? [parent.key] : []),
+      ...branch.dependsOn.flatMap((dep) => (dep.kind === "branch" ? [dep.key] : [])),
+    ];
+    for (const key of keys) {
+      const next = byKey.get(key);
       if (next !== undefined) visit(next);
     }
     ordered.push(branch);
@@ -52,27 +68,67 @@ function dependenciesFirst(branches: readonly PlanBranch[]): PlanBranch[] {
   return ordered;
 }
 
+/** A feature node's parent thread id; undefined when its parent node was not created. */
+function nodeParentId(
+  branch: PlanBranch,
+  rootId: string,
+  threadIds: Readonly<Record<string, string>>,
+): string | undefined {
+  const parent = planBranchParent(branch);
+  switch (parent.kind) {
+    case "head":
+      return rootId;
+    case "thread":
+      return parent.threadId;
+    case "branch":
+      return threadIds[parent.key];
+    default: {
+      const exhaustive: never = parent;
+      return exhaustive;
+    }
+  }
+}
+
 export function createPlanService({
   plans,
   projection,
   branches,
+  features,
   now = Date.now,
 }: {
   plans: PlanStore;
   projection: Pick<ThreadProjection, "ready" | "thread">;
   branches: Pick<BranchService, "addBranch">;
+  /** Feature roots for drivers' plans (FR-I6). Without it every plan launches into its own root. */
+  features?: FeatureLauncher | undefined;
   now?: () => number;
 }): PlanService {
-  /** A message when a thread dependency is not a live thread in the plan's root, else null. */
-  function threadDependencyProblem(plan: Plan, branchList: readonly PlanBranch[]): string | null {
-    const rootId = projection.thread(plan.threadId)?.doc.rootId;
+  /** The root a plan's thread references point into: a driver's feature root, else the plan's. */
+  function targetRootId(plan: Plan): string | undefined {
+    if (features?.improveRootOf(plan.threadId) !== undefined) {
+      return projection.thread(plan.threadId)?.doc.featureRootId;
+    }
+    return projection.thread(plan.threadId)?.doc.rootId;
+  }
+
+  /** A message when a thread dependency or parent is not a live thread in `rootId`, else null. */
+  function threadDependencyProblem(
+    rootId: string | undefined,
+    branchList: readonly PlanBranch[],
+  ): string | null {
+    const live = (threadId: string): boolean => {
+      const doc = projection.thread(threadId)?.doc;
+      return doc !== undefined && doc.deletedAt === undefined && doc.rootId === rootId;
+    };
     for (const branch of branchList) {
       for (const dep of branch.dependsOn) {
-        if (dep.kind !== "thread") continue;
-        const doc = projection.thread(dep.threadId)?.doc;
-        if (doc === undefined || doc.deletedAt !== undefined || doc.rootId !== rootId) {
+        if (dep.kind === "thread" && !live(dep.threadId)) {
           return `"${branch.title}" depends on a thread that is not a live thread in this root`;
         }
+      }
+      const parent = planBranchParent(branch);
+      if (parent.kind === "thread" && !live(parent.threadId)) {
+        return `"${branch.title}" has a parent that is not a live thread in this root`;
       }
     }
     return null;
@@ -86,12 +142,41 @@ export function createPlanService({
     });
   }
 
+  /** Where a driver plan's nodes go: its feature root, created on the first Launch. */
+  type FeatureTarget = {
+    readonly launcher: FeatureLauncher;
+    readonly rootId: string;
+    readonly projectId: string | undefined;
+  };
+
+  async function featureTarget(
+    plan: Plan,
+    brief: FeatureBrief | undefined,
+  ): Promise<FeatureTarget | { readonly message: string } | undefined> {
+    const improve = features?.improveRootOf(plan.threadId);
+    if (features === undefined || improve === undefined) return undefined;
+    // Before the root exists, no thread reference can point into it: check them first.
+    const known = projection.thread(plan.threadId)?.doc.featureRootId;
+    const problem = threadDependencyProblem(known, plan.branches);
+    if (problem !== null) return { message: problem };
+    const root = await features.ensureRoot({ driverId: plan.threadId, plan, brief });
+    if (root.kind === "conflict") return { message: root.message };
+    return { launcher: features, rootId: root.rootId, projectId: improve.doc.projectId };
+  }
+
   async function launchPending(
     plan: Extract<Plan, { state: "pending" }>,
     requestId: string,
+    brief: FeatureBrief | undefined,
   ): Promise<PlanResult> {
-    const problem = threadDependencyProblem(plan, plan.branches);
-    if (problem !== null) return { kind: "conflict", message: problem };
+    const feature = await featureTarget(plan, brief);
+    if (feature !== undefined && "message" in feature) {
+      return { kind: "conflict", message: feature.message };
+    }
+    if (feature === undefined) {
+      const problem = threadDependencyProblem(targetRootId(plan), plan.branches);
+      if (problem !== null) return { kind: "conflict", message: problem };
+    }
     const threadIds: Record<string, string> = {};
     for (const branch of dependenciesFirst(plan.branches)) {
       const dependsOn = branch.dependsOn.flatMap((dep) => {
@@ -99,21 +184,33 @@ export function createPlanService({
         const id = threadIds[dep.key];
         return id === undefined ? [] : [id];
       });
+      const parentId =
+        feature === undefined ? plan.threadId : nodeParentId(branch, feature.rootId, threadIds);
+      if (parentId === undefined) {
+        return { kind: "conflict", message: `"${branch.title}" has no parent node` };
+      }
+      await feature?.launcher.anchorParent(parentId);
       const result = await branches.addBranch({
-        parentId: plan.threadId,
+        parentId,
         requestId: launchRequestId(plan.id, branch.key),
         title: branch.title,
         brief: branch.brief,
         mode: branch.mode,
         dependsOn,
         tags: branch.tags,
-        autoStart: true,
+        // A feature node starts once `stampNode` gave it its skills and extensions.
+        autoStart: feature === undefined,
         planId: plan.id,
       });
       switch (result.kind) {
         case "created":
         case "existing":
           threadIds[branch.key] = result.threadId;
+          await feature?.launcher.stampNode({
+            nodeId: result.threadId,
+            projectId: feature.projectId,
+            branch,
+          });
           break;
         case "not_found":
           return { kind: "not_found", message: result.message };
@@ -127,12 +224,10 @@ export function createPlanService({
         }
       }
     }
-    const launched = await plans.put({
-      ...plan,
-      state: "launched",
-      launched: { requestId, threadIds },
-      updatedAt: now(),
-    });
+    const launched = await plans.put(
+      { ...plan, state: "launched", launched: { requestId, threadIds }, updatedAt: now() },
+      feature === undefined ? undefined : (tx) => feature.launcher.countWave(tx, plan.threadId),
+    );
     return { kind: "ok", plan: launched };
   }
 
@@ -143,7 +238,7 @@ export function createPlanService({
         if (plan.state === "discarded") {
           return { kind: "conflict", message: "Restore the plan before editing it" };
         }
-        const problem = threadDependencyProblem(plan, next);
+        const problem = threadDependencyProblem(targetRootId(plan), next);
         if (problem !== null) return { kind: "conflict", message: problem };
         return {
           kind: "ok",
@@ -171,7 +266,7 @@ export function createPlanService({
         };
       }),
 
-    launch: ({ planId, requestId }) =>
+    launch: ({ planId, requestId, brief }) =>
       change(planId, async (plan) => {
         switch (plan.state) {
           case "launched":
@@ -179,7 +274,7 @@ export function createPlanService({
           case "discarded":
             return { kind: "conflict", message: "Restore the plan before launching it" };
           case "pending":
-            return launchPending(plan, requestId);
+            return launchPending(plan, requestId, brief);
           default: {
             const exhaustive: never = plan;
             return exhaustive;

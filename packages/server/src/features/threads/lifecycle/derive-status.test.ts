@@ -76,6 +76,17 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
   it("Done: lifecycle completed", () => {
     expect(status({ lifecycle: "completed" })).toEqual({ kind: "done" });
   });
+  it("Needs you: a Done feature node whose integration conflicts (FR-M2)", () => {
+    expect(status({ lifecycle: "completed" }, { needsYou: "merge_conflict" })).toEqual({
+      kind: "needs_you",
+      cause: "merge_conflict",
+    });
+  });
+  it("Archived still wins over an integration conflict", () => {
+    expect(
+      status({ lifecycle: "completed", archived: true }, { needsYou: "merge_conflict" }),
+    ).toEqual({ kind: "archived" });
+  });
   it("Completing: the completion summary runs (§12.3)", () => {
     expect(status({}, { completing: true })).toEqual({ kind: "completing" });
   });

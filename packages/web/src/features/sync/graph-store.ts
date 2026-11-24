@@ -22,7 +22,12 @@ export type GraphState = {
 export type GraphSync = {
   /** The topic's `rootId`; undefined is the all-roots graph. */
   readonly rootId: string | undefined;
-  /** `graphKey(rootId)`. */
+  /**
+   * The all-roots graph's project (FR-P4): every root of that project. Always undefined for a
+   * one-root graph, whose root already names its project.
+   */
+  readonly projectId: string | undefined;
+  /** `graphKey(rootId, projectId)`. */
   readonly key: string;
   readonly store: StoreApi<GraphState>;
   /** Take a `graph.patch`: `reset` replaces everything, otherwise upserts then removes. */
@@ -35,9 +40,13 @@ export type GraphSync = {
 /** One empty list, so selectors on a topic without Next rows keep a stable reference. */
 const NO_NEXT_ROWS: readonly NextRow[] = [];
 
-/** The map key for a graph topic; the all-roots graph cannot collide with a root id (min 1 char). */
-export function graphKey(rootId: string | undefined): string {
-  return rootId === undefined ? "" : `root:${rootId}`;
+/**
+ * The map key for a graph topic. A one-root topic ignores `projectId`. The unscoped all-roots
+ * graph (`""`) cannot collide with a root or project id (min 1 char).
+ */
+export function graphKey(rootId: string | undefined, projectId?: string): string {
+  if (rootId !== undefined) return `root:${rootId}`;
+  return projectId === undefined ? "" : `project:${projectId}`;
 }
 
 /**
@@ -67,7 +76,7 @@ function upsert<T extends { id: string }>(
   return old === undefined;
 }
 
-export function createGraphSync(rootId: string | undefined): GraphSync {
+export function createGraphSync(rootId: string | undefined, projectId?: string): GraphSync {
   const store = createStore<GraphState>()(() => ({
     nodes: new Map(),
     edges: new Map(),
@@ -79,7 +88,8 @@ export function createGraphSync(rootId: string | undefined): GraphSync {
 
   return {
     rootId,
-    key: graphKey(rootId),
+    projectId: rootId === undefined ? projectId : undefined,
+    key: graphKey(rootId, projectId),
     store,
     applyPatch(patch) {
       const state = store.getState();

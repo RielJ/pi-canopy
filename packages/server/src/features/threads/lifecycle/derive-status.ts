@@ -95,7 +95,12 @@ export function isBlockingDependency(dep: ThreadDoc | undefined): boolean {
 const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusOf<K> | null } = {
   archived: ({ thread }) => (thread.archived ? { kind: "archived" } : null),
   dropped: ({ thread }) => (thread.lifecycle === "dropped" ? { kind: "dropped" } : null),
-  done: ({ thread }) => (thread.lifecycle === "completed" ? { kind: "done" } : null),
+  // A Done feature node whose integration into the feature branch conflicts is not finished for the
+  // user: it falls through to Needs you (FR-M2). Only feature-merge sets this cause on a Done node.
+  done: ({ thread, runtime }) =>
+    thread.lifecycle === "completed" && runtime.needsYou !== "merge_conflict"
+      ? { kind: "done" }
+      : null,
   completing: ({ runtime }) => (runtime.completing ? { kind: "completing" } : null),
   building: ({ thread, runtime }) =>
     runtime.run === "active" && thread.mode === "build" ? { kind: "building" } : null,

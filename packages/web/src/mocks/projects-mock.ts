@@ -44,6 +44,12 @@ export const MOCK_PROJECTS: ProjectView[] = [
   },
 ];
 
+/**
+ * The mock API's default root-to-project map (FR-P4): `p-ship` owns the sample `root-docs`, so
+ * switching projects shows different lists. Every other root belongs to {@link MOCK_PROJECT_ID}.
+ */
+export const MOCK_ROOT_PROJECTS: Readonly<Record<string, string>> = { "root-docs": "p-ship" };
+
 export interface ProjectsMockOptions {
   /** `GET /api/projects` when `settings` is not given. Default: {@link MOCK_PROJECTS}. */
   projects?: ProjectView[];

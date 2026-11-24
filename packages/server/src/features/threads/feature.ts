@@ -48,6 +48,7 @@ import {
   createProposePlan,
   createProposeThreads,
   createProposeThreadsTool,
+  type ProposeCheck,
   type ProposePlan,
   type ProposeThreads,
 } from "./forks/propose-threads";
@@ -98,6 +99,11 @@ export type ThreadsFeatureOptions = {
    * servers composed without the projects feature do that.
    */
   readonly projects?: () => RootProjects & ProjectPaths;
+  /**
+   * A caller-specific check of each `propose_threads` plan (FR-I4: the Improve driver's check),
+   * read per call. Unwired: plans are not checked.
+   */
+  readonly proposeCheck?: () => ProposeCheck | undefined;
 };
 
 function badRequest(error: z.core.$ZodError): Response {
@@ -319,7 +325,11 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       propose = createProposeThreads({ harness, projection: built, branches, context });
       branchService = branches;
       planStore = createPlanStore({ harness, context });
-      proposePlan = createProposePlan({ projection: built, plans: planStore });
+      proposePlan = createProposePlan({
+        projection: built,
+        plans: planStore,
+        ...(options.proposeCheck === undefined ? {} : { check: options.proposeCheck }),
+      });
       // §8: registered before the runs feature serves sends, so a missing folder refuses them.
       refuseSendsWhilePathMissing({ api, projection: built, projects: () => options.projects?.() });
 

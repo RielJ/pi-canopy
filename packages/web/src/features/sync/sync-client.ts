@@ -3,6 +3,7 @@ import {
   WS_CLOSE,
   type ClientMessage,
   type GraphTopic,
+  type ProjectsNeedsYouMessage,
 } from "@pi-canopy/shared/sync/messages";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -26,6 +27,11 @@ export type SyncClientOptions = {
   readonly url: string | (() => string);
   /** The session is gone (4401) or the origin was refused (4403): clear it and show pairing. */
   readonly onAuthLost: () => void;
+  /**
+   * A `projects.needsYou` frame (FR-P5): every project's count; a project not listed has 0. When
+   * set, the client subscribes the `projects` topic on every open.
+   */
+  readonly onProjectsNeedsYou?: (projects: ProjectsNeedsYouMessage["projects"]) => void;
   /** Backoff bounds; tests shorten them. */
   readonly minReconnectDelayMs?: number;
   readonly maxReconnectDelayMs?: number;
@@ -51,12 +57,15 @@ export type SyncClient = {
   retain(sync: ThreadSync): () => void;
   /** `thread` plus `retain`. */
   subscribeThread(id: string): ThreadSubscription;
-  /** The store for a graph topic (undefined `rootId` = every root), created on first use. */
-  graph(rootId: string | undefined): GraphSync;
+  /**
+   * The store for a graph topic, created on first use. Undefined `rootId` is every root of
+   * `projectId`, or of every project when that is undefined too; a one-root topic ignores it.
+   */
+  graph(rootId: string | undefined, projectId?: string): GraphSync;
   /** Subscribe `graph`'s topic (ref-counted per topic); returns its release. */
   retainGraph(graph: GraphSync): () => void;
   /** `graph` plus `retainGraph`. */
-  subscribeGraph(rootId: string | undefined): GraphSubscription;
+  subscribeGraph(rootId: string | undefined, projectId?: string): GraphSubscription;
   /** Open the socket (it starts closed). Again after `close()`, reconnects. */
   connect(): void;
   close(): void;
@@ -115,18 +124,41 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
   }
 
   function graphTopic(graph: GraphSync): GraphTopic {
-    return graph.rootId === undefined
+    if (graph.rootId !== undefined) return { topic: "graph", rootId: graph.rootId };
+    return graph.projectId === undefined
       ? { topic: "graph" }
-      : { topic: "graph", rootId: graph.rootId };
+      : { topic: "graph", projectId: graph.projectId };
   }
 
-  function graphFor(rootId: string | undefined): GraphSync | undefined {
-    const key = graphKey(rootId);
+  function retainedGraph(key: string): GraphSync | undefined {
     return retainedGraphs.has(key) ? knownGraphs.get(key) : undefined;
+  }
+
+  /**
+   * The subscribed graphs a `graph.patch` or `next.rows` is for. One with a `rootId` is that root's.
+   * One without is an all-roots graph's, but it does not name the project: every all-roots graph
+   * takes it. The app holds one at a time (the active project's); a switch releases the old one
+   * before subscribing the new, so the old topic's last frames land before the new `reset`.
+   */
+  function graphsFor(rootId: string | undefined): GraphSync[] {
+    if (rootId !== undefined) {
+      const graph = retainedGraph(graphKey(rootId));
+      return graph === undefined ? [] : [graph];
+    }
+    const all: GraphSync[] = [];
+    for (const key of retainedGraphs.keys()) {
+      const graph = knownGraphs.get(key);
+      if (graph !== undefined && graph.rootId === undefined) all.push(graph);
+    }
+    return all;
   }
 
   socket.addEventListener("open", () => {
     state.setState({ status: "open", error: undefined });
+    // One per client (FR-P5): the switcher's counts. The server answers with the current counts.
+    if (options.onProjectsNeedsYou !== undefined) {
+      send({ type: "subscribe", subscription: { topic: "projects" } });
+    }
     for (const id of retained.keys()) {
       const sync = known.get(id);
       if (sync !== undefined) subscribe(sync);
@@ -163,20 +195,21 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         threadFor(message.id)?.applyPlans(message.plans);
         return;
       case "next.rows":
-        graphFor(message.rootId)?.applyNextRows(message.rows);
+        for (const graph of graphsFor(message.rootId)) graph.applyNextRows(message.rows);
         return;
       case "error":
         if (message.subscription?.topic === "thread") {
           threadFor(message.subscription.id)?.fail(message.message);
         } else if (message.subscription?.topic === "graph") {
-          graphFor(message.subscription.rootId)?.fail(message.message);
+          const { rootId, projectId } = message.subscription;
+          retainedGraph(graphKey(rootId, projectId))?.fail(message.message);
         }
         return;
       case "graph.patch":
-        graphFor(message.rootId)?.applyPatch(message);
+        for (const graph of graphsFor(message.rootId)) graph.applyPatch(message);
         return;
       case "projects.needsYou":
-        // The project switcher (lf-projects-web) consumes this; nothing subscribes yet.
+        options.onProjectsNeedsYou?.(message.projects);
         return;
       default: {
         const exhaustive: never = message;
@@ -231,11 +264,11 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     };
   }
 
-  function graph(rootId: string | undefined): GraphSync {
-    const key = graphKey(rootId);
+  function graph(rootId: string | undefined, projectId?: string): GraphSync {
+    const key = graphKey(rootId, projectId);
     let sync = knownGraphs.get(key);
     if (sync === undefined) {
-      sync = createGraphSync(rootId);
+      sync = createGraphSync(rootId, projectId);
       knownGraphs.set(key, sync);
     }
     return sync;
@@ -271,8 +304,8 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     },
     graph,
     retainGraph,
-    subscribeGraph(rootId) {
-      const sync = graph(rootId);
+    subscribeGraph(rootId, projectId) {
+      const sync = graph(rootId, projectId);
       return { graph: sync, release: retainGraph(sync) };
     },
     connect() {

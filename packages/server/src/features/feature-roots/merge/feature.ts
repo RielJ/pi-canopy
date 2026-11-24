@@ -1,0 +1,181 @@
+/**
+ * The feature-merge server feature (loop factory FR-M2 to FR-M5): `POST /roots/:id/merge-feature`,
+ * `POST /roots/:id/cleanup`, and the `canopy-feature-merge` extension with `merge_feature` and
+ * `cleanup_feature`. The service is in `feature-merge.ts`, the git steps in `feature-git.ts`.
+ *
+ * Wiring (done by `app/run-server.ts`, not here):
+ * - `createFeatureMergeFeature({ service: createFeatureMerge({ projection, dataDir,
+ *   updateThread: harnessThreadWriter(harness, projection), notice }) })`, then `service.start()`
+ *   once the projection is ready.
+ * - `projection.setRuntimeSource(service.wrapRuntime(buildRuns.runtime))`, so an integration
+ *   conflict shows Needs you (`merge_conflict`).
+ */
+import type { Context } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  defineExtension,
+  defineTool,
+  type Extension,
+  type Harness,
+} from "@earendil-works/pi-durable";
+import { zValidator } from "@hono/zod-validator";
+import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
+import type {
+  CleanupFeatureResult,
+  MergeFeatureResult,
+} from "@pi-canopy/shared/feature-roots/feature-root";
+import {
+  CLEANUP_FEATURE_TOOL_NAME,
+  CleanupFeatureArgsSchema,
+  MERGE_FEATURE_TOOL_NAME,
+  MergeFeatureArgsSchema,
+} from "@pi-canopy/shared/threads/agent-tools";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { z } from "zod";
+import { apiErrorResponse } from "@/app/errors";
+import type { ServerFeature } from "@/app/feature";
+import { toolParameters } from "@/features/runs/tools/schema";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import type { FeatureMergeProjection, FeatureMerge, FeatureMergeFailure } from "./feature-merge";
+
+export const FEATURE_MERGE_EXTENSION = "canopy-feature-merge";
+
+/** `updateThread` for {@link createFeatureMerge}: one harness commit per change. */
+export function harnessThreadWriter(
+  harness: Pick<Harness, "commit">,
+  projection: Pick<FeatureMergeProjection, "thread">,
+  context: Context = BACKGROUND_CONTEXT,
+): (threadId: string, patch: (row: ThreadDoc) => void) => Promise<void> {
+  return async (threadId, patch) => {
+    const thread = projection.thread(threadId);
+    if (thread === undefined) return;
+    await harness.commit(async (tx) => {
+      patch(await tx.doc(ThreadDocs, threadId, thread.doc));
+    }, context);
+  };
+}
+
+function failureResponse(failure: FeatureMergeFailure): Response {
+  if (failure.kind === "not_found")
+    return apiErrorResponse({ status: 404, code: "not_found", message: failure.message });
+  if (failure.kind === "refused")
+    return apiErrorResponse({ status: 409, code: "conflict", message: failure.message });
+  return apiErrorResponse({ status: 500, code: "internal", message: failure.message });
+}
+
+function isFailure<T extends MergeFeatureResult | CleanupFeatureResult>(
+  value: T | FeatureMergeFailure,
+): value is FeatureMergeFailure {
+  return "kind" in value;
+}
+
+function badRequest(error: z.core.$ZodError): Response {
+  const issue = error.issues[0];
+  return apiErrorResponse({
+    status: 400,
+    code: "bad_request",
+    message: issue?.message ?? "invalid request",
+  });
+}
+
+function mergeSummary(result: MergeFeatureResult): string {
+  switch (result.result) {
+    case "merged":
+      return `Merged into base at ${result.sha}.`;
+    case "already_merged":
+      return "Already merged; nothing changed.";
+    case "conflict":
+      return `Conflict in ${result.files.join(", ")}; the merge was aborted.`;
+  }
+}
+
+/** `merge_feature` and `cleanup_feature`; they act on the calling conversation's feature root. */
+export function createFeatureMergeExtension(service: FeatureMerge): Extension {
+  const text = (value: string) => [{ type: "text" as const, text: value }];
+  return defineExtension({
+    name: FEATURE_MERGE_EXTENSION,
+    tools: [
+      defineTool({
+        name: MERGE_FEATURE_TOOL_NAME,
+        description:
+          "Merge this feature's branch into the project's base branch. Never pushes. " +
+          "Refuses a dirty main checkout or a base checked out in another worktree.",
+        parameters: toolParameters(MergeFeatureArgsSchema),
+        replay: "safe",
+        execute: async (rawArgs, api) => {
+          const args = MergeFeatureArgsSchema.safeParse(rawArgs);
+          if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
+          const result = await service.mergeFeature(String(api.conversationId));
+          if (isFailure(result)) return { output: text(result.message), isError: true };
+          return { output: text(mergeSummary(result)), details: result };
+        },
+      }),
+      defineTool({
+        name: CLEANUP_FEATURE_TOOL_NAME,
+        description:
+          "After the feature is merged: remove its worktrees and delete its merged branches " +
+          "(never unmerged ones). keep: true only hides the offer.",
+        parameters: toolParameters(CleanupFeatureArgsSchema),
+        replay: "safe",
+        execute: async (rawArgs, api) => {
+          const args = CleanupFeatureArgsSchema.safeParse(rawArgs);
+          if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
+          const result = await service.cleanupFeature(String(api.conversationId), {
+            keep: args.data.keep ?? false,
+          });
+          if (isFailure(result)) return { output: text(result.message), isError: true };
+          const kept =
+            result.unmergedBranches.length === 0
+              ? ""
+              : ` Kept unmerged: ${result.unmergedBranches.join(", ")}.`;
+          const summary =
+            result.cleanup === "kept"
+              ? "Kept everything; the offer is hidden."
+              : `Removed ${result.removedWorktrees.length} worktrees, deleted ` +
+                `${result.deletedBranches.length} branches.${kept}`;
+          return { output: text(summary), details: result };
+        },
+      }),
+    ],
+  });
+}
+
+export type FeatureMergeFeature = ServerFeature & { readonly extension: Extension };
+
+export function createFeatureMergeFeature({
+  service,
+}: {
+  service: FeatureMerge;
+}): FeatureMergeFeature {
+  const extension = createFeatureMergeExtension(service);
+  return {
+    name: "feature-merge",
+    extension,
+    harness: () => ({ extensions: [extension] }),
+    routes({ api }) {
+      const merge = apiRoutes.mergeFeature;
+      api.post(
+        merge.path,
+        zValidator("param", merge.params, (r) => (r.success ? undefined : badRequest(r.error))),
+        zValidator("json", merge.body, (r) => (r.success ? undefined : badRequest(r.error))),
+        async (c) => {
+          const result = await service.mergeFeature(c.req.valid("param").id);
+          return isFailure(result) ? failureResponse(result) : c.json(result);
+        },
+      );
+      const cleanup = apiRoutes.cleanupFeature;
+      api.post(
+        cleanup.path,
+        zValidator("param", cleanup.params, (r) => (r.success ? undefined : badRequest(r.error))),
+        zValidator("json", cleanup.body, (r) => (r.success ? undefined : badRequest(r.error))),
+        async (c) => {
+          const body = c.req.valid("json");
+          const result = await service.cleanupFeature(c.req.valid("param").id, {
+            keep: body.keep ?? false,
+          });
+          return isFailure(result) ? failureResponse(result) : c.json(result);
+        },
+      );
+    },
+  };
+}
