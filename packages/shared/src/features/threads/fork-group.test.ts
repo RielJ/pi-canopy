@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  BuildQueueDocSchema,
-  ForkGroupSchema,
-  ForksDocSchema,
-  isSettledLifecycle,
-  type BuildQueueDoc,
-  type ForkGroup,
-} from "./index";
+import { BuildQueueDocSchema, type BuildQueueDoc } from "./build-queue";
+import { ForkGroupSchema, ForksDocSchema, isSettledLifecycle, type ForkGroup } from "./fork-group";
 
 const group = {
   id: "g1",

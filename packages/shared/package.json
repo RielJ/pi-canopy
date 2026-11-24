@@ -4,8 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./features/threads": "./src/features/threads/index.ts",
     "./*": "./src/features/*.ts"
   },
   "scripts": {

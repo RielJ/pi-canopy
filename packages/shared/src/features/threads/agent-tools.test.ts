@@ -7,7 +7,7 @@ import {
   WriteSummaryArgsSchema,
   WriteSummaryResultSchema,
   type ProposeThreadsArgs,
-} from "./index";
+} from "./agent-tools";
 
 const args = {
   threads: [

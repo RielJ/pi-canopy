@@ -4,11 +4,11 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   MAX_IMAGE_BYTES,
   MAX_SEND_MESSAGE_BODY_BYTES,
-  SendMessageRequestSchema,
   base64Length,
   decodedBase64Bytes,
   validateImageAttachment,
-} from "./index";
+} from "./image-attachment";
+import { SendMessageRequestSchema } from "./endpoints";
 
 /** A 1×1 transparent PNG. */
 const png = {

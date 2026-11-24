@@ -5,7 +5,7 @@ import {
   formatComposerBanner,
   type ForkBranchView,
   type ForkGroupView,
-} from "./index";
+} from "./views";
 
 const branch = (id: string, overrides: Partial<ForkBranchView> = {}): ForkBranchView => ({
   id,

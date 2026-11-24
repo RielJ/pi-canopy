@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ThreadDocSchema, type ThreadDoc } from "./index";
+import { ThreadDocSchema, type ThreadDoc } from "./thread-doc";
 
 const head = {
   kind: "head",

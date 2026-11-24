@@ -11,7 +11,7 @@ import {
   ThreadOpsMessageSchema,
   ThreadValueMessageSchema,
   UnsubscribeMessageSchema,
-} from "./index";
+} from "./messages";
 
 const node = {
   id: "t1",

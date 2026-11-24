@@ -1,17 +1,19 @@
 import { z } from "zod";
-import { ThreadModeSchema } from "../threads";
+import { ThreadModeSchema } from "../threads/thread-fields";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
 import {
   BuildExecutionSchema,
+  ModelRefSchema,
+  NeedsYouModeSchema,
+  ThinkingLevelSchema,
+} from "../threads/run-settings";
+import {
   ChatListItemSchema,
   GraphEdgeSchema,
   GraphNodeSchema,
   ModelInfoSchema,
-  ModelRefSchema,
-  NeedsYouModeSchema,
   RootSummarySchema,
-  ThinkingLevelSchema,
 } from "./views";
 
 /**

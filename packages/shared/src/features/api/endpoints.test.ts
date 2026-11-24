@@ -6,7 +6,6 @@ import {
   AddBranchRequestSchema,
   ApiErrorSchema,
   CancelForkRequestSchema,
-  ChatListItemSchema,
   CompactRequestSchema,
   CompleteRequestSchema,
   CreateRootRequestSchema,
@@ -31,17 +30,15 @@ import {
   PullForkGroupRequestSchema,
   PullSummaryRequestSchema,
   ReopenRequestSchema,
-  RequestIdSchema,
-  RootSummarySchema,
   SendMessageRequestSchema,
   SideQuestRequestSchema,
   SplitRequestSchema,
   ThreadParamsSchema,
   apiRoutes,
-  chatListChips,
-  defaultRunSettingsView,
-  type RequestId,
-} from "./index";
+} from "./endpoints";
+import { ChatListItemSchema, RootSummarySchema, chatListChips } from "./views";
+import { RequestIdSchema, type RequestId } from "./request-id";
+import { defaultRunSettingsView } from "../threads/run-settings";
 
 const requestId = "req-1";
 const repo = { path: "/home/u/repo", baseBranch: "main", baseSha: "abc123" };
