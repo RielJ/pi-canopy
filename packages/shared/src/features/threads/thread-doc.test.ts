@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ThreadDocSchema, type ThreadDoc } from "./thread-doc";
+import {
+  threadAutoStart,
+  threadDismissedTags,
+  threadSuggestedTags,
+  threadTags,
+} from "./thread-fields";
 
 const head = {
   kind: "head",
@@ -26,5 +32,32 @@ describe("ThreadDocSchema", () => {
 
   it("rejects an unknown kind", () => {
     expect(ThreadDocSchema.safeParse({ ...head, kind: "branch" }).success).toBe(false);
+  });
+
+  it("parses a row from before W11 and reads the M5 fields as defaults", () => {
+    const parsed = ThreadDocSchema.parse(head);
+    expect(threadTags(parsed)).toEqual([]);
+    expect(threadSuggestedTags(parsed)).toEqual([]);
+    expect(threadDismissedTags(parsed)).toEqual([]);
+    expect(threadAutoStart(parsed)).toBe(false);
+  });
+
+  it("parses tags, suggestions, autoStart and planId", () => {
+    const row = {
+      ...head,
+      tags: ["api", "auth-flow"],
+      suggestedTags: ["ui"],
+      dismissedTags: ["misc"],
+      autoStart: true,
+      planId: "plan-1",
+    } satisfies ThreadDoc;
+    expect(ThreadDocSchema.parse(row)).toEqual(row);
+  });
+
+  it("rejects invalid stored tags", () => {
+    expect(ThreadDocSchema.safeParse({ ...head, tags: ["Not Normal"] }).success).toBe(false);
+    expect(ThreadDocSchema.safeParse({ ...head, tags: ["a", "a"] }).success).toBe(false);
+    expect(ThreadDocSchema.safeParse({ ...head, suggestedTags: ["-x"] }).success).toBe(false);
+    expect(ThreadDocSchema.safeParse({ ...head, autoStart: "yes" }).success).toBe(false);
   });
 });
