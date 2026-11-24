@@ -107,19 +107,8 @@ describe("the ⋯ menu (FR-U1)", () => {
       [...actions.querySelectorAll("a, button")].map(
         (row) => row.querySelector(".font-medium")?.textContent,
       ),
-    ).toEqual([
-      "Switch project",
-      "Project settings",
-      "Project config",
-      "Add project",
-      "Archived chats",
-    ]);
-    expect(within(actions).getByText("projects/pi-canopy.json")).toBeTruthy();
-    expect(
-      within(actions)
-        .getByRole("link", { name: /Project config/ })
-        .getAttribute("href"),
-    ).toBe("/p/p-canopy/settings?section=config");
+    ).toEqual(["Switch project", "Project settings", "Archived chats"]);
+    expect(within(actions).queryByText("Project config")).toBeNull();
   });
 
   it("closes on Escape", async () => {

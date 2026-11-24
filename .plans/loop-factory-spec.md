@@ -173,9 +173,9 @@ Overrides base spec §12.4 for feature roots only: build nodes start from the fe
 - **FR-U1** The ⋯ menu is a popover with a status card and an action list, modelled on the reference screenshot (`/Users/rielj/.tmp/pi-clipboard-af53774d-4f08-4651-ab85-df442f7e9b27.png`):
   - Header: "pi-canopy", with a `dev` or `prod` chip from the server build.
   - Status card rows: **Project** (name ▾, opens the switcher), **Server** (● Connected / Reconnecting / Offline, from the sync socket), **Runs** (● n running, or Idle), **Queue** (project queued · global running/cap), **Version** (short server commit), **Model** (project default model).
-  - Actions, each with icon, title and subtitle: **Switch project** (`<name> · <branch> · <sha>`), **Project settings** (model, skills, extensions), **Project config** (`projects/<name>.json`), **Add project**, **Archived chats**.
+  - Actions, each with icon, title and subtitle: **Switch project** (`<name> · <branch> · <sha>`), **Project settings** (model, skills, extensions; its Project config section holds the raw JSON editor), **Archived chats**. Add project lives at the bottom of the Switch project list.
 - **FR-U2** At 390 px the menu is full-width below the top bar. At 1440 px it is a 360 px popover anchored to ⋯. Nothing overflows sideways, and it closes on Escape and outside tap.
-- **FR-U3** `/p/:id/settings` has Project and Global tabs, with sections General, Skills, Extensions and Danger zone (Remove project). **Project config** opens the Project tab's raw JSON editor, which is validated with the settings schema before save.
+- **FR-U3** `/p/:id/settings` has Project and Global tabs, with sections General, Skills, Extensions and Danger zone (Remove project). The Project tab's **Project config** section is the raw JSON editor, which is validated with the settings schema before save.
 - **FR-U4** The switcher lists projects sorted by last use, with "needs you" dots (FR-P5), and has **Add project** at the bottom.
 
 ## 6. States, data and interfaces
@@ -260,7 +260,7 @@ Overrides base spec §12.4 for feature roots only: build nodes start from the fe
 - **AC-E1** Enabling a supported extension (for example a small fixture that registers one tool and a `tool_call` hook) shows "supported". The agent can call its tool, and the hook can block a call. A disabled extension's tool is absent.
 - **AC-E2** A fixture using `registerCommand` shows "partial" and still loads its tools. A fixture whose factory throws shows "unsupported".
 - **AC-E3** Two threads using the same stateful fixture extension do not share state.
-- **AC-U1** Menu screenshots at 390 and 1440 px match the reference layout: header with dev chip, status card rows, then the action list. Project switching, Project settings and Project config work from it. No horizontal overflow.
+- **AC-U1** Menu screenshots at 390 and 1440 px match the reference layout: header with dev chip, status card rows, then the action list. Project switching and Project settings work from it. No horizontal overflow.
 - **AC-ALL** `just check` passes, and the verify journey has a new `projects` journey covering add, switch and remove.
 
 ## 12. Open questions
