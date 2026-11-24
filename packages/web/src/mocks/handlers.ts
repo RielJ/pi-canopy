@@ -167,6 +167,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   };
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
+  /** The server pushes a node's new mode or lifecycle to its graph; the mock resends the root. */
+  const pushRootGraph = (rootId: string) => {
+    const patch = mockGraphPatch(rootId, Date.now(), state.threads);
+    state.sockets.forEach((socket) => socket.send(patch));
+  };
 
   const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
 
@@ -192,7 +197,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         socket.received.push(message.data);
         const { type, subscription } = message.data;
         if (subscription.topic === "graph") {
-          if (type === "subscribe") socket.send(mockGraphPatch(subscription.rootId, Date.now()));
+          if (type === "subscribe") {
+            socket.send(mockGraphPatch(subscription.rootId, Date.now(), state.threads));
+          }
           return;
         }
         if (type === "unsubscribe") {
@@ -330,6 +337,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       if (sent !== undefined && body.data.mode !== undefined) {
         state.threads[index] = { ...sent, mode: body.data.mode };
       }
+      const after = state.threads[index];
+      if (after !== undefined && after !== target) pushRootGraph(after.rootId);
       if (options.fakeReplies !== undefined) {
         const threadId = String(params.id);
         void streamFakeReply({
@@ -370,6 +379,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
+      if (updated.mode !== current.mode) pushRootGraph(updated.rootId);
       return HttpResponse.json(PatchThreadResponseSchema.parse({ thread: updated }));
     }),
 
