@@ -1,5 +1,6 @@
 /**
- * The build scheduler (FR-21, AC-5): one global FIFO queue with a cap on concurrent build runs.
+ * The build scheduler (FR-21, AC-5): one global FIFO queue with a global cap on concurrent build
+ * runs and an optional lower limit per project (loop factory FR-Q1, FR-Q2; `itemsToStart`).
  *
  * - The queue is the `canopy.buildQueue` session document, so it survives a restart. This module is
  *   its only writer; `items` mirrors the committed value and is re-read after every write.
@@ -16,7 +17,16 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { BuildQueueItem } from "@pi-canopy/shared/threads/build-queue";
 import type { Logger } from "pino";
-import { BuildQueue, enqueueDecision, isQueued, itemsToStart, queuePosition } from "./queue";
+import {
+  BuildQueue,
+  DEFAULT_BUILD_LIMITS,
+  enqueueDecision,
+  isQueued,
+  itemsToStart,
+  queuePosition,
+  type BuildLimits,
+  type ProjectOf,
+} from "./queue";
 
 export type LaunchOutcome =
   /** The run was submitted; the slot is held until `release`. */
@@ -55,6 +65,8 @@ export type BuildScheduler = {
   kick(): void;
   /** Number of slots in use; off-queue builds use none. */
   active(): number;
+  /** Threads whose build runs hold a slot now. */
+  running(): readonly string[];
   /** Threads in queue order. */
   queued(): readonly string[];
 };
@@ -63,7 +75,8 @@ export function createBuildScheduler({
   harness,
   context,
   log,
-  cap,
+  limits = () => DEFAULT_BUILD_LIMITS,
+  projectOf = () => undefined,
   runningBuilds,
   canStart,
   launch,
@@ -72,8 +85,10 @@ export function createBuildScheduler({
   harness: Harness;
   context: Context;
   log: Logger;
-  /** Read at every pump, so a config change applies to the next start. */
-  cap: () => number;
+  /** Read at every pump, so a settings change applies to the next start. Default: cap 2, no project limits. */
+  limits?: () => BuildLimits;
+  /** Default: every thread is in one bucket with no project limit. */
+  projectOf?: ProjectOf;
   /**
    * Build runs in progress (the run tracker's view; covers resumed runs). An off-queue run holds no
    * slot.
@@ -92,14 +107,14 @@ export function createBuildScheduler({
   let pumping: Promise<void> | undefined;
   let again = false;
 
-  function slotsInUse(): number {
+  function slotHolders(): Set<string> {
     const busy = new Set<string>();
     for (const [threadId, offQueue] of holding) if (!offQueue) busy.add(threadId);
     for (const run of runningBuilds()) {
       // A launch this process made decides, so an off-queue run is never counted.
       if (!run.offQueue && holding.get(run.threadId) !== true) busy.add(run.threadId);
     }
-    return busy.size;
+    return busy;
   }
 
   function mirror(next: readonly BuildQueueItem[]): void {
@@ -128,8 +143,9 @@ export function createBuildScheduler({
   async function pumpOnce(): Promise<void> {
     const picked = itemsToStart({
       items,
-      cap: cap(),
-      active: slotsInUse(),
+      limits: limits(),
+      active: slotHolders(),
+      projectOf,
       canStart: (item) => !holding.has(item.threadId) && canStart(item.threadId),
     });
     for (const item of picked) {
@@ -204,7 +220,8 @@ export function createBuildScheduler({
     },
     pump,
     kick,
-    active: slotsInUse,
+    active: () => slotHolders().size,
+    running: () => [...slotHolders()],
     queued: () => items.map((item) => item.threadId),
   };
 }

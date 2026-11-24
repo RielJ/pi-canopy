@@ -1,0 +1,33 @@
+/** The counts of `GET /status` (loop factory FR-Q3, FR-U1). Pure. */
+import type { StatusView } from "@pi-canopy/shared/projects/status-view";
+import type { BuildLimits, ProjectOf } from "@/features/build/queue";
+import type { RunActivity } from "@/features/runs/feature";
+import type { BuildInfo } from "./build-info";
+
+/**
+ * `running` and `queued` cover the threads of `projectId`, or every thread without one. Without a
+ * `projectOf` every thread is in the one bucket, so a `projectId` filters nothing.
+ */
+export function statusView({
+  activity,
+  limits,
+  projectOf,
+  projectId,
+  build,
+}: {
+  activity: RunActivity;
+  limits: BuildLimits;
+  projectOf: ProjectOf | undefined;
+  projectId: string | undefined;
+  build: BuildInfo;
+}): StatusView {
+  const inProject = (threadId: string): boolean =>
+    projectId === undefined || projectOf === undefined || projectOf(threadId) === projectId;
+  return {
+    ...build,
+    running: activity.active.filter(inProject).length,
+    queued: activity.buildsQueued.filter(inProject).length,
+    globalRunning: activity.buildsRunning.length,
+    globalCap: limits.globalCap,
+  };
+}
