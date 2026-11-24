@@ -20,21 +20,15 @@ import {
   type PatchThreadResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import {
-  applyRunSettingsPatch,
   defaultRunSettingsView,
   type NeedsYouMode,
   type RunSettingsView,
 } from "@pi-canopy/shared/threads/run-settings";
-import {
-  MODE_CHANGE_ENTRY_KIND,
-  type ModeChangeEntryData,
-} from "@pi-canopy/shared/threads/transcript-entries";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
 import { type BranchResult, type BranchService, createBranchService } from "./forks/branches";
-import { checkDependsOn, dependsOnRejection } from "./dependencies";
 import {
   createLifecycleService,
   type LifecycleResult,
@@ -68,10 +62,9 @@ import {
   runSettingsDefaults,
 } from "./run-settings";
 import { createSuggestTagsTool } from "./tags/suggest-tags";
-import { editTags } from "./tags/tag-edits";
 import { registerTagRoutes } from "./tags/tag-routes";
+import { createThreadUpdates } from "./update/thread-update";
 import { listTracker } from "./views/tracker";
-import { ThreadDocs } from "./thread-docs";
 import { chatListItem, listRoots, listThreads, rootSummary } from "./views/views";
 import { createWriteSummaryTool } from "./write-summary";
 
@@ -215,12 +208,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   });
   const settingsSettled = (): Promise<void> =>
     options.defaultModels?.settled() ?? Promise.resolve();
-  let patchQueue: Promise<unknown> = Promise.resolve();
-  function serialPatch(run: () => Promise<Response>): Promise<Response> {
-    const next = patchQueue.then(run);
-    patchQueue = next.catch(() => undefined);
-    return next;
-  }
   let projection: ThreadProjection | undefined;
   let lifecycle: LifecycleService | undefined;
   let completionWatch: { stop(): void } | undefined;
@@ -628,15 +615,15 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         },
       );
 
-      registerTagRoutes({
-        api,
+      const updates = createThreadUpdates({
         harness,
         projection: built,
-        context,
+        models,
         row: (thread) => chatListItem(built, thread, defaults),
-        invalid: badRequest,
-        serial: serialPatch,
+        settled: settingsSettled,
+        context,
       });
+      registerTagRoutes({ api, updates, invalid: badRequest });
 
       api.patch(
         apiRoutes.patchThread.path,
@@ -646,82 +633,29 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         zValidator("json", apiRoutes.patchThread.body, (result) =>
           result.success ? undefined : badRequest(result.error),
         ),
-        (c) =>
-          // One PATCH at a time: two dependency links checked before either commits could close
-          // a cycle between them (FR-11). The commit updates the projection before it resolves.
-          serialPatch(async () => {
-            await built.ready();
-            const { id } = c.req.valid("param");
-            const body = c.req.valid("json");
-            const thread = built.thread(id);
-            if (thread === undefined || thread.doc.deletedAt !== undefined) {
-              return apiErrorResponse({
-                status: 404,
-                code: "not_found",
-                message: "No such thread",
-              });
-            }
-            const { dependsOn, settings } = body;
-            const model = settings?.model;
-            if (model != null && models.getModel(model.provider, model.id) === undefined) {
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const result = await updates.update({ threadId: id, patch: c.req.valid("json") });
+          switch (result.kind) {
+            case "updated":
+              return Response.json({ thread: result.thread } satisfies PatchThreadResponse);
+            case "not_found":
+              return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
+            case "invalid_model":
+            case "invalid_dependencies":
               return apiErrorResponse({
                 status: 400,
                 code: "bad_request",
-                message: `settings.model: no model ${model.provider}/${model.id}`,
+                message: result.message,
               });
+            case "cycle":
+              return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
+            default: {
+              const exhaustive: never = result;
+              return exhaustive;
             }
-            if (dependsOn !== undefined) {
-              const check = checkDependsOn({
-                projection: built,
-                thread: { id, rootId: thread.doc.rootId },
-                dependsOn,
-              });
-              if (!check.ok) {
-                const rejected = dependsOnRejection(check.error);
-                return apiErrorResponse({
-                  status: 400,
-                  code: rejected.kind,
-                  message: rejected.message,
-                });
-              }
-            }
-            const modeChange: ModeChangeEntryData | undefined =
-              body.mode === undefined || body.mode === thread.doc.mode
-                ? undefined
-                : { from: thread.doc.mode, to: body.mode };
-            const conversation =
-              modeChange === undefined
-                ? undefined
-                : await harness.conversation(thread.conversationId, context);
-            await harness.commit(async (tx) => {
-              // The row exists, so the seed is never used to create one.
-              const row = await tx.doc(ThreadDocs, id, thread.doc);
-              if (modeChange !== undefined) {
-                row.mode = modeChange.to;
-                // The Phase line in the transcript (FR-4); the model does not see it.
-                await conversation?.submit(tx, {
-                  type: "write",
-                  entry: { kind: MODE_CHANGE_ENTRY_KIND, data: modeChange },
-                });
-              }
-              if (body.title !== undefined) row.title = body.title;
-              if (body.archived !== undefined) row.archived = body.archived;
-              // FR-12a: archiving clears auto-start.
-              if (body.archived === true) delete row.autoStart;
-              if (dependsOn !== undefined) row.dependsOn = [...dependsOn];
-              if (body.tags !== undefined) Object.assign(row, editTags(row, body.tags));
-              if (settings !== undefined) {
-                row.settings = applyRunSettingsPatch(row.settings, settings);
-              }
-            }, context);
-            // The commit resolves after publication, and the row observer runs at publication.
-            const updated = built.thread(id);
-            if (updated === undefined) throw new Error(`thread ${id} left the projection`);
-            await settingsSettled();
-            return Response.json({
-              thread: chatListItem(built, updated, defaults),
-            } satisfies PatchThreadResponse);
-          }),
+          }
+        },
       );
     },
     close() {
