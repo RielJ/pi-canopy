@@ -38,6 +38,7 @@ import { plansHandlers } from "./plans-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
+import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import {
   dependsOnGraphPatch,
   dependsOnRejection,
@@ -51,7 +52,7 @@ export interface MockSession {
   user: { id: string; name: string; email: string };
 }
 
-export interface MockApiOptions {
+export interface MockApiOptions extends ImproveMockOptions {
   signedIn?: boolean;
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
@@ -576,6 +577,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     // Plan Launch, Save, Discard and Restore (W12).
     ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
+    ...improveHandlers({ improve: options.improve, state, wait }),
   ];
 
   return { handlers, state, startQueuedBuild: startBuild, pushNextRows, pushPlans };
