@@ -23,7 +23,9 @@ import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./
 import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
+import { WhenBusyToggle } from "./when-busy-toggle";
 import { composerPlaceholder } from "../header/thread-header";
+import type { WhenBusy } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 
 type Draft = {
@@ -159,16 +161,23 @@ export function ChatDropzone({
   );
 }
 
+/** FR-22a: the composer's placeholder while a run is active. */
+export const BUSY_PLACEHOLDER = "Steer, queue, or interrupt…";
+
 /**
  * The draft's identity: the same draft retried keeps its requestId; any edit gets a new one. The
- * mode is part of it, so a Build after a failed Send is a new request, not a replay.
+ * mode and the busy mode are part of it, so a Build or an Interrupt after a failed Send is a new
+ * request, not a replay.
  */
 function draftKey(
   text: string,
   attachments: readonly Attachment[],
   mode: ThreadMode | undefined,
+  whenBusy: WhenBusy | undefined,
 ): string {
-  return [mode ?? "", text, ...attachments.map((attachment) => attachment.id)].join("\u0000");
+  return [mode ?? "", whenBusy ?? "", text, ...attachments.map((attachment) => attachment.id)].join(
+    "\u0000",
+  );
 }
 
 /** Esc stops the run, unless it is closing a dialog or sheet first. */
@@ -208,6 +217,8 @@ function Composer({
   const abort = useAbortRun(threadId);
   // A boolean, so streamed tokens never re-render the composer.
   const running = useStore(store, (state) => liveOf(state.docs).run !== undefined);
+  // FR-22a: how a message typed during a run goes out; back to Steer after each send.
+  const [whenBusy, setWhenBusy] = useState<WhenBusy>("steer");
 
   const trimmed = text.trim();
   const hasDraft = trimmed !== "" || draft.attachments.length > 0;
@@ -217,6 +228,8 @@ function Composer({
   const showSend = !(running || queued) || hasDraft || send.isPending;
   // W5.1: an empty composer on a draft branch starts it with a fixed first message.
   const showStart = startable && !running && !queued && !hasDraft && !send.isPending;
+  // FR-22a: Stop, then Interrupt / Queue / Steer, then Send.
+  const showBusyModes = running && showSend;
 
   const deliver = (input: SendInput) =>
     send.mutate(input, {
@@ -225,6 +238,7 @@ function Composer({
         draft.clear();
         attempt.current = null;
         setRefused(undefined);
+        setWhenBusy("steer");
       },
       onError: (error) => {
         if (apiErrorCode(error) === "waiting_on_sibling") {
@@ -235,13 +249,16 @@ function Composer({
 
   const submit = (mode?: ThreadMode) => {
     if (!canSend) return;
-    const key = draftKey(trimmed, draft.attachments, mode);
+    // Idle sends carry no `whenBusy`, as before FR-22a.
+    const busy = running ? whenBusy : undefined;
+    const key = draftKey(trimmed, draft.attachments, mode, busy);
     if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
     deliver({
       text: trimmed,
       images: draft.attachments.map(({ mimeType, data }) => ({ mimeType, data })),
       requestId: attempt.current.requestId,
       ...(mode === undefined ? {} : { mode }),
+      ...(busy === undefined ? {} : { whenBusy: busy }),
     });
   };
 
@@ -252,7 +269,7 @@ function Composer({
       submit("build");
       return;
     }
-    const key = draftKey(START_MESSAGE, [], "build");
+    const key = draftKey(START_MESSAGE, [], "build", undefined);
     if (attempt.current?.key !== key) attempt.current = { key, requestId: crypto.randomUUID() };
     deliver({
       text: START_MESSAGE,
@@ -357,7 +374,7 @@ function Composer({
           <TextareaAutosize
             ref={textbox}
             aria-label="Message text"
-            placeholder={running ? "Queue a follow-up…" : placeholder}
+            placeholder={running ? BUSY_PLACEHOLDER : placeholder}
             className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             minRows={1}
             value={text}
@@ -377,19 +394,24 @@ function Composer({
               <ImagePlusIcon />
             </Button>
             {/* Without the chat's mode chip, a label. A narrow composer keeps the icon only, so
-                Stop, Send and ⋯ never get pushed out. */}
-            {slots.mode ?? (
-              <span
-                title="Discuss mode"
-                className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
-              >
-                <SlidersHorizontalIcon aria-hidden className="size-4" />
-                <span className="sr-only @sm:not-sr-only">Discuss</span>
-              </span>
-            )}
-            {slots.leading}
+                Stop, Send and ⋯ never get pushed out. While the busy modes show, a narrow
+                composer hides the chips to make room for them. */}
+            <div className={cn("contents", showBusyModes && "hidden @2xl:contents")}>
+              {slots.mode ?? (
+                <span
+                  title="Discuss mode"
+                  className="flex h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-muted-foreground"
+                >
+                  <SlidersHorizontalIcon aria-hidden className="size-4" />
+                  <span className="sr-only @sm:not-sr-only">Discuss</span>
+                </span>
+              )}
+              {slots.leading}
+            </div>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <ComposerActionsContext value={actions}>{slots.trailing}</ComposerActionsContext>
+              {showBusyModes ? null : (
+                <ComposerActionsContext value={actions}>{slots.trailing}</ComposerActionsContext>
+              )}
               {running ? (
                 <Button
                   type="button"
@@ -404,6 +426,7 @@ function Composer({
                   {showSend ? null : "Stop"}
                 </Button>
               ) : null}
+              {showBusyModes ? <WhenBusyToggle value={whenBusy} onChange={setWhenBusy} /> : null}
               {showStart ? (
                 <Button
                   type="button"
@@ -423,7 +446,7 @@ function Composer({
                   disabled={!canSend}
                 >
                   {send.isPending && !building ? <Spinner /> : <ArrowUpIcon />}
-                  Send
+                  <span className={cn(showBusyModes && "sr-only @xl:not-sr-only")}>Send</span>
                 </Button>
               ) : null}
               <ComposerActionsContext value={actions}>{slots.menu}</ComposerActionsContext>
