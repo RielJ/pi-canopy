@@ -31,6 +31,7 @@ import {
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -47,7 +48,12 @@ import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, siblingsFromProjection } from "./canopy-context";
-import { createMessageService, type MessageService, type SendResult } from "./messages";
+import {
+  createMessageService,
+  type MessageService,
+  type SendInput,
+  type SendResult,
+} from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveCommit } from "./tools/git-tree";
@@ -80,6 +86,14 @@ export type RunsFeatureOptions = {
 };
 
 const NO_COMMANDS: RunAllowlist = { commands: [] };
+
+export type RunsFeature = ServerFeature & {
+  /**
+   * Send a message as `POST /threads/:id/messages` does: build enters the build queue, discuss
+   * passes the build gate first. Available from this feature's `routes` hook on; throws before.
+   */
+  send(threadId: string, input: SendInput & { readonly mode: ThreadMode }): Promise<SendResult>;
+};
 
 /** The agent settings of a new top-level thread: the default model (§6.5) and the turn cap (§6.9). */
 function threadDefaults(modelConfig: ModelConfig): AgentChange {
@@ -115,7 +129,7 @@ function failure(result: Exclude<SendResult, { kind: "accepted" }>): Response {
   }
 }
 
-export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
+export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const context = BACKGROUND_CONTEXT;
   const needsYouMode = (threadId: string): NeedsYouMode =>
     options.threads.settings(threadId)?.needsYouMode ?? "ask_user";
@@ -131,6 +145,7 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
   let builds: BuildRuns | undefined;
   let unsubscribe: (() => void) | undefined;
   let stopAutoStart: (() => void) | undefined;
+  let sendWith: RunsFeature["send"] | undefined;
   // Set by `harness`, read by `routes`.
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
   let dataDir = "";
@@ -180,6 +195,10 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
 
   return {
     name: "runs",
+    send(threadId, input) {
+      if (sendWith === undefined) throw new Error("runs: send before routes");
+      return sendWith(threadId, input);
+    },
     async harness({ paths, modelConfig, log }) {
       const mode =
         options.cavemanMode ??
@@ -267,6 +286,12 @@ export function createRunsFeature(options: RunsFeatureOptions): ServerFeature {
         context,
       });
       builds = buildRuns;
+      sendWith = async (threadId, { mode, ...input }) => {
+        if (mode === "build") return buildRuns.send(threadId, input);
+        const gate = await buildRuns.discussGate(threadId);
+        if (gate.kind !== "ok") return gate;
+        return messages.send(threadId, input, gate.within);
+      };
       buildRuns.start().catch((err: unknown) => log.error({ err }, "build queue start failed"));
 
       // First messages (FR-1): each thread is checked once, at boot or when it first appears.

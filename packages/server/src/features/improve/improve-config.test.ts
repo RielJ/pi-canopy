@@ -103,7 +103,19 @@ describe("GET /improve and PUT /improve/config", () => {
     const threads = createThreadsFeature();
     server = await bootTestServer({
       dir,
-      features: [modelsFeature, threads, createImproveFeature({ threads, sourceDir: plainDir })],
+      features: [
+        modelsFeature,
+        threads,
+        createImproveFeature({
+          threads,
+          runs: {
+            send: () => {
+              throw new Error("no sends in config tests");
+            },
+          },
+          sourceDir: plainDir,
+        }),
+      ],
     });
     ({ token } = await pair(server));
   });

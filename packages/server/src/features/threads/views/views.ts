@@ -134,6 +134,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     lastActivityAt,
     threadCount: members.length,
     statusCounts,
+    ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
   };
 }
 

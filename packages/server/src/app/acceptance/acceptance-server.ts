@@ -96,6 +96,7 @@ export async function bootAcceptanceServer({
 
   const listenPort = port ?? (await freePort());
   const threads = createThreadsFeature();
+  const runs = createRunsFeature({ threads, cavemanMode: "off" });
   const next = createNextFeature({ threads });
   const server = await createServer({
     paths,
@@ -111,11 +112,11 @@ export async function bootAcceptanceServer({
       modelsFeature,
       threads,
       createPlansFeature({ threads }),
-      createRunsFeature({ threads, cavemanMode: "off" }),
+      runs,
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),
       createFilesFeature({ threads }),
-      createImproveFeature({ threads }),
+      createImproveFeature({ threads, runs }),
     ],
     log: pino({ level: "silent" }),
     authContext: EMPTY_AUTH_CONTEXT,

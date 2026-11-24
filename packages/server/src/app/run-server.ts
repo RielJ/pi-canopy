@@ -53,6 +53,7 @@ export async function runServer({
   const network = await loadNetworkConfig({ paths });
   const threads = createThreadsFeature();
   const next = createNextFeature({ threads });
+  const runs = createRunsFeature({ threads });
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -62,11 +63,11 @@ export async function runServer({
       modelsFeature,
       threads,
       createPlansFeature({ threads }),
-      createRunsFeature({ threads }),
+      runs,
       next,
       createSyncFeature({ threads, next, shortName: shortNameOf }),
       createFilesFeature({ threads }),
-      createImproveFeature({ threads }),
+      createImproveFeature({ threads, runs }),
     ],
     log,
     ...(providers === undefined ? {} : { providers }),
