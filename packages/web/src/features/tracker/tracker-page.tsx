@@ -30,6 +30,7 @@ import { NoThreadsMatch } from "@/features/graph/graph-empty";
 import { GraphToolbar } from "@/features/graph/toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
+import { cn } from "@/lib/utils";
 import { useTrackerRows } from "./queries";
 import { MetaLine, TrackerRowLayout, type MetaPart } from "./tracker-row";
 import {
@@ -286,7 +287,13 @@ function metaParts(
               <button
                 type="button"
                 aria-label={`Go to ${shortId}`}
-                className="relative z-10 rounded-sm font-mono text-foreground underline decoration-muted-foreground/50 underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                className={cn(
+                  "relative z-10 rounded-sm font-mono text-foreground underline decoration-muted-foreground/50 underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+                  // A 24 px target (WCAG 2.5.8), 44 px tall on touch. The negative margin keeps the
+                  // 16 px line, so the row does not grow; the meta line's padding stops the clip.
+                  "-my-1 inline-flex min-h-6 min-w-6 items-center justify-center px-0.5",
+                  "pointer-coarse:-my-3.5 pointer-coarse:min-h-11",
+                )}
                 onClick={() => jumpTo(shortId)}
               >
                 {shortId}

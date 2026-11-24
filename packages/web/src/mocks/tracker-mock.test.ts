@@ -14,6 +14,18 @@ describe("tracker mock", () => {
     }
   });
 
+  it("shows every short id in one form, never a cut slug", () => {
+    // Real thread ids are conversation numbers, so a short id is never a slug like "improve-ru".
+    // The mock's ids are slugs; it shows them as 4-hex hashes like the fixtures' "c18f".
+    const rows = mockTrackerRows({ threads, roots });
+    const bad = rows.filter((row) => !/^[0-9a-f]{4}$/.test(row.shortId)).map((row) => row.shortId);
+    expect(bad).toEqual([]);
+    expect(new Set(rows.map((row) => row.shortId)).size).toBe(rows.length);
+    const waits = rows.flatMap((row) => row.waitsOn);
+    expect(waits.length).toBeGreaterThan(0);
+    for (const shortId of waits) expect(rows.some((row) => row.shortId === shortId)).toBe(true);
+  });
+
   it("sorts next rows by group order and scopes them to a root", () => {
     const rows = mockNextRows({ threads });
     const order = ["needs-you", "failed", "behind-dep", "plan", "ready"];

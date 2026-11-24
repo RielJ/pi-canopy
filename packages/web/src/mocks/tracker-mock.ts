@@ -6,16 +6,48 @@ import {
   type TrackerRow,
 } from "@pi-canopy/shared/api/views";
 import type { NextRowsMessage } from "@pi-canopy/shared/sync/messages";
-import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 
-/** Short ids over every live thread in every root, as the server computes them. */
+/** FNV-1a over `text`, as 8 hex digits. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * One unique short id per thread. Real thread ids are conversation numbers, so the server's short
+ * ids (`shortIds` in shared) are never slugs. The mock's ids are slugs ("improve-run"), and their
+ * prefixes would show as cut words beside the fixtures' hashes ("c18f"). A thread without a
+ * fixture `shortId` gets a stable 4-hex hash of its id instead, rehashed on a collision.
+ */
 function shortIdsOf(threads: readonly ChatListItem[]): Map<string, string> {
-  return shortIds(threads.map((t) => t.id));
+  const ids = new Map<string, string>();
+  const taken = new Set<string>();
+  for (const thread of threads) {
+    if (thread.shortId === undefined) continue;
+    ids.set(thread.id, thread.shortId);
+    taken.add(thread.shortId);
+  }
+  for (const thread of threads.toSorted((a, b) => a.id.localeCompare(b.id))) {
+    if (ids.has(thread.id)) continue;
+    let salt = 0;
+    let candidate = fnv1a(thread.id).slice(0, 4);
+    while (taken.has(candidate)) {
+      salt += 1;
+      candidate = fnv1a(`${thread.id}#${salt}`).slice(0, 4);
+    }
+    ids.set(thread.id, candidate);
+    taken.add(candidate);
+  }
+  return ids;
 }
 
 function shortIdOf(ids: Map<string, string>, thread: ChatListItem): string {
-  return thread.shortId ?? ids.get(thread.id) ?? thread.id.slice(0, 4);
+  return ids.get(thread.id) ?? thread.shortId ?? fnv1a(thread.id).slice(0, 4);
 }
 
 /** `GET /tracker` rows: every thread (archived only when asked), with `waitsOn` and the root title. */
