@@ -40,8 +40,9 @@ export function usePanelState(): PanelState {
 
 /**
  * A titled panel that fits the screen: on a phone a bottom sheet; on a wider screen a popover over
- * `anchor` when one is given, else a centred dialog. Every form traps focus and closes on Esc.
- * Closing returns focus to the control that opened it (`panel.openFrom`).
+ * `anchor` when one is given, else a centred dialog. `anchor="trigger"` anchors the popover to
+ * the control that opened it (`panel.returnTo`), falling back to the dialog without one. Every form
+ * traps focus and closes on Esc. Closing returns focus to the control that opened it.
  */
 export function ResponsivePanel({
   panel,
@@ -51,12 +52,12 @@ export function ResponsivePanel({
   className,
   children,
 }: {
-  panel: PanelState;
+  panel: Pick<PanelState, "open" | "setOpen" | "returnTo">;
   title: string;
   /** Read by screen readers; shown only in the dialog form. */
   description: string;
-  /** The popover's anchor, rendered in place. */
-  anchor?: ReactNode;
+  /** The popover's anchor, rendered in place; or `"trigger"`, the control that opened it. */
+  anchor?: ReactNode | "trigger";
   className?: string;
   children: ReactNode;
 }) {
@@ -69,14 +70,20 @@ export function ResponsivePanel({
     panel.returnTo.current?.focus();
   };
   const body = <div className={cn("flex flex-col gap-4", className)}>{children}</div>;
-  const asPopover = anchor !== undefined;
+  // Read on render: the panel opens through a state change, after `returnTo` is set.
+  const trigger = anchor === "trigger" ? panel.returnTo.current : null;
+  const asPopover = anchor !== undefined && (anchor !== "trigger" || trigger !== null);
   return (
     <>
       {asPopover ? (
         <Popover open={open && !phone} onOpenChange={onOpenChange} modal>
-          <PopoverAnchor asChild>
-            <span className="inline-flex min-h-8 shrink-0 items-center">{anchor}</span>
-          </PopoverAnchor>
+          {anchor === "trigger" ? (
+            <PopoverAnchor virtualRef={{ current: trigger ?? document.body }} />
+          ) : (
+            <PopoverAnchor asChild>
+              <span className="inline-flex min-h-8 shrink-0 items-center">{anchor}</span>
+            </PopoverAnchor>
+          )}
           <PopoverContent
             side="top"
             align="start"

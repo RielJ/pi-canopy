@@ -15,6 +15,7 @@ import {
   formatTokens,
   activeOutlineItem,
   headingsOf,
+  inheritedTokens,
   outlineItems,
   outlineOf,
   queuedRows,
@@ -307,5 +308,38 @@ describe("outlineItems", () => {
     expect(active(1, 5)).toBe("Next step");
     expect(active(3, 1)).toBe("Recommendation");
     expect(active(3, 2)).toBe("Risks");
+  });
+});
+
+describe("inheritedTokens", () => {
+  const reply = (id: number, input: number, cacheRead = 0) =>
+    assistantEntry(
+      id,
+      assistantMessage({
+        content: [{ type: "text", text: `reply ${id}` }],
+        usage: { input, cacheRead, cacheWrite: 100, output: 50 },
+      }),
+    );
+  const items = itemsOf([
+    userEntry(1, "q1"),
+    reply(2, 1_000),
+    userEntry(3, "q2"),
+    reply(4, 2_000, 60_000),
+    userEntry(5, "q3"),
+  ]);
+
+  it("counts the context of the latest reply: input, cache and output", () => {
+    expect(inheritedTokens(items, undefined)).toBe(2_000 + 60_000 + 100 + 50);
+  });
+
+  it("stops at the anchor", () => {
+    expect(inheritedTokens(items, "3")).toBe(1_000 + 100 + 50);
+    expect(inheritedTokens(items, "2")).toBe(1_000 + 100 + 50);
+  });
+
+  it("is undefined with no reply before the anchor, or an anchor not loaded", () => {
+    expect(inheritedTokens(items, "1")).toBeUndefined();
+    expect(inheritedTokens(items, "99")).toBeUndefined();
+    expect(inheritedTokens(itemsOf([userEntry(1, "q1")]), undefined)).toBeUndefined();
   });
 });

@@ -56,6 +56,26 @@ export function useSideQuest(threadId: string) {
   });
 }
 
+/**
+ * PATCH /threads/:id `{ mode }` on a branch just forked: a fork starts in its parent's mode, so a
+ * different default mode is set after it exists. `requestId` derives from the fork's, so a retry
+ * of the same submission changes the mode once.
+ */
+export function useSetBranchMode() {
+  const invalidate = useInvalidateThreads();
+  return useMutation({
+    mutationKey: ["setBranchMode"],
+    mutationFn: ({
+      threadId,
+      mode,
+      requestId,
+    }: { threadId: string; mode: ThreadMode } & WithRequestId) =>
+      apiRequest("patchThread", { params: { id: threadId }, body: { mode }, requestId }),
+    onSuccess: invalidate,
+    onError: failed("set the branch's mode"),
+  });
+}
+
 export type AddBranchInput = {
   readonly title: string;
   readonly brief: string;

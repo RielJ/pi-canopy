@@ -270,6 +270,28 @@ export function usageOf(message: AssistantMessage): UsageSummary {
   };
 }
 
+/**
+ * About how many tokens a fork at `anchorEntryId` (or the latest entry) inherits: the context of
+ * the last reply at or before it (input, cache reads and writes, output). Undefined when no reply
+ * comes before the anchor, or the anchor is not in the loaded transcript.
+ */
+export function inheritedTokens(
+  items: readonly TranscriptItem[],
+  anchorEntryId: string | undefined,
+): number | undefined {
+  let tokens: number | undefined;
+  for (const item of items) {
+    if (item.kind !== "entry") continue;
+    const message = firstMessage(item.entry);
+    if (message?.role === "assistant") {
+      const usage = usageOf(message);
+      tokens = usage.input + usage.cacheRead + usage.cacheWrite + usage.output;
+    }
+    if (String(item.entry.id) === anchorEntryId) return tokens;
+  }
+  return anchorEntryId === undefined ? tokens : undefined;
+}
+
 const COUNT = new Intl.NumberFormat("en-US");
 
 export function formatCount(value: number): string {

@@ -9,6 +9,7 @@ import {
   SideQuestRequestSchema,
   defaultRunSettingsView,
   type ApiError,
+  type BuildExecution,
   type ChatListItem,
   type ForkGroupState,
   type ForkGroupView,
@@ -155,6 +156,7 @@ export function forkHandlers({
     lifecycle,
     status,
     anchorEntryId,
+    execution,
     view,
   }: {
     parentId: string;
@@ -164,6 +166,7 @@ export function forkHandlers({
     lifecycle: ChatListItem["lifecycle"];
     status: ThreadStatus;
     anchorEntryId?: string;
+    execution?: BuildExecution;
     view: unknown;
   }) => {
     const earlier = created.get(requestId);
@@ -179,14 +182,18 @@ export function forkHandlers({
         parentId,
         kind,
         title,
-        mode: "discuss",
+        // Like the server: a fork keeps its parent's mode; a side quest starts in Discuss.
+        mode: kind === "fork" ? parent.mode : "discuss",
         lifecycle,
         archived: false,
         messageCount: 0,
         status,
         dependsOn: [],
         pulledFrom: [],
-        settings: defaultRunSettingsView(),
+        settings: {
+          ...defaultRunSettingsView(),
+          ...(execution === undefined ? {} : { buildExecution: execution }),
+        },
         lastActivityAt: Date.now(),
       },
       ...state.threads,
@@ -225,6 +232,7 @@ export function forkHandlers({
         lifecycle: "active",
         status: { kind: "idle" },
         anchorEntryId: body.data.anchorEntryId,
+        execution: body.data.execution,
         // The child shares the parent's history; the mock copies it whole.
         view: state.threadViews[parentId] ?? threadView({ entries: [] }),
       });

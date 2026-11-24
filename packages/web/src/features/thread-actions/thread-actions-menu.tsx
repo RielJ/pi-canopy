@@ -97,11 +97,13 @@ export function ThreadActionsMenu({
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator className="sm:hidden" />
-        <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" })}>
+        <DropdownMenuItem onSelect={() => openDialog({ kind: "fork" }, trigger.current)}>
           <GitForkIcon />
           Fork conversation
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openDialog({ kind: "sideQuest" })}>
+        <DropdownMenuItem
+          onSelect={() => openDialog({ kind: "fork", tab: "sideQuest" }, trigger.current)}
+        >
           <CompassIcon />
           Spin off a side quest
         </DropdownMenuItem>
@@ -194,11 +196,13 @@ export function CompleteBranchButton({
  */
 export function MessageActionsMenu({ entryId, text }: { entryId: string; text: string }) {
   const actions = useThreadActions();
+  const trigger = useRef<HTMLButtonElement>(null);
   if (actions === null) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={trigger}
           type="button"
           variant="ghost"
           size="icon-sm"
@@ -210,7 +214,9 @@ export function MessageActionsMenu({ entryId, text }: { entryId: string; text: s
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
         <DropdownMenuItem
-          onSelect={() => actions.openDialog({ kind: "fork", anchor: { entryId, text } })}
+          onSelect={() =>
+            actions.openDialog({ kind: "fork", anchor: { entryId, text } }, trigger.current)
+          }
         >
           <GitForkIcon />
           Fork from here

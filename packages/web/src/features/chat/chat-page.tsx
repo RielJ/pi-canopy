@@ -11,6 +11,7 @@ import {
   ForkGroupCardWithActions,
   ThreadActionsMenu,
   ThreadActionsProvider,
+  type ForkContext,
 } from "@/features/thread-actions";
 import { LineagePanel, useLineagePanel } from "@/features/lineage";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings";
@@ -34,6 +35,7 @@ import { JumpBar, Outline } from "./outline";
 import { ThreadCrumbs, useThreadPath } from "./thread-crumbs";
 import { composerPlaceholder } from "./thread-header";
 import { Transcript } from "./transcript";
+import { inheritedTokens } from "./transcript-model";
 import { createTranscriptNav, TranscriptNavContext } from "./transcript-nav";
 
 const STATUS_TEXT: Partial<Record<SyncStatus, string>> = {
@@ -106,8 +108,15 @@ function ChatBody({
   const renderGroup = (group: ForkGroupView) => (
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
+  const openGroup = groups.find((group) => group.state === "open");
+  const fork: ForkContext = {
+    thread,
+    nextBranchNumber: (openGroup?.total ?? 0) + 1,
+    // Read when the dialog asks, so the count is the transcript as it is then.
+    inheritedTokens: (anchorEntryId) => inheritedTokens(sync.store.getState().items, anchorEntryId),
+  };
   return (
-    <ThreadActionsProvider threadId={threadId} rootId={rootId}>
+    <ThreadActionsProvider threadId={threadId} rootId={rootId} fork={fork}>
       <TranscriptNavContext value={nav}>
         <div
           className={cn("flex flex-1", outlineOpen && "lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]")}
