@@ -2,6 +2,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -9,12 +10,21 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/errors";
-import { WrenchIcon } from "lucide-react";
+import { PencilLineIcon, WrenchIcon } from "lucide-react";
 import { DriverRow } from "./driver-row";
 import { useImproveThreads } from "./queries";
 
-/** W13.3, FR-I12: the project's drivers under the composer, open ones first, Done and Dropped dimmed. */
-export function ImproveList({ rootId }: { rootId: string | null }) {
+/**
+ * W13.3, FR-I12: the project's drivers under the composer, open ones first, Done and Dropped
+ * dimmed. The empty state's one action is `onDescribe`, which focuses the composer above.
+ */
+export function ImproveList({
+  rootId,
+  onDescribe,
+}: {
+  rootId: string | null;
+  onDescribe: () => void;
+}) {
   const threads = useImproveThreads(rootId);
 
   if (rootId !== null && threads.isPending) return <ImproveListSkeleton />;
@@ -45,6 +55,12 @@ export function ImproveList({ rootId }: { rootId: string | null }) {
           <EmptyTitle>Nothing to improve yet.</EmptyTitle>
           <EmptyDescription>Describe a feature to build above.</EmptyDescription>
         </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="sm" className="pointer-coarse:h-10" onClick={onDescribe}>
+            <PencilLineIcon data-icon="inline-start" />
+            Describe a feature
+          </Button>
+        </EmptyContent>
       </Empty>
     );
   }

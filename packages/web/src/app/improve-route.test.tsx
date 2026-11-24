@@ -261,6 +261,9 @@ describe("Improve page", () => {
     server = app.server;
     expect(await screen.findByText("Nothing to improve yet.")).toBeInTheDocument();
     expect(screen.getByText("Describe a feature to build above.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Describe a feature" }));
+    expect(screen.getByLabelText("Change description")).toHaveFocus();
   });
 });
 

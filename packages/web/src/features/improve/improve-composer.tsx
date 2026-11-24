@@ -6,7 +6,7 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { ImagePlusIcon, XIcon } from "lucide-react";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent, type Ref } from "react";
 import { useDropzone } from "react-dropzone";
 import TextareaAutosize from "react-textarea-autosize";
 import { useImageDraft } from "./image-draft";
@@ -19,7 +19,13 @@ import { useStartImprove } from "./queries";
  * starts in Discuss (FR-I2), so there is no mode toggle; the hint under the card says so. An
  * error takes the hint's place, so the textarea's description is always the line on screen.
  */
-export function ImproveComposer({ projectId }: { projectId: string }) {
+export function ImproveComposer({
+  projectId,
+  inputRef,
+}: {
+  projectId: string;
+  inputRef?: Ref<HTMLTextAreaElement>;
+}) {
   const hintId = useId();
   const navigate = useNavigate();
   const start = useStartImprove(projectId);
@@ -101,6 +107,7 @@ export function ImproveComposer({ projectId }: { projectId: string }) {
       >
         <input {...getInputProps({ "aria-label": "Image files" })} />
         <TextareaAutosize
+          ref={inputRef}
           aria-label="Change description"
           aria-describedby={hintId}
           placeholder="Describe a feature to build…"
