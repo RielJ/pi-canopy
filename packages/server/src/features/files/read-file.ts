@@ -186,19 +186,31 @@ async function readContent(real: string, rel: string, asked: string): Promise<Fi
     const length = Math.min(info.size, FILE_CONTENT_MAX_BYTES);
     const buffer = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buffer, 0, length, 0);
-    const bytes = buffer.subarray(0, bytesRead);
-    const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
-    // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
-    const content = binary ? "" : new StringDecoder("utf8").write(bytes);
-    return {
-      kind: "ok",
+    return fileContent({
       path: rel.split(sep).join("/"),
-      content,
-      truncated: !binary && info.size > bytesRead,
-      binary,
+      bytes: buffer.subarray(0, bytesRead),
       size: info.size,
-    };
+    });
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * The `ok` result for a file's leading bytes (at most {@link FILE_CONTENT_MAX_BYTES}) and its full
+ * size: binary when a NUL shows up early, else UTF-8 text, truncated when bytes are missing.
+ */
+export function fileContent({
+  path,
+  bytes,
+  size,
+}: {
+  path: string;
+  bytes: Buffer;
+  size: number;
+}): FileResult {
+  const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
+  // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
+  const content = binary ? "" : new StringDecoder("utf8").write(bytes);
+  return { kind: "ok", path, content, truncated: !binary && size > bytes.length, binary, size };
 }

@@ -1,19 +1,21 @@
 /**
  * `GET /threads/:id/files?path=` (spec W10.7): read a file a thread's agent named, from the
- * directory its tools use. That is the build worktree while it exists on disk (a retired build
- * thread loses it, FR-26), else the root's repo. Read-only; see `read-file.ts` for resolution and
- * the refused paths.
+ * directory its tools use. That is the build worktree while it exists on disk; a retired build
+ * thread (FR-26) reads its branch, or the root's repo once the branch is gone too. Read-only; see
+ * `read-file.ts` and `read-branch-file.ts` for resolution and the refused paths.
  */
 import { stat } from "node:fs/promises";
 import { zValidator } from "@hono/zod-validator";
 import { type ApiError, apiRoutes, type FileView } from "@pi-canopy/shared/api/endpoints";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { z } from "zod";
 import { apiErrorResponse } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createFileLister, type FileLister } from "./file-list";
-import { readThreadFile } from "./read-file";
+import { readBranchFile } from "./read-branch-file";
+import { type FileResult, readThreadFile } from "./read-file";
 
 export type FilesFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection">;
@@ -41,6 +43,40 @@ async function isDirectory(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Read from the thread's tool directory: the build worktree while it is on disk; for a retired
+ * build thread its branch (`git show`), else the root's checkout (`root`); `repo` for a thread
+ * that never built.
+ */
+async function resolveFile({
+  build,
+  repo,
+  ...read
+}: {
+  build: ThreadDoc["build"];
+  repo: string;
+  path: string;
+  lister: FileLister;
+  protectedPaths: readonly string[];
+  allowSecrets: boolean;
+}): Promise<{ result: FileResult; source: FileView["source"] }> {
+  if (build === undefined) {
+    return { result: await readThreadFile({ dir: repo, ...read }), source: "repo" };
+  }
+  if (await isDirectory(build.worktree)) {
+    return { result: await readThreadFile({ dir: build.worktree, ...read }), source: "worktree" };
+  }
+  const fromBranch = await readBranchFile({
+    repo,
+    branch: build.branch,
+    worktree: build.worktree,
+    path: read.path,
+    allowSecrets: read.allowSecrets,
+  });
+  if (fromBranch.kind === "read") return { result: fromBranch.result, source: "branch" };
+  return { result: await readThreadFile({ dir: repo, ...read }), source: "root" };
 }
 
 export function createFilesFeature(options: FilesFeatureOptions): ServerFeature {
@@ -74,11 +110,9 @@ export function createFilesFeature(options: FilesFeatureOptions): ServerFeature 
           if (thread === undefined || thread.doc.deletedAt !== undefined || repo === undefined) {
             return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
           }
-          const worktree = thread.doc.build?.worktree;
-          const inWorktree = worktree !== undefined && (await isDirectory(worktree));
-          const dir = inWorktree ? worktree : repo.path;
-          const result = await readThreadFile({
-            dir,
+          const { result, source } = await resolveFile({
+            build: thread.doc.build,
+            repo: repo.path,
             path,
             lister,
             protectedPaths,
@@ -87,10 +121,7 @@ export function createFilesFeature(options: FilesFeatureOptions): ServerFeature 
           switch (result.kind) {
             case "ok": {
               const { kind: _kind, ...file } = result;
-              return c.json({
-                ...file,
-                source: inWorktree ? "worktree" : "repo",
-              } satisfies FileView);
+              return c.json({ ...file, source } satisfies FileView);
             }
             case "invalid":
               return apiErrorResponse({ status: 400, code: "invalid", message: result.message });
