@@ -42,6 +42,7 @@ import {
   createProposeThreadsTool,
   type ProposeThreads,
 } from "./propose-threads";
+import { createPullService } from "./pull";
 import { createRootService } from "./roots";
 import { effectiveSettings } from "./run-settings";
 import { ThreadDocs } from "./thread-docs";
@@ -197,6 +198,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         writeSummaryTool,
       });
       lifecycle = lifecycleService;
+      const pullService = createPullService({ harness, projection: built, context });
       briefWatch = watchSideQuestBriefs({ harness, projection: built, log, context });
       completionWatch = watchCompletions({
         harness,
@@ -381,6 +383,22 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           await built.ready();
           const { groupId } = c.req.valid("param");
           return lifecycleResponse(await lifecycleService.cancelFork({ groupId }));
+        },
+      );
+
+      api.post(
+        apiRoutes.pull.path,
+        zValidator("param", apiRoutes.pull.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.pull.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          await built.ready();
+          const { id } = c.req.valid("param");
+          const { fromThreadId } = c.req.valid("json");
+          return lifecycleResponse(await pullService.pull({ threadId: id, fromThreadId }));
         },
       );
 

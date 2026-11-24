@@ -72,8 +72,7 @@ export function chatListItem(
     ...withCompletion(projection.runtime(thread.id)),
     ...(doc.brief === null ? {} : { brief: doc.brief }),
     dependsOn: doc.dependsOn,
-    // W10.2 fills this from the pulled-summary entries (slice D).
-    pulledFrom: [],
+    pulledFrom: doc.pulledFrom ?? [],
     settings: effectiveSettings(projection, thread, global),
     lastActivityAt: thread.lastActivityAt,
   };

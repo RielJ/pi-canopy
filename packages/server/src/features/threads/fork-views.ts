@@ -6,6 +6,7 @@
  * - `completion` is the branch's running or failed completion turn ({@link completionView}).
  * - `waitsOn` is the branch's `dependsOn` with titles, in order, without deleted or unknown ids. A
  *   dependency may sit anywhere in the root (FR-11), not only in this group.
+ * - `pulled` is whether the parent's `pulledFrom` lists the branch (W10.2, W10.5).
  * - `canComplete` is `completionBlocker(row) === null`: the same rule `startCompletionInTx` applies,
  *   so the button is enabled exactly when `POST /threads/:id/complete` would start a turn.
  * - A branch whose row the projection does not hold yet, or that is deleted, has no row; `settled`
@@ -20,6 +21,7 @@ export function forkGroupViews(
   projection: Pick<ThreadProjection, "forkGroups" | "thread" | "status" | "runtime">,
   threadId: string,
 ): ForkGroupView[] {
+  const pulledFrom = projection.thread(threadId)?.doc.pulledFrom ?? [];
   return projection.forkGroups(threadId).map((group) => {
     const branches: ForkBranchView[] = [];
     let settled = 0;
@@ -36,9 +38,9 @@ export function forkGroupViews(
         status,
         canComplete: completionBlocker(row) === null,
         ...withCompletion(projection.runtime(id)),
-        // W10.5 fills these (slice F).
+        // W10.5 fills this (slice F).
         canReopen: false,
-        pulled: false,
+        pulled: pulledFrom.includes(id),
         waitsOn: row.dependsOn.flatMap((depId) => {
           const dep = projection.thread(depId)?.doc;
           return dep === undefined || dep.deletedAt !== undefined
