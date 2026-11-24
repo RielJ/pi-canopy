@@ -231,16 +231,16 @@ function CodeLines({
               ref={number === lines?.start ? firstSelected : undefined}
               data-testid="file-line"
               data-selected={selected ? "true" : undefined}
-              className={cn(
-                "flex pr-4",
-                selected && "bg-primary/12 shadow-[inset_2px_0_0_var(--color-primary)]",
-              )}
+              className={cn("flex pr-4", selected && "bg-primary/12")}
             >
+              {/* Sticky on an opaque background, so the numbers and the range marker stay put
+                  while a long line scrolls sideways; the inset shadow repaints the row's tint. */}
               <span
                 aria-hidden
                 className={cn(
-                  "shrink-0 pr-4 pl-2 text-right text-muted-foreground/70 select-none",
-                  selected && "text-primary",
+                  "sticky left-0 shrink-0 bg-background pr-4 pl-2 text-right text-muted-foreground/70 select-none",
+                  selected &&
+                    "text-primary shadow-[inset_2px_0_0_var(--color-primary),inset_0_0_0_100vmax_color-mix(in_oklab,var(--color-primary)_12%,transparent)]",
                 )}
                 style={{ width: gutter, boxSizing: "content-box" }}
               >
