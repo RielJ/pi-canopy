@@ -1,7 +1,7 @@
 import { graphEdge, graphNode } from "@/mocks/graph-mock";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared";
 import { describe, expect, it } from "vitest";
-import { siblingsOf, waitsOnOf } from "./lineage";
+import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
 
 function byId<T extends { id: string }>(items: T[]): Map<string, T> {
   return new Map(items.map((item) => [item.id, item]));
@@ -48,5 +48,69 @@ describe("waitsOnOf", () => {
 
   it("is empty for a thread that waits on nothing", () => {
     expect(waitsOnOf(nodes, edges, "a")).toEqual([]);
+  });
+});
+
+describe("dependsOnOf", () => {
+  it("lists every dependency id, including threads the topic doesn't list", () => {
+    const edges = byId<GraphEdge>([
+      graphEdge("dependency", "a", "b"),
+      graphEdge("dependency", "gone", "b"),
+      graphEdge("parent", "head", "b"),
+      graphEdge("dependency", "b", "c"),
+    ]);
+    expect(dependsOnOf(edges, "b")).toEqual(["a", "gone"]);
+    expect(dependsOnOf(edges, "head")).toEqual([]);
+  });
+});
+
+describe("linkCandidates", () => {
+  it("offers every thread in the root except itself, its descendants and current links", () => {
+    const withGrandchild = byId<GraphNode>([
+      ...nodes.values(),
+      graphNode("deeper", { parentId: "deep", kind: "fork" }),
+    ]);
+    const ids = linkCandidates(withGrandchild, "b", ["a"]).map((node) => node.id);
+    expect(ids).toEqual(["head", "c", "other"]);
+  });
+
+  it("leaves out threads of other roots", () => {
+    const mixed = byId<GraphNode>([...nodes.values(), graphNode("x", { rootId: "r2" })]);
+    expect(linkCandidates(mixed, "a", []).map((node) => node.id)).not.toContain("x");
+  });
+});
+
+describe("pullPrompts", () => {
+  const edges = byId<GraphEdge>([
+    graphEdge("dependency", "other", "b"),
+    graphEdge("dependency", "a", "b"),
+  ]);
+  const done = byId<GraphNode>([
+    ...nodes.values(),
+    graphNode("other", {
+      parentId: "head",
+      forkGroupId: "g2",
+      kind: "fork",
+      status: { kind: "done" },
+    }),
+  ]);
+
+  it("lists Done siblings, then Done dependencies, once each", () => {
+    const ids = pullPrompts({ nodes: done, edges, threadId: "b", pulledFrom: [], dismissed: [] });
+    expect(ids.map((node) => node.id)).toEqual(["a", "c", "other"]);
+  });
+
+  it("skips threads already pulled or dismissed, and ones not Done", () => {
+    const ids = pullPrompts({
+      nodes: done,
+      edges,
+      threadId: "b",
+      pulledFrom: ["a"],
+      dismissed: ["other"],
+    });
+    expect(ids.map((node) => node.id)).toEqual(["c"]);
+    expect(
+      pullPrompts({ nodes, edges, threadId: "b", pulledFrom: [], dismissed: [] }).map((n) => n.id),
+    ).toEqual(["a", "c"]);
   });
 });
