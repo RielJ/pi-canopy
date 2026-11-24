@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   MAX_PROPOSED_THREADS,
+  PROPOSE_THREADS_RESULT_TEXT,
+  ProposePlanResultSchema,
   ProposeThreadsArgsSchema,
+  SuggestTagsArgsSchema,
+  SuggestTagsResultSchema,
   ProposeThreadsResultSchema,
   WriteSummaryArgsSchema,
   WriteSummaryResultSchema,
@@ -79,6 +83,81 @@ describe("ProposeThreadsArgsSchema", () => {
         },
       },
     });
+  });
+});
+
+describe("ProposeThreadsArgsSchema tags", () => {
+  it("normalises optional branch tags", () => {
+    const parsed = ProposeThreadsArgsSchema.parse({
+      threads: [{ title: "a", brief: "b", mode: "discuss", tags: ["Auth Flow", "auth-flow"] }],
+    });
+    expect(parsed.threads[0]?.tags).toEqual(["auth-flow"]);
+  });
+
+  it("rejects an invalid tag", () => {
+    const input = { threads: [{ title: "a", brief: "b", mode: "discuss", tags: ["no/slash"] }] };
+    expect(ProposeThreadsArgsSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("offers tags as a string array in the JSON Schema", () => {
+    const json = z.toJSONSchema(ProposeThreadsArgsSchema, { io: "input" });
+    expect(json).toMatchObject({
+      properties: {
+        threads: { items: { properties: { tags: { type: "array", items: { type: "string" } } } } },
+      },
+    });
+  });
+});
+
+describe("ProposePlanResultSchema", () => {
+  it("parses the plan id and branch keys", () => {
+    const result = { planId: "p1", branches: [{ key: "b1", title: "Schema" }] };
+    expect(ProposePlanResultSchema.parse(result)).toEqual(result);
+  });
+
+  it("rejects an empty plan and a bad key", () => {
+    expect(ProposePlanResultSchema.safeParse({ planId: "p1", branches: [] }).success).toBe(false);
+    expect(
+      ProposePlanResultSchema.safeParse({ planId: "p1", branches: [{ key: "B 1", title: "x" }] })
+        .success,
+    ).toBe(false);
+  });
+
+  it("has the W12.1 tool-result text", () => {
+    expect(PROPOSE_THREADS_RESULT_TEXT).toBe(
+      "Plan shown to the user. Branches are created only if they press Launch.",
+    );
+  });
+});
+
+describe("suggest_tags schemas", () => {
+  it("normalises and dedupes suggested tags", () => {
+    expect(SuggestTagsArgsSchema.parse({ tags: ["UI", " ui ", "Data Model"] })).toEqual({
+      tags: ["ui", "data-model"],
+    });
+  });
+
+  it.each([
+    ["no tags", { tags: [] }],
+    ["an invalid tag", { tags: ["ok", "-bad"] }],
+    ["more than 8 tags", { tags: Array.from({ length: 9 }, (_, i) => `t${i}`) }],
+    ["an extra field", { tags: ["ok"], threadId: "t1" }],
+  ])("rejects %s", (_name, input) => {
+    expect(SuggestTagsArgsSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("converts to JSON Schema", () => {
+    expect(z.toJSONSchema(SuggestTagsArgsSchema, { io: "input" })).toMatchObject({
+      type: "object",
+      required: ["tags"],
+      properties: { tags: { type: "array", items: { type: "string" } } },
+    });
+  });
+
+  it("parses a result", () => {
+    const result = { added: ["ui"], skipped: ["api"], suggestedTags: ["ui"] };
+    expect(SuggestTagsResultSchema.parse(result)).toEqual(result);
+    expect(SuggestTagsResultSchema.safeParse({ ...result, added: ["UI"] }).success).toBe(false);
   });
 });
 
