@@ -16,6 +16,8 @@ import {
   PulledSummaryEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { AskUserArgsSchema, isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { Lexer, type Token } from "marked";
 import { BOLD_TITLE_LEVEL, boldTitleLabel } from "../content/bold-title";
 import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
@@ -261,9 +263,20 @@ export function toolResultImages(result: ToolResultMessage): ImagePart[] {
   return result.content.flatMap((part) => (part.type === "image" ? [part] : []));
 }
 
-/** The outline line for a reply with no text: its tools, its failure, or its stop. */
+/** The question an `ask_user` call asks: its single question, or the first of its questions. */
+function askedQuestion(call: ToolCallPart): string | undefined {
+  const parsed = AskUserArgsSchema.safeParse(call.arguments);
+  if (!parsed.success) return undefined;
+  return "question" in parsed.data ? parsed.data.question : parsed.data.questions[0]?.question;
+}
+
+/** The outline line for a reply with no text: its question, plan, tools, failure, or stop. */
 function replyFallbackLabel(message: AssistantMessage): string {
-  const tools = message.content.flatMap((part) => (part.type === "toolCall" ? [part.name] : []));
+  const calls = message.content.filter((part) => part.type === "toolCall");
+  const ask = calls.find((call) => isAskUserToolName(call.name));
+  if (ask !== undefined) return outlineLabel(askedQuestion(ask) ?? "") || "Question for you";
+  if (calls.some((call) => call.name === PROPOSE_THREADS_TOOL_NAME)) return "Proposed threads";
+  const tools = calls.map((call) => call.name);
   if (tools.length > 0) return `Ran ${[...new Set(tools)].join(", ")}`;
   if (message.stopReason === "error") return "The model request failed";
   if (message.stopReason === "aborted") return "Stopped";
@@ -504,7 +517,25 @@ function userLabel(text: string): string {
 
 const NO_HEADINGS: readonly Heading[] = [];
 
-/** The outline of a transcript: its finished user and assistant messages, with headings. */
+/**
+ * Whether a reply gets an outline line: a turn's final reply (any stop but `toolUse`), or a step
+ * that waits on the user (an `ask_user` question or a `propose_threads` plan). The steps between,
+ * progress notes and tool calls, are left out: the outline lists what each turn ended with, so
+ * the user navigates by question and by the final reply's headings.
+ */
+function inOutline(message: AssistantMessage): boolean {
+  if (message.stopReason !== "toolUse") return true;
+  return message.content.some(
+    (part) =>
+      part.type === "toolCall" &&
+      (isAskUserToolName(part.name) || part.name === PROPOSE_THREADS_TOOL_NAME),
+  );
+}
+
+/**
+ * The outline of a transcript: its user messages, and for each turn the final reply (plus any
+ * question or plan on the way) with its headings.
+ */
 export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
   rows.forEach((row, index) => {
@@ -529,7 +560,7 @@ export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
         headings: NO_HEADINGS,
         labelIsHeading: false,
       });
-    } else if (row.kind === "assistant") {
+    } else if (row.kind === "assistant" && inOutline(row.message)) {
       const headings = messageHeadings(row.message);
       const first = outlineLabel(assistantText(row.message));
       const labelIsHeading = first !== "" && first === headings[0]?.text;

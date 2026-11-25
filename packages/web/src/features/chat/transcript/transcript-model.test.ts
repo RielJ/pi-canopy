@@ -309,6 +309,62 @@ describe("outlineOf", () => {
     ]);
   });
 
+  it("lists each turn's final reply, not the progress notes and tool calls before it", () => {
+    const step = (id: string, text: string) =>
+      assistantMessage({
+        content: [
+          { type: "text", text },
+          { type: "toolCall", id, name: "bash", arguments: { command: "ls" } },
+        ],
+        stopReason: "toolUse",
+      });
+    const final = assistantMessage({
+      content: [{ type: "text", text: "Fixed the toggle.\n\n## Behaviour\n\n## Checks" }],
+    });
+    const rows = toRows(
+      itemsOf([
+        userEntry(1, "fix the toggle"),
+        assistantEntry(2, step("c1", "No node_modules. Install.")),
+        toolResultEntry(3, { toolCallId: "c1", toolName: "bash", text: "ok" }),
+        assistantEntry(4, step("c2", "")),
+        toolResultEntry(5, { toolCallId: "c2", toolName: "bash", text: "ok" }),
+        assistantEntry(6, final),
+      ]),
+    );
+    expect(outlineItems(outlineOf(rows)).map(({ depth, label }) => [depth, label])).toEqual([
+      [0, "fix the toggle"],
+      [1, "Fixed the toggle."],
+      [2, "Behaviour"],
+      [2, "Checks"],
+    ]);
+  });
+
+  it("keeps a step that asks the user or proposes threads, labelled by what it asks", () => {
+    const ask = assistantMessage({
+      content: [
+        {
+          type: "toolCall",
+          id: "a1",
+          name: "ask_user",
+          arguments: { question: "Which **branch**?" },
+        },
+      ],
+      stopReason: "toolUse",
+    });
+    const plan = assistantMessage({
+      content: [{ type: "toolCall", id: "p1", name: "propose_threads", arguments: {} }],
+      stopReason: "toolUse",
+    });
+    const rows = toRows(
+      itemsOf([userEntry(1, "go"), assistantEntry(2, ask), assistantEntry(3, plan)]),
+    );
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual([
+      "go",
+      "Which branch?",
+      "Proposed threads",
+    ]);
+  });
+
   it("labels a reply with no text by its failure", () => {
     const failed = assistantMessage({ content: [], stopReason: "error", errorMessage: "529" });
     const outline = outlineOf(toRows(itemsOf([userEntry(1, "go"), assistantEntry(2, failed)])));

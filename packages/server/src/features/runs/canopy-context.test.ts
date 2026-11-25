@@ -89,6 +89,14 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(build).not.toContain("~/");
   });
 
+  it("tells every mode to end a turn with an answer line and one heading per topic (FR-31)", () => {
+    for (const tools of ["discuss", "build"] as const) {
+      const text = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId, tools });
+      expect(text).toContain("Start that final reply with one line that answers the question");
+      expect(text).toContain("give each topic its own ## heading named for the topic");
+    }
+  });
+
   it("tells build threads to run only the tests for their change, once", () => {
     const build = renderCanopyContext({
       thread: root,

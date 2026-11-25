@@ -104,6 +104,16 @@ const ASK_USER_LINE =
   'give 2-4 options, the recommended one first with " (Recommended)" at the end of its label; ' +
   "the user can always type their own answer.";
 
+/**
+ * How to shape the reply that ends a turn. The chat's outline lists only that reply and its
+ * markdown headings (FR-31), so its first line and headings are what the user navigates by.
+ */
+const FINAL_REPLY_LINE =
+  "While working, keep text between tool calls to a short note or none; the user reads the reply that ends the turn. " +
+  "Start that final reply with one line that answers the question or states the outcome. " +
+  "When it covers more than one topic, give each topic its own ## heading named for the topic " +
+  '("Auth token expiry", not "Details"), so the outline lists one line per topic.';
+
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, driver } = input;
   const siblings = driver === undefined ? input.siblings : [];
@@ -157,6 +167,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     }
   }
   lines.push("To link a thread in a reply, use a Markdown link to its thread:<short id>.");
+  lines.push(FINAL_REPLY_LINE);
   const build = thread.doc.build;
   if (build !== undefined) {
     lines.push(
