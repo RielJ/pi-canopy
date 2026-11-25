@@ -253,6 +253,11 @@ export function createMessageService({
     if (thread === undefined) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
+    const draft = await content(conversation, {
+      requestId: pending.requestId,
+      text: pending.text,
+      ...(pending.images === undefined ? {} : { images: pending.images }),
+    });
     const skills = await skillsOf(thread, pending.text);
     await noticeMissing(threadId, conversation, skills);
     await submitWithSettings(threadId, conversation, async (tx) => {
@@ -260,7 +265,7 @@ export function createMessageService({
         tx,
         threadId,
         prefix: skills.prefix,
-        content: pending.text,
+        content: draft,
       });
       await conversation.submit(tx, {
         type: "input",

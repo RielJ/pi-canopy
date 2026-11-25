@@ -6,7 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { CreatedThreadResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { pino } from "pino";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
@@ -50,7 +50,7 @@ beforeEach(async () => {
   await mkdir(join(dir, "data"), { recursive: true });
   // No `improve.repoPath`: the project route must not need it.
   await writeJson(join(dir, "config", "config.json"), {});
-  provider = createScriptedProvider();
+  provider = createScriptedProvider({ extraModelIds: ["faux-2"] });
 });
 
 afterEach(async () => {
@@ -252,6 +252,36 @@ describe("POST /projects/:id/improve", () => {
     const first = await start(booted, project.id, body);
     const retry = await start(booted, project.id, body, 200);
     expect(retry).toEqual(first);
+  }, 30_000);
+
+  it("puts the picked settings on the driver before its first turn", async () => {
+    provider.enqueue(answer("noted"));
+    const booted = await boot();
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    const model = { provider: provider.model.provider, id: "faux-2" };
+    const body = {
+      requestId: "p-1",
+      text: "Add dark mode",
+      settings: { model, thinkingLevel: "low" },
+    };
+    const started = await start(booted, project.id, body);
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    expect(provider.requests[0]?.modelId).toBe("faux-2");
+    const driver = booted.threads.projection().thread(started.threadId)?.doc;
+    expect(driver?.settings).toEqual({ model, thinkingLevel: "low" });
+
+    // A later change is not undone by a retried Start.
+    const patched = await callApi(booted, "PATCH", `/threads/${started.threadId}`, {
+      requestId: "p-2",
+      settings: { thinkingLevel: "high" },
+    });
+    expect(patched.status).toBe(200);
+    expect(booted.threads.settings(started.threadId)?.thinkingLevel).toBe("high");
+    expect(await start(booted, project.id, body, 200)).toEqual(started);
+    expect(booted.threads.settings(started.threadId)?.thinkingLevel).toBe("high");
   }, 30_000);
 
   it("is 404 for an unknown project and 400 for empty text", async () => {

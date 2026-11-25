@@ -8,13 +8,18 @@
 import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
-import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints";
+import type {
+  NewThreadSettings,
+  StartProjectImproveRequest,
+} from "@pi-canopy/shared/api/endpoints";
 import { type RequestId, RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import { applyRunSettingsPatch } from "@pi-canopy/shared/threads/run-settings";
 import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { firstLineTitle } from "@/features/threads/first-line-title";
 import { createRootService } from "@/features/threads/roots";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
 export const IMPROVE_ROOT_TITLE = "Improve";
@@ -143,6 +148,27 @@ export function createImproveStarter({
     await submission.wait(context);
   }
 
+  /**
+   * The composer's picks on the driver's row, before its first send reads them. Applied once: a
+   * retry whose first message was already submitted leaves the row alone, so a later settings
+   * change is not undone.
+   */
+  async function applySettings(
+    threadId: string,
+    requestId: RequestId,
+    settings: NewThreadSettings,
+  ): Promise<void> {
+    const thread = projection.thread(threadId);
+    if (thread === undefined) return;
+    await harness.commit(async (tx) => {
+      const sent = await tx.submissionByRequest(thread.conversationId, requestId);
+      if (sent !== undefined) return;
+      // The row exists, so the seed is never used to create one.
+      const doc = await tx.doc(ThreadDocs, threadId, thread.doc);
+      doc.settings = applyRunSettingsPatch(doc.settings, settings);
+    }, context);
+  }
+
   async function startOnce(input: StartInput): Promise<StartResult> {
     const root = await rootFor(input.requestId, input.projectId);
     if (root.kind !== "root") return root;
@@ -161,6 +187,9 @@ export function createImproveStarter({
       ...(extensions === undefined ? {} : { extensions }),
     });
     if (quest.kind !== "created" && quest.kind !== "existing") return quest;
+    if (input.settings !== undefined) {
+      await applySettings(quest.threadId, input.requestId, input.settings);
+    }
     const sent = await send(quest.threadId, {
       requestId: input.requestId,
       text: input.text,

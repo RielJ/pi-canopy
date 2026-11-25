@@ -8,6 +8,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { Project } from "@pi-canopy/shared/projects/project";
+import { applyRunSettingsPatch } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "./views/projection";
 import { firstLineTitle } from "./first-line-title";
@@ -113,6 +114,10 @@ export function createRootService({
             repo: check.repo,
             ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
             ...(input.system === undefined ? {} : { system: input.system }),
+            // The composer's picks, stored as root overrides before the first message runs.
+            ...(input.settings === undefined
+              ? {}
+              : { settings: applyRunSettingsPatch(undefined, input.settings) }),
           };
           await tx.doc(ThreadDocs, threadId, row);
           await tx.doc(RootRequests, input.requestId, { threadId });
@@ -120,6 +125,9 @@ export function createRootService({
             await tx.doc(PendingFirstMessages, threadId, {
               requestId: input.requestId,
               text: input.message,
+              ...(input.images === undefined || input.images.length === 0
+                ? {}
+                : { images: [...input.images] }),
             });
           }
         },

@@ -5,6 +5,7 @@
  * (`dist/types.d.ts:1000`), which creates the member from `initial(seed)` when it is absent.
  */
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
+import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { ForksDoc } from "@pi-canopy/shared/threads/fork-group";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -39,8 +40,13 @@ export const RootRequests = defineDocFamily<RootRequestDoc, RootRequestDoc>({
  * The optional first message of `POST /roots`, keyed by thread id. M1.3 stores it and runs no
  * model; M1.6 (runs) sends it with `requestId` as the submission's request id, so a retry after a
  * crash cannot send it twice, then retires the member with `tx.retireDoc(PendingFirstMessages, key)`.
+ * `images` are the request's attachments, absent when it had none.
  */
-export type PendingFirstMessageDoc = { requestId: string; text: string };
+export type PendingFirstMessageDoc = {
+  requestId: string;
+  text: string;
+  images?: ImageAttachment[];
+};
 
 export const PendingFirstMessages = defineDocFamily<PendingFirstMessageDoc, PendingFirstMessageDoc>(
   {
