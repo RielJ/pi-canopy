@@ -169,6 +169,8 @@ export function renderCanopyContext(input: CanopyContextInput): string {
         "Commit your work on the build branch as you go, with descriptive commit messages. " +
         "Never push, never add or change remotes, and never check out, reset or move the base branch " +
         "or another branch; write and edit outside the worktree are refused. " +
+        "Run only the tests that cover what you changed, plus the typecheck and lint for the files you touched. " +
+        "Never rerun passing tests to look for flakiness, and run the whole suite only when the user asks. " +
         ASK_USER_LINE,
     );
   } else if (build !== undefined) {

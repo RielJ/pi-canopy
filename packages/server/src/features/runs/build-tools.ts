@@ -85,9 +85,12 @@ export function createBuildExtension({
       // No server secrets reach the shell: only the scrubbed allowlist, as the `run` tool gets.
       // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
       execution.inheritEnv = false;
+      // PI_CANOPY_BUILD tells the repo's own tooling that an agent runs this shell (pi-canopy's
+      // vitest scope guard limits test runs on it).
       execution.env = {
         ...scrubbedEnv(),
         ...execution.env,
+        PI_CANOPY_BUILD: "1",
         ...noPushGitEnv({ remotes: remotes.kind === "ok" ? remotes.remotes : [] }),
       };
     },

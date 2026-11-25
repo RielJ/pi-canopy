@@ -11,6 +11,12 @@ describe("callerOf", () => {
     expect(callerOf({ PI_SUBAGENT_DEPTH: "2" })).toBe("subagent");
   });
 
+  it("is a build thread when pi-canopy sets PI_CANOPY_BUILD, even inside a subagent", () => {
+    expect(callerOf({ PI_CANOPY_BUILD: "1" })).toBe("build");
+    expect(callerOf({ PI_CANOPY_BUILD: "1", PI_SUBAGENT_DEPTH: "1" })).toBe("build");
+    expect(callerOf({ PI_CANOPY_BUILD: "1", PI_TEST_RUNNER: "1" })).toBe("coordinator");
+  });
+
   it("is a person when neither is set, or the depth is 0 or garbage", () => {
     expect(callerOf({})).toBe("person");
     expect(callerOf({ PI_SUBAGENT_DEPTH: "0" })).toBe("person");
@@ -36,6 +42,16 @@ describe("scopeVerdict", () => {
     expect(verdict.message).toContain("pnpm exec vitest run <");
     expect(verdict.message).toContain("vitest related --run");
     expect(verdict.message).toContain('request_test({"test": "just ci"})');
+  });
+
+  it("blocks a build thread above the limit, without request_test, which it doesn't have", () => {
+    expect(scopeVerdict({ caller: "build", files: SUBAGENT_FILE_LIMIT })).toEqual({ kind: "run" });
+    const verdict = scopeVerdict({ caller: "build", files: over });
+    expect(verdict.kind).toBe("block");
+    if (verdict.kind !== "block") return;
+    expect(verdict.message).toContain("a pi-canopy build thread may run at most");
+    expect(verdict.message).toContain("vitest related --run");
+    expect(verdict.message).not.toContain("request_test");
   });
 
   it("never blocks the coordinator, and says nothing", () => {

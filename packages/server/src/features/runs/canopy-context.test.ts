@@ -88,6 +88,20 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     });
     expect(build).not.toContain("~/");
   });
+
+  it("tells build threads to run only the tests for their change, once", () => {
+    const build = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      shortId,
+      tools: "build",
+    });
+    expect(build).toContain("Run only the tests that cover what you changed");
+    expect(build).toContain("Never rerun passing tests to look for flakiness");
+    const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
+    expect(discuss).not.toContain("flakiness");
+  });
 });
 
 describe("Improve driver context (FR-I2)", () => {
