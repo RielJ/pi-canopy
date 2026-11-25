@@ -80,7 +80,7 @@ const THREADS: ChatListItem[] = [
 const ROOTS = [improveRootSummary("p-canopy", NOW)];
 
 describe("Improve page", () => {
-  it("shows the composer and the empty state before the first Start, with no mode toggle", async () => {
+  it("shows the composer and the empty state before the first Send, with no mode toggle", async () => {
     const app = renderApp({
       path: "/improve",
       api: { signedIn: true, improve: improveMockState(), roots: [] },
@@ -88,20 +88,21 @@ describe("Improve page", () => {
     server = app.server;
 
     expect(await screen.findByLabelText("Change description")).toHaveAccessibleDescription(
-      "Start opens a planning chat. Nothing is built until you approve.",
+      "Send opens a planning chat. Nothing is built until you approve.",
     );
     expect(screen.getByText("Nothing to improve yet.")).toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Repo path")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /\bmode\b/i })).not.toBeInTheDocument();
   });
 
-  it("Start sends text and images to /projects/:id/improve with no mode, then opens the driver", async () => {
+  it("Send sends text and images to /projects/:id/improve with no mode, then opens the driver", async () => {
     const improve = improveMockState();
     const app = renderApp({ path: "/improve", api: { signedIn: true, improve, roots: [] } });
     server = app.server;
 
     const text = await screen.findByLabelText("Change description");
-    const start = screen.getByRole("button", { name: "Start" });
+    const start = screen.getByRole("button", { name: "Send" });
     expect(start).toBeDisabled();
 
     await userEvent.type(text, "Make the nav sticky{Shift>}{Enter}{/Shift}with a shadow");
@@ -126,6 +127,34 @@ describe("Improve page", () => {
       images: [{ mimeType: "image/png", data: TINY_PNG }],
     });
     expect(first?.body).not.toHaveProperty("mode");
+    // The model picker left at its default sends no settings.
+    expect(first?.body).not.toHaveProperty("settings");
+  });
+
+  it("sends the picked model and thinking level in settings", async () => {
+    const improve = improveMockState();
+    const app = renderApp({ path: "/improve", api: { signedIn: true, improve, roots: [] } });
+    server = app.server;
+
+    const text = await screen.findByLabelText("Change description");
+    await userEvent.type(text, "Dark mode");
+    await userEvent.click(await screen.findByRole("button", { name: /^Model: .*Change model$/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Gemini 3 Pro" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Model: gemini-3-pro. Change model" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "High" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(improve.starts).toHaveLength(1));
+    expect(improve.starts[0]?.body.settings).toEqual({
+      model: { provider: "google", id: "gemini-3-pro" },
+      thinkingLevel: "high",
+    });
+    // The opened driver's model chip shows the picked model.
+    expect(
+      await screen.findByRole("button", { name: /^Model: gemini-3-pro\./ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("removes an attached image", async () => {

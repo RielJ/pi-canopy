@@ -180,7 +180,16 @@ export function improveHandlers({
         const rootId = ensureRoot(projectId, now);
         const id = `improve-${current.starts.length}-${now}`;
         const title = (body.text.split("\n")[0] ?? "").slice(0, 80);
-        state.threads.push(improveThread({ id, rootId, title, lastActivityAt: now }));
+        state.threads.push(
+          improveThread({
+            id,
+            rootId,
+            title,
+            lastActivityAt: now,
+            // The picked model and thinking level are the driver's own settings.
+            settings: { ...defaultRunSettingsView(), ...body.settings },
+          }),
+        );
         state.threadViews[id] = threadView({
           entries: [userEntry(1, body.text, body.images ?? [])],
         });

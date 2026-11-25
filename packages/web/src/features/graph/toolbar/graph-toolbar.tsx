@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
+import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
 import { FeatureRootButton } from "@/features/feature-roots/feature-root-button";
 import { ToolbarTooltip } from "./toolbar-tooltip";
 
@@ -144,7 +144,7 @@ export function GraphToolbar({
         )}
       </div>
       {onRootCreated === undefined ? null : (
-        <CreateRootDialog
+        <NewChatDialog
           open={creating}
           onOpenChange={setCreating}
           onCreated={({ root }) => onRootCreated(root.id)}

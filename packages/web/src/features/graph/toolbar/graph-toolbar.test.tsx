@@ -1,10 +1,13 @@
 import { createMockApi } from "@/mocks/handlers";
 import type { RootSummary } from "@pi-canopy/shared/api/views";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -45,9 +48,16 @@ async function renderInApp(ui: ReactNode) {
   const mock = createMockApi({ signedIn: true });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
+  // New root's dialog starts the chat in the active project, so the toolbar sits under one.
+  const rootRoute = createRootRoute({ component: Outlet });
+  const projectRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/p/$projectId",
+    component: () => ui,
+  });
   const router = createRouter({
-    routeTree: createRootRoute({ component: () => ui }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    routeTree: rootRoute.addChildren([projectRoute]),
+    history: createMemoryHistory({ initialEntries: [`/p/${MOCK_PROJECT_ID}`] }),
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -140,9 +150,11 @@ describe("GraphToolbar", () => {
     const { mock } = await renderInApp(ui);
     await userEvent.click(screen.getByRole("button", { name: "New root" }));
     const dialog = await screen.findByRole("dialog", { name: "New chat" });
-    await userEvent.type(within(dialog).getByLabelText("Title"), "Fix login");
-    await userEvent.type(within(dialog).getByLabelText("Repo path"), "/Users/dev/code/app");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
+    await userEvent.type(within(dialog).getByLabelText("First message"), "Fix login");
+    const send = within(dialog).getByRole("button", { name: "Send" });
+    // Send waits for the project record, which names the repo.
+    await waitFor(() => expect(send).toBeEnabled());
+    await userEvent.click(send);
 
     await waitFor(() => expect(props.onRootCreated).toHaveBeenCalledTimes(1));
     expect(props.onRootCreated).toHaveBeenCalledWith(mock.state.roots[0]!.id);

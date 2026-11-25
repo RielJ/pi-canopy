@@ -1,5 +1,6 @@
 import { sampleData } from "@/mocks/fixtures";
-import { MOCK_ROOT_PROJECTS } from "@/mocks/projects-mock";
+import { MOCK_PROJECTS, MOCK_ROOT_PROJECTS } from "@/mocks/projects-mock";
+import { TINY_PNG } from "@/mocks/thread-fixtures";
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -250,61 +251,102 @@ describe("Chats", () => {
   });
 });
 
-describe("create root dialog", () => {
-  async function openDialog() {
-    const app = renderApp({ path: "/chats", api: { signedIn: true } });
+describe("New chat dialog", () => {
+  async function openDialog(api: Parameters<typeof renderApp>[0]["api"] = { signedIn: true }) {
+    const app = renderApp({ path: "/chats", api });
     server = app.server;
     await screen.findByText("No chats yet");
     await userEvent.click(screen.getAllByRole("button", { name: "New chat" })[0]!);
-    return { app, dialog: await screen.findByRole("dialog", { name: "New chat" }) };
+    const dialog = await screen.findByRole("dialog", { name: "New chat" });
+    // Send waits for the project record, which names the repo.
+    await within(dialog).findByRole("combobox", { name: /^Base branch: main\./ });
+    return { app, dialog };
   }
 
-  it("shows validation errors and sends nothing for an empty form", async () => {
+  it("holds only the composer: no title, repo path or mode fields", async () => {
     const { app, dialog } = await openDialog();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
-
-    expect(await within(dialog).findByText("Enter a title.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Enter the repo path.")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).queryByLabelText("Title")).toBeNull();
+    expect(within(dialog).queryByLabelText("Repo path")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /\bmode\b/i })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: /^Model:/ })).toBeInTheDocument();
+    // Send stays off until there is a message or an image.
+    const send = within(dialog).getByRole("button", { name: "Send" });
+    expect(send).toBeDisabled();
+    await userEvent.click(send);
     expect(app.mock.state.createRootRequestIds).toEqual([]);
   });
 
-  it("rejects a relative repo path with the shared schema's message", async () => {
+  it("sends the message, the project's repo and a requestId, then opens the HEAD chat", async () => {
     const { app, dialog } = await openDialog();
-    await userEvent.type(within(dialog).getByLabelText("Title"), "Fix login");
-    await userEvent.type(within(dialog).getByLabelText("Repo path"), "code/app");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
-
-    expect(await within(dialog).findByText("repoPath must be absolute")).toBeInTheDocument();
-    expect(app.mock.state.createRootRequestIds).toEqual([]);
-  });
-
-  it("puts a repo_invalid server error on the repo path field", async () => {
-    const { dialog } = await openDialog();
-    await userEvent.type(within(dialog).getByLabelText("Title"), "Fix login");
-    await userEvent.type(within(dialog).getByLabelText("Repo path"), "/tmp/not-a-repo");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
-
-    expect(
-      await within(dialog).findByText("/tmp/not-a-repo is not a git repository."),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Repo path")).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it("creates the root with a requestId and opens its HEAD thread", async () => {
-    const { app, dialog } = await openDialog();
-    await userEvent.type(within(dialog).getByLabelText("Title"), "Fix login");
-    await userEvent.type(within(dialog).getByLabelText("Repo path"), "/Users/dev/code/app");
     await userEvent.type(within(dialog).getByLabelText("First message"), "Login fails on Safari");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Start chat" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
 
     await waitFor(() =>
       expect(app.router.state.location.pathname).toMatch(/^\/p\/[^/]+\/r\/root-1-\d+\/t\//),
     );
     const [root] = app.mock.state.roots;
     expect(app.router.state.location.pathname).toBe(inProject(`/r/${root!.id}/t/${root!.id}`));
-    expect(app.mock.state.createRootRequestIds).toHaveLength(1);
-    expect(app.mock.state.createRootRequestIds[0]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await screen.findByRole("region", { name: "Conversation" })).toBeInTheDocument();
+    expect(root!.title).toBe("Login fails on Safari");
+    expect(app.mock.state.createRootRequests).toEqual([
+      {
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        projectId: "p-canopy",
+        repoPath: "/Users/dev/code/pi-canopy",
+        message: "Login fails on Safari",
+      },
+    ]);
+    const conversation = await screen.findByRole("region", { name: "Conversation" });
+    // The first message is in the transcript, not only in the header's title.
+    await waitFor(() =>
+      expect(within(conversation).getAllByText("Login fails on Safari")).toHaveLength(2),
+    );
+    expect(within(conversation).queryByText("No such thread")).toBeNull();
+  });
+
+  it("sends images, the picked base branch and the picked model", async () => {
+    const { app, dialog } = await openDialog();
+    await userEvent.type(within(dialog).getByLabelText("First message"), "Fix the tooltip");
+    const png = new File([Uint8Array.from(atob(TINY_PNG), (c) => c.charCodeAt(0))], "shot.png", {
+      type: "image/png",
+    });
+    await userEvent.upload(within(dialog).getByLabelText("Image files"), png);
+    expect(await within(dialog).findByRole("img", { name: "shot.png" })).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /^Base branch: main\./ }));
+    await userEvent.click(await screen.findByRole("option", { name: "feat/graph-tooltip" }));
+    expect(
+      within(dialog).getByRole("combobox", { name: /^Base branch: feat\/graph-tooltip\./ }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Model:/ }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: /Gemini 3 Pro/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(app.mock.state.createRootRequests).toHaveLength(1));
+    expect(app.mock.state.createRootRequests[0]).toMatchObject({
+      message: "Fix the tooltip",
+      images: [{ mimeType: "image/png", data: TINY_PNG }],
+      baseBranch: "feat/graph-tooltip",
+      settings: { model: { provider: "google", id: "gemini-3-pro" } },
+    });
+    // The opened chat's model chip shows the picked model.
+    expect(
+      await screen.findByRole("button", { name: /^Model: gemini-3-pro\./ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a server error in the dialog and keeps the draft", async () => {
+    const { app, dialog } = await openDialog({
+      signedIn: true,
+      projects: [{ ...MOCK_PROJECTS[0]!, path: "/tmp/not-a-repo" }],
+    });
+    await userEvent.type(within(dialog).getByLabelText("First message"), "Fix login");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    expect(
+      await within(dialog).findByText("/tmp/not-a-repo is not a git repository."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("First message")).toHaveValue("Fix login");
+    expect(app.mock.state.roots).toEqual([]);
   });
 });
