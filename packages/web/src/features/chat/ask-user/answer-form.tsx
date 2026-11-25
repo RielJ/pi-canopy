@@ -211,7 +211,7 @@ export function AnswerForm({
             Type my own answer
           </Button>
           {stepped ? (
-            <>
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -233,7 +233,7 @@ export function AnswerForm({
                   Next
                 </Button>
               )}
-            </>
+            </div>
           ) : (
             sendButton
           )}
