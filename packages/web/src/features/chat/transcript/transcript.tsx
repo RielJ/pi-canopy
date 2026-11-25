@@ -19,7 +19,7 @@ import { useWindowFollow } from "./scroll/window-follow";
 import { useScroller, type Scroller } from "./scroll/scroller";
 import { usePlanAnchor } from "./scroll/plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
-import { OpenQuestionContext, openQuestionId } from "../ask-user/ask-user";
+import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
 
@@ -325,8 +325,12 @@ export function Transcript({
   // Each plan renders as a card at its `propose_threads` call (W12.2).
   const plans = useStore(sync.store, (state) => state.plans);
   usePlanAnchor({ rows, plans, nav, hash, scroller: scrolledIn });
-  // The `ask_user` question still waiting for an answer points to the composer (§12.3).
-  const openQuestion = useMemo(() => openQuestionId(rows), [rows]);
+  // The `ask_user` question still waiting for an answer takes answers (§12.3); answered ones show
+  // the reply that followed them.
+  const questions = useMemo(
+    () => ({ threadId: sync.id, open: openQuestionId(rows), answers: questionAnswers(rows) }),
+    [sync.id, rows],
+  );
   // Outside-read request cards and their decisions (`Allowed reading <dir>.` after the call).
   const outsideReads = useMemo(
     () => ({ threadId: sync.id, decisions: outsideReadDecisions(rows) }),
@@ -366,7 +370,7 @@ export function Transcript({
 
   return (
     <ThreadStoreContext value={sync.store}>
-      <OpenQuestionContext value={openQuestion}>
+      <AskUserContext value={questions}>
         <OutsideReadContext value={outsideReads}>
           <PlansProvider plans={plans}>
             {error === undefined ? null : (
@@ -396,7 +400,7 @@ export function Transcript({
             </div>
           </PlansProvider>
         </OutsideReadContext>
-      </OpenQuestionContext>
+      </AskUserContext>
     </ThreadStoreContext>
   );
 }

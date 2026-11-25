@@ -6,7 +6,7 @@
  */
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
-import { ASK_USER_TOOL_NAME } from "../ask-user/ask-user";
+import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import type { OutlineEntry, ToolCallPart, TranscriptRow } from "./transcript-model";
 
@@ -60,7 +60,7 @@ function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): b
   for (const part of content) {
     if (part.type === "text" && part.text.trim() !== "") return false;
     if (part.type === "toolCall") {
-      if (part.name === PROPOSE_THREADS_TOOL_NAME || part.name === ASK_USER_TOOL_NAME) return false;
+      if (part.name === PROPOSE_THREADS_TOOL_NAME || isAskUserToolName(part.name)) return false;
       if (outsideReadRequest(row.results.get(part.id)) !== undefined) return false;
       calls += 1;
     }

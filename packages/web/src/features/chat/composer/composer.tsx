@@ -21,6 +21,7 @@ import { useStore } from "zustand";
 import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
+import { COMPOSER_TEXTBOX_ID } from "./composer-textbox";
 import { useAbortRun, useSendMessage, type SendInput } from "./queries";
 import { useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
@@ -390,6 +391,7 @@ function Composer({
         <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             ref={textbox}
+            id={COMPOSER_TEXTBOX_ID}
             aria-label="Message text"
             {...picker.textboxProps}
             placeholder={running ? BUSY_PLACEHOLDER : placeholder}

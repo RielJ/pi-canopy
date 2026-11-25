@@ -23,7 +23,9 @@ import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
-import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "../ask-user/ask-user";
+import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
+import { AskUserQuestion } from "../ask-user/ask-user";
+import { askedArgs } from "../ask-user/ask-user-answers";
 import { OutsideReadCard } from "../outside-read/outside-read-card";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import {
@@ -117,10 +119,11 @@ export function AssistantParts({
           <Thinking key={index} text={part.thinking} durationMs={durationMs} />
         );
       case "toolCall": {
-        const question =
-          part.name === ASK_USER_TOOL_NAME ? askedQuestion(part, results.get(part.id)) : undefined;
-        if (question !== undefined) {
-          return <AskUserQuestion key={part.id} callId={part.id} question={question} />;
+        const asked = isAskUserToolName(part.name)
+          ? askedArgs(part, results.get(part.id))
+          : undefined;
+        if (asked !== undefined) {
+          return <AskUserQuestion key={part.id} callId={part.id} asked={asked} />;
         }
         // A read tool asked for a folder outside the repo: the approval card stands for the call.
         const outsideRead = outsideReadRequest(results.get(part.id));
