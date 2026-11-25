@@ -310,7 +310,7 @@ export function polyglotRoot(now: number): {
   threadViews: Record<string, unknown>;
 } {
   const rootId = POLYGLOT_ROOT_ID;
-  const title = "Port the retry examples to TypeScript";
+  const title = "Polyglot: retry helper in TypeScript, Python and Go";
   const head: ChatListItem = {
     id: rootId,
     rootId,
@@ -325,7 +325,7 @@ export function polyglotRoot(now: number): {
     dependsOn: [],
     pulledFrom: [],
     settings: defaultRunSettingsView(),
-    lastActivityAt: now - 90_000,
+    lastActivityAt: now - 5_000,
   };
   const root: RootSummary = {
     id: rootId,
