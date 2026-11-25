@@ -29,6 +29,7 @@ import { GraphFilter } from "@/features/graph/filter/graph-filter";
 import { NoThreadsMatch } from "@/features/graph/graph-empty";
 import { GraphToolbar } from "@/features/graph/toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
+import { SearchField } from "@/features/threads/search-field";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import { useTrackerRows } from "./queries";
@@ -171,9 +172,15 @@ export function TrackerPage({ search }: { search: TrackerSearch }) {
           }
         >
           <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
-          <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
+          <GraphFilter filter={filter} tags={tags} titleSearch={false} onChange={setFilter} />
         </GraphToolbar>
       </div>
+      <SearchField
+        value={filter.q}
+        onChange={(q) => setFilter({ ...filter, q })}
+        label="Search threads"
+        placeholder="Search threads by title"
+      />
       <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-background">
         {tracker.error !== null ? (
           <Alert variant="destructive" className="m-4 w-auto">

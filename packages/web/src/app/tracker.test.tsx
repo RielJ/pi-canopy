@@ -108,6 +108,35 @@ describe("Tracker (W11.1)", () => {
     expect(await screen.findByText(/No threads match/i)).toBeTruthy();
   });
 
+  it("searches titles from the search bar and keeps the search in ?q=", async () => {
+    const user = userEvent.setup();
+    const app = openTracker();
+    await screen.findByRole("list", { name: "Threads" });
+    const search = screen.getByRole("searchbox", { name: "Search threads" });
+
+    await user.type(search, "ROUTER");
+    expect(rowTitles(screen.getByRole("list", { name: "Threads" }))).toEqual(["Pick a router"]);
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ q: "ROUTER" }));
+    // The search has its own bar, so the filter badge does not count it.
+    expect(screen.getByRole("button", { name: "Filter threads" })).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    expect(search).toHaveValue("");
+    expect(rowTitles(screen.getByRole("list", { name: "Threads" }))).toHaveLength(4);
+    await waitFor(() => expect(app.router.state.location.search).toEqual({}));
+  });
+
+  it("fills the search bar from the URL and empties it when the filter is cleared", async () => {
+    const user = userEvent.setup();
+    openTracker("/tracker?q=nothing-matches");
+    const search = await screen.findByRole("searchbox", { name: "Search threads" });
+    expect(search).toHaveValue("nothing-matches");
+
+    await user.click(await screen.findByRole("button", { name: "Clear filter" }));
+    expect(await screen.findByRole("list", { name: "Threads" })).toBeTruthy();
+    expect(search).toHaveValue("");
+  });
+
   it("sorts by created from the sort menu", async () => {
     const user = userEvent.setup();
     openTracker();

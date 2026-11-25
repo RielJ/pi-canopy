@@ -8,15 +8,18 @@ import { GraphFilter } from "./graph-filter";
 /** Holds the filter the way the route does, and records every change. */
 function Harness({
   initial,
+  titleSearch,
   onChange,
 }: {
   initial: ThreadFilter;
+  titleSearch?: boolean;
   onChange(filter: ThreadFilter): void;
 }) {
   const [filter, setFilter] = useState(initial);
   return (
     <GraphFilter
       filter={filter}
+      titleSearch={titleSearch}
       onChange={(next) => {
         setFilter(next);
         onChange(next);
@@ -25,9 +28,9 @@ function Harness({
   );
 }
 
-function setup(initial: ThreadFilter = {}) {
+function setup(initial: ThreadFilter = {}, titleSearch?: boolean) {
   const onChange = vi.fn<(filter: ThreadFilter) => void>();
-  render(<Harness initial={initial} onChange={onChange} />);
+  render(<Harness initial={initial} titleSearch={titleSearch} onChange={onChange} />);
   return { user: userEvent.setup(), onChange, last: () => onChange.mock.lastCall?.[0] };
 }
 
@@ -62,5 +65,14 @@ describe("GraphFilter", () => {
     expect(screen.getByLabelText("Search titles")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Filter threads" })).toBeInTheDocument();
+  });
+
+  it("leaves the search to the page's own search bar when titleSearch is off", async () => {
+    const { user, last } = setup({ q: "sync", status: ["done"] }, false);
+    await user.click(screen.getByRole("button", { name: "Filter threads, 1 active" }));
+    expect(screen.queryByLabelText("Search titles")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(last()).toEqual({ q: "sync" });
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
   });
 });

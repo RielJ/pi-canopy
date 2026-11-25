@@ -34,14 +34,20 @@ function pick<T extends string>(all: readonly T[], values: readonly string[]): T
 export function GraphFilter({
   filter,
   tags = NO_TAGS,
+  titleSearch = true,
   onChange,
 }: {
   filter: ThreadFilter;
   /** Tags to offer (FR-11a), sorted. Selected tags stay listed even when no thread has them. */
   tags?: readonly string[];
+  /**
+   * Show the title search inside the popover. Off when the page has its own search bar: the badge
+   * and Clear then leave the search alone.
+   */
+  titleSearch?: boolean;
   onChange(filter: ThreadFilter): void;
 }) {
-  const count = activeFilterCount(filter);
+  const count = activeFilterCount(titleSearch ? filter : { ...filter, q: undefined });
   const label = count === 0 ? "Filter threads" : `Filter threads, ${count} active`;
   return (
     <Popover>
@@ -71,7 +77,13 @@ export function GraphFilter({
         collisionPadding={12}
         className="flex max-h-(--radix-popover-content-available-height) w-[min(22rem,calc(100vw-1.5rem))] flex-col gap-4 overflow-y-auto"
       >
-        <FilterForm filter={filter} tags={tags} onChange={onChange} />
+        <FilterForm
+          filter={filter}
+          tags={tags}
+          titleSearch={titleSearch}
+          count={count}
+          onChange={onChange}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -80,10 +92,15 @@ export function GraphFilter({
 function FilterForm({
   filter,
   tags,
+  titleSearch,
+  count,
   onChange,
 }: {
   filter: ThreadFilter;
   tags: readonly string[];
+  titleSearch: boolean;
+  /** Active controls this form can clear. */
+  count: number;
   onChange(filter: ThreadFilter): void;
 }) {
   const ids = useId();
@@ -97,20 +114,22 @@ function FilterForm({
 
   return (
     <>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${ids}-q`}>Search titles</Label>
-        <Input
-          id={`${ids}-q`}
-          type="search"
-          value={query}
-          placeholder="Words in the title"
-          autoComplete="off"
-          onChange={(event) => {
-            setQuery(event.target.value);
-            change({ q: event.target.value });
-          }}
-        />
-      </div>
+      {titleSearch ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${ids}-q`}>Search titles</Label>
+          <Input
+            id={`${ids}-q`}
+            type="search"
+            value={query}
+            placeholder="Words in the title"
+            autoComplete="off"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              change({ q: event.target.value });
+            }}
+          />
+        </div>
+      ) : null}
       <FilterGroup
         label="Status"
         values={status}
@@ -147,10 +166,10 @@ function FilterForm({
       <Button
         type="button"
         variant="outline"
-        disabled={activeFilterCount(filter) === 0}
+        disabled={count === 0}
         onClick={() => {
           setQuery("");
-          onChange(EMPTY);
+          onChange(titleSearch || filter.q === undefined ? EMPTY : { q: filter.q });
         }}
       >
         Clear
