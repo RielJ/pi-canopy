@@ -29,6 +29,7 @@ import type { DriverWake } from "@/features/improve/driver/driver-wake";
 import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
+import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
 import { createRestartFeature } from "@/features/restart/feature";
@@ -135,6 +136,8 @@ export function composeFeatures({
   /** For tests: the features they drive directly. */
   readonly threads: ThreadsFeature;
   readonly projects: ProjectsFeature;
+  /** The tracker's tasks (tracker spec FR-T*). */
+  readonly tasks: TasksFeature;
   /** The feature-merge service, read per call (it exists once `routes` built it). */
   readonly featureMerge: Pick<FeatureMerge, "idle" | "integrationConflict">;
   /** The driver auto-wake (FR-I8), once `routes` built it. */
@@ -227,6 +230,8 @@ export function composeFeatures({
     detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
   });
   const plans = createPlansFeature({ threads, projects, enabledExtensions });
+  // Tracker tasks (FR-T1–T8): per project; a taken task names its thread.
+  const tasks = createTasksFeature({ threads, projects });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).
@@ -242,6 +247,7 @@ export function composeFeatures({
     skills,
     extensions,
     plans,
+    tasks,
     featureMerge,
     // The driver wake's send hook wraps this feature's send route; `wrapRuntime` and `integration`
     // read the feature-merge service. Its build scheduler reads the project build limits.
@@ -256,7 +262,7 @@ export function composeFeatures({
       [projects.name],
     ),
     next,
-    createSyncFeature({ threads, next, projects, shortName: shortNameOf }),
+    createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
     createFilesFeature({ threads }),
     createImproveFeature({ threads, runs, projects, enabledExtensions }),
     // Install spec FR-1, FR-2: skills.sh and npm search.
@@ -292,6 +298,7 @@ export function composeFeatures({
     features,
     threads,
     projects,
+    tasks,
     featureMerge: {
       idle: () => featureMerge.service().idle(),
       integrationConflict: (nodeId) => featureMerge.service().integrationConflict(nodeId),
