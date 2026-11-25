@@ -6,8 +6,12 @@ import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 import { scopeGuard } from "../../scripts/vitest-scope-guard";
 
-/** The pi-canopy server (spec §5.4). Proxied in dev so the session cookie stays same-origin. */
-const SERVER_ORIGIN = "http://127.0.0.1:7420";
+/**
+ * The pi-canopy server (spec §5.4). Proxied in dev so the session cookie stays same-origin. Dev
+ * servers listen on 7421 (`just server`), so the released server on 7420 is never the target;
+ * `$PI_CANOPY_PORT` picks another.
+ */
+const SERVER_ORIGIN = `http://127.0.0.1:${process.env["PI_CANOPY_PORT"] || "7421"}`;
 
 /** Vite's default chunk-size warning threshold, in kB (1 kB = 1000 bytes, as Vite reports sizes). */
 const CHUNK_LIMIT_KB = 500;

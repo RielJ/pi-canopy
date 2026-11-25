@@ -16,6 +16,24 @@ import { z } from "zod";
  */
 export const DEFAULT_WEB_DIST_DIR = fileURLToPath(new URL("../../../web/dist", import.meta.url));
 
+/**
+ * `<release>/RELEASE`, resolved from this file like {@link DEFAULT_WEB_DIST_DIR}. `just release`
+ * writes it (`sha=`, `ref=`, `built=` lines); a working tree has none.
+ */
+const DEFAULT_RELEASE_FILE = fileURLToPath(new URL("../../../../RELEASE", import.meta.url));
+
+/** The `sha=` line of a `RELEASE` file, or null when there is no file (a working tree). */
+export async function readReleaseSha(file: string = DEFAULT_RELEASE_FILE): Promise<string | null> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return null;
+  }
+  const match = /^sha=(\S+)$/m.exec(text);
+  return match?.[1] ?? null;
+}
+
 export type ServerPaths = {
   /** `~/.local/share/pi-canopy`, or `$PI_CANOPY_DATA_DIR`. */
   readonly dataDir: string;

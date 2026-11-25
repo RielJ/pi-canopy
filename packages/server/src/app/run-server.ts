@@ -33,7 +33,7 @@ import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature"
 import { createModelTaskFieldsGenerator } from "@/features/tasks/task-fields";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
-import { createRestartFeature } from "@/features/restart/feature";
+import { createRestartFeature, restartSignalHandler } from "@/features/restart/feature";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { runningThreadRefs } from "@/features/restart/running-threads";
 import type { ProjectService } from "@/features/projects/project-service";
@@ -44,8 +44,9 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createModelTitleGenerator } from "@/features/threads/title/model-title";
 import { projectIdOf } from "@/features/threads/views/views";
-import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
+import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
 import { createServer } from "./create-server";
+import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
 import { requiring, type ServerFeature } from "./feature";
 import { modelsFeature, shortNameOf } from "./models-feature";
 
@@ -80,14 +81,34 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
-  // FR-29: POST /server/restart reuses the one graceful shutdown below and exits 75. Under
-  // `tsx watch` (`just server`) the touched restart file makes tsx rerun the server.
+  // One server per data dir: taken before the harness opens, released after it closes. Exit 1
+  // when another server holds it, which also ends the relaunch loop.
+  const release = await readReleaseSha();
+  const dataDirLock = await acquireDataDirLock({
+    dataDir: paths.dataDir,
+    port: network.port,
+    release,
+    onCompromised: ({ reacquired, error }) =>
+      reacquired
+        ? log.warn({ err: error }, "data dir lock was lost and taken again")
+        : log.error({ err: error }, "data dir lock was lost and could not be taken again"),
+  }).catch((error: unknown) => {
+    if (!(error instanceof DataDirLockedError)) throw error;
+    log.error(error.message);
+    process.exit(1);
+  });
+  log.info({ release: release ?? "working tree" }, "pi-canopy release");
+  // FR-29: POST /server/restart and SIGUSR2 (sent by `just release`) reuse the one graceful
+  // shutdown below and exit 75, after the tool calls in flight finish. Under `tsx watch`
+  // (`just server`) the touched restart file makes tsx rerun the server.
   const restart = createRestartTrigger({
     exit: (code) => {
       touchRestartFile();
       process.exit(code);
     },
+    log,
   });
+  process.on("SIGUSR2", restartSignalHandler({ trigger: restart, log }));
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
@@ -104,6 +125,7 @@ export async function runServer({
     else if (restart.requested()) log.info("restarting");
     else log.info({ signal }, "shutting down");
     await server.close();
+    await dataDirLock.release();
     restart.afterClose();
   });
   restart.attach(() => void grace.close());

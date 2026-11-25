@@ -2,6 +2,13 @@
 
 set shell := ["bash", "-uc"]
 
+# Recipes that run the working tree (server, dev, web, start) use their own data dir and port, so
+# they never share the released server's `~/.local/share/pi-canopy` and 7420 (`just canopy`). An
+# env var you set yourself still wins.
+dev_data_dir := env_var_or_default("PI_CANOPY_DATA_DIR", justfile_directory() / ".pi" / "dev-data")
+dev_port := env_var_or_default("PI_CANOPY_PORT", "7421")
+dev_env := "PI_CANOPY_DATA_DIR='" + dev_data_dir + "' PI_CANOPY_PORT='" + dev_port + "'"
+
 # List recipes.
 default:
     @just --list --unsorted
@@ -14,14 +21,15 @@ install:
 [parallel]
 dev: server web
 
-# Server only, in watch mode, on 127.0.0.1:7420. Prints a pairing link at startup. Reruns on code
-# edits and on a restart request from the app (scripts/watch-server.sh).
+# Server only, in watch mode, on 127.0.0.1:7421 against .pi/dev-data. Prints a pairing link at
+# startup. Reruns on code edits and on a restart request from the app (scripts/watch-server.sh).
 server:
-    scripts/watch-server.sh
+    {{dev_env}} scripts/watch-server.sh
 
-# Web dev server only, on 127.0.0.1:5173. Needs `just server` for live data.
+# Web dev server only, on 127.0.0.1:5173, proxying to the dev server on 7421. Needs `just server`
+# for live data.
 web:
-    pnpm --filter @pi-canopy/web dev
+    PI_CANOPY_PORT='{{dev_port}}' pnpm --filter @pi-canopy/web dev
 
 # Web app against mock API handlers (msw). No server needed.
 mock:
@@ -67,13 +75,26 @@ bench:
 build:
     pnpm --filter @pi-canopy/web build
 
-# Build the web app, then run the server once (no watch) on 127.0.0.1:7420. It serves the web
+# Build the web app, then run the server once (no watch) on 127.0.0.1:7421 against .pi/dev-data
+# (the released server is `just canopy`). It serves the web
 # app and prints a pairing link that opens on the same origin. NODE_ENV=production: the menu chip
 # says prod, and better-auth rate-limits its own /api/auth routes. A restart request from the app
 # (exit code 75) starts the server again; any other exit stops (scripts/relaunch.sh). `--dir`, not
 # `--filter`: a filtered (recursive) run turns every failing exit code into 1.
 start: build
-    NODE_ENV=production scripts/relaunch.sh pnpm --dir packages/server start
+    {{dev_env}} NODE_ENV=production scripts/relaunch.sh pnpm --dir packages/server start
+
+# Build a release of <ref> (a commit, default main) into ~/.local/share/pi-canopy/releases, point
+# `current` at it, and tell a running `just canopy` server to restart onto it once its tool calls
+# finish (scripts/release.sh). Rollback: `just release <older-sha>`.
+release ref="main":
+    scripts/release.sh '{{ref}}'
+
+# Run the current release on 127.0.0.1:7420 against ~/.local/share/pi-canopy, relaunching on a
+# restart request (scripts/run-release.sh). This is the copy to use day to day; the recipes above
+# run the working tree.
+canopy:
+    scripts/run-release.sh
 
 # `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
 # For verification only. Refuses your real HOME; set HOME to a throwaway directory whose
