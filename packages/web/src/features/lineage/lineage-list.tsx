@@ -2,7 +2,9 @@ import { Button } from "@/components/ui/button";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
+import { DriverLineage } from "./driver-lineage";
+import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import {
@@ -13,9 +15,6 @@ import {
 } from "lucide-react";
 import { useId, useMemo, type ReactNode } from "react";
 import { childrenOf, forkGroupOf, waitsOnOf, type Siblings } from "./lineage";
-
-export const LINK =
-  "rounded-sm underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
 
 export const DOT_TONE = {
   running: "bg-status-running",
@@ -195,6 +194,7 @@ export function GraphSection({
   rootId,
   threadId,
   path,
+  driver,
   side,
   onCollapse,
   className,
@@ -202,6 +202,8 @@ export function GraphSection({
   rootId: string;
   threadId: string;
   path: readonly GraphNode[];
+  /** An Improve driver: standalone, so the section shows its feature instead of a lineage. */
+  driver?: DriverView;
   side: "left" | "right";
   onCollapse: () => void;
   className?: string;
@@ -223,16 +225,28 @@ export function GraphSection({
             size="icon-sm"
             className="text-muted-foreground pointer-coarse:size-10"
           >
-            <Link
-              from="/p/$projectId"
-              to="/p/$projectId/r/$rootId"
-              params={{ rootId }}
-              search={{ focus: threadId }}
-              aria-label="Open in graph"
-              title="Open in graph"
-            >
-              <NetworkIcon />
-            </Link>
+            {driver === undefined ? (
+              <Link
+                from="/p/$projectId"
+                to="/p/$projectId/r/$rootId"
+                params={{ rootId }}
+                search={{ focus: threadId }}
+                aria-label="Open in graph"
+                title="Open in graph"
+              >
+                <NetworkIcon />
+              </Link>
+            ) : driver.featureRootId === undefined ? null : (
+              <Link
+                from="/p/$projectId"
+                to="/p/$projectId/r/$rootId"
+                params={{ rootId: driver.featureRootId }}
+                aria-label="Open the feature in the graph"
+                title="Open the feature in the graph"
+              >
+                <NetworkIcon />
+              </Link>
+            )}
           </Button>
           <Button
             type="button"
@@ -248,7 +262,11 @@ export function GraphSection({
         </span>
       </div>
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
-        <LineageList rootId={rootId} threadId={threadId} path={path} />
+        {driver === undefined ? (
+          <LineageList rootId={rootId} threadId={threadId} path={path} />
+        ) : (
+          <DriverLineage driver={driver} />
+        )}
       </div>
     </nav>
   );

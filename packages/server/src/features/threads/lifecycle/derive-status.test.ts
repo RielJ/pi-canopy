@@ -114,6 +114,10 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
       total: 3,
     });
   });
+  it("the Improve root's HEAD is never waiting, even with an open legacy group", () => {
+    const open = graph({ openGroup: { settled: 0, total: 2, splitting: false } });
+    expect(status({ kind: "head", system: "improve" }, {}, open)).toEqual({ kind: "idle" });
+  });
   it("Waiting on sibling: a dependency is not Done", () => {
     const g = graph({ threads: { a: doneDep, b: openDep } });
     expect(status({ dependsOn: ["a", "b"] }, {}, g)).toEqual({ kind: "waiting_on_sibling" });

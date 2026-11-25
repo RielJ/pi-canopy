@@ -31,6 +31,8 @@ function rowLabel({
   ].join(", ");
 }
 
+const NO_ROOTS: ReadonlySet<string> = new Set();
+
 /**
  * The graph as an indented list (W8, §8): the accessible alternative to the canvas, and the
  * default on phones. One link per thread, indented by depth. Up and Down move between rows,
@@ -40,19 +42,38 @@ function rowLabel({
 export function ThreadList({
   graph,
   filter,
+  hiddenRoots = NO_ROOTS,
   onClearFilter,
   onCreateRoot,
 }: {
   graph: GraphSync;
   filter: ThreadFilter;
+  /** Roots whose threads are left out (the Improve root, FR-I2). */
+  hiddenRoots?: ReadonlySet<string>;
   onClearFilter?: () => void;
   /** The empty list's action. */
   onCreateRoot?: () => void;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
-  const nodes = useGraphState(graph, (s) => s.nodes);
-  const edges = useGraphState(graph, (s) => s.edges);
+  const allNodes = useGraphState(graph, (s) => s.nodes);
+  const allEdges = useGraphState(graph, (s) => s.edges);
+  const nodes = useMemo(
+    () =>
+      hiddenRoots.size === 0
+        ? allNodes
+        : new Map([...allNodes].filter(([, node]) => !hiddenRoots.has(node.rootId))),
+    [allNodes, hiddenRoots],
+  );
+  const edges = useMemo(
+    () =>
+      hiddenRoots.size === 0
+        ? allEdges
+        : new Map(
+            [...allEdges].filter(([, edge]) => nodes.has(edge.source) && nodes.has(edge.target)),
+          ),
+    [allEdges, nodes, hiddenRoots],
+  );
   const rows = useMemo(() => threadListRows(nodes, edges.values(), filter), [nodes, edges, filter]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);

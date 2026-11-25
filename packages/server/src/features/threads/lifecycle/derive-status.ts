@@ -115,7 +115,9 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     const reason = runtime.completionFailure ?? runtime.lastRunFailure;
     return reason === null ? null : { kind: "failed", reason };
   },
-  waiting: ({ id, graph }) => {
+  waiting: ({ id, thread, graph }) => {
+    // Drivers are standalone: a group left on the Improve HEAD from before waits on nothing.
+    if (thread.kind === "head" && thread.system === "improve") return null;
     const group = graph.openForkGroup(id);
     // An empty group (a split that failed or has not proposed yet) waits on nothing: no "waiting 0/0".
     if (group === null || group.total === 0) return null;

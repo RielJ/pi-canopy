@@ -73,6 +73,11 @@ export type SideQuestInput = {
    * (`side-quest-briefs.ts`); with it no writer runs.
    */
   readonly brief?: string;
+  /**
+   * An Improve driver (loop factory FR-I2): the quest branches from the parent's anchor entry but
+   * joins no fork group, so the parent never waits on it and gets no synthesis from it.
+   */
+  readonly standalone?: boolean;
   /** The quest's skills, fixed at creation (FR-I4); without them the row has none. */
   readonly skills?: ThreadSkills;
   /**
@@ -139,7 +144,8 @@ export function branchRow(input: {
   parentId: string;
   kind: "fork" | "side_quest";
   title: string;
-  forkGroupId: string;
+  /** Null for a standalone quest, which joins no group. */
+  forkGroupId: string | null;
   anchorEntryId: string | null;
   brief: string | null;
   mode: ThreadMode;
@@ -191,9 +197,15 @@ export async function writeBranch(
     branchId: string;
     latestEntryId: EntryId;
     now: number;
-    row: (forkGroupId: string) => StoredThreadDoc;
+    /** Joins no fork group: the row gets `forkGroupId: null` and the parent's forks doc is untouched. */
+    standalone?: boolean;
+    row: (forkGroupId: string | null) => StoredThreadDoc;
   },
-): Promise<string> {
+): Promise<string | null> {
+  if (input.standalone === true) {
+    await tx.doc(ThreadDocs, input.branchId, input.row(null));
+    return null;
+  }
   const forks = await tx.doc(ForksDocs, input.parent.conversationId);
   const group = joinOpenGroup(forks, {
     parentId: input.parent.id,
@@ -321,6 +333,7 @@ export function createBranchService({
             branchId,
             latestEntryId: parent.latestEntryId,
             now: created,
+            standalone: input.standalone === true,
             row: (forkGroupId) => ({
               ...branchRow({
                 parent: parent.thread.doc,

@@ -12,12 +12,13 @@ import {
 import { errorMessage } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, NetworkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
+import { DriverLineage } from "./driver-lineage";
 import { DOT_TONE, ThreadLink } from "./lineage-list";
 import { useDismissedPulls, usePatchDependsOn, usePullSummary } from "./queries";
 
@@ -38,6 +39,7 @@ export function LineagePanel({
   rootId,
   threadId,
   path,
+  driver,
   pulledFrom,
   children,
 }: {
@@ -46,6 +48,8 @@ export function LineagePanel({
   threadId: string;
   /** Root → current thread, from the root graph topic. */
   path: readonly GraphNode[];
+  /** An Improve driver (FR-I2): standalone, so the panel shows its feature, not a lineage. */
+  driver?: DriverView;
   /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
   pulledFrom: readonly string[];
   children?: ReactNode;
@@ -57,7 +61,11 @@ export function LineagePanel({
       description="Where this thread sits in its root and what it waits on."
       anchor={children ?? "trigger"}
     >
-      <LineageBody rootId={rootId} threadId={threadId} path={path} pulledFrom={pulledFrom} />
+      {driver === undefined ? (
+        <LineageBody rootId={rootId} threadId={threadId} path={path} pulledFrom={pulledFrom} />
+      ) : (
+        <DriverLineage driver={driver} />
+      )}
     </ResponsivePanel>
   );
 }
