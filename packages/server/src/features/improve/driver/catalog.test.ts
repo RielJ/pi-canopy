@@ -94,6 +94,13 @@ describe("driverCatalog", () => {
     expect(section).toContain("pass launch_plan a brief");
     expect(section).toContain("the acceptance bar");
   });
+
+  it("tells the driver to file the bugs and questions it finds as tasks (tracker FR-I3)", () => {
+    const section = renderDriverSection({ skills: [], extensions: [] });
+    expect(section).toContain("search_tasks");
+    expect(section).toContain("file_task");
+    expect(section).toMatch(/bug.*question|question.*bug/s);
+  });
 });
 
 describe("readDriverCatalog", () => {

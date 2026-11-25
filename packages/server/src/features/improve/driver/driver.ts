@@ -32,6 +32,9 @@ export const DRIVER_INSTRUCTIONS = [
   "Markdown text that says what the feature is, the acceptance bar (when it is done), and the",
   "constraints every node must respect. It starts the feature's HEAD; write it from the",
   "discussion, not from the node list. When every part has shipped, call propose_complete.",
+  "You hold the feature's task on the Tracker. When you find a bug, or a question that needs a",
+  "decision and is outside this feature, call search_tasks first; if nothing matches, file it",
+  "with file_task (kind bug or question) so it is not lost, and keep driving the feature.",
 ].join("\n");
 
 /**
