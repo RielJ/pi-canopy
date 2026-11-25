@@ -84,6 +84,18 @@ build:
 start: build
     {{dev_env}} NODE_ENV=production scripts/relaunch.sh pnpm --dir packages/server start
 
+# Build a release of <ref> (a commit, default main) into ~/.local/share/pi-canopy/releases, point
+# `current` at it, and tell a running `just canopy` server to restart onto it once its tool calls
+# finish (scripts/release.sh). Rollback: `just release <older-sha>`.
+release ref="main":
+    scripts/release.sh '{{ref}}'
+
+# Run the current release on 127.0.0.1:7420 against ~/.local/share/pi-canopy, relaunching on a
+# restart request (scripts/run-release.sh). This is the copy to use day to day; the recipes above
+# run the working tree.
+canopy:
+    scripts/run-release.sh
+
 # `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
 # For verification only. Refuses your real HOME; set HOME to a throwaway directory whose
 # ~/.pi/agent/settings.json names faux / faux-1 (see .agents/skills/verify-pi-canopy).

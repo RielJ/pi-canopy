@@ -96,7 +96,7 @@ export async function runServer({
     log.error(error.message);
     process.exit(1);
   });
-  log.info({ release: release ?? "working tree", pid: process.pid }, "pi-canopy release");
+  log.info({ release: release ?? "working tree" }, "pi-canopy release");
   // FR-29: POST /server/restart reuses the one graceful shutdown below and exits 75. Under
   // `tsx watch` (`just server`) the touched restart file makes tsx rerun the server.
   const restart = createRestartTrigger({
