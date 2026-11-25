@@ -1,0 +1,27 @@
+import type { DriverView } from "@pi-canopy/shared/api/views";
+import { Link } from "@tanstack/react-router";
+import { LINK } from "./link-style";
+
+/**
+ * FR-I2: an Improve driver is a standalone discussion, so it has no Ancestors, Siblings or Waits
+ * on. Before Launch it says so; after, it links to the feature root's graph.
+ */
+export function DriverLineage({ driver }: { driver: DriverView }) {
+  const featureRootId = driver.featureRootId;
+  return (
+    <section aria-label="Feature" className="flex flex-col gap-1 px-2 text-[0.8125rem]">
+      {featureRootId === undefined ? (
+        <p className="text-muted-foreground">Not launched yet</p>
+      ) : (
+        <Link
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId"
+          params={{ rootId: featureRootId }}
+          className={LINK}
+        >
+          Open the feature in the graph
+        </Link>
+      )}
+    </section>
+  );
+}

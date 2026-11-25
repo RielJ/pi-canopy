@@ -81,6 +81,16 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
   const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
+  // FR-I2: the Improve root is a chat space, never a graph. Its threads are no nodes and it is
+  // no entry in the root picker.
+  const graphRoots = useMemo(
+    () => roots.data?.filter((root) => root.system !== "improve"),
+    [roots.data],
+  );
+  const hiddenRoots = useMemo(
+    () => new Set(roots.data?.filter((root) => root.system === "improve").map((root) => root.id)),
+    [roots.data],
+  );
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&
@@ -133,7 +143,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
       <h1 className="sr-only">Graph</h1>
       <GraphToolbar
         rootId={rootId}
-        roots={roots.data}
+        roots={graphRoots}
         currentRootTitle={headTitle}
         rootMissing={rootMissing}
         onSelectRoot={showRoot}
@@ -157,6 +167,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
           <ThreadList
             graph={graph}
             filter={filter}
+            hiddenRoots={hiddenRoots}
             onClearFilter={() => setFilter({})}
             onCreateRoot={createRoot}
           />
@@ -167,6 +178,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
               key={graph.key}
               graph={graph}
               filter={filter}
+              hiddenRoots={hiddenRoots}
               onClearFilter={() => setFilter({})}
               onCreateRoot={createRoot}
               focus={focus}
@@ -188,6 +200,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
 }
 
 const NO_FILTER: ThreadFilter = {};
+const NO_ROOTS: ReadonlySet<string> = new Set();
 /** W8: below this width the list is the default view. */
 const PHONE_QUERY = "(max-width: 640px)";
 
@@ -197,6 +210,7 @@ type Layout = LayoutResult & { readonly edges: ThreadFlowEdge[] };
 export function GraphCanvas({
   graph,
   filter = NO_FILTER,
+  hiddenRoots = NO_ROOTS,
   onClearFilter,
   onCreateRoot,
   focus,
@@ -207,6 +221,8 @@ export function GraphCanvas({
   graph: GraphSync;
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
   filter?: ThreadFilter;
+  /** Roots whose threads are left out of the layout (the Improve root). */
+  hiddenRoots?: ReadonlySet<string>;
   onClearFilter?: () => void;
   /** The empty graph's action. */
   onCreateRoot?: () => void;
@@ -237,9 +253,11 @@ export function GraphCanvas({
     let current = true;
     const state = graph.store.getState();
     const keep = keptThreadIds(state.nodes, { hideSettled });
-    const nodes = [...state.nodes.values()].filter((node) => keep?.has(node.id) ?? true);
+    const shown = (id: string) =>
+      (keep?.has(id) ?? true) && !hiddenRoots.has(state.nodes.get(id)?.rootId ?? "");
+    const nodes = [...state.nodes.values()].filter((node) => shown(node.id));
     const edges = [...state.edges.values()].filter(
-      (edge) => (keep?.has(edge.source) ?? true) && (keep?.has(edge.target) ?? true),
+      (edge) => shown(edge.source) && shown(edge.target),
     );
     const flowEdges = edges.map((edge): ThreadFlowEdge => ({
       id: edge.id,
@@ -260,7 +278,7 @@ export function GraphCanvas({
       current = false;
     };
     // `kept` is read through `keep`; it is here so a change to the kept set reruns the layout.
-  }, [graph, loaded, topology, hideSettled, kept]);
+  }, [graph, loaded, topology, hideSettled, kept, hiddenRoots]);
 
   if (error !== undefined) {
     return (

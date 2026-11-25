@@ -208,6 +208,7 @@ function ChatBody({
                 rootId={rootId}
                 threadId={threadId}
                 path={path}
+                driver={thread?.driver}
                 side={side}
                 onCollapse={() => onGraphOpenChange(false)}
                 className={className}
@@ -251,6 +252,7 @@ function ChatBody({
                       rootId={rootId}
                       threadId={threadId}
                       path={path}
+                      driver={thread?.driver}
                       pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
                     >
                       {graphShown ? undefined : (

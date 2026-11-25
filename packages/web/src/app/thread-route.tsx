@@ -1,4 +1,5 @@
 import { ChatPage } from "@/features/chat/chat-page";
+import { ImproveRedirect } from "@/features/improve/improve-redirect";
 import { getRouteApi } from "@tanstack/react-router";
 
 const route = getRouteApi("/app/p/$projectId/r/$rootId/t/$threadId");
@@ -8,6 +9,10 @@ const route = getRouteApi("/app/p/$projectId/r/$rootId/t/$threadId");
  * virtual list, which the sign-in screen and the chat list never need.
  */
 export function ThreadRoute() {
-  const { threadId } = route.useParams();
-  return <ChatPage threadId={threadId} />;
+  const { rootId, threadId } = route.useParams();
+  return (
+    <ImproveRedirect rootId={rootId} threadId={threadId}>
+      <ChatPage threadId={threadId} />
+    </ImproveRedirect>
+  );
 }
