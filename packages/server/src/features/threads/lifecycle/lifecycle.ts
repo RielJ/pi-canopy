@@ -38,6 +38,7 @@ import {
   type SynthesisEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
+import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { branchesToCancel, shouldSettle } from "../forks/fork-groups";
 import {
   type CompletionFailureDoc,
@@ -342,6 +343,13 @@ export async function reopenInTx(
   }
   row.lifecycle = "active";
   row.reopenRequestId = input.requestId;
+  // FR-T4: the task this branch took opens again with it.
+  await taskFollowsThreadInTx(tx, {
+    threadId: input.threadId,
+    taskId: row.taskId,
+    event: "reopened",
+    now: Date.now(),
+  });
   if (group.state === "settled") {
     group.state = "open";
     delete group.settledAt;
@@ -412,6 +420,13 @@ export async function completeInTx(
   }
   row.lifecycle = "completed";
   row.summary = input.summary;
+  // FR-T4: the task this branch took is Done with it.
+  await taskFollowsThreadInTx(tx, {
+    threadId: input.threadId,
+    taskId: row.taskId,
+    event: "completed",
+    now: input.deps.now,
+  });
   await endCompletion(tx, thread);
   await settleAfter(tx, input, row);
   return { kind: "changed" };
@@ -433,6 +448,13 @@ export async function dropInTx(
   }
   row.lifecycle = "dropped";
   row.dropReason = input.reason;
+  // FR-T4: the task this branch took is free to take again.
+  await taskFollowsThreadInTx(tx, {
+    threadId: input.threadId,
+    taskId: row.taskId,
+    event: "dropped",
+    now: input.deps.now,
+  });
   await endCompletion(tx, thread);
   await settleAfter(tx, input, row);
   return { kind: "changed" };
@@ -505,6 +527,12 @@ export async function cancelGroupInTx(
     if (thread === undefined || row === undefined) continue;
     row.lifecycle = "dropped";
     row.dropReason = CANCELLED_DROP_REASON;
+    await taskFollowsThreadInTx(tx, {
+      threadId: id,
+      taskId: row.taskId,
+      event: "dropped",
+      now: Date.now(),
+    });
     await endCompletion(tx, thread);
   }
   group.state = "cancelled";
