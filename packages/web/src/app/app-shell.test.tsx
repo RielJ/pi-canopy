@@ -115,7 +115,8 @@ describe("the ⋯ menu (FR-U1)", () => {
     for (const label of ["Project", "Server", "Runs", "Queue", "Version", "Model"]) {
       expect(within(menu).getByText(label, { selector: "dt" })).toBeTruthy();
     }
-    expect(await within(menu).findByText("79027907")).toBeTruthy();
+    expect(await within(menu).findByText(/^7902790 · updated \d+ h ago$/)).toBeTruthy();
+    expect(await within(menu).findByText("Update to 0f3131e")).toBeTruthy();
     expect(within(menu).getByText(/^\d+ queued · \d+\/\d+$/)).toBeTruthy();
     const actions = within(menu).getByRole("navigation", { name: "Menu actions" });
     expect(
