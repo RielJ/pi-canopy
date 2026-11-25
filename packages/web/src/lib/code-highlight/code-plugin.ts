@@ -1,10 +1,13 @@
 /**
- * Code highlighting for transcripts (FR-30): `@streamdown/code` (Shiki), held back while a fence is
- * still streaming. Nothing of Shiki is in the main bundle: the plugin and Shiki's engine load on the
- * first closed fence, and each grammar and theme loads on first use, as its own chunk.
+ * Code highlighting for transcripts (FR-30), the file viewer and tool blocks, held back while a
+ * fence is still streaming. Languages with a tree-sitter grammar (see `tree-sitter/grammars.ts`) are
+ * coloured from their syntax tree; every other language goes to `@streamdown/code` (Shiki). Nothing
+ * of either is in the main bundle: runtimes, grammars and themes load on first use, as own chunks.
  */
 import type { CodeHighlighterPlugin, HighlightResult, ThemeInput } from "streamdown";
 import { CANOPY_DARK_THEME } from "./code-theme";
+import { treeSitterLanguage } from "./tree-sitter/grammars";
+import { treeSitter, type TreeSitterHighlighter } from "./tree-sitter/highlighter";
 
 /** Dark first-class (the app is dark); the light theme is what Shiki emits as the base colour. */
 const LIGHT_THEME = "github-light";
@@ -85,4 +88,63 @@ export function lazyCodePlugin(
   };
 }
 
-export const codePlugin: CodeHighlighterPlugin = holdUntilClosed(lazyCodePlugin());
+/** How many tree-sitter results to keep, so a remounted block or a re-opened file skips the parse. */
+const CACHE_SIZE = 48;
+
+/**
+ * `fallback`, except that a language tree-sitter has a grammar for is coloured by tree-sitter. While
+ * that grammar loads, `highlight()` returns null and hands the result to the callback. If it fails to
+ * load, the block goes to `fallback` instead, so the code still gets Shiki's colours.
+ */
+export function treeSitterFirst(
+  fallback: CodeHighlighterPlugin,
+  highlighter: TreeSitterHighlighter = treeSitter,
+): CodeHighlighterPlugin {
+  const cache = new Map<string, HighlightResult>();
+  const remember = (key: string, result: HighlightResult) => {
+    cache.set(key, result);
+    if (cache.size > CACHE_SIZE) {
+      const oldest = cache.keys().next();
+      if (oldest.done !== true) cache.delete(oldest.value);
+    }
+    return result;
+  };
+
+  return {
+    // streamdown types the name as the literal "shiki".
+    name: fallback.name,
+    type: fallback.type,
+    getThemes: () => fallback.getThemes(),
+    getSupportedLanguages: () => fallback.getSupportedLanguages(),
+    supportsLanguage: (language) =>
+      treeSitterLanguage(language) !== null || fallback.supportsLanguage(language),
+    highlight: (options, callback) => {
+      const language = treeSitterLanguage(options.language);
+      if (language === null) return fallback.highlight(options, callback);
+
+      const key = `${language}\0${options.code}`;
+      const cached = cache.get(key);
+      if (cached !== undefined) {
+        // Re-insert, so the map's order stays least recently used first.
+        cache.delete(key);
+        return remember(key, cached);
+      }
+      const now = highlighter.highlightNow(options.code, language);
+      if (now !== null) return remember(key, now);
+
+      highlighter.ready(language).then(
+        () => {
+          const result = highlighter.highlightNow(options.code, language);
+          if (result !== null) callback?.(remember(key, result));
+        },
+        () => {
+          const result = fallback.highlight(options, callback);
+          if (result !== null) callback?.(result);
+        },
+      );
+      return null;
+    },
+  };
+}
+
+export const codePlugin: CodeHighlighterPlugin = holdUntilClosed(treeSitterFirst(lazyCodePlugin()));
