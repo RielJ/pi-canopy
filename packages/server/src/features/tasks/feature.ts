@@ -4,6 +4,7 @@
  * `projects` (tasks belong to a project). The store and service exist from `routes` on.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { defineExtension } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import {
   type AckResponse,
@@ -25,6 +26,10 @@ import {
   type TaskService,
 } from "./task-service";
 import { createTaskStore, type TaskStore } from "./task-store";
+import { createTaskTools } from "./task-tools";
+
+/** The extension with the agent's task tools (FR-A1–A4), on by default like `canopy-threads`. */
+export const TASKS_EXTENSION = "canopy-tasks";
 
 const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
   result.success || result.error === undefined ? undefined : badRequest(result.error);
@@ -44,12 +49,19 @@ const STATUS = {
   cycle: 409,
   task_taken: 409,
   task_referenced: 409,
+  no_taken_task: 409,
 } as const satisfies Record<TaskFailure["code"], number>;
 
 export function failureResponse(failure: TaskFailure): Response {
   return apiErrorResponse({
     status: STATUS[failure.code],
-    code: failure.code === "unknown_task" ? "not_found" : failure.code,
+    // Tool-only codes have no HTTP name: no route returns them, but map them to a known one.
+    code:
+      failure.code === "unknown_task"
+        ? "not_found"
+        : failure.code === "no_taken_task"
+          ? "conflict"
+          : failure.code,
     message: failure.message,
   });
 }
@@ -70,6 +82,14 @@ export function createTasksFeature({
     requires: ["threads", "projects"],
     service: service.get,
     store: store.get,
+    harness: () => ({
+      extensions: [
+        defineExtension({
+          name: TASKS_EXTENSION,
+          tools: createTaskTools({ service: service.get, projection: threads.projection }),
+        }),
+      ],
+    }),
     routes({ api, harness, log }) {
       const built = createTaskStore({ harness, context: BACKGROUND_CONTEXT, log });
       stopStore = built.stop;

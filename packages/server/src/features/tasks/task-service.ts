@@ -17,8 +17,10 @@ import { TaskSchema } from "@pi-canopy/shared/tasks/task";
 import {
   findBlockerCycle,
   findDuplicateTasks,
+  matchesTaskQuery,
   slugifyTaskTitle,
 } from "@pi-canopy/shared/tasks/task-graph";
+import { MAX_SEARCH_TASKS_RESULTS } from "@pi-canopy/shared/tasks/task-tools";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { firstLineTitle } from "@/features/threads/first-line-title";
 import { ThreadDocs } from "@/features/threads/thread-docs";
@@ -32,7 +34,8 @@ export type TaskErrorCode =
   | "cycle"
   | "task_taken"
   | "task_referenced"
-  | "unknown_task";
+  | "unknown_task"
+  | "no_taken_task";
 
 export type TaskFailure = {
   readonly kind: "error";
@@ -98,6 +101,22 @@ export type TaskService = {
    * one commit. `task_taken` names the thread holding it.
    */
   takeTask(input: { taskId: string; threadId: string }): Promise<TaskResult>;
+  /**
+   * `search_tasks` (FR-A1): open tasks of `projectId` only, most unblocks first, then newest, at
+   * most `MAX_SEARCH_TASKS_RESULTS`.
+   */
+  search(input: {
+    projectId: string;
+    query?: string | undefined;
+    kind?: TaskKind | undefined;
+    state?: "ready" | "taken" | "waiting" | undefined;
+  }): TaskRow[];
+  /** `update_task` (FR-A4): edits the task `threadId` has taken, else `no_taken_task`. */
+  updateTaken(input: {
+    requestId: string;
+    threadId: string;
+    edit: Pick<TaskEdit, "body" | "kind" | "tags">;
+  }): Promise<TaskResult>;
 };
 
 type TagList = Task["tags"];
@@ -421,6 +440,30 @@ export function createTaskService({
         });
         return rowOf(taskId);
       });
+    },
+
+    search({ projectId, query, kind, state }) {
+      return store
+        .rows(projectId)
+        .filter(
+          (row) =>
+            row.closed === null &&
+            (kind === undefined || row.kind === kind) &&
+            (state === undefined || row.state === state) &&
+            (query === undefined || matchesTaskQuery(row, query)),
+        )
+        .sort((a, b) => b.unblocks - a.unblocks || b.createdAt - a.createdAt)
+        .slice(0, MAX_SEARCH_TASKS_RESULTS);
+    },
+
+    updateTaken({ requestId, threadId, edit }) {
+      const replay = replayed(requestId);
+      if (replay !== undefined) return Promise.resolve(rowOf(replay.taskId));
+      const task = store.takenBy(threadId);
+      if (task === undefined) {
+        return Promise.resolve(fail("no_taken_task", "This thread has not taken a task"));
+      }
+      return this.patch({ requestId, taskId: task.id, edit });
     },
   };
 }
