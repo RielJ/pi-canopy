@@ -1,0 +1,286 @@
+"""A streaming ETL pipeline: typed stages, async fan-out, retries and a tiny query DSL.
+
+Sample file for the polyglot demo. It uses as much modern Python as it can while still reading
+like real code: dataclasses, protocols, generics (PEP 695), pattern matching, async generators,
+context managers, decorators, f-strings, walrus, descriptors and enums.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import csv
+import functools
+import io
+import json
+import logging
+import re
+import time
+from collections import Counter, defaultdict
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from enum import Enum, auto
+from pathlib import Path
+from typing import Any, ClassVar, Final, Literal, Protocol, Self, TypedDict, overload
+
+log = logging.getLogger(__name__)
+
+MAX_BATCH: Final = 1_000
+ISO_DATE = re.compile(r"^(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})(?:T(?P<time>[\d:.]+))?Z?$")
+
+
+# ── Records ──────────────────────────────────────────────────────────────────────────────
+
+
+class Severity(Enum):
+    DEBUG = auto()
+    INFO = auto()
+    WARNING = auto()
+    ERROR = auto()
+
+    @classmethod
+    def parse(cls, text: str) -> Self:
+        try:
+            return cls[text.strip().upper()]
+        except KeyError:
+            raise ValueError(f"unknown severity {text!r}") from None
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Severity):
+            return NotImplemented
+        return self.value < other.value
+
+
+class RawEvent(TypedDict, total=False):
+    ts: str
+    level: str
+    service: str
+    message: str
+    tags: list[str]
+    latency_ms: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Event:
+    ts: datetime
+    severity: Severity
+    service: str
+    message: str
+    tags: frozenset[str] = frozenset()
+    latency: timedelta | None = None
+
+    @property
+    def is_slow(self) -> bool:
+        return self.latency is not None and self.latency > timedelta(milliseconds=500)
+
+    def with_tag(self, tag: str) -> Event:
+        return replace(self, tags=self.tags | {tag})
+
+
+# ── Stages ───────────────────────────────────────────────────────────────────────────────
+
+
+class Stage[In, Out](Protocol):
+    name: ClassVar[str]
+
+    def __call__(self, items: AsyncIterator[In]) -> AsyncIterator[Out]: ...
+
+
+def retry[**P, R](
+    attempts: int = 3, *, backoff: float = 0.1, on: tuple[type[BaseException], ...] = (OSError,)
+) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
+    """Retry an async function with exponential backoff."""
+
+    def decorate(fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+        @functools.wraps(fn)
+        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            for attempt in range(1, attempts + 1):
+                try:
+                    return await fn(*args, **kwargs)
+                except on as error:
+                    if attempt == attempts:
+                        raise
+                    delay = backoff * 2 ** (attempt - 1)
+                    log.warning("%s failed (%s), retry %d in %.2fs", fn.__name__, error, attempt, delay)
+                    await asyncio.sleep(delay)
+            raise AssertionError("unreachable")
+
+        return wrapper
+
+    return decorate
+
+
+def parse_timestamp(text: str) -> datetime:
+    if (match := ISO_DATE.match(text)) is None:
+        raise ValueError(f"not an ISO date: {text!r}")
+    parts = match.groupdict()
+    clock = parts["time"] or "00:00:00"
+    return datetime.fromisoformat(f"{parts['year']}-{parts['month']}-{parts['day']}T{clock}").replace(tzinfo=UTC)
+
+
+async def parse(lines: AsyncIterator[str]) -> AsyncIterator[Event]:
+    async for line in lines:
+        if not (line := line.strip()) or line.startswith("#"):
+            continue
+        try:
+            raw: RawEvent = json.loads(line)
+        except json.JSONDecodeError as error:
+            log.debug("skipping bad line at col %d: %s", error.colno, line[:40])
+            continue
+        match raw:
+            case {"ts": str(ts), "level": str(level), "service": str(service), "message": str(message)}:
+                latency = raw.get("latency_ms")
+                yield Event(
+                    ts=parse_timestamp(ts),
+                    severity=Severity.parse(level),
+                    service=service,
+                    message=message,
+                    tags=frozenset(raw.get("tags", [])),
+                    latency=timedelta(milliseconds=latency) if latency is not None else None,
+                )
+            case {"ts": _, **rest} if not rest:
+                log.debug("heartbeat")
+            case _:
+                log.debug("unrecognised shape: %s", sorted(raw))
+
+
+async def enrich(events: AsyncIterator[Event]) -> AsyncIterator[Event]:
+    async for event in events:
+        if event.is_slow:
+            event = event.with_tag("slow")
+        if event.severity >= Severity.ERROR:  # type: ignore[operator]
+            event = event.with_tag("page")
+        yield event
+
+
+async def batched[T](items: AsyncIterator[T], size: int = MAX_BATCH) -> AsyncIterator[list[T]]:
+    batch: list[T] = []
+    async for item in items:
+        batch.append(item)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+# ── Query DSL ────────────────────────────────────────────────────────────────────────────
+
+type Predicate = Callable[[Event], bool]
+
+
+@dataclass(frozen=True)
+class Query:
+    predicates: tuple[Predicate, ...] = ()
+
+    def where(self, predicate: Predicate) -> Query:
+        return Query(self.predicates + (predicate,))
+
+    def __and__(self, other: Query) -> Query:
+        return Query(self.predicates + other.predicates)
+
+    def __call__(self, event: Event) -> bool:
+        return all(p(event) for p in self.predicates)
+
+    @overload
+    @staticmethod
+    def field(name: Literal["service"], value: str) -> Query: ...
+    @overload
+    @staticmethod
+    def field(name: Literal["severity"], value: Severity) -> Query: ...
+    @staticmethod
+    def field(name: str, value: Any) -> Query:
+        return Query((lambda e: getattr(e, name) == value,))
+
+
+SLOW_ERRORS: Final = Query.field("severity", Severity.ERROR) & Query().where(lambda e: e.is_slow)
+
+
+# ── Sinks ────────────────────────────────────────────────────────────────────────────────
+
+
+class Sink(Protocol):
+    async def write(self, batch: list[Event]) -> None: ...
+
+
+@dataclass
+class CsvSink:
+    path: Path
+    _rows: int = field(default=0, init=False, repr=False)
+
+    async def write(self, batch: list[Event]) -> None:
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, quoting=csv.QUOTE_MINIMAL)
+        for e in batch:
+            latency = f"{e.latency.total_seconds() * 1e3:.1f}" if e.latency else ""
+            writer.writerow([e.ts.isoformat(), e.severity.name, e.service, e.message, latency, ";".join(sorted(e.tags))])
+        await asyncio.to_thread(self._append, buffer.getvalue())
+        self._rows += len(batch)
+
+    def _append(self, text: str) -> None:
+        with self.path.open("a", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+
+
+@dataclass
+class Stats:
+    by_service: Counter[str] = field(default_factory=Counter)
+    by_severity: defaultdict[Severity, int] = field(default_factory=lambda: defaultdict(int))
+    slowest: list[tuple[timedelta, str]] = field(default_factory=list)
+
+    def add(self, event: Event) -> None:
+        self.by_service[event.service] += 1
+        self.by_severity[event.severity] += 1
+        if event.latency is not None:
+            self.slowest = sorted([*self.slowest, (event.latency, event.message)], reverse=True)[:5]
+
+    def report(self) -> str:
+        width = max(map(len, self.by_service), default=0)
+        lines = [f"{name:<{width}} {count:>6,}" for name, count in self.by_service.most_common()]
+        lines += [f"{sev.name.lower():>8}: {n}" for sev, n in sorted(self.by_severity.items())]
+        return "\n".join(lines)
+
+
+# ── Running it ───────────────────────────────────────────────────────────────────────────
+
+
+@contextlib.asynccontextmanager
+async def timed(label: str) -> AsyncIterator[None]:
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        log.info("%s took %.3fs", label, time.perf_counter() - started)
+
+
+async def read_lines(path: Path) -> AsyncIterator[str]:
+    loop = asyncio.get_running_loop()
+    with path.open(encoding="utf-8") as handle:
+        while line := await loop.run_in_executor(None, handle.readline):
+            yield line
+
+
+@retry(attempts=4, on=(OSError, asyncio.TimeoutError))
+async def run(source: Path, sinks: Iterable[Sink], query: Query = Query()) -> Stats:
+    stats = Stats()
+    async with timed(f"pipeline {source.name}"), asyncio.TaskGroup() as group:
+        async for batch in batched(enrich(parse(read_lines(source)))):
+            kept = [e for e in batch if query(e)]
+            for event in kept:
+                stats.add(event)
+            for sink in sinks:
+                group.create_task(sink.write(kept))
+    return stats
+
+
+def summarize(stats: Mapping[str, int], *, top: int = 3) -> str:
+    ranked = sorted(stats.items(), key=lambda kv: (-kv[1], kv[0]))[:top]
+    return ", ".join(f"{name}={count}" for name, count in ranked) or "(empty)"
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s")
+    stats = asyncio.run(run(Path("events.jsonl"), [CsvSink(Path("out.csv"))], SLOW_ERRORS))
+    print(stats.report())
+    print(summarize(dict(stats.by_service)))

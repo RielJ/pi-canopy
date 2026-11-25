@@ -1,0 +1,470 @@
+/**
+ * A small job scheduler: priorities, retries, cancellation, cron-like schedules and typed events.
+ *
+ * Sample file for the polyglot demo. It packs in as much TypeScript syntax as it can while still
+ * reading like real code: generics, conditional and mapped types, template literal types,
+ * overloads, decorators, private fields, async generators, regexes and tagged templates.
+ */
+
+import { EventEmitter } from "node:events";
+import type { Readable } from "node:stream";
+
+// ─── Types ──────────────────────────────────────────────────────────────────────────────────
+
+export type Priority = "low" | "normal" | "high" | "critical";
+
+export const PRIORITY_WEIGHT = {
+  low: 1,
+  normal: 10,
+  high: 100,
+  critical: 1_000,
+} as const satisfies Record<Priority, number>;
+
+export type JobState =
+  | { kind: "queued"; since: number }
+  | { kind: "running"; startedAt: number; attempt: number }
+  | { kind: "succeeded"; finishedAt: number; result: unknown }
+  | { kind: "failed"; finishedAt: number; error: Error; attempts: number }
+  | { kind: "cancelled"; reason: string };
+
+type StateKind = JobState["kind"];
+type StateOf<K extends StateKind> = Extract<JobState, { kind: K }>;
+
+/** `"job:queued" | "job:running" | …`, one event name per state. */
+export type JobEventName = `job:${StateKind}`;
+
+type EventPayloads = {
+  [K in StateKind as `job:${K}`]: { id: JobId; state: StateOf<K> };
+} & {
+  "scheduler:idle": { at: number };
+  "scheduler:drained": { processed: number; failed: number };
+};
+
+declare const jobIdBrand: unique symbol;
+export type JobId = string & { readonly [jobIdBrand]: true };
+
+export interface JobSpec<TInput = unknown, TOutput = unknown> {
+  readonly name: string;
+  readonly priority?: Priority;
+  readonly maxAttempts?: number;
+  readonly timeoutMs?: number;
+  readonly schedule?: CronExpression;
+  run(input: TInput, ctx: JobContext): Promise<TOutput>;
+}
+
+export interface JobContext {
+  readonly id: JobId;
+  readonly attempt: number;
+  readonly signal: AbortSignal;
+  log(level: LogLevel, message: string, fields?: Readonly<Record<string, unknown>>): void;
+}
+
+type LogLevel = "debug" | "info" | "warn" | "error";
+
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends ReadonlyArray<infer U>
+    ? ReadonlyArray<DeepReadonly<U>>
+    : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
+type OutputOf<S> = S extends JobSpec<never, infer O> ? Awaited<O> : never;
+
+// ─── Cron expressions ───────────────────────────────────────────────────────────────────────
+
+type CronField = `${number}` | "*" | `*/${number}` | `${number}-${number}`;
+export type CronExpression = `${CronField} ${CronField} ${CronField} ${CronField} ${CronField}`;
+
+const CRON_FIELD = /^(?:\*(?:\/(?<step>\d+))?|(?<from>\d+)(?:-(?<to>\d+))?)$/u;
+const FIELD_RANGES = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12],
+  [0, 6],
+] as const;
+
+export function parseCron(expression: CronExpression): number[][] {
+  return expression.split(/\s+/).map((field, index) => {
+    const [min, max] = FIELD_RANGES[index] ?? [0, 0];
+    const match = CRON_FIELD.exec(field);
+    if (!match?.groups) throw new SyntaxError(`Bad cron field ${index}: "${field}"`);
+    const { step, from, to } = match.groups;
+    if (from !== undefined) {
+      const start = Number.parseInt(from, 10);
+      const end = to === undefined ? start : Number.parseInt(to, 10);
+      if (start < min || end > max || start > end) {
+        throw new RangeError(`Field ${index} out of range ${min}..${max}: ${field}`);
+      }
+      return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+    }
+    const every = step === undefined ? 1 : Number(step);
+    const values: number[] = [];
+    for (let value = min; value <= max; value += every) values.push(value);
+    return values;
+  });
+}
+
+export function nextRun(expression: CronExpression, after: Date): Date {
+  const [minutes, hours, days, months, weekdays] = parseCron(expression);
+  const candidate = new Date(after.getTime());
+  candidate.setSeconds(0, 0);
+  candidate.setMinutes(candidate.getMinutes() + 1);
+
+  // A year of minutes is the most we ever need to scan.
+  search: for (let guard = 0; guard < 527_040; guard++) {
+    const checks = [
+      [months, candidate.getMonth() + 1],
+      [days, candidate.getDate()],
+      [weekdays, candidate.getDay()],
+      [hours, candidate.getHours()],
+      [minutes, candidate.getMinutes()],
+    ] as const;
+    for (const [allowed, actual] of checks) {
+      if (!allowed?.includes(actual)) {
+        candidate.setMinutes(candidate.getMinutes() + 1);
+        continue search;
+      }
+    }
+    return candidate;
+  }
+  throw new Error(`No run within a year for "${expression}"`);
+}
+
+// ─── Decorators ─────────────────────────────────────────────────────────────────────────────
+
+function logged<This, Args extends unknown[], Return>(
+  target: (this: This, ...args: Args) => Return,
+  context: ClassMethodDecoratorContext<This, (this: This, ...args: Args) => Return>,
+) {
+  const name = String(context.name);
+  return function (this: This, ...args: Args): Return {
+    const started = performance.now();
+    try {
+      return target.call(this, ...args);
+    } finally {
+      const ms = (performance.now() - started).toFixed(2);
+      console.debug(`[scheduler] ${name} took ${ms}ms`);
+    }
+  };
+}
+
+// ─── Priority queue ─────────────────────────────────────────────────────────────────────────
+
+export class PriorityQueue<T> implements Iterable<T> {
+  readonly #heap: Array<{ item: T; rank: number; seq: number }> = [];
+  #seq = 0n;
+
+  constructor(private readonly compare: (a: number, b: number) => number = (a, b) => b - a) {}
+
+  get size(): number {
+    return this.#heap.length;
+  }
+
+  push(item: T, rank: number): this {
+    this.#heap.push({ item, rank, seq: Number(this.#seq++) });
+    this.#siftUp(this.#heap.length - 1);
+    return this;
+  }
+
+  pop(): T | undefined {
+    const top = this.#heap[0];
+    const last = this.#heap.pop();
+    if (top === undefined || last === undefined) return undefined;
+    if (this.#heap.length > 0) {
+      this.#heap[0] = last;
+      this.#siftDown(0);
+    }
+    return top.item;
+  }
+
+  *[Symbol.iterator](): Iterator<T> {
+    const copy = new PriorityQueue<T>(this.compare);
+    for (const entry of this.#heap) copy.push(entry.item, entry.rank);
+    for (let item = copy.pop(); item !== undefined; item = copy.pop()) yield item;
+  }
+
+  #before(i: number, j: number): boolean {
+    const a = this.#heap[i]!;
+    const b = this.#heap[j]!;
+    const order = this.compare(a.rank, b.rank);
+    return order < 0 || (order === 0 && a.seq < b.seq);
+  }
+
+  #siftUp(index: number): void {
+    let child = index;
+    while (child > 0) {
+      const parent = (child - 1) >>> 1;
+      if (!this.#before(child, parent)) break;
+      [this.#heap[child], this.#heap[parent]] = [this.#heap[parent]!, this.#heap[child]!];
+      child = parent;
+    }
+  }
+
+  #siftDown(index: number): void {
+    const { length } = this.#heap;
+    let parent = index;
+    for (;;) {
+      const left = 2 * parent + 1;
+      const right = left + 1;
+      let best = parent;
+      if (left < length && this.#before(left, best)) best = left;
+      if (right < length && this.#before(right, best)) best = right;
+      if (best === parent) return;
+      [this.#heap[parent], this.#heap[best]] = [this.#heap[best]!, this.#heap[parent]!];
+      parent = best;
+    }
+  }
+}
+
+// ─── Scheduler ──────────────────────────────────────────────────────────────────────────────
+
+interface Entry {
+  readonly id: JobId;
+  readonly spec: JobSpec<any, any>;
+  readonly input: unknown;
+  state: JobState;
+  controller: AbortController;
+}
+
+export class TimeoutError extends Error {
+  override readonly name = "TimeoutError";
+  constructor(readonly ms: number) {
+    super(`Timed out after ${ms} ms`);
+  }
+}
+
+export class Scheduler extends EventEmitter {
+  static readonly #defaults = { concurrency: 4, maxAttempts: 3, timeoutMs: 30_000 } as const;
+
+  readonly #queue = new PriorityQueue<Entry>();
+  readonly #entries = new Map<JobId, Entry>();
+  readonly #options: typeof Scheduler.#defaults;
+  #running = 0;
+  #processed = 0;
+  #failed = 0;
+
+  constructor(options: Partial<typeof Scheduler.#defaults> = {}) {
+    super({ captureRejections: true });
+    this.#options = { ...Scheduler.#defaults, ...options };
+  }
+
+  override on<E extends keyof EventPayloads>(
+    event: E,
+    listener: (payload: EventPayloads[E]) => void,
+  ): this {
+    return super.on(event, listener);
+  }
+
+  override emit<E extends keyof EventPayloads>(event: E, payload: EventPayloads[E]): boolean {
+    return super.emit(event, payload);
+  }
+
+  /** Queue a job. Overloads keep the input type tied to the spec. */
+  submit<S extends JobSpec<void, unknown>>(spec: S): JobId;
+  submit<I, S extends JobSpec<I, unknown>>(spec: S, input: I): JobId;
+  @logged
+  submit(spec: JobSpec<any, any>, input?: unknown): JobId {
+    const id = `${spec.name}-${crypto.randomUUID().slice(0, 8)}` as JobId;
+    const entry: Entry = {
+      id,
+      spec,
+      input,
+      state: { kind: "queued", since: Date.now() },
+      controller: new AbortController(),
+    };
+    this.#entries.set(id, entry);
+    this.#queue.push(entry, PRIORITY_WEIGHT[spec.priority ?? "normal"]);
+    this.emit("job:queued", { id, state: entry.state as StateOf<"queued"> });
+    queueMicrotask(() => this.#pump());
+    return id;
+  }
+
+  cancel(id: JobId, reason = "cancelled by caller"): boolean {
+    const entry = this.#entries.get(id);
+    if (entry === undefined) return false;
+    switch (entry.state.kind) {
+      case "queued":
+      case "running":
+        entry.controller.abort(new DOMException(reason, "AbortError"));
+        this.#transition(entry, { kind: "cancelled", reason });
+        return true;
+      case "succeeded":
+      case "failed":
+      case "cancelled":
+        return false;
+      default: {
+        const unreachable: never = entry.state;
+        throw new Error(`Unknown state ${JSON.stringify(unreachable)}`);
+      }
+    }
+  }
+
+  state(id: JobId): DeepReadonly<JobState> | undefined {
+    return this.#entries.get(id)?.state;
+  }
+
+  async result<S extends JobSpec>(id: JobId, _spec?: S): Promise<OutputOf<S>> {
+    const { promise, resolve, reject } = Promise.withResolvers<OutputOf<S>>();
+    const settle = ({ id: done, state }: { id: JobId; state: JobState }) => {
+      if (done !== id) return;
+      if (state.kind === "succeeded") resolve(state.result as OutputOf<S>);
+      else if (state.kind === "failed") reject(state.error);
+      else if (state.kind === "cancelled") reject(new Error(state.reason));
+    };
+    this.on("job:succeeded", settle).on("job:failed", settle).on("job:cancelled", settle);
+    try {
+      return await promise;
+    } finally {
+      this.off("job:succeeded", settle).off("job:failed", settle).off("job:cancelled", settle);
+    }
+  }
+
+  /** Every state change, as it happens, until the signal aborts. */
+  async *watch(signal?: AbortSignal): AsyncGenerator<{ id: JobId; state: JobState }, void> {
+    const buffer: Array<{ id: JobId; state: JobState }> = [];
+    let wake: (() => void) | undefined;
+    const push = (payload: { id: JobId; state: JobState }) => {
+      buffer.push(payload);
+      wake?.();
+    };
+    const names: JobEventName[] = ["job:queued", "job:running", "job:succeeded", "job:failed"];
+    for (const name of names) super.on(name, push);
+    try {
+      while (!signal?.aborted) {
+        while (buffer.length > 0) yield buffer.shift()!;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        });
+      }
+    } finally {
+      for (const name of names) super.off(name, push);
+    }
+  }
+
+  #pump(): void {
+    while (this.#running < this.#options.concurrency) {
+      const entry = this.#queue.pop();
+      if (entry === undefined) break;
+      if (entry.state.kind !== "queued") continue;
+      this.#running++;
+      void this.#execute(entry).finally(() => {
+        this.#running--;
+        this.#pump();
+      });
+    }
+    if (this.#running === 0 && this.#queue.size === 0) {
+      this.emit("scheduler:idle", { at: Date.now() });
+    }
+  }
+
+  async #execute(entry: Entry): Promise<void> {
+    const maxAttempts = entry.spec.maxAttempts ?? this.#options.maxAttempts;
+    const timeoutMs = entry.spec.timeoutMs ?? this.#options.timeoutMs;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (entry.controller.signal.aborted) return;
+      this.#transition(entry, { kind: "running", startedAt: Date.now(), attempt });
+      const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeoutMs)]);
+      try {
+        const result = await entry.spec.run(entry.input, {
+          id: entry.id,
+          attempt,
+          signal,
+          log: (level, message, fields = {}) =>
+            console[level === "debug" ? "log" : level](`[${entry.id}#${attempt}] ${message}`, fields),
+        });
+        this.#processed++;
+        this.#transition(entry, { kind: "succeeded", finishedAt: Date.now(), result });
+        return;
+      } catch (cause) {
+        const error =
+          cause instanceof DOMException && cause.name === "TimeoutError"
+            ? new TimeoutError(timeoutMs)
+            : cause instanceof Error
+              ? cause
+              : new Error(String(cause), { cause });
+        if (attempt === maxAttempts || entry.controller.signal.aborted) {
+          this.#failed++;
+          this.#transition(entry, {
+            kind: "failed",
+            finishedAt: Date.now(),
+            error,
+            attempts: attempt,
+          });
+          return;
+        }
+        await sleep(2 ** attempt * 100 + Math.random() * 50, entry.controller.signal);
+      }
+    }
+  }
+
+  #transition(entry: Entry, state: JobState): void {
+    entry.state = state;
+    this.emit(`job:${state.kind}`, { id: entry.id, state } as never);
+  }
+}
+
+// ─── Helpers ────────────────────────────────────────────────────────────────────────────────
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
+/** Tagged template that indents every interpolated line to match the template. */
+export function dedent(strings: TemplateStringsArray, ...values: unknown[]): string {
+  const raw = String.raw({ raw: strings }, ...values);
+  const indent = Math.min(
+    ...raw
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .map((line) => line.match(/^ */)?.[0].length ?? 0),
+  );
+  return raw.replace(new RegExp(`^ {${indent}}`, "gm"), "").trim();
+}
+
+export async function drain(stream: Readable): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  return Buffer.concat(chunks);
+}
+
+// ─── Usage ──────────────────────────────────────────────────────────────────────────────────
+
+const resize = {
+  name: "resize-image",
+  priority: "high",
+  maxAttempts: 5,
+  async run(input: { url: URL; widths: readonly number[] }, ctx) {
+    ctx.log("info", `resizing ${input.url.pathname}`, { widths: input.widths });
+    const response = await fetch(input.url, { signal: ctx.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    return input.widths.map((width) => ({ width, bytes: 0x1f_ff * width }));
+  },
+} satisfies JobSpec<{ url: URL; widths: readonly number[] }, Array<{ width: number; bytes: number }>>;
+
+if (import.meta.main) {
+  const scheduler = new Scheduler({ concurrency: 2 });
+  const id = scheduler.submit(resize, {
+    url: new URL("https://example.com/cat.png"),
+    widths: [320, 640, 1280],
+  });
+  const sizes = await scheduler.result(id, resize);
+  console.table(sizes);
+  console.log(dedent`
+    Done: ${sizes.length} sizes
+      next nightly run: ${nextRun("0 3 * * *", new Date()).toISOString()}
+  `);
+}

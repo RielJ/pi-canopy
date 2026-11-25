@@ -1,0 +1,346 @@
+// Package cache is a sharded, generic LRU cache with TTLs, singleflight loading and metrics.
+//
+// Sample file for the polyglot demo. It uses as much Go as it can while still reading like real
+// code: generics with constraints, struct tags, embedding, goroutines, channels, select,
+// context, sync primitives, iterators (range-over-func), errors.Join and table tests.
+package cache
+
+import (
+	"container/list"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/maphash"
+	"iter"
+	"log/slog"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// ErrNotFound is returned by a Loader when the key does not exist upstream.
+var ErrNotFound = errors.New("cache: not found")
+
+const (
+	defaultShards = 16
+	defaultTTL    = 5 * time.Minute
+	maxKeyLen     = 1 << 10
+)
+
+// Loader fetches a value the cache does not hold.
+type Loader[K comparable, V any] func(ctx context.Context, key K) (V, error)
+
+// Options configures a Cache. Zero values pick sensible defaults.
+type Options struct {
+	Capacity int           `json:"capacity"`
+	Shards   int           `json:"shards,omitempty"`
+	TTL      time.Duration `json:"ttl,omitempty"`
+	Logger   *slog.Logger  `json:"-"`
+}
+
+// Stats is a snapshot of the cache's counters.
+type Stats struct {
+	Hits      uint64  `json:"hits"`
+	Misses    uint64  `json:"misses"`
+	Evictions uint64  `json:"evictions"`
+	Loads     uint64  `json:"loads"`
+	HitRate   float64 `json:"hit_rate"`
+}
+
+func (s Stats) String() string {
+	return fmt.Sprintf("hits=%d misses=%d evictions=%d loads=%d hit_rate=%.1f%%",
+		s.Hits, s.Misses, s.Evictions, s.Loads, s.HitRate*100)
+}
+
+type entry[K comparable, V any] struct {
+	key     K
+	value   V
+	expires time.Time
+}
+
+type shard[K comparable, V any] struct {
+	sync.Mutex
+	capacity int
+	items    map[K]*list.Element
+	order    *list.List
+}
+
+type call[V any] struct {
+	wg  sync.WaitGroup
+	val V
+	err error
+}
+
+// Cache is safe for concurrent use.
+type Cache[K comparable, V any] struct {
+	shards []*shard[K, V]
+	seed   maphash.Seed
+	ttl    time.Duration
+	load   Loader[K, V]
+	log    *slog.Logger
+
+	inflightMu sync.Mutex
+	inflight   map[K]*call[V]
+
+	hits, misses, evictions, loads atomic.Uint64
+	closed                         chan struct{}
+	closeOnce                      sync.Once
+}
+
+// New builds a cache and starts its janitor goroutine. Call Close to stop it.
+func New[K comparable, V any](opts Options, load Loader[K, V]) (*Cache[K, V], error) {
+	var errs []error
+	if opts.Capacity <= 0 {
+		errs = append(errs, fmt.Errorf("capacity must be positive, got %d", opts.Capacity))
+	}
+	if load == nil {
+		errs = append(errs, errors.New("loader is required"))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("cache.New: %w", err)
+	}
+
+	shards := cmpOr(opts.Shards, defaultShards)
+	c := &Cache[K, V]{
+		shards:   make([]*shard[K, V], shards),
+		seed:     maphash.MakeSeed(),
+		ttl:      cmpOr(opts.TTL, defaultTTL),
+		load:     load,
+		log:      cmpOr(opts.Logger, slog.Default()),
+		inflight: make(map[K]*call[V]),
+		closed:   make(chan struct{}),
+	}
+	per := max(1, opts.Capacity/shards)
+	for i := range c.shards {
+		c.shards[i] = &shard[K, V]{capacity: per, items: make(map[K]*list.Element), order: list.New()}
+	}
+	go c.janitor(c.ttl / 2)
+	runtime.SetFinalizer(c, func(c *Cache[K, V]) { c.Close() })
+	return c, nil
+}
+
+func cmpOr[T comparable](value, fallback T) T {
+	var zero T
+	if value == zero {
+		return fallback
+	}
+	return value
+}
+
+func (c *Cache[K, V]) shardFor(key K) *shard[K, V] {
+	h := maphash.Comparable(c.seed, key)
+	return c.shards[h%uint64(len(c.shards))]
+}
+
+// Get returns the cached value, loading it once if several callers miss at the same time.
+func (c *Cache[K, V]) Get(ctx context.Context, key K) (V, error) {
+	if v, ok := c.peek(key); ok {
+		c.hits.Add(1)
+		return v, nil
+	}
+	c.misses.Add(1)
+
+	c.inflightMu.Lock()
+	if existing, ok := c.inflight[key]; ok {
+		c.inflightMu.Unlock()
+		existing.wg.Wait()
+		return existing.val, existing.err
+	}
+	cl := &call[V]{}
+	cl.wg.Add(1)
+	c.inflight[key] = cl
+	c.inflightMu.Unlock()
+
+	defer func() {
+		if r := recover(); r != nil {
+			cl.err = fmt.Errorf("cache: loader panicked: %v", r)
+		}
+		cl.wg.Done()
+		c.inflightMu.Lock()
+		delete(c.inflight, key)
+		c.inflightMu.Unlock()
+	}()
+
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	c.loads.Add(1)
+	cl.val, cl.err = c.load(ctx, key)
+	switch {
+	case errors.Is(cl.err, ErrNotFound):
+		c.log.DebugContext(ctx, "miss upstream", "key", key)
+	case cl.err != nil:
+		c.log.WarnContext(ctx, "load failed", slog.Any("key", key), slog.String("err", cl.err.Error()))
+	default:
+		c.Set(key, cl.val)
+	}
+	return cl.val, cl.err
+}
+
+func (c *Cache[K, V]) peek(key K) (v V, ok bool) {
+	s := c.shardFor(key)
+	s.Lock()
+	defer s.Unlock()
+	el, found := s.items[key]
+	if !found {
+		return v, false
+	}
+	e := el.Value.(*entry[K, V])
+	if time.Now().After(e.expires) {
+		s.order.Remove(el)
+		delete(s.items, key)
+		return v, false
+	}
+	s.order.MoveToFront(el)
+	return e.value, true
+}
+
+// Set stores a value, evicting the least recently used entry when the shard is full.
+func (c *Cache[K, V]) Set(key K, value V) {
+	s := c.shardFor(key)
+	s.Lock()
+	defer s.Unlock()
+	if el, ok := s.items[key]; ok {
+		e := el.Value.(*entry[K, V])
+		e.value, e.expires = value, time.Now().Add(c.ttl)
+		s.order.MoveToFront(el)
+		return
+	}
+	s.items[key] = s.order.PushFront(&entry[K, V]{key: key, value: value, expires: time.Now().Add(c.ttl)})
+	for s.order.Len() > s.capacity {
+		oldest := s.order.Back()
+		s.order.Remove(oldest)
+		delete(s.items, oldest.Value.(*entry[K, V]).key)
+		c.evictions.Add(1)
+	}
+}
+
+// All yields every live entry. Each shard is locked only while it is copied.
+func (c *Cache[K, V]) All() iter.Seq2[K, V] {
+	return func(yield func(K, V) bool) {
+		now := time.Now()
+		for _, s := range c.shards {
+			s.Lock()
+			snapshot := make([]*entry[K, V], 0, s.order.Len())
+			for el := s.order.Front(); el != nil; el = el.Next() {
+				snapshot = append(snapshot, el.Value.(*entry[K, V]))
+			}
+			s.Unlock()
+			for _, e := range snapshot {
+				if e.expires.After(now) && !yield(e.key, e.value) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func (c *Cache[K, V]) janitor(every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-c.closed:
+			return
+		case now := <-ticker.C:
+			removed := 0
+			for _, s := range c.shards {
+				s.Lock()
+				for el := s.order.Back(); el != nil; {
+					prev := el.Prev()
+					if e := el.Value.(*entry[K, V]); now.After(e.expires) {
+						s.order.Remove(el)
+						delete(s.items, e.key)
+						removed++
+					}
+					el = prev
+				}
+				s.Unlock()
+			}
+			if removed > 0 {
+				c.log.Debug("janitor swept", "removed", removed)
+			}
+		}
+	}
+}
+
+// Stats returns a snapshot of the counters.
+func (c *Cache[K, V]) Stats() Stats {
+	hits, misses := c.hits.Load(), c.misses.Load()
+	rate := 0.0
+	if total := hits + misses; total > 0 {
+		rate = float64(hits) / float64(total)
+	}
+	return Stats{Hits: hits, Misses: misses, Evictions: c.evictions.Load(), Loads: c.loads.Load(), HitRate: rate}
+}
+
+// MarshalJSON lets a cache be dumped straight into a debug endpoint.
+func (c *Cache[K, V]) MarshalJSON() ([]byte, error) {
+	var b strings.Builder
+	b.WriteString(`{"stats":`)
+	stats, err := json.Marshal(c.Stats())
+	if err != nil {
+		return nil, err
+	}
+	b.Write(stats)
+	b.WriteString(`,"keys":[`)
+	first := true
+	for key := range c.All() {
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		k, _ := json.Marshal(key)
+		b.Write(k)
+	}
+	b.WriteString("]}")
+	return []byte(b.String()), nil
+}
+
+// Close stops the janitor. It is safe to call more than once.
+func (c *Cache[K, V]) Close() {
+	c.closeOnce.Do(func() { close(c.closed) })
+}
+
+// Example wires a cache in front of a slow lookup and fans out concurrent reads.
+func Example() {
+	users, err := New(Options{Capacity: 1_000, TTL: 30 * time.Second},
+		func(ctx context.Context, id int) (string, error) {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+			if id < 0 || id > maxKeyLen {
+				return "", fmt.Errorf("user %d: %w", id, ErrNotFound)
+			}
+			return fmt.Sprintf("user-%03d", id), nil
+		})
+	if err != nil {
+		panic(err)
+	}
+	defer users.Close()
+
+	var wg sync.WaitGroup
+	results := make(chan string, 8)
+	for i := range 8 {
+		wg.Go(func() {
+			name, err := users.Get(context.Background(), i%3)
+			if err != nil {
+				results <- "error: " + err.Error()
+				return
+			}
+			results <- name
+		})
+	}
+	go func() { wg.Wait(); close(results) }()
+
+	seen := map[string]int{}
+	for name := range results {
+		seen[name]++
+	}
+	fmt.Println(len(seen), users.Stats())
+	// Output: 3 hits=5 misses=3 evictions=0 loads=3 hit_rate=62.5%
+}

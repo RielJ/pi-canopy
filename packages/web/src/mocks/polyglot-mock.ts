@@ -8,6 +8,16 @@ import {
   userEntry,
   type WireAssistantPart,
 } from "./thread-fixtures";
+// Large samples live as plain text files so their code needs no escaping here.
+import BIG_GO from "./big-files/cache.go.txt?raw";
+import BIG_PY from "./big-files/pipeline.py.txt?raw";
+import BIG_TS from "./big-files/scheduler.ts.txt?raw";
+
+const BIG_PATHS = {
+  ts: "examples/big/scheduler.ts",
+  py: "examples/big/pipeline.py",
+  go: "examples/big/cache/cache.go",
+} as const;
 
 /** The polyglot root: `/r/polyglot`, one chat that edits TypeScript, Python and Go files. */
 export const POLYGLOT_ROOT_ID = "polyglot";
@@ -191,7 +201,40 @@ export const POLYGLOT_FILES: Record<string, string> = {
   "examples/go/retry/retry.go": GO_RETRY,
   "examples/ts/retry.ts": TS_RETRY,
   "examples/ts/main.ts": TS_MAIN_AFTER,
+  [BIG_PATHS.ts]: BIG_TS,
+  [BIG_PATHS.py]: BIG_PY,
+  [BIG_PATHS.go]: BIG_GO,
 };
+
+const BIG_ANSWER = `Three larger samples, each written to use as much of its language as it can:
+
+| File | Lines | What's inside |
+|---|---|---|
+| \`${BIG_PATHS.ts}\` | ${BIG_TS.split("\n").length} | Generics, conditional and mapped types, template literal types, overloads, a decorator, private \`#fields\`, an async generator, regexes, a tagged template |
+| \`${BIG_PATHS.py}\` | ${BIG_PY.split("\n").length} | PEP 695 generics, \`match\` with mapping patterns, dataclasses, protocols, async generators, a \`ParamSpec\` decorator, \`TaskGroup\`, f-string format specs |
+| \`${BIG_PATHS.go}\` | ${BIG_GO.split("\n").length} | Generic types with constraints, struct tags, embedding, goroutines, \`select\`, \`iter.Seq2\`, \`sync/atomic\`, \`errors.Join\`, raw strings |
+
+Click a path to open the whole file in the viewer. The \`read\` calls above hold the same text.
+
+The heart of each one:
+
+\`\`\`ts
+${excerpt(BIG_TS, "export class PriorityQueue", "  get size()")}\`\`\`
+
+\`\`\`python
+${excerpt(BIG_PY, "async def parse(", "async def enrich(")}\`\`\`
+
+\`\`\`go
+${excerpt(BIG_GO, "// Get returns", "func (c *Cache[K, V]) peek")}\`\`\``;
+
+/** The lines of `source` from the one starting with `from` up to (not including) `until`. */
+function excerpt(source: string, from: string, until: string): string {
+  const start = source.indexOf(from);
+  if (start === -1) return "";
+  const end = source.indexOf(until, start);
+  const stop = end === -1 ? source.length : end;
+  return source.slice(start, stop).trimEnd() + "\n";
+}
 
 const ANSWER = `Ported. \`examples/ts/retry.ts\` follows the Go version's shape: a permanent error stops at once, and an \`AbortSignal\` stands in for \`context.Context\`.
 
@@ -299,6 +342,17 @@ function transcript() {
         text: "ok  \texample.com/examples/go/retry\t0.412s\nok",
       }),
       assistantEntry(next(), assistantMessage({ content: [text(ANSWER)], usage: USAGE })),
+      userEntry(next(), "Show me much bigger files with complex code in all three languages."),
+      assistant([
+        text("Reading the three large samples."),
+        call("big-ts", "read", { path: BIG_PATHS.ts }),
+        call("big-py", "read", { path: BIG_PATHS.py }),
+        call("big-go", "read", { path: BIG_PATHS.go }),
+      ]),
+      toolResultEntry(next(), { toolCallId: "big-ts", toolName: "read", text: BIG_TS }),
+      toolResultEntry(next(), { toolCallId: "big-py", toolName: "read", text: BIG_PY }),
+      toolResultEntry(next(), { toolCallId: "big-go", toolName: "read", text: BIG_GO }),
+      assistantEntry(next(), assistantMessage({ content: [text(BIG_ANSWER)], usage: USAGE })),
     ],
   });
 }
