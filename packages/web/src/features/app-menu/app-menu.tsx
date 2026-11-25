@@ -9,6 +9,8 @@ import { ProjectSwitcher } from "@/features/projects/project-switcher";
 import { projectSubtitle } from "@/features/projects/project-switcher-labels";
 import { MenuRow, MenuRowText, menuRowClassName } from "@/features/projects/project-switcher-row";
 import { useSyncStatus } from "@/features/sync/sync-provider";
+import { errorMessage } from "@/lib/api/errors";
+import { useRequestId } from "@/lib/use-request-id";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -21,6 +23,12 @@ import {
 import { useState } from "react";
 import { StatusCard } from "./status-card";
 import { switchTarget } from "./switch-target";
+import { useReloadOnSwap, useStartUpdate, useUpdateStatus } from "./update-queries";
+import { UpdateRow } from "./update-row";
+
+function reloadPage() {
+  window.location.reload();
+}
 
 type MenuView = "actions" | "switcher";
 
@@ -28,7 +36,14 @@ type MenuView = "actions" | "switcher";
  * The ⋯ menu (FR-U1, FR-U2): the app name with its `dev`/`prod` chip, the status card, then the
  * actions. The switcher (FR-U4) replaces the actions in the same popover, so one Escape closes all.
  */
-export function AppMenu({ projectId }: { projectId: string | undefined }) {
+export function AppMenu({
+  projectId,
+  reload = reloadPage,
+}: {
+  projectId: string | undefined;
+  /** Default `window.location.reload()`; tests pass a spy. */
+  reload?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<MenuView>("actions");
   const [adding, setAdding] = useState(false);
@@ -38,6 +53,10 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
   const status = useStatus(projectId ?? "", { enabled: open && inProject });
   const sync = useSyncStatus();
   const project = useProject(projectId ?? "");
+  const update = useUpdateStatus({ open });
+  const startUpdate = useStartUpdate();
+  const requestId = useRequestId();
+  useReloadOnSwap(update.data, reload);
 
   function setMenuOpen(next: boolean) {
     setOpen(next);
@@ -88,6 +107,14 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
             onOpenSwitcher={() => setView("switcher")}
             syncStatus={sync.status}
             status={status}
+          />
+          <UpdateRow
+            status={update.data}
+            now={update.dataUpdatedAt}
+            starting={startUpdate.isPending}
+            startError={startUpdate.isError ? errorMessage(startUpdate.error) : undefined}
+            onUpdate={() => startUpdate.mutate(requestId("update"))}
+            onReload={reload}
           />
           <Separator />
           {view === "switcher" ? (
