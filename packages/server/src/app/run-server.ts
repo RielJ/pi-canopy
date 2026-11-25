@@ -32,7 +32,7 @@ import { createPlansFeature } from "@/features/plans/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
-import { createRestartFeature, isSupervised } from "@/features/restart/feature";
+import { createRestartFeature, restartSignalHandler } from "@/features/restart/feature";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { runningThreadRefs } from "@/features/restart/running-threads";
 import type { ProjectService } from "@/features/projects/project-service";
@@ -107,14 +107,7 @@ export async function runServer({
     },
     log,
   });
-  process.on("SIGUSR2", () => {
-    if (!isSupervised()) {
-      log.warn("SIGUSR2: not restarting, no recipe would start this server again");
-      return;
-    }
-    log.info("SIGUSR2: restart requested");
-    if (!restart.request()) log.info("restart or shutdown already under way");
-  });
+  process.on("SIGUSR2", restartSignalHandler({ trigger: restart, log }));
   const server = await createServer({
     paths,
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.

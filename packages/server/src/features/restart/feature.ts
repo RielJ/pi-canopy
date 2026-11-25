@@ -14,6 +14,7 @@ import { zValidator } from "@hono/zod-validator";
 import { type AckResponse, apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type { RestartStatusResponse } from "@pi-canopy/shared/installs/install";
 import type { LiveThreadRef } from "@pi-canopy/shared/projects/project";
+import type { Logger } from "pino";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { RestartTrigger } from "./restart-trigger";
@@ -30,6 +31,29 @@ export const NOT_SUPERVISED_MESSAGE =
 /** Whether the process runs under a relaunching recipe: `PI_CANOPY_SUPERVISED=1`. */
 export function isSupervised(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[SUPERVISED_ENV] === "1";
+}
+
+/**
+ * The `SIGUSR2` handler (`just release` sends it after the swap): a restart, the same as
+ * `POST /server/restart`. Unsupervised it only logs, the same as the POST's 409.
+ */
+export function restartSignalHandler({
+  trigger,
+  log,
+  supervised = isSupervised(),
+}: {
+  trigger: Pick<RestartTrigger, "request">;
+  log: Pick<Logger, "info" | "warn">;
+  supervised?: boolean;
+}): () => void {
+  return () => {
+    if (!supervised) {
+      log.warn("SIGUSR2: not restarting, no recipe would start this server again");
+      return;
+    }
+    log.info("SIGUSR2: restart requested");
+    if (!trigger.request()) log.info("restart or shutdown already under way");
+  };
 }
 
 /**

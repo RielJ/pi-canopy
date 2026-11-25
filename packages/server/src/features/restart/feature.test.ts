@@ -7,7 +7,12 @@ import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
-import { createRestartFeature, isSupervised, NOT_SUPERVISED_MESSAGE } from "./feature";
+import {
+  createRestartFeature,
+  isSupervised,
+  NOT_SUPERVISED_MESSAGE,
+  restartSignalHandler,
+} from "./feature";
 import { createRestartTrigger } from "./restart-trigger";
 
 let dir: string;
@@ -138,5 +143,35 @@ describe("isSupervised", () => {
     expect(isSupervised({ PI_CANOPY_SUPERVISED: "1" })).toBe(true);
     expect(isSupervised({ PI_CANOPY_SUPERVISED: "0" })).toBe(false);
     expect(isSupervised({})).toBe(false);
+  });
+});
+
+describe("restartSignalHandler (SIGUSR2)", () => {
+  function setup(supervised: boolean) {
+    const events: string[] = [];
+    const trigger = createRestartTrigger({ exit: (code) => events.push(`exit ${code}`) });
+    trigger.attach(() => events.push("shutdown"));
+    const log = {
+      info: vi.fn<(...args: unknown[]) => void>(),
+      warn: vi.fn<(...args: unknown[]) => void>(),
+    };
+    return { events, trigger, log, handle: restartSignalHandler({ trigger, log, supervised }) };
+  }
+
+  it("restarts when supervised", () => {
+    const { events, trigger, handle } = setup(true);
+    handle();
+    expect(events).toEqual(["shutdown"]);
+    expect(trigger.requested()).toBe(true);
+  });
+
+  it("only logs when not supervised", () => {
+    const { events, trigger, log, handle } = setup(false);
+    handle();
+    expect(events).toEqual([]);
+    expect(trigger.requested()).toBe(false);
+    expect(log.warn).toHaveBeenCalledWith(
+      "SIGUSR2: not restarting, no recipe would start this server again",
+    );
   });
 });
