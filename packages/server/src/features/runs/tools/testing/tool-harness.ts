@@ -30,7 +30,11 @@ export type ToolHarness = {
   readonly provider: ScriptedProvider;
   readonly conversation: Conversation;
   /** The model calls `name` with `args`; resolves to the stored tool result. */
-  readonly call: (name: string, args: ToolArgs) => Promise<ToolResultMessage>;
+  readonly call: (
+    name: string,
+    args: ToolArgs,
+    options?: { readonly terminates?: boolean },
+  ) => Promise<ToolResultMessage>;
   readonly close: () => Promise<void>;
 };
 
@@ -54,10 +58,16 @@ export async function openToolHarness(input: {
   const conversation = await harness.root(ctx, { agent: { model: provider.model } });
   let calls = 0;
 
-  async function call(name: string, args: ToolArgs): Promise<ToolResultMessage> {
+  async function call(
+    name: string,
+    args: ToolArgs,
+    options?: { readonly terminates?: boolean },
+  ): Promise<ToolResultMessage> {
     calls += 1;
     const callId = `call-${calls}`;
-    provider.enqueue(callTools(toolCall(name, args, callId)), answer("ok"));
+    // A result with `control.terminate` ends the run without another request.
+    if (options?.terminates === true) provider.enqueue(callTools(toolCall(name, args, callId)));
+    else provider.enqueue(callTools(toolCall(name, args, callId)), answer("ok"));
     const submission = await conversation.submit({ type: "input", content: `call ${name}` }, ctx);
     const settled = await submission.wait(ctx);
     if (settled.status !== "done")

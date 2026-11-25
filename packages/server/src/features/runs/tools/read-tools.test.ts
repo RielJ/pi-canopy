@@ -90,7 +90,7 @@ describe("read", () => {
   it.each([
     ["../outside.txt", "escapes the repository"],
     ["src/../../outside.txt", "escapes the repository"],
-    ["/etc/passwd", "Absolute paths are not allowed"],
+    ["/etc/passwd", "Paths outside the repository are not available here"],
     ["C:/Windows/win.ini", "Absolute paths are not allowed"],
     ["src\\a.ts", "forward slashes"],
   ])("rejects the path %s", async (path, message) => {
