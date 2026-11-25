@@ -32,7 +32,7 @@ import { createPlansFeature } from "@/features/plans/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
-import { createRestartFeature } from "@/features/restart/feature";
+import { createRestartFeature, isSupervised } from "@/features/restart/feature";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { runningThreadRefs } from "@/features/restart/running-threads";
 import type { ProjectService } from "@/features/projects/project-service";
@@ -97,13 +97,23 @@ export async function runServer({
     process.exit(1);
   });
   log.info({ release: release ?? "working tree" }, "pi-canopy release");
-  // FR-29: POST /server/restart reuses the one graceful shutdown below and exits 75. Under
-  // `tsx watch` (`just server`) the touched restart file makes tsx rerun the server.
+  // FR-29: POST /server/restart and SIGUSR2 (sent by `just release`) reuse the one graceful
+  // shutdown below and exit 75, after the tool calls in flight finish. Under `tsx watch`
+  // (`just server`) the touched restart file makes tsx rerun the server.
   const restart = createRestartTrigger({
     exit: (code) => {
       touchRestartFile();
       process.exit(code);
     },
+    log,
+  });
+  process.on("SIGUSR2", () => {
+    if (!isSupervised()) {
+      log.warn("SIGUSR2: not restarting, no recipe would start this server again");
+      return;
+    }
+    log.info("SIGUSR2: restart requested");
+    if (!restart.request()) log.info("restart or shutdown already under way");
   });
   const server = await createServer({
     paths,
