@@ -410,6 +410,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           if (socket.projectsTopic) socket.send(projectsNeedsYouMessage());
           return;
         }
+        // Tracker spec FR-R11: the mock tasks topic lands with the mock task API (tasks-web).
+        if (subscription.topic === "tasks") return;
         if (type === "unsubscribe") {
           socket.subscribed.delete(subscription.id);
           return;

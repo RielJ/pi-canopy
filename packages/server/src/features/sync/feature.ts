@@ -134,6 +134,8 @@ function subKey(topic: SyncTopic): string {
       return graphScopeKey(topic);
     case "projects":
       return "projects";
+    case "tasks":
+      return `tasks:${topic.projectId}`;
     default: {
       const exhaustive: never = topic;
       return exhaustive;
@@ -577,7 +579,9 @@ function createHub({
     try {
       if (subscription.topic === "thread") await subscribeThread(client, subscription);
       else if (subscription.topic === "graph") await subscribeGraph(client, subscription);
-      else await subscribeProjects(client, subscription);
+      else if (subscription.topic === "projects") await subscribeProjects(client, subscription);
+      // Tracker spec FR-R11: the tasks topic lands with the task store (tasks-server).
+      else send(client, errorMessage("unknown_topic", "tasks topic not served yet", subscription));
     } catch (err) {
       log.error({ err, subscription }, "subscribe failed");
       send(client, errorMessage("internal", "subscribe failed", subscription));

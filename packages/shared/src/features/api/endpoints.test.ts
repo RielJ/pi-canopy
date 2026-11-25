@@ -499,7 +499,7 @@ describe("apiRoutes", () => {
   });
 
   it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry and 1 New chat branches endpoints (W13's 3 removed, F6)", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(64);
+    expect(Object.keys(apiRoutes)).toHaveLength(74);
   });
 
   it("routes the M5 endpoints (W11, W12, FR-11a)", () => {

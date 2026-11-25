@@ -211,6 +211,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       case "projects.needsYou":
         options.onProjectsNeedsYou?.(message.projects);
         return;
+      case "tasks.patch":
+        // Tracker spec FR-R11: the Tracker's live task store subscribes here (tasks-web).
+        return;
       default: {
         const exhaustive: never = message;
         return exhaustive;

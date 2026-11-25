@@ -48,6 +48,13 @@ import {
 } from "../feature-roots/feature-root";
 import { TagInputSchema, TagListInputSchema } from "../threads/tags";
 import {
+  MAX_TASK_BODY_LENGTH,
+  TaskClosedSchema,
+  TaskEditSchema,
+  TaskIdSchema,
+  TaskRowSchema,
+} from "../tasks/task";
+import {
   ChatListItemSchema,
   GraphEdgeSchema,
   GraphNodeSchema,
@@ -138,6 +145,10 @@ export const ApiErrorSchema = z.object({
       "install_failed",
       /** 502: skills.sh or the npm registry failed or sent a response that does not parse (FR-2). */
       "catalog_unavailable",
+      /** 409: another live thread has taken the task (tracker spec FR-T3); the message names it. */
+      "task_taken",
+      /** 409: delete refused, the task was taken or another task waits on it (FR-R8, FR-A5). */
+      "task_referenced",
       "internal",
     ]),
     message: z.string(),
@@ -841,6 +852,64 @@ export const ListModelsResponseSchema = z.object({
 });
 export type ListModelsResponse = z.infer<typeof ListModelsResponseSchema>;
 
+// ---- tasks (tracker spec `.plans/tracker-tasks-spec.md` FR-T*, FR-R*) ----
+
+/** `:id` path parameter of `/tasks/:id`. */
+export const TaskParamsSchema = z.object({ id: TaskIdSchema });
+/** `/tasks/:id/blockers/:blockerId`. */
+export const TaskBlockerParamsSchema = z.object({ id: TaskIdSchema, blockerId: TaskIdSchema });
+
+/** GET /projects/:id/tasks: every task, closed ones included, in creation order. */
+export const ListTasksResponseSchema = z.object({ tasks: z.array(TaskRowSchema) });
+export type ListTasksResponse = z.infer<typeof ListTasksResponseSchema>;
+
+/** Response of every request that returns one task. */
+export const TaskResponseSchema = z.object({ task: TaskRowSchema });
+export type TaskResponse = z.infer<typeof TaskResponseSchema>;
+
+/**
+ * POST /projects/:id/tasks (FR-R10): the user's free description. The task is created at once
+ * with the first line as its title and kind `question`; a background model call then sets title,
+ * kind and tags unless the user has edited them first.
+ */
+export const CreateTaskRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  text: z.string().trim().min(1, { message: "Describe the task" }).max(MAX_TASK_BODY_LENGTH),
+});
+export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
+
+/** PATCH /tasks/:id (FR-T8). */
+export const PatchTaskRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  edit: TaskEditSchema,
+});
+export type PatchTaskRequest = z.infer<typeof PatchTaskRequestSchema>;
+
+/** POST /tasks/:id/close (FR-T5). Closing a taken task does not stop its thread. */
+export const CloseTaskRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  closed: TaskClosedSchema,
+});
+export type CloseTaskRequest = z.infer<typeof CloseTaskRequestSchema>;
+
+/** POST /tasks/:id/reopen, DELETE /tasks/:id, DELETE /tasks/:id/blockers/:blockerId. */
+export const TaskMutationRequestSchema = z.object({ requestId: RequestIdSchema });
+export type TaskMutationRequest = z.infer<typeof TaskMutationRequestSchema>;
+
+/** POST /tasks/:id/blockers (FR-T6): `:id` waits on `blockerId`. 409 `cycle` if it closes one. */
+export const AddTaskBlockerRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  blockerId: TaskIdSchema,
+});
+export type AddTaskBlockerRequest = z.infer<typeof AddTaskBlockerRequestSchema>;
+
+/**
+ * POST /tasks/:id/undo-file (FR-A5): the Filed card's Undo. Deletes a task that was never taken
+ * and that no task waits on; otherwise closes it as `dropped`.
+ */
+export const UndoFileTaskResponseSchema = z.object({ outcome: z.enum(["deleted", "dropped"]) });
+export type UndoFileTaskResponse = z.infer<typeof UndoFileTaskResponseSchema>;
+
 // ---- route table ----
 
 /**
@@ -1328,6 +1397,84 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: AgentResolveIntegrationRequestSchema,
     response: AgentResolveIntegrationResponseSchema,
+  },
+  listTasks: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/tasks",
+    params: ProjectParamsSchema,
+    response: ListTasksResponseSchema,
+  },
+  createTask: {
+    milestone: "later",
+    method: "POST",
+    path: "/projects/:id/tasks",
+    params: ProjectParamsSchema,
+    body: CreateTaskRequestSchema,
+    response: TaskResponseSchema,
+  },
+  getTask: {
+    milestone: "later",
+    method: "GET",
+    path: "/tasks/:id",
+    params: TaskParamsSchema,
+    response: TaskResponseSchema,
+  },
+  patchTask: {
+    milestone: "later",
+    method: "PATCH",
+    path: "/tasks/:id",
+    params: TaskParamsSchema,
+    body: PatchTaskRequestSchema,
+    response: TaskResponseSchema,
+  },
+  closeTask: {
+    milestone: "later",
+    method: "POST",
+    path: "/tasks/:id/close",
+    params: TaskParamsSchema,
+    body: CloseTaskRequestSchema,
+    response: TaskResponseSchema,
+  },
+  reopenTask: {
+    milestone: "later",
+    method: "POST",
+    path: "/tasks/:id/reopen",
+    params: TaskParamsSchema,
+    body: TaskMutationRequestSchema,
+    response: TaskResponseSchema,
+  },
+  deleteTask: {
+    milestone: "later",
+    method: "DELETE",
+    path: "/tasks/:id",
+    params: TaskParamsSchema,
+    body: TaskMutationRequestSchema,
+    response: AckResponseSchema,
+  },
+  addTaskBlocker: {
+    milestone: "later",
+    method: "POST",
+    path: "/tasks/:id/blockers",
+    params: TaskParamsSchema,
+    body: AddTaskBlockerRequestSchema,
+    response: TaskResponseSchema,
+  },
+  removeTaskBlocker: {
+    milestone: "later",
+    method: "DELETE",
+    path: "/tasks/:id/blockers/:blockerId",
+    params: TaskBlockerParamsSchema,
+    body: TaskMutationRequestSchema,
+    response: TaskResponseSchema,
+  },
+  undoFileTask: {
+    milestone: "later",
+    method: "POST",
+    path: "/tasks/:id/undo-file",
+    params: TaskParamsSchema,
+    body: TaskMutationRequestSchema,
+    response: UndoFileTaskResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

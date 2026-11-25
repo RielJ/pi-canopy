@@ -7,6 +7,7 @@ import {
   PlanViewSchema,
 } from "../api/views";
 import { ProjectNeedsYouSchema } from "../projects/project";
+import { TaskIdSchema, TaskRowSchema } from "../tasks/task";
 
 /**
  * WebSocket contracts on `/ws` (spec §5.5, §8). Frames are JSON text. Auth happens on the
@@ -44,10 +45,18 @@ export type ThreadTopic = z.infer<typeof ThreadTopicSchema>;
 export const ProjectsTopicSchema = z.object({ topic: z.literal("projects") });
 export type ProjectsTopic = z.infer<typeof ProjectsTopicSchema>;
 
+/** Tasks topic (tracker spec FR-R11): every task of `projectId`, for the Tracker and task sheet. */
+export const TasksTopicSchema = z.object({
+  topic: z.literal("tasks"),
+  projectId: z.string().min(1),
+});
+export type TasksTopic = z.infer<typeof TasksTopicSchema>;
+
 export const SyncTopicSchema = z.discriminatedUnion("topic", [
   GraphTopicSchema,
   ThreadTopicSchema,
   ProjectsTopicSchema,
+  TasksTopicSchema,
 ]);
 export type SyncTopic = z.infer<typeof SyncTopicSchema>;
 
@@ -162,6 +171,20 @@ export const ProjectsNeedsYouMessageSchema = z.object({
 });
 export type ProjectsNeedsYouMessage = z.infer<typeof ProjectsNeedsYouMessageSchema>;
 
+/**
+ * Task changes for one project (FR-R11). The first after `subscribe` has `reset: true` and every
+ * task. Later ones upsert whole rows by id; a change to one task's `closed` also resends the rows
+ * whose derived `state` or `unblocks` it changed.
+ */
+export const TasksPatchMessageSchema = z.object({
+  type: z.literal("tasks.patch"),
+  projectId: z.string().min(1),
+  reset: z.boolean(),
+  upsert: z.array(TaskRowSchema),
+  removeIds: z.array(TaskIdSchema),
+});
+export type TasksPatchMessage = z.infer<typeof TasksPatchMessageSchema>;
+
 /** A protocol or subscription error. Auth failures close the socket instead. */
 export const ServerErrorMessageSchema = z.object({
   type: z.literal("error"),
@@ -180,6 +203,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   ThreadPlansMessageSchema,
   NextRowsMessageSchema,
   ProjectsNeedsYouMessageSchema,
+  TasksPatchMessageSchema,
   ServerErrorMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

@@ -2,6 +2,8 @@
 
 Spec: `.plans/pi-canopy-spec.md`. Project skills: `.agents/skills/`.
 
+Reference app (teej_dv's Ship studio), what each page is for and what we take or improve: `.plans/research/reference-app.md`. Read it before designing a page or flow.
+
 ## Code layout: feature folders
 
 Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`, `stores/`, or `components/` folders for feature code.
