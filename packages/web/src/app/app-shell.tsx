@@ -4,6 +4,7 @@ import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
+import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
@@ -107,6 +108,22 @@ function NavItem({
  * Top bar plus content: the section title on the left, the nav and ⋯ on the right. One layout for
  * phone and desktop; on a phone the nav keeps its icons and badges and drops the labels.
  */
+/** The Tracker nav item with its badge: the Ready count, hidden at 0. */
+function TrackerNavItem({ projectId, active }: { projectId: string; active: boolean }) {
+  const ready = useTrackerBadgeCount(projectId);
+  return (
+    <NavItem
+      projectId={projectId}
+      to="/p/$projectId/tracker"
+      label="Tracker"
+      icon={ListTodoIcon}
+      active={active}
+      badge={ready}
+      badgeLabel={`${ready} ready`}
+    />
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const section = sectionOf(pathname);
@@ -162,14 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 icon={NetworkIcon}
                 active={section === "graph"}
               />
-              {/* Tracker spec FR-R1: no badge; the list itself carries the counts. */}
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId/tracker"
-                label="Tracker"
-                icon={ListTodoIcon}
-                active={section === "tracker"}
-              />
+              <TrackerNavItem projectId={projectId} active={section === "tracker"} />
               <NavItem
                 projectId={projectId}
                 to="/p/$projectId/improve"

@@ -70,6 +70,22 @@ describe("the header nav", () => {
     expect(await currentNavLinks(path)).toEqual([label]);
   });
 
+  it("badges Tracker with the Ready count, live, and hides it at 0", async () => {
+    const data = sampleData(Date.now());
+    const app = renderApp({
+      path: "/p/p-canopy/chats",
+      api: { signedIn: true, roots: data.roots, threads: data.threads, tasks: data.tasks },
+    });
+    server = app.server;
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    // task-1 is the one Ready fixture task.
+    const tracker = await within(nav).findByRole("link", { name: "Tracker, 1 ready" });
+    expect(tracker).toHaveTextContent("1");
+    // A thread takes it: no Ready tasks left, so no badge.
+    app.mock.takeTask("task-1", "t-router");
+    expect(await within(nav).findByRole("link", { name: "Tracker" })).not.toHaveTextContent(/\d/);
+  });
+
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
     expect(await currentNavLinks("/p/p-canopy/settings")).toEqual([]);
     // The app header is named by its title, so other banners on the page cannot match.

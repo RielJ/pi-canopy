@@ -43,6 +43,8 @@ import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
+import { useActiveProject } from "@/features/projects/active-project";
+import { CardTasksContext, useCardTasks } from "./canvas/card-task";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -69,6 +71,9 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const navigate = useNavigate();
   const graph = useGraphSubscription(rootId);
   const roots = useRoots();
+  // Tracker FR-G2: cards read their task's kind and "unblocks N" from the live task list, through
+  // one `tasks` topic subscription for the whole page.
+  const cardTasks = useCardTasks(useActiveProject().projectId);
   const headTitle = useGraphState(graph, (s) =>
     rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
   );
@@ -156,24 +161,26 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
             onCreateRoot={createRoot}
           />
         ) : (
-          <GraphCanvas
-            // A new root gets a fresh canvas, so it fits the view again.
-            key={graph.key}
-            graph={graph}
-            filter={filter}
-            onClearFilter={() => setFilter({})}
-            onCreateRoot={createRoot}
-            focus={focus}
-            onClearFocus={() => setSearch({ ...search, focus: undefined })}
-            onOpenThread={(node) =>
-              void navigate({
-                from: "/p/$projectId",
-                to: "/p/$projectId/r/$rootId/t/$threadId",
-                params: { rootId: node.rootId, threadId: node.id },
-              })
-            }
-            onThreadActions={onThreadActions}
-          />
+          <CardTasksContext value={cardTasks}>
+            <GraphCanvas
+              // A new root gets a fresh canvas, so it fits the view again.
+              key={graph.key}
+              graph={graph}
+              filter={filter}
+              onClearFilter={() => setFilter({})}
+              onCreateRoot={createRoot}
+              focus={focus}
+              onClearFocus={() => setSearch({ ...search, focus: undefined })}
+              onOpenThread={(node) =>
+                void navigate({
+                  from: "/p/$projectId",
+                  to: "/p/$projectId/r/$rootId/t/$threadId",
+                  params: { rootId: node.rootId, threadId: node.id },
+                })
+              }
+              onThreadActions={onThreadActions}
+            />
+          </CardTasksContext>
         )}
       </div>
     </div>

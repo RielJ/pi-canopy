@@ -2,7 +2,9 @@ import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { KeyboardEvent, MouseEvent, Ref } from "react";
 import { statusTone } from "@/features/threads/status-chip";
+import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
+import type { CardTask } from "./card-task";
 import type { Emphasis } from "./graph-context";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
@@ -24,9 +26,29 @@ export function threadFooter(node: Pick<GraphNode, "label" | "mode" | "modelShor
   return node.modelShortName === null ? mode : `${mode} · ${node.modelShortName}`;
 }
 
-/** FR-13: shown only when N > 0 and the thread is not Done. */
-export function unblocksCount(node: Pick<GraphNode, "unblocks" | "status">): number {
+/**
+ * FR-13: shown only when N > 0 and the thread is not Done. Tracker FR-G2: a thread that has taken
+ * a task shows the task's count instead, when that is above 0.
+ */
+export function unblocksCount(
+  node: Pick<GraphNode, "unblocks" | "status">,
+  task?: Pick<CardTask, "unblocks">,
+): number {
+  if (task !== undefined && task.unblocks > 0) return task.unblocks;
   return node.status.kind === "done" ? 0 : node.unblocks;
+}
+
+/** The card's accessible name: §8's label, then the task's kind and "unblocks N". */
+function cardAriaLabel(
+  node: Pick<GraphNode, "label" | "title" | "status">,
+  task: CardTask | undefined,
+  unblocks: number,
+): string {
+  return [
+    threadAriaLabel(node),
+    ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),
+    ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+  ].join(", ");
 }
 
 /**
@@ -34,10 +56,12 @@ export function unblocksCount(node: Pick<GraphNode, "unblocks" | "status">): num
  * card turns pointer events back on for itself.
  *
  * One thread on the canvas (FR-14): kind label, status chip, two-line title, footer and
- * `unblocks N`. A real button (§8), so click, Enter and Space open the chat.
+ * `unblocks N`. A thread that has taken a task shows its kind beside the label (tracker FR-G2).
+ * A real button (§8), so click, Enter and Space open the chat.
  */
 export function ThreadCard({
   node,
+  task,
   emphasis,
   tabbable,
   focused = false,
@@ -48,6 +72,8 @@ export function ThreadCard({
   onHighlight,
 }: {
   node: GraphNode;
+  /** The task the thread has taken, from the live task list. Absent: none, or not loaded. */
+  task?: CardTask;
   emphasis: Emphasis;
   tabbable: boolean;
   /** The URL's `?focus=` thread: ringed and `aria-current`. */
@@ -58,8 +84,9 @@ export function ThreadCard({
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void;
   onHighlight(on: boolean): void;
 }) {
-  const unblocks = unblocksCount(node);
+  const unblocks = unblocksCount(node, task);
   const tone = statusTone(node.status);
+  const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
     onActions();
@@ -69,7 +96,7 @@ export function ThreadCard({
       ref={buttonRef}
       type="button"
       tabIndex={tabbable ? 0 : -1}
-      aria-label={threadAriaLabel(node)}
+      aria-label={cardAriaLabel(node, task, unblocks)}
       data-emphasis={emphasis}
       aria-current={focused ? "true" : undefined}
       onClick={onOpen}
@@ -99,8 +126,14 @@ export function ThreadCard({
       )}
     >
       <span className="flex h-4 items-center justify-between gap-2 text-[10px] leading-4">
-        <span className="shrink-0 font-semibold tracking-wider text-muted-foreground">
-          {node.label}
+        <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+          <span className="font-semibold tracking-wider">{node.label}</span>
+          {task === undefined || KindIcon === null ? null : (
+            <span className="flex items-center gap-0.5 rounded-sm bg-muted px-1 font-medium text-foreground/80">
+              <KindIcon aria-hidden className="size-2.5" />
+              {KIND_LABELS[task.kind]}
+            </span>
+          )}
         </span>
         <span
           className={cn(
