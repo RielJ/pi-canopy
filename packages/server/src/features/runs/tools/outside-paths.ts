@@ -6,7 +6,11 @@
  */
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
-import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
+import type { ToolExecutionResult } from "@earendil-works/pi-durable";
+import {
+  OUTSIDE_READ_REQUEST_KIND,
+  type OutsideReadRequestDetails,
+} from "@pi-canopy/shared/api/endpoints";
 import { isSecretPath } from "@/features/files/secret-files";
 import { isWithin } from "./paths";
 
@@ -120,9 +124,44 @@ export async function resolveOutsidePath(input: {
 }
 
 /** Text of the result that asks for approval; the model must stop and wait. */
-export function outsideRequestText(dir: string): string {
+function outsideRequestText(dir: string): string {
   return (
     `Reading ${dir} needs the user's approval. Stop here and wait; the user sees an Allow / Deny ` +
     "card, and their answer arrives as the next message."
   );
+}
+
+/** The result that asks the user to allow `dir`; `terminate` ends the run after this round. */
+export function outsideRequest(
+  path: string,
+  dir: string,
+): ToolExecutionResult<OutsideReadRequestDetails> {
+  return {
+    output: [{ type: "text", text: outsideRequestText(dir) }],
+    details: { kind: OUTSIDE_READ_REQUEST_KIND, path, dir },
+    control: { terminate: true },
+  };
+}
+
+/**
+ * rg `--glob` exclusions for the name-based secrets (`isSecretPath` names and `.git`), at any depth.
+ * `id_*` drops `id_*.pub` too, which is stricter than `isSecretPath`.
+ */
+export const RG_SECRET_GLOBS: readonly string[] = [
+  ".git",
+  ".env",
+  ".env.*",
+  "*.pem",
+  "*.key",
+  "*.p12",
+  "*.pfx",
+  "id_*",
+].flatMap((glob) => ["--glob", `!${glob}`]);
+
+/**
+ * A deny-list folder or file inside `dir`, or undefined. rg globs cannot anchor an absolute path,
+ * so a search over a folder that holds one is refused instead of filtered.
+ */
+export function deniedWithin(dir: string, deny: DenyList): string | undefined {
+  return [...deny.dirs, ...deny.files].find((entry) => isWithin(dir, entry));
 }

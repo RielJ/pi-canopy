@@ -11,10 +11,25 @@ import {
   type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
+import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
 import { z } from "zod";
-import { checkRunArgv, describeAllowlist, type RunAllowlist } from "./argv-policy";
+import {
+  checkRunArgv,
+  describeAllowlist,
+  type OutsideArgs,
+  type RunAllowlist,
+} from "./argv-policy";
 import { stream } from "./exec";
+import {
+  buildDenyList,
+  deniedWithin,
+  outsideRequest,
+  resolveOutsidePath,
+  RG_SECRET_GLOBS,
+  type OutsideAccess,
+} from "./outside-paths";
 import { isWithin } from "./paths";
+import type { ResolveOutsideAccess } from "./read-tools";
 import { toolParameters } from "./schema";
 import type { ScratchTarget, ScratchWorktrees } from "./scratch";
 
@@ -38,7 +53,7 @@ export type ResolveRunTarget = (input: {
 }) => Promise<{ readonly scratch: ScratchTarget; readonly allowlist: RunAllowlist } | undefined>;
 
 type Details = { readonly exitCode: number | null; readonly cwd: string };
-type Output = ToolExecutionResult<Details>;
+type Output = ToolExecutionResult<Details | OutsideReadRequestDetails>;
 
 const RunArgs = z.strictObject({
   argv: z
@@ -74,8 +89,68 @@ async function checkRealPaths(cwd: string, args: readonly string[]): Promise<str
   return undefined;
 }
 
+/**
+ * Check `rg`'s outside-path arguments. Any secret refuses the call; any folder not yet granted asks
+ * for the outermost one; otherwise each argument becomes its real path and the name-based secret
+ * exclusions are added after the model's options.
+ */
+async function resolveOutsideArgs(input: {
+  readonly exec: readonly [string, ...string[]];
+  readonly outside: OutsideArgs;
+  readonly access: OutsideAccess | undefined;
+  readonly repoPath: string;
+}): Promise<
+  | { readonly kind: "exec"; readonly exec: readonly [string, ...string[]] }
+  | { readonly kind: "done"; readonly output: Output }
+> {
+  const { outside, access } = input;
+  if (outside.args.length === 0) return { kind: "exec", exec: input.exec };
+  if (access === undefined) {
+    return { kind: "done", output: fail("Paths outside the repository are not available here.") };
+  }
+  const deny = await buildDenyList(access);
+  const exec = [...input.exec];
+  let request: { readonly path: string; readonly dir: string } | undefined;
+  for (const arg of outside.args) {
+    const resolved = await resolveOutsidePath({ raw: arg.raw, access, repoPath: input.repoPath });
+    switch (resolved.kind) {
+      case "refused":
+        return { kind: "done", output: fail(resolved.reason) };
+      case "request":
+        if (request === undefined || resolved.dir.length < request.dir.length) request = resolved;
+        break;
+      case "allowed": {
+        const secret = resolved.isDirectory ? deniedWithin(resolved.path, deny) : undefined;
+        if (secret !== undefined) {
+          return {
+            kind: "done",
+            output: fail(
+              `${arg.raw} contains the secret path ${secret}; search a folder that does not contain it.`,
+            ),
+          };
+        }
+        exec[arg.index] = resolved.path;
+        break;
+      }
+      default: {
+        const _exhaustive: never = resolved;
+        return { kind: "done", output: fail(`Unknown resolution: ${String(_exhaustive)}`) };
+      }
+    }
+  }
+  if (request !== undefined) {
+    return { kind: "done", output: outsideRequest(request.path, request.dir) };
+  }
+  exec.splice(outside.optionsAt, 0, ...RG_SECRET_GLOBS);
+  const [program, ...rest] = exec;
+  if (program === undefined) return { kind: "done", output: fail("argv is empty.") };
+  return { kind: "exec", exec: [program, ...rest] };
+}
+
 export function createRunTool(input: {
   readonly resolveTarget: ResolveRunTarget;
+  /** Absent: outside paths are refused. */
+  readonly resolveOutside?: ResolveOutsideAccess;
   readonly worktrees: ScratchWorktrees;
   readonly limits?: RunLimits;
 }): ToolRegistration {
@@ -86,6 +161,7 @@ export function createRunTool(input: {
       "Run an allowlisted command in this thread's scratch worktree (a detached checkout of the thread's commit; " +
       "your edits there are not saved). Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and " +
       "the repository's configured test and typecheck commands. argv is passed without a shell. " +
+      "rg may also search absolute or ~/ folders outside the repo once the user allows them; secrets are refused. " +
       `Output keeps the last ${limits.maxLines} lines; timeout ${limits.timeoutSeconds} s.`,
     parameters: toolParameters(RunArgs),
     // Not replayed: configured test and typecheck commands may be slow or touch state outside the
@@ -104,13 +180,23 @@ export function createRunTool(input: {
           `${decision.reason}\nAllowed commands: ${describeAllowlist(target.allowlist)}.`,
         );
       }
+      const resolved = await resolveOutsideArgs({
+        exec: decision.exec,
+        outside: decision.outside,
+        access:
+          decision.outside.args.length === 0
+            ? undefined
+            : await input.resolveOutside?.({ conversationId: api.conversationId, context }),
+        repoPath: target.scratch.repoPath,
+      });
+      if (resolved.kind === "done") return resolved.output;
       const worktree = await input.worktrees.ensure(target.scratch, context);
       if (!worktree.ok) return fail(worktree.reason);
       const escaped = await checkRealPaths(worktree.path, decision.pathArgs);
       if (escaped !== undefined) return fail(escaped);
 
       const result = await stream({
-        argv: decision.exec,
+        argv: resolved.exec,
         cwd: worktree.path,
         timeoutSeconds: limits.timeoutSeconds,
         window: api.outputWindow,

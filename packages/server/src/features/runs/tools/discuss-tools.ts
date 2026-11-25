@@ -66,6 +66,7 @@ export function createDiscussTools(input: {
         allowlist: target.allowlist,
       };
     },
+    ...(input.resolveOutside === undefined ? {} : { resolveOutside: input.resolveOutside }),
     worktrees: input.worktrees,
     limits: input.runLimits ?? DEFAULT_RUN_LIMITS,
   });

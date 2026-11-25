@@ -73,14 +73,32 @@ describe("checkRunArgv", () => {
     [["rg", "-L", "x"], "-L"],
     [["rg", "-nL", "x"], "-L"],
     [["rg", "--follow", "x"], "--follow"],
-    [["rg", "x", "/etc"], "absolute path"],
-    [["rg", "x", "~"], "absolute path"],
+    [["rg", "x", "~other/file"], "absolute path"],
+    [["git", "grep", "x", "--", "~/notes"], "absolute path"],
+    [["npm", "test", "--", "~/notes"], "absolute path"],
     [["npm", "run", "typecheck", "--", "--watch"], "is not allowed"],
     [["npm", "test", "--", "../../etc/passwd"], "leaves the worktree"],
     [["npm", "install"], "is not allowed"],
     [[], "empty"],
   ])("rejects %j", (argv, message) => {
     expect(reason(argv)).toContain(message);
+  });
+
+  it("returns rg's outside paths with their exec index and where server options go", () => {
+    expect(checkRunArgv(["rg", "-n", "x", "/etc", "~"], allowlist)).toMatchObject({
+      ok: true,
+      pathArgs: ["x"],
+      outside: {
+        args: [
+          { index: 3, raw: "/etc" },
+          { index: 4, raw: "~" },
+        ],
+        optionsAt: 5,
+      },
+    });
+    expect(checkRunArgv(["rg", "-e", "--", "--", "~/x"], allowlist)).toMatchObject({
+      outside: { args: [{ index: 4, raw: "~/x" }], optionsAt: 3 },
+    });
   });
 
   it("treats shell metacharacters as literal arguments to the allowed program", () => {

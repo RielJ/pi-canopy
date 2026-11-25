@@ -11,6 +11,9 @@
  * program as literal arguments. This check is the gate; `run-tool.ts` adds a real-path check for
  * arguments that name existing files.
  *
+ * `rg` alone may name outside paths (`/…`, `~/…`): they come back in `outside` for `run-tool.ts` to
+ * check against the deny-list and the thread's grants. git and configured commands refuse them.
+ *
  * Generic argv parsers (yargs-parser, minimist) are not used: they do not know which git or rg
  * options take values or that git accepts abbreviated long options, so they would classify tokens
  * wrongly. The checks below are conservative instead: they match option prefixes and every letter
@@ -18,6 +21,7 @@
  */
 import { posix } from "node:path";
 import { safeGitArgv } from "./git-safety";
+import { isOutsidePath } from "./outside-paths";
 
 export type ConfiguredCommand = {
   /** Shown to the model, e.g. "test". */
@@ -42,8 +46,21 @@ export type ArgvDecision =
       readonly exec: readonly [string, ...string[]];
       /** Arguments that may name a path; `run` checks the existing ones resolve inside the worktree. */
       readonly pathArgs: readonly string[];
+      /** `rg` only: outside-path arguments, by index in `exec`. Empty for other commands. */
+      readonly outside: OutsideArgs;
     }
   | { readonly ok: false; readonly reason: string };
+
+export type OutsideArgs = {
+  readonly args: readonly { readonly index: number; readonly raw: string }[];
+  /**
+   * Index in `exec` where options added by the server go: at the `--` that ends the options, or the
+   * end. Options there come after the model's, so rg gives them precedence.
+   */
+  readonly optionsAt: number;
+};
+
+const NO_OUTSIDE: OutsideArgs = { args: [], optionsAt: 0 };
 
 export const GIT_SUBCOMMANDS = [
   "log",
@@ -142,24 +159,29 @@ function escapesLexically(token: string): boolean {
 
 /**
  * Walk `args`: reject denied options before `--`, reject positional arguments that are absolute or
- * escape with `..`, and collect positional arguments as path candidates.
+ * escape with `..`, and collect positional arguments as path candidates. With `allowOutside`,
+ * `/…` and `~/…` positionals are collected in `outside` (indices into `args`) instead.
  */
 function checkArgs(
   args: readonly string[],
   rules: OptionRules,
+  allowOutside = false,
 ):
-  | { readonly ok: true; readonly pathArgs: string[] }
+  | { readonly ok: true; readonly pathArgs: string[]; readonly outside: OutsideArgs }
   | { readonly ok: false; readonly reason: string } {
   const pathArgs: string[] = [];
+  const outside: { index: number; raw: string }[] = [];
+  let optionsAt = args.length;
   let optionsEnded = false;
   let nextIsPattern = false;
-  for (const token of args) {
+  for (const [index, token] of args.entries()) {
     if (nextIsPattern) {
       nextIsPattern = false;
       continue;
     }
     if (!optionsEnded && token === "--") {
       optionsEnded = true;
+      optionsAt = index;
       continue;
     }
     if (!optionsEnded && token.startsWith("-") && token !== "-") {
@@ -167,6 +189,10 @@ function checkArgs(
       if (denied !== undefined)
         return { ok: false, reason: `Option ${denied} is not allowed (${token}).` };
       if (rules.patternOptions?.includes(token) === true) nextIsPattern = true;
+      continue;
+    }
+    if (allowOutside && isOutsidePath(token) && !token.includes("\\")) {
+      outside.push({ index, raw: token });
       continue;
     }
     if (escapesLexically(token)) {
@@ -177,7 +203,7 @@ function checkArgs(
     }
     pathArgs.push(token);
   }
-  return { ok: true, pathArgs };
+  return { ok: true, pathArgs, outside: { args: outside, optionsAt } };
 }
 
 function describeAllowlist(allowlist: RunAllowlist): string {
@@ -196,11 +222,13 @@ function matchConfigured(
   for (const command of allowlist.commands) {
     const prefixMatches = command.argv.every((part, index) => argv[index] === part);
     if (!prefixMatches) continue;
-    if (argv.length === command.argv.length) return { ok: true, argv, exec: argv, pathArgs: [] };
+    if (argv.length === command.argv.length) {
+      return { ok: true, argv, exec: argv, pathArgs: [], outside: NO_OUTSIDE };
+    }
     if (command.extraArgs !== "append") continue;
     const extra = checkArgs(argv.slice(command.argv.length), { long: [], short: "" });
     if (!extra.ok) return extra;
-    return { ok: true, argv, exec: argv, pathArgs: extra.pathArgs };
+    return { ok: true, argv, exec: argv, pathArgs: extra.pathArgs, outside: NO_OUTSIDE };
   }
   return undefined;
 }
@@ -243,13 +271,19 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
       argv: full,
       exec: safeGitArgv(subcommand, rest),
       pathArgs: checked.pathArgs,
+      outside: NO_OUTSIDE,
     };
   }
 
   if (program === "rg") {
-    const checked = checkArgs(args, RG_RULES);
+    const checked = checkArgs(args, RG_RULES, true);
     if (!checked.ok) return checked;
-    return { ok: true, argv: full, exec: full, pathArgs: checked.pathArgs };
+    // `exec` is `full`: shift indices past the program name.
+    const outside: OutsideArgs = {
+      args: checked.outside.args.map((arg) => ({ index: arg.index + 1, raw: arg.raw })),
+      optionsAt: checked.outside.optionsAt + 1,
+    };
+    return { ok: true, argv: full, exec: full, pathArgs: checked.pathArgs, outside };
   }
 
   return {
