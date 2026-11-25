@@ -11,6 +11,7 @@ import {
   queueText,
   runsValue,
   serverValue,
+  versionValue,
 } from "./status-labels";
 
 const DOT_CLASS = {
@@ -25,7 +26,7 @@ export interface StatusCardProps {
   projectName: string | undefined;
   onOpenSwitcher: () => void;
   syncStatus: SyncStatus;
-  status: { data: StatusView | undefined; isError: boolean };
+  status: { data: StatusView | undefined; isError: boolean; dataUpdatedAt: number };
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -46,8 +47,17 @@ function Dotted({ value }: { value: StatusValue }) {
   );
 }
 
-function Mono({ children }: { children: ReactNode }) {
-  return <span className="truncate font-mono text-[0.8125rem]">{children}</span>;
+function Mono({ children, title }: { children: ReactNode; title?: string | undefined }) {
+  return (
+    <span title={title} className="truncate font-mono text-[0.8125rem]">
+      {children}
+    </span>
+  );
+}
+
+function Version({ data, now }: { data: StatusView; now: number }) {
+  const value = versionValue(data, now);
+  return <Mono title={value.title}>{value.text}</Mono>;
 }
 
 /** Fills a row while `/status` loads; says Unavailable when it failed. */
@@ -93,7 +103,11 @@ export function StatusCard({ projectName, onOpenSwitcher, syncStatus, status }: 
         {data === undefined ? <Pending failed={status.isError} /> : <Mono>{queueText(data)}</Mono>}
       </Row>
       <Row label="Version">
-        {data === undefined ? <Pending failed={status.isError} /> : <Mono>{data.commit}</Mono>}
+        {data === undefined ? (
+          <Pending failed={status.isError} />
+        ) : (
+          <Version data={data} now={status.dataUpdatedAt} />
+        )}
       </Row>
       <Row label="Model">
         {data === undefined ? (

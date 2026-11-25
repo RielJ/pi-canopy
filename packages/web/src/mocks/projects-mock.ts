@@ -92,8 +92,12 @@ export function projectsMockState(options: ProjectsMockOptions): ProjectsMockSta
     settings: options.settings ?? settingsFor(structuredClone(options.projects ?? MOCK_PROJECTS)),
     projectPatches: [],
     status: StatusViewSchema.parse({
-      commit: "79027907",
+      commit: "7902790",
       env: "dev",
+      release: {
+        sha: "79027907c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6",
+        builtAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+      },
       running: 0,
       queued: 0,
       globalRunning: 0,
