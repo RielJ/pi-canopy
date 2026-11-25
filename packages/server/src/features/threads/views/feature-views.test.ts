@@ -176,7 +176,6 @@ describe("pendingCompletion on a driver row (FR-I11)", { timeout: 30_000 }, () =
 
     provider.enqueue(
       callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Shipped: login. Open: none." })),
-      answer("done"),
     );
     const confirmed = await callApi(booted, "POST", `/threads/${driverId}/feature-complete`, {
       requestId: nextRequestId(),
