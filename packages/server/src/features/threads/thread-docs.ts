@@ -14,8 +14,15 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 /** Every write is a complete base, never a delta: thread rows are small and change rarely. */
 const alwaysCheckpoint = (): boolean => true;
 
+/**
+ * A stored `canopy.threads` row: the shared `ThreadDoc` plus server-only fields. `taskId` is the
+ * task the thread took (tracker spec FR-T3), set in the commit that sets the task's `takenBy`; the
+ * lifecycle reads it to move the task with the thread (FR-T4).
+ */
+export type StoredThreadDoc = ThreadDoc & { taskId?: string };
+
 /** `canopy.threads`, keyed by thread id (the thread's `ConversationId` as a decimal string). */
-export const ThreadDocs = defineDocFamily<ThreadDoc, ThreadDoc>({
+export const ThreadDocs = defineDocFamily<StoredThreadDoc, ThreadDoc>({
   kind: "canopy.threads",
   version: 1,
   scope: "session",

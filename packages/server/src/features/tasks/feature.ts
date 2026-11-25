@@ -1,0 +1,214 @@
+/**
+ * The tasks server feature (tracker spec FR-T1–T8, FR-R*): the ten `/tasks` routes, validated with
+ * the shared `apiRoutes` schemas. It requires `threads` (a taken task names its thread) and
+ * `projects` (tasks belong to a project). The store and service exist from `routes` on.
+ */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { zValidator } from "@hono/zod-validator";
+import {
+  type AckResponse,
+  apiRoutes,
+  type ListTasksResponse,
+  type TaskResponse,
+  type UndoFileTaskResponse,
+} from "@pi-canopy/shared/api/endpoints";
+import type { z } from "zod";
+import { apiErrorResponse, badRequest } from "@/app/errors";
+import type { ServerFeature } from "@/app/feature";
+import type { ProjectService } from "@/features/projects/project-service";
+import type { ThreadsFeature } from "@/features/threads/feature";
+import { late } from "@/lib/late";
+import {
+  createTaskService,
+  type TaskFailure,
+  type TaskResult,
+  type TaskService,
+} from "./task-service";
+import { createTaskStore, type TaskStore } from "./task-store";
+
+const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
+  result.success || result.error === undefined ? undefined : badRequest(result.error);
+
+export type TasksFeature = ServerFeature & {
+  /** The task service. Throws before `routes` built it. */
+  service(): TaskService;
+  /** The task store. Throws before `routes` built it. */
+  store(): TaskStore;
+};
+
+const STATUS = {
+  bad_request: 400,
+  not_found: 404,
+  unknown_task: 404,
+  conflict: 409,
+  cycle: 409,
+  task_taken: 409,
+  task_referenced: 409,
+} as const satisfies Record<TaskFailure["code"], number>;
+
+export function failureResponse(failure: TaskFailure): Response {
+  return apiErrorResponse({
+    status: STATUS[failure.code],
+    code: failure.code === "unknown_task" ? "not_found" : failure.code,
+    message: failure.message,
+  });
+}
+
+export function createTasksFeature({
+  threads,
+  projects,
+}: {
+  threads: Pick<ThreadsFeature, "projection">;
+  projects: { readonly service: () => Pick<ProjectService, "get" | "ready"> };
+}): TasksFeature {
+  const service = late<TaskService>("tasks service");
+  const store = late<TaskStore>("tasks store");
+  let stopStore: (() => void) | undefined;
+
+  return {
+    name: "tasks",
+    requires: ["threads", "projects"],
+    service: service.get,
+    store: store.get,
+    routes({ api, harness, log }) {
+      const built = createTaskStore({ harness, context: BACKGROUND_CONTEXT, log });
+      stopStore = built.stop;
+      store.set(built);
+      const projection = threads.projection();
+      const tasks = createTaskService({
+        store: built,
+        projectExists: (projectId) => {
+          const project = projects.service().get(projectId);
+          return project !== undefined && project.removedAt === undefined;
+        },
+        thread: (threadId) => projection.thread(threadId)?.doc,
+      });
+      service.set(tasks);
+
+      function respond(result: TaskResult): Response {
+        if (result.kind === "error") return failureResponse(result);
+        return Response.json({ task: result.task } satisfies TaskResponse);
+      }
+
+      api.get(
+        apiRoutes.listTasks.path,
+        zValidator("param", apiRoutes.listTasks.params, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await Promise.all([built.ready(), projects.service().ready()]);
+          const project = projects.service().get(id);
+          if (project === undefined || project.removedAt !== undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such project" });
+          }
+          return c.json({ tasks: built.rows(id) } satisfies ListTasksResponse);
+        },
+      );
+
+      api.post(
+        apiRoutes.createTask.path,
+        zValidator("param", apiRoutes.createTask.params, invalid),
+        zValidator("json", apiRoutes.createTask.body, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const { requestId, text } = c.req.valid("json");
+          await projects.service().ready();
+          const result = await tasks.createFromText({ requestId, projectId: id, text });
+          if (result.kind === "error") return failureResponse(result);
+          return Response.json({ task: result.task } satisfies TaskResponse, { status: 201 });
+        },
+      );
+
+      api.get(
+        apiRoutes.getTask.path,
+        zValidator("param", apiRoutes.getTask.params, invalid),
+        async (c) => {
+          await built.ready();
+          const row = built.row(c.req.valid("param").id);
+          if (row === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such task" });
+          }
+          return c.json({ task: row } satisfies TaskResponse);
+        },
+      );
+
+      api.patch(
+        apiRoutes.patchTask.path,
+        zValidator("param", apiRoutes.patchTask.params, invalid),
+        zValidator("json", apiRoutes.patchTask.body, invalid),
+        async (c) => {
+          const { requestId, edit } = c.req.valid("json");
+          return respond(await tasks.patch({ requestId, taskId: c.req.valid("param").id, edit }));
+        },
+      );
+
+      api.post(
+        apiRoutes.closeTask.path,
+        zValidator("param", apiRoutes.closeTask.params, invalid),
+        zValidator("json", apiRoutes.closeTask.body, invalid),
+        async (c) => {
+          const { requestId, closed } = c.req.valid("json");
+          return respond(await tasks.close({ requestId, taskId: c.req.valid("param").id, closed }));
+        },
+      );
+
+      api.post(
+        apiRoutes.reopenTask.path,
+        zValidator("param", apiRoutes.reopenTask.params, invalid),
+        zValidator("json", apiRoutes.reopenTask.body, invalid),
+        async (c) => {
+          const { requestId } = c.req.valid("json");
+          return respond(await tasks.reopen({ requestId, taskId: c.req.valid("param").id }));
+        },
+      );
+
+      api.delete(
+        apiRoutes.deleteTask.path,
+        zValidator("param", apiRoutes.deleteTask.params, invalid),
+        zValidator("json", apiRoutes.deleteTask.body, invalid),
+        async (c) => {
+          const { requestId } = c.req.valid("json");
+          const result = await tasks.remove({ requestId, taskId: c.req.valid("param").id });
+          if (result.kind === "error") return failureResponse(result);
+          return c.json({ ok: true } satisfies AckResponse);
+        },
+      );
+
+      api.post(
+        apiRoutes.addTaskBlocker.path,
+        zValidator("param", apiRoutes.addTaskBlocker.params, invalid),
+        zValidator("json", apiRoutes.addTaskBlocker.body, invalid),
+        async (c) => {
+          const { requestId, blockerId } = c.req.valid("json");
+          const taskId = c.req.valid("param").id;
+          return respond(await tasks.addBlocker({ requestId, taskId, blockerId }));
+        },
+      );
+
+      api.delete(
+        apiRoutes.removeTaskBlocker.path,
+        zValidator("param", apiRoutes.removeTaskBlocker.params, invalid),
+        zValidator("json", apiRoutes.removeTaskBlocker.body, invalid),
+        async (c) => {
+          const { requestId } = c.req.valid("json");
+          const { id, blockerId } = c.req.valid("param");
+          return respond(await tasks.removeBlocker({ requestId, taskId: id, blockerId }));
+        },
+      );
+
+      api.post(
+        apiRoutes.undoFileTask.path,
+        zValidator("param", apiRoutes.undoFileTask.params, invalid),
+        zValidator("json", apiRoutes.undoFileTask.body, invalid),
+        async (c) => {
+          const { requestId } = c.req.valid("json");
+          const result = await tasks.undoFile({ requestId, taskId: c.req.valid("param").id });
+          if (result.kind === "error") return failureResponse(result);
+          return c.json({ outcome: result.outcome } satisfies UndoFileTaskResponse);
+        },
+      );
+    },
+    async close() {
+      stopStore?.();
+    },
+  };
+}

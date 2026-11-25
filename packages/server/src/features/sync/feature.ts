@@ -34,6 +34,7 @@ import {
   type ServerErrorMessage,
   type ServerMessage,
   type SyncTopic,
+  type TasksTopic,
   type ThreadTopic,
   WS_CLOSE,
 } from "@pi-canopy/shared/sync/messages";
@@ -50,6 +51,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ListScope } from "@/features/threads/views/views";
 import type { NextFeature, NextSource } from "@/features/next/feature";
 import type { ProjectsFeature } from "@/features/projects/feature";
+import type { TaskStore } from "@/features/tasks/task-store";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
 import { openThreadRelay, windowFrom } from "./thread-topic";
@@ -68,6 +70,8 @@ export type SyncFeatureOptions = {
   readonly next?: Pick<NextFeature, "source">;
   /** When set, the `projects` topic sends the FR-P5 needs-you counts; else it is `unknown_topic`. */
   readonly projects?: Pick<ProjectsFeature, "service" | "needsYou">;
+  /** When set, the `tasks` topic sends `tasks.patch` (tracker FR-R11); else it is `unknown_topic`. */
+  readonly tasks?: { readonly store: () => TaskStore };
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -110,7 +114,14 @@ type ProjectsSub = {
   sent: string | undefined;
 };
 
-type Sub = ThreadSub | GraphSub | ProjectsSub;
+type TasksSub = {
+  readonly kind: "tasks";
+  readonly topic: TasksTopic;
+  /** The JSON of each row last sent, by task id; undefined until the reset. */
+  sent: Map<string, string> | undefined;
+};
+
+type Sub = ThreadSub | GraphSub | ProjectsSub | TasksSub;
 
 type Client = {
   readonly ws: WebSocket;
@@ -212,10 +223,12 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
 
       const next = options.next?.source();
       const projects = options.projects;
+      const tasks = options.tasks?.store();
       const hub = createHub({
         projection,
         next,
         projects,
+        tasks,
         plans,
         harness,
         auth,
@@ -266,11 +279,13 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
       const unsubscribePlans = plans.subscribe(() => hub.threadSubsChanged());
       const unsubscribeNext = next?.subscribe(() => hub.nextChanged());
       const unsubscribeProjects = projects?.service().subscribe(() => hub.projectsChanged());
+      const unsubscribeTasks = tasks?.subscribe((projectId) => hub.tasksChanged(projectId));
       const unsubscribe = () => {
         unsubscribeProjection();
         unsubscribePlans();
         unsubscribeNext?.();
         unsubscribeProjects?.();
+        unsubscribeTasks?.();
       };
       const heartbeat = setInterval(() => hub.heartbeat(), heartbeatMs);
       heartbeat.unref();
@@ -296,6 +311,7 @@ function createHub({
   projection,
   next,
   projects,
+  tasks,
   plans,
   harness,
   auth,
@@ -307,6 +323,7 @@ function createHub({
   projection: ThreadProjection;
   next: NextSource | undefined;
   projects: SyncFeatureOptions["projects"];
+  tasks: TaskStore | undefined;
   plans: PlanStore;
   harness: Harness;
   auth: CanopyAuth;
@@ -320,6 +337,9 @@ function createHub({
   let forksFlush: NodeJS.Immediate | undefined;
   let nextFlush: NodeJS.Immediate | undefined;
   let projectsFlush: NodeJS.Immediate | undefined;
+  let tasksFlush: NodeJS.Immediate | undefined;
+  /** Projects whose tasks changed since the last tasks flush. */
+  const tasksPending = new Set<string>();
   /** Bumped on every rows change, so a subscribe can tell its first read went stale. */
   let nextVersion = 0;
 
@@ -552,6 +572,41 @@ function createHub({
     send(client, { type: "projects.needsYou", projects: list });
   }
 
+  async function subscribeTasks(client: Client, topic: TasksTopic): Promise<void> {
+    if (tasks === undefined) {
+      send(client, errorMessage("unknown_topic", "this server has no tasks", topic));
+      return;
+    }
+    await tasks.ready();
+    const sub: TasksSub = { kind: "tasks", topic, sent: undefined };
+    client.subs.set(subKey(topic), sub);
+    sendTasks(client, sub);
+  }
+
+  /**
+   * Sends the rows of the sub's project that differ from what it was last sent: every row on the
+   * first call (`reset: true`), then changed rows, including rows whose derived `state` or
+   * `unblocks` changed because another task did (FR-R11), and the ids of deleted tasks.
+   */
+  function sendTasks(client: Client, sub: TasksSub): void {
+    if (tasks === undefined) return;
+    const rows = tasks.rows(sub.topic.projectId);
+    const reset = sub.sent === undefined;
+    const before = sub.sent ?? new Map<string, string>();
+    const sent = new Map(rows.map((row) => [row.id, JSON.stringify(row)]));
+    const upsert = rows.filter((row) => before.get(row.id) !== sent.get(row.id));
+    const removeIds = [...before.keys()].filter((id) => !sent.has(id));
+    sub.sent = sent;
+    if (!reset && upsert.length === 0 && removeIds.length === 0) return;
+    send(client, {
+      type: "tasks.patch",
+      projectId: sub.topic.projectId,
+      reset,
+      upsert,
+      removeIds,
+    });
+  }
+
   async function handleFrame(client: Client, text: string): Promise<void> {
     let json: unknown;
     try {
@@ -580,8 +635,7 @@ function createHub({
       if (subscription.topic === "thread") await subscribeThread(client, subscription);
       else if (subscription.topic === "graph") await subscribeGraph(client, subscription);
       else if (subscription.topic === "projects") await subscribeProjects(client, subscription);
-      // Tracker spec FR-R11: the tasks topic lands with the task store (tasks-server).
-      else send(client, errorMessage("unknown_topic", "tasks topic not served yet", subscription));
+      else await subscribeTasks(client, subscription);
     } catch (err) {
       log.error({ err, subscription }, "subscribe failed");
       send(client, errorMessage("internal", "subscribe failed", subscription));
@@ -646,6 +700,22 @@ function createHub({
       });
     },
 
+    /** Tasks of `projectId` changed: re-send each of its tasks subs the rows that differ. */
+    tasksChanged(projectId: string): void {
+      tasksPending.add(projectId);
+      if (tasksFlush !== undefined) return;
+      tasksFlush = setImmediate(() => {
+        tasksFlush = undefined;
+        const changed = new Set(tasksPending);
+        tasksPending.clear();
+        for (const client of clients) {
+          for (const sub of client.subs.values()) {
+            if (sub.kind === "tasks" && changed.has(sub.topic.projectId)) sendTasks(client, sub);
+          }
+        }
+      });
+    },
+
     /** Fork groups or plans may have changed: re-send each thread sub's lists that differ. */
     threadSubsChanged(): void {
       if (forksFlush !== undefined) return;
@@ -680,6 +750,7 @@ function createHub({
       if (nextFlush !== undefined) clearImmediate(nextFlush);
       if (forksFlush !== undefined) clearImmediate(forksFlush);
       if (projectsFlush !== undefined) clearImmediate(projectsFlush);
+      if (tasksFlush !== undefined) clearImmediate(tasksFlush);
       const sockets = [...clients].map((client) => client.ws);
       const closed = sockets.map(
         (ws) =>

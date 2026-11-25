@@ -1,0 +1,426 @@
+/**
+ * Task writes (tracker spec FR-T1–T8, FR-A1–A5): every write runs in the store's `exclusive`
+ * queue, so a read-check-write never interleaves (two identical `file_task` calls make one task,
+ * AC-A2). Writes with a `requestId` replay: the index remembers what each one returned.
+ */
+import { randomUUID } from "node:crypto";
+import type {
+  Task,
+  TaskClosed,
+  TaskEdit,
+  TaskFiledBy,
+  TaskKind,
+  TaskRef,
+  TaskRow,
+} from "@pi-canopy/shared/tasks/task";
+import { TaskSchema } from "@pi-canopy/shared/tasks/task";
+import {
+  findBlockerCycle,
+  findDuplicateTasks,
+  slugifyTaskTitle,
+} from "@pi-canopy/shared/tasks/task-graph";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { firstLineTitle } from "@/features/threads/first-line-title";
+import { ThreadDocs } from "@/features/threads/thread-docs";
+import type { TaskReplay } from "./task-docs";
+import type { TaskStore, TaskWriter } from "./task-store";
+
+export type TaskErrorCode =
+  | "bad_request"
+  | "not_found"
+  | "conflict"
+  | "cycle"
+  | "task_taken"
+  | "task_referenced"
+  | "unknown_task";
+
+export type TaskFailure = {
+  readonly kind: "error";
+  readonly code: TaskErrorCode;
+  readonly message: string;
+};
+export type TaskResult = { readonly kind: "ok"; readonly task: TaskRow } | TaskFailure;
+export type DeleteTaskResult = { readonly kind: "deleted" } | TaskFailure;
+export type UndoFileResult =
+  | { readonly kind: "undone"; readonly outcome: "deleted" | "dropped" }
+  | TaskFailure;
+export type FileTaskOutcome =
+  | { readonly kind: "filed"; readonly task: TaskRow }
+  | { readonly kind: "duplicate"; readonly matches: readonly TaskRow[] }
+  | TaskFailure;
+
+export type FileTaskInput = {
+  readonly requestId: string;
+  readonly projectId: string;
+  readonly threadId: string;
+  readonly title: string;
+  readonly body: string;
+  readonly kind: TaskKind;
+  readonly tags?: TagList;
+  /** Slugs of tasks in the same project. */
+  readonly blockedBy?: readonly string[];
+  readonly distinct?: boolean;
+  readonly reason?: string;
+};
+
+export type TaskService = {
+  readonly store: TaskStore;
+  /** `POST /projects/:id/tasks` (FR-R10): a user task from free text. */
+  createFromText(input: {
+    requestId: string;
+    projectId: string;
+    text: string;
+  }): Promise<TaskResult>;
+  /** `file_task` (FR-A2). */
+  fileTask(input: FileTaskInput): Promise<FileTaskOutcome>;
+  patch(input: { requestId: string; taskId: string; edit: TaskEdit }): Promise<TaskResult>;
+  close(input: { requestId: string; taskId: string; closed: TaskClosed }): Promise<TaskResult>;
+  reopen(input: { requestId: string; taskId: string }): Promise<TaskResult>;
+  remove(input: { requestId: string; taskId: string }): Promise<DeleteTaskResult>;
+  addBlocker(input: { requestId: string; taskId: string; blockerId: string }): Promise<TaskResult>;
+  removeBlocker(input: {
+    requestId: string;
+    taskId: string;
+    blockerId: string;
+  }): Promise<TaskResult>;
+  undoFile(input: { requestId: string; taskId: string }): Promise<UndoFileResult>;
+  /** `link_blocker` (FR-A3): `slug` waits on `blockedBySlug`, both in `projectId`. */
+  linkBySlug(input: {
+    requestId: string;
+    projectId: string;
+    slug: string;
+    blockedBySlug: string;
+  }): Promise<
+    { readonly kind: "ok"; readonly task: TaskRow; readonly blocker: TaskRow } | TaskFailure
+  >;
+  /**
+   * FR-T3: `threadId` takes `taskId`. The task's `takenBy` and the thread row's `taskId` change in
+   * one commit. `task_taken` names the thread holding it.
+   */
+  takeTask(input: { taskId: string; threadId: string }): Promise<TaskResult>;
+};
+
+type TagList = Task["tags"];
+
+const isFailure = (value: Task | TaskFailure): value is TaskFailure => "code" in value;
+
+const fail = (code: TaskErrorCode, message: string): TaskFailure => ({
+  kind: "error",
+  code,
+  message,
+});
+
+/** The short reference tool results and rows carry. */
+export function taskRef(row: TaskRow): TaskRef {
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    kind: row.kind,
+    state: row.state,
+    unblocks: row.unblocks,
+  };
+}
+
+/** The footer `file_task` appends to the body of a task filed as distinct (FR-A2). */
+export function distinctFooter(reason: string): string {
+  return `\n\n_Filed as distinct: ${reason}_`;
+}
+
+export function createTaskService({
+  store,
+  projectExists,
+  thread,
+  now = Date.now,
+  newId = randomUUID,
+}: {
+  store: TaskStore;
+  /** Whether `projectId` names a project that is not removed. */
+  projectExists: (projectId: string) => boolean;
+  /** A live thread's row, the seed when `takeTask` writes it; undefined for an unknown thread. */
+  thread: (threadId: string) => ThreadDoc | undefined;
+  now?: () => number;
+  newId?: () => string;
+}): TaskService {
+  function rowOf(id: string): TaskResult {
+    const row = store.row(id);
+    return row === undefined ? fail("not_found", "No such task") : { kind: "ok", task: row };
+  }
+
+  /** The result an earlier write with `requestId` returned, or undefined for a new request. */
+  function replayed(requestId: string): TaskReplay | undefined {
+    return store.replay(requestId);
+  }
+
+  /**
+   * Replaces the stored task `taskId` with `change(task)` (or fails), records `requestId`, and
+   * returns the row. Runs in the exclusive queue; replays first.
+   */
+  function update(
+    requestId: string,
+    taskId: string,
+    change: (task: Task) => Task | TaskFailure,
+    within?: (writer: TaskWriter, next: Task) => Promise<void>,
+  ): Promise<TaskResult> {
+    return store.exclusive(async () => {
+      if (replayed(requestId) !== undefined) return rowOf(taskId);
+      const task = store.get(taskId);
+      if (task === undefined) return fail("not_found", "No such task");
+      const changed = change(task);
+      if (isFailure(changed)) return changed;
+      const parsed = TaskSchema.safeParse({ ...changed, updatedAt: now() });
+      if (!parsed.success) return fail("bad_request", parsed.error.issues[0]?.message ?? "invalid");
+      await store.write(async (writer) => {
+        await writer.put(parsed.data);
+        await within?.(writer, parsed.data);
+        await writer.remember({ requestId, taskId, outcome: "task" });
+      });
+      return rowOf(taskId);
+    });
+  }
+
+  /** Builds and writes a new task. Call inside `exclusive`. */
+  async function create(input: {
+    requestId: string;
+    projectId: string;
+    title: string;
+    body: string;
+    kind: TaskKind;
+    tags: TagList;
+    blockedBy: string[];
+    filedBy: TaskFiledBy;
+  }): Promise<TaskResult> {
+    const slugs = new Set(store.list(input.projectId).map((task) => task.slug));
+    const at = now();
+    const parsed = TaskSchema.safeParse({
+      id: newId(),
+      projectId: input.projectId,
+      slug: slugifyTaskTitle(input.title, slugs),
+      title: input.title,
+      body: input.body,
+      kind: input.kind,
+      tags: input.tags,
+      blockedBy: input.blockedBy,
+      takenBy: null,
+      threads: [],
+      closed: null,
+      filedBy: input.filedBy,
+      createdAt: at,
+      updatedAt: at,
+    } satisfies Task);
+    if (!parsed.success) return fail("bad_request", parsed.error.issues[0]?.message ?? "invalid");
+    const task = parsed.data;
+    await store.write(async (writer) => {
+      await writer.put(task);
+      await writer.remember({ requestId: input.requestId, taskId: task.id, outcome: "task" });
+    });
+    return rowOf(task.id);
+  }
+
+  /** Why `task` cannot be deleted (FR-A5), or null when it can. */
+  function deleteBlocker(task: Task): string | null {
+    if (task.threads.length > 0) return "The task has been taken by a thread";
+    const waiting = store.list(task.projectId).find((other) => other.blockedBy.includes(task.id));
+    return waiting === undefined ? null : `Task ${waiting.slug} waits on it`;
+  }
+
+  /** `taskId` waits on `blockerId`; both are stored. Fails on a cycle or a foreign project. */
+  function linkCheck(task: Task, blocker: Task): TaskFailure | null {
+    if (blocker.projectId !== task.projectId) {
+      return fail("bad_request", "The blocker belongs to another project");
+    }
+    const cycle = findBlockerCycle(store.list(task.projectId), task.id, blocker.id);
+    if (cycle !== null) {
+      const slugs = cycle.map((id) => store.get(id)?.slug ?? id);
+      return fail("cycle", `Linking would close a cycle: ${slugs.join(" → ")}`);
+    }
+    return null;
+  }
+
+  return {
+    store,
+
+    createFromText({ requestId, projectId, text }) {
+      return store.exclusive(async () => {
+        const replay = replayed(requestId);
+        if (replay !== undefined) return rowOf(replay.taskId);
+        if (!projectExists(projectId)) return fail("not_found", "No such project");
+        // TODO(tracker FR-R10): start a background model call, like `threads/title/thread-namer.ts`,
+        // that sets title, kind and tags unless the user edited them first.
+        return create({
+          requestId,
+          projectId,
+          title: firstLineTitle(text).slice(0, 120) || "Untitled task",
+          body: text.trim(),
+          kind: "question",
+          tags: [],
+          blockedBy: [],
+          filedBy: { kind: "user" },
+        });
+      });
+    },
+
+    fileTask(input) {
+      return store.exclusive(async (): Promise<FileTaskOutcome> => {
+        const replay = replayed(input.requestId);
+        if (replay !== undefined) {
+          const row = store.row(replay.taskId);
+          return row === undefined
+            ? fail("not_found", "The filed task is gone")
+            : { kind: "filed", task: row };
+        }
+        const tasks = store.list(input.projectId);
+        const blockedBy: string[] = [];
+        for (const slug of input.blockedBy ?? []) {
+          const blocker = tasks.find((task) => task.slug === slug);
+          if (blocker === undefined) return fail("unknown_task", `No task with slug ${slug}`);
+          if (!blockedBy.includes(blocker.id)) blockedBy.push(blocker.id);
+        }
+        const distinct = input.distinct === true && input.reason !== undefined;
+        if (!distinct) {
+          const matches = findDuplicateTasks(input.title, store.rows(input.projectId));
+          if (matches.length > 0) return { kind: "duplicate", matches };
+        }
+        const created = await create({
+          requestId: input.requestId,
+          projectId: input.projectId,
+          title: input.title,
+          body:
+            distinct && input.reason !== undefined
+              ? `${input.body}${distinctFooter(input.reason)}`
+              : input.body,
+          kind: input.kind,
+          tags: input.tags ?? [],
+          blockedBy,
+          filedBy: { kind: "thread", threadId: input.threadId },
+        });
+        return created.kind === "ok" ? { kind: "filed", task: created.task } : created;
+      });
+    },
+
+    patch({ requestId, taskId, edit }) {
+      return update(requestId, taskId, (task) => ({
+        ...task,
+        ...(edit.title === undefined ? {} : { title: edit.title }),
+        ...(edit.body === undefined ? {} : { body: edit.body }),
+        ...(edit.kind === undefined ? {} : { kind: edit.kind }),
+        ...(edit.tags === undefined ? {} : { tags: edit.tags }),
+      }));
+    },
+
+    close({ requestId, taskId, closed }) {
+      return update(requestId, taskId, (task) => ({ ...task, closed }));
+    },
+
+    reopen({ requestId, taskId }) {
+      return update(requestId, taskId, (task) => ({ ...task, closed: null }));
+    },
+
+    remove({ requestId, taskId }) {
+      return store.exclusive(async (): Promise<DeleteTaskResult> => {
+        const replay = replayed(requestId);
+        if (replay?.outcome === "deleted") return { kind: "deleted" };
+        const task = store.get(taskId);
+        if (task === undefined) return fail("not_found", "No such task");
+        const blocker = deleteBlocker(task);
+        if (blocker !== null) return fail("task_referenced", blocker);
+        await store.write(async (writer) => {
+          await writer.remove(task);
+          await writer.remember({ requestId, taskId, outcome: "deleted" });
+        });
+        return { kind: "deleted" };
+      });
+    },
+
+    addBlocker({ requestId, taskId, blockerId }) {
+      return update(requestId, taskId, (task) => {
+        if (task.blockedBy.includes(blockerId)) return task;
+        const blocker = store.get(blockerId);
+        if (blocker === undefined) return fail("not_found", "No such blocker task");
+        return linkCheck(task, blocker) ?? { ...task, blockedBy: [...task.blockedBy, blockerId] };
+      });
+    },
+
+    removeBlocker({ requestId, taskId, blockerId }) {
+      return update(requestId, taskId, (task) => ({
+        ...task,
+        blockedBy: task.blockedBy.filter((id) => id !== blockerId),
+      }));
+    },
+
+    undoFile({ requestId, taskId }) {
+      return store.exclusive(async (): Promise<UndoFileResult> => {
+        const replay = replayed(requestId);
+        if (replay?.outcome === "deleted" || replay?.outcome === "dropped") {
+          return { kind: "undone", outcome: replay.outcome };
+        }
+        const task = store.get(taskId);
+        if (task === undefined) return fail("not_found", "No such task");
+        if (deleteBlocker(task) === null) {
+          await store.write(async (writer) => {
+            await writer.remove(task);
+            await writer.remember({ requestId, taskId, outcome: "deleted" });
+          });
+          return { kind: "undone", outcome: "deleted" };
+        }
+        const dropped = { ...task, closed: "dropped" as const, updatedAt: now() };
+        await store.write(async (writer) => {
+          await writer.put(dropped);
+          await writer.remember({ requestId, taskId, outcome: "dropped" });
+        });
+        return { kind: "undone", outcome: "dropped" };
+      });
+    },
+
+    linkBySlug({ requestId, projectId, slug, blockedBySlug }) {
+      const tasks = store.list(projectId);
+      const task = tasks.find((t) => t.slug === slug);
+      const blocker = tasks.find((t) => t.slug === blockedBySlug);
+      if (task === undefined)
+        return Promise.resolve(fail("unknown_task", `No task with slug ${slug}`));
+      if (blocker === undefined) {
+        return Promise.resolve(fail("unknown_task", `No task with slug ${blockedBySlug}`));
+      }
+      return this.addBlocker({ requestId, taskId: task.id, blockerId: blocker.id }).then(
+        (result) => {
+          if (result.kind === "error") return result;
+          const blockerRow = store.row(blocker.id);
+          if (blockerRow === undefined) return fail("not_found", "The blocker task is gone");
+          return { kind: "ok", task: result.task, blocker: blockerRow };
+        },
+      );
+    },
+
+    takeTask({ taskId, threadId }) {
+      return store.exclusive(async () => {
+        const task = store.get(taskId);
+        if (task === undefined) return fail("not_found", "No such task");
+        if (task.takenBy === threadId) return rowOf(taskId);
+        if (task.takenBy !== null) {
+          return fail("task_taken", `Task ${task.slug} is taken by thread ${task.takenBy}`);
+        }
+        if (task.closed !== null) return fail("conflict", `Task ${task.slug} is ${task.closed}`);
+        const row = thread(threadId);
+        if (row === undefined || row.deletedAt !== undefined) {
+          return fail("not_found", "No such thread");
+        }
+        const held = store.takenBy(threadId);
+        if (held !== undefined) {
+          return fail("conflict", `This thread has already taken task ${held.slug}`);
+        }
+        const taken: Task = {
+          ...task,
+          takenBy: threadId,
+          threads: task.threads.includes(threadId) ? task.threads : [...task.threads, threadId],
+          updatedAt: now(),
+        };
+        await store.write(async (writer) => {
+          await writer.put(taken);
+          const doc = await writer.tx.doc(ThreadDocs, threadId, row);
+          doc.taskId = taskId;
+        });
+        return rowOf(taskId);
+      });
+    },
+  };
+}
