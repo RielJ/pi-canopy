@@ -120,6 +120,20 @@ describe("request body limit", () => {
     expect(await apiError(over)).toEqual({ status: 413, code: "bad_request" });
   });
 
+  it.each(["/api/roots", "/api/projects/p1/improve"])(
+    "%s takes images, so it allows the send-message limit",
+    async (route) => {
+      const { token } = await pair(server);
+      const res = await server.app.request(`${TEST_ORIGIN}${route}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: "x".repeat(DEFAULT_API_BODY_BYTES + 1),
+      });
+      // Past the limit check; no feature routes are mounted here, so 404.
+      expect(await apiError(res)).toEqual({ status: 404, code: "not_found" });
+    },
+  );
+
   it("413 on a streamed body with no content-length", async () => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) {

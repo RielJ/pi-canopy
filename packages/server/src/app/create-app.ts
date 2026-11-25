@@ -1,4 +1,4 @@
-import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
+import { apiRoutes, IMAGE_BODY_ROUTES } from "@pi-canopy/shared/api/endpoints";
 import { MAX_SEND_MESSAGE_BODY_BYTES } from "@pi-canopy/shared/api/image-attachment";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -12,19 +12,25 @@ import type { ApiEnv } from "./feature";
 import { version } from "./version";
 import { mountWebApp } from "./web-app";
 
-/** Body limit for every `/api` route except send-message. */
+/** Body limit for every `/api` route except the ones that take images. */
 export const DEFAULT_API_BODY_BYTES = 64 * 1024;
 
-/** `/api/threads/:id/messages`, from the shared route table so the two cannot drift. */
-const SEND_MESSAGE_PATH = new RegExp(
-  `^/api${apiRoutes.sendMessage.path.replace(/:[A-Za-z]+/g, "[^/]+")}$`,
-);
+/** Method and path of each route that takes images, from the shared route table. */
+const IMAGE_BODY_MATCHERS = IMAGE_BODY_ROUTES.map((name) => {
+  const route = apiRoutes[name];
+  const path = new RegExp(`^/api${route.path.replace(/:[A-Za-z]+/g, "[^/]+")}$`);
+  return { method: route.method, path };
+});
+
+function takesImages({ method, path }: { method: string; path: string }): boolean {
+  return IMAGE_BODY_MATCHERS.some((m) => m.method === method && m.path.test(path));
+}
 
 function tooLarge(): Response {
   return apiErrorResponse({ status: 413, code: "bad_request", message: "Request body too large" });
 }
 
-const sendMessageLimit = bodyLimit({ maxSize: MAX_SEND_MESSAGE_BODY_BYTES, onError: tooLarge });
+const imageBodyLimit = bodyLimit({ maxSize: MAX_SEND_MESSAGE_BODY_BYTES, onError: tooLarge });
 const defaultLimit = bodyLimit({ maxSize: DEFAULT_API_BODY_BYTES, onError: tooLarge });
 
 /** Rejects a Host header that names none of the allowed hosts. */
@@ -62,7 +68,9 @@ export async function createApp({
   app.get("/healthz", (c) => c.json({ ok: true, version }));
 
   app.use("/api/*", (c, next) =>
-    SEND_MESSAGE_PATH.test(c.req.path) ? sendMessageLimit(c, next) : defaultLimit(c, next),
+    takesImages({ method: c.req.method, path: c.req.path })
+      ? imageBodyLimit(c, next)
+      : defaultLimit(c, next),
   );
   // better-auth's Hono integration: hand the raw Request to `auth.handler`
   // (`better-auth/dist/types/auth.d.mts:8`, `handler: (request: Request) => Promise<Response>`).

@@ -35,6 +35,7 @@ import {
   SplitRequestSchema,
   ThreadParamsSchema,
   apiRoutes,
+  IMAGE_BODY_ROUTES,
 } from "./endpoints";
 import { ChatListItemSchema, RootSummarySchema, chatListChips } from "./views";
 import { RequestIdSchema, type RequestId } from "./request-id";
@@ -490,6 +491,20 @@ describe("apiRoutes", () => {
       if (route.method === "GET") continue;
       expect(route.body.safeParse({}).success).toBe(false);
     }
+  });
+
+  it("lists every route whose body takes images in IMAGE_BODY_ROUTES", () => {
+    // A missing route gets the server's small default body limit, and any real image 413s.
+    const withImages = Object.entries(apiRoutes)
+      .filter(([, route]) => {
+        if (route.method === "GET") return false;
+        // Every body is an object today; a union or pipe would hide its fields from this check.
+        expect(route.body).toBeInstanceOf(z.ZodObject);
+        return route.body instanceof z.ZodObject && "images" in route.body.shape;
+      })
+      .map(([name]) => name)
+      .sort();
+    expect(withImages).toEqual([...IMAGE_BODY_ROUTES].sort());
   });
 
   it("marks exactly the M1 endpoints", () => {

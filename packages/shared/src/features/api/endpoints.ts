@@ -1524,3 +1524,14 @@ export type ApiRoute =
     };
 
 export type ApiRouteName = keyof typeof apiRoutes;
+
+/**
+ * Routes whose body may carry base64 images. The server lets them through up to
+ * `MAX_SEND_MESSAGE_BODY_BYTES` instead of the small default limit. `endpoints.test.ts` fails
+ * when a route's body schema has an `images` field and the route is missing here.
+ */
+export const IMAGE_BODY_ROUTES = [
+  "sendMessage",
+  "createRoot",
+  "startProjectImprove",
+] as const satisfies readonly ApiRouteName[];
