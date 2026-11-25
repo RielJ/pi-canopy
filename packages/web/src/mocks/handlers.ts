@@ -57,6 +57,7 @@ import {
   lineageHandlers,
   type LineageMockState,
 } from "./lineage-mock";
+import { threadView, userEntry } from "./thread-fixtures";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -544,8 +545,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           status: body.message ? { kind: "discussing" } : { kind: "idle" },
           dependsOn: [],
           pulledFrom: [],
-          settings: defaultRunSettingsView(),
+          // The picked model and thinking level are the HEAD's own settings, as on the server.
+          settings: { ...defaultRunSettingsView(), ...body.settings },
           lastActivityAt: now,
+        });
+        // The HEAD's transcript, so the opened chat shows the first message.
+        state.threadViews[id] = threadView({
+          entries: body.message ? [userEntry(1, body.message, body.images ?? [])] : [],
         });
         return { root };
       },

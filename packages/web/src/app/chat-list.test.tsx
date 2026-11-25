@@ -295,7 +295,12 @@ describe("New chat dialog", () => {
         message: "Login fails on Safari",
       },
     ]);
-    expect(await screen.findByRole("region", { name: "Conversation" })).toBeInTheDocument();
+    const conversation = await screen.findByRole("region", { name: "Conversation" });
+    // The first message is in the transcript, not only in the header's title.
+    await waitFor(() =>
+      expect(within(conversation).getAllByText("Login fails on Safari")).toHaveLength(2),
+    );
+    expect(within(conversation).queryByText("No such thread")).toBeNull();
   });
 
   it("sends images, the picked base branch and the picked model", async () => {
@@ -324,6 +329,10 @@ describe("New chat dialog", () => {
       baseBranch: "feat/graph-tooltip",
       settings: { model: { provider: "google", id: "gemini-3-pro" } },
     });
+    // The opened chat's model chip shows the picked model.
+    expect(
+      await screen.findByRole("button", { name: /^Model: gemini-3-pro\./ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("shows a server error in the dialog and keeps the draft", async () => {

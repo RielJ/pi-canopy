@@ -116,7 +116,10 @@ export function ModelPicker({
           className="h-9 max-w-48 min-w-0 shrink-0 gap-1 px-1.5 text-sm font-medium text-muted-foreground pointer-coarse:h-10"
         >
           {pending ? <Spinner aria-hidden /> : <CpuIcon aria-hidden />}
-          <span className="sr-only truncate @sm:not-sr-only">{name}</span>
+          {/* `not-sr-only` resets white-space, so the name truncates on an inner span. */}
+          <span className="sr-only min-w-0 @sm:not-sr-only">
+            <span className="block truncate">{name}</span>
+          </span>
           <ChevronDownIcon aria-hidden className="hidden opacity-60 @sm:block" />
         </Button>
       </DropdownMenuTrigger>

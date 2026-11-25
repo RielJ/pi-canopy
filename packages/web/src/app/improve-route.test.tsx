@@ -151,6 +151,10 @@ describe("Improve page", () => {
       model: { provider: "google", id: "gemini-3-pro" },
       thinkingLevel: "high",
     });
+    // The opened driver's model chip shows the picked model.
+    expect(
+      await screen.findByRole("button", { name: /^Model: gemini-3-pro\./ }, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("removes an attached image", async () => {
