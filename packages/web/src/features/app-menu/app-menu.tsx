@@ -129,7 +129,7 @@ export function AppMenu({ projectId }: { projectId: string | undefined }) {
                 <Link
                   to="/p/$projectId/chats"
                   params={{ projectId }}
-                  search={{ status: ["archived"] }}
+                  search={{ archived: true }}
                   className={menuRowClassName}
                   onClick={() => setMenuOpen(false)}
                 >

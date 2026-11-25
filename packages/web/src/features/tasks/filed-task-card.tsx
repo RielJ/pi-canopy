@@ -5,21 +5,10 @@ import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { TaskKind, TaskRef } from "@pi-canopy/shared/tasks/task";
 import { FileTaskResultSchema, type FileTaskResult } from "@pi-canopy/shared/tasks/task-tools";
-import { BugIcon, CircleHelpIcon, LightbulbIcon, type LucideIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useUndoFileTask } from "./queries";
-
-const KIND_ICONS: Record<TaskKind, LucideIcon> = {
-  bug: BugIcon,
-  question: CircleHelpIcon,
-  feature: LightbulbIcon,
-};
-
-const KIND_LABELS: Record<TaskKind, string> = {
-  bug: "Bug",
-  question: "Question",
-  feature: "Feature",
-};
+import { KIND_ICONS, KIND_LABELS } from "./task-kind";
 
 /**
  * A `file_task` result's `details` (tracker spec FR-A5), or undefined when they do not parse: an
@@ -28,11 +17,6 @@ const KIND_LABELS: Record<TaskKind, string> = {
 export function filedTaskResult(details: unknown): FileTaskResult | undefined {
   const parsed = FileTaskResultSchema.safeParse(details);
   return parsed.success ? parsed.data : undefined;
-}
-
-/** The Tracker's link to one task. The route lands with the Tracker page (slice 3). */
-export function trackerTaskHref(projectId: string, taskId: string): string {
-  return `/p/${encodeURIComponent(projectId)}/tracker?task=${encodeURIComponent(taskId)}`;
 }
 
 /**
@@ -65,7 +49,7 @@ function FiledTask({ task }: { task: TaskRef }) {
       undo.data.outcome === "deleted" ? (
         <span>Undone</span>
       ) : (
-        <span>Already taken; dropped instead</span>
+        <span>Kept as dropped: another task depends on it</span>
       );
   } else if (undo.isError) {
     status = (
@@ -148,11 +132,13 @@ function TaskLink({
   const className = struck ? "text-muted-foreground line-through" : "font-medium text-foreground";
   if (projectId === undefined || struck) return <span className={className}>{children}</span>;
   return (
-    <a
-      href={trackerTaskHref(projectId, task.id)}
+    <Link
+      to="/p/$projectId/tracker"
+      params={{ projectId }}
+      search={{ task: task.id }}
       className={cn(className, "underline-offset-2 hover:underline focus-visible:underline")}
     >
       {children}
-    </a>
+    </Link>
   );
 }

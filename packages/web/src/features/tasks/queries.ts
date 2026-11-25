@@ -2,7 +2,7 @@ import { useSyncClient } from "@/features/sync/sync-provider";
 import { apiRequest } from "@/lib/api/client";
 import type { ListTasksResponse } from "@pi-canopy/shared/api/endpoints";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskClosed, TaskEdit, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -49,6 +49,51 @@ export function useTasks(projectId: string) {
     queryFn: ({ signal }) => apiRequest("listTasks", { params: { id: projectId }, signal }),
     select: (data) => data.tasks,
   });
+}
+
+/**
+ * Task writes from the Tracker (FR-R8, R10). Each reply lands in the cache at once, as the patch the
+ * `tasks` topic sends after it; the topic's own patch then changes nothing.
+ */
+export function useTaskWrites(projectId: string) {
+  const queryClient = useQueryClient();
+  const upsert = ({ task }: { task: TaskRow }) => {
+    queryClient.setQueryData<ListTasksResponse>(tasksQueryKey(projectId), (current) =>
+      applyTasksPatch(current, { reset: false, upsert: [task], removeIds: [] }),
+    );
+  };
+  return {
+    create: useMutation({
+      // The composer's `requestId`, so a retried Send replays rather than files a second task.
+      mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
+        apiRequest("createTask", { params: { id: projectId }, body: { text }, requestId }),
+      onSuccess: upsert,
+    }),
+    patch: useMutation({
+      mutationFn: ({ taskId, edit }: { taskId: string; edit: TaskEdit }) =>
+        apiRequest("patchTask", { params: { id: taskId }, body: { edit } }),
+      onSuccess: upsert,
+    }),
+    close: useMutation({
+      mutationFn: ({ taskId, closed }: { taskId: string; closed: TaskClosed }) =>
+        apiRequest("closeTask", { params: { id: taskId }, body: { closed } }),
+      onSuccess: upsert,
+    }),
+    reopen: useMutation({
+      mutationFn: (taskId: string) =>
+        apiRequest("reopenTask", { params: { id: taskId }, body: {} }),
+      onSuccess: upsert,
+    }),
+    remove: useMutation({
+      mutationFn: (taskId: string) =>
+        apiRequest("deleteTask", { params: { id: taskId }, body: {} }),
+      onSuccess: (_reply, taskId) => {
+        queryClient.setQueryData<ListTasksResponse>(tasksQueryKey(projectId), (current) =>
+          applyTasksPatch(current, { reset: false, upsert: [], removeIds: [taskId] }),
+        );
+      },
+    }),
+  };
 }
 
 /**

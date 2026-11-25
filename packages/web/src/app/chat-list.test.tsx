@@ -1,5 +1,6 @@
 import { sampleData } from "@/mocks/fixtures";
-import { MOCK_PROJECTS, MOCK_ROOT_PROJECTS } from "@/mocks/projects-mock";
+import { improveRootSummary, improveThread } from "@/mocks/improve-mock";
+import { MOCK_PROJECT_ID, MOCK_PROJECTS, MOCK_ROOT_PROJECTS } from "@/mocks/projects-mock";
 import { TINY_PNG } from "@/mocks/thread-fixtures";
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
@@ -140,26 +141,44 @@ describe("Chats", () => {
     }
   });
 
-  it("shows the root title, tags and waits on in each row", async () => {
-    openChats();
-    const list = await screen.findByRole("list", { name: "Chats" });
-    expect(rowTitles(list)).toHaveLength(4);
-    const auth = screen.getByRole("link", { name: /^Cookie sessions, / });
-    expect(auth.getAttribute("aria-label")).toContain("waits on");
-    expect(auth.getAttribute("href")).toBe(inProject("/r/r-web/t/t-auth"));
-    const router = screen.getByRole("link", { name: /^Pick a router, / });
-    expect(router.getAttribute("aria-label")).toContain("Web shell, frontend");
-  });
-
-  it("scrolls to and highlights a waits on target", async () => {
-    const user = userEvent.setup();
+  it("has only search and New chat on top: no root picker, sort or filters (AC-C1)", async () => {
     openChats();
     await screen.findByRole("list", { name: "Chats" });
-    const go = screen.getAllByRole("button", { name: /^Go to / })[0];
-    if (go === undefined) throw new Error("no waits on link");
-    await user.click(go);
-    const target = document.querySelector("li[data-highlighted]");
-    expect(target?.textContent).toContain("Pick a router");
+    expect(screen.getByRole("searchbox", { name: "Search chats" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Filter threads" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Sort/ })).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("leaves out the Improve root's drivers (AC-C1)", async () => {
+    const improveRoot = improveRootSummary(MOCK_PROJECT_ID, NOW);
+    const app = renderApp({
+      path: "/chats",
+      api: {
+        signedIn: true,
+        roots: [...roots, improveRoot],
+        threads: [
+          ...threads,
+          improveThread({ id: "drv-1", rootId: improveRoot.id, title: "Driver: speed up sync" }),
+        ],
+      },
+    });
+    server = app.server;
+    const list = await screen.findByRole("list", { name: "Chats" });
+    await waitFor(() => expect(rowTitles(list)).toHaveLength(4));
+    expect(within(list).queryByText("Driver: speed up sync")).toBeNull();
+  });
+
+  it("shows the message count, and n/m branches on a HEAD with branches (FR-C3)", async () => {
+    openChats();
+    await screen.findByRole("list", { name: "Chats" });
+    const web = screen.getByRole("link", { name: /^Web shell, / });
+    expect(web.getAttribute("aria-label")).toContain("1 message, 0/2 branches");
+    const docs = screen.getByRole("link", { name: /^Docs, / });
+    expect(docs.getAttribute("aria-label")).not.toContain("branches");
+    const router = screen.getByRole("link", { name: /^Pick a router, / });
+    expect(router.getAttribute("aria-label")).not.toContain("frontend");
   });
 
   it("searches every word of the title in any case and keeps the search in ?q=", async () => {
@@ -171,8 +190,6 @@ describe("Chats", () => {
     await user.type(search, "ROUTER pick");
     expect(rowTitles(screen.getByRole("list", { name: "Chats" }))).toEqual(["Pick a router"]);
     await waitFor(() => expect(app.router.state.location.search).toEqual({ q: "ROUTER pick" }));
-    // The search has its own bar, so the filter badge does not count it.
-    expect(screen.getByRole("button", { name: "Filter threads" })).toBeTruthy();
 
     await user.keyboard("{Escape}");
     expect(search).toHaveValue("");
@@ -180,50 +197,40 @@ describe("Chats", () => {
     await waitFor(() => expect(app.router.state.location.search).toEqual({}));
   });
 
-  it("fills the search bar from the URL and empties it when the filter is cleared", async () => {
+  it("fills the search bar from the URL and empties it when the search is cleared", async () => {
     const user = userEvent.setup();
     openChats("/chats?q=nothing-matches");
     const search = await screen.findByRole("searchbox", { name: "Search chats" });
     expect(search).toHaveValue("nothing-matches");
-    expect(await screen.findByText("No threads match")).toBeInTheDocument();
+    expect(await screen.findByText("No chats match")).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Chats" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    await user.click(screen.getByRole("button", { name: "Show all chats" }));
     expect(await screen.findByRole("list", { name: "Chats" })).toBeTruthy();
     expect(search).toHaveValue("");
   });
 
-  it("shows archived threads only when the Archived status group asks", async () => {
+  it("shows archived threads behind the Archived toggle, kept in ?archived= (FR-C4)", async () => {
+    const user = userEvent.setup();
     const data = { signedIn: true, rootProjects: {}, ...sampleData(NOW) };
     const app = renderApp({ path: "/chats", api: data });
     server = app.server;
     await screen.findByRole("list", { name: "Chats" });
     expect(screen.queryByText("Old API reference draft")).not.toBeInTheDocument();
-    app.server.close();
 
-    server = undefined;
-    const archived = renderApp({ path: "/chats?status=%5B%22archived%22%5D", api: data });
-    server = archived.server;
+    await user.click(screen.getByRole("button", { name: "Archived" }));
     expect(await screen.findByText("Old API reference draft")).toBeInTheDocument();
+    expect(app.router.state.location.search).toEqual({ archived: true });
+    const archivedTitles = data.threads.filter((t) => t.archived).map((t) => t.title);
+    expect(rowTitles(screen.getByRole("list", { name: "Chats" })).toSorted()).toEqual(
+      archivedTitles.toSorted(),
+    );
   });
 
-  it("sorts newest activity first by default and by status from the sort menu", async () => {
-    const user = userEvent.setup();
-    const app = openChats();
+  it("loads an old link with root, sort and filter params as the plain list", async () => {
+    openChats("/chats?root=r-docs&sort=status&status=%5B%22building%22%5D");
     const list = await screen.findByRole("list", { name: "Chats" });
     expect(rowTitles(list)).toEqual(["Web shell", "Docs", "Pick a router", "Cookie sessions"]);
-
-    await user.click(screen.getByRole("button", { name: "Sort: Recent activity" }));
-    await user.click(await screen.findByRole("menuitemradio", { name: "Status" }));
-    await waitFor(() => expect(app.router.state.location.search).toEqual({ sort: "status" }));
-    expect(rowTitles(screen.getByRole("list", { name: "Chats" }))[0]).toBe("Docs");
-  });
-
-  it("sends an old /tracker link to Chats with its search", async () => {
-    const app = openChats(inProject("/tracker?q=router"));
-    const list = await screen.findByRole("list", { name: "Chats" });
-    expect(app.router.state.location.pathname).toBe(inProject("/chats"));
-    expect(rowTitles(list)).toEqual(["Pick a router"]);
   });
 
   it("shows the empty state with no threads", async () => {

@@ -1,101 +1,88 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
-import type { ThreadStatus, ThreadStatusKind } from "@pi-canopy/shared/threads/thread-status";
-import { matchesFilter, type ThreadFilter } from "@/features/graph/filter/filter";
+import { isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
+import { z } from "zod";
+import { matchesFilter } from "@/features/graph/filter/filter";
 import { formatRelativeTime } from "./relative-time";
 
-/** The Chats sort menu: newest activity (the default), newest created, or status rank. */
-export type ChatSort = "activity" | "created" | "status";
-
-/** The default sort; the URL leaves it out. */
-export const DEFAULT_CHAT_SORT = "activity" satisfies ChatSort;
-
-export const CHAT_SORTS = ["activity", "created", "status"] as const satisfies readonly ChatSort[];
-
-export const CHAT_SORT_LABEL = {
-  activity: "Recent activity",
-  created: "Date created",
-  status: "Status",
-} as const satisfies Record<ChatSort, string>;
-
 /**
- * The Chats page's search params: the graph's thread filter in the same URL format (so Graph and
- * Chats carry it over), plus the root (the graph keeps it in the path) and the sort.
+ * The Chats page's search params (tracker spec FR-C2, C4): the title search and the Archived
+ * toggle. Old links that carry the former root, sort and filter params still load; those are
+ * ignored.
  */
-export type ChatsSearch = ThreadFilter & {
-  readonly root?: string;
-  readonly sort?: ChatSort;
-};
+export interface ChatsSearch {
+  readonly q?: string;
+  readonly archived?: true;
+}
 
-/**
- * The status sort's order: active threads first, in FR-12 order, then settled threads last.
- * `completing` is a short step at the end of a build, so it sits with Building; `idle` has no chip
- * and sits after Ready. Inside one status, rows sort by last activity, newest first.
- *
- * The server sorts `GET /tracker` the same way; keep the two in step:
- * completing, building, discussing, splitting, queued, failed, waiting, needs_you, behind_dep,
- * waiting_on_sibling, ready, idle, done, dropped, archived.
- */
-export const CHAT_STATUS_ORDER = [
-  "completing",
-  "building",
-  "discussing",
-  "splitting",
-  "queued",
-  "failed",
-  "waiting",
-  "needs_you",
-  "behind_dep",
-  "waiting_on_sibling",
-  "ready",
-  "idle",
-  "done",
-  "dropped",
-  "archived",
-] as const satisfies readonly ThreadStatusKind[];
+/** A bad value drops that one param instead of failing the route. */
+const ChatsSearchSchema = z.object({
+  q: z.string().optional().catch(undefined),
+  archived: z
+    .preprocess((value) => (value === "true" ? true : value), z.literal(true))
+    .optional()
+    .catch(undefined),
+});
 
-const STATUS_RANK: ReadonlyMap<ThreadStatusKind, number> = new Map(
-  CHAT_STATUS_ORDER.map((kind, index) => [kind, index]),
-);
-
-/** Status rank for the status sort (`CHAT_STATUS_ORDER`); lower sorts first. */
-function statusRank(status: ThreadStatus): number {
-  return STATUS_RANK.get(status.kind) ?? CHAT_STATUS_ORDER.length;
+export function validateChatsSearch(search: Record<string, unknown>): ChatsSearch {
+  const { q, archived } = ChatsSearchSchema.parse(search);
+  // Every key, even when undefined: the router spreads this over the raw params.
+  return { q, archived };
 }
 
 /**
- * The rows Chats lists: the W8 filter (text, status groups, mode, tags) and, with "Hide
- * settled", no settled rows. The list is flat, so no ancestor is kept for context.
+ * The rows Chats lists (FR-C1, C3, C4): the project's graph threads, never the Improve root's
+ * drivers; archived threads only behind the Archived toggle; the title search; newest activity
+ * first.
  */
-export function filterChatRows(rows: readonly TrackerRow[], filter: ThreadFilter): TrackerRow[] {
-  return rows.filter((row) => matchesFilter(row, filter));
+export function chatListRows(
+  rows: readonly TrackerRow[],
+  {
+    q,
+    archived,
+    improveRootId,
+  }: { q: string | undefined; archived: boolean; improveRootId: string | null | undefined },
+): TrackerRow[] {
+  return rows
+    .filter(
+      (row) =>
+        row.rootId !== improveRootId && row.archived === archived && matchesFilter(row, { q }),
+    )
+    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
-/** Sort a copy: by status rank then newest activity, by newest activity, or newest created. */
-export function sortChatRows(rows: readonly TrackerRow[], sort: ChatSort): TrackerRow[] {
-  switch (sort) {
-    case "status":
-      return rows.toSorted(
-        (a, b) =>
-          statusRank(a.status) - statusRank(b.status) || b.lastActivityAt - a.lastActivityAt,
-      );
-    case "activity":
-      return rows.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
-    case "created":
-      return rows.toSorted((a, b) => b.createdAt - a.createdAt);
+export interface BranchProgress {
+  readonly settled: number;
+  readonly total: number;
+}
+
+/**
+ * FR-C3 "n/m branches": for each HEAD with branches, how many of its direct branches are settled
+ * (completed or dropped) out of all of them. Counted from the rows the server sent, archived
+ * branches included when the list holds them.
+ */
+export function branchProgress(rows: readonly TrackerRow[]): ReadonlyMap<string, BranchProgress> {
+  const heads = new Set(rows.filter((row) => row.kind === "head").map((row) => row.id));
+  const progress = new Map<string, BranchProgress>();
+  for (const row of rows) {
+    if (row.parentId === null || !heads.has(row.parentId) || row.kind === "head") continue;
+    const current = progress.get(row.parentId) ?? { settled: 0, total: 0 };
+    progress.set(row.parentId, {
+      settled: current.settled + (isSettledLifecycle(row.lifecycle) ? 1 : 0),
+      total: current.total + 1,
+    });
   }
+  return progress;
 }
 
-/** The meta line's parts, dot-separated on screen (W11.1). */
+/** The meta line's parts, dot-separated on screen (FR-C3). */
 export function chatMeta(
-  row: Pick<TrackerRow, "kind" | "rootTitle" | "tags" | "messageCount" | "lastActivityAt">,
-  { showRoot, now }: { showRoot: boolean; now: number },
+  row: Pick<TrackerRow, "messageCount" | "lastActivityAt">,
+  { branches, now }: { branches: BranchProgress | undefined; now: number },
 ): string[] {
   const count = row.messageCount;
   return [
-    // A HEAD's title is its root's title: naming the root again adds nothing.
-    ...(showRoot && row.kind !== "head" && row.rootTitle !== "" ? [row.rootTitle] : []),
-    ...row.tags,
     `${count} ${count === 1 ? "message" : "messages"}`,
+    ...(branches === undefined ? [] : [`${branches.settled}/${branches.total} branches`]),
     formatRelativeTime(row.lastActivityAt, now),
   ];
 }
