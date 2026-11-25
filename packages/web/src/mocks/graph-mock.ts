@@ -364,6 +364,8 @@ function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
       status: thread.status,
       lastActivityAt: thread.lastActivityAt,
       ...(thread.tags === undefined ? {} : { tags: thread.tags }),
+      // Tracker FR-G2: the card reads the task's kind and unblocks from the tasks topic.
+      ...(thread.taskId === undefined ? {} : { taskId: thread.taskId }),
     }),
   );
   const ids = new Set(seeds.map((node) => node.id));

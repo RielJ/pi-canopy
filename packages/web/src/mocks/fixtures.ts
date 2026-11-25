@@ -9,12 +9,14 @@ import { statusGallery } from "./status-gallery";
 /**
  * The dev mock's loop factory scenarios (`just mock`, F45). Both samples are on by default:
  * `?improve=empty` keeps the Improve root with no drivers, `?improve=none` and `?feature=none`
- * leave the Improve root and the feature roots out. Unit tests build state with `createMockApi`, so
- * these never reach them.
+ * leave the Improve root and the feature roots out. `?tasks=none` starts with no Tracker tasks,
+ * for the Tracker's empty states. Unit tests build state with `createMockApi`, so these never
+ * reach them.
  */
 export interface MockScenarios {
   readonly improve: "sample" | "empty" | "none";
   readonly feature: "sample" | "none";
+  readonly tasks: "sample" | "none";
 }
 
 export function mockScenarios(search: string): MockScenarios {
@@ -23,6 +25,23 @@ export function mockScenarios(search: string): MockScenarios {
   return {
     improve: improve === "empty" || improve === "none" ? improve : "sample",
     feature: params.get("feature") === "none" ? "none" : "sample",
+    tasks: params.get("tasks") === "none" ? "none" : "sample",
+  };
+}
+
+/**
+ * `data` for a scenario's tasks: unchanged for `sample`; for `none`, no tasks, and no thread keeps
+ * a `taskId` (a card would point at a task that does not exist).
+ */
+export function withTaskScenario<T extends { threads: ChatListItem[]; tasks: Task[] }>(
+  data: T,
+  tasks: MockScenarios["tasks"],
+): T {
+  if (tasks === "sample") return data;
+  return {
+    ...data,
+    tasks: [],
+    threads: data.threads.map(({ taskId: _taskId, ...thread }) => thread),
   };
 }
 
@@ -118,6 +137,8 @@ export function sampleData(now: number): {
       status: { kind: "needs_you", cause: "ask_user" },
       dependsOn: ["t-router"],
       tags: ["auth", "server"],
+      // Tracker FR-G2: it has taken task-4, so its card shows the Bug chip and "unblocks 1".
+      taskId: "task-4",
       lastActivityAt: now - 25 * MINUTE,
     }),
     thread({
@@ -265,7 +286,7 @@ export function sampleTasks(now: number): Task[] {
       tags: ["sync"],
       blockedBy: ["task-1"],
     }),
-    // Waiting on task-1, with the long worst-case title.
+    // Waiting on task-1 and the taken task-4, with the long worst-case title.
     task({
       id: "task-3",
       slug: "should-reconnect-replay-every-missed-patch",
@@ -273,10 +294,10 @@ export function sampleTasks(now: number): Task[] {
       title:
         "Should a reconnect replay every patch the client missed, or send one reset frame per topic even if it resends all rows?",
       kind: "question",
-      blockedBy: ["task-1"],
+      blockedBy: ["task-1", "task-4"],
       filedBy: { kind: "thread", threadId: "t-auth" },
     }),
-    // Taken by a live thread.
+    // Taken by a live thread (t-auth, whose graph card shows it); task-3 waits on it.
     task({
       id: "task-4",
       slug: "cookie-refresh-race",

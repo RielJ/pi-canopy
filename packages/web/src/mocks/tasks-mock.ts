@@ -3,6 +3,8 @@ import {
   MAX_TASK_BLOCKERS,
   MAX_TASK_TITLE_LENGTH,
   type Task,
+  type TaskFiledBy,
+  type TaskKind,
   type TaskRow,
 } from "@pi-canopy/shared/tasks/task";
 import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
@@ -174,11 +176,27 @@ export function createTasksMock({
   };
 
   /**
-   * FR-T3: `threadId` takes the task. Not an HTTP route yet: Start (slice 3) creates a root that
-   * takes it. A task held by another thread is refused with `task_taken`, naming the holder.
+   * FR-T3: `threadId` takes the task. There is no HTTP take route: root creation (FR-R9) and
+   * Improve start (FR-I2) take one. Like the server, a task in another project is 404, a closed
+   * task 409 `conflict`, and a task held by another thread 409 `task_taken`, naming the holder.
    */
-  function take(taskId: string, threadId: string): { task: TaskRow } | Refusal {
+  function take(taskId: string, threadId: string, projectId?: string): { task: TaskRow } | Refusal {
     return withTask(taskId, (task) => {
+      if (projectId !== undefined && task.projectId !== projectId) {
+        return new Refusal({
+          status: 404,
+          code: "not_found",
+          message: "No such task in this project",
+        });
+      }
+      // A Done task keeps `takenBy`, so check `closed` first.
+      if (task.closed !== null) {
+        return new Refusal({
+          status: 409,
+          code: "conflict",
+          message: `Task ${task.slug} is ${task.closed}`,
+        });
+      }
       if (task.takenBy !== null && task.takenBy !== threadId) {
         return new Refusal({
           status: 409,
@@ -190,6 +208,43 @@ export function createTasksMock({
       const threads = task.threads.includes(threadId) ? task.threads : [...task.threads, threadId];
       return { task: rowOf(update(task, { takenBy: threadId, threads })) };
     });
+  }
+
+  /**
+   * Files a task from free text (FR-R10): its first line is the title. Used by the `createTask`
+   * route, Improve start without a task (FR-I2), and a root's first turn on a new task (FR-G1).
+   */
+  function file(input: {
+    projectId: string;
+    text: string;
+    kind: TaskKind;
+    filedBy: TaskFiledBy;
+  }): TaskRow {
+    const slugs = new Set(
+      state.tasks.filter((t) => t.projectId === input.projectId).map((t) => t.slug),
+    );
+    const title = placeholderTitle(input.text);
+    const at = now();
+    const task: Task = {
+      id: newId(),
+      projectId: input.projectId,
+      slug: slugifyTaskTitle(title, slugs),
+      title,
+      body: input.text,
+      kind: input.kind,
+      tags: [],
+      blockedBy: [],
+      takenBy: null,
+      threads: [],
+      closed: null,
+      filedBy: input.filedBy,
+      createdAt: at,
+      updatedAt: at,
+    };
+    commit(input.projectId, new Set([task.id]), () => {
+      state.tasks = [...state.tasks, task];
+    });
+    return rowOf(task);
   }
 
   const handlers = [
@@ -208,34 +263,14 @@ export function createTasksMock({
     mockRoute(
       "createTask",
       ({ params, body }) =>
-        writes.create(body.requestId, () => {
-          const projectId = params.id;
-          const slugs = new Set(
-            state.tasks.filter((t) => t.projectId === projectId).map((t) => t.slug),
-          );
-          const title = placeholderTitle(body.text);
-          const at = now();
-          const task: Task = {
-            id: newId(),
-            projectId,
-            slug: slugifyTaskTitle(title, slugs),
-            title,
-            body: body.text,
+        writes.create(body.requestId, () => ({
+          task: file({
+            projectId: params.id,
+            text: body.text,
             kind: "question",
-            tags: [],
-            blockedBy: [],
-            takenBy: null,
-            threads: [],
-            closed: null,
             filedBy: { kind: "user" },
-            createdAt: at,
-            updatedAt: at,
-          };
-          commit(projectId, new Set([task.id]), () => {
-            state.tasks = [...state.tasks, task];
-          });
-          return { task: rowOf(task) };
-        }),
+          }),
+        })),
       { status: 201 },
     ),
 
@@ -340,5 +375,5 @@ export function createTasksMock({
     ),
   ];
 
-  return { handlers, take };
+  return { handlers, take, file };
 }
