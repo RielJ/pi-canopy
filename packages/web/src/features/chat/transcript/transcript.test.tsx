@@ -544,6 +544,34 @@ describe("Transcript", () => {
     expect([...markdownRenders.keys()]).toEqual(["Stream", "Streaming", "Streaming on"]);
   });
 
+  it("shows the thinking being drafted open, then collapses it once the reply is finished", async () => {
+    const sync = createThreadSync("t1");
+    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
+    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    await renderTranscript(sync, "plan it");
+    const thinking = "I'm weighing the gate options.\n\nI'm settling the contracts.";
+    const partial = assistantMessage({ content: [{ type: "thinking", thinking }] });
+    act(() =>
+      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+    );
+    const trigger = () => screen.getByText("Thinking").closest("button");
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/I'm settling the contracts\./)).toBeInTheDocument();
+
+    const done = assistantMessage({
+      content: [
+        { type: "thinking", thinking },
+        { type: "text", text: "Here is the plan." },
+      ],
+    });
+    act(() =>
+      sync.applyValue(threadView({ entries: [userEntry(1, "plan it"), assistantEntry(2, done)] })),
+    );
+    expect(await screen.findByText("Here is the plan.")).toBeInTheDocument();
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/I'm settling the contracts\./)).toBeNull();
+  });
+
   it("draws each fork group card under its anchor's row and redraws it on a new list", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(threadWithToolCall());

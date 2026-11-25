@@ -61,11 +61,21 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
  * FR-30a: a thinking block, collapsed to its title (its first bold line or heading) and how long
  * the response took. Durable keeps no timing per block, so the time is the whole response's.
  * Expanded, the rest of the text renders as muted markdown; the title line is not repeated.
+ * `live` thinking (the reply still streaming) starts open, so the reader sees what is being
+ * drafted; the finished reply replaces the live row and its thinking starts collapsed.
  */
-function Thinking({ text, durationMs }: { text: string; durationMs?: number }) {
+function Thinking({
+  text,
+  durationMs,
+  live = false,
+}: {
+  text: string;
+  durationMs?: number;
+  live?: boolean;
+}) {
   const { title, body } = thinkingParts(text);
   return (
-    <Collapsible>
+    <Collapsible defaultOpen={live}>
       <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <ChevronRightIcon
           aria-hidden
@@ -116,7 +126,7 @@ export function AssistantParts({
         );
       case "thinking":
         return part.thinking === "" ? null : (
-          <Thinking key={index} text={part.thinking} durationMs={durationMs} />
+          <Thinking key={index} text={part.thinking} durationMs={durationMs} live={streaming} />
         );
       case "toolCall": {
         const asked = isAskUserToolName(part.name)
