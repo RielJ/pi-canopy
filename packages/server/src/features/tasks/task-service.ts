@@ -81,7 +81,10 @@ export type TaskService = {
     requestId: string;
     projectId: string;
     text: string;
-    /** Default `question`; Improve files a `feature` (FR-I2). */
+    /**
+     * Default `question`, which the model call may change. A kind given here is the caller's
+     * choice and stays: Improve files a `feature` (FR-I2).
+     */
     kind?: TaskKind;
   }): Promise<TaskResult>;
   /** `file_task` (FR-A2). */
@@ -342,7 +345,7 @@ export function createTaskService({
   return {
     store,
 
-    createFromText({ requestId, projectId, text, kind = "question" }) {
+    createFromText({ requestId, projectId, text, kind }) {
       return store.exclusive(async () => {
         const replay = replayed(requestId);
         if (replay !== undefined) return rowOf(replay.taskId);
@@ -352,13 +355,15 @@ export function createTaskService({
           projectId,
           title: firstLineTitle(text).slice(0, 120) || "Untitled task",
           body: text.trim(),
-          kind,
+          kind: kind ?? "question",
           tags: [],
           blockedBy: [],
           filedBy: { kind: "user" },
         });
         if (created.kind === "ok" && nameTask !== undefined) {
-          awaitingModel.set(created.task.id, new Set(MODEL_FIELDS));
+          const open = new Set(MODEL_FIELDS);
+          if (kind !== undefined) open.delete("kind");
+          awaitingModel.set(created.task.id, open);
           nameTask({ taskId: created.task.id, projectId, text });
         }
         return created;

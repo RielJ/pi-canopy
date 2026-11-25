@@ -61,11 +61,12 @@ async function serviceWith(generate: GenerateTaskFields) {
       return run;
     },
   });
-  const create = async (text: string) => {
+  const create = async (text: string, kind?: "feature") => {
     const result = await service!.createFromText({
       requestId: nextRequestId(),
       projectId: project.id,
       text,
+      ...(kind === undefined ? {} : { kind }),
     });
     if (result.kind !== "ok") throw new Error(result.message);
     return result.task;
@@ -110,6 +111,17 @@ describe("model fields for a task from text (FR-R10)", () => {
       tags: ["graph-layout", "ui"],
       // The slug stays: agents may already reference it.
       slug: task.slug,
+    });
+  });
+
+  it("keeps a kind the caller chose: Improve's feature task stays a feature (FR-I2)", async () => {
+    const { create, settled, store } = await serviceWith(() => Promise.resolve(REPLY));
+    const task = await create("cards overlap", "feature");
+    await settled();
+    expect(store.get(task.id)).toMatchObject({
+      title: "Graph cards overlap after resize",
+      kind: "feature",
+      tags: ["graph-layout", "ui"],
     });
   });
 
