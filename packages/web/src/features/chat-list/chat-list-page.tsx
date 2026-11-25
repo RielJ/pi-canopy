@@ -160,33 +160,33 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-balance">Chats</h1>
-        <Button type="button" onClick={() => setCreating(true)}>
+      <GraphToolbar
+        rootId={rootId}
+        roots={roots.data}
+        currentRootTitle={currentRootTitle}
+        rootMissing={rootMissing}
+        rootSelect="fill"
+        onSelectRoot={(root) => setSearch({ ...search, root })}
+      >
+        <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
+        <GraphFilter filter={filter} tags={tags} titleSearch={false} onChange={setFilter} />
+      </GraphToolbar>
+      {/* The app bar already titles the page, so New chat sits beside the search. */}
+      <div className="flex items-center gap-2">
+        <SearchField
+          value={filter.q}
+          onChange={(q) => setFilter({ ...filter, q })}
+          label="Search chats"
+          placeholder="Search chats by title"
+          className="min-w-0 flex-1"
+        />
+        <Button type="button" className="h-10 shrink-0" onClick={() => setCreating(true)}>
           <PlusIcon data-icon="inline-start" />
           New chat
         </Button>
       </div>
-      {/* The graph's toolbar fills the row with its root select; here it sizes to the root's name. */}
-      <div className="[&_[data-slot=select-trigger]]:max-w-64 [&_[data-slot=select-trigger]]:flex-initial">
-        <GraphToolbar
-          rootId={rootId}
-          roots={roots.data}
-          currentRootTitle={currentRootTitle}
-          rootMissing={rootMissing}
-          onSelectRoot={(root) => setSearch({ ...search, root })}
-        >
-          <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
-          <GraphFilter filter={filter} tags={tags} titleSearch={false} onChange={setFilter} />
-        </GraphToolbar>
-      </div>
-      <SearchField
-        value={filter.q}
-        onChange={(q) => setFilter({ ...filter, q })}
-        label="Search chats"
-        placeholder="Search chats by title"
-      />
-      <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-background">
+      {/* The page scrolls, not this box: an inner scroller with no height cap only swallows the wheel. */}
+      <div className="flex flex-col overflow-hidden rounded-xl border bg-background">
         {chats.error !== null ? (
           <Alert variant="destructive" className="m-4 w-auto">
             <AlertTitle>Couldn't load chats</AlertTitle>
@@ -213,48 +213,46 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
             <NoChatsYet onNewChat={() => setCreating(true)} />
           )
         ) : (
-          <div className="min-h-0 overflow-y-auto overscroll-contain">
-            <ul ref={listRef} aria-label="Chats" className="flex flex-col gap-px p-1.5">
-              {rows.map((row) => {
-                const meta = chatMeta(row, { showRoot: rootId === undefined, now });
-                return (
-                  <ThreadRowLayout
-                    key={row.id}
-                    shortId={row.shortId}
-                    title={row.title}
-                    rootId={row.rootId}
-                    threadId={row.id}
-                    label={rowLabel(row, meta)}
-                    badge={row.kind === "head" ? undefined : <BranchChip />}
-                    highlighted={highlighted === row.shortId}
-                    meta={
-                      meta.length + row.waitsOn.length === 0 ? undefined : (
-                        <MetaLine parts={metaParts(row, meta, jumpTo)} />
-                      )
-                    }
-                    status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
-                    actions={
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-lg"
-                            aria-label={`Show ${row.title} in graph`}
-                            className="size-11 text-muted-foreground"
-                            onClick={() => showInGraph(row)}
-                          >
-                            <NetworkIcon />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>Show in graph</TooltipContent>
-                      </Tooltip>
-                    }
-                  />
-                );
-              })}
-            </ul>
-          </div>
+          <ul ref={listRef} aria-label="Chats" className="flex flex-col gap-px p-1.5">
+            {rows.map((row) => {
+              const meta = chatMeta(row, { showRoot: rootId === undefined, now });
+              return (
+                <ThreadRowLayout
+                  key={row.id}
+                  shortId={row.shortId}
+                  title={row.title}
+                  rootId={row.rootId}
+                  threadId={row.id}
+                  label={rowLabel(row, meta)}
+                  badge={row.kind === "head" ? undefined : <BranchChip />}
+                  highlighted={highlighted === row.shortId}
+                  meta={
+                    meta.length + row.waitsOn.length === 0 ? undefined : (
+                      <MetaLine parts={metaParts(row, meta, jumpTo)} />
+                    )
+                  }
+                  status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
+                  actions={
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-lg"
+                          aria-label={`Show ${row.title} in graph`}
+                          className="size-11 text-muted-foreground"
+                          onClick={() => showInGraph(row)}
+                        >
+                          <NetworkIcon />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Show in graph</TooltipContent>
+                    </Tooltip>
+                  }
+                />
+              );
+            })}
+          </ul>
         )}
       </div>
       <CreateRootDialog open={creating} onOpenChange={setCreating} />

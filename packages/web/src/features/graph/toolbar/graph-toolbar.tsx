@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
 import { FeatureRootButton } from "@/features/feature-roots/feature-root-button";
 import { ToolbarTooltip } from "./toolbar-tooltip";
@@ -39,6 +40,7 @@ export function GraphToolbar({
   onRootCreated,
   creating: creatingProp,
   onCreatingChange,
+  rootSelect = "fit",
   children,
 }: {
   rootId: string | undefined;
@@ -57,6 +59,8 @@ export function GraphToolbar({
   /** The new-root dialog's open state, when the page also opens it (the empty graph). */
   creating?: boolean;
   onCreatingChange?: (open: boolean) => void;
+  /** `fit` caps the root select beside the graph's controls; `fill` gives it the whole row (Chats). */
+  rootSelect?: "fit" | "fill";
   children?: ReactNode;
 }) {
   const [creatingState, setCreatingState] = useState(false);
@@ -80,7 +84,10 @@ export function GraphToolbar({
       >
         <SelectTrigger
           aria-label="Root"
-          className="h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate sm:max-w-md sm:flex-initial"
+          className={cn(
+            "h-10! min-w-0 flex-1 bg-card font-medium *:data-[slot=select-value]:block! *:data-[slot=select-value]:truncate",
+            rootSelect === "fit" && "sm:max-w-md sm:flex-initial",
+          )}
         >
           <SelectValue>
             <span dir="auto">{triggerLabel}</span>
