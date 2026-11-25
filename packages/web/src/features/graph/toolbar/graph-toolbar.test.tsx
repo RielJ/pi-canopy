@@ -147,4 +147,10 @@ describe("GraphToolbar", () => {
     await waitFor(() => expect(props.onRootCreated).toHaveBeenCalledTimes(1));
     expect(props.onRootCreated).toHaveBeenCalledWith(mock.state.roots[0]!.id);
   });
+
+  it("hides New root when the page has its own create button", async () => {
+    const { ui } = toolbar({ onRootCreated: undefined });
+    await renderInApp(ui);
+    expect(screen.queryByRole("button", { name: "New root" })).toBeNull();
+  });
 });

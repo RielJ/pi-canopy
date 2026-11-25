@@ -94,4 +94,14 @@ describe("chatMeta", () => {
     expect(chatMeta(r, { showRoot: false, now })).toEqual(["web", "ui", "12 messages", "5m"]);
     expect(chatMeta({ ...r, messageCount: 1 }, { showRoot: false, now })[2]).toBe("1 message");
   });
+
+  it("leaves the root title off a HEAD row, whose title already is the root's", () => {
+    const head = row("r1", {
+      kind: "head",
+      rootTitle: "Root one",
+      messageCount: 2,
+      lastActivityAt: 0,
+    });
+    expect(chatMeta(head, { showRoot: true, now: 0 })).toEqual(["2 messages", "just now"]);
+  });
 });

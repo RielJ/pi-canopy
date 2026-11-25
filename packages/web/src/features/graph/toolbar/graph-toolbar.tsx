@@ -49,7 +49,11 @@ export function GraphToolbar({
   /** The roots and the graph have both loaded, and neither has `rootId`: a stale or mistyped link. */
   rootMissing?: boolean;
   onSelectRoot(rootId: string | undefined): void;
-  onRootCreated(rootId: string): void;
+  /**
+   * Called with the new root's id. Leave it out to hide **New root**, where the page has its own
+   * create button (Chats' **New chat**).
+   */
+  onRootCreated?: (rootId: string) => void;
   /** The new-root dialog's open state, when the page also opens it (the empty graph). */
   creating?: boolean;
   onCreatingChange?: (open: boolean) => void;
@@ -118,23 +122,27 @@ export function GraphToolbar({
       <FeatureRootButton root={current} />
       <div className="ms-auto flex shrink-0 items-center gap-2">
         {children}
-        <ToolbarTooltip label="New root">
-          <Button
-            type="button"
-            size="icon-lg"
-            aria-label="New root"
-            className="size-10 rounded-full"
-            onClick={() => setCreating(true)}
-          >
-            <PlusIcon />
-          </Button>
-        </ToolbarTooltip>
+        {onRootCreated === undefined ? null : (
+          <ToolbarTooltip label="New root">
+            <Button
+              type="button"
+              size="icon-lg"
+              aria-label="New root"
+              className="size-10 rounded-full"
+              onClick={() => setCreating(true)}
+            >
+              <PlusIcon />
+            </Button>
+          </ToolbarTooltip>
+        )}
       </div>
-      <CreateRootDialog
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={({ root }) => onRootCreated(root.id)}
-      />
+      {onRootCreated === undefined ? null : (
+        <CreateRootDialog
+          open={creating}
+          onOpenChange={setCreating}
+          onCreated={({ root }) => onRootCreated(root.id)}
+        />
+      )}
     </div>
   );
 }

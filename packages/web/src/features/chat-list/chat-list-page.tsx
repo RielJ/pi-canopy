@@ -175,13 +175,6 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
           currentRootTitle={currentRootTitle}
           rootMissing={rootMissing}
           onSelectRoot={(root) => setSearch({ ...search, root })}
-          onRootCreated={(id) =>
-            void navigate({
-              from: "/p/$projectId",
-              to: "/p/$projectId/r/$rootId",
-              params: { rootId: id },
-            })
-          }
         >
           <SortMenu sort={sort} onChange={(next) => setSearch({ ...search, sort: next })} />
           <GraphFilter filter={filter} tags={tags} titleSearch={false} onChange={setFilter} />

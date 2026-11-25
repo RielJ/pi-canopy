@@ -87,12 +87,13 @@ export function sortChatRows(rows: readonly TrackerRow[], sort: ChatSort): Track
 
 /** The meta line's parts, dot-separated on screen (W11.1). */
 export function chatMeta(
-  row: Pick<TrackerRow, "rootTitle" | "tags" | "messageCount" | "lastActivityAt">,
+  row: Pick<TrackerRow, "kind" | "rootTitle" | "tags" | "messageCount" | "lastActivityAt">,
   { showRoot, now }: { showRoot: boolean; now: number },
 ): string[] {
   const count = row.messageCount;
   return [
-    ...(showRoot && row.rootTitle !== "" ? [row.rootTitle] : []),
+    // A HEAD's title is its root's title: naming the root again adds nothing.
+    ...(showRoot && row.kind !== "head" && row.rootTitle !== "" ? [row.rootTitle] : []),
     ...row.tags,
     `${count} ${count === 1 ? "message" : "messages"}`,
     formatRelativeTime(row.lastActivityAt, now),
