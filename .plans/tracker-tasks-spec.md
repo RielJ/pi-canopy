@@ -42,7 +42,7 @@ One user, on desktop and phone, with agents that file tasks while they work.
 - W3. **User picks up work.** On the Tracker, the user filters to Ready, opens a task's sheet, reads the body and presses Start. The shared composer opens with the task attached. Send creates a root that takes the task (Taken).
 - W4. **Graph root from a task.** In the Graph's + New root dialog, the From tracker tab picks a task. The New root tab with a Task type files a new task on the root's first turn, or finds a matching one, and takes it.
 - W5. **Work finishes.** The thread goes Done, and the task goes Done. If the thread is Dropped, the task returns to Ready.
-- W6. **Improve.** Start in Improve files a feature task, and the driver takes it. Bugs and questions the driver finds are filed as their own tasks.
+- W6. **Improve.** Start in Improve files no task. The driver takes or files one during the discussion (`search_tasks`, then `take_task` or `file_task` with `take: true`), before its first Launch. An explicit `taskId` on Start is still taken at Start. Bugs and questions the driver finds are filed as their own tasks.
 
 ## 4. Functional requirements
 
@@ -163,7 +163,7 @@ These are registered for every graph thread and Improve driver.
   - `POST /tasks/:id/close`, `POST /tasks/:id/reopen`, `DELETE /tasks/:id`;
   - `POST /tasks/:id/blockers`, `DELETE /tasks/:id/blockers/:blockerId`;
   - `POST /tasks/:id/undo-file`.
-  - `POST /roots` accepts an optional `task`: `{ from: "existing", taskId }` takes that task when the root is created, and `{ from: "new", kind }` tells the first turn to search, then `take_task` a match or `file_task` with `take: true`. `POST /projects/:id/improve` accepts an optional `taskId`; without one the server files a `feature` task from the text.
+  - `POST /roots` accepts an optional `task`: `{ from: "existing", taskId }` takes that task when the root is created, and `{ from: "new", kind }` tells the first turn to search, then `take_task` a match or `file_task` with `take: true`. `POST /projects/:id/improve` accepts an optional `taskId`; without one the driver takes no task at Start.
   - There is no HTTP take route. A thread takes a task only through root creation, Improve start, or the `take_task` agent tool.
 - Thread rows and graph nodes gain an optional `taskId`. The web reads the task's kind, slug and unblocks from the live tasks topic.
 - Sync: a project task topic sends task changes to the Tracker, the task sheet and graph cards.
@@ -211,7 +211,7 @@ These are registered for every graph thread and Improve driver.
 - AC-R3. Screenshots at 1280 and 390 px of the Tracker, the task sheet and the empty states.
 - AC-C1. Chats shows no root picker or filters and excludes Improve drivers.
 - AC-G1. Graph From tracker starts a root that takes the picked task. Cards show the kind and "unblocks N".
-- AC-I1. Improve Start files a feature task taken by the driver, and the row shows the status chip.
+- AC-I1. Improve Start files no task: the driver row has no `taskId`. Start with a `taskId` takes that task, and the row shows the status chip.
 
 ## 11. Open questions
 

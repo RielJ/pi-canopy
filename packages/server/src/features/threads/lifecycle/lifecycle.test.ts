@@ -313,6 +313,25 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
   });
 
+  it("a legacy open group on the Improve root's HEAD settles silently", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds, groupId } = await groupOf(booted, ["Driver"]);
+    const [driver] = branchIds;
+    const root = booted.threads.projection().thread(rootId);
+    if (root === undefined || driver === undefined) throw new Error("no root");
+    await harness.commit(async (tx) => {
+      (await tx.doc(ThreadDocs, rootId, root.doc)).system = "improve";
+    }, ctx);
+    const before = (await settledEntries(harness, rootConversation)).length;
+
+    const done = { requestId: rid(), summary: "Driver done" };
+    expect((await call(booted, `/threads/${driver}/complete`, done)).status).toBe(200);
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+    expect(await settledEntries(harness, rootConversation)).toHaveLength(before);
+  });
+
   // F43: a feature root has both fields (isFeatureRoot); one alone is a plain HEAD.
   it.each([
     ["featureBranch", { featureBranch: "canopy/feat-x" }],

@@ -270,9 +270,9 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     );
     await send(booted, started.threadId, "m-1", "all done?");
 
+    // One step: write_summary ends the completion turn, and the standalone driver settles no group.
     provider.enqueue(
       callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Shipped: dark mode. Open: none." })),
-      answer("done"),
     );
     const before = provider.requests.length;
     const res = await confirm("c-1");
@@ -293,8 +293,8 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     // A retried confirm after Done is a no-op.
     expect((await confirm("c-1")).status).toBe(200);
 
-    // F2: a plain thread's completion turn has no driver prompt. The root's fork-settled turn
-    // (the driver is its branch) runs first.
+    // F2: a plain thread's completion turn has no driver prompt. The driver is standalone, so the
+    // root runs no fork-settled turn first.
     await idle(booted, started.rootId);
     const plain = provider.requests.length;
     // One step: the root's completion turn takes no answer after write_summary here.
@@ -324,7 +324,6 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
 
     provider.enqueue(
       callTools(toolCall(WRITE_SUMMARY_TOOL_NAME, { summary: "Shipped in process." })),
-      answer("done"),
     );
     expect(await complete({ threadId: started.threadId, requestId: "c-1" })).toEqual({
       kind: "changed",

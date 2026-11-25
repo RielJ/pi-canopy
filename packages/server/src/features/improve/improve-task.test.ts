@@ -1,7 +1,9 @@
 /**
- * Tracker FR-I2, AC-I1: an Improve Start's driver takes a task in its creating commit: the
- * request's `taskId`, or else a `feature` task filed from the text.
+ * Tracker FR-I2, AC-I1: an Improve Start files no task. A driver takes the request's `taskId` in
+ * its creating commit, and otherwise takes or files one during its discussion. Drivers are
+ * standalone: no fork group on the Improve HEAD.
  */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   CreatedThreadResponseSchema,
   ListTasksResponseSchema,
@@ -17,6 +19,7 @@ import {
   nextRequestId,
   type TasksServer,
 } from "@/features/tasks/testing/tasks-server";
+import { ForksDocs } from "@/features/threads/thread-docs";
 import { createRoot } from "@/features/threads/views/testing/composed-server";
 import {
   answer,
@@ -66,7 +69,7 @@ async function fileTask(booted: TasksServer, projectId: string, text: string): P
 const threadCount = (booted: TasksServer) => booted.threads.projection().threads().length;
 
 describe("POST /projects/:id/improve takes a task (FR-I2, AC-I1)", () => {
-  it("without taskId files a feature task from the text, and the driver takes it", async () => {
+  it("without taskId files no task and the driver takes none", async () => {
     const { booted, project } = await boot();
     provider.enqueue(answer("looking"));
     const body = {
@@ -77,23 +80,47 @@ describe("POST /projects/:id/improve takes a task (FR-I2, AC-I1)", () => {
     expect(res.status).toBe(201);
     const { threadId } = StartResponseSchema.parse(res.json);
 
-    const [task, ...rest] = await tasksOf(booted, project.id);
-    expect(rest).toEqual([]);
-    expect(task).toMatchObject({
-      kind: "feature",
-      title: "Speed up the graph layout",
-      body: body.text,
-      takenBy: threadId,
-      threads: [threadId],
-      filedBy: { kind: "user" },
-    });
-    expect(booted.threads.projection().thread(threadId)?.doc.taskId).toBe(task!.id);
+    expect(await tasksOf(booted, project.id)).toEqual([]);
+    expect(booted.threads.projection().thread(threadId)?.doc.taskId).toBeUndefined();
 
-    // A retry with the same requestId files and takes nothing new.
+    // A retry with the same requestId files and takes nothing.
     const again = await callApi(booted, "POST", `/projects/${project.id}/improve`, body);
     expect(again.status).toBe(200);
     expect(StartResponseSchema.parse(again.json).threadId).toBe(threadId);
-    expect(await tasksOf(booted, project.id)).toHaveLength(1);
+    expect(await tasksOf(booted, project.id)).toEqual([]);
+  });
+
+  it("two Starts make two standalone drivers: no fork group, and the HEAD is not waiting", async () => {
+    const { booted, project } = await boot();
+    provider.enqueue(answer("one"), answer("two"));
+    const starts = [];
+    for (const text of ["First idea", "Second idea"]) {
+      const res = await callApi(booted, "POST", `/projects/${project.id}/improve`, {
+        requestId: nextRequestId(),
+        text,
+      });
+      expect(res.status).toBe(201);
+      starts.push(StartResponseSchema.parse(res.json));
+    }
+    const [first, second] = starts;
+    expect(second?.rootId).toBe(first?.rootId);
+    const projection = booted.threads.projection();
+    for (const started of starts) {
+      expect(projection.thread(started.threadId)?.doc).toMatchObject({
+        forkGroupId: null,
+        parentId: started.rootId,
+        rootId: started.rootId,
+      });
+    }
+    const head = projection.thread(first?.rootId ?? "");
+    if (head === undefined) throw new Error("no Improve root");
+    const forks = await booted.server.harness.snapshot(
+      ForksDocs,
+      head.conversationId,
+      BACKGROUND_CONTEXT,
+    );
+    expect(forks?.groups ?? []).toEqual([]);
+    expect(projection.status(head.id)?.kind).not.toBe("waiting");
   });
 
   it("with taskId the driver takes that task", async () => {

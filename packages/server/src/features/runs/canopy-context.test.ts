@@ -90,6 +90,45 @@ describe("renderCanopyContext short ids (W12.5)", () => {
   });
 });
 
+describe("Improve driver context (FR-I2)", () => {
+  const improveRoot = { id: "root-0001", doc: doc({ repo, system: "improve", title: "Improve" }) };
+  const driver = {
+    id: "fork-aaaa",
+    doc: doc({ kind: "side_quest", title: "Dark mode", parentId: "root-0001" }),
+  };
+
+  it("names no Lineage, Improve root or siblings, and says it is not launched", () => {
+    const text = renderCanopyContext({
+      thread: driver,
+      lineage: [improveRoot],
+      siblings: [{ id: "sib-cccc", title: "Sib", status: "Active", summary: null }],
+      shortId,
+      improve: { agentsPath: null },
+      driver: { featureRoot: undefined },
+    });
+    expect(text).not.toContain("Lineage:");
+    expect(text).not.toContain('"Improve"');
+    expect(text).not.toContain("Fork-group siblings");
+    expect(text).toContain(
+      "This is an Improve discussion on repository /repo, base branch main at abc123.",
+    );
+    expect(text).toContain("Not launched yet");
+  });
+
+  it("names the feature root after Launch", () => {
+    const featureRoot = { id: "dep-bbbb", doc: doc({ title: "Dark mode feature" }) };
+    const text = renderCanopyContext({
+      thread: driver,
+      lineage: [improveRoot],
+      siblings: [],
+      shortId,
+      driver: { featureRoot },
+    });
+    expect(text).toContain('Feature root: "Dark mode feature" (thread:dep-).');
+    expect(text).not.toContain("Not launched yet");
+  });
+});
+
 describe("Improve root context (W13.7)", () => {
   let dir: string | undefined;
   afterEach(async () => {

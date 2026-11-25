@@ -5,8 +5,9 @@
  * through the runs send path. Each step is idempotent per `requestId`, and Starts run one at a
  * time, so two concurrent first Starts make one root.
  *
- * Tracker FR-I2: the driver takes a task in its creating commit: the request's `taskId`, or else
- * a `feature` task filed from the text (its title the text's first line until FR-R10 names it).
+ * The driver is standalone: it joins no fork group on the HEAD, so the HEAD never waits on it and
+ * gets no synthesis from it. Tracker FR-I2: Start files no task. A request's `taskId` is taken in
+ * the driver's creating commit; otherwise the driver takes or files one during the discussion.
  */
 import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -44,18 +45,8 @@ export type StartResult =
   /** FR-T3: another thread holds `taskId`; the message names it. */
   | { readonly kind: "task_taken"; readonly message: string };
 
-/** The tasks feature as Start uses it (FR-I2). */
-export type ImproveTasks = RootTasks & {
-  createFromText(input: {
-    requestId: string;
-    projectId: string;
-    text: string;
-    kind: "feature";
-  }): Promise<
-    | { readonly kind: "ok"; readonly task: { readonly id: string } }
-    | { readonly kind: "error"; readonly code: string; readonly message: string }
-  >;
-};
+/** The tasks feature as Start uses it (FR-I2): taking an explicit `taskId`. */
+export type ImproveTasks = RootTasks;
 
 /** A project Start (FR-I1). */
 export type StartInput = StartProjectImproveRequest & { readonly projectId: string };
@@ -67,7 +58,8 @@ export type ImproveTarget = { readonly repoPath: string; readonly baseBranch?: s
 
 /** A derived request id for a Start: within `RequestIdSchema`'s 200 characters for any input. */
 function derivedRequestId(
-  prefix: "improve-root" | "improve-task",
+  prefix: "improve-root",
+
   requestId: RequestId,
   projectId: string,
 ): RequestId {
@@ -216,34 +208,21 @@ export function createImproveStarter({
   }
 
   /**
-   * FR-I2: runs `create` so the new driver takes its task in the creating commit. A retry whose
-   * driver exists already takes nothing again: `create` returns the existing quest.
+   * FR-I2: runs `create`, so the new driver takes the request's `taskId`, if any, in the creating
+   * commit. A retry whose driver exists already takes nothing again: `create` returns the existing
+   * quest.
    */
   async function questFor(
     input: StartInput,
     create: (task: Parameters<BranchService["sideQuest"]>[0]["task"]) => Promise<QuestResult>,
   ): Promise<QuestResult | StartResult> {
+    const id = input.taskId;
+    if (id === undefined) return create(undefined);
     const service = tasks?.();
-    if (service === undefined) {
-      return input.taskId === undefined
-        ? create(undefined)
-        : { kind: "not_found", message: "Tasks are not available" };
-    }
+    if (service === undefined) return { kind: "not_found", message: "Tasks are not available" };
     if ((await harness.snapshot(BranchRequests, input.requestId, context)) !== undefined) {
       return create(undefined);
     }
-    let taskId = input.taskId;
-    if (taskId === undefined) {
-      const filed = await service.createFromText({
-        requestId: derivedRequestId("improve-task", input.requestId, input.projectId),
-        projectId: input.projectId,
-        text: input.text,
-        kind: "feature",
-      });
-      if (filed.kind === "error") return refusal(filed);
-      taskId = filed.task.id;
-    }
-    const id = taskId;
     const taken = await service.takeOnCreate({
       taskId: id,
       projectId: input.projectId,
@@ -266,6 +245,8 @@ export function createImproveStarter({
         brief: input.text,
         // FR-I2: a driver always starts in Discuss.
         mode: "discuss",
+        // FR-I2: standalone, so the Improve HEAD has no group to wait on or settle.
+        standalone: true,
         // FR-E8: a driver picks no skills; its extension set is the project's, fixed now.
         skills: { picked: [], runFirst: [] },
         ...(extensions === undefined ? {} : { extensions }),

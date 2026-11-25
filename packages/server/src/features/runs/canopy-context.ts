@@ -21,6 +21,10 @@
  *
  * Improve (W13.7): when the root has `system: "improve"`, the section says the repository is
  * pi-canopy's own source and, when the repository has an `AGENTS.md`, names its path.
+ *
+ * Improve drivers (FR-I2) are standalone discussions: the section names neither the Improve HEAD
+ * as their root nor a lineage or siblings. It says this is an Improve discussion on the project's
+ * repository and, once launched, names the feature root ({@link CanopyContextInput.driver}).
  */
 import { access } from "node:fs/promises";
 import { join } from "node:path";
@@ -78,6 +82,11 @@ export type CanopyContextInput = {
   readonly shortId?: (id: string) => string;
   /** W13.7: set when the root is the Improve root. */
   readonly improve?: { readonly agentsPath: string | null };
+  /**
+   * FR-I2: set when the thread is an Improve driver. The lineage's root only supplies the
+   * repository; the root, lineage and sibling lines are left out.
+   */
+  readonly driver?: { readonly featureRoot: ContextThread | undefined };
 };
 
 const MAX_LINEAGE = 32;
@@ -96,7 +105,8 @@ const ASK_USER_LINE =
   "the user can always type their own answer.";
 
 export function renderCanopyContext(input: CanopyContextInput): string {
-  const { thread, lineage, siblings } = input;
+  const { thread, lineage, driver } = input;
+  const siblings = driver === undefined ? input.siblings : [];
   const tools = input.tools ?? "discuss";
   const shortId = input.shortId ?? ((id: string) => id);
   const ref = (id: string): string => `thread:${shortId(id)}`;
@@ -105,7 +115,18 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   const lines = [`You are working in a pi-canopy thread: ${named(thread)}.`];
   lines.push(`Thread kind: ${thread.doc.kind}. Mode: ${thread.doc.mode}.`);
   const repo = root.doc.repo;
-  if (repo !== undefined) {
+  if (driver !== undefined) {
+    const where =
+      repo === undefined
+        ? ""
+        : ` on repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}`;
+    lines.push(`This is an Improve discussion${where}. It is not part of a thread graph.`);
+    lines.push(
+      driver.featureRoot === undefined
+        ? "Not launched yet: no feature root exists."
+        : `Feature root: ${named(driver.featureRoot)}.`,
+    );
+  } else if (repo !== undefined) {
     lines.push(
       `Root: ${named(root)}, repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}.`,
     );
@@ -117,7 +138,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
         : ` Follow the project's rules in ${input.improve.agentsPath}.`;
     lines.push(`Improve: this repository is pi-canopy's own source code.${rules}`);
   }
-  if (lineage.length > 0) {
+  if (driver === undefined && lineage.length > 0) {
     lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
   }
   if (thread.doc.brief !== null) lines.push(`Brief: ${thread.doc.brief}`);
@@ -263,7 +284,20 @@ export function createCanopyContextSection(
       if (dependency !== undefined) dependencies.push({ id, doc: dependency });
     }
     const improve = await improveContext(lineage[0]?.doc ?? doc);
+    let driver: CanopyContextInput["driver"];
+    if (improve !== undefined && doc.kind !== "head") {
+      const rootId = doc.featureRootId;
+      const featureRoot =
+        rootId === undefined ? undefined : await readThread(input.read, rootId, context);
+      driver = {
+        featureRoot:
+          rootId === undefined || featureRoot === undefined
+            ? undefined
+            : { id: rootId, doc: featureRoot },
+      };
+    }
     return renderCanopyContext({
+      ...(driver === undefined ? {} : { driver }),
       thread: { id: threadId, doc },
       lineage,
       dependencies,

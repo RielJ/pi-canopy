@@ -268,7 +268,9 @@ export async function settleInTx(
   group.settledAt = input.now;
   const parent = await parentRow(tx, input.known, rows);
   // FR-I9: a feature root's HEAD gets no synthesis turn; its driver gets each node's summary.
-  if (parent !== undefined && isFeatureRoot(parent)) {
+  // An Improve root's HEAD gets none either: drivers are standalone, and a group left from before
+  // that settles silently instead of running a turn over unrelated features.
+  if (parent !== undefined && (isFeatureRoot(parent) || isImproveHead(parent))) {
     delete group.reopened;
     return true;
   }
@@ -280,6 +282,11 @@ export async function settleInTx(
   } satisfies SubmissionDraft);
   delete group.reopened;
   return true;
+}
+
+/** The Improve root's HEAD (FR-I1). */
+function isImproveHead(row: ThreadDoc): boolean {
+  return row.kind === "head" && row.system === "improve";
 }
 
 /** The group parent's row, read in the commit; every branch row names the same parent. */
