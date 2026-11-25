@@ -33,7 +33,13 @@ import { type ThreadMode, threadTags } from "@pi-canopy/shared/threads/thread-fi
 import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { joinOpenGroup, type SplitRef, splitStillRuns } from "./fork-groups";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
-import { BranchRequests, ForksDocs, SideQuestBriefs, ThreadDocs } from "../thread-docs";
+import {
+  BranchRequests,
+  ForksDocs,
+  SideQuestBriefs,
+  type StoredThreadDoc,
+  ThreadDocs,
+} from "../thread-docs";
 
 export type BranchResult =
   | { readonly kind: "created"; readonly threadId: string }
@@ -74,6 +80,14 @@ export type SideQuestInput = {
    * stamps the project's enabled set when the quest's first run starts.
    */
   readonly extensions?: readonly string[];
+  /**
+   * Tracker FR-I2: the task the quest takes. Its row gets `taskId`, and `take` marks the task taken
+   * in the same creating commit, so a failed create takes nothing.
+   */
+  readonly task?: {
+    readonly taskId: string;
+    readonly take: (tx: Tx, threadId: string) => Promise<void>;
+  };
 };
 
 export type AddBranchInput = {
@@ -177,7 +191,7 @@ export async function writeBranch(
     branchId: string;
     latestEntryId: EntryId;
     now: number;
-    row: (forkGroupId: string) => ThreadDoc;
+    row: (forkGroupId: string) => StoredThreadDoc;
   },
 ): Promise<string> {
   const forks = await tx.doc(ForksDocs, input.parent.conversationId);
@@ -307,8 +321,8 @@ export function createBranchService({
             branchId,
             latestEntryId: parent.latestEntryId,
             now: created,
-            row: (forkGroupId) =>
-              branchRow({
+            row: (forkGroupId) => ({
+              ...branchRow({
                 parent: parent.thread.doc,
                 parentId: parent.thread.id,
                 kind: "side_quest",
@@ -323,8 +337,11 @@ export function createBranchService({
                 skills: input.skills,
                 extensions: input.extensions,
               }),
+              ...(input.task === undefined ? {} : { taskId: input.task.taskId }),
+            }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });
+          await input.task?.take(tx, branchId);
           if (input.brief !== undefined) return;
           await tx.doc(SideQuestBriefs, branchId, {
             parentId: parent.thread.id,

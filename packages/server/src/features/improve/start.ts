@@ -4,6 +4,9 @@
  * quest of the root's HEAD) whose brief and first message are the whole text, then that message
  * through the runs send path. Each step is idempotent per `requestId`, and Starts run one at a
  * time, so two concurrent first Starts make one root.
+ *
+ * Tracker FR-I2: the driver takes a task in its creating commit: the request's `taskId`, or else
+ * a `feature` task filed from the text (its title the text's first line until FR-R10 names it).
  */
 import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -18,12 +21,14 @@ import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-
 import type { RunsFeature } from "@/features/runs/feature";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { firstLineTitle } from "@/features/threads/first-line-title";
-import { createRootService } from "@/features/threads/roots";
-import { ThreadDocs } from "@/features/threads/thread-docs";
+import { createRootService, type RootTasks } from "@/features/threads/roots";
+import { BranchRequests, ThreadDocs } from "@/features/threads/thread-docs";
 import type { NameThread } from "@/features/threads/title/thread-namer";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
 export const IMPROVE_ROOT_TITLE = "Improve";
+
+type QuestResult = Awaited<ReturnType<BranchService["sideQuest"]>>;
 
 export type StartResult =
   | {
@@ -35,7 +40,22 @@ export type StartResult =
     }
   | { readonly kind: "repo_invalid"; readonly message: string }
   | { readonly kind: "not_found" | "conflict" | "bad_request" | "cycle"; readonly message: string }
-  | { readonly kind: "waiting_on_sibling"; readonly message: string };
+  | { readonly kind: "waiting_on_sibling"; readonly message: string }
+  /** FR-T3: another thread holds `taskId`; the message names it. */
+  | { readonly kind: "task_taken"; readonly message: string };
+
+/** The tasks feature as Start uses it (FR-I2). */
+export type ImproveTasks = RootTasks & {
+  createFromText(input: {
+    requestId: string;
+    projectId: string;
+    text: string;
+    kind: "feature";
+  }): Promise<
+    | { readonly kind: "ok"; readonly task: { readonly id: string } }
+    | { readonly kind: "error"; readonly code: string; readonly message: string }
+  >;
+};
 
 /** A project Start (FR-I1). */
 export type StartInput = StartProjectImproveRequest & { readonly projectId: string };
@@ -45,10 +65,21 @@ export type ImproveStarter = (input: StartInput) => Promise<StartResult>;
 /** Where a new Improve root points. */
 export type ImproveTarget = { readonly repoPath: string; readonly baseBranch?: string };
 
-/** The root's request id for a Start: within `RequestIdSchema`'s 200 characters for any input. */
-function rootRequestId(requestId: RequestId, projectId: string): RequestId {
+/** A derived request id for a Start: within `RequestIdSchema`'s 200 characters for any input. */
+function derivedRequestId(
+  prefix: "improve-root" | "improve-task",
+  requestId: RequestId,
+  projectId: string,
+): RequestId {
   const digest = createHash("sha256").update(`${projectId}\n${requestId}`).digest("hex");
-  return RequestIdSchema.parse(`improve-root:${digest}`);
+  return RequestIdSchema.parse(`${prefix}:${digest}`);
+}
+
+/** A take refusal as a Start result: `task_taken` stays, Done or Dropped is a `conflict`. */
+function refusal(failure: { readonly code: string; readonly message: string }): StartResult {
+  if (failure.code === "task_taken") return { kind: "task_taken", message: failure.message };
+  if (failure.code === "not_found") return { kind: "not_found", message: failure.message };
+  return { kind: "conflict", message: failure.message };
 }
 
 /**
@@ -89,6 +120,7 @@ export function createImproveStarter({
   target,
   enabledExtensions,
   nameThread,
+  tasks,
   context,
 }: {
   harness: Harness;
@@ -104,6 +136,8 @@ export function createImproveStarter({
   enabledExtensions?: EnabledExtensions | undefined;
   /** Starts a model-written title for each new driver (not awaited). Absent: the placeholder stays. */
   nameThread?: NameThread | undefined;
+  /** Read per Start. Absent: the driver takes no task, and a `taskId` is `not_found`. */
+  tasks?: () => ImproveTasks | undefined;
   context: Context;
 }): ImproveStarter {
   const roots = createRootService({ harness, projection, context });
@@ -119,7 +153,7 @@ export function createImproveStarter({
     if (found === null) return { kind: "not_found", message: `No project ${projectId}` };
     // Keyed by the Start's request id: a retry finds this root even if it was deleted since.
     const created = await roots.createRoot({
-      requestId: rootRequestId(requestId, projectId),
+      requestId: derivedRequestId("improve-root", requestId, projectId),
       repoPath: found.repoPath,
       ...(found.baseBranch === undefined ? {} : { baseBranch: found.baseBranch }),
       projectId,
@@ -181,23 +215,63 @@ export function createImproveStarter({
     }, context);
   }
 
+  /**
+   * FR-I2: runs `create` so the new driver takes its task in the creating commit. A retry whose
+   * driver exists already takes nothing again: `create` returns the existing quest.
+   */
+  async function questFor(
+    input: StartInput,
+    create: (task: Parameters<BranchService["sideQuest"]>[0]["task"]) => Promise<QuestResult>,
+  ): Promise<QuestResult | StartResult> {
+    const service = tasks?.();
+    if (service === undefined) {
+      return input.taskId === undefined
+        ? create(undefined)
+        : { kind: "not_found", message: "Tasks are not available" };
+    }
+    if ((await harness.snapshot(BranchRequests, input.requestId, context)) !== undefined) {
+      return create(undefined);
+    }
+    let taskId = input.taskId;
+    if (taskId === undefined) {
+      const filed = await service.createFromText({
+        requestId: derivedRequestId("improve-task", input.requestId, input.projectId),
+        projectId: input.projectId,
+        text: input.text,
+        kind: "feature",
+      });
+      if (filed.kind === "error") return refusal(filed);
+      taskId = filed.task.id;
+    }
+    const id = taskId;
+    const taken = await service.takeOnCreate({
+      taskId: id,
+      projectId: input.projectId,
+      create: (_task, take) => create({ taskId: id, take }),
+    });
+    return taken.kind === "ok" ? taken.result : refusal(taken);
+  }
+
   async function startOnce(input: StartInput): Promise<StartResult> {
     const root = await rootFor(input.requestId, input.projectId);
     if (root.kind !== "root") return root;
     await ensureAnchor(root.rootId);
     const extensions =
       enabledExtensions === undefined ? undefined : await enabledExtensions(input.projectId);
-    const quest = await branches.sideQuest({
-      parentId: root.rootId,
-      requestId: input.requestId,
-      title: firstLineTitle(input.text),
-      brief: input.text,
-      // FR-I2: a driver always starts in Discuss.
-      mode: "discuss",
-      // FR-E8: a driver picks no skills; its extension set is the project's, fixed now.
-      skills: { picked: [], runFirst: [] },
-      ...(extensions === undefined ? {} : { extensions }),
-    });
+    const quest = await questFor(input, (task) =>
+      branches.sideQuest({
+        parentId: root.rootId,
+        requestId: input.requestId,
+        title: firstLineTitle(input.text),
+        brief: input.text,
+        // FR-I2: a driver always starts in Discuss.
+        mode: "discuss",
+        // FR-E8: a driver picks no skills; its extension set is the project's, fixed now.
+        skills: { picked: [], runFirst: [] },
+        ...(extensions === undefined ? {} : { extensions }),
+        ...(task === undefined ? {} : { task }),
+      }),
+    );
     if (quest.kind !== "created" && quest.kind !== "existing") return quest;
     if (input.settings !== undefined) {
       await applySettings(quest.threadId, input.requestId, input.settings);

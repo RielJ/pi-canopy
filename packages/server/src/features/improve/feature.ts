@@ -13,7 +13,7 @@ import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-
 import type { RunsFeature } from "@/features/runs/feature";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
-import { createImproveStarter, type StartResult } from "./start";
+import { createImproveStarter, type ImproveTasks, type StartResult } from "./start";
 
 export type ImproveFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection" | "branches" | "nameThread">;
@@ -29,6 +29,11 @@ export type ImproveFeatureOptions = {
    * feature stamps them when the driver's first run starts.
    */
   readonly enabledExtensions?: EnabledExtensions;
+  /**
+   * Tracker FR-I2: the driver takes a task, read per Start. Absent: drivers take no task, and a
+   * `taskId` is 404.
+   */
+  readonly tasks?: () => ImproveTasks | undefined;
 };
 
 /** The Start response: `CreatedThreadResponse` plus the Improve root's id. */
@@ -50,6 +55,7 @@ function startResponse(result: StartResult): Response {
       return apiErrorResponse({ status: 404, code: "not_found", message: result.message });
     case "conflict":
     case "waiting_on_sibling":
+    case "task_taken":
       return apiErrorResponse({ status: 409, code: result.kind, message: result.message });
     default: {
       const exhaustive: never = result;
@@ -76,6 +82,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
         },
         enabledExtensions: options.enabledExtensions,
         nameThread: options.threads.nameThread,
+        ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
         context: BACKGROUND_CONTEXT,
       });
 

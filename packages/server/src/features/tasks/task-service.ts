@@ -80,6 +80,8 @@ export type TaskService = {
     requestId: string;
     projectId: string;
     text: string;
+    /** Default `question`; Improve files a `feature` (FR-I2). */
+    kind?: TaskKind;
   }): Promise<TaskResult>;
   /** `file_task` (FR-A2). */
   fileTask(input: FileTaskInput): Promise<FileTaskOutcome>;
@@ -314,7 +316,7 @@ export function createTaskService({
   return {
     store,
 
-    createFromText({ requestId, projectId, text }) {
+    createFromText({ requestId, projectId, text, kind = "question" }) {
       return store.exclusive(async () => {
         const replay = replayed(requestId);
         if (replay !== undefined) return rowOf(replay.taskId);
@@ -326,7 +328,7 @@ export function createTaskService({
           projectId,
           title: firstLineTitle(text).slice(0, 120) || "Untitled task",
           body: text.trim(),
-          kind: "question",
+          kind,
           tags: [],
           blockedBy: [],
           filedBy: { kind: "user" },

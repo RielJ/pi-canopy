@@ -266,7 +266,14 @@ export function composeFeatures({
     next,
     createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
     createFilesFeature({ threads }),
-    createImproveFeature({ threads, runs, projects, enabledExtensions }),
+    // FR-I2: each new driver takes a feature task.
+    createImproveFeature({
+      threads,
+      runs,
+      projects,
+      enabledExtensions,
+      tasks: () => tasks.service(),
+    }),
     // Install spec FR-1, FR-2: skills.sh and npm search.
     createCatalogsFeature(),
     // Install spec FR-7–FR-31: preview, install, update and uninstall. The projects service and
