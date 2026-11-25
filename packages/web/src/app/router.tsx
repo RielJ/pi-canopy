@@ -4,6 +4,7 @@ import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
 import type { ChatsSearch, ChatSort } from "@/features/chat-list/chat-rows";
 import { SyncProvider } from "@/features/sync/sync-provider";
+import { validateTrackerSearch } from "@/features/tracker/tracker-list";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
@@ -11,7 +12,6 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
-  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
@@ -163,14 +163,12 @@ const chatsRoute = createRoute({
   component: lazyRouteComponent(() => import("./chats-route"), "ChatsRoute"),
 });
 
-/** The Tracker became Chats: old links land there with their filter, root and sort. */
-const trackerRedirectRoute = createRoute({
+/** The project's task list (tracker spec FR-R1–R12): search, chips, tags and the open sheet. */
+const trackerRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/tracker",
-  validateSearch: validateChatsSearch,
-  beforeLoad: ({ params, search }) => {
-    throw redirect({ to: "/p/$projectId/chats", params, search, replace: true });
-  },
+  validateSearch: validateTrackerSearch,
+  component: lazyRouteComponent(() => import("./tracker-route"), "TrackerRoute"),
 });
 
 const rootDetailRoute = createRoute({
@@ -233,7 +231,7 @@ const routeTree = rootRoute.addChildren([
     projectRoute.addChildren([
       graphRoute,
       chatsRoute,
-      trackerRedirectRoute,
+      trackerRoute,
       rootDetailRoute,
       nextRoute,
       improveRoute,

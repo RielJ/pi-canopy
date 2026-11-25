@@ -19,7 +19,6 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
-import { trackerTaskHref } from "./filed-task-card";
 
 let server: SetupServer | undefined;
 afterEach(() => {
@@ -102,7 +101,6 @@ describe("FiledTaskCard", () => {
   it("draws a filed task as one line with the kind, a Tracker link and Undo", async () => {
     await renderCall(filed(fresh));
     const link = await screen.findByRole("link", { name: fresh.title });
-    expect(link.getAttribute("href")).toBe(trackerTaskHref(MOCK_PROJECT_ID, fresh.id));
     expect(link.getAttribute("href")).toBe(`/p/${MOCK_PROJECT_ID}/tracker?task=task-new`);
     expect(screen.getByRole("img", { name: "Bug" })).toBeTruthy();
     expect(screen.getByText(/Filed/)).toBeTruthy();
@@ -132,7 +130,7 @@ describe("FiledTaskCard", () => {
     const [blocker] = sampleTasks(0);
     const mock = await renderCall(filed(blocker!));
     await userEvent.click(await screen.findByRole("button", { name: /Undo filing/ }));
-    expect(await screen.findByText("Already taken; dropped instead")).toBeTruthy();
+    expect(await screen.findByText("Kept as dropped: another task depends on it")).toBeTruthy();
     expect(mock.state.tasks.find((t) => t.id === blocker!.id)?.closed).toBe("dropped");
   });
 
