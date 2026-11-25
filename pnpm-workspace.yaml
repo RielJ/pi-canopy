@@ -20,8 +20,18 @@ minimumReleaseAgeExclude:
 
 # Install scripts pnpm blocks by default. None is needed: @google/genai's is a
 # no-op echo, protobufjs's only prints a version-scheme warning, and esbuild's
-# only checks the binary that @esbuild/<platform> already provides.
+# only checks the binary that @esbuild/<platform> already provides. The
+# tree-sitter grammars' scripts build a native Node binding; the web app only
+# loads their prebuilt .wasm and queries/*.scm.
 allowBuilds:
   "@google/genai": false
   esbuild: false
   protobufjs: false
+  tree-sitter-bash: false
+  tree-sitter-css: false
+  tree-sitter-go: false
+  tree-sitter-javascript: false
+  tree-sitter-json: false
+  tree-sitter-python: false
+  tree-sitter-rust: false
+  tree-sitter-typescript: false
