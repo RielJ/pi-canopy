@@ -149,7 +149,7 @@ describe("GraphToolbar", () => {
     const { props, ui } = toolbar();
     const { mock } = await renderInApp(ui);
     await userEvent.click(screen.getByRole("button", { name: "New root" }));
-    const dialog = await screen.findByRole("dialog", { name: "New chat" });
+    const dialog = await screen.findByRole("dialog", { name: "New root" });
     await userEvent.type(within(dialog).getByLabelText("First message"), "Fix login");
     const send = within(dialog).getByRole("button", { name: "Send" });
     // Send waits for the project record, which names the repo.

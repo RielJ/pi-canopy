@@ -51,7 +51,7 @@ describe("tasks mock: list", () => {
       ["task-1", "ready", 2],
       ["task-2", "waiting", 0],
       ["task-3", "waiting", 0],
-      ["task-4", "taken", 0],
+      ["task-4", "taken", 1],
       ["task-5", "done", 0],
       ["task-6", "dropped", 0],
     ]);
@@ -184,9 +184,12 @@ describe("tasks mock: writes", () => {
     expect(await apiRequest("undoFileTask", { params: { id: "task-3" }, body: {} })).toEqual({
       outcome: "deleted",
     });
-    // task-3 is gone, and task-1 now unblocks one task, not two.
+    // task-3 is gone: task-1 now unblocks one task, not two, and task-4 none.
     expect(pushed.at(-1)?.removeIds).toEqual(["task-3"]);
-    expect(pushed.at(-1)?.upsert.map((t) => [t.id, t.unblocks])).toEqual([["task-1", 1]]);
+    expect(pushed.at(-1)?.upsert.map((t) => [t.id, t.unblocks])).toEqual([
+      ["task-1", 1],
+      ["task-4", 0],
+    ]);
 
     expect(await apiRequest("undoFileTask", { params: { id: "task-1" }, body: {} })).toEqual({
       outcome: "dropped",
@@ -198,11 +201,11 @@ describe("tasks mock: writes", () => {
     const { pushed } = start();
     await apiRequest("closeTask", { params: { id: "task-1" }, body: { closed: "done" } });
     const [patch] = pushed;
-    // task-1 closed; task-2 and task-3 stop waiting. They are still open, so task-1 unblocks 2.
+    // task-1 closed; task-2 stops waiting, task-3 still waits on task-4. They are still open, so
+    // task-1 unblocks 2.
     expect(patch?.upsert.map((t) => [t.id, t.state, t.unblocks])).toEqual([
       ["task-1", "done", 2],
       ["task-2", "ready", 0],
-      ["task-3", "ready", 0],
     ]);
   });
 });
@@ -220,6 +223,20 @@ describe("tasks mock: take and topic", () => {
     expect(second instanceof Refusal ? second.error : null).toMatchObject({
       status: 409,
       code: "task_taken",
+    });
+  });
+
+  it("refuses a closed task with conflict and another project's task with not_found", () => {
+    const { mock } = start();
+    const closed = mock.take("task-5", "t-router");
+    expect(closed instanceof Refusal ? closed.error : null).toMatchObject({
+      status: 409,
+      code: "conflict",
+    });
+    const elsewhere = mock.take("task-1", "t-router", "p-ship");
+    expect(elsewhere instanceof Refusal ? elsewhere.error : null).toMatchObject({
+      status: 404,
+      code: "not_found",
     });
   });
 

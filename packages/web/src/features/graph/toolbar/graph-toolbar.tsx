@@ -11,8 +11,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
 import { FeatureRootButton } from "@/features/feature-roots/feature-root-button";
+import { NewRootDialog } from "./new-root-dialog";
 import { ToolbarTooltip } from "./toolbar-tooltip";
 
 /** The select's value for the all-roots graph (Radix reserves the empty string). */
@@ -144,7 +144,7 @@ export function GraphToolbar({
         )}
       </div>
       {onRootCreated === undefined ? null : (
-        <NewChatDialog
+        <NewRootDialog
           open={creating}
           onOpenChange={setCreating}
           onCreated={({ root }) => onRootCreated(root.id)}

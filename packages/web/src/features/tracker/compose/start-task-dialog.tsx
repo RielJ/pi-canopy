@@ -15,6 +15,7 @@ import {
   type NewThreadSubmission,
 } from "@/features/threads/new-thread/new-thread-composer";
 import { errorMessage } from "@/lib/api/errors";
+import type { CreateRootResponse } from "@pi-canopy/shared/api/endpoints";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { PlayIcon, XIcon } from "lucide-react";
@@ -55,9 +56,19 @@ export function StartTaskButton({ task }: { task: TaskRow }) {
 /**
  * The shared new-thread composer with a removable `Task: <title>` chip. With the chip, Send may
  * be empty: the server puts the task's title and body in the first message and the root takes the
- * task. Without it, this is a plain New chat.
+ * task. Without it, this is a plain New chat. After the create it opens the new HEAD chat, or
+ * hands the root to `onCreated` instead (the graph's From tracker, FR-G1).
  */
-function StartTaskForm({ task, onDone }: { task: TaskRow; onDone(): void }) {
+export function StartTaskForm({
+  task,
+  onDone,
+  onCreated,
+}: {
+  task: TaskRow;
+  onDone(): void;
+  /** Runs after a root is created, instead of opening its HEAD chat. */
+  onCreated?: (root: CreateRootResponse) => void;
+}) {
   const navigate = useNavigate();
   const { projectId, project } = useActiveProject();
   const createRoot = useCreateRoot();
@@ -67,7 +78,7 @@ function StartTaskForm({ task, onDone }: { task: TaskRow; onDone(): void }) {
   const submit = async ({ requestId, text, images, settings }: NewThreadSubmission) => {
     if (project === undefined) return;
     try {
-      const { root } = await createRoot.mutateAsync({
+      const created = await createRoot.mutateAsync({
         requestId,
         projectId,
         repoPath: project.path,
@@ -77,8 +88,13 @@ function StartTaskForm({ task, onDone }: { task: TaskRow; onDone(): void }) {
         ...(baseBranch === null ? {} : { baseBranch }),
         ...(withTask ? { task: { from: "existing" as const, taskId: task.id } } : {}),
       });
+      const { root } = created;
       onDone();
       toast.success(`Started “${root.title}”`);
+      if (onCreated !== undefined) {
+        onCreated(created);
+        return;
+      }
       // The HEAD thread's id is the root id (spec §5.2).
       await navigate({
         to: "/p/$projectId/r/$rootId/t/$threadId",

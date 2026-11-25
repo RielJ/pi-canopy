@@ -3,6 +3,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { useGraphNode } from "@/features/sync/sync-provider";
 import { matchesFilter } from "../filter/filter";
+import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { ThreadCard } from "./thread-card";
@@ -21,6 +22,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const active = useStore(view, (s) => s.activeId === id);
   const focused = useStore(view, (s) => s.focusId === id);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
+  const task = useCardTask(node?.taskId);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   // An arrow key made this card active: focus it as soon as it is on screen (it may mount late
@@ -51,6 +53,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
       />
       <ThreadCard
         node={node}
+        task={task}
         emphasis={emphasis}
         tabbable={active}
         focused={focused}

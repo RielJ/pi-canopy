@@ -4,6 +4,7 @@ import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { type AnyHandler } from "msw";
 import { mockError, mockRoute } from "./mock-route";
 import { MOCK_PROJECT_ID } from "./projects-mock";
+import { Refusal, type createTasksMock } from "./tasks-mock";
 import { threadView, userEntry } from "./thread-fixtures";
 
 /**
@@ -148,20 +149,29 @@ export function seedImprove(state: MockData, scenario: "empty" | "sample", now: 
   return improveMockState();
 }
 
+/** The task mock as Improve start uses it (tracker FR-I2). */
+type ImproveTasks = Pick<ReturnType<typeof createTasksMock>, "take" | "file">;
+
 /**
  * `POST /projects/:id/improve` and `POST /threads/:id/feature-complete`, like the server: the first
  * Start in a project creates its Improve root (`system: "improve"`, `projectId`), each Start a
  * Discuss driver under its HEAD titled with the first line of the text. A confirm marks the driver
  * Done and clears its `pendingCompletion`; without one it is a 409.
+ *
+ * Tracker FR-I2: with `tasks`, the driver takes the body's `taskId`, or else a `feature` task filed
+ * from the text. A taken task (409 `task_taken`), a closed one (409 `conflict`) or an unknown one
+ * (404) refuses the Start before the driver exists; like the server, the Improve root may already.
  */
 export function improveHandlers({
   improve,
   state,
   wait,
+  tasks,
 }: {
   improve: ImproveMockState | undefined;
-  state: MockData;
+  state: MockData & { threads: ChatListItem[] };
   wait: () => Promise<unknown>;
+  tasks?: ImproveTasks;
 }): AnyHandler[] {
   const current = improve ?? improveMockState();
   const ensureRoot = (projectId: string, now: number): string => {
@@ -179,6 +189,22 @@ export function improveHandlers({
         const now = Date.now();
         const rootId = ensureRoot(projectId, now);
         const id = `improve-${current.starts.length}-${now}`;
+        let taskId: string | undefined;
+        if (tasks !== undefined) {
+          const picked =
+            body.taskId ??
+            tasks.file({
+              projectId,
+              text: body.text,
+              kind: "feature",
+              filedBy: { kind: "user" },
+            }).id;
+          const taken = tasks.take(picked, id, projectId);
+          if (taken instanceof Refusal) return mockError(taken.error);
+          taskId = taken.task.id;
+        } else if (body.taskId !== undefined) {
+          return mockError({ status: 404, code: "not_found", message: "Tasks are not available" });
+        }
         const title = (body.text.split("\n")[0] ?? "").slice(0, 80);
         state.threads.push(
           improveThread({
@@ -188,6 +214,7 @@ export function improveHandlers({
             lastActivityAt: now,
             // The picked model and thinking level are the driver's own settings.
             settings: { ...defaultRunSettingsView(), ...body.settings },
+            ...(taskId === undefined ? {} : { taskId }),
           }),
         );
         state.threadViews[id] = threadView({

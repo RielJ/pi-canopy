@@ -4,7 +4,7 @@ import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
 import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
 import { polyglotRoot } from "./polyglot-mock";
-import { mockScenarios, sampleData } from "./fixtures";
+import { mockScenarios, sampleData, withTaskScenario } from "./fixtures";
 import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
 import { seedFeatureRoots } from "./feature-roots-mock";
@@ -16,11 +16,12 @@ import { seedImprove } from "./improve-mock";
  * `/pair#ott=dev` also works, to try the pairing flow. Load any page with `?data=worst` to add the
  * worst-case root (`/r/worst-case`): 40 branches, long and non-Latin titles, long paths.
  * The loop factory samples (the Improve tab, W13, and the feature roots) are on by default; see
- * {@link mockScenarios} for `?improve=empty`, `?improve=none` and `?feature=none`.
+ * {@link mockScenarios} for `?improve=empty`, `?improve=none`, `?feature=none` and `?tasks=none`.
  */
 export async function startMockWorker(): Promise<void> {
   const now = Date.now();
-  const data = sampleData(now);
+  const scenarios = mockScenarios(window.location.search);
+  const data = withTaskScenario(sampleData(now), scenarios.tasks);
   Object.assign(data.threadViews, fileLinkTranscripts());
   Object.assign(data.threadViews, activityTranscripts(window.location.search));
   // `/r/polyglot`: a chat that edits TypeScript, Python and Go, to judge syntax highlighting.
@@ -38,7 +39,6 @@ export async function startMockWorker(): Promise<void> {
     data.forkGroups.push(worst.group);
     Object.assign(data.summaries, worst.summaries);
   }
-  const scenarios = mockScenarios(window.location.search);
   const improve =
     scenarios.improve === "none" ? undefined : seedImprove(data, scenarios.improve, now);
   if (scenarios.improve === "sample") {

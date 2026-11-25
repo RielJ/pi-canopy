@@ -2,7 +2,50 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { graphNode } from "@/mocks/graph-mock";
 import type { Emphasis } from "./graph-context";
+import type { CardTask } from "./card-task";
 import { ThreadCard } from "./thread-card";
+
+function renderCard(node: ReturnType<typeof graphNode>, task?: CardTask): HTMLElement {
+  render(
+    <ThreadCard
+      node={node}
+      task={task}
+      emphasis="normal"
+      tabbable
+      onOpen={() => {}}
+      onActions={() => {}}
+      onKeyDown={() => {}}
+      onHighlight={() => {}}
+    />,
+  );
+  return screen.getByRole("button");
+}
+
+describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
+  it("shows the task's kind, and the task's unblocks N in the accent colour", () => {
+    const card = renderCard(graphNode("n", { title: "Cookie race", taskId: "task-4" }), {
+      kind: "bug",
+      unblocks: 2,
+    });
+    expect(card).toHaveAccessibleName(/^Head Cookie race, .*, Bug task, unblocks 2$/);
+    expect(card).toHaveTextContent("Bug");
+    expect(screen.getByText("unblocks 2")).toHaveClass("text-primary");
+  });
+
+  it("hides unblocks at 0, and keeps the thread's own count then", () => {
+    const card = renderCard(graphNode("n", { title: "Q", taskId: "t", unblocks: 1 }), {
+      kind: "question",
+      unblocks: 0,
+    });
+    expect(card).toHaveAccessibleName(/, Question task, unblocks 1$/);
+  });
+
+  it("shows nothing extra when the task isn't in the list", () => {
+    const card = renderCard(graphNode("n", { title: "Gone", taskId: "task-x" }));
+    expect(card).not.toHaveTextContent(/Bug|Question|Feature|unblocks/);
+    expect(card).toHaveAccessibleName(/^Head Gone, [^,]+$/);
+  });
+});
 
 const GLOW = "shadow-[0_0_0_1px_var(--status-attention)]";
 

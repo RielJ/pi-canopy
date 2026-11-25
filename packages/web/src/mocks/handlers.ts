@@ -552,10 +552,28 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         }
         const now = Date.now();
         const id = `root-${state.roots.length + 1}-${now}`;
+        const projectId = body.projectId ?? projectOfRoot(id);
         // Tracker FR-R9: the HEAD takes an existing task before anything is created, so a task
         // another thread holds refuses the whole request (`task_taken`) and leaves no root.
-        const taken = body.task?.from === "existing" ? tasks.take(body.task.taskId, id) : undefined;
-        if (taken instanceof Refusal) return mockError(taken.error);
+        const existing =
+          body.task?.from === "existing" ? tasks.take(body.task.taskId, id, projectId) : undefined;
+        if (existing instanceof Refusal) return mockError(existing.error);
+        // Tracker FR-G1: on a new task, the server creates the root without one and the first turn
+        // files and takes it (`file_task` with `take: true`). The mock does that turn at once:
+        // a task of the picked kind (Auto: `question`) from the first message.
+        const filed =
+          body.task?.from === "new" && body.message !== undefined
+            ? tasks.take(
+                tasks.file({
+                  projectId,
+                  text: body.message,
+                  kind: body.task.kind === "auto" ? "question" : body.task.kind,
+                  filedBy: { kind: "thread", threadId: id },
+                }).id,
+                id,
+              )
+            : undefined;
+        const taken = filed instanceof Refusal ? undefined : (existing ?? filed);
         // The server titles an untitled root from the first message's first line, or the task.
         const title =
           body.title ??
@@ -788,7 +806,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }),
     }),
     ...settingsHandlers(state.settings),
-    ...improveHandlers({ improve: options.improve, state, wait }),
+    ...improveHandlers({ improve: options.improve, state, wait, tasks }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(createInstallsAddMockState()),
     ...installsManageHandlers(createInstallsManageMockState(state.settings)),
