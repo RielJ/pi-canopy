@@ -1,4 +1,6 @@
 import {
+  type CreateRootRequest,
+  type ListBranchesResponse,
   type ListModelsResponse,
   type PatchThreadRequest,
   type SendMessageRequest,
@@ -96,6 +98,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   summaries?: Record<string, string>;
   /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
   models?: ListModelsResponse;
+  /** `GET /api/projects/:id/branches`, the same for every project. Default: {@link MOCK_BRANCHES}. */
+  branches?: ListBranchesResponse;
   /** A queued build starts this many ms after its send. Default: never (call `startQueuedBuild`). */
   buildQueueMs?: number;
   /** Plan-to-review rows for Next (W11.2); the other groups come from the threads' statuses. */
@@ -127,6 +131,12 @@ export const MOCK_MODELS: ListModelsResponse = {
     },
   ],
   defaultModel: { provider: "anthropic", id: "claude-opus-4-5" },
+};
+
+/** Three branches with `main` checked out, for the New chat branch picker. */
+export const MOCK_BRANCHES: ListBranchesResponse = {
+  branches: ["main", "feat/graph-tooltip", "fix/login"],
+  current: "main",
 };
 
 /** One mocked `/ws` connection. */
@@ -161,6 +171,8 @@ export interface MockApi {
       verifyCalls: string[];
       /** Every `requestId` posted to `POST /api/roots`. */
       createRootRequestIds: string[];
+      /** Every valid `POST /api/roots` body, in order. */
+      createRootRequests: CreateRootRequest[];
       threadViews: Record<string, unknown>;
       /** Every `/ws` connection, oldest first. */
       sockets: MockSocket[];
@@ -181,6 +193,7 @@ export interface MockApi {
       /** Every valid tag accept or dismiss (FR-11a), in order. */
       tagActions: TagAction[];
       models: ListModelsResponse;
+      branches: ListBranchesResponse;
       /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
       nextPlanRows: NextRow[];
       /** Plan cards by thread id; edit it, then call `pushPlans`. */
@@ -236,6 +249,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     threads: [...(options.threads ?? [])],
     verifyCalls: [],
     createRootRequestIds: [],
+    createRootRequests: [],
     threadViews: { ...options.threadViews },
     sockets: [],
     sentMessages: [],
@@ -247,6 +261,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     patches: [],
     tagActions: [],
     models: options.models ?? MOCK_MODELS,
+    branches: options.branches ?? MOCK_BRANCHES,
     nextPlanRows: [...(options.nextPlanRows ?? [])],
     threadPlans: structuredClone(options.threadPlans ?? {}),
     forkGroups: structuredClone(options.forkGroups ?? []),
@@ -489,6 +504,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       async ({ body }) => {
         await wait();
         state.createRootRequestIds.push(body.requestId);
+        state.createRootRequests.push(body);
         if (body.repoPath.includes("not-a-repo")) {
           return mockError({
             status: 400,
@@ -676,6 +692,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     mockRoute("listModels", async () => {
       await wait();
       return state.models;
+    }),
+
+    mockRoute("listBranches", async () => {
+      await wait();
+      return state.branches;
     }),
 
     // Forks, side quests, Complete, Drop and Cancel fork (M2).

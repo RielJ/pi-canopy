@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { CreateRootDialog } from "@/features/chat-list/create-root-dialog";
+import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
 import { activeFilterCount, tagOptions, type ThreadFilter } from "@/features/graph/filter/filter";
 import { GraphFilter } from "@/features/graph/filter/graph-filter";
 import { NoThreadsMatch } from "@/features/graph/graph-empty";
@@ -255,7 +255,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
           </ul>
         )}
       </div>
-      <CreateRootDialog open={creating} onOpenChange={setCreating} />
+      <NewChatDialog open={creating} onOpenChange={setCreating} />
     </div>
   );
 }

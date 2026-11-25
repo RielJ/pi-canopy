@@ -49,12 +49,16 @@ export function useThreads(
 
 const POLL_MS = 2_000;
 
-export type CreateRootInput = Omit<CreateRootRequest, "requestId">;
+/** The client adds the `requestId`; a caller that retries passes the one it reuses. */
+export type CreateRootInput = Omit<CreateRootRequest, "requestId"> & {
+  readonly requestId?: string;
+};
 
 export function useCreateRoot() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateRootInput) => apiRequest("createRoot", { body }),
+    mutationFn: ({ requestId, ...body }: CreateRootInput) =>
+      apiRequest("createRoot", { body, requestId }),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["threads"] }),
