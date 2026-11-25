@@ -124,6 +124,30 @@ describe("task tools", () => {
     expect(second?.filedBy).toMatchObject({ kind: "thread", threadId: rootId });
   });
 
+  it("two concurrent identical file_task calls create one task (AC-A2)", async () => {
+    const { booted, projectId, rootId } = await boot();
+    const args = { title: "Sync drops patches", body: "Seen twice.", kind: "bug" } as const;
+    // Both calls in one assistant message, and both again straight on the service, unawaited.
+    provider.enqueue(
+      callTools(toolCall(FILE_TASK_TOOL_NAME, args), toolCall(FILE_TASK_TOOL_NAME, args)),
+      answer("filed"),
+    );
+    await send(booted, rootId, "file twice");
+    const outcomes = (await toolResults(booted, rootId, FILE_TASK_TOOL_NAME)).map(
+      (r) => FileTaskResultSchema.parse(r.details).outcome,
+    );
+    expect(outcomes.toSorted()).toEqual(["duplicate", "filed"]);
+
+    const service = booted.tasks.service();
+    const again = { ...args, title: "Graph layout jumps on load", projectId, threadId: rootId };
+    const results = await Promise.all([
+      service.fileTask({ ...again, requestId: nextRequestId() }),
+      service.fileTask({ ...again, requestId: nextRequestId() }),
+    ]);
+    expect(results.map((r) => r.kind).toSorted()).toEqual(["duplicate", "filed"]);
+    expect(await listTasks(booted, projectId)).toHaveLength(2);
+  });
+
   it("search_tasks lists only this project's open tasks, most unblocks first", async () => {
     const { booted, projectId, rootId } = await boot();
     const other = await addProject(booted, dir, "other");
@@ -175,13 +199,15 @@ describe("task tools", () => {
     provider.enqueue(
       callTools(toolCall(LINK_BLOCKER_TOOL_NAME, { task: a!.slug, blockedBy: b!.slug })),
       callTools(toolCall(LINK_BLOCKER_TOOL_NAME, { task: b!.slug, blockedBy: a!.slug })),
+      callTools(toolCall(LINK_BLOCKER_TOOL_NAME, { task: a!.slug, blockedBy: "no-such-task" })),
       callTools(toolCall(UPDATE_TASK_TOOL_NAME, { body: "new body" })),
       answer("done"),
     );
     await send(booted, rootId, "link");
     const links = await toolResults(booted, rootId, LINK_BLOCKER_TOOL_NAME);
-    expect(links.map((r) => r.isError)).toEqual([false, true]);
+    expect(links.map((r) => r.isError)).toEqual([false, true, true]);
     expect(links[1]?.text).toMatch(/^cycle: /);
+    expect(links[2]?.text).toMatch(/^unknown_task: /);
     const [refused] = await toolResults(booted, rootId, UPDATE_TASK_TOOL_NAME);
     expect(refused).toMatchObject({ isError: true });
     expect(refused?.text).toMatch(/^no_taken_task: /);
