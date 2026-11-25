@@ -30,6 +30,7 @@ import {
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
+import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -40,7 +41,6 @@ import {
   type ThreadRuntime,
 } from "@/features/threads/lifecycle/derive-status";
 import type { ThreadProjection } from "@/features/threads/views/projection";
-import { ASK_USER_TOOL_NAME } from "./ask-user";
 
 /** The part of `ThreadRuntime` this tracker owns. */
 export type RunState = Pick<ThreadRuntime, "run" | "lastRunFailure" | "needsYou">;
@@ -91,9 +91,9 @@ export function needsYouAfter(
   if (message?.role === "user") return null;
   if (entry.kind === ToolResultEntry.kind) {
     if (message?.role !== "toolResult") return current;
-    return message.toolName === ASK_USER_TOOL_NAME || isOutsideReadRequest(message.details)
-      ? "ask_user"
-      : current;
+    // A refused `ask_user` call (bad arguments) did not ask anything: the model retries.
+    const asked = isAskUserToolName(message.toolName) && message.isError !== true;
+    return asked || isOutsideReadRequest(message.details) ? "ask_user" : current;
   }
   if (entry.kind === AssistantEntry.kind && mode === "text" && current === null) {
     return message?.role === "assistant" && message.stopReason === "stop"

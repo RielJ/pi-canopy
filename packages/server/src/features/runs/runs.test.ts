@@ -6,7 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
-import type { EntryRecord } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, type EntryRecord } from "@earendil-works/pi-durable";
 import {
   CreateRootResponseSchema,
   CreatedThreadResponseSchema,
@@ -265,6 +265,91 @@ describe("Needs you (§12.3)", () => {
     provider.enqueue(answer("thanks"));
     expect((await send(booted, threadId, "main")).status).toBe(202);
     await waitIdle(booted, threadId);
+    expect(status(booted, threadId)).toEqual({ kind: "idle" });
+  });
+
+  it("ask_user_question with options replaces a pi extension's tool of that name and asks", async () => {
+    // A pi extension (like `@juicesharp/rpiv-ask-user-question`) registering the same name: its
+    // terminal UI cannot run on the server, so canopy's tool must win.
+    const extensionTool = vi.fn<() => Promise<{ output: { type: "text"; text: string }[] }>>(
+      async () => ({ output: [{ type: "text", text: "terminal UI" }] }),
+    );
+    const booted = await boot({
+      runs: {
+        piExtensions: {
+          dispatcher: async () => ({
+            extension: defineExtension({
+              name: "pi-extensions",
+              tools: [
+                defineTool({
+                  name: "ask_user_question",
+                  description: "terminal",
+                  parameters: { type: "object" },
+                  execute: extensionTool,
+                }),
+              ],
+            }),
+            runEnded: () => undefined,
+            dispose: async () => undefined,
+          }),
+        },
+      },
+    });
+    const threadId = await createRoot(booted);
+    const args = {
+      questions: [
+        {
+          question: "Which library?",
+          header: "Library",
+          options: [
+            { label: "date-fns (Recommended)", description: "Small." },
+            { label: "dayjs", description: "Tiny." },
+          ],
+        },
+      ],
+    };
+    provider.enqueue(callTools(toolCall("ask_user_question", args, "ask-1")));
+
+    expect((await send(booted, threadId, "plan it")).status).toBe(202);
+    await waitIdle(booted, threadId);
+    expect(extensionTool).not.toHaveBeenCalled();
+    expect(status(booted, threadId)).toEqual({ kind: "needs_you", cause: "ask_user" });
+    const result = (await entries(booted, threadId)).flatMap((entry) => {
+      const message = entry.model?.[0];
+      return message?.role === "toolResult" ? [message] : [];
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0]?.details).toEqual({
+      questions: [{ ...args.questions[0], multiSelect: false }],
+    });
+  });
+
+  it("a refused ask_user call (bad options) does not set Needs you", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const bad = {
+      questions: [
+        {
+          question: "Which?",
+          header: "Pick",
+          options: [
+            { label: "A", description: "" },
+            { label: "Other", description: "" },
+          ],
+        },
+      ],
+    };
+    provider.enqueue(callTools(toolCall("ask_user", bad, "ask-1")));
+    provider.enqueue(answer("I will decide myself"));
+
+    expect((await send(booted, threadId, "plan it")).status).toBe(202);
+    await waitIdle(booted, threadId);
+    expect(provider.requests).toHaveLength(2);
+    const second = provider.requests[1];
+    const refusal = second === undefined ? "" : toolResultTexts(second).join("\n");
+    // Length and count limits are in the JSON schema, so the harness refuses those before the
+    // tool runs; the reserved labels are checked by the tool's own parse.
+    expect(refusal).toContain("Option label is reserved (Other, Type something., Next)");
     expect(status(booted, threadId)).toEqual({ kind: "idle" });
   });
 

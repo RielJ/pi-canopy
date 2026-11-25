@@ -36,7 +36,7 @@ import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
-import { createAskUserTool } from "./ask-user";
+import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 
@@ -94,7 +94,7 @@ export function createBuildExtension({
   });
   return defineExtension({
     name: BUILD_EXTENSION,
-    tools: [createReadTool(), createWriteTool(), createEditTool(), bash, createAskUserTool()],
+    tools: [createReadTool(), createWriteTool(), createEditTool(), bash, ...createAskUserTools()],
     sections: [createCanopyContextSection(graph, "build")],
     hooks: [
       hook(ToolTask, {

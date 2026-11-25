@@ -89,6 +89,12 @@ const OUTSIDE_READS_LINE =
   "The user approves each folder once; until then the tool asks them and you stop and wait. " +
   "Secret paths (keys, .env files, credentials, ~/.ssh, session logs) are always refused. ";
 
+/** How to ask the user, in every mode: options as buttons, the recommended one first. */
+const ASK_USER_LINE =
+  "Call ask_user when you need the user's decision. When the answer is a choice, " +
+  'give 2-4 options, the recommended one first with " (Recommended)" at the end of its label; ' +
+  "the user can always type their own answer.";
+
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, siblings } = input;
   const tools = input.tools ?? "discuss";
@@ -142,21 +148,21 @@ export function renderCanopyContext(input: CanopyContextInput): string {
         "Commit your work on the build branch as you go, with descriptive commit messages. " +
         "Never push, never add or change remotes, and never check out, reset or move the base branch " +
         "or another branch; write and edit outside the worktree are refused. " +
-        "Call ask_user when you need the user's decision.",
+        ASK_USER_LINE,
     );
   } else if (build !== undefined) {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
         OUTSIDE_READS_LINE +
-        "Call ask_user when you need the user's decision.",
+        ASK_USER_LINE,
     );
   } else {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the repository at the base commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
         OUTSIDE_READS_LINE +
-        "Call ask_user when you need the user's decision.",
+        ASK_USER_LINE,
     );
   }
   return lines.join("\n");

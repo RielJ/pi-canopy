@@ -65,7 +65,7 @@ import {
   createAgentResolve,
   registerAgentResolveRoute,
 } from "./agent-resolve";
-import { createAskUserTool } from "./ask-user";
+import { createAskUserTools } from "./ask-user";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
@@ -354,7 +354,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const graph = threadGraphFromProjection(() => options.threads.projection());
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
-        tools: [...discussTools, createAskUserTool()],
+        tools: [...discussTools, ...createAskUserTools()],
         // The projection exists once `routes` ran; sections render only after that.
         sections: [createCanopyContextSection(graph)],
       });

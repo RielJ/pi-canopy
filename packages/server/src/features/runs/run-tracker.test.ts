@@ -39,7 +39,7 @@ describe("needsYouAfter (§12.3)", () => {
     expect(needsYouAfter("turn_finished", input(SYNTHESIS_ENTRY_KIND), "text")).toBeNull();
   });
 
-  const toolResult = (toolName: string, details: JsonValue) => ({
+  const toolResult = (toolName: string, details: JsonValue, isError = false) => ({
     kind: ToolResultEntry.kind,
     model: [
       {
@@ -48,7 +48,7 @@ describe("needsYouAfter (§12.3)", () => {
         toolName,
         content: [],
         details,
-        isError: false,
+        isError,
         timestamp: 1,
       },
     ],
@@ -58,6 +58,16 @@ describe("needsYouAfter (§12.3)", () => {
     const details = { kind: OUTSIDE_READ_REQUEST_KIND, path: "~/x/a.ts", dir: "/h/x" };
     expect(needsYouAfter(null, toolResult("read", details), "ask_user")).toBe("ask_user");
     expect(needsYouAfter(null, toolResult("run", details), "text")).toBe("ask_user");
+  });
+
+  it("sets ask_user for both tool names, but not for a refused call", () => {
+    const asked = { question: "Which branch?" };
+    expect(needsYouAfter(null, toolResult("ask_user", asked), "text")).toBe("ask_user");
+    expect(needsYouAfter(null, toolResult("ask_user_question", asked), "ask_user")).toBe(
+      "ask_user",
+    );
+    const refused = toolResult("ask_user_question", null, true);
+    expect(needsYouAfter(null, refused, "ask_user")).toBeNull();
   });
 
   it("keeps the state for other tool results", () => {
