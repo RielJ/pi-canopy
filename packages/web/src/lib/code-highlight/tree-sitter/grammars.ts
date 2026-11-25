@@ -1,6 +1,6 @@
 /**
- * The languages tree-sitter highlights, each with its grammar (`.wasm`) and highlight queries, both
- * from the grammar's own npm package. Everything here is a dynamic import, so nothing of a grammar
+ * The languages tree-sitter highlights, each with its grammar (`.wasm`, from the grammar's npm
+ * package) and Neovim's highlight queries (`nvim/<language>.scm`, from nvim-treesitter). Everything here is a dynamic import, so nothing of a grammar
  * reaches the main bundle until a block in that language is shown.
  */
 
@@ -52,52 +52,48 @@ export function treeSitterLanguage(language: string): TreeSitterLanguage | null 
 export interface Grammar {
   /** A URL to fetch the grammar from, or its bytes. */
   readonly wasm: () => Promise<string | Uint8Array>;
-  /** Highlight queries, concatenated in order (TypeScript extends JavaScript's). */
+  /** Highlight queries, concatenated in order. */
   readonly queries: () => Promise<string[]>;
 }
 
 const raw = (module: Promise<{ default: string }>) => module.then((loaded) => loaded.default);
 const single = (module: Promise<{ default: string }>) => raw(module).then((query) => [query]);
 
-const JS_QUERIES = () => raw(import("tree-sitter-javascript/queries/highlights.scm?raw"));
-const JSX_QUERIES = () => raw(import("tree-sitter-javascript/queries/highlights-jsx.scm?raw"));
-const TS_QUERIES = () => raw(import("tree-sitter-typescript/queries/highlights.scm?raw"));
-
 export const GRAMMARS: Readonly<Record<TreeSitterLanguage, Grammar>> = {
   typescript: {
     wasm: () => raw(import("tree-sitter-typescript/tree-sitter-typescript.wasm?url")),
-    queries: () => Promise.all([JS_QUERIES(), TS_QUERIES()]),
+    queries: () => single(import("./nvim/typescript.scm?raw")),
   },
   tsx: {
     wasm: () => raw(import("tree-sitter-typescript/tree-sitter-tsx.wasm?url")),
-    queries: () => Promise.all([JS_QUERIES(), JSX_QUERIES(), TS_QUERIES()]),
+    queries: () => single(import("./nvim/tsx.scm?raw")),
   },
   javascript: {
     wasm: () => raw(import("tree-sitter-javascript/tree-sitter-javascript.wasm?url")),
-    queries: () => Promise.all([JS_QUERIES(), JSX_QUERIES()]),
+    queries: () => single(import("./nvim/javascript.scm?raw")),
   },
   python: {
     wasm: () => raw(import("tree-sitter-python/tree-sitter-python.wasm?url")),
-    queries: () => single(import("tree-sitter-python/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/python.scm?raw")),
   },
   go: {
     wasm: () => raw(import("tree-sitter-go/tree-sitter-go.wasm?url")),
-    queries: () => single(import("tree-sitter-go/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/go.scm?raw")),
   },
   rust: {
     wasm: () => raw(import("tree-sitter-rust/tree-sitter-rust.wasm?url")),
-    queries: () => single(import("tree-sitter-rust/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/rust.scm?raw")),
   },
   bash: {
     wasm: () => raw(import("tree-sitter-bash/tree-sitter-bash.wasm?url")),
-    queries: () => single(import("tree-sitter-bash/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/bash.scm?raw")),
   },
   json: {
     wasm: () => raw(import("tree-sitter-json/tree-sitter-json.wasm?url")),
-    queries: () => single(import("tree-sitter-json/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/json.scm?raw")),
   },
   css: {
     wasm: () => raw(import("tree-sitter-css/tree-sitter-css.wasm?url")),
-    queries: () => single(import("tree-sitter-css/queries/highlights.scm?raw")),
+    queries: () => single(import("./nvim/css.scm?raw")),
   },
 };

@@ -1,5 +1,8 @@
 import type { HighlightResult, HighlightToken } from "streamdown";
-import { captureRank, styleForCapture, type CaptureStyle } from "./capture-theme";
+import { CODE_FOREGROUND, styleForCapture, type CaptureStyle } from "./capture-theme";
+
+/** Neovim's treesitter highlight priority (`vim.hl.priorities.treesitter`). */
+export const DEFAULT_PRIORITY = 100;
 
 /** One tree-sitter capture, reduced to what painting needs. Offsets are UTF-16 code units. */
 export interface Capture {
@@ -7,75 +10,103 @@ export interface Capture {
   readonly start: number;
   readonly end: number;
   readonly patternIndex: number;
+  /** `#set! priority N` on the pattern, else `DEFAULT_PRIORITY`. */
+  readonly priority?: number;
+}
+
+/** A character's look after every layer: a colour, plus italic or bold. */
+interface Cell {
+  readonly color: string;
+  readonly italic: boolean;
+  readonly bold: boolean;
 }
 
 /**
- * `code` as streamdown/Shiki token rows, coloured by `captures`.
+ * `code` as streamdown/Shiki token rows, coloured the way Neovim draws the same captures.
  *
- * Several patterns can capture one node; the most specific capture wins (`captureRank`), then the
- * later pattern. Nested nodes paint over their parents, so an escape inside a string keeps its own
- * colour. Rows follow Shiki's rule: split on every newline, so a final newline leaves one empty row.
+ * Neovim lays each capture down as one highlight, in order of priority, then position: an outer
+ * node before the nodes inside it, and for one node, its patterns in query order. Each layer sets
+ * the colour, and adds italic or bold without clearing what lies below. Text no capture colours
+ * gets Neovim's `Normal` foreground. Rows follow Shiki's rule: split on every newline, so a final
+ * newline leaves one empty row.
  */
-export function paint(code: string, captures: readonly Capture[]): HighlightResult {
-  const styles = styleRuns(code.length, chooseCaptures(captures));
+export function paint(code: string, captures: readonly Capture[], language = ""): HighlightResult {
+  const cells = layer(code.length, captures, language);
   const tokens: HighlightToken[][] = [];
   let lineStart = 0;
   for (const line of code.split("\n")) {
     const end = lineStart + line.length;
     // A CRLF file keeps its \r out of the tokens, as Shiki does.
     const contentEnd = line.endsWith("\r") ? end - 1 : end;
-    tokens.push(lineTokens(code, styles, lineStart, contentEnd));
+    tokens.push(lineTokens(code, cells, lineStart, contentEnd));
     lineStart = end + 1;
   }
-  return { bg: "transparent", fg: "inherit", tokens };
+  return { bg: "transparent", fg: CODE_FOREGROUND, tokens };
 }
 
-/** The winning capture for each captured node, outer nodes first so inner ones paint over them. */
-function chooseCaptures(captures: readonly Capture[]): Capture[] {
-  const best = new Map<string, Capture>();
-  for (const capture of captures) {
-    if (capture.end <= capture.start || styleForCapture(capture.name) === undefined) continue;
-    const key = `${capture.start}:${capture.end}`;
-    const current = best.get(key);
-    if (current === undefined || beats(capture, current)) best.set(key, capture);
+const PLAIN: Cell = { color: CODE_FOREGROUND, italic: false, bold: false };
+
+function layer(length: number, captures: readonly Capture[], language: string): Cell[] {
+  const cells = Array.from({ length }, (): Cell => PLAIN);
+  const styled = captures
+    .filter((capture) => capture.end > capture.start)
+    .flatMap((capture) => {
+      const style = styleForCapture(capture.name, language);
+      return style === undefined ? [] : [{ capture, style }];
+    })
+    .sort(
+      ({ capture: a }, { capture: b }) =>
+        (a.priority ?? DEFAULT_PRIORITY) - (b.priority ?? DEFAULT_PRIORITY) ||
+        a.start - b.start ||
+        b.end - a.end ||
+        a.patternIndex - b.patternIndex,
+    );
+  // One Cell object per distinct look, so runs compare by identity.
+  const interned = new Map<string, Cell>([[key(PLAIN), PLAIN]]);
+  for (const { capture, style } of styled) {
+    const end = Math.min(capture.end, length);
+    for (let index = capture.start; index < end; index++) {
+      cells[index] = over(cells[index] ?? PLAIN, style, interned);
+    }
   }
-  return [...best.values()].sort((a, b) => a.start - b.start || b.end - a.end);
+  return cells;
 }
 
-function beats(candidate: Capture, current: Capture): boolean {
-  const order = captureRank(candidate.name) - captureRank(current.name);
-  return order > 0 || (order === 0 && candidate.patternIndex > current.patternIndex);
+function over(below: Cell, style: CaptureStyle, interned: Map<string, Cell>): Cell {
+  const next = {
+    color: style.color,
+    italic: below.italic || style.italic === true,
+    bold: below.bold || style.bold === true,
+  };
+  const id = key(next);
+  const existing = interned.get(id);
+  if (existing !== undefined) return existing;
+  interned.set(id, next);
+  return next;
 }
 
-/** The style at every code unit: null for body text. */
-function styleRuns(length: number, chosen: readonly Capture[]): Array<CaptureStyle | null> {
-  const styles = Array.from({ length }, (): CaptureStyle | null => null);
-  for (const capture of chosen) {
-    const style = styleForCapture(capture.name) ?? null;
-    styles.fill(style, capture.start, Math.min(capture.end, length));
-  }
-  return styles;
-}
+const key = (cell: Cell) => `${cell.color}|${cell.italic ? "i" : ""}|${cell.bold ? "b" : ""}`;
 
 function lineTokens(
   code: string,
-  styles: ReadonlyArray<CaptureStyle | null>,
+  cells: readonly Cell[],
   start: number,
   end: number,
 ): HighlightToken[] {
   const tokens: HighlightToken[] = [];
   let runStart = start;
   for (let index = start + 1; index <= end; index++) {
-    if (index < end && styles[index] === styles[runStart]) continue;
-    tokens.push(token(code.slice(runStart, index), styles[runStart] ?? null, runStart));
+    if (index < end && cells[index] === cells[runStart]) continue;
+    tokens.push(token(code.slice(runStart, index), cells[runStart] ?? PLAIN, runStart));
     runStart = index;
   }
   return tokens;
 }
 
-function token(content: string, style: CaptureStyle | null, offset: number): HighlightToken {
-  if (style === null) return { content, color: "inherit", htmlStyle: {}, offset };
-  const htmlStyle: Record<string, string> = { "--shiki-dark": style.dark };
-  if (style.italic) htmlStyle["font-style"] = "italic";
-  return { content, color: style.light, htmlStyle, offset };
+/** The same colour in light and dark mode: code always sits on a dark surface. */
+function token(content: string, cell: Cell, offset: number): HighlightToken {
+  const htmlStyle: Record<string, string> = { "--shiki-dark": cell.color };
+  if (cell.italic) htmlStyle["font-style"] = "italic";
+  if (cell.bold) htmlStyle["font-weight"] = "bold";
+  return { content, color: cell.color, htmlStyle, offset };
 }

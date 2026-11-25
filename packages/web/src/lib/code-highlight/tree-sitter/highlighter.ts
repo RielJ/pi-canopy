@@ -1,5 +1,11 @@
 import type { HighlightResult } from "streamdown";
-import type { Parser as ParserType, Query as QueryType } from "web-tree-sitter";
+import type {
+  Node,
+  Parser as ParserType,
+  QueryMatch,
+  QueryPredicate,
+  Query as QueryType,
+} from "web-tree-sitter";
 import { GRAMMARS, type Grammar, type TreeSitterLanguage } from "./grammars";
 import { paint, type Capture } from "./paint";
 
@@ -59,13 +65,21 @@ export function createTreeSitterHighlighter(deps: TreeSitterDeps): TreeSitterHig
       const tree = ready.parser.parse(code);
       if (tree === null) return paint(code, []);
       try {
-        const captures: Capture[] = ready.query.captures(tree.rootNode).map((capture) => ({
-          name: capture.name,
-          start: capture.node.startIndex,
-          end: capture.node.endIndex,
-          patternIndex: capture.patternIndex,
-        }));
-        return paint(code, captures);
+        const captures: Capture[] = [];
+        for (const match of ready.query.matches(tree.rootNode)) {
+          if (!passes(match, ready.query.predicates[match.patternIndex] ?? [])) continue;
+          const priority = Number(match.setProperties?.priority ?? Number.NaN);
+          for (const capture of match.captures) {
+            captures.push({
+              name: capture.name,
+              start: capture.node.startIndex,
+              end: capture.node.endIndex,
+              patternIndex: match.patternIndex,
+              ...(Number.isFinite(priority) && { priority }),
+            });
+          }
+        }
+        return paint(code, captures, language);
       } finally {
         // Trees live in wasm memory; the garbage collector never frees them.
         tree.delete();
@@ -73,6 +87,41 @@ export function createTreeSitterHighlighter(deps: TreeSitterDeps): TreeSitterHig
     },
   };
 }
+
+/**
+ * Neovim's own predicates, which web-tree-sitter leaves to the caller (it applies `match?`, `eq?`,
+ * `any-of?` and their `not-` forms itself). An operator not listed here passes.
+ */
+function passes(match: QueryMatch, predicates: readonly QueryPredicate[]): boolean {
+  return predicates.every(({ operator, operands }) => {
+    const negated = operator.startsWith("not-");
+    const name = negated ? operator.slice(4) : operator;
+    const [first, ...rest] = operands;
+    const node = first?.type === "capture" ? capturedNode(match, first.name) : undefined;
+    if (node === undefined) return true;
+    const values = rest.flatMap((operand) => (operand.type === "string" ? [operand.value] : []));
+    const result = NEOVIM_PREDICATES[name]?.(node, values);
+    return result === undefined ? true : result !== negated;
+  });
+}
+
+function capturedNode(match: QueryMatch, name: string): Node | undefined {
+  return match.captures.find((capture) => capture.name === name)?.node;
+}
+
+const NEOVIM_PREDICATES: Readonly<
+  Record<string, (node: Node, values: readonly string[]) => boolean>
+> = {
+  "contains?": (node, values) => values.some((value) => node.text.includes(value)),
+  "has-parent?": (node, types) => types.includes(node.parent?.type ?? ""),
+  "has-ancestor?": (node, types) => {
+    for (let parent = node.parent; parent !== null; parent = parent.parent) {
+      if (types.includes(parent.type)) return true;
+    }
+    return false;
+  },
+  "kind-eq?": (node, types) => types.includes(node.type),
+};
 
 /** The app's highlighter: the runtime and every grammar load lazily, from their own chunks. */
 export const treeSitter: TreeSitterHighlighter = createTreeSitterHighlighter({

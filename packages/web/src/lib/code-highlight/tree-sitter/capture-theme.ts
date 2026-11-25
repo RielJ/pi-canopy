@@ -1,109 +1,45 @@
-/**
- * Colours for tree-sitter highlight captures (`@keyword`, `@function.method`, …), in the same
- * palette as the transcript's Shiki theme (`code-theme.ts`): dark first-class, light for the base
- * colour. Tree-sitter names what each identifier is, so properties and parameters get their own
- * colours here, where Shiki's regex grammars mostly left them as body text.
- */
+import theme from "./nvim/theme.json";
 
+/**
+ * Colours for tree-sitter captures, exported from the user's Neovim (`nvim/theme.json`, made by
+ * `scripts/nvim-highlights.ts`), so code reads as it does in the editor. Code is always on a dark
+ * surface, so each style has one colour for both light and dark mode.
+ */
 export interface CaptureStyle {
-  readonly light: string;
-  readonly dark: string;
-  readonly italic?: true;
+  readonly color: string;
+  readonly italic?: boolean;
+  readonly bold?: boolean;
 }
 
-const COMMENT: CaptureStyle = { light: "#6e7781", dark: "#8f8984", italic: true };
-const KEYWORD: CaptureStyle = { light: "#cf222e", dark: "#ff8f57" };
-const PUNCTUATION: CaptureStyle = { light: "#57606a", dark: "#b3ada8" };
-const STRING: CaptureStyle = { light: "#0a3069", dark: "#b5d9a8" };
-const CONSTANT: CaptureStyle = { light: "#0550ae", dark: "#f2bc8d" };
-const TYPE: CaptureStyle = { light: "#953800", dark: "#9fcbe8" };
-const FUNCTION: CaptureStyle = { light: "#8250df", dark: "#f0dcb4" };
-const PROPERTY: CaptureStyle = { light: "#1b7c83", dark: "#c9b7e8" };
-const PARAMETER: CaptureStyle = { light: "#a40e26", dark: "#e8b4b8" };
+/** The colourscheme's name, for the record. */
+export const CODE_THEME_NAME: string = theme.name;
+
+/** Text no capture colours: Neovim's `Normal` foreground. */
+export const CODE_FOREGROUND: string = theme.fg;
+
+const GROUPS: ReadonlyMap<string, CaptureStyle> = new Map(
+  Object.entries(theme.groups).map(([name, group]) => [
+    name,
+    {
+      color: group.fg,
+      italic: "italic" in group ? group.italic : undefined,
+      bold: "bold" in group ? group.bold : undefined,
+    },
+  ]),
+);
 
 /**
- * Styles by capture name. A name not listed falls back to its parent (`function.method.call` →
- * `function.method` → `function`); `null` means body text, which still paints over an outer
- * capture (an `@embedded` expression inside a template string reads as code, not string).
+ * The style Neovim gives `@capture` in `language`: `@capture.language` first, then the capture
+ * with its last segment dropped until a group is found (`@function.method.call` → `@function`).
+ * Undefined for captures that draw nothing: `_private` ones, `@spell`, and names without a group.
  */
-const STYLES: Readonly<Record<string, CaptureStyle | null>> = {
-  comment: COMMENT,
-  keyword: KEYWORD,
-  conditional: KEYWORD,
-  repeat: KEYWORD,
-  include: KEYWORD,
-  exception: KEYWORD,
-  storageclass: KEYWORD,
-  tag: KEYWORD,
-  "punctuation.special": KEYWORD,
-  operator: PUNCTUATION,
-  punctuation: PUNCTUATION,
-  "punctuation.special.template": PUNCTUATION,
-  string: STRING,
-  "string.special": CONSTANT,
-  "string.escape": CONSTANT,
-  "string.regexp": CONSTANT,
-  escape: CONSTANT,
-  character: STRING,
-  number: CONSTANT,
-  float: CONSTANT,
-  boolean: CONSTANT,
-  constant: CONSTANT,
-  "constant.builtin": CONSTANT,
-  attribute: CONSTANT,
-  label: CONSTANT,
-  type: TYPE,
-  "type.builtin": TYPE,
-  constructor: TYPE,
-  module: TYPE,
-  namespace: TYPE,
-  function: FUNCTION,
-  method: FUNCTION,
-  property: PROPERTY,
-  field: PROPERTY,
-  "variable.member": PROPERTY,
-  "variable.parameter": PARAMETER,
-  parameter: PARAMETER,
-  "variable.builtin": CONSTANT,
-  variable: null,
-  embedded: null,
-};
-
-/** The style for `capture`, its nearest listed parent's, or undefined when nothing matches. */
-export function styleForCapture(capture: string): CaptureStyle | null | undefined {
+export function styleForCapture(capture: string, language: string): CaptureStyle | undefined {
+  if (capture.startsWith("_")) return undefined;
+  const specific = GROUPS.get(`${capture}.${language}`);
+  if (specific !== undefined) return specific;
   for (let name = capture; ; name = name.slice(0, name.lastIndexOf("."))) {
-    if (Object.hasOwn(STYLES, name)) return STYLES[name];
+    const style = GROUPS.get(name);
+    if (style !== undefined) return style;
     if (!name.includes(".")) return undefined;
   }
 }
-
-/**
- * How specific a capture is, for a node that several patterns capture. The grammars order their
- * patterns differently (Python and JavaScript list `(identifier) @variable` first, Go lists
- * `@function.method` before `@property`), so neither the first nor the last pattern is a safe
- * winner. Builtins beat constants beat functions beat types beat properties beat plain variables.
- */
-export function captureRank(capture: string): number {
-  if (capture.includes(".builtin")) return 90;
-  for (const [prefix, rank] of RANKS) {
-    if (capture === prefix || capture.startsWith(`${prefix}.`)) return rank;
-  }
-  return 50;
-}
-
-/** Most specific prefix first: `variable.parameter` must match before `variable`. */
-const RANKS: ReadonlyArray<readonly [prefix: string, rank: number]> = [
-  ["constant", 80],
-  ["function", 70],
-  ["method", 70],
-  ["constructor", 60],
-  ["type", 55],
-  ["module", 55],
-  ["namespace", 55],
-  ["variable.parameter", 40],
-  ["parameter", 40],
-  ["variable.member", 30],
-  ["property", 30],
-  ["field", 30],
-  ["variable", 10],
-];
