@@ -21,6 +21,8 @@ import { formatDuration, thinkingParts } from "./thinking";
 import { ToolBlock } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
+import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
 import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "../ask-user/ask-user";
 import {
   formatCount,
@@ -118,6 +120,12 @@ export function AssistantParts({
         if (question !== undefined) {
           return <AskUserQuestion key={part.id} callId={part.id} question={question} />;
         }
+        // FR-A5: a parsed `file_task` result is one Filed line; anything else stays a tool block.
+        const filed =
+          part.name === FILE_TASK_TOOL_NAME
+            ? filedTaskResult(results.get(part.id)?.details)
+            : undefined;
+        if (filed !== undefined) return <FiledTaskCard key={part.id} result={filed} />;
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
             <ToolBlock call={part} result={results.get(part.id)} />
