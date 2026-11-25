@@ -19,7 +19,8 @@ import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
+import { StartTaskButton } from "../compose/start-task-dialog";
 import { TaskEditForm } from "./task-edit-form";
 
 const STATE_LABEL = {
@@ -37,7 +38,7 @@ export function isReferenced(task: TaskRow, rows: readonly TaskRow[]): boolean {
 
 /**
  * The task sheet (tracker spec FR-R8): a side sheet on a desktop, a bottom sheet on a phone. It
- * opens while `?task=` names a known task. `start` is the Start control for a task nobody holds.
+ * opens while `?task=` names a known task.
  */
 export function TaskSheet({
   projectId,
@@ -45,14 +46,12 @@ export function TaskSheet({
   rows,
   onOpenTask,
   onClose,
-  start,
 }: {
   projectId: string;
   taskId: string | undefined;
   rows: readonly TaskRow[] | undefined;
   onOpenTask(taskId: string): void;
   onClose(): void;
-  start?: (task: TaskRow) => ReactNode;
 }) {
   const phone = useMediaQuery(PHONE_QUERY);
   const task = taskId === undefined ? undefined : rows?.find((r) => r.id === taskId);
@@ -75,7 +74,6 @@ export function TaskSheet({
             rows={rows}
             onOpenTask={onOpenTask}
             onClose={onClose}
-            start={start}
           />
         )}
       </SheetContent>
@@ -89,14 +87,12 @@ function TaskSheetBody({
   rows,
   onOpenTask,
   onClose,
-  start,
 }: {
   projectId: string;
   task: TaskRow;
   rows: readonly TaskRow[];
   onOpenTask(taskId: string): void;
   onClose(): void;
-  start?: (task: TaskRow) => ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const writes = useTaskWrites(projectId);
@@ -174,7 +170,7 @@ function TaskSheetBody({
       </div>
       {editing ? null : (
         <SheetFooter className="flex-row flex-wrap gap-2 border-t">
-          {task.takenBy === null && task.closed === null ? start?.(task) : null}
+          <StartTaskButton task={task} />
           {taker === undefined ? null : (
             <Button asChild>
               <Link

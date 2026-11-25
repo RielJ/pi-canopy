@@ -219,13 +219,6 @@ describe("Chats", () => {
     expect(rowTitles(screen.getByRole("list", { name: "Chats" }))[0]).toBe("Docs");
   });
 
-  it("sends an old /tracker link to Chats with its search", async () => {
-    const app = openChats(inProject("/tracker?q=router"));
-    const list = await screen.findByRole("list", { name: "Chats" });
-    expect(app.router.state.location.pathname).toBe(inProject("/chats"));
-    expect(rowTitles(list)).toEqual(["Pick a router"]);
-  });
-
   it("shows the empty state with no threads", async () => {
     const app = renderApp({ path: "/chats", api: { signedIn: true } });
     server = app.server;

@@ -78,6 +78,12 @@ describe("Tracker route (AC-R1)", () => {
     expect(await screen.findByRole("list", { name: "Bugs" })).toBeTruthy();
   });
 
+  it("loads an old chat-tracker link as the Tracker, dropping params it does not know", async () => {
+    const app = renderTracker("/tracker?root=r-1&status=needs_you&sort=status");
+    expect(await screen.findByRole("list", { name: "Bugs" })).toBeTruthy();
+    expect(app.router.state.location.pathname).toBe(inProject("/tracker"));
+  });
+
   it("shows No tasks yet for a project with no tasks", async () => {
     renderTracker("/tracker", []);
     expect(await screen.findByText("No tasks yet")).toBeTruthy();
@@ -116,6 +122,89 @@ describe("Tracker route (AC-R1)", () => {
     await userEvent.click(await within(sheet).findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(app.mock.state.tasks.some((t) => t.id === "task-2")).toBe(false));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("Start creates a root that takes the task, and the row then shows Taken (AC-R2)", async () => {
+    const app = renderTracker("/tracker?task=task-1");
+    const sheet = await screen.findByRole("dialog");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Start" }));
+    const form = await screen.findByRole("form", { name: "Start task" });
+    expect(within(form).getByText(/^Task: Sync socket drops/)).toBeTruthy();
+    // With the task chip, an empty draft can be sent: the task is the brief.
+    await userEvent.click(within(form).getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toMatch(/\/r\/root-[^/]+\/t\/root-/),
+    );
+    const [request] = app.mock.state.createRootRequests;
+    expect(request?.task).toEqual({ from: "existing", taskId: "task-1" });
+    expect(request?.message).toBeUndefined();
+    const task = app.mock.state.tasks.find((t) => t.id === "task-1");
+    expect(task?.takenBy).toMatch(/^root-/);
+    expect(app.mock.state.threads.find((t) => t.id === task?.takenBy)?.taskId).toBe("task-1");
+
+    // Back to `?task=task-1`: the sheet is open again, so the list behind it is aria-hidden.
+    app.router.history.back();
+    expect(
+      await screen.findByRole("button", {
+        name: /^Sync socket drops .*, Bug, Taken,/,
+        hidden: true,
+      }),
+    ).toBeTruthy();
+    const sheet2 = await screen.findByRole("dialog");
+    expect(within(sheet2).queryByRole("button", { name: "Start" })).toBeNull();
+    expect(within(sheet2).getByRole("link", { name: "Open thread" })).toBeTruthy();
+  });
+
+  it("Start without the task chip is a plain chat", async () => {
+    const app = renderTracker("/tracker?task=task-2");
+    const sheet = await screen.findByRole("dialog");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Start" }));
+    const form = await screen.findByRole("form", { name: "Start task" });
+    // task-2 waits on task-1, and the composer says so.
+    expect(within(form).getByText(/waits on other tasks/)).toBeTruthy();
+    await userEvent.click(within(form).getByRole("button", { name: "Remove task" }));
+    const send = within(form).getByRole("button", { name: "Send" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    await userEvent.type(within(form).getByRole("textbox", { name: "First message" }), "Hi");
+    await userEvent.click(send);
+    await waitFor(() => expect(app.mock.state.createRootRequests).toHaveLength(1));
+    expect(app.mock.state.createRootRequests[0]?.task).toBeUndefined();
+    expect(app.mock.state.tasks.find((t) => t.id === "task-2")?.takenBy).toBeNull();
+  });
+
+  it("Start on a task another thread took shows task_taken and creates no root", async () => {
+    const app = renderTracker("/tracker?task=task-1");
+    const sheet = await screen.findByRole("dialog");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Start" }));
+    const form = await screen.findByRole("form", { name: "Start task" });
+    // Another thread takes it while the composer is open.
+    app.mock.takeTask("task-1", "t-other");
+    const roots = app.mock.state.roots.length;
+    await userEvent.click(within(form).getByRole("button", { name: "Send" }));
+    expect((await within(form).findByRole("alert")).textContent).toMatch(/has taken/);
+    expect(app.mock.state.roots).toHaveLength(roots);
+  });
+
+  it("+ New task files a task and opens its sheet", async () => {
+    const app = renderTracker("/tracker", []);
+    await screen.findByText("No tasks yet");
+    await userEvent.click(screen.getAllByRole("button", { name: "New task" })[0]!);
+    const form = await screen.findByRole("form", { name: "New task" });
+    expect(within(form).queryByRole("button", { name: "Attach images" })).toBeNull();
+    expect(within(form).queryByRole("button", { name: /model/i })).toBeNull();
+    await userEvent.type(
+      within(form).getByRole("textbox", { name: "Task" }),
+      "Graph cards overlap on narrow screens",
+    );
+    await userEvent.click(within(form).getByRole("button", { name: "Send" }));
+
+    const sheet = await screen.findByRole("dialog", {
+      name: "Graph cards overlap on narrow screens",
+    });
+    expect(within(sheet).getByText("Question")).toBeTruthy();
+    expect(app.mock.state.tasks).toHaveLength(1);
+    expect(app.router.state.location.search).toEqual({ task: app.mock.state.tasks[0]?.id });
   });
 
   it("edits title and tags from the sheet", async () => {

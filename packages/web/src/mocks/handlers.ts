@@ -23,6 +23,7 @@ import type { Task } from "@pi-canopy/shared/tasks/task";
 import { tagHandlers, withTags, type TagAction } from "./tags-mock";
 import {
   createTasksMock,
+  Refusal,
   tasksMockState,
   tasksResetMessage,
   type TasksMockState,
@@ -551,8 +552,17 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         }
         const now = Date.now();
         const id = `root-${state.roots.length + 1}-${now}`;
-        // The server titles an untitled root from the first message's first line.
-        const title = body.title ?? (body.message ?? "").trim().split("\n", 1)[0] ?? "";
+        // Tracker FR-R9: the HEAD takes an existing task before anything is created, so a task
+        // another thread holds refuses the whole request (`task_taken`) and leaves no root.
+        const taken = body.task?.from === "existing" ? tasks.take(body.task.taskId, id) : undefined;
+        if (taken instanceof Refusal) return mockError(taken.error);
+        // The server titles an untitled root from the first message's first line, or the task.
+        const title =
+          body.title ??
+          (body.message === undefined
+            ? taken?.task.title
+            : body.message.trim().split("\n", 1)[0]) ??
+          "";
         const root: RootSummary = {
           id,
           title,
@@ -584,6 +594,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           // The picked model and thinking level are the HEAD's own settings, as on the server.
           settings: { ...defaultRunSettingsView(), ...body.settings },
           lastActivityAt: now,
+          ...(taken === undefined ? {} : { taskId: taken.task.id }),
         });
         // The HEAD's transcript, so the opened chat shows the first message.
         state.threadViews[id] = threadView({

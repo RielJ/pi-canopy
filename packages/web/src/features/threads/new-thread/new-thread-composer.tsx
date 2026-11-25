@@ -49,6 +49,9 @@ export function NewThreadComposer({
   pending,
   error,
   leading,
+  chips,
+  hidePickers = false,
+  allowEmpty = false,
   requestKey,
   inputRef,
   onSubmit,
@@ -65,6 +68,12 @@ export function NewThreadComposer({
   error?: string;
   /** Chips after the model picker. */
   leading?: ReactNode;
+  /** Chips above the textarea (Start's removable task chip, tracker FR-R9). */
+  chips?: ReactNode;
+  /** No attach button, model picker or skill picker (+ New task, tracker FR-R10). */
+  hidePickers?: boolean;
+  /** Send with no text (Start on a task: the task is the brief). */
+  allowEmpty?: boolean;
   /** Values outside the draft that make a submission distinct (New chat's base branch). */
   requestKey?: unknown;
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -81,9 +90,11 @@ export function NewThreadComposer({
     accept: ACCEPTED_IMAGE_TYPES,
     noClick: true,
     noKeyboard: true,
+    // A draft with no attach button takes no images either.
+    disabled: hidePickers,
   });
 
-  const canSend = text.trim().length > 0 && !pending;
+  const canSend = (allowEmpty || text.trim().length > 0) && !pending;
   const submit = () => {
     if (!canSend) return;
     const images = draft.attachments.map(({ mimeType, data }) => ({ mimeType, data }));
@@ -94,7 +105,8 @@ export function NewThreadComposer({
     };
     onSubmit({ ...values, requestId: requestIdFor({ ...values, requestKey }) });
   };
-  const picker = useSkillPicker({ projectId, text, onPick: setText });
+  const skills = useSkillPicker({ projectId, text, onPick: setText });
+  const picker = hidePickers ? { onKeyDown: () => false, textboxProps: {}, list: null } : skills;
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (picker.onKeyDown(event)) return;
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
@@ -145,6 +157,9 @@ export function NewThreadComposer({
         })}
       >
         <input {...getInputProps({ "aria-label": "Image files" })} />
+        {chips === undefined ? null : (
+          <div className="flex flex-wrap gap-1.5 px-2.5 pt-2.5">{chips}</div>
+        )}
         <TextareaAutosize
           ref={inputRef}
           aria-label={textboxLabel}
@@ -158,22 +173,26 @@ export function NewThreadComposer({
           onKeyDown={onKeyDown}
         />
         <div className="flex min-w-0 items-center gap-1 p-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-lg"
-            className="shrink-0 text-muted-foreground pointer-coarse:size-10"
-            aria-label="Attach images"
-            onClick={open}
-          >
-            <ImagePlusIcon />
-          </Button>
-          <ModelPicker
-            model={settings.model ?? null}
-            thinkingLevel={settings.thinkingLevel ?? null}
-            onPick={(pick) => setSettings((current) => withPick(current, pick))}
-            note={MODEL_NOTE}
-          />
+          {hidePickers ? null : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                className="shrink-0 text-muted-foreground pointer-coarse:size-10"
+                aria-label="Attach images"
+                onClick={open}
+              >
+                <ImagePlusIcon />
+              </Button>
+              <ModelPicker
+                model={settings.model ?? null}
+                thinkingLevel={settings.thinkingLevel ?? null}
+                onPick={(pick) => setSettings((current) => withPick(current, pick))}
+                note={MODEL_NOTE}
+              />
+            </>
+          )}
           {leading}
           <Button
             type="submit"

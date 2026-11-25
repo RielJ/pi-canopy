@@ -64,8 +64,9 @@ export function useTaskWrites(projectId: string) {
   };
   return {
     create: useMutation({
-      mutationFn: (text: string) =>
-        apiRequest("createTask", { params: { id: projectId }, body: { text } }),
+      // The composer's `requestId`, so a retried Send replays rather than files a second task.
+      mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
+        apiRequest("createTask", { params: { id: projectId }, body: { text }, requestId }),
       onSuccess: upsert,
     }),
     patch: useMutation({

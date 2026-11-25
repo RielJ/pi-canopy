@@ -14,7 +14,8 @@ import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { useNavigate } from "@tanstack/react-router";
 import { ListTodoIcon, SearchXIcon } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
+import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
 import { TrackerTaskRow } from "./task-row";
 import {
@@ -50,18 +51,9 @@ function compactTrackerSearch(search: TrackerSearch): TrackerSearch {
 /**
  * The Tracker (tracker spec FR-R1–R12): the project's tasks, filtered by search, state chip and
  * tags, grouped by kind. Rows come from the live `tasks` topic, so the list never refetches.
- * `?task=` opens the task sheet. `newTask` is the + New task control, shown in the top row and
- * in the "No tasks yet" state.
+ * `?task=` opens the task sheet. + New task sits in the top row and in the "No tasks yet" state.
  */
-export function TrackerPage({
-  projectId,
-  search,
-  newTask,
-}: {
-  projectId: string;
-  search: TrackerSearch;
-  newTask?: (props: { className?: string }) => ReactNode;
-}) {
+export function TrackerPage({ projectId, search }: { projectId: string; search: TrackerSearch }) {
   const navigate = useNavigate();
   const tasks = useTasks(projectId);
   const all = tasks.data;
@@ -102,7 +94,11 @@ export function TrackerPage({
           placeholder="Search title, slug, tags and body"
           className="min-w-0 flex-1"
         />
-        {newTask?.({ className: "h-10 shrink-0" })}
+        <NewTaskButton
+          projectId={projectId}
+          className="h-10 shrink-0 max-sm:px-3"
+          onCreated={openTask}
+        />
       </div>
       {view === undefined ? null : (
         <>
@@ -181,7 +177,7 @@ export function TrackerPage({
         all !== undefined && all.length > 0 && filtered ? (
           <NoTasksMatch onClear={clearFilters} />
         ) : (
-          <NoTasksYet newTask={newTask} />
+          <NoTasksYet projectId={projectId} onCreated={openTask} />
         )
       ) : (
         <div className="flex flex-col gap-4">
@@ -244,7 +240,13 @@ function TrackerSkeleton() {
   );
 }
 
-function NoTasksYet({ newTask }: { newTask?: (props: { className?: string }) => ReactNode }) {
+function NoTasksYet({
+  projectId,
+  onCreated,
+}: {
+  projectId: string;
+  onCreated(taskId: string): void;
+}) {
   return (
     <Empty className="rounded-xl border py-12">
       <EmptyHeader>
@@ -256,7 +258,9 @@ function NoTasksYet({ newTask }: { newTask?: (props: { className?: string }) => 
           File bugs, questions and features here, or let a chat file them as it works.
         </EmptyDescription>
       </EmptyHeader>
-      {newTask === undefined ? null : <EmptyContent>{newTask({})}</EmptyContent>}
+      <EmptyContent>
+        <NewTaskButton projectId={projectId} onCreated={onCreated} />
+      </EmptyContent>
     </Empty>
   );
 }
