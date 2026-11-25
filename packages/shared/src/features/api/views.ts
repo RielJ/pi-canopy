@@ -180,6 +180,11 @@ export const ChatListItemSchema = z.object({
    * (FR-I11). Gone once the driver is Done.
    */
   pendingCompletion: PendingCompletionViewSchema.optional(),
+  /**
+   * The task this thread has taken (tracker FR-T3). The web reads its kind, slug and unblocks from
+   * the live tasks topic (`useTasks`), so they stay current without a thread refetch.
+   */
+  taskId: z.string().min(1).optional(),
 });
 export type ChatListItem = z.infer<typeof ChatListItemSchema>;
 
@@ -214,6 +219,8 @@ export const GraphNodeSchema = z.object({
   tags: z.array(TagSchema).optional(),
   /** Starts by itself when Ready (FR-12a). Absent reads as false. */
   autoStart: z.boolean().optional(),
+  /** Same as `ChatListItem.taskId` (tracker FR-G2). */
+  taskId: z.string().min(1).optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 

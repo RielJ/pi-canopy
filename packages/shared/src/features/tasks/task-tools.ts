@@ -18,6 +18,7 @@ export const SEARCH_TASKS_TOOL_NAME = "search_tasks";
 export const FILE_TASK_TOOL_NAME = "file_task";
 export const LINK_BLOCKER_TOOL_NAME = "link_blocker";
 export const UPDATE_TASK_TOOL_NAME = "update_task";
+export const TAKE_TASK_TOOL_NAME = "take_task";
 
 export const MAX_SEARCH_TASKS_RESULTS = 20;
 
@@ -30,6 +31,8 @@ export const TASK_TOOL_ERROR_CODES = [
   "cycle",
   "task_taken",
   "no_taken_task",
+  "has_task",
+  "task_closed",
 ] as const;
 export type TaskToolErrorCode = (typeof TASK_TOOL_ERROR_CODES)[number];
 
@@ -73,6 +76,10 @@ export const FileTaskArgsSchema = z
       .optional()
       .describe("Set after a duplicate result when this task really is different. Needs reason."),
     reason: z.string().trim().min(1).optional().describe("Why it differs from the matches."),
+    take: z
+      .boolean()
+      .optional()
+      .describe("Take the new task for this thread. Fails with has_task if it already has one."),
   })
   .refine((a) => a.distinct !== true || a.reason !== undefined, {
     message: "distinct needs a reason",
@@ -114,3 +121,14 @@ export type UpdateTaskArgs = z.infer<typeof UpdateTaskArgsSchema>;
 
 export const UpdateTaskResultSchema = z.object({ task: TaskRefSchema });
 export type UpdateTaskResult = z.infer<typeof UpdateTaskResultSchema>;
+
+/**
+ * `take_task` arguments (FR-G1): the calling thread takes an open task. Fails with `task_taken`
+ * (another live thread holds it), `has_task` (this thread holds a different one), `task_closed`
+ * (Done or Dropped) or `unknown_task`. Taking the task this thread already holds is a no-op.
+ */
+export const TakeTaskArgsSchema = z.strictObject({ task: TaskSlugSchema });
+export type TakeTaskArgs = z.infer<typeof TakeTaskArgsSchema>;
+
+export const TakeTaskResultSchema = z.object({ task: TaskRefSchema });
+export type TakeTaskResult = z.infer<typeof TakeTaskResultSchema>;

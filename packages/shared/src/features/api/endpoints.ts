@@ -52,6 +52,7 @@ import {
   TaskClosedSchema,
   TaskEditSchema,
   TaskIdSchema,
+  TaskKindSchema,
   TaskRowSchema,
 } from "../tasks/task";
 import {
@@ -250,6 +251,11 @@ export const StartProjectImproveRequestSchema = z
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
     /** The driver's run settings, set before its first message runs. */
     settings: NewThreadSettingsSchema.optional(),
+    /**
+     * Tracker FR-I2: the driver takes this feature task. Absent: the server files a `feature` task
+     * from `text` (title from its first line, then the model's title) and the driver takes it.
+     */
+    taskId: TaskIdSchema.optional(),
   })
   .refine((b) => b.text.length > 0, { message: "Describe the change", path: ["text"] });
 export type StartProjectImproveRequest = z.infer<typeof StartProjectImproveRequestSchema>;
@@ -402,6 +408,20 @@ export const ListRootsResponseSchema = z.object({ roots: z.array(RootSummarySche
 export type ListRootsResponse = z.infer<typeof ListRootsResponseSchema>;
 
 /** M1. POST /roots. `repoPath` must be absolute (§8); the server checks it contains `.git` (FR-1). */
+/**
+ * The task a new root works on (tracker FR-R9, FR-G1):
+ * - `existing`: the root takes `taskId` when it is created. Refused with `task_taken` when another
+ *   live thread holds it, and `conflict` when it is Done or Dropped. The server puts the task's
+ *   title and body ahead of the first message as context.
+ * - `new`: the root's first turn is told to `search_tasks`, then `take_task` a match or `file_task`
+ *   with `take: true` and this kind (`auto`: the agent picks). Needs a first message.
+ */
+export const RootTaskRequestSchema = z.discriminatedUnion("from", [
+  z.object({ from: z.literal("existing"), taskId: TaskIdSchema }),
+  z.object({ from: z.literal("new"), kind: z.union([TaskKindSchema, z.literal("auto")]) }),
+]);
+export type RootTaskRequest = z.infer<typeof RootTaskRequestSchema>;
+
 export const CreateRootRequestSchema = z
   .object({
     requestId: RequestIdSchema,
@@ -425,14 +445,20 @@ export const CreateRootRequestSchema = z
      * the server uses the project whose path is `repoPath` and refuses when there is none.
      */
     projectId: ProjectIdSchema.optional(),
+    /** The task the root works on. Absent: none. */
+    task: RootTaskRequestSchema.optional(),
   })
-  .refine((b) => b.title !== undefined || b.message !== undefined, {
+  .refine((b) => b.title !== undefined || b.message !== undefined || b.task?.from === "existing", {
     message: "Give a title or a first message",
     path: ["title"],
   })
   .refine((b) => b.images === undefined || b.message !== undefined, {
     message: "Images need a first message",
     path: ["images"],
+  })
+  .refine((b) => b.task?.from !== "new" || b.message !== undefined, {
+    message: "A new task needs a first message",
+    path: ["task"],
   });
 export type CreateRootRequest = z.infer<typeof CreateRootRequestSchema>;
 

@@ -144,6 +144,18 @@ const cases: { name: string; schema: z.ZodType; valid: unknown; invalid: unknown
     invalid: { title: "Plan", repoPath: "/r" },
   },
   {
+    name: "CreateRootRequest existing task needs no title or message",
+    schema: CreateRootRequestSchema,
+    valid: { requestId, repoPath: "/r", task: { from: "existing", taskId: "t1" } },
+    invalid: { requestId, repoPath: "/r", task: { from: "existing" } },
+  },
+  {
+    name: "CreateRootRequest new task needs a first message",
+    schema: CreateRootRequestSchema,
+    valid: { requestId, repoPath: "/r", message: "hi", task: { from: "new", kind: "auto" } },
+    invalid: { requestId, repoPath: "/r", title: "Plan", task: { from: "new", kind: "bug" } },
+  },
+  {
     name: "CreateRootResponse",
     schema: CreateRootResponseSchema,
     valid: { root },

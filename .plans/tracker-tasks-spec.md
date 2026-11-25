@@ -163,8 +163,9 @@ These are registered for every graph thread and Improve driver.
   - `POST /tasks/:id/close`, `POST /tasks/:id/reopen`, `DELETE /tasks/:id`;
   - `POST /tasks/:id/blockers`, `DELETE /tasks/:id/blockers/:blockerId`;
   - `POST /tasks/:id/undo-file`.
-  - `POST /roots` and `POST /projects/:id/improve` accept an optional `taskId` (take an existing task) or `taskKind` (file one on the first turn).
-- Thread rows and graph nodes gain an optional `task: { id, slug, kind, unblocks }`.
+  - `POST /roots` accepts an optional `task`: `{ from: "existing", taskId }` takes that task when the root is created, and `{ from: "new", kind }` tells the first turn to search, then `take_task` a match or `file_task` with `take: true`. `POST /projects/:id/improve` accepts an optional `taskId`; without one the server files a `feature` task from the text.
+  - There is no HTTP take route. A thread takes a task only through root creation, Improve start, or the `take_task` agent tool.
+- Thread rows and graph nodes gain an optional `taskId`. The web reads the task's kind, slug and unblocks from the live tasks topic.
 - Sync: a project task topic sends task changes to the Tracker, the task sheet and graph cards.
 
 ## 6. Architecture and implementation constraints
