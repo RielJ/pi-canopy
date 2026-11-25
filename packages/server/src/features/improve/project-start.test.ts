@@ -245,6 +245,11 @@ describe("POST /projects/:id/improve", () => {
     expect(section).toContain("- tdd: Test first");
     expect(section).toContain("- global:lint");
     expect(section).toContain("Never launch without approval");
+    // The discussion comes first: answer in prose, then ask back; ask before drafting a plan.
+    expect(section).toContain("answer the user's question in your first sentence");
+    expect(section).toContain("write one line saying what you are checking");
+    expect(section).toContain("Ask open questions in prose");
+    expect(section).toContain("Want me to draft the plan?");
   }, 30_000);
 
   it("is idempotent per requestId", async () => {
