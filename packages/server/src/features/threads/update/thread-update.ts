@@ -11,6 +11,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { PatchThreadRequest } from "@pi-canopy/shared/api/endpoints";
+import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { applyRunSettingsPatch } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -56,6 +57,15 @@ export type ThreadUpdates = {
     readonly tag: string;
     readonly action: TagAction;
   }): Promise<TagUpdateResult>;
+  /**
+   * A model-written title: renames the thread to `to` only while its title is still `from`. Runs in
+   * the same queue as `update`, so a user rename that reached it first wins.
+   */
+  renameIfTitle(input: {
+    readonly threadId: string;
+    readonly from: string;
+    readonly to: string;
+  }): Promise<"renamed" | "kept" | "not_found">;
 };
 
 const NOT_FOUND: NotFound = { kind: "not_found", message: "No such thread" };
@@ -185,5 +195,16 @@ export function createThreadUpdates({
   return {
     update: (input) => serial(() => update(input.threadId, input.patch)),
     tag: (input) => serial(() => tag(input.threadId, input.tag, input.action)),
+    renameIfTitle: ({ threadId, from, to }) =>
+      serial(async () => {
+        const thread = await liveThread(threadId);
+        if (thread === undefined) return "not_found";
+        if (thread.doc.title !== from) return "kept";
+        const result = await update(threadId, {
+          requestId: RequestIdSchema.parse(`model-title:${threadId}`),
+          title: to,
+        });
+        return result.kind === "updated" ? "renamed" : "not_found";
+      }),
   };
 }

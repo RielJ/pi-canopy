@@ -20,6 +20,7 @@ import type { BranchService } from "@/features/threads/forks/branches";
 import { firstLineTitle } from "@/features/threads/first-line-title";
 import { createRootService } from "@/features/threads/roots";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import type { NameThread } from "@/features/threads/title/thread-namer";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
 export const IMPROVE_ROOT_TITLE = "Improve";
@@ -87,6 +88,7 @@ export function createImproveStarter({
   send,
   target,
   enabledExtensions,
+  nameThread,
   context,
 }: {
   harness: Harness;
@@ -100,6 +102,8 @@ export function createImproveStarter({
    * feature stamps them when the driver's first run starts.
    */
   enabledExtensions?: EnabledExtensions | undefined;
+  /** Starts a model-written title for each new driver (not awaited). Absent: the placeholder stays. */
+  nameThread?: NameThread | undefined;
   context: Context;
 }): ImproveStarter {
   const roots = createRootService({ harness, projection, context });
@@ -198,6 +202,8 @@ export function createImproveStarter({
     });
     if (sent.kind === "not_found") return { kind: "not_found", message: "No such thread" };
     if (sent.kind !== "accepted") return sent;
+    // After the settings: the title is written by the driver's own model. A retry names nothing.
+    if (quest.kind === "created") nameThread?.({ threadId: quest.threadId, text: input.text });
     return {
       kind: "started",
       threadId: quest.threadId,

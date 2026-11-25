@@ -40,6 +40,7 @@ import { createSyncFeature } from "@/features/sync/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
+import { createModelTitleGenerator } from "@/features/threads/title/model-title";
 import { projectIdOf } from "@/features/threads/views/views";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
 import { createServer } from "./create-server";
@@ -119,8 +120,14 @@ export async function runServer({
 export function composeFeatures({
   homeDir = homedir(),
   restart = createRestartTrigger(),
+  modelTitles = true,
 }: {
   homeDir?: string;
+  /**
+   * Ask the thread's model for a title for new untitled roots and Improve drivers. Default: on.
+   * Tests on a scripted provider turn it off so the title request does not take a queued reply.
+   */
+  modelTitles?: boolean;
   /** The restart `POST /server/restart` fires (FR-29); `runServer` passes the one tied to its shutdown. */
   restart?: RestartTrigger;
 } = {}): {
@@ -142,6 +149,8 @@ export function composeFeatures({
     projects: () => projects.service(),
     proposeCheck: () => driverCheck,
     defaultModels: { model: (projectId) => projects.settings.defaultModel(projectId) },
+    // New roots without a title and new Improve drivers get a model-written title.
+    ...(modelTitles ? { titleGenerator: createModelTitleGenerator } : {}),
   });
   // Stop all (FR-P6) stops threads through runs, which is created below; the thunk runs per request.
   // FR-P6: an awake driver blocks Remove; the auto-wake is built in the driver feature's `routes`.

@@ -6,6 +6,7 @@
  * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { Models } from "@earendil-works/pi-ai";
 import { defineExtension, type Harness } from "@earendil-works/pi-durable";
 import {
   defaultRunSettingsView,
@@ -46,6 +47,8 @@ import {
 } from "./run-settings";
 import { createSuggestTagsTool } from "./tags/suggest-tags";
 import { registerTagRoutes } from "./tags/tag-routes";
+import type { GenerateTitle } from "./title/model-title";
+import { createThreadNamer, type NameThread } from "./title/thread-namer";
 import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
@@ -81,6 +84,11 @@ export type ThreadsFeature = ServerFeature & {
     requestId: string;
     summary: string | undefined;
   }): Promise<LifecycleResult>;
+  /**
+   * Starts a model-written title for a thread whose title is still `firstLineTitle(text)`. Not
+   * awaited by callers. Available from `routes` on; a no-op without `titleGenerator`.
+   */
+  nameThread: NameThread;
 };
 
 export type ThreadsFeatureOptions = {
@@ -102,6 +110,11 @@ export type ThreadsFeatureOptions = {
    * server composes it from the projects service. Unwired: only the pi CLI default applies.
    */
   readonly defaultModels?: DefaultModels;
+  /**
+   * Writes titles for new roots without one and new Improve drivers. The server wires
+   * `createModelTitleGenerator`; tests stub it. Unwired: placeholders stay, and no model is called.
+   */
+  readonly titleGenerator?: (models: Pick<Models, "getModel" | "completeSimple">) => GenerateTitle;
 };
 
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
@@ -138,6 +151,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     return service.complete(input);
   };
   const suggestTagsTool = createSuggestTagsTool({ projection: projection.get, context });
+  let namer: NameThread | undefined;
+  const nameThread: NameThread = (input) => namer?.(input) ?? { done: Promise.resolve() };
 
   return {
     name: "threads",
@@ -151,6 +166,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     plans: planStore.get,
     branches: branchService.get,
     complete: completeThread,
+    nameThread,
     harness() {
       return {
         extensions: [
@@ -174,7 +190,28 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       });
       const built = createThreadProjection({ harness, log, context });
       projection.set(built);
-      const roots = createRootService({ harness, projection: built, context });
+      const updates = createThreadUpdates({
+        harness,
+        projection: built,
+        models,
+        row: (thread) => chatListItem(built, thread, defaults),
+        context,
+      });
+      const generate = options.titleGenerator?.(models);
+      namer =
+        generate === undefined
+          ? undefined
+          : createThreadNamer({
+              generate,
+              model: (threadId) => {
+                const thread = built.thread(threadId);
+                if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
+                return effectiveSettings(built, thread, defaults).model;
+              },
+              rename: (input) => updates.renameIfTitle(input),
+              log,
+            });
+      const roots = createRootService({ harness, projection: built, context, nameThread });
       const branches = createBranchService({ harness, projection: built, context });
       const lifecycleService = createLifecycleService({
         harness,
@@ -241,13 +278,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         ready: () => built.ready(),
       });
 
-      const updates = createThreadUpdates({
-        harness,
-        projection: built,
-        models,
-        row: (thread) => chatListItem(built, thread, defaults),
-        context,
-      });
       registerTagRoutes({ api, updates, invalid: badRequest });
       registerUpdateRoutes({ api, updates });
     },

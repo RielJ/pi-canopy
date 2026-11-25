@@ -77,7 +77,7 @@ async function boot(): Promise<Booted> {
     defaultProvider: provider.provider.id,
     defaultModel: "faux-1",
   });
-  const { features, ...composed } = composeFeatures({ homeDir: home });
+  const { features, ...composed } = composeFeatures({ homeDir: home, modelTitles: false });
   const server = await createServer({
     paths,
     modelsPaths: {

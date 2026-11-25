@@ -28,6 +28,7 @@ import {
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
 import { createDriverProposeCheck, renderDriverSection } from "./driver/driver";
+import type { GenerateTitle } from "@/features/threads/title/model-title";
 import { createImproveFeature } from "./feature";
 import { firstLineTitle } from "@/features/threads/first-line-title";
 import { isDriver } from "./start";
@@ -58,14 +59,19 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-async function boot(enabledExtensions?: EnabledExtensions): Promise<Booted> {
+async function boot(
+  enabledExtensions?: EnabledExtensions,
+  generateTitle?: GenerateTitle,
+): Promise<Booted> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
   await writeJson(join(agentDir, "settings.json"), {
     defaultProvider: provider.provider.id,
     defaultModel: "faux-1",
   });
-  const { threads, projects } = createScopedThreads();
+  const { threads, projects } = createScopedThreads(
+    generateTitle === undefined ? {} : { titleGenerator: () => generateTitle },
+  );
   const runs = createRunsFeature({
     threads,
     cavemanMode: "off",
@@ -282,6 +288,33 @@ describe("POST /projects/:id/improve", () => {
     expect(booted.threads.settings(started.threadId)?.thinkingLevel).toBe("high");
     expect(await start(booted, project.id, body, 200)).toEqual(started);
     expect(booted.threads.settings(started.threadId)?.thinkingLevel).toBe("high");
+  }, 30_000);
+
+  it("titles a new driver with its own model, once per Start", async () => {
+    const calls: Parameters<GenerateTitle>[0][] = [];
+    const booted = await boot(undefined, async (input) => {
+      calls.push(input);
+      return "Dark mode for the app.";
+    });
+    const { project } = await createTestProject({
+      projects: booted.projects.service(),
+      path: join(dir, "a"),
+    });
+    provider.enqueue(answer("on it"));
+    const model = { provider: provider.model.provider, id: "faux-2" };
+    const body = { requestId: "t-1", text: "Add dark mode\nto every page", settings: { model } };
+    const started = await start(booted, project.id, body);
+    await vi.waitFor(() =>
+      expect(booted.threads.projection().thread(started.threadId)?.doc.title).toBe(
+        "Dark mode for the app",
+      ),
+    );
+    expect(calls).toEqual([{ model, text: "Add dark mode\nto every page" }]);
+    // The Improve root keeps its fixed title.
+    expect(booted.threads.projection().thread(started.rootId)?.doc.title).toBe("Improve");
+
+    expect(await start(booted, project.id, body, 200)).toEqual(started);
+    expect(calls).toHaveLength(1);
   }, 30_000);
 
   it("is 404 for an unknown project and 400 for empty text", async () => {

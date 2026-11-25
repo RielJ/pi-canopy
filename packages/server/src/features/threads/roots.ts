@@ -13,6 +13,7 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "./views/projection";
 import { firstLineTitle } from "./first-line-title";
 import { resolveRepo } from "./repo";
+import type { NameThread } from "./title/thread-namer";
 import { PendingFirstMessages, RootRequests, ThreadDocs } from "./thread-docs";
 
 export type CreateRootResult =
@@ -78,11 +79,17 @@ export function createRootService({
   projection,
   context,
   now = Date.now,
+  nameThread,
 }: {
   harness: Harness;
   projection: ThreadProjection;
   context: Context;
   now?: () => number;
+  /**
+   * Starts a model-written title for a root created without one (not awaited). Absent: the
+   * placeholder stays.
+   */
+  nameThread?: NameThread | undefined;
 }): RootService {
   async function createOnce(input: CreateRootInput): Promise<CreateRootResult> {
     const earlier = await harness.snapshot(RootRequests, input.requestId, context);
@@ -135,7 +142,11 @@ export function createRootService({
       context,
     );
     await projection.track(conversation.id);
-    return { kind: "created", rootId: String(conversation.id) };
+    const rootId = String(conversation.id);
+    if (input.title === undefined && input.message !== undefined) {
+      nameThread?.({ threadId: rootId, text: input.message });
+    }
+    return { kind: "created", rootId };
   }
 
   // One create at a time: the `requestId` check and the create must not interleave. This process is

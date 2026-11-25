@@ -16,7 +16,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { createImproveStarter, type StartResult } from "./start";
 
 export type ImproveFeatureOptions = {
-  readonly threads: Pick<ThreadsFeature, "projection" | "branches">;
+  readonly threads: Pick<ThreadsFeature, "projection" | "branches" | "nameThread">;
   /** Start sends the first message through it. */
   readonly runs: Pick<RunsFeature, "send">;
   /**
@@ -75,6 +75,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
             : { repoPath: project.path, baseBranch: project.baseBranch };
         },
         enabledExtensions: options.enabledExtensions,
+        nameThread: options.threads.nameThread,
         context: BACKGROUND_CONTEXT,
       });
 
