@@ -43,8 +43,9 @@ import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createModelTitleGenerator } from "@/features/threads/title/model-title";
 import { projectIdOf } from "@/features/threads/views/views";
-import { defaultServerPaths, ensureServerDirs, loadNetworkConfig } from "./config";
+import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
 import { createServer } from "./create-server";
+import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
 import { requiring, type ServerFeature } from "./feature";
 import { modelsFeature, shortNameOf } from "./models-feature";
 
@@ -79,6 +80,23 @@ export async function runServer({
   if (banner !== undefined) log.warn(banner);
 
   const network = await loadNetworkConfig({ paths });
+  // One server per data dir: taken before the harness opens, released after it closes. Exit 1
+  // when another server holds it, which also ends the relaunch loop.
+  const release = await readReleaseSha();
+  const dataDirLock = await acquireDataDirLock({
+    dataDir: paths.dataDir,
+    port: network.port,
+    release,
+    onCompromised: ({ reacquired, error }) =>
+      reacquired
+        ? log.warn({ err: error }, "data dir lock was lost and taken again")
+        : log.error({ err: error }, "data dir lock was lost and could not be taken again"),
+  }).catch((error: unknown) => {
+    if (!(error instanceof DataDirLockedError)) throw error;
+    log.error(error.message);
+    process.exit(1);
+  });
+  log.info({ release: release ?? "working tree", pid: process.pid }, "pi-canopy release");
   // FR-29: POST /server/restart reuses the one graceful shutdown below and exits 75. Under
   // `tsx watch` (`just server`) the touched restart file makes tsx rerun the server.
   const restart = createRestartTrigger({
@@ -103,6 +121,7 @@ export async function runServer({
     else if (restart.requested()) log.info("restarting");
     else log.info({ signal }, "shutting down");
     await server.close();
+    await dataDirLock.release();
     restart.afterClose();
   });
   restart.attach(() => void grace.close());
