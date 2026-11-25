@@ -5,22 +5,75 @@
  */
 import { realpath } from "node:fs/promises";
 import type { Context } from "@earendil-works/chord/context";
-import type { Harness } from "@earendil-works/pi-durable";
+import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { Project } from "@pi-canopy/shared/projects/project";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import { applyRunSettingsPatch } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "./views/projection";
 import { firstLineTitle } from "./first-line-title";
 import { resolveRepo } from "./repo";
 import type { NameThread } from "./title/thread-namer";
-import { PendingFirstMessages, RootRequests, ThreadDocs } from "./thread-docs";
+import {
+  PendingFirstMessages,
+  RootRequests,
+  type StoredThreadDoc,
+  ThreadDocs,
+} from "./thread-docs";
 
 export type CreateRootResult =
   | { readonly kind: "created"; readonly rootId: string }
   /** The same `requestId` already created this root; nothing new was written. */
   | { readonly kind: "existing"; readonly rootId: string }
-  | { readonly kind: "repo_invalid"; readonly message: string };
+  | { readonly kind: "repo_invalid"; readonly message: string }
+  /** FR-T3: the `existing` task cannot be taken; no root was created. */
+  | {
+      readonly kind: "task_refused";
+      readonly code: "not_found" | "task_taken" | "conflict";
+      readonly message: string;
+    };
+
+/** The task a root starts on, as the first message shows it. */
+export type RootTask = Pick<Task, "slug" | "kind" | "title" | "body">;
+
+/**
+ * The tasks feature as root creation uses it (FR-R9): check that a task can be taken, then run
+ * `create`, whose commit calls `take` to mark the task taken by the new root. A refusal runs
+ * nothing; a `create` that throws takes nothing.
+ */
+export type RootTasks = {
+  takeOnCreate<R>(input: {
+    taskId: string;
+    projectId: string | undefined;
+    create: (task: RootTask, take: (tx: Tx, threadId: string) => Promise<void>) => Promise<R>;
+  }): Promise<
+    | { readonly kind: "ok"; readonly result: R }
+    | {
+        readonly kind: "error";
+        /** `not_found`, `task_taken` or `task_closed` (Done or Dropped); others map to `conflict`. */
+        readonly code: string;
+        readonly message: string;
+      }
+  >;
+};
+
+function refusalCode(code: string): "not_found" | "task_taken" | "conflict" {
+  if (code === "not_found") return "not_found";
+  if (code === "task_taken") return "task_taken";
+  return "conflict";
+}
+
+/**
+ * FR-R9: the first message of a root started on an existing task. The task context comes first,
+ * then the user's text; with no user text, the context alone.
+ */
+export function taskFirstMessage(task: RootTask, text: string | undefined): string {
+  const parts = [`Task ${task.slug} (${task.kind}): ${task.title}`];
+  if (task.body.trim() !== "") parts.push(task.body);
+  if (text !== undefined && text.trim() !== "") parts.push(text);
+  return parts.join("\n\n");
+}
 
 /** The project registry as root creation reads it (the projects feature's `ProjectService`). */
 export type RootProjects = {
@@ -80,11 +133,14 @@ export function createRootService({
   context,
   now = Date.now,
   nameThread,
+  tasks,
 }: {
   harness: Harness;
   projection: ThreadProjection;
   context: Context;
   now?: () => number;
+  /** Absent: a request with `task.from === "existing"` is refused as `not_found`. */
+  tasks?: () => RootTasks | undefined;
   /**
    * Starts a model-written title for a root created without one (not awaited). Absent: the
    * placeholder stays.
@@ -98,14 +154,59 @@ export function createRootService({
     const check = await resolveRepo({ repoPath: input.repoPath, baseBranch: input.baseBranch });
     if (check.kind === "invalid") return { kind: "repo_invalid", message: check.message };
 
+    if (input.task?.from === "existing") {
+      const service = tasks?.();
+      if (service === undefined) {
+        return { kind: "task_refused", code: "not_found", message: "Tasks are not available" };
+      }
+      const taken = await service.takeOnCreate({
+        taskId: input.task.taskId,
+        projectId: input.projectId,
+        create: (task, take) =>
+          create(input, check.repo, {
+            title: input.title ?? task.title,
+            message: taskFirstMessage(task, input.message),
+            onCreate: take,
+          }),
+      });
+      if (taken.kind === "ok") return taken.result;
+      return {
+        kind: "task_refused",
+        code: refusalCode(taken.code),
+        message: taken.message,
+      };
+    }
+
+    const result = await create(input, check.repo, {
+      title: input.title ?? firstLineTitle(input.message ?? ""),
+      message: input.message,
+    });
+    if (input.title === undefined && input.message !== undefined) {
+      nameThread?.({ threadId: result.rootId, text: input.message });
+    }
+    return result;
+  }
+
+  async function create(
+    input: CreateRootInput,
+    repo: ThreadDoc["repo"],
+    first: {
+      title: string;
+      message: string | undefined;
+      /** Runs in the creating commit (FR-R9: the take). */
+      onCreate?: (tx: Tx, threadId: string) => Promise<void>;
+    },
+  ): Promise<{ readonly kind: "created"; readonly rootId: string }> {
+    const taskId = input.task?.from === "existing" ? input.task.taskId : undefined;
+    const taskStart = input.task?.from === "new" ? input.task.kind : undefined;
     const conversation = await harness.createConversation(
       {
         ownership: { kind: "ownerless" },
         init: async (tx, conversationId) => {
           const threadId = String(conversationId);
-          const row: ThreadDoc = {
+          const row: StoredThreadDoc = {
             kind: "head",
-            title: input.title ?? firstLineTitle(input.message ?? ""),
+            title: first.title,
             rootId: threadId,
             parentId: null,
             forkGroupId: null,
@@ -118,20 +219,23 @@ export function createRootService({
             summary: null,
             dropReason: null,
             createdAt: now(),
-            repo: check.repo,
+            repo,
             ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
             ...(input.system === undefined ? {} : { system: input.system }),
             // The composer's picks, stored as root overrides before the first message runs.
             ...(input.settings === undefined
               ? {}
               : { settings: applyRunSettingsPatch(undefined, input.settings) }),
+            ...(taskId === undefined ? {} : { taskId }),
+            ...(taskStart === undefined ? {} : { taskStart }),
           };
           await tx.doc(ThreadDocs, threadId, row);
           await tx.doc(RootRequests, input.requestId, { threadId });
-          if (input.message !== undefined) {
+          await first.onCreate?.(tx, threadId);
+          if (first.message !== undefined) {
             await tx.doc(PendingFirstMessages, threadId, {
               requestId: input.requestId,
-              text: input.message,
+              text: first.message,
               ...(input.images === undefined || input.images.length === 0
                 ? {}
                 : { images: [...input.images] }),
@@ -142,11 +246,7 @@ export function createRootService({
       context,
     );
     await projection.track(conversation.id);
-    const rootId = String(conversation.id);
-    if (input.title === undefined && input.message !== undefined) {
-      nameThread?.({ threadId: rootId, text: input.message });
-    }
-    return { kind: "created", rootId };
+    return { kind: "created", rootId: String(conversation.id) };
   }
 
   // One create at a time: the `requestId` check and the create must not interleave. This process is

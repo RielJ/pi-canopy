@@ -99,6 +99,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       tags: [...threadTags(doc)],
       autoStart: threadAutoStart(doc),
       lastActivityAt: thread.lastActivityAt,
+      ...(doc.taskId === undefined ? {} : { taskId: doc.taskId }),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

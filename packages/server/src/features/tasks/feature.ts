@@ -25,6 +25,7 @@ import {
   type TaskResult,
   type TaskService,
 } from "./task-service";
+import { createTaskStartSection } from "./task-start-section";
 import { createTaskStore, type TaskStore } from "./task-store";
 import { createTaskTools } from "./task-tools";
 
@@ -50,18 +51,31 @@ const STATUS = {
   task_taken: 409,
   task_referenced: 409,
   no_taken_task: 409,
+  has_task: 409,
+  task_closed: 409,
 } as const satisfies Record<TaskFailure["code"], number>;
+
+/** A failure code as its HTTP error code. */
+export function httpCode(
+  code: TaskFailure["code"],
+): Exclude<TaskFailure["code"], "unknown_task" | "no_taken_task" | "has_task" | "task_closed"> {
+  switch (code) {
+    case "unknown_task":
+      return "not_found";
+    case "no_taken_task":
+    case "has_task":
+    case "task_closed":
+      return "conflict";
+    default:
+      return code;
+  }
+}
 
 export function failureResponse(failure: TaskFailure): Response {
   return apiErrorResponse({
     status: STATUS[failure.code],
     // Tool-only codes have no HTTP name: no route returns them, but map them to a known one.
-    code:
-      failure.code === "unknown_task"
-        ? "not_found"
-        : failure.code === "no_taken_task"
-          ? "conflict"
-          : failure.code,
+    code: httpCode(failure.code),
     message: failure.message,
   });
 }
@@ -87,6 +101,7 @@ export function createTasksFeature({
         defineExtension({
           name: TASKS_EXTENSION,
           tools: createTaskTools({ service: service.get, projection: threads.projection }),
+          sections: [createTaskStartSection()],
         }),
       ],
     }),

@@ -44,7 +44,7 @@ import {
   type ForksDoc,
   ForksDocSchema,
 } from "@pi-canopy/shared/threads/fork-group";
-import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -55,14 +55,15 @@ import {
   type ThreadRuntime,
 } from "../lifecycle/derive-status";
 import { groupProgress, openGroup } from "../forks/fork-groups";
-import { ForksDocs, ThreadDocs } from "../thread-docs";
+import { ForksDocs, type StoredThreadDoc, StoredThreadDocSchema, ThreadDocs } from "../thread-docs";
 
 /** One thread as the projection holds it. Immutable: a change replaces the object. */
 export type ProjectedThread = {
   /** Thread id: the conversation id as a decimal string, also the `canopy.threads` key. */
   readonly id: string;
   readonly conversationId: ConversationId;
-  readonly doc: ThreadDoc;
+  /** The row, with the server-only `taskId` (tracker FR-T3). */
+  readonly doc: StoredThreadDoc;
   /** User and assistant messages visible in the conversation (a fork counts inherited ones). */
   readonly messageCount: number;
   /** Newest message timestamp, or the row's `createdAt` when it has none (epoch ms). */
@@ -204,7 +205,7 @@ export function createThreadProjection({
   context: Context;
 }): ThreadProjection {
   const tracked = new Map<string, Tracked>();
-  const docs = new Map<string, { conversationId: ConversationId; doc: ThreadDoc }>();
+  const docs = new Map<string, { conversationId: ConversationId; doc: StoredThreadDoc }>();
   const stats = new Map<string, MessageStats>();
   const models = new Map<string, ModelRef>();
   const forks = new Map<string, ForksDoc>();
@@ -248,8 +249,8 @@ export function createThreadProjection({
     }
   }
 
-  function parseRow(key: string, value: unknown): ThreadDoc | undefined {
-    const parsed = ThreadDocSchema.safeParse(value);
+  function parseRow(key: string, value: unknown): StoredThreadDoc | undefined {
+    const parsed = StoredThreadDocSchema.safeParse(value);
     if (parsed.success) return parsed.data;
     log.error(
       { threadId: key, issues: parsed.error.issues },

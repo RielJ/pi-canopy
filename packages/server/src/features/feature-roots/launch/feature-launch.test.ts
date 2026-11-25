@@ -58,7 +58,9 @@ async function setup(): Promise<Setup> {
     repoPath: repo.path,
     system: "improve",
   });
-  if (improve.kind === "repo_invalid") throw new Error(improve.message);
+  if (improve.kind === "repo_invalid" || improve.kind === "task_refused") {
+    throw new Error(improve.message);
+  }
   // The project's Improve root (a project id makes FR-E8's enabled set apply).
   const improveThread = projection.thread(improve.rootId);
   if (improveThread === undefined) throw new Error("no improve root");

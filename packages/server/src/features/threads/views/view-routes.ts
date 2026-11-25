@@ -91,6 +91,10 @@ export function registerViewRoutes(input: ViewRoutesInput): void {
       if (result.kind === "repo_invalid") {
         return apiErrorResponse({ status: 400, code: "repo_invalid", message: result.message });
       }
+      if (result.kind === "task_refused") {
+        const status = result.code === "not_found" ? 404 : 409;
+        return apiErrorResponse({ status, code: result.code, message: result.message });
+      }
       const root = rootSummary(projection, result.rootId);
       if (root === undefined) throw new Error(`root ${result.rootId} is not in the projection`);
       return c.json({ root } satisfies CreateRootResponse, result.kind === "created" ? 201 : 200);

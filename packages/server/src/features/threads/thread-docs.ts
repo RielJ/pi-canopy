@@ -8,8 +8,10 @@ import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
 import type { ImageAttachment } from "@pi-canopy/shared/api/image-attachment";
 import type { ForksDoc } from "@pi-canopy/shared/threads/fork-group";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { type TaskKind, TaskKindSchema } from "@pi-canopy/shared/tasks/task";
+import { z } from "zod";
 
 /** Every write is a complete base, never a delta: thread rows are small and change rarely. */
 const alwaysCheckpoint = (): boolean => true;
@@ -19,7 +21,20 @@ const alwaysCheckpoint = (): boolean => true;
  * task the thread took (tracker spec FR-T3), set in the commit that sets the task's `takenBy`; the
  * lifecycle reads it to move the task with the thread (FR-T4).
  */
-export type StoredThreadDoc = ThreadDoc & { taskId?: string };
+export type StoredThreadDoc = ThreadDoc & {
+  taskId?: string;
+  /**
+   * Tracker FR-G1: the root was started on a new task of this kind (`auto`: the agent picks). The
+   * tasks feature's prompt section tells the agent to find or file it while `taskId` is unset.
+   */
+  taskStart?: TaskKind | "auto";
+};
+
+/** Parses a stored row and keeps the server-only fields, which the shared schema would strip. */
+export const StoredThreadDocSchema = ThreadDocSchema.extend({
+  taskId: z.string().min(1).optional(),
+  taskStart: z.union([TaskKindSchema, z.literal("auto")]).optional(),
+});
 
 /** `canopy.threads`, keyed by thread id (the thread's `ConversationId` as a decimal string). */
 export const ThreadDocs = defineDocFamily<StoredThreadDoc, ThreadDoc>({

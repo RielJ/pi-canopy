@@ -152,6 +152,8 @@ export function composeFeatures({
     projects: () => projects.service(),
     proposeCheck: () => driverCheck,
     defaultModels: { model: (projectId) => projects.settings.defaultModel(projectId) },
+    // FR-R9: a root started on a task takes it. `tasks` is created below; read per request.
+    tasks: () => tasks.service(),
     // New roots without a title and new Improve drivers get a model-written title.
     ...(modelTitles ? { titleGenerator: createModelTitleGenerator } : {}),
   });

@@ -216,6 +216,7 @@ export function chatListItem(
     autoStart: threadAutoStart(doc),
     lastActivityAt: thread.lastActivityAt,
     ...(projectId === undefined ? {} : { projectId }),
+    ...(doc.taskId === undefined ? {} : { taskId: doc.taskId }),
     ...(driver === undefined ? {} : { driver }),
     ...(pendingCompletion === undefined
       ? {}

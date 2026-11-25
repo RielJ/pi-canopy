@@ -1,10 +1,11 @@
 /**
- * The agent's task tools (tracker spec FR-A1–A4): `search_tasks`, `file_task`, `link_blocker` and
- * `update_task`. The calling thread's project is the task project. A failure is `isError: true`
+ * The agent's task tools (tracker spec FR-A1–A4, FR-G1): `search_tasks`, `file_task`,
+ * `link_blocker`, `update_task` and `take_task`. The calling thread's project is the task project. A failure is `isError: true`
  * with text `<code>: <message>` (`TASK_TOOL_ERROR_CODES`).
  *
  * Every write uses `tool:<conversation>:<callId>` as its `requestId`, so a replayed call after a
- * restart returns the stored result instead of writing again.
+ * restart returns the stored result instead of writing again. `take_task` needs none: taking the
+ * task the thread already holds succeeds, so a replay returns the same result.
  */
 import {
   defineTool,
@@ -23,6 +24,9 @@ import {
   SEARCH_TASKS_TOOL_NAME,
   SearchTasksArgsSchema,
   type SearchTasksResult,
+  TAKE_TASK_TOOL_NAME,
+  TakeTaskArgsSchema,
+  type TakeTaskResult,
   UPDATE_TASK_TOOL_NAME,
   UpdateTaskArgsSchema,
   type UpdateTaskResult,
@@ -108,7 +112,8 @@ export function createTaskTools({
     name: FILE_TASK_TOOL_NAME,
     description:
       "File a task for work found but not done now. Checks for duplicates first: on a duplicate " +
-      "result, take or link a match, or call again with distinct: true and a reason.",
+      "result, take or link a match, or call again with distinct: true and a reason. " +
+      "take: true also takes the new task for this thread.",
     parameters: parameters(FileTaskArgsSchema),
     replay: "safe",
     execute: async (rawArgs, api): Promise<ToolExecutionResult> => {
@@ -141,8 +146,9 @@ export function createTaskTools({
         };
       }
       const task = taskRef(outcome.task);
+      const taken = args.data.take === true ? " This thread has taken it." : "";
       return {
-        output: [{ type: "text", text: `Filed ${task.slug} (${task.state}).` }],
+        output: [{ type: "text", text: `Filed ${task.slug} (${task.state}).${taken}` }],
         details: { outcome: "filed", task } satisfies FileTaskResult,
       };
     },
@@ -205,5 +211,33 @@ export function createTaskTools({
     },
   });
 
-  return [search, file, link, update];
+  const take = defineTool({
+    name: TAKE_TASK_TOOL_NAME,
+    description:
+      "Take an open task (by slug) for this thread: this thread then works on it. One task per thread; " +
+      "a task another thread holds cannot be taken.",
+    parameters: parameters(TakeTaskArgsSchema),
+    replay: "safe",
+    execute: async (rawArgs, api) => {
+      const args = TakeTaskArgsSchema.safeParse(rawArgs);
+      if (!args.success) return errorResult(z.prettifyError(args.error));
+      const who = caller(api);
+      if (!who.ok) return who.result;
+      const tasks = service();
+      await tasks.store.ready();
+      const found = tasks.store.list(who.projectId).find((task) => task.slug === args.data.task);
+      if (found === undefined) {
+        return errorResult(`unknown_task: No task with slug ${args.data.task}`);
+      }
+      const result = await tasks.takeTask({ taskId: found.id, threadId: who.threadId });
+      if (result.kind === "error") return failed(result);
+      const task = taskRef(result.task);
+      return {
+        output: [{ type: "text", text: `This thread has taken ${task.slug}.` }],
+        details: { task } satisfies TakeTaskResult,
+      };
+    },
+  });
+
+  return [search, file, link, update, take];
 }

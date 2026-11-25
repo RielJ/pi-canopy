@@ -126,7 +126,15 @@ export function createImproveStarter({
       title: IMPROVE_ROOT_TITLE,
       system: "improve",
     });
-    return created.kind === "repo_invalid" ? created : { kind: "root", rootId: created.rootId };
+    switch (created.kind) {
+      case "repo_invalid":
+        return created;
+      // The Improve root starts on no task, so it is never refused one.
+      case "task_refused":
+        return { kind: "conflict", message: created.message };
+      default:
+        return { kind: "root", rootId: created.rootId };
+    }
   }
 
   /**

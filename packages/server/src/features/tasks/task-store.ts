@@ -48,6 +48,12 @@ export type TaskStore = {
   exclusive<R>(run: () => Promise<R>): Promise<R>;
   /** One commit through the writer; the cache holds its changes when this resolves. */
   write<R>(run: (writer: TaskWriter) => Promise<R>): Promise<R>;
+  /**
+   * Task writes inside a commit someone else runs (a root's creating commit, FR-R9). `commit`
+   * calls `attach` with its `Tx` to get the writer; the cache holds the changes once `commit`
+   * resolves. A `commit` that throws changes nothing.
+   */
+  writeVia<R>(commit: (attach: (tx: Tx) => Promise<TaskWriter>) => Promise<R>): Promise<R>;
   /** Hears the project id of every changed task. Returns the unsubscribe. */
   subscribe(listener: (projectId: string) => void): () => void;
   /** Detaches the commit observer. */
@@ -160,13 +166,19 @@ export function createTaskStore({
     return next;
   }
 
-  async function write<R>(run: (writer: TaskWriter) => Promise<R>): Promise<R> {
+  async function writeVia<R>(
+    commit: (attach: (tx: Tx) => Promise<TaskWriter>) => Promise<R>,
+  ): Promise<R> {
     const put = new Map<string, Task>();
     const removed = new Set<string>();
     let nextIndex: TaskIndexDoc | undefined;
-    const result = await harness.commit(async (tx) => {
+    const attach = async (tx: Tx): Promise<TaskWriter> => {
       const draft = await tx.doc(TaskIndex);
-      const writer: TaskWriter = {
+      // Copied after each change, inside the commit: the draft is not readable after it.
+      const copy = (): void => {
+        nextIndex = TaskIndexDocSchema.parse(JSON.parse(JSON.stringify(draft)));
+      };
+      return {
         tx,
         async put(task) {
           const doc = await tx.doc(TaskDocs, task.id, task);
@@ -176,6 +188,7 @@ export function createTaskStore({
           else if (!ids.includes(task.id)) ids.push(task.id);
           put.set(task.id, task);
           removed.delete(task.id);
+          copy();
         },
         async remove(task) {
           await tx.retireDoc(TaskDocs, task.id);
@@ -184,21 +197,25 @@ export function createTaskStore({
             draft.projects[task.projectId] = ids.filter((id) => id !== task.id);
           put.delete(task.id);
           removed.add(task.id);
+          copy();
         },
         async remember(replay) {
           draft.replays.push(replay);
           const extra = draft.replays.length - MAX_TASK_REPLAYS;
           if (extra > 0) draft.replays.splice(0, extra);
+          copy();
         },
       };
-      const out = await run(writer);
-      nextIndex = TaskIndexDocSchema.parse(JSON.parse(JSON.stringify(draft)));
-      return out;
-    }, context);
+    };
+    const result = await commit(attach);
     if (nextIndex !== undefined) applyIndex(nextIndex);
     for (const task of put.values()) applyTask(task);
     for (const id of removed) dropTask(id);
     return result;
+  }
+
+  function write<R>(run: (writer: TaskWriter) => Promise<R>): Promise<R> {
+    return writeVia((attach) => harness.commit(async (tx) => run(await attach(tx)), context));
   }
 
   function list(projectId: string): Task[] {
@@ -222,6 +239,7 @@ export function createTaskStore({
     takenBy: (threadId) => [...tasks.values()].find((task) => task.takenBy === threadId),
     exclusive,
     write,
+    writeVia,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

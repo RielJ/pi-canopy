@@ -37,7 +37,7 @@ import {
 } from "./forks/propose-threads";
 import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
-import { createRootService, type RootProjects } from "./roots";
+import { createRootService, type RootProjects, type RootTasks } from "./roots";
 import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
 import {
   type DefaultModels,
@@ -100,6 +100,11 @@ export type ThreadsFeatureOptions = {
    * servers composed without the projects feature do that.
    */
   readonly projects?: () => RootProjects & ProjectPaths;
+  /**
+   * The tasks feature, read on each `POST /roots` that starts on an existing task (FR-R9). Absent:
+   * such a request is refused as `not_found`.
+   */
+  readonly tasks?: () => RootTasks | undefined;
   /**
    * A caller-specific check of each `propose_threads` plan (FR-I4: the Improve driver's check),
    * read per call. Unwired: plans are not checked.
@@ -211,7 +216,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               rename: (input) => updates.renameIfTitle(input),
               log,
             });
-      const roots = createRootService({ harness, projection: built, context, nameThread });
+      const roots = createRootService({
+        harness,
+        projection: built,
+        context,
+        nameThread,
+        tasks: () => options.tasks?.(),
+      });
       const branches = createBranchService({ harness, projection: built, context });
       const lifecycleService = createLifecycleService({
         harness,
