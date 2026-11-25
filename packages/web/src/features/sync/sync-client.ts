@@ -4,6 +4,7 @@ import {
   type ClientMessage,
   type GraphTopic,
   type ProjectsNeedsYouMessage,
+  type TasksPatchMessage,
 } from "@pi-canopy/shared/sync/messages";
 import ReconnectingWebSocket, { type CloseEvent } from "partysocket/ws";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -66,6 +67,12 @@ export type SyncClient = {
   retainGraph(graph: GraphSync): () => void;
   /** `graph` plus `retainGraph`. */
   subscribeGraph(rootId: string | undefined, projectId?: string): GraphSubscription;
+  /**
+   * Subscribe a project's `tasks` topic (tracker spec FR-R11; ref-counted per project) and call
+   * `onPatch` with each `tasks.patch`. The first patch after every open is a `reset`. Returns the
+   * release; the last one unsubscribes.
+   */
+  subscribeTasks(projectId: string, onPatch: (patch: TasksPatchMessage) => void): () => void;
   /** Open the socket (it starts closed). Again after `close()`, reconnects. */
   connect(): void;
   close(): void;
@@ -98,6 +105,8 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
   /** Graph stores by `graphKey`, and the subscribed keys' reference counts. */
   const knownGraphs = new Map<string, GraphSync>();
   const retainedGraphs = new Map<string, number>();
+  /** `tasks` topic listeners by project id; a project is subscribed while it has one. */
+  const taskListeners = new Map<string, Set<(patch: TasksPatchMessage) => void>>();
 
   const socket = new ReconnectingWebSocket(options.url, undefined, {
     minReconnectionDelay: options.minReconnectDelayMs ?? 500,
@@ -168,6 +177,9 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
       const graph = knownGraphs.get(key);
       if (graph !== undefined) send({ type: "subscribe", subscription: graphTopic(graph) });
     }
+    for (const projectId of taskListeners.keys()) {
+      send({ type: "subscribe", subscription: { topic: "tasks", projectId } });
+    }
   });
 
   socket.addEventListener("message", (event: MessageEvent<unknown>) => {
@@ -212,7 +224,7 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
         options.onProjectsNeedsYou?.(message.projects);
         return;
       case "tasks.patch":
-        // Tracker spec FR-R11: the Tracker's live task store subscribes here (tasks-web).
+        for (const listener of taskListeners.get(message.projectId) ?? []) listener(message);
         return;
       default: {
         const exhaustive: never = message;
@@ -297,10 +309,36 @@ export function createSyncClient(options: SyncClientOptions): SyncClient {
     };
   }
 
+  function subscribeTasks(
+    projectId: string,
+    onPatch: (patch: TasksPatchMessage) => void,
+  ): () => void {
+    // A fresh function per call, so two subscribers passing the same callback count twice.
+    const listener = (patch: TasksPatchMessage) => onPatch(patch);
+    let listeners = taskListeners.get(projectId);
+    if (listeners === undefined) {
+      listeners = new Set();
+      taskListeners.set(projectId, listeners);
+      send({ type: "subscribe", subscription: { topic: "tasks", projectId } });
+    }
+    listeners.add(listener);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = taskListeners.get(projectId);
+      left?.delete(listener);
+      if (left === undefined || left.size > 0) return;
+      taskListeners.delete(projectId);
+      send({ type: "unsubscribe", subscription: { topic: "tasks", projectId } });
+    };
+  }
+
   return {
     state,
     thread,
     retain,
+    subscribeTasks,
     subscribeThread(id) {
       const sync = thread(id);
       return { thread: sync, release: retain(sync) };
