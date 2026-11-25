@@ -30,6 +30,7 @@ import { createImproveFeature } from "@/features/improve/feature";
 import { createNextFeature } from "@/features/next/feature";
 import { createPlansFeature } from "@/features/plans/feature";
 import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature";
+import { createModelTaskFieldsGenerator } from "@/features/tasks/task-fields";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
 import { createRestartFeature } from "@/features/restart/feature";
@@ -233,7 +234,13 @@ export function composeFeatures({
   });
   const plans = createPlansFeature({ threads, projects, enabledExtensions });
   // Tracker tasks (FR-T1–T8): per project; a taken task names its thread.
-  const tasks = createTasksFeature({ threads, projects });
+  // FR-R10: tasks filed from text get model-written fields on the project's default model.
+  const tasks = createTasksFeature({
+    threads,
+    projects,
+    defaultModel: (projectId) => projects.settings.defaultModel(projectId),
+    ...(modelTitles ? { fieldsGenerator: createModelTaskFieldsGenerator } : {}),
+  });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).

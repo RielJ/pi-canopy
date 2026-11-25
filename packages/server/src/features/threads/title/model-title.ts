@@ -54,24 +54,45 @@ export function cleanTitle(reply: string): string | undefined {
   return cut === "" ? undefined : cut;
 }
 
+/**
+ * One `completeSimple` call on `ref` with `systemPrompt` and `text` (cut by
+ * {@link titleRequestText}); resolves with the reply's text. Rejects on a model error.
+ */
+export async function completeText(
+  models: Pick<Models, "getModel" | "completeSimple">,
+  input: {
+    readonly model: ModelRef;
+    readonly systemPrompt: string;
+    readonly text: string;
+    readonly maxTokens: number;
+  },
+): Promise<string> {
+  const ref = input.model;
+  const model = models.getModel(ref.provider, ref.id);
+  if (model === undefined) throw new Error(`no model ${ref.provider}/${ref.id}`);
+  const reply = await models.completeSimple(
+    model,
+    {
+      systemPrompt: input.systemPrompt,
+      messages: [{ role: "user", content: titleRequestText(input.text), timestamp: Date.now() }],
+    },
+    { maxTokens: input.maxTokens },
+  );
+  if (reply.stopReason === "error" || reply.stopReason === "aborted") {
+    throw new Error(reply.errorMessage ?? `model request ${reply.stopReason}`);
+  }
+  return reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+}
+
 /** The production {@link GenerateTitle}: one `completeSimple` call on the thread's model. */
 export function createModelTitleGenerator(
   models: Pick<Models, "getModel" | "completeSimple">,
 ): GenerateTitle {
-  return async ({ model: ref, text }) => {
-    const model = models.getModel(ref.provider, ref.id);
-    if (model === undefined) throw new Error(`no model ${ref.provider}/${ref.id}`);
-    const reply = await models.completeSimple(
+  return ({ model, text }) =>
+    completeText(models, {
       model,
-      {
-        systemPrompt: TITLE_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: titleRequestText(text), timestamp: Date.now() }],
-      },
-      { maxTokens: TITLE_MAX_TOKENS },
-    );
-    if (reply.stopReason === "error" || reply.stopReason === "aborted") {
-      throw new Error(reply.errorMessage ?? `title request ${reply.stopReason}`);
-    }
-    return reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-  };
+      systemPrompt: TITLE_SYSTEM_PROMPT,
+      text,
+      maxTokens: TITLE_MAX_TOKENS,
+    });
 }

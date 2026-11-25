@@ -25,6 +25,9 @@ import {
   type TaskResult,
   type TaskService,
 } from "./task-service";
+import type { Models } from "@earendil-works/pi-ai";
+import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
+import { createTaskNamer, type GenerateTaskFields } from "./task-fields";
 import { createTaskStartSection } from "./task-start-section";
 import { createTaskStore, type TaskStore } from "./task-store";
 import { createTaskTools } from "./task-tools";
@@ -83,9 +86,18 @@ export function failureResponse(failure: TaskFailure): Response {
 export function createTasksFeature({
   threads,
   projects,
+  fieldsGenerator,
+  defaultModel,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
   projects: { readonly service: () => Pick<ProjectService, "get" | "ready"> };
+  /**
+   * FR-R10: the model call that sets title, kind and tags of a task filed from text. Absent (tests
+   * on a scripted provider): the placeholders stay.
+   */
+  fieldsGenerator?: (models: Pick<Models, "getModel" | "completeSimple">) => GenerateTaskFields;
+  /** The project's default model, else the global one; absent: the pi CLI default. */
+  defaultModel?: (projectId: string) => ModelRef | undefined;
 }): TasksFeature {
   const service = late<TaskService>("tasks service");
   const store = late<TaskStore>("tasks store");
@@ -105,11 +117,24 @@ export function createTasksFeature({
         }),
       ],
     }),
-    routes({ api, harness, log }) {
+    routes({ api, harness, log, models, modelConfig }) {
       const built = createTaskStore({ harness, context: BACKGROUND_CONTEXT, log });
       stopStore = built.stop;
       store.set(built);
       const projection = threads.projection();
+      const generate = fieldsGenerator?.(models);
+      const fallback = modelConfig.defaultModel;
+      const nameTask =
+        generate === undefined
+          ? undefined
+          : createTaskNamer({
+              generate,
+              model: (projectId) =>
+                defaultModel?.(projectId) ??
+                (fallback === undefined ? null : { provider: fallback.provider, id: fallback.id }),
+              apply: (input) => service.get().applyModelFields(input),
+              log,
+            });
       const tasks = createTaskService({
         store: built,
         projectExists: (projectId) => {
@@ -117,6 +142,7 @@ export function createTasksFeature({
           return project !== undefined && project.removedAt === undefined;
         },
         thread: (threadId) => projection.thread(threadId)?.doc,
+        nameTask,
       });
       service.set(tasks);
 

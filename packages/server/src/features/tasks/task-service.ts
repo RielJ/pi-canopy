@@ -26,6 +26,7 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { firstLineTitle } from "@/features/threads/first-line-title";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { TaskReplay } from "./task-docs";
+import type { ApplyTaskFields, NameTask } from "./task-fields";
 import type { TaskStore, TaskWriter } from "./task-store";
 
 export type TaskErrorCode =
@@ -85,6 +86,11 @@ export type TaskService = {
   }): Promise<TaskResult>;
   /** `file_task` (FR-A2). */
   fileTask(input: FileTaskInput): Promise<FileTaskOutcome>;
+  /**
+   * FR-R10: the model's fields for a task `createFromText` made, each kept only if no edit touched
+   * that field since. `null` (the call failed) changes nothing. Applies once per task.
+   */
+  applyModelFields: ApplyTaskFields;
   patch(input: { requestId: string; taskId: string; edit: TaskEdit }): Promise<TaskResult>;
   close(input: { requestId: string; taskId: string; closed: TaskClosed }): Promise<TaskResult>;
   reopen(input: { requestId: string; taskId: string }): Promise<TaskResult>;
@@ -140,6 +146,10 @@ export type TaskService = {
 
 type TagList = Task["tags"];
 
+/** The fields FR-R10's model call may set. */
+const MODEL_FIELDS = ["title", "kind", "tags"] as const;
+type ModelField = (typeof MODEL_FIELDS)[number];
+
 const isFailure = (value: Task | TaskFailure): value is TaskFailure => "code" in value;
 
 const fail = (code: TaskErrorCode, message: string): TaskFailure => ({
@@ -169,6 +179,7 @@ export function createTaskService({
   store,
   projectExists,
   thread,
+  nameTask,
   now = Date.now,
   newId = randomUUID,
 }: {
@@ -177,9 +188,24 @@ export function createTaskService({
   projectExists: (projectId: string) => boolean;
   /** A live thread's row, the seed when `takeTask` writes it; undefined for an unknown thread. */
   thread: (threadId: string) => ThreadDoc | undefined;
+  /** FR-R10: starts the background model call for a task `createFromText` made. */
+  nameTask?: NameTask | undefined;
   now?: () => number;
   newId?: () => string;
 }): TaskService {
+  /**
+   * FR-R10: the fields each task from `createFromText` still lets the model set. An edit removes
+   * its field; `applyModelFields` removes the task. In memory only: the model call does not
+   * outlive the process either.
+   */
+  const awaitingModel = new Map<string, Set<ModelField>>();
+
+  function markEdited(taskId: string, edit: Partial<Record<ModelField, unknown>>): void {
+    const fields = awaitingModel.get(taskId);
+    if (fields === undefined) return;
+    for (const field of MODEL_FIELDS) if (edit[field] !== undefined) fields.delete(field);
+  }
+
   function rowOf(id: string): TaskResult {
     const row = store.row(id);
     return row === undefined ? fail("not_found", "No such task") : { kind: "ok", task: row };
@@ -321,9 +347,7 @@ export function createTaskService({
         const replay = replayed(requestId);
         if (replay !== undefined) return rowOf(replay.taskId);
         if (!projectExists(projectId)) return fail("not_found", "No such project");
-        // TODO(tracker FR-R10): start a background model call, like `threads/title/thread-namer.ts`,
-        // that sets title, kind and tags unless the user edited them first.
-        return create({
+        const created = await create({
           requestId,
           projectId,
           title: firstLineTitle(text).slice(0, 120) || "Untitled task",
@@ -333,6 +357,36 @@ export function createTaskService({
           blockedBy: [],
           filedBy: { kind: "user" },
         });
+        if (created.kind === "ok" && nameTask !== undefined) {
+          awaitingModel.set(created.task.id, new Set(MODEL_FIELDS));
+          nameTask({ taskId: created.task.id, projectId, text });
+        }
+        return created;
+      });
+    },
+
+    applyModelFields({ taskId, fields }) {
+      return store.exclusive(async () => {
+        const open = awaitingModel.get(taskId);
+        awaitingModel.delete(taskId);
+        const task = store.get(taskId);
+        if (task === undefined) return "not_found";
+        if (open === undefined || fields === null) return "kept";
+        const next: Task = {
+          ...task,
+          ...(open.has("title") ? { title: fields.title } : {}),
+          ...(open.has("kind") ? { kind: fields.kind } : {}),
+          ...(open.has("tags") ? { tags: [...fields.tags] } : {}),
+        };
+        const same =
+          next.title === task.title &&
+          next.kind === task.kind &&
+          next.tags.join("\n") === task.tags.join("\n");
+        if (same) return "kept";
+        const parsed = TaskSchema.safeParse({ ...next, updatedAt: now() });
+        if (!parsed.success) return "kept";
+        await store.write((writer) => writer.put(parsed.data));
+        return "updated";
       });
     },
 
@@ -379,13 +433,16 @@ export function createTaskService({
     },
 
     patch({ requestId, taskId, edit }) {
-      return update(requestId, taskId, (task) => ({
-        ...task,
-        ...(edit.title === undefined ? {} : { title: edit.title }),
-        ...(edit.body === undefined ? {} : { body: edit.body }),
-        ...(edit.kind === undefined ? {} : { kind: edit.kind }),
-        ...(edit.tags === undefined ? {} : { tags: edit.tags }),
-      }));
+      return update(requestId, taskId, (task) => {
+        markEdited(taskId, edit);
+        return {
+          ...task,
+          ...(edit.title === undefined ? {} : { title: edit.title }),
+          ...(edit.body === undefined ? {} : { body: edit.body }),
+          ...(edit.kind === undefined ? {} : { kind: edit.kind }),
+          ...(edit.tags === undefined ? {} : { tags: edit.tags }),
+        };
+      });
     },
 
     close({ requestId, taskId, closed }) {
