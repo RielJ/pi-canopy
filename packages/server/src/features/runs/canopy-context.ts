@@ -83,6 +83,12 @@ export type CanopyContextInput = {
 const MAX_LINEAGE = 32;
 
 /** Pure: the section text for one thread. */
+/** Discuss mode's rule for paths outside the repository (outside-reads). */
+const OUTSIDE_READS_LINE =
+  "To read outside the repository, pass a path starting with / or ~/ to read, ls, grep, or rg in run. " +
+  "The user approves each folder once; until then the tool asks them and you stop and wait. " +
+  "Secret paths (keys, .env files, credentials, ~/.ssh, session logs) are always refused. ";
+
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, siblings } = input;
   const tools = input.tools ?? "discuss";
@@ -142,12 +148,14 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
+        OUTSIDE_READS_LINE +
         "Call ask_user when you need the user's decision.",
     );
   } else {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the repository at the base commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
+        OUTSIDE_READS_LINE +
         "Call ask_user when you need the user's decision.",
     );
   }

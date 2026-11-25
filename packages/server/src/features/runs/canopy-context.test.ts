@@ -73,6 +73,21 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(text).not.toContain("Depends on:");
     expect(text).not.toContain("Improve:");
   });
+
+  it("tells discuss threads how outside reads work, and build threads nothing about them", () => {
+    const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
+    expect(discuss).toContain("pass a path starting with / or ~/");
+    expect(discuss).toContain("approves each folder once");
+    expect(discuss).toContain("Secret paths");
+    const build = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      shortId,
+      tools: "build",
+    });
+    expect(build).not.toContain("~/");
+  });
 });
 
 describe("Improve root context (W13.7)", () => {
