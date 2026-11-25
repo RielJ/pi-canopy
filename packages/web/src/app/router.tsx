@@ -2,7 +2,7 @@ import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
 import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
-import type { ChatsSearch, ChatSort } from "@/features/chat-list/chat-rows";
+import { validateChatsSearch } from "@/features/chat-list/chat-rows";
 import { SyncProvider } from "@/features/sync/sync-provider";
 import { validateTrackerSearch } from "@/features/tracker/tracker-list";
 import type { QueryClient } from "@tanstack/react-query";
@@ -80,10 +80,6 @@ const STATUS_GROUP_VALUES = [
 type MissingStatusGroup = Exclude<StatusGroup, (typeof STATUS_GROUP_VALUES)[number]>;
 const everyStatusGroupListed: [MissingStatusGroup] extends [never] ? true : never = true;
 
-const CHAT_SORT_VALUES = ["activity", "created", "status"] as const satisfies readonly ChatSort[];
-type MissingChatSort = Exclude<ChatSort, (typeof CHAT_SORT_VALUES)[number]>;
-const everyChatSortListed: [MissingChatSort] extends [never] ? true : never = true;
-
 /** A hand-typed `?status=running` means a list of one. */
 const oneOrMany = <T extends z.ZodType>(item: T) =>
   z.preprocess((value) => (typeof value === "string" ? [value] : value), z.array(item));
@@ -107,21 +103,6 @@ function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   // Every key, even when undefined: the router spreads this over the raw params, so a key left
   // out here would keep its unvalidated value. The URL drops undefined keys when it serializes.
   return { q, status, mode, hideSettled, tag, view, focus };
-}
-
-/**
- * The Chats page's search params: the graph's thread filter in the same format (so switching
- * between Graph and Chats keeps it), plus the root and the sort.
- */
-const ChatsSearchSchema = GraphSearchSchema.omit({ view: true, focus: true }).extend({
-  root: z.string().min(1).optional().catch(undefined),
-  sort: z.enum(CHAT_SORT_VALUES).optional().catch(undefined),
-});
-
-function validateChatsSearch(search: Record<string, unknown>): ChatsSearch {
-  void everyChatSortListed;
-  const { q, status, mode, hideSettled, tag, root, sort } = ChatsSearchSchema.parse(search);
-  return { q, status, mode, hideSettled, tag, root, sort };
 }
 
 /**
@@ -155,7 +136,7 @@ const graphRoute = createRoute({
   component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
 });
 
-/** Every thread as one list: search, filter, root and sort in the URL. */
+/** The project's graph threads as one list (tracker spec FR-C1–C4): search and Archived in the URL. */
 const chatsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/chats",

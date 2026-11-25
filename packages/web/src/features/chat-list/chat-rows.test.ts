@@ -1,7 +1,6 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
-import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
-import { CHAT_STATUS_ORDER, filterChatRows, sortChatRows, chatMeta } from "./chat-rows";
+import { branchProgress, chatListRows, chatMeta, validateChatsSearch } from "./chat-rows";
 
 const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   id,
@@ -24,84 +23,64 @@ const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   ...overrides,
 });
 
-describe("sortChatRows", () => {
+describe("chatListRows", () => {
   const rows = [
-    row("a", { status: { kind: "done" }, lastActivityAt: 30, createdAt: 1 }),
-    row("b", {
-      status: { kind: "needs_you", cause: "ask_user" },
-      lastActivityAt: 10,
-      createdAt: 3,
-    }),
-    row("c", {
-      status: { kind: "needs_you", cause: "ask_user" },
-      lastActivityAt: 20,
-      createdAt: 2,
-    }),
+    row("a", { title: "Pick a router", lastActivityAt: 10 }),
+    row("b", { title: "Auth", lastActivityAt: 30 }),
+    row("c", { title: "Old", archived: true, lastActivityAt: 40 }),
+    row("drv", { rootId: "improve", parentId: "improve", lastActivityAt: 50 }),
   ];
+  const ids = (q: string | undefined, archived: boolean) =>
+    chatListRows(rows, { q, archived, improveRootId: "improve" }).map((r) => r.id);
 
-  it("sorts active statuses first, settled last, then newest activity first", () => {
-    expect(sortChatRows(rows, "status").map((r) => r.id)).toEqual(["c", "b", "a"]);
+  it("lists graph threads newest first and leaves out Improve drivers (FR-C1, C3)", () => {
+    expect(ids(undefined, false)).toEqual(["b", "a"]);
   });
 
-  it("ranks every status kind once, in FR-12 order with settled last", () => {
-    expect([...CHAT_STATUS_ORDER].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
-    const ranked = sortChatRows(
-      [
-        row("arch", { status: { kind: "archived" } }),
-        row("done", { status: { kind: "done" } }),
-        row("redy", { status: { kind: "ready" } }),
-        row("fail", { status: { kind: "failed", reason: "x" } }),
-        row("bld1", { status: { kind: "building" } }),
-        row("drop", { status: { kind: "dropped" } }),
-      ],
-      "status",
-    );
-    expect(ranked.map((r) => r.id)).toEqual(["bld1", "fail", "redy", "done", "drop", "arch"]);
-  });
-
-  it("sorts by last activity or by created, newest first", () => {
-    expect(sortChatRows(rows, "activity").map((r) => r.id)).toEqual(["a", "c", "b"]);
-    expect(sortChatRows(rows, "created").map((r) => r.id)).toEqual(["b", "c", "a"]);
+  it("searches titles and shows archived threads only behind the toggle (FR-C4)", () => {
+    expect(ids("ROUTER", false)).toEqual(["a"]);
+    expect(ids(undefined, true)).toEqual(["c"]);
   });
 });
 
-describe("filterChatRows", () => {
-  const rows = [
-    row("a", { title: "Pick a router", tags: ["web"] }),
-    row("b", { title: "Auth", tags: ["server", "auth"], status: { kind: "done" } }),
-    row("c", { title: "Docs", mode: "build" }),
-  ];
-
-  it("applies the W8 filter and the tag filter", () => {
-    expect(filterChatRows(rows, { q: "ROUTER" }).map((r) => r.id)).toEqual(["a"]);
-    expect(filterChatRows(rows, { tag: ["auth", "web"] }).map((r) => r.id)).toEqual(["a", "b"]);
-    expect(filterChatRows(rows, { mode: ["build"] }).map((r) => r.id)).toEqual(["c"]);
-    expect(filterChatRows(rows, { hideSettled: true }).map((r) => r.id)).toEqual(["a", "c"]);
+describe("branchProgress", () => {
+  it("counts each HEAD's settled branches out of all of them", () => {
+    const progress = branchProgress([
+      row("r1", { kind: "head", parentId: null }),
+      row("f1", { lifecycle: "completed" }),
+      row("f2", { lifecycle: "dropped" }),
+      row("f3"),
+      row("f4", { parentId: "f3" }),
+      row("r2", { rootId: "r2", kind: "head", parentId: null }),
+    ]);
+    expect(progress.get("r1")).toEqual({ settled: 2, total: 3 });
+    expect(progress.has("r2")).toBe(false);
+    expect(progress.has("f3")).toBe(false);
   });
 });
 
 describe("chatMeta", () => {
-  it("shows the root title only across roots, then the tags, message count and last activity", () => {
+  it("shows the message count, n/m branches for a HEAD, and the last activity", () => {
     const now = 10 * 60_000;
-    const r = row("a", { tags: ["web", "ui"], messageCount: 12, lastActivityAt: now - 5 * 60_000 });
-    expect(chatMeta(r, { showRoot: true, now })).toEqual([
-      "Root one",
-      "web",
-      "ui",
+    const r = row("a", { messageCount: 12, lastActivityAt: now - 5 * 60_000 });
+    expect(chatMeta(r, { branches: undefined, now })).toEqual(["12 messages", "5m"]);
+    expect(chatMeta(r, { branches: { settled: 1, total: 3 }, now })).toEqual([
       "12 messages",
+      "1/3 branches",
       "5m",
     ]);
-    expect(chatMeta(r, { showRoot: false, now })).toEqual(["web", "ui", "12 messages", "5m"]);
-    expect(chatMeta({ ...r, messageCount: 1 }, { showRoot: false, now })[2]).toBe("1 message");
+    expect(chatMeta({ ...r, messageCount: 1 }, { branches: undefined, now })[0]).toBe("1 message");
   });
+});
 
-  it("leaves the root title off a HEAD row, whose title already is the root's", () => {
-    const head = row("r1", {
-      kind: "head",
-      rootTitle: "Root one",
-      messageCount: 2,
-      lastActivityAt: 0,
+describe("validateChatsSearch", () => {
+  it("keeps q and archived, and ignores the old root, sort and filter params", () => {
+    expect(
+      validateChatsSearch({ q: "x", archived: "true", root: "r1", sort: "status", status: "done" }),
+    ).toEqual({ q: "x", archived: true });
+    expect(validateChatsSearch({ archived: "nope" })).toEqual({
+      q: undefined,
+      archived: undefined,
     });
-    expect(chatMeta(head, { showRoot: true, now: 0 })).toEqual(["2 messages", "just now"]);
   });
 });
