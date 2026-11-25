@@ -49,63 +49,56 @@ const RUNNING_NOTE = "Applies from your next message. The reply running now keep
 /** Touch targets: menu rows grow to 40 px on a coarse pointer. */
 const ITEM_CLASS = "pointer-coarse:min-h-10";
 
+/** One pick in the model menu: a model, or a thinking level (null: the model's default). */
+export type ModelPick =
+  | { readonly kind: "model"; readonly model: ModelRef }
+  | { readonly kind: "thinking"; readonly thinkingLevel: ThinkingLevel | null };
+
 /**
- * The composer's model chip (DR.6): the thread's model, changeable per step of the conversation.
- * A pick PATCHes the thread's run settings at once; the server writes `settings.model` into the
- * agent on every send, so the next message runs on it and earlier replies keep theirs. The label
- * hides on a narrow composer, so Stop, Send and ⋯ never get pushed out.
+ * The model menu without a thread (DR.6): shows `model` (null: the default model, named from the
+ * model list) and `thinkingLevel`, and reports each pick that changes them through `onPick`, with
+ * a short label for it (`opus-4`, `Thinking High`). The label hides on a narrow composer (an
+ * `@container` ancestor), so the composer's right-hand buttons never get pushed out.
  */
-export function ModelChip({
-  thread,
+export function ModelPicker({
+  model,
+  thinkingLevel,
+  onPick,
   disabled,
-  running,
+  pending = false,
+  note,
 }: {
-  thread: ChatListItem;
+  model: ModelRef | null;
+  thinkingLevel: ThinkingLevel | null;
+  onPick: (pick: ModelPick, label: string) => void;
   disabled?: boolean;
-  /** A turn is running now. Pass the composer's live run state; default: from `thread.status`. */
-  running?: boolean;
+  /** A pick is being saved: a spinner in place of the icon. */
+  pending?: boolean;
+  /** The line under the menu, also the trigger's tooltip. */
+  note: string;
 }) {
   const [open, setOpen] = useState(false);
   // Cached for minutes and shared with Run settings; names the default model when none is set.
   const models = useModels({ enabled: true });
   const listed: readonly ModelInfo[] = models.data?.models ?? [];
-  const patch = usePatchRunSettings(thread.id);
-  const requestId = useRequestId();
-  const busy = running ?? hasRunningTurn(thread.status);
 
-  const current = thread.settings.model;
-  const shown = current ?? models.data?.defaultModel ?? null;
+  const shown = model ?? models.data?.defaultModel ?? null;
   const name = shown === null ? "Default model" : modelShortName(shown, listed);
-  const options = modelOptions(current, listed);
+  const options = modelOptions(model, listed);
   const providers = new Set(options.map((option) => option.provider));
-  const thinking = thread.settings.thinkingLevel;
-
-  const apply = (settings: RunSettingsBody["settings"], applied: string) => {
-    if (patch.isPending) return;
-    const body = { settings };
-    patch.mutate(
-      { ...body, requestId: requestId(body) },
-      {
-        onSuccess: () => {
-          if (busy) toast.success(`${applied} applies from your next message`);
-        },
-      },
-    );
-  };
 
   const pickModel = (key: string) => {
     const option = options.find((o) => o.key === key);
-    if (option === undefined || (current !== null && key === modelKey(current))) return;
-    const ref: ModelRef = option.ref;
-    apply({ model: ref }, modelShortName(ref, listed));
+    if (option === undefined || (model !== null && key === modelKey(model))) return;
+    onPick({ kind: "model", model: option.ref }, modelShortName(option.ref, listed));
   };
 
   const pickThinking = (value: string) => {
     const parsed = ThinkingLevelSchema.safeParse(value);
     const level = parsed.success ? parsed.data : null;
-    if (level === thinking) return;
-    apply(
-      { thinkingLevel: level },
+    if (level === thinkingLevel) return;
+    onPick(
+      { kind: "thinking", thinkingLevel: level },
       `Thinking ${level === null ? "default" : THINKING_LABEL[level]}`,
     );
   };
@@ -118,11 +111,11 @@ export function ModelChip({
           variant="ghost"
           disabled={disabled}
           aria-label={`Model: ${name}. Change model`}
-          aria-busy={patch.isPending || undefined}
-          title={NEXT_MESSAGES_NOTE}
+          aria-busy={pending || undefined}
+          title={note}
           className="h-9 max-w-48 min-w-0 shrink-0 gap-1 px-1.5 text-sm font-medium text-muted-foreground pointer-coarse:h-10"
         >
-          {patch.isPending ? <Spinner aria-hidden /> : <CpuIcon aria-hidden />}
+          {pending ? <Spinner aria-hidden /> : <CpuIcon aria-hidden />}
           <span className="sr-only truncate @sm:not-sr-only">{name}</span>
           <ChevronDownIcon aria-hidden className="hidden opacity-60 @sm:block" />
         </Button>
@@ -136,7 +129,7 @@ export function ModelChip({
       >
         <DropdownMenuLabel>Model</DropdownMenuLabel>
         <DropdownMenuRadioGroup
-          value={current === null ? "" : modelKey(current)}
+          value={model === null ? "" : modelKey(model)}
           onValueChange={pickModel}
         >
           {options.map((option, index) => (
@@ -171,7 +164,7 @@ export function ModelChip({
         ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Thinking</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={thinking ?? MODEL_DEFAULT} onValueChange={pickThinking}>
+        <DropdownMenuRadioGroup value={thinkingLevel ?? MODEL_DEFAULT} onValueChange={pickThinking}>
           <DropdownMenuRadioItem value={MODEL_DEFAULT} className={ITEM_CLASS}>
             Model default
           </DropdownMenuRadioItem>
@@ -182,10 +175,54 @@ export function ModelChip({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <p className="px-1.5 py-1 text-xs text-pretty text-muted-foreground">
-          {busy ? RUNNING_NOTE : NEXT_MESSAGES_NOTE}
-        </p>
+        <p className="px-1.5 py-1 text-xs text-pretty text-muted-foreground">{note}</p>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * The composer's model chip (DR.6): the thread's model, changeable per step of the conversation.
+ * A pick PATCHes the thread's run settings at once; the server writes `settings.model` into the
+ * agent on every send, so the next message runs on it and earlier replies keep theirs.
+ */
+export function ModelChip({
+  thread,
+  disabled,
+  running,
+}: {
+  thread: ChatListItem;
+  disabled?: boolean;
+  /** A turn is running now. Pass the composer's live run state; default: from `thread.status`. */
+  running?: boolean;
+}) {
+  const patch = usePatchRunSettings(thread.id);
+  const requestId = useRequestId();
+  const busy = running ?? hasRunningTurn(thread.status);
+
+  const onPick = (pick: ModelPick, applied: string) => {
+    if (patch.isPending) return;
+    const settings: RunSettingsBody["settings"] =
+      pick.kind === "model" ? { model: pick.model } : { thinkingLevel: pick.thinkingLevel };
+    const body = { settings };
+    patch.mutate(
+      { ...body, requestId: requestId(body) },
+      {
+        onSuccess: () => {
+          if (busy) toast.success(`${applied} applies from your next message`);
+        },
+      },
+    );
+  };
+
+  return (
+    <ModelPicker
+      model={thread.settings.model}
+      thinkingLevel={thread.settings.thinkingLevel}
+      onPick={onPick}
+      disabled={disabled}
+      pending={patch.isPending}
+      note={busy ? RUNNING_NOTE : NEXT_MESSAGES_NOTE}
+    />
   );
 }
