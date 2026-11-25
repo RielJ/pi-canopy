@@ -20,7 +20,7 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { Logger } from "pino";
-import type { ServerPaths } from "@/app/config";
+import { readGlobalSettings, type ServerPaths } from "@/app/config";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { EffectiveSettings } from "@/features/projects/project-service";
@@ -28,9 +28,16 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { projectIdOf } from "@/features/threads/views/views";
 import type { ThreadProjection } from "@/features/threads/views/projection";
-import { buildCatalog, enabledRefs, listExtensionViews, readLiveProjectPaths } from "./catalog";
+import {
+  buildCatalog,
+  enabledAnywhere,
+  enabledRefs,
+  listExtensionViews,
+  readProjectSwitches,
+  readStartupState,
+} from "./catalog";
 import { detectExtensions } from "./detect";
-import { migrateExtensionId } from "./package-id";
+import { migrateExtensionId, migrateExtensionSwitches } from "./package-id";
 import {
   createExtensionInstances,
   type ExtensionInstances,
@@ -65,10 +72,16 @@ export type RunExtensions = Pick<ExtensionInstances, "runEnded" | "dispose"> & {
 
 export type ExtensionsFeature = ServerFeature & {
   /**
-   * Build the dispatcher from the catalog (global extensions plus every live project's, read from
-   * the harness file before it opens). Call once from the runs feature's `harness` hook.
+   * Build the dispatcher from the catalog: the global extensions plus every live project's, kept
+   * when switched on in the global settings, a live project's settings or a live thread row (read
+   * from the harness file before it opens). Call once from the runs feature's `harness` hook.
    */
-  dispatcher(input: { readonly paths: ServerPaths; readonly log: Logger }): Promise<RunExtensions>;
+  dispatcher(input: {
+    readonly paths: ServerPaths;
+    readonly log: Logger;
+    /** Tool names canopy and pi-durable provide; no extension tool may take one (`runs/feature.ts`). */
+    readonly reservedToolNames?: ReadonlySet<string>;
+  }): Promise<RunExtensions>;
 };
 
 type Ready = { readonly harness: Harness; readonly projection: ThreadProjection };
@@ -157,19 +170,37 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     name: "extensions",
     async dispatcher(input) {
       log = input.log;
-      const projectPaths = await readLiveProjectPaths({
-        harnessDb: input.paths.harnessDb,
-        context,
+      const startup = await readStartupState({ harnessDb: input.paths.harnessDb, context });
+      const global = await readGlobalSettings({ paths: input.paths });
+      const projectSwitches = await readProjectSwitches({
+        projectSettingsDir: input.paths.projectSettingsDir,
+        projectIds: startup.projects.map((project) => project.id),
       });
-      const catalog = await buildCatalog({ homeDir, projectPaths });
+      const isEnabled = enabledAnywhere({
+        global: { extensions: migrateExtensionSwitches(global.settings.extensions) },
+        projects: projectSwitches,
+        threadExtensions: startup.threadExtensions,
+      });
+      const catalog = await buildCatalog({
+        homeDir,
+        projectPaths: startup.projects.map((project) => project.path),
+        isEnabled,
+      });
+      const reserved = input.reservedToolNames ?? new Set<string>();
       const instances = await createExtensionInstances({
         catalog,
+        reservedToolNames: reserved,
         enabledFor,
-        log: (line) => input.log.warn(line),
+        log: {
+          info: (line) => input.log.info(line),
+          warn: (line) => input.log.warn(line),
+          debug: (line) => input.log.debug(line),
+        },
         postSystemEntry,
         ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       });
-      loadedTools = instances.toolNames;
+      // A reserved name never becomes an extension tool, so it never needs a restart either.
+      loadedTools = new Set([...instances.toolNames, ...reserved]);
       return {
         extension: instances.extension,
         runEnded: instances.runEnded,

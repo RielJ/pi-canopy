@@ -34,6 +34,7 @@
  */
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -361,7 +362,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
-      piExtensions = await options.piExtensions?.dispatcher({ paths, log });
+      // Every tool name canopy installs itself, read from the real registrations. A pi extension's
+      // tool with one of these names is never registered (it would shadow canopy's).
+      const reservedToolNames = new Set(
+        [
+          economy.extension,
+          ...(skills === undefined ? [] : [skills.extension]),
+          ...features.map((participant) => participant.extension),
+          canopy,
+          build,
+          CodingTools,
+        ].flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)),
+      );
+      piExtensions = await options.piExtensions?.dispatcher({ paths, log, reservedToolNames });
       return {
         extensions: [
           economy.extension,

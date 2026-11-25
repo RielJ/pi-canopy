@@ -58,14 +58,29 @@ export type ThreadExtensions = {
   readonly extensions: readonly ExtensionRef[];
 };
 
+/** The levels the dispatcher logs at: `info` for one line per extension, `debug` for per-call detail. */
+export type ExtensionLog = {
+  info(line: string): void;
+  warn(line: string): void;
+  debug(line: string): void;
+};
+
 export type CreateExtensionInstancesInput = {
-  /** Every extension any thread may enable; their tools are registered once on the dispatcher. */
+  /**
+   * The extensions whose tools are registered once on the dispatcher: the ones some setting or
+   * thread has switched on, never the whole detected set.
+   */
   readonly catalog: readonly ExtensionRef[];
+  /**
+   * Tool names that canopy or pi-durable already provide. The dispatcher registers no tool with one
+   * of these names, so an extension cannot shadow `read`, `bash`, `ask_user` and the like.
+   */
+  readonly reservedToolNames?: ReadonlySet<string>;
   /** The thread's extensions, read when a run starts. `undefined`: none (also for non-threads). */
   enabledFor(
     threadId: string,
   ): ThreadExtensions | undefined | Promise<ThreadExtensions | undefined>;
-  readonly log: (line: string) => void;
+  readonly log: ExtensionLog;
   readonly postSystemEntry: PostSystemEntry;
   /** How long an instance outlives its last run. Default ten minutes. */
   readonly idleMs?: number;
@@ -128,6 +143,21 @@ function generationHooks(instance: Instance) {
   return instance.adapted.flatMap((a) => a.hooks.filter((r) => isHookOf(GenerationTask, r)));
 }
 
+/** The one info line an extension gets at start: tools registered and CLI-only calls skipped. */
+function loadedLine(input: {
+  readonly id: string;
+  readonly tools: number;
+  readonly templates: readonly AdaptedExtension[];
+}): string {
+  const skipped = input.templates.flatMap((a) => a.skippedRegistrations);
+  const tools = `${input.tools} ${input.tools === 1 ? "tool" : "tools"}`;
+  const calls =
+    skipped.length === 0
+      ? ""
+      : `, ${skipped.length} CLI-only ${skipped.length === 1 ? "call" : "calls"} skipped (${skipped.join(", ")})`;
+  return `extension ${input.id}: loaded, ${tools}${calls}`;
+}
+
 function keyOf(wanted: ThreadExtensions | undefined): string {
   return JSON.stringify(wanted === undefined ? [] : [wanted.cwd, wanted.extensions]);
 }
@@ -144,13 +174,13 @@ async function loadAdapted(input: {
   readonly loader: FreshLoader;
   readonly ref: ExtensionRef;
   readonly cwd: string;
-  readonly log: (line: string) => void;
+  readonly log: ExtensionLog;
   readonly postSystemEntry: PostSystemEntry;
 }): Promise<AdaptedExtension[]> {
   const { loader, ref, cwd, log, postSystemEntry } = input;
   const loaded = await loader.load(ref.path);
   if (loaded.error !== undefined) {
-    log(`extension ${ref.id}: load failed: ${loaded.error}`);
+    log.warn(`extension ${ref.id}: load failed: ${loaded.error}`);
     return [];
   }
   return loaded.extensions.map((extension, index) =>
@@ -158,7 +188,8 @@ async function loadAdapted(input: {
       extension,
       extensionId: index === 0 ? ref.id : `${ref.id}-${index}`,
       cwd,
-      log,
+      log: (line) => log.warn(line),
+      debug: (line) => log.debug(line),
       postSystemEntry,
     }),
   );
@@ -168,6 +199,7 @@ export async function createExtensionInstances(
   input: CreateExtensionInstancesInput,
 ): Promise<ExtensionInstances> {
   const { catalog, enabledFor, log, postSystemEntry, idleMs = DEFAULT_IDLE_MS } = input;
+  const reserved = input.reservedToolNames ?? new Set<string>();
   const slots = new Map<string, Slot>();
   // Idle instances still shutting down, by thread: the next instance starts after it (F24).
   const retiring = new Map<string, Promise<void>>();
@@ -204,7 +236,7 @@ export async function createExtensionInstances(
       if (wanted === undefined || wanted.extensions.length === 0) return EMPTY;
       return await createInstance(wanted, key);
     } catch (error) {
-      log(`extensions for thread ${threadId}: ${errorText(error)}`);
+      log.warn(`extensions for thread ${threadId}: ${errorText(error)}`);
       return EMPTY;
     }
   }
@@ -237,7 +269,7 @@ export async function createExtensionInstances(
     slots.delete(threadId);
     const done = (async () => (await slot.current)?.shutdown())()
       .catch((error: unknown) =>
-        log(`extensions for thread ${threadId}: shutdown failed: ${errorText(error)}`),
+        log.warn(`extensions for thread ${threadId}: shutdown failed: ${errorText(error)}`),
       )
       .finally(() => {
         if (retiring.get(threadId) === done) retiring.delete(threadId);
@@ -268,7 +300,7 @@ export async function createExtensionInstances(
       try {
         await (await slot.current)?.shutdown();
       } catch (error) {
-        log(`extensions for thread ${String(slot.conversationId)}: ${errorText(error)}`);
+        log.warn(`extensions for thread ${String(slot.conversationId)}: ${errorText(error)}`);
       }
     }
     await loader.close();
@@ -343,6 +375,8 @@ export async function createExtensionInstances(
 
   /** One dispatching tool per catalog tool name, described from a load that fires nothing. */
   const tools = new Map<string, ToolRegistration>();
+  // Names an extension asked for that canopy provides; they never need a restart to appear.
+  const droppedNames = new Set<string>();
   for (const ref of catalog) {
     const templates = await loadAdapted({
       loader,
@@ -351,12 +385,19 @@ export async function createExtensionInstances(
       log,
       postSystemEntry: () => undefined,
     });
+    let registered = 0;
     for (const template of templates.flatMap((a) => a.tools)) {
       const { name } = template;
-      if (tools.has(name)) {
-        log(`extension ${ref.id}: tool ${name} is already registered by another extension`);
+      if (reserved.has(name)) {
+        log.info(`extension ${ref.id}: tool ${name} not loaded: canopy provides ${name}`);
+        droppedNames.add(name);
         continue;
       }
+      if (tools.has(name)) {
+        log.warn(`extension ${ref.id}: tool ${name} is already registered by another extension`);
+        continue;
+      }
+      registered += 1;
       tools.set(
         name,
         defineTool({
@@ -382,6 +423,7 @@ export async function createExtensionInstances(
         }),
       );
     }
+    if (templates.length > 0) log.info(loadedLine({ id: ref.id, tools: registered, templates }));
   }
 
   const extension = defineExtension({
@@ -400,5 +442,11 @@ export async function createExtensionInstances(
     sections: [{ key: EXTENSIONS_DISPATCHER, tag: false, render: renderSection }],
   });
 
-  return { extension, toolNames: new Set(tools.keys()), forThread, runEnded, dispose };
+  return {
+    extension,
+    toolNames: new Set([...tools.keys(), ...droppedNames]),
+    forThread,
+    runEnded,
+    dispose,
+  };
 }
