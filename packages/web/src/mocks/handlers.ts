@@ -498,9 +498,11 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         }
         const now = Date.now();
         const id = `root-${state.roots.length + 1}-${now}`;
+        // The server titles an untitled root from the first message's first line.
+        const title = body.title ?? (body.message ?? "").trim().split("\n", 1)[0] ?? "";
         const root: RootSummary = {
           id,
-          title: body.title,
+          title,
           repo: {
             path: body.repoPath,
             baseBranch: body.baseBranch ?? "main",
@@ -518,7 +520,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           rootId: id,
           parentId: null,
           kind: "head",
-          title: body.title,
+          title,
           mode: "discuss",
           lifecycle: "active",
           archived: false,

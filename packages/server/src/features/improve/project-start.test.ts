@@ -29,7 +29,8 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import { createDriverProposeCheck, renderDriverSection } from "./driver/driver";
 import { createImproveFeature } from "./feature";
-import { improveTitle, isDriver } from "./start";
+import { firstLineTitle } from "@/features/threads/first-line-title";
+import { isDriver } from "./start";
 
 const StartResponseSchema = CreatedThreadResponseSchema.extend({ rootId: z.string() });
 
@@ -107,16 +108,18 @@ async function start(booted: Booted, projectId: string, body: object, status = 2
   return StartResponseSchema.parse(res.json);
 }
 
-describe("improveTitle", () => {
+describe("firstLineTitle", () => {
   it("keeps the first line, cut to 80 characters", () => {
-    expect(improveTitle("  Fix the toolbar  \nmore detail")).toBe("Fix the toolbar");
-    expect(improveTitle("x".repeat(100))).toBe("x".repeat(80));
+    expect(firstLineTitle("  Fix the toolbar  \nmore detail")).toBe("Fix the toolbar");
+    expect(firstLineTitle("x".repeat(100))).toBe("x".repeat(80));
   });
 
   it("leaves out /skill: references, unless the line is nothing else", () => {
-    expect(improveTitle("/skill:design Polish the header")).toBe("Polish the header");
-    expect(improveTitle("Polish the header /skill:design /skill:shadcn")).toBe("Polish the header");
-    expect(improveTitle("/skill:design")).toBe("/skill:design");
+    expect(firstLineTitle("/skill:design Polish the header")).toBe("Polish the header");
+    expect(firstLineTitle("Polish the header /skill:design /skill:shadcn")).toBe(
+      "Polish the header",
+    );
+    expect(firstLineTitle("/skill:design")).toBe("/skill:design");
   });
 });
 

@@ -12,13 +12,11 @@ import type { StartProjectImproveRequest } from "@pi-canopy/shared/api/endpoints
 import { type RequestId, RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import type { RunsFeature } from "@/features/runs/feature";
-import { withoutSkillRefs } from "@/features/skills/skill-refs";
 import type { BranchService } from "@/features/threads/forks/branches";
+import { firstLineTitle } from "@/features/threads/first-line-title";
 import { createRootService } from "@/features/threads/roots";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
-/** The most characters of the text's first line a quest title keeps. */
-export const IMPROVE_TITLE_MAX = 80;
 export const IMPROVE_ROOT_TITLE = "Improve";
 
 export type StartResult =
@@ -51,12 +49,6 @@ function rootRequestId(requestId: RequestId, projectId: string): RequestId {
  * First line of `text` without its `/skill:` references, cut to {@link IMPROVE_TITLE_MAX}
  * characters (code points). A line that is only references keeps them.
  */
-export function improveTitle(text: string): string {
-  const line = text.trim().split(/\r?\n/, 1)[0] ?? "";
-  // A `/skill:` reference steers the driver; it is not part of the feature's name.
-  const first = withoutSkillRefs(line) || line;
-  return Array.from(first.trim()).slice(0, IMPROVE_TITLE_MAX).join("").trimEnd();
-}
 
 /** The project's live Improve root's id (FR-I1), or null before its first Start. */
 function improveRootId(projection: ThreadProjection, projectId: string): string | null {
@@ -160,7 +152,7 @@ export function createImproveStarter({
     const quest = await branches.sideQuest({
       parentId: root.rootId,
       requestId: input.requestId,
-      title: improveTitle(input.text),
+      title: firstLineTitle(input.text),
       brief: input.text,
       // FR-I2: a driver always starts in Discuss.
       mode: "discuss",

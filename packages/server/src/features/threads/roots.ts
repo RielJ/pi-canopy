@@ -10,6 +10,7 @@ import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { Project } from "@pi-canopy/shared/projects/project";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "./views/projection";
+import { firstLineTitle } from "./first-line-title";
 import { resolveRepo } from "./repo";
 import { PendingFirstMessages, RootRequests, ThreadDocs } from "./thread-docs";
 
@@ -96,7 +97,7 @@ export function createRootService({
           const threadId = String(conversationId);
           const row: ThreadDoc = {
             kind: "head",
-            title: input.title,
+            title: input.title ?? firstLineTitle(input.message ?? ""),
             rootId: threadId,
             parentId: null,
             forkGroupId: null,

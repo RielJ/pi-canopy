@@ -29,7 +29,7 @@ const fields = CreateRootRequestSchema.shape;
  * text inputs, so an empty string means "not set" and is dropped before the request.
  */
 export const CreateRootFormSchema = z.object({
-  title: z.string().trim().min(1, "Enter a title.").pipe(fields.title),
+  title: z.string().trim().min(1, "Enter a title.").pipe(fields.title.unwrap()),
   repoPath: z.string().trim().min(1, "Enter the repo path.").pipe(fields.repoPath),
   baseBranch: z.string().trim(),
   message: z.string().trim(),

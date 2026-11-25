@@ -219,6 +219,16 @@ export const StopAllProjectResponseSchema = z.object({
 export type StopAllProjectResponse = z.infer<typeof StopAllProjectResponseSchema>;
 
 /**
+ * Run settings a new thread starts with, picked in the composer before the thread exists (New chat,
+ * Improve). Absent fields inherit root → global, as an unset thread override does.
+ */
+export const NewThreadSettingsSchema = z.object({
+  model: ModelRefSchema.optional(),
+  thinkingLevel: ThinkingLevelSchema.optional(),
+});
+export type NewThreadSettings = z.infer<typeof NewThreadSettingsSchema>;
+
+/**
  * POST /projects/:id/improve (FR-I1, FR-I2): creates the project's Improve root on first use, then
  * a Discuss driver thread from `text` and `images`. Response: `CreatedThreadResponse`.
  */
@@ -227,6 +237,8 @@ export const StartProjectImproveRequestSchema = z
     requestId: RequestIdSchema,
     text: z.string().trim().default(""),
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
+    /** The driver's run settings, set before its first message runs. */
+    settings: NewThreadSettingsSchema.optional(),
   })
   .refine((b) => b.text.length > 0, { message: "Describe the change", path: ["text"] });
 export type StartProjectImproveRequest = z.infer<typeof StartProjectImproveRequestSchema>;
@@ -304,6 +316,16 @@ export const ListSkillsResponseSchema = z.object({
 });
 export type ListSkillsResponse = z.infer<typeof ListSkillsResponseSchema>;
 
+/**
+ * GET /projects/:id/branches: the repo's local git branches, most recent commit first, for the New
+ * chat base-branch picker. `current` is the checked-out branch; null on a detached HEAD.
+ */
+export const ListBranchesResponseSchema = z.object({
+  branches: z.array(BranchNameSchema),
+  current: BranchNameSchema.nullable(),
+});
+export type ListBranchesResponse = z.infer<typeof ListBranchesResponseSchema>;
+
 /** GET /projects/:id/extensions: every detected extension, by id. Detection runs no code. */
 export const ListExtensionsResponseSchema = z.object({ extensions: z.array(ExtensionViewSchema) });
 export type ListExtensionsResponse = z.infer<typeof ListExtensionsResponseSchema>;
@@ -369,19 +391,38 @@ export const ListRootsResponseSchema = z.object({ roots: z.array(RootSummarySche
 export type ListRootsResponse = z.infer<typeof ListRootsResponseSchema>;
 
 /** M1. POST /roots. `repoPath` must be absolute (§8); the server checks it contains `.git` (FR-1). */
-export const CreateRootRequestSchema = z.object({
-  requestId: RequestIdSchema,
-  title: Title,
-  repoPath: z.string().startsWith("/", { message: "repoPath must be absolute" }),
-  baseBranch: z.string().min(1).optional(),
-  /** Optional first message, sent in the same request. */
-  message: Text.optional(),
-  /**
-   * The project the root belongs to (loop factory FR-P3); `repoPath` must be its path. When absent,
-   * the server uses the project whose path is `repoPath` and refuses when there is none.
-   */
-  projectId: ProjectIdSchema.optional(),
-});
+export const CreateRootRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    /**
+     * When absent, the root starts titled with the first message's first line, and the root's model
+     * then writes a short title in the background (as for an Improve driver). A rename before that
+     * lands wins.
+     */
+    title: Title.optional(),
+    repoPath: z.string().startsWith("/", { message: "repoPath must be absolute" }),
+    /** The git branch the root's work starts from. Absent: the repo's checked-out branch. */
+    baseBranch: z.string().min(1).optional(),
+    /** Optional first message, sent in the same request. */
+    message: Text.optional(),
+    /** Images on the first message. Only with `message`. */
+    images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
+    /** The root's run settings, set before the first message runs. */
+    settings: NewThreadSettingsSchema.optional(),
+    /**
+     * The project the root belongs to (loop factory FR-P3); `repoPath` must be its path. When absent,
+     * the server uses the project whose path is `repoPath` and refuses when there is none.
+     */
+    projectId: ProjectIdSchema.optional(),
+  })
+  .refine((b) => b.title !== undefined || b.message !== undefined, {
+    message: "Give a title or a first message",
+    path: ["title"],
+  })
+  .refine((b) => b.images === undefined || b.message !== undefined, {
+    message: "Images need a first message",
+    path: ["images"],
+  });
 export type CreateRootRequest = z.infer<typeof CreateRootRequestSchema>;
 
 /** M1. POST /roots response. */
@@ -1163,6 +1204,13 @@ export const apiRoutes = {
     path: "/projects/:id/skills",
     params: ProjectParamsSchema,
     response: ListSkillsResponseSchema,
+  },
+  listBranches: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/branches",
+    params: ProjectParamsSchema,
+    response: ListBranchesResponseSchema,
   },
   listExtensions: {
     milestone: "later",
