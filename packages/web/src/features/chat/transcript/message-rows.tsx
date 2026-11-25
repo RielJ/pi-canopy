@@ -24,6 +24,8 @@ import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools
 import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
 import { ASK_USER_TOOL_NAME, AskUserQuestion, askedQuestion } from "../ask-user/ask-user";
+import { OutsideReadCard } from "../outside-read/outside-read-card";
+import { outsideReadRequest } from "../outside-read/outside-read";
 import {
   formatCount,
   formatTokens,
@@ -119,6 +121,11 @@ export function AssistantParts({
           part.name === ASK_USER_TOOL_NAME ? askedQuestion(part, results.get(part.id)) : undefined;
         if (question !== undefined) {
           return <AskUserQuestion key={part.id} callId={part.id} question={question} />;
+        }
+        // A read tool asked for a folder outside the repo: the approval card stands for the call.
+        const outsideRead = outsideReadRequest(results.get(part.id));
+        if (outsideRead !== undefined) {
+          return <OutsideReadCard key={part.id} callId={part.id} request={outsideRead} />;
         }
         // FR-A5: a parsed `file_task` result is one Filed line; anything else stays a tool block.
         const filed =

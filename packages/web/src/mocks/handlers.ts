@@ -39,6 +39,7 @@ import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
+import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
   MOCK_PROJECT_ID,
@@ -198,6 +199,8 @@ export interface MockApi {
       starts: { threadId: string; requestId: string }[];
       /** Every valid `POST /api/threads/:id/retry`, in order. */
       retries: { threadId: string; requestId: string }[];
+      /** Every valid `POST /api/threads/:id/outside-reads`, in order. */
+      outsideReads: OutsideReadCall[];
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -272,6 +275,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     aborts: [],
     starts: [],
     retries: [],
+    outsideReads: [],
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -793,6 +797,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
 
     // Plan Launch, Save, Discard and Restore (W12).
     ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
+    // Allow or Deny on an outside-read request card.
+    ...outsideReadHandlers({
+      calls: state.outsideReads,
+      views: state.threadViews,
+      wait,
+      broadcast: (threadId, frame) =>
+        state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+    }),
     // One project list: `projectsHandlers` lists and patches it, `settingsHandlers` adds and removes.
     ...projectsHandlers({
       state,

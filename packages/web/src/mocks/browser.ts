@@ -2,6 +2,7 @@ import { setupWorker } from "msw/browser";
 import { activityTranscripts } from "./activity-mock";
 import { fileHandlers } from "./file-handlers";
 import { fileLinkTranscripts } from "./file-link-transcripts";
+import { outsideReadTranscripts } from "./outside-read-mock";
 import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
 import { polyglotRoot } from "./polyglot-mock";
 import { mockScenarios, sampleData, withTaskScenario } from "./fixtures";
@@ -14,7 +15,8 @@ import { seedImprove } from "./improve-mock";
  * Dev-only mock of the server API (`just mock`, which sets `VITE_MSW=1`). Starts signed in with
  * sample data; a sent message gets a canned reply streamed over `/ws`.
  * `/pair#ott=dev` also works, to try the pairing flow. Load any page with `?data=worst` to add the
- * worst-case root (`/r/worst-case`): 40 branches, long and non-Latin titles, long paths.
+ * worst-case root (`/r/worst-case`): 40 branches, long and non-Latin titles, long paths. Add
+ * `?outside-read` to turn `root-docs` into a chat with outside-read request cards.
  * The loop factory samples (the Improve tab, W13, and the feature roots) are on by default; see
  * {@link mockScenarios} for `?improve=empty`, `?improve=none`, `?feature=none` and `?tasks=none`.
  */
@@ -24,6 +26,9 @@ export async function startMockWorker(): Promise<void> {
   const data = withTaskScenario(sampleData(now), scenarios.tasks);
   Object.assign(data.threadViews, fileLinkTranscripts());
   Object.assign(data.threadViews, activityTranscripts(window.location.search));
+  if (new URLSearchParams(window.location.search).has("outside-read")) {
+    Object.assign(data.threadViews, outsideReadTranscripts());
+  }
   // `/r/polyglot`: a chat that edits TypeScript, Python and Go, to judge syntax highlighting.
   const polyglot = polyglotRoot(now);
   data.roots.push(polyglot.root);

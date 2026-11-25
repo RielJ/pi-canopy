@@ -20,6 +20,8 @@ import { useScroller, type Scroller } from "./scroll/scroller";
 import { usePlanAnchor } from "./scroll/plan-anchor";
 import { PlansProvider } from "@/features/plans/plans-context";
 import { OpenQuestionContext, openQuestionId } from "../ask-user/ask-user";
+import { OutsideReadContext } from "../outside-read/outside-read-card";
+import { outsideReadDecisions } from "../outside-read/outside-read";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;
@@ -325,6 +327,11 @@ export function Transcript({
   usePlanAnchor({ rows, plans, nav, hash, scroller: scrolledIn });
   // The `ask_user` question still waiting for an answer points to the composer (§12.3).
   const openQuestion = useMemo(() => openQuestionId(rows), [rows]);
+  // Outside-read request cards and their decisions (`Allowed reading <dir>.` after the call).
+  const outsideReads = useMemo(
+    () => ({ threadId: sync.id, decisions: outsideReadDecisions(rows) }),
+    [sync.id, rows],
+  );
 
   if (!loaded) {
     if (error !== undefined) {
@@ -360,30 +367,35 @@ export function Transcript({
   return (
     <ThreadStoreContext value={sync.store}>
       <OpenQuestionContext value={openQuestion}>
-        <PlansProvider plans={plans}>
-          {error === undefined ? null : (
-            <p role="alert" className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <div ref={list}>
-            {scroller === undefined ? null : (
-              <Virtuoso
-                // A new scroller (crossing lg) remounts the list, which opens at the latest row.
-                key={scroller === null ? "window" : "card"}
-                ref={attach}
-                {...scrollProps(scroller)}
-                data={items}
-                context={context}
-                components={COMPONENTS}
-                computeItemKey={itemKey}
-                itemContent={renderItem}
-                initialTopMostItemIndex={{ index: "LAST", align: "end" }}
-                increaseViewportBy={{ top: 600, bottom: 600 }}
-              />
+        <OutsideReadContext value={outsideReads}>
+          <PlansProvider plans={plans}>
+            {error === undefined ? null : (
+              <p
+                role="alert"
+                className="mx-auto w-full max-w-3xl px-4 py-2 text-sm text-destructive"
+              >
+                {error}
+              </p>
             )}
-          </div>
-        </PlansProvider>
+            <div ref={list}>
+              {scroller === undefined ? null : (
+                <Virtuoso
+                  // A new scroller (crossing lg) remounts the list, which opens at the latest row.
+                  key={scroller === null ? "window" : "card"}
+                  ref={attach}
+                  {...scrollProps(scroller)}
+                  data={items}
+                  context={context}
+                  components={COMPONENTS}
+                  computeItemKey={itemKey}
+                  itemContent={renderItem}
+                  initialTopMostItemIndex={{ index: "LAST", align: "end" }}
+                  increaseViewportBy={{ top: 600, bottom: 600 }}
+                />
+              )}
+            </div>
+          </PlansProvider>
+        </OutsideReadContext>
       </OpenQuestionContext>
     </ThreadStoreContext>
   );

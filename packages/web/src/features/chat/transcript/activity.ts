@@ -7,6 +7,7 @@
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
 import { ASK_USER_TOOL_NAME } from "../ask-user/ask-user";
+import { outsideReadRequest } from "../outside-read/outside-read";
 import type { OutlineEntry, ToolCallPart, TranscriptRow } from "./transcript-model";
 
 export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;
@@ -48,8 +49,8 @@ function toolCalls(row: AssistantRowItem): ToolCallPart[] {
 
 /**
  * True for a reply that only calls tools: no text, no plan call (its plan card stays visible), no
- * `ask_user` call (its question stays visible), no failed or stopped request (its error line stays
- * visible) and no fork card under it.
+ * `ask_user` call (its question stays visible), no outside-read request (its approval card stays
+ * visible), no failed or stopped request (its error line stays visible) and no fork card under it.
  */
 function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
   if (row.kind !== "assistant" || hasCard(row.key)) return false;
@@ -60,6 +61,7 @@ function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): b
     if (part.type === "text" && part.text.trim() !== "") return false;
     if (part.type === "toolCall") {
       if (part.name === PROPOSE_THREADS_TOOL_NAME || part.name === ASK_USER_TOOL_NAME) return false;
+      if (outsideReadRequest(row.results.get(part.id)) !== undefined) return false;
       calls += 1;
     }
   }

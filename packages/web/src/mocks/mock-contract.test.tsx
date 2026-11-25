@@ -38,14 +38,6 @@ describe("the mock's handler list", () => {
   it("lists the routes the mock answers", () => {
     const keys = new Set(handlers.filter(isMockRouteHandler).map(keyOf));
     const missing = routes.filter((route) => !keys.has(route.key)).map((route) => route.name);
-    expect(missing).toEqual([
-      "graph",
-      "compact",
-      "decideOutsideRead",
-      "deleteThread",
-      "diff",
-      "next",
-      "listPlans",
-    ]);
+    expect(missing).toEqual(["graph", "compact", "deleteThread", "diff", "next", "listPlans"]);
   });
 });
