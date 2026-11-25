@@ -23,7 +23,8 @@ export type RepoCheck =
 
 type GitResult = { readonly kind: "ok"; readonly stdout: string } | { readonly kind: "failed" };
 
-async function git(cwd: string, args: readonly string[]): Promise<GitResult> {
+/** Run read-only git in `cwd` (argv, no shell, no prompts); `failed` on any error. */
+export async function git(cwd: string, args: readonly string[]): Promise<GitResult> {
   try {
     const { stdout } = await execFileAsync("git", args, {
       cwd,

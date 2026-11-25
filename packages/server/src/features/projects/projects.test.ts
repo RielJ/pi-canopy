@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BrowseFsResponseSchema,
   GlobalSettingsResponseSchema,
+  ListBranchesResponseSchema,
   ListProjectsResponseSchema,
   ProjectResponseSchema,
   ProjectSettingsResponseSchema,
@@ -168,6 +170,51 @@ describe("project registry", () => {
       "package:user:npm:b": false,
       "package:user:npm:c": false,
     });
+  });
+});
+
+describe("GET /projects/:id/branches", () => {
+  it("lists local branches, most recent commit first, and the checked-out branch", async () => {
+    const repo = await createTestRepo(join(dir, "repo"));
+    const commitAt = (date: string, message: string) =>
+      execFileSync("git", ["commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", message], {
+        cwd: repo.path,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+          GIT_COMMITTER_DATE: date,
+          GIT_AUTHOR_DATE: date,
+        },
+      });
+    repo.git("checkout", "--quiet", "-b", "feature");
+    commitAt("2090-01-01 00:00:00 +0000", "newest");
+    repo.git("checkout", "--quiet", "-b", "old", "main");
+    commitAt("2000-01-01 00:00:00 +0000", "oldest");
+    repo.git("checkout", "--quiet", "main");
+    const { project } = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "r", path: repo.path })).json,
+    );
+
+    const listed = await call("GET", `/projects/${project.id}/branches`);
+    expect(listed.status).toBe(200);
+    // `main`'s only commit is from now: between 2000 and 2090.
+    expect(ListBranchesResponseSchema.parse(listed.json)).toEqual({
+      branches: ["feature", "main", "old"],
+      current: "main",
+    });
+
+    await rm(repo.path, { recursive: true, force: true });
+    expect((await call("GET", `/projects/${project.id}/branches`)).json).toEqual({
+      branches: [],
+      current: null,
+    });
+
+    expect((await call("DELETE", `/projects/${project.id}`, { requestId: "d" })).status).toBe(200);
+    expect((await call("GET", `/projects/${project.id}/branches`)).status).toBe(404);
+    expect((await call("GET", "/projects/nope/branches")).status).toBe(404);
   });
 });
 

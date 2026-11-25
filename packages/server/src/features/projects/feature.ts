@@ -16,6 +16,7 @@ import {
   type BrowseFsResponse,
   type GitInitResponse,
   type GlobalSettingsResponse,
+  type ListBranchesResponse,
   type ListProjectsResponse,
   type ProjectResponse,
   type ProjectSettingsResponse,
@@ -29,6 +30,7 @@ import type { ServerFeature } from "@/app/feature";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { needsYouByProject } from "@/features/threads/views/views";
 import { late } from "@/lib/late";
+import { listBranches } from "./branches";
 import { browseFs, gitInit } from "./fs-browse";
 import {
   type IsDriverAwake,
@@ -232,6 +234,20 @@ export function createProjectsFeature({
                     log.warn({ threadId, result }, "stop all: could not stop a thread"),
                 });
           return c.json({ ok: true, ...stopped } satisfies StopAllProjectResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.listBranches.path,
+        zValidator("param", apiRoutes.listBranches.params, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await projects.ready();
+          const project = projects.get(id);
+          if (project === undefined || project.removedAt !== undefined) {
+            return respond({ kind: "not_found", message: `No project ${id}` });
+          }
+          return c.json((await listBranches(project.path)) satisfies ListBranchesResponse);
         },
       );
 
