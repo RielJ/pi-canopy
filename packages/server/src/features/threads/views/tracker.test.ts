@@ -109,7 +109,11 @@ describe("listTracker (W11.1)", () => {
     const threads = [
       root,
       fakeThread("10002", { rootId: "10001", archived: true }),
-      fakeThread("10003", { rootId: "10001", parentId: "10002", tags: ["api"] }),
+      fakeThread(
+        "10003",
+        { rootId: "10001", parentId: "10002", tags: ["api"] },
+        { messageCount: 7 },
+      ),
       other,
     ];
     const projection = fakeProjection(threads);
@@ -120,6 +124,7 @@ describe("listTracker (W11.1)", () => {
       rootTitle: "Root",
       tags: ["api"],
       autoStart: false,
+      messageCount: 7,
     });
     expect(listTracker(projection, {}).map((row) => row.id)).toEqual(["20001", "10001"]);
   });

@@ -85,6 +85,7 @@ export function mockTrackerRows({
         return other === undefined || other.status.kind === "done" ? [] : [shortIdOf(ids, other)];
       }),
       autoStart: t.autoStart ?? false,
+      messageCount: t.messageCount,
       createdAt: t.lastActivityAt,
       lastActivityAt: t.lastActivityAt,
     }));

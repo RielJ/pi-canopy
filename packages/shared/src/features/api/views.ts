@@ -322,6 +322,8 @@ export const TrackerRowSchema = z.object({
   /** Short ids of this thread's dependencies that are not Done, in `dependsOn` order. */
   waitsOn: z.array(ShortIdSchema),
   autoStart: z.boolean(),
+  /** User and assistant messages, as `ChatListItem.messageCount`. */
+  messageCount: z.int().min(0),
   createdAt: z.number(),
   lastActivityAt: z.number(),
 });

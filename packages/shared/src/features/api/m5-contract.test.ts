@@ -45,6 +45,7 @@ const trackerRow = {
   tags: ["ui"],
   waitsOn: ["t2cd"],
   autoStart: false,
+  messageCount: 3,
   createdAt: 1,
   lastActivityAt: 2,
 };

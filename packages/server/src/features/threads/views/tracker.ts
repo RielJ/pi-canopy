@@ -82,6 +82,7 @@ function trackerRow(
     tags: [...threadTags(doc)],
     waitsOn: waitsOn(projection, doc, shortIds),
     autoStart: threadAutoStart(doc),
+    messageCount: thread.messageCount,
     createdAt: doc.createdAt,
     lastActivityAt: thread.lastActivityAt,
   };

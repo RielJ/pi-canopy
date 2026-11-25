@@ -21,6 +21,7 @@ const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   lifecycle: "active",
   archived: false,
   autoStart: false,
+  messageCount: 0,
   status: { kind: "idle" },
   tags: [],
   waitsOn: [],
