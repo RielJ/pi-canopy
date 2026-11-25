@@ -63,7 +63,6 @@ describe("the header nav", () => {
     ["/r/root-canopy?view=graph&focus=t-msw", "Graph"],
     ["/r/root-canopy", "Graph"],
     ["/next", "Next"],
-    ["/tracker", "Tracker"],
     ["/chats", "Chats"],
     ["/chats?archived=true", "Chats"],
     ["/r/root-canopy/t/t-router", "Chats"],
@@ -91,7 +90,7 @@ function openApp(path: string) {
 describe("the ⋯ menu (FR-U1)", () => {
   it("lists the status card rows and the actions", async () => {
     const user = userEvent.setup();
-    openApp("/p/p-canopy/tracker");
+    openApp("/p/p-canopy/next");
     await user.click(await screen.findByRole("button", { name: "More" }));
     const menu = await screen.findByRole("dialog", { name: "Menu" });
     expect(within(menu).getByRole("heading", { name: "pi-canopy" })).toBeTruthy();
@@ -122,7 +121,7 @@ describe("the ⋯ menu (FR-U1)", () => {
 
   it("switches to the same page under the picked project (FR-U4)", async () => {
     const user = userEvent.setup();
-    const { router } = openApp("/p/p-canopy/tracker");
+    const { router } = openApp("/p/p-canopy/next");
     await user.click(await screen.findByRole("button", { name: "More" }));
     const menu = await screen.findByRole("dialog", { name: "Menu" });
     await user.click(within(menu).getByRole("button", { name: /Switch project/ }));
@@ -130,7 +129,7 @@ describe("the ⋯ menu (FR-U1)", () => {
     const current = within(list).getByRole("button", { current: true });
     expect(current.textContent).toContain("pi-canopy");
     await user.click(within(list).getByRole("button", { name: /^Ship/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship/tracker"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/p/p-ship/next"));
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
   });
 });

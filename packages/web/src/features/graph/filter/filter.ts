@@ -174,3 +174,8 @@ export function keptThreadIds(
 export function keptKey(kept: ReadonlySet<string> | null): string {
   return kept === null ? "" : [...kept].toSorted().join("\n");
 }
+
+/** Every tag on the threads, each once and sorted: the tag filter's options. */
+export function tagOptions(rows: readonly { readonly tags?: readonly string[] }[]): string[] {
+  return [...new Set(rows.flatMap((row) => row.tags ?? []))].toSorted((a, b) => a.localeCompare(b));
+}

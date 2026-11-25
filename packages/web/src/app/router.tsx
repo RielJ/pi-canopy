@@ -2,7 +2,7 @@ import { AuthGate } from "@/features/auth/auth-gate";
 import { PairPage } from "@/features/auth/pair-page";
 import type { StatusGroup } from "@/features/graph/filter/filter";
 import type { GraphSearch } from "@/features/graph/search";
-import type { TrackerSearch, TrackerSort } from "@/features/tracker/tracker-rows";
+import type { ChatsSearch, ChatSort } from "@/features/chat-list/chat-rows";
 import { SyncProvider } from "@/features/sync/sync-provider";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -11,6 +11,7 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
+  redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
@@ -79,13 +80,9 @@ const STATUS_GROUP_VALUES = [
 type MissingStatusGroup = Exclude<StatusGroup, (typeof STATUS_GROUP_VALUES)[number]>;
 const everyStatusGroupListed: [MissingStatusGroup] extends [never] ? true : never = true;
 
-const TRACKER_SORT_VALUES = [
-  "status",
-  "activity",
-  "created",
-] as const satisfies readonly TrackerSort[];
-type MissingTrackerSort = Exclude<TrackerSort, (typeof TRACKER_SORT_VALUES)[number]>;
-const everyTrackerSortListed: [MissingTrackerSort] extends [never] ? true : never = true;
+const CHAT_SORT_VALUES = ["activity", "created", "status"] as const satisfies readonly ChatSort[];
+type MissingChatSort = Exclude<ChatSort, (typeof CHAT_SORT_VALUES)[number]>;
+const everyChatSortListed: [MissingChatSort] extends [never] ? true : never = true;
 
 /** A hand-typed `?status=running` means a list of one. */
 const oneOrMany = <T extends z.ZodType>(item: T) =>
@@ -113,22 +110,22 @@ function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
 }
 
 /**
- * The Tracker's search params (W11.1): the graph's thread filter in the same format (so switching
- * between Graph and Tracker keeps it), plus the root and the sort.
+ * The Chats page's search params: the graph's thread filter in the same format (so switching
+ * between Graph and Chats keeps it), plus the root and the sort.
  */
-const TrackerSearchSchema = GraphSearchSchema.omit({ view: true, focus: true }).extend({
+const ChatsSearchSchema = GraphSearchSchema.omit({ view: true, focus: true }).extend({
   root: z.string().min(1).optional().catch(undefined),
-  sort: z.enum(TRACKER_SORT_VALUES).optional().catch(undefined),
+  sort: z.enum(CHAT_SORT_VALUES).optional().catch(undefined),
 });
 
-function validateTrackerSearch(search: Record<string, unknown>): TrackerSearch {
-  void everyTrackerSortListed;
-  const { q, status, mode, hideSettled, tag, root, sort } = TrackerSearchSchema.parse(search);
+function validateChatsSearch(search: Record<string, unknown>): ChatsSearch {
+  void everyChatSortListed;
+  const { q, status, mode, hideSettled, tag, root, sort } = ChatsSearchSchema.parse(search);
   return { q, status, mode, hideSettled, tag, root, sort };
 }
 
 /**
- * `/` and every pre-LF path (`/chats`, `/r/…`, `/tracker`, …) open the same page under the last
+ * `/` and every pre-LF path (`/chats`, `/r/…`, `/next`, …) open the same page under the last
  * project used on this device (FR-P4). The redirect needs the project list, so it runs in a
  * component under the session gate rather than in `beforeLoad`.
  */
@@ -158,16 +155,22 @@ const graphRoute = createRoute({
   component: lazyRouteComponent(() => import("./graph-route"), "GraphRoute"),
 });
 
-export interface ChatsSearch {
-  archived?: boolean;
-}
-
+/** Every thread as one list: search, filter, root and sort in the URL. */
 const chatsRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/chats",
-  validateSearch: (search: Record<string, unknown>): ChatsSearch =>
-    search.archived === true || search.archived === "true" ? { archived: true } : {},
+  validateSearch: validateChatsSearch,
   component: lazyRouteComponent(() => import("./chats-route"), "ChatsRoute"),
+});
+
+/** The Tracker became Chats: old links land there with their filter, root and sort. */
+const trackerRedirectRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/tracker",
+  validateSearch: validateChatsSearch,
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: "/p/$projectId/chats", params, search, replace: true });
+  },
 });
 
 const rootDetailRoute = createRoute({
@@ -175,13 +178,6 @@ const rootDetailRoute = createRoute({
   path: "/r/$rootId",
   validateSearch: validateGraphSearch,
   component: lazyRouteComponent(() => import("./graph-route"), "RootGraphRoute"),
-});
-
-const trackerRoute = createRoute({
-  getParentRoute: () => projectRoute,
-  path: "/tracker",
-  validateSearch: validateTrackerSearch,
-  component: lazyRouteComponent(() => import("./tracker-route"), "TrackerRoute"),
 });
 
 const nextRoute = createRoute({
@@ -237,8 +233,8 @@ const routeTree = rootRoute.addChildren([
     projectRoute.addChildren([
       graphRoute,
       chatsRoute,
+      trackerRedirectRoute,
       rootDetailRoute,
-      trackerRoute,
       nextRoute,
       improveRoute,
       improveChatRoute,

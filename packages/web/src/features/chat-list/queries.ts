@@ -2,7 +2,9 @@ import { useActiveProjectId } from "@/features/projects/active-project";
 import { apiRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 /**
  * One project's thread list (FR-P4); `null` is every project. Partial matching on
@@ -57,6 +59,49 @@ export function useCreateRoot() {
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ["threads"] }),
         queryClient.invalidateQueries({ queryKey: ["roots"] }),
+        queryClient.invalidateQueries({ queryKey: ["tracker"] }),
       ]),
+  });
+}
+
+const chatRowsQueryKey = ({
+  projectId,
+  rootId,
+  archived,
+}: {
+  projectId: string | undefined;
+  rootId: string | undefined;
+  archived: boolean;
+}) => ["tracker", { projectId: projectId ?? null, rootId: rootId ?? null, archived }] as const;
+
+/**
+ * The Chats list: `GET /tracker` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (`waitsOn`,
+ * short ids), so the query refetches whenever the graph topic for the same scope applies a
+ * `graph.patch` (a status, title, tag or dependency change).
+ */
+export function useChatRows({ rootId, archived }: { rootId?: string; archived: boolean }) {
+  const queryClient = useQueryClient();
+  const projectId = useActiveProjectId();
+  const graph = useGraphSubscription(rootId);
+  useEffect(
+    () =>
+      graph.store.subscribe((next, prev) => {
+        if (next.nodes === prev.nodes && next.edges === prev.edges) return;
+        void queryClient.invalidateQueries({ queryKey: ["tracker"] });
+      }),
+    [graph, queryClient],
+  );
+  return useQuery({
+    queryKey: chatRowsQueryKey({ projectId, rootId, archived }),
+    queryFn: ({ signal }) =>
+      apiRequest("tracker", {
+        query: {
+          ...(projectId === undefined ? {} : { projectId }),
+          ...(rootId === undefined ? {} : { rootId }),
+          ...(archived ? { archived: "true" } : {}),
+        },
+        signal,
+      }),
+    select: (data) => data.rows,
   });
 }

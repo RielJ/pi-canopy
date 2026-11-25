@@ -36,7 +36,7 @@ describe("switchTarget", () => {
     ["/p/a/r/root-1/t/t-1", "/p/$projectId/chats"],
     ["/p/a/chats", "/p/$projectId/chats"],
     ["/p/a/next", "/p/$projectId/next"],
-    ["/p/a/tracker", "/p/$projectId/tracker"],
+    ["/p/a/tracker", "/p/$projectId"],
     ["/p/a/improve/t/t-1", "/p/$projectId/improve"],
     ["/p/a/settings", "/p/$projectId/settings"],
   ])("keeps %s on %s", (pathname, target) => {

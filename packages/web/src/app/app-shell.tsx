@@ -6,22 +6,21 @@ import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
+import { InboxIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
 import { useId, type ComponentType, type ReactNode } from "react";
 
-type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
+type Section = "next" | "graph" | "improve" | "chats" | "settings";
 
 const SECTION_TITLE = {
   next: "Next",
   graph: "Graph",
-  tracker: "Tracker",
   improve: "Improve",
   chats: "Chats",
   settings: "Settings",
 } as const satisfies Record<Section, string>;
 
 /**
- * `/next`, `/tracker` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
+ * `/next` and `/improve` (with its chats) are their own sections; the chat list and every thread belong to Chats;
  * the graph routes (`/`, `/r/$rootId`) to Graph. `/settings` has no nav tab (FR-U2). Paths are read
  * without their `/p/$projectId` prefix.
  */
@@ -29,7 +28,6 @@ export function sectionOf(fullPath: string): Section {
   const pathname = fullPath.replace(/^\/p\/[^/]+/, "") || "/";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/next")) return "next";
-  if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";
   return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
 }
@@ -52,12 +50,7 @@ function NavItem({
   badge = 0,
   badgeLabel,
 }: {
-  to:
-    | "/p/$projectId"
-    | "/p/$projectId/chats"
-    | "/p/$projectId/next"
-    | "/p/$projectId/tracker"
-    | "/p/$projectId/improve";
+  to: "/p/$projectId" | "/p/$projectId/chats" | "/p/$projectId/next" | "/p/$projectId/improve";
   projectId: string;
   label: string;
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
@@ -152,13 +145,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 label="Graph"
                 icon={NetworkIcon}
                 active={section === "graph"}
-              />
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId/tracker"
-                label="Tracker"
-                icon={ListTodoIcon}
-                active={section === "tracker"}
               />
               <NavItem
                 projectId={projectId}

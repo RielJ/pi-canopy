@@ -32,7 +32,7 @@ pi-canopy rebuilds this on **Pi Durable** (`@earendil-works/pi-durable`), which 
 
 ### Non-goals (v1)
 
-- The Tasks tab. The data model must not preclude it; see §11. (Next and Tracker are W11; Improve is W13.)
+- The Tasks tab. The data model must not preclude it; see §11. (Chats and Next are W11; Improve is W13.)
 - Multiple user accounts, roles, or shared hosting.
 - Pushing branches, opening PRs, or merging into the base branch. The app never runs `git push`.
 - Mobile-optimised layout beyond "usable on a tablet".
@@ -142,30 +142,31 @@ Four chat-view surfaces. Each opens as an anchored popover on desktop and a bott
    - `bash` tool rows have Copy for the command, and Copy for the output once the row is expanded.
    - Images (attachments in messages, images in tool results, and Markdown images in replies) have **Copy image** and **Download**. They're in the full-size viewer's header, and on desktop also on the thumbnail when it has hover or focus. Copy image writes `image/png` to the clipboard and converts other formats to PNG first. When the browser can't write images to the clipboard, the button is hidden. Download saves the original bytes as `image-<n>.<ext>`, with the extension taken from the MIME type.
 
-### W11 — Tracker and Next (reference screenshot, 2026-11-25)
+### W11 — Chats and Next (reference screenshot, 2026-11-25)
 
 Two pages over the same thread data. Both are views: they add no new thread state except tags (FR-11a).
 
-1. **Tracker** (`/tracker`): every thread, across all roots, as a flat list. One row per thread:
+1. **Chats** (`/chats`): every thread, across all roots, as a flat list. It replaces the separate Tracker page (2026-11-25); an old `/tracker` link redirects here and keeps its search. One row per thread:
    - Short id in monospace (`84a3`): the shortest prefix of the thread id, at least 4 characters, that is unique among all threads. The server computes it and sends it as `shortId`.
-   - Title, one line, truncated with an ellipsis. The full title is in the row's accessible name.
-   - A meta line, dot-separated: the root title (only when showing all roots), then the tags, then `waits on <shortId>, <shortId>` for dependencies that are not Done. Each short id in `waits on` is a link that scrolls to and highlights that row.
+   - Title, one line, truncated with an ellipsis, followed by a `Branch` chip for non-roots (FR-33). The full title is in the row's accessible name.
+   - A meta line, dot-separated: the root title (only when showing all roots), then the tags, the message count, the last activity (`5m`), then `waits on <shortId>, <shortId>` for dependencies that are not Done. Each short id in `waits on` is a link that scrolls to and highlights that row.
    - The status chip (FR-12 label and tone), right-aligned.
    - A **Show in graph** icon button (44 px hit area, `aria-label` "Show <title> in graph") that opens the graph focused on the thread, like **Lineage & graph**.
    - Clicking the row opens the chat.
-   - Filtering reuses the W8 filter (text, status groups, mode, Hide settled), the root dropdown, and a tag filter. All of it lives in the URL in the same format as the graph, so switching between Graph and Tracker keeps the filter.
-   - Sort: by status rank (FR-12 order), then by last activity, newest first. A sort menu also offers Last activity and Created.
+   - A search bar above the list matches every word of the title, in any case (`?q=`). Escape clears it.
+   - Filtering reuses the W8 filter (status groups, mode, Hide settled), the root dropdown, and a tag filter. All of it lives in the URL in the same format as the graph, so switching between Graph and Chats keeps the filter. Archived threads show only when the Archived status group is selected; the ⋯ menu's **Archived chats** opens that view.
+   - Sort: by last activity, newest first. A sort menu also offers Date created and Status (FR-12 rank, then last activity).
    - Below `md`, the status chip moves under the meta line and the graph button stays on the right.
-   - Empty state: "No threads yet" with a **New root** button. With a filter that matches nothing: "No threads match" with **Clear filter**.
-2. **Next** (`/next`): what needs the user, ranked. Rows use the Tracker row layout. A row is shown when the thread is `Needs you`, `Failed`, or `Behind dep`, when it has a pending plan (W12), or when it is `Ready` and not auto-start. Groups, in this order, each oldest first by last activity:
+   - Empty state: "No chats yet" with a **New chat** button. With a filter that matches nothing: "No threads match" with **Clear filter**.
+2. **Next** (`/next`): what needs the user, ranked. Rows use the Chats row layout. A row is shown when the thread is `Needs you`, `Failed`, or `Behind dep`, when it has a pending plan (W12), or when it is `Ready` and not auto-start. Groups, in this order, each oldest first by last activity:
    1. Needs you. The meta line shows the first line of the last assistant message, or the recorded merge conflict.
    2. Failed. The meta line shows the failure reason.
    3. Behind dep. The meta line names the dependency that moved.
    4. Plan to review. The meta line shows "Plan: N branches". The row opens the chat scrolled to the plan card.
    5. Ready. The row has a **Start** button.
-   - Empty state: "Nothing needs you." with a link to the Tracker.
-3. **Nav:** the main nav gets **Next** (with a badge counting its rows) and **Tracker**, using the existing badge style. Improve is added by W13. Tasks stays out (§2).
-4. **Tags** (FR-11a) show on Tracker and Next rows, in the chat header, and in the graph filter. In the chat header, tags are editable: an input with autocomplete from existing tags. Agent suggestions show as dashed chips with a `+`. Clicking one accepts it, and its `×` dismisses it.
+   - Empty state: "Nothing needs you." with a link to Chats.
+3. **Nav:** the main nav gets **Next**, with a badge counting its rows in the existing badge style. Chats is already in the nav. Improve is added by W13. Tasks stays out (§2).
+4. **Tags** (FR-11a) show on Chats and Next rows, in the chat header, and in the graph filter. In the chat header, tags are editable: an input with autocomplete from existing tags. Agent suggestions show as dashed chips with a `+`. Clicking one accepts it, and its `×` dismisses it.
 
 ### W12 — Plans (reference screenshot, 2026-11-25)
 
@@ -184,7 +185,7 @@ Two pages over the same thread data. Both are views: they add no new thread stat
 
 Improve is where the user asks pi-canopy to change itself. Each request becomes an ordinary thread that works on pi-canopy's own repository.
 
-1. **The Improve root.** The server keeps one root marked `system: "improve"`, titled "Improve". Its repo path is `improve.repoPath` from `config.json`. When that key is unset, the server uses the git top level of its own source directory, if that directory is in a git checkout. The root is created on the first Start, with the checkout's current branch as its base. It is a normal root: its threads show in Graph, Tracker, Chats and Next, and the graph root filter can hide it.
+1. **The Improve root.** The server keeps one root marked `system: "improve"`, titled "Improve". Its repo path is `improve.repoPath` from `config.json`. When that key is unset, the server uses the git top level of its own source directory, if that directory is in a git checkout. The root is created on the first Start, with the checkout's current branch as its base. It is a normal root: its threads show in Graph, Chats and Next, and the graph root filter can hide it.
 2. **Not configured.** If there is no repo path (for example, pi-canopy was installed from npm), the Improve page shows "Point Improve at a pi-canopy checkout" with a path input. The path is validated like `POST /roots` (FR-1) and saved to `improve.repoPath`.
 3. **The Improve page** (`/improve`):
    - At the top, a multi-line composer that accepts images like the chat composer (FR-34), a mode toggle (Build by default, or Discuss), and a **Start** button. Cmd/Ctrl+Enter starts.
@@ -192,7 +193,7 @@ Improve is where the user asks pi-canopy to change itself. Each request becomes 
    - Below the composer, the Improve threads, newest activity first. Each row shows the title (1-line clamp), `N messages`, and the status chip. Done and Dropped threads are listed after the rest, dimmed.
    - Empty state: "Nothing to improve yet. Describe a change above."
 4. **An Improve chat** (`/improve/t/:threadId`) is the normal chat view (W10) inside the Improve tab. The header has a back arrow to `/improve`, the title, and the meta line `<model> · <Build|Discuss> · <status>`. The same thread also opens at its root route (`/r/:rootId/t/:threadId`).
-5. **Nav:** **Improve** comes after Tracker. Its badge counts Improve threads that are Running, Queued, or Needs you.
+5. **Nav:** **Improve** comes after Next. Its badge counts Improve threads that are Running, Queued, or Needs you.
 6. **Applying a change.** Improve uses the normal build and completion flow (§12). pi-canopy never restarts itself. After a Build thread's branch is merged into the base branch, the thread shows "Restart pi-canopy to use this change."
 7. **Agent context.** `canopy_context` (FR-19) tells an Improve thread that its repo is pi-canopy itself, and gives the repo's `AGENTS.md` path so the agent follows the project's own rules.
 
@@ -404,7 +405,7 @@ Server → client:
 
 ### 5.6 Frontend routes
 
-`/` → Graph (all roots) · `/chats` · `/next` · `/tracker` · `/improve` · `/improve/t/:threadId` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#ott=<one-time-token>`.
+`/` → Graph (all roots) · `/chats` · `/next` · `/improve` · `/improve/t/:threadId` · `/r/:rootId` (graph filtered) · `/r/:rootId/t/:threadId` (chat) · `/pair#ott=<one-time-token>`.
 
 ## 6. Architecture and implementation constraints
 
@@ -576,7 +577,7 @@ Greenfield. No migration. Milestones, each shippable:
 3. **M2 Branching:** fork groups, fork, side quest, `propose_threads`, complete, drop, cancel, synthesis turn, `deriveStatus`.
 4. **M3 Graph:** React Flow + ELK worker, all interactions, lineage focus.
 5. **M4 Build:** queue, worktrees, stacked start points, diff view.
-6. **M5 Plans and tracking:** plan cards and Launch (W12), auto-start (FR-12a), tags (FR-11a), Tracker and Next (W11), thread links.
+6. **M5 Plans and tracking:** plan cards and Launch (W12), auto-start (FR-12a), tags (FR-11a), Chats and Next (W11), thread links.
 7. **M6 Improve and live runs:** the Improve root and page (W13), steer, queue and interrupt (FR-22a), activity grouping (FR-30a).
 8. **M7 Polish:** outline, summarize, archive/delete, copy link, run settings, accessibility pass.
 
@@ -596,7 +597,7 @@ Greenfield. No migration. Milestones, each shippable:
 - **AC-2 Fork:** fork at entry k; the child's context contains the parent's entries ≤ k and none after.
 - **AC-3 Proposals:** `propose_threads` rerun with the same taskId creates no duplicate plan, and no thread exists before Launch. Launch twice with one requestId creates the branches once.
 - **AC-3a Auto-start:** launch a plan with B depending on A. A starts and B is `Waiting on sibling`. When A completes, B gets exactly one first message, also across a server restart between the two.
-- **AC-3b Improve:** with `improve.repoPath` set to a temp git repo, Start "add X" in Build mode. One thread appears under the Improve root as a side quest of its HEAD, shows `Build · Queued` or Running, and is listed on `/improve` with `1 message`, in Tracker, and in the graph. Reloading the page and pressing Start again with the same `requestId` creates nothing new.
+- **AC-3b Improve:** with `improve.repoPath` set to a temp git repo, Start "add X" in Build mode. One thread appears under the Improve root as a side quest of its HEAD, shows `Build · Queued` or Running, and is listed on `/improve` with `1 message`, in Chats, and in the graph. Reloading the page and pressing Start again with the same `requestId` creates nothing new.
 - **AC-3c Busy composer:** during a scripted run with three tool rounds, Steer reaches the model at the next tool round, Queue starts a new turn after the run ends, and Interrupt aborts the run and starts one new run with the message. Each message is delivered exactly once.
 - **AC-4 Synthesis:** completing the last open branch submits exactly one synthesis input to the parent, even if completion is retried.
 - **AC-5 Build queue:** with cap 2, a third build thread shows `Queued #1` and starts when one finishes; the queue survives restart.

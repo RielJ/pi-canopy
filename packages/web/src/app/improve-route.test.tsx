@@ -305,7 +305,7 @@ describe("Improve chat and nav", () => {
 
   it("badges the Improve nav item with running, queued and needs-you threads", async () => {
     const app = renderApp({
-      path: "/tracker",
+      path: "/next",
       api: {
         ...api,
         threads: [

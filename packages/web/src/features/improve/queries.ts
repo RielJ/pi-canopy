@@ -40,7 +40,7 @@ export function useImproveRoot() {
 
 /**
  * The Improve threads: the Improve root's chat-list rows, newest activity first. Kept live like
- * the Tracker: a `graph.patch` on the root's graph topic (a status, title or mode change)
+ * Chats: a `graph.patch` on the root's graph topic (a status, title or mode change)
  * refetches. Disabled until the Improve root exists.
  */
 export function useImproveThreads(rootId: string | null | undefined) {

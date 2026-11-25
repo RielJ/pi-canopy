@@ -59,11 +59,11 @@ describe("AC-P1 wrong-project redirect (F47)", () => {
 
   it("renders pages without a root at once, without the every-project list", async () => {
     const app = renderApp({
-      path: inProject("/tracker"),
+      path: inProject("/chats"),
       api: { signedIn: true, ...sampleData(Date.now()) },
     });
     server = app.server;
     holdAllRoots(app);
-    expect(await screen.findByRole("list", { name: "Threads" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Chats" })).toBeInTheDocument();
   });
 });

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { graphNode } from "@/mocks/graph-mock";
 import {
   activeFilterCount,
+  tagOptions,
   edgeMatchesFilter,
   keptKey,
   keptThreadIds,
@@ -170,5 +171,11 @@ describe("keptThreadIds", () => {
 
   it("gives the same key for the same set in any order", () => {
     expect(keptKey(new Set(["b", "a"]))).toBe(keptKey(new Set(["a", "b"])));
+  });
+});
+
+describe("tagOptions", () => {
+  it("lists each tag once, sorted", () => {
+    expect(tagOptions([{ tags: ["web", "auth"] }, { tags: ["web"] }, {}])).toEqual(["auth", "web"]);
   });
 });

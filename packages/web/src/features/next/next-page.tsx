@@ -17,7 +17,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { useGraphSubscription, useNextRows } from "@/features/sync/sync-provider";
 import { RetryTurnButton } from "@/features/chat/transcript/retry-turn";
-import { MetaLine, TrackerRowLayout } from "@/features/tracker/tracker-row";
+import { MetaLine, ThreadRowLayout } from "@/features/threads/thread-row";
 import { apiRequest } from "@/lib/api/client";
 import { nextRowHash, nextRowHint, nextRowKey, nextRowLabel, nextSections } from "./next-rows";
 
@@ -85,7 +85,7 @@ export function NextPage() {
 
 function NextRowItem({ row }: { row: NextRow }) {
   return (
-    <TrackerRowLayout
+    <ThreadRowLayout
       shortId={row.shortId}
       title={row.title}
       rootId={row.rootId}

@@ -38,11 +38,11 @@ import {
 import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout/layout";
 import { layoutEngine } from "./layout/layout-engine";
 import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
+import { tagOptions } from "./filter/filter";
 import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
-import { trackerTags } from "@/features/tracker/tracker-rows";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -75,7 +75,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const graphLoaded = useGraphState(graph, (s) => s.loaded);
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
-  const tags = useMemo(() => trackerTags([...nodes.values()]), [nodes]);
+  const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&

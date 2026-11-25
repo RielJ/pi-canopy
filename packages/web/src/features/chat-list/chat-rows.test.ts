@@ -1,13 +1,7 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
 import { THREAD_STATUS_PRECEDENCE } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
-import {
-  TRACKER_STATUS_ORDER,
-  filterTrackerRows,
-  sortTrackerRows,
-  trackerMeta,
-  trackerTags,
-} from "./tracker-rows";
+import { CHAT_STATUS_ORDER, filterChatRows, sortChatRows, chatMeta } from "./chat-rows";
 
 const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   id,
@@ -30,7 +24,7 @@ const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   ...overrides,
 });
 
-describe("sortTrackerRows", () => {
+describe("sortChatRows", () => {
   const rows = [
     row("a", { status: { kind: "done" }, lastActivityAt: 30, createdAt: 1 }),
     row("b", {
@@ -46,12 +40,12 @@ describe("sortTrackerRows", () => {
   ];
 
   it("sorts active statuses first, settled last, then newest activity first", () => {
-    expect(sortTrackerRows(rows, "status").map((r) => r.id)).toEqual(["c", "b", "a"]);
+    expect(sortChatRows(rows, "status").map((r) => r.id)).toEqual(["c", "b", "a"]);
   });
 
   it("ranks every status kind once, in FR-12 order with settled last", () => {
-    expect([...TRACKER_STATUS_ORDER].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
-    const ranked = sortTrackerRows(
+    expect([...CHAT_STATUS_ORDER].toSorted()).toEqual([...THREAD_STATUS_PRECEDENCE].toSorted());
+    const ranked = sortChatRows(
       [
         row("arch", { status: { kind: "archived" } }),
         row("done", { status: { kind: "done" } }),
@@ -66,12 +60,12 @@ describe("sortTrackerRows", () => {
   });
 
   it("sorts by last activity or by created, newest first", () => {
-    expect(sortTrackerRows(rows, "activity").map((r) => r.id)).toEqual(["a", "c", "b"]);
-    expect(sortTrackerRows(rows, "created").map((r) => r.id)).toEqual(["b", "c", "a"]);
+    expect(sortChatRows(rows, "activity").map((r) => r.id)).toEqual(["a", "c", "b"]);
+    expect(sortChatRows(rows, "created").map((r) => r.id)).toEqual(["b", "c", "a"]);
   });
 });
 
-describe("filterTrackerRows", () => {
+describe("filterChatRows", () => {
   const rows = [
     row("a", { title: "Pick a router", tags: ["web"] }),
     row("b", { title: "Auth", tags: ["server", "auth"], status: { kind: "done" } }),
@@ -79,24 +73,25 @@ describe("filterTrackerRows", () => {
   ];
 
   it("applies the W8 filter and the tag filter", () => {
-    expect(filterTrackerRows(rows, { q: "ROUTER" }).map((r) => r.id)).toEqual(["a"]);
-    expect(filterTrackerRows(rows, { tag: ["auth", "web"] }).map((r) => r.id)).toEqual(["a", "b"]);
-    expect(filterTrackerRows(rows, { mode: ["build"] }).map((r) => r.id)).toEqual(["c"]);
-    expect(filterTrackerRows(rows, { hideSettled: true }).map((r) => r.id)).toEqual(["a", "c"]);
+    expect(filterChatRows(rows, { q: "ROUTER" }).map((r) => r.id)).toEqual(["a"]);
+    expect(filterChatRows(rows, { tag: ["auth", "web"] }).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(filterChatRows(rows, { mode: ["build"] }).map((r) => r.id)).toEqual(["c"]);
+    expect(filterChatRows(rows, { hideSettled: true }).map((r) => r.id)).toEqual(["a", "c"]);
   });
 });
 
-describe("trackerMeta and trackerTags", () => {
-  it("shows the root title only across roots, then the tags", () => {
-    const r = row("a", { tags: ["web", "ui"] });
-    expect(trackerMeta(r, { showRoot: true })).toEqual(["Root one", "web", "ui"]);
-    expect(trackerMeta(r, { showRoot: false })).toEqual(["web", "ui"]);
-  });
-
-  it("lists each tag once, sorted", () => {
-    expect(trackerTags([{ tags: ["web", "auth"] }, { tags: ["web"] }, {}])).toEqual([
-      "auth",
+describe("chatMeta", () => {
+  it("shows the root title only across roots, then the tags, message count and last activity", () => {
+    const now = 10 * 60_000;
+    const r = row("a", { tags: ["web", "ui"], messageCount: 12, lastActivityAt: now - 5 * 60_000 });
+    expect(chatMeta(r, { showRoot: true, now })).toEqual([
+      "Root one",
       "web",
+      "ui",
+      "12 messages",
+      "5m",
     ]);
+    expect(chatMeta(r, { showRoot: false, now })).toEqual(["web", "ui", "12 messages", "5m"]);
+    expect(chatMeta({ ...r, messageCount: 1 }, { showRoot: false, now })[2]).toBe("1 message");
   });
 });
