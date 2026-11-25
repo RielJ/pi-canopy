@@ -24,6 +24,7 @@ import {
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
+import { useFileViewerOpen } from "@/features/files/file-viewer-context";
 import { cn } from "@/lib/utils";
 import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
@@ -378,6 +379,10 @@ function ChatColumns({
 }) {
   const graphInLeft = graphSide === "left";
   const leftHasContent = outline !== null || graphInLeft;
+  // The file viewer opens beside this frame. The side columns step aside (hidden, still mounted)
+  // so the chat column keeps its width: squeezed between them it reflowed every row many times
+  // taller, the list remounted the clicked row, and Escape had no link to give focus back to.
+  const viewerOpen = useFileViewerOpen();
   // The chat column scrolls from lg up; below lg the window does (iOS collapses its address bar and a tap
   // on the status bar goes to the top only for the document's scroll).
   const cardScrolls = useMediaQuery(LEFT_COLUMN_QUERY);
@@ -387,7 +392,10 @@ function ChatColumns({
     <div className={cn(PAGE_FRAME, FRAME_HEIGHT, "flex flex-1 gap-6 md:px-4 lg:px-6")}>
       <div
         data-column="left"
-        className={cn(SIDE_COLUMN, leftHasContent ? "hidden lg:flex" : "hidden xl:flex")}
+        className={cn(
+          SIDE_COLUMN,
+          viewerOpen ? "hidden" : leftHasContent ? "hidden lg:flex" : "hidden xl:flex",
+        )}
       >
         {graphInLeft ? graph("left", outline === null ? undefined : "max-h-[45%] shrink-0") : null}
         {outline}
@@ -399,7 +407,10 @@ function ChatColumns({
       >
         <ScrollerContext value={scroller}>{children}</ScrollerContext>
       </div>
-      <div data-column="right" className={cn(SIDE_COLUMN, "hidden xl:flex")}>
+      <div
+        data-column="right"
+        className={cn(SIDE_COLUMN, viewerOpen ? "hidden" : "hidden xl:flex")}
+      >
         {graphSide === "right" ? graph("right") : null}
       </div>
     </div>

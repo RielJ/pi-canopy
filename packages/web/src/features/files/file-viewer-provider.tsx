@@ -1,7 +1,11 @@
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileViewerPanel } from "./file-viewer";
-import { FileViewerContext, type FileViewerApi } from "./file-viewer-context";
+import {
+  FileViewerContext,
+  FileViewerOpenContext,
+  type FileViewerApi,
+} from "./file-viewer-context";
 import type { FileRef } from "./parse-file-ref";
 
 /**
@@ -46,16 +50,18 @@ export function FileViewerProvider({
   const open = fileRef !== null;
   return (
     <FileViewerContext value={api}>
-      <div className="flex min-w-0 flex-1">
-        {/* Below md the viewer covers the chat; hiding it keeps its scroll and takes it out of
+      <FileViewerOpenContext value={open}>
+        <div className="flex min-w-0 flex-1">
+          {/* Below md the viewer covers the chat; hiding it keeps its scroll and takes it out of
             the tab order and the accessibility tree. */}
-        <div className={cn("flex min-w-0 flex-1 flex-col", open && "max-md:invisible")}>
-          {children}
+          <div className={cn("flex min-w-0 flex-1 flex-col", open && "max-md:invisible")}>
+            {children}
+          </div>
+          {open && (
+            <Viewer threadId={threadId} fileRef={fileRef} onOpen={setFileRef} onClose={close} />
+          )}
         </div>
-        {open && (
-          <Viewer threadId={threadId} fileRef={fileRef} onOpen={setFileRef} onClose={close} />
-        )}
-      </div>
+      </FileViewerOpenContext>
     </FileViewerContext>
   );
 }
