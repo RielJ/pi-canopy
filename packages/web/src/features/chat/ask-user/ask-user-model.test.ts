@@ -3,7 +3,7 @@ import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks
 import type { AskUserQuestion } from "@pi-canopy/shared/threads/ask-user";
 import { describe, expect, it } from "vitest";
 import { openQuestionId, questionAnswers } from "./ask-user";
-import { askedArgs, formatAnswers, isComplete, parseAnswers } from "./ask-user-answers";
+import { askedArgs, canSend, formatAnswers, parseAnswers, type Answer } from "./ask-user-answers";
 import { toRows, type ToolCallPart, type ToolResultMessage } from "../transcript/transcript-model";
 
 function rowsOf(entries: readonly unknown[]) {
@@ -108,15 +108,56 @@ describe("the answer format", () => {
     },
   ];
 
+  const pick = (labels: string[], note = ""): Answer => ({ labels, note });
+  const none = pick([]);
+
   it("writes one line per question, multi-select labels in option order", () => {
-    const text = formatAnswers(questions, [["date-fns, v3 (Recommended)"], ["Zones", "Parse"]]);
+    const answers = [pick(["date-fns, v3 (Recommended)"]), pick(["Zones", "Parse"])];
+    const text = formatAnswers(questions, answers);
     expect(text).toBe(
       '"Which library?"="date-fns, v3 (Recommended)"\n"Which features?"="Parse, Zones"',
     );
     expect(parseAnswers(questions, text)).toEqual([
-      ["date-fns, v3 (Recommended)"],
-      ["Parse", "Zones"],
+      pick(["date-fns, v3 (Recommended)"]),
+      pick(["Parse", "Zones"]),
     ]);
+  });
+
+  it("adds a note after the labels, on one line", () => {
+    const text = formatAnswers(questions, [
+      pick(["dayjs"], "  small bundle\nplease "),
+      pick(["Parse"]),
+    ]);
+    expect(text).toBe(
+      '"Which library?"="dayjs". user notes: small bundle please.\n"Which features?"="Parse"',
+    );
+    expect(parseAnswers(questions, text)).toEqual([
+      pick(["dayjs"], "small bundle please"),
+      pick(["Parse"]),
+    ]);
+  });
+
+  it('writes "(no option)" for a question with only a note', () => {
+    const text = formatAnswers(questions, [pick(["dayjs"]), pick([], "None of these")]);
+    expect(text).toBe(
+      '"Which library?"="dayjs"\n"Which features?"="(no option)". user notes: None of these.',
+    );
+    expect(parseAnswers(questions, text)).toEqual([pick(["dayjs"]), pick([], "None of these")]);
+  });
+
+  it("names unanswered questions on a closing line", () => {
+    const text = formatAnswers(questions, [pick(["dayjs"]), none]);
+    expect(text).toBe('"Which library?"="dayjs"\nunanswered: "Which features?".');
+    expect(parseAnswers(questions, text)).toEqual([pick(["dayjs"]), none]);
+    const first = formatAnswers(questions, [none, pick(["Parse"])]);
+    expect(first).toBe('"Which features?"="Parse"\nunanswered: "Which library?".');
+    expect(parseAnswers(questions, first)).toEqual([none, pick(["Parse"])]);
+  });
+
+  it("reads an old message without notes or an unanswered line", () => {
+    expect(
+      parseAnswers(questions, '"Which library?"="dayjs"\n"Which features?"="Format, Zones"'),
+    ).toEqual([pick(["dayjs"]), pick(["Format", "Zones"])]);
   });
 
   it("reads anything else as a typed answer", () => {
@@ -125,10 +166,15 @@ describe("the answer format", () => {
       undefined,
     );
     expect(parseAnswers(questions, '"Which library?"="dayjs"')).toBeUndefined();
+    expect(
+      parseAnswers(questions, '"Which library?"="dayjs"\nunanswered: "Which features?". Thanks'),
+    ).toBeUndefined();
   });
 
-  it("is complete once every question has an answer", () => {
-    expect(isComplete(questions, [["dayjs"], []])).toBe(false);
-    expect(isComplete(questions, [["dayjs"], ["Parse"]])).toBe(true);
+  it("can send once a question has an option or a note", () => {
+    expect(canSend([none, none])).toBe(false);
+    expect(canSend([none, pick([], "  \n ")])).toBe(false);
+    expect(canSend([none, pick(["Parse"])])).toBe(true);
+    expect(canSend([pick([], "just a note"), none])).toBe(true);
   });
 });

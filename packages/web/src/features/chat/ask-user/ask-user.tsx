@@ -4,27 +4,23 @@
  * draws that call as the question itself, not as a collapsed tool row.
  *
  * A legacy `{ question }` is body text; the newest unanswered one points to the composer. A call
- * with `questions` shows one answer button per option. The answer goes out as a normal user message
- * (`ask-user-answers.ts` has the format); a message typed in the composer answers every question
- * too. Once any user message follows the call, the card shows the chosen labels, or "Answered in
- * chat" when that message is not in the answer format.
+ * with `questions` shows one answer button per option, a note per question, and steps through the
+ * questions when there are several (`answer-form.tsx`). The answer goes out as a normal user
+ * message (`ask-user-answers.ts` has the format); a message typed in the composer answers every
+ * question too. Once any user message follows the call, the card shows the chosen labels and
+ * notes, or "Answered in chat" when that message is not in the answer format.
  */
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { errorMessage } from "@/lib/api/errors";
 import {
   isAskUserToolName,
   type AskUserArgs,
   type AskUserQuestion as Question,
 } from "@pi-canopy/shared/threads/ask-user";
-import { CheckIcon, MessageCircleQuestionIcon } from "lucide-react";
-import { createContext, use, useId, useState, type ReactNode } from "react";
-import { focusComposer } from "../composer/composer-textbox";
-import { useSendMessage } from "../composer/queries";
+import { CheckIcon } from "lucide-react";
+import { createContext, use, useId, type ReactNode } from "react";
 import type { TranscriptRow } from "../transcript/transcript-model";
-import { formatAnswers, isComplete, parseAnswers, type Picks } from "./ask-user-answers";
+import { AnswerForm } from "./answer-form";
+import { parseAnswers, type Answer } from "./ask-user-answers";
+import { QuestionCard, QuestionHead, QuestionText } from "./question-parts";
 
 /** The open thread's questions: which one waits for an answer, and how each was answered. */
 export type AskUserState = {
@@ -84,64 +80,28 @@ export function questionAnswers(rows: readonly TranscriptRow[]): Map<string, str
   return answers;
 }
 
-function QuestionCard({
-  labelId,
-  open,
-  title,
-  children,
-}: {
-  labelId: string;
-  open: boolean;
-  title: string;
-  children: ReactNode;
-}) {
+/** What one question got, after the answer arrived: its labels and note, or "Unanswered". */
+function ChosenLine({ answer }: { answer: Answer }) {
+  const note = answer.note.replace(/\s*\n\s*/g, " ").trim();
+  if (answer.labels.length === 0 && note === "") {
+    return <p className="text-sm text-muted-foreground">Unanswered</p>;
+  }
   return (
-    <section
-      aria-labelledby={labelId}
-      data-role="question"
-      data-open={open || undefined}
-      className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/40 px-3.5 py-3 data-open:border-primary/50"
-    >
-      <p
-        id={labelId}
-        className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-      >
-        <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0" />
-        {title}
-      </p>
-      {children}
-    </section>
-  );
-}
-
-function QuestionText({ children }: { children: string }) {
-  return (
-    <p dir="auto" className="text-pretty whitespace-pre-wrap wrap-anywhere text-foreground">
-      {children}
-    </p>
-  );
-}
-
-function QuestionHead({ question }: { question: Question }) {
-  return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5">
-      <Badge variant="secondary" className="max-w-full">
-        <span className="truncate">{question.header}</span>
-      </Badge>
-      <QuestionText>{question.question}</QuestionText>
+    <div className="flex min-w-0 flex-col gap-0.5 text-sm text-muted-foreground">
+      {answer.labels.length === 0 ? null : (
+        <p className="flex min-w-0 items-start gap-1.5">
+          <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span dir="auto" className="min-w-0 wrap-anywhere">
+            {answer.labels.join(", ")}
+          </span>
+        </p>
+      )}
+      {note === "" ? null : (
+        <p dir="auto" className="text-pretty wrap-anywhere">
+          {note}
+        </p>
+      )}
     </div>
-  );
-}
-
-/** The labels chosen for one question, after the answer arrived. */
-function ChosenLine({ labels }: { labels: readonly string[] }) {
-  return (
-    <p className="flex min-w-0 items-start gap-1.5 text-sm text-muted-foreground">
-      <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span dir="auto" className="min-w-0 wrap-anywhere">
-        {labels.join(", ")}
-      </span>
-    </p>
   );
 }
 
@@ -158,138 +118,6 @@ function OptionList({ question }: { question: Question }) {
   );
 }
 
-function OptionButtons({
-  question,
-  value,
-  disabled,
-  onChange,
-}: {
-  question: Question;
-  value: readonly string[];
-  disabled: boolean;
-  onChange: (labels: string[]) => void;
-}) {
-  const items = question.options.map((option) => (
-    <ToggleGroupItem
-      key={option.label}
-      value={option.label}
-      variant="outline"
-      className="h-auto min-h-9 w-full flex-col items-start justify-center gap-0.5 px-3 py-2 text-left whitespace-normal select-none pointer-coarse:min-h-11 data-[state=on]:border-primary data-[state=on]:bg-primary/10"
-    >
-      <span dir="auto" className="wrap-anywhere">
-        {option.label}
-      </span>
-      {option.description === "" ? null : (
-        <span dir="auto" className="text-xs font-normal wrap-anywhere text-muted-foreground">
-          {option.description}
-        </span>
-      )}
-    </ToggleGroupItem>
-  ));
-  const shared = {
-    orientation: "vertical" as const,
-    spacing: 1.5,
-    disabled,
-    "aria-label": question.question,
-    className: "w-full",
-  };
-  return question.multiSelect ? (
-    <ToggleGroup {...shared} type="multiple" value={[...value]} onValueChange={onChange}>
-      {items}
-    </ToggleGroup>
-  ) : (
-    <ToggleGroup
-      {...shared}
-      type="single"
-      value={value[0] ?? ""}
-      // A tap on the chosen option keeps it: single-select only replaces.
-      onValueChange={(label) => {
-        if (label !== "") onChange([label]);
-      }}
-    >
-      {items}
-    </ToggleGroup>
-  );
-}
-
-/** The open question's answer buttons, "Type my own answer" and, when needed, Send answers. */
-function AnswerForm({
-  threadId,
-  callId,
-  questions,
-}: {
-  threadId: string;
-  callId: string;
-  questions: readonly Question[];
-}) {
-  const send = useSendMessage(threadId);
-  const [picks, setPicks] = useState<Picks>(() => questions.map(() => []));
-  // One single-select question: the tap is the answer.
-  const sendsOnTap = questions.length === 1 && questions[0]?.multiSelect === false;
-  const busy = send.isPending || send.isSuccess;
-
-  function deliver(answer: Picks) {
-    // The call id makes the request id, so a second tap or a retry sends the answer once.
-    send.mutate({
-      text: formatAnswers(questions, answer),
-      images: [],
-      requestId: `ask-user:${callId}`.slice(0, 200),
-    });
-  }
-
-  function choose(index: number, labels: string[]) {
-    const next = picks.map((each, at) => (at === index ? labels : each));
-    setPicks(next);
-    if (sendsOnTap) deliver(next);
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      {questions.map((question, index) => (
-        <div key={question.question} className="flex min-w-0 flex-col gap-2">
-          <QuestionHead question={question} />
-          {question.multiSelect ? (
-            <p className="text-xs text-muted-foreground">Choose any that apply.</p>
-          ) : null}
-          <OptionButtons
-            question={question}
-            value={picks[index] ?? []}
-            disabled={busy}
-            onChange={(labels) => choose(index, labels)}
-          />
-        </div>
-      ))}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          className="pointer-coarse:min-h-11"
-          disabled={busy}
-          onClick={focusComposer}
-        >
-          Type my own answer
-        </Button>
-        {sendsOnTap ? null : (
-          <Button
-            type="button"
-            className="pointer-coarse:min-h-11"
-            disabled={busy || !isComplete(questions, picks)}
-            onClick={() => deliver(picks)}
-          >
-            {send.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Send answers
-          </Button>
-        )}
-      </div>
-      {send.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {errorMessage(send.error)}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function AnsweredQuestions({
   questions,
   answer,
@@ -297,16 +125,19 @@ function AnsweredQuestions({
   questions: readonly Question[];
   answer: string;
 }) {
-  const picks = parseAnswers(questions, answer);
+  const parsed = parseAnswers(questions, answer);
   return (
     <div className="flex flex-col gap-3" data-answered="">
-      {questions.map((question, index) => (
-        <div key={question.question} className="flex min-w-0 flex-col gap-1.5">
-          <QuestionHead question={question} />
-          {picks === undefined ? null : <ChosenLine labels={picks[index] ?? []} />}
-        </div>
-      ))}
-      {picks === undefined ? (
+      {questions.map((question, index) => {
+        const chosen = parsed?.[index];
+        return (
+          <div key={question.question} className="flex min-w-0 flex-col gap-1.5">
+            <QuestionHead question={question} />
+            {chosen === undefined ? null : <ChosenLine answer={chosen} />}
+          </div>
+        );
+      })}
+      {parsed === undefined ? (
         <p className="text-sm text-muted-foreground">Answered in chat</p>
       ) : null}
     </div>
@@ -329,12 +160,19 @@ export function AskUserQuestion({ callId, asked }: { callId: string; asked: AskU
   }
   const { questions } = asked;
   const answer = state?.answers.get(callId);
-  const title = questions.length === 1 ? "Question for you" : "Questions for you";
+  if (answer === undefined && open && state !== undefined) {
+    return (
+      <AnswerForm
+        threadId={state.threadId}
+        callId={callId}
+        labelId={labelId}
+        questions={questions}
+      />
+    );
+  }
   let body: ReactNode;
   if (answer !== undefined) body = <AnsweredQuestions questions={questions} answer={answer} />;
-  else if (open && state !== undefined) {
-    body = <AnswerForm threadId={state.threadId} callId={callId} questions={questions} />;
-  } else {
+  else {
     body = (
       <div className="flex flex-col gap-3">
         {questions.map((question) => (
@@ -347,7 +185,11 @@ export function AskUserQuestion({ callId, asked }: { callId: string; asked: AskU
     );
   }
   return (
-    <QuestionCard labelId={labelId} open={open} title={title}>
+    <QuestionCard
+      labelId={labelId}
+      open={open}
+      title={questions.length === 1 ? "Question for you" : "Questions for you"}
+    >
       {body}
     </QuestionCard>
   );

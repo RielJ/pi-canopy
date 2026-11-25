@@ -33,11 +33,23 @@ const QUESTIONS = [
     ],
     multiSelect: true,
   },
+  {
+    question: "How should the scheduler store times?",
+    header: "Storage",
+    options: [
+      { label: "UTC instants", description: "One timestamp per booking, converted on display." },
+      {
+        label: "Local time and zone",
+        description: "Keeps what the user typed; needs the venue's zone name.",
+      },
+    ],
+    multiSelect: false,
+  },
 ];
 
 /**
- * Dev mock (`?ask-user` on any page): `root-docs` becomes a chat whose agent asks two questions
- * with answer options through `ask_user_question`, to judge the card at 390 px and on desktop.
+ * Dev mock (`?ask-user` on any page): `root-docs` becomes a chat whose agent asks three questions
+ * (single-select, multi-select, single-select) with answer options through `ask_user_question`, to judge the card at 390 px and on desktop.
  */
 export function askUserTranscripts(): Record<string, unknown> {
   return {
