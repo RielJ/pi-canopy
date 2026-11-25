@@ -33,9 +33,15 @@ import { createTasksFeature, type TasksFeature } from "@/features/tasks/feature"
 import { createModelTaskFieldsGenerator } from "@/features/tasks/task-fields";
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { touchRestartFile } from "@/features/restart/restart-file";
-import { createRestartFeature, restartSignalHandler } from "@/features/restart/feature";
+import {
+  createRestartFeature,
+  isSupervised,
+  restartSignalHandler,
+} from "@/features/restart/feature";
 import { createRestartTrigger, type RestartTrigger } from "@/features/restart/restart-trigger";
 import { runningThreadRefs } from "@/features/restart/running-threads";
+import { createUpdateFeature } from "@/features/update/feature";
+import { updateAvailability } from "@/features/update/update-service";
 import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createSyncFeature } from "@/features/sync/feature";
@@ -114,7 +120,7 @@ export async function runServer({
     // pi-canopy's config.json lives under its own config dir, which PI_CANOPY_DATA_DIR does not move.
     modelsPaths: { ...defaultModelsPaths(), canopyConfigJson: paths.configJson },
     network,
-    features: composeFeatures({ restart }).features,
+    features: composeFeatures({ restart, release }).features,
     log,
     ...(providers === undefined ? {} : { providers }),
   });
@@ -145,8 +151,14 @@ export function composeFeatures({
   homeDir = homedir(),
   restart = createRestartTrigger(),
   modelTitles = true,
+  release = null,
 }: {
   homeDir?: string;
+  /**
+   * The running release's sha (`RELEASE`), or null in a working tree. The ⋯ menu's update is
+   * offered only with one (and `PI_CANOPY_REPO`, production and a relaunching recipe).
+   */
+  release?: string | null;
   /**
    * Ask the thread's model for a title for new untitled roots and Improve drivers. Default: on.
    * Tests on a scripted provider turn it off so the title request does not take a queued reply.
@@ -330,6 +342,15 @@ export function composeFeatures({
           thread: (id) => threads.projection().thread(id),
         }),
       trigger: restart,
+    }),
+    // The ⋯ menu's update: `release.sh` sends SIGUSR2 after the swap; `onBuilt` is the fallback.
+    createUpdateFeature({
+      availability: updateAvailability({
+        env: process.env,
+        supervised: isSupervised(),
+        running: release,
+      }),
+      onBuilt: () => void restart.request(),
     }),
   ];
   return {

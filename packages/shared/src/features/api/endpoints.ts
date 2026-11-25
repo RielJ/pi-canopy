@@ -42,6 +42,7 @@ import {
   UninstallResponseSchema,
   UpdatePreviewSchema,
 } from "../installs/install";
+import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -150,6 +151,10 @@ export const ApiErrorSchema = z.object({
       "task_taken",
       /** 409: delete refused, the task was taken or another task waits on it (FR-R8, FR-A5). */
       "task_referenced",
+      /** 409: `POST /server/update` while an update builds or restarts (single-flight). */
+      "update_running",
+      /** 409: `POST /server/update` outside a supervised production release; see the status `reason`. */
+      "update_unavailable",
       "internal",
     ]),
     message: z.string(),
@@ -1421,6 +1426,19 @@ export const apiRoutes = {
     path: "/server/restart",
     body: RestartRequestSchema,
     response: AckResponseSchema,
+  },
+  updateStatus: {
+    milestone: "later",
+    method: "GET",
+    path: "/server/update",
+    response: UpdateStatusSchema,
+  },
+  startUpdate: {
+    milestone: "later",
+    method: "POST",
+    path: "/server/update",
+    body: UpdateRequestSchema,
+    response: UpdateStatusSchema,
   },
   confirmFeatureComplete: {
     milestone: "later",

@@ -31,4 +31,8 @@ cd "$release/packages/server" && exec pnpm start
 
 cd "$root"
 export NODE_ENV=production
+# The repo this script lives in: the ⋯ menu's update runs its scripts/release.sh (a release has
+# no .git, so its own copy could not build).
+PI_CANOPY_REPO="$(cd "$here/.." && pwd -P)"
+export PI_CANOPY_REPO
 exec "$here/relaunch.sh" bash -c "$start_once" start-once "$root"

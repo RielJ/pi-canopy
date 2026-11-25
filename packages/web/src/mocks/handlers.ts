@@ -67,6 +67,12 @@ import {
   type LineageMockState,
 } from "./lineage-mock";
 import { threadView, userEntry } from "./thread-fixtures";
+import {
+  updateHandlers,
+  updateMockState,
+  type UpdateMockOptions,
+  type UpdateMockState,
+} from "./update-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -118,6 +124,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   threadPlans?: Record<string, PlanView[]>;
   /** Every project's tasks (tracker spec FR-T1), served by `./tasks-mock`. */
   tasks?: Task[];
+  /** The ⋯ menu's update row (`GET`/`POST /api/server/update`), served by `./update-mock`. */
+  update?: UpdateMockOptions;
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -215,6 +223,8 @@ export interface MockApi {
       nextPlanRows: NextRow[];
       /** Plan cards by thread id; edit it, then call `pushPlans`. */
       threadPlans: Record<string, PlanView[]>;
+      /** The ⋯ menu's update row. */
+      update: UpdateMockState;
     };
   /** Push `next.rows` to every graph topic, as the server does when a row changes. */
   pushNextRows(): void;
@@ -291,6 +301,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     completeMs: options.completeMs ?? 0,
     summaries: { ...options.summaries },
     pulls: [],
+    update: updateMockState(options.update),
     ...projectsMockState(options),
     ...tasksMockState(options),
   };
@@ -818,6 +829,13 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }),
     }),
     ...settingsHandlers(state.settings),
+    // The update swaps the release `/api/status` reports, as the restarted server would.
+    ...updateHandlers({
+      state: state.update,
+      onSwap: (sha) => {
+        state.status = { ...state.status, release: { sha, builtAt: new Date().toISOString() } };
+      },
+    }),
     ...improveHandlers({ improve: options.improve, state, wait, tasks }),
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(createInstallsAddMockState()),
