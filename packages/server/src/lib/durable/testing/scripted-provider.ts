@@ -7,6 +7,7 @@ import {
   fauxToolCall,
   type FauxContentBlock,
 } from "@earendil-works/pi-ai/providers/faux";
+import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
 import type { ModelRef } from "@earendil-works/pi-durable";
 
 /** One model request the scripted provider received, copied at receipt so later edits cannot change it. */
@@ -18,6 +19,8 @@ export type CapturedRequest = {
   readonly sessionId: string | undefined;
   /** The normalized request messages, system messages included. */
   readonly messages: readonly Message[];
+  /** The names of the tool definitions the request carried, in order. */
+  readonly toolNames: readonly string[];
 };
 
 /** A scripted answer: a fixed message, or a function of the request that produced it. */
@@ -73,6 +76,7 @@ export function createScriptedProvider(options: ScriptedProviderOptions = {}): S
           modelId: requestModel.id,
           sessionId: streamOptions?.sessionId,
           messages: structuredClone(context.messages),
+          toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
         };
         requests.push(request);
         return typeof step === "function" ? step(request) : step;

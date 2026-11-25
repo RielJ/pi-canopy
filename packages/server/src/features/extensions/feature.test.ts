@@ -134,6 +134,13 @@ async function boot(): Promise<Booted> {
   return booted;
 }
 
+/** Close the server and boot a new one on the same data and config: the catalog is read again. */
+async function restart(booted: Booted): Promise<Booted> {
+  await booted.server.close();
+  open.splice(open.indexOf(booted), 1);
+  return boot();
+}
+
 async function addProject(
   booted: Booted,
   name: string,
@@ -210,16 +217,24 @@ describe("GET /projects/:id/extensions", () => {
     expect((await callApi(booted, "GET", "/projects/nope/extensions")).status).toBe(404);
   });
 
-  it("flags an enabled extension whose tools came after the server started (F19)", async () => {
+  it("flags an enabled extension the dispatcher did not load: switched on after the server started (F19)", async () => {
     await installGlobal("supported.js");
-    const booted = await boot();
+    const first = await boot();
+    const project = await addProject(first, "repo-late", { "global:supported": true });
+    const off = await addProject(first, "repo-late-off");
+    // `supported` is on in a project, so the next start loads it; `lifecycle` is switched on later.
+    const booted = await restart(first);
     const target = join(home, ".pi", "agent", "extensions");
     await copyFile(LIFECYCLE_FIXTURE, join(target, "lifecycle.js"));
-    const project = await addProject(booted, "repo-late", {
-      "global:supported": true,
-      "global:lifecycle": true,
-    });
-    const off = await addProject(booted, "repo-late-off");
+    const put = await booted.projects.service().putProjectSettings(
+      project.id,
+      ProjectSettingsSchema.parse({
+        name: "repo-late",
+        baseBranch: "main",
+        extensions: { "global:supported": true, "global:lifecycle": true },
+      }),
+    );
+    expect(put.kind).toBe("ok");
 
     const listed = ListExtensionsResponseSchema.parse(
       (await callApi(booted, "GET", `/projects/${project.id}/extensions`)).json,
@@ -239,9 +254,10 @@ describe("GET /projects/:id/extensions", () => {
 describe("runs with pi extensions", () => {
   it("an enabled extension's tool and guard run; a thread with it off gets 'not available' (AC-E1)", async () => {
     await installGlobal("supported.js");
-    const booted = await boot();
-    const on = await addProject(booted, "repo-on", { "global:supported": true });
-    const off = await addProject(booted, "repo-off");
+    const first = await boot();
+    const on = await addProject(first, "repo-on", { "global:supported": true });
+    const off = await addProject(first, "repo-off");
+    const booted = await restart(first);
 
     const onThread = await createRoot(booted, on);
     provider.enqueue(
@@ -286,10 +302,45 @@ describe("runs with pi extensions", () => {
     );
   });
 
+  it("sends no tool of a disabled extension, and keeps canopy's own tools (read once)", async () => {
+    for (const fixture of ["supported.js", "partial.js", "shadow.js"]) {
+      await installGlobal(fixture);
+    }
+    const first = await boot();
+    // `supported` and `shadow` are on in one project; `partial` is on nowhere.
+    const project = await addProject(first, "repo-tools", {
+      "global:supported": true,
+      "global:shadow": true,
+    });
+    const off = await addProject(first, "repo-tools-off");
+    const booted = await restart(first);
+
+    // A thread in a project with none of them switched on still sees only the loaded ones.
+    for (const target of [project, off]) {
+      const threadId = await createRoot(booted, target);
+      provider.enqueue(answer("ok"));
+      await booted.runs.send(threadId, {
+        mode: "discuss",
+        requestId: nextRequestId(),
+        text: "hi",
+      });
+      await vi.waitFor(() => expect(provider.pending()).toBe(0));
+      await waitIdle(booted, threadId);
+    }
+    expect(provider.requests).toHaveLength(2);
+    for (const request of provider.requests) {
+      expect(request.toolNames).toContain("fixture_count");
+      expect(request.toolNames).toContain("web_search");
+      expect(request.toolNames).not.toContain("fixture_partial");
+      expect(request.toolNames.filter((name) => name === "read")).toHaveLength(1);
+    }
+  });
+
   it("posts a canopy.notice when an extension's hook throws (FR-E10)", async () => {
     await installGlobal("throws.js");
-    const booted = await boot();
-    const project = await addProject(booted, "repo-throws", { "global:throws": true });
+    const first = await boot();
+    const project = await addProject(first, "repo-throws", { "global:throws": true });
+    const booted = await restart(first);
     const threadId = await createRoot(booted, project);
     provider.enqueue(callTools(toolCall("read", { path: "README.md" }, "r-1")), answer("ok"));
     await booted.runs.send(threadId, { mode: "discuss", requestId: nextRequestId(), text: "go" });
@@ -326,8 +377,9 @@ describe("runs with pi extensions", () => {
     const target = join(home, ".pi", "agent", "extensions");
     await mkdir(target, { recursive: true });
     await copyFile(LIFECYCLE_FIXTURE, join(target, "lifecycle.js"));
-    const booted = await boot();
-    const project = await addProject(booted, "repo-abort", { "global:lifecycle": true });
+    const first = await boot();
+    const project = await addProject(first, "repo-abort", { "global:lifecycle": true });
+    const booted = await restart(first);
     const threadId = await createRoot(booted, project);
     provider.enqueue(async () => {
       await new Promise((resolve) => setTimeout(resolve, 300));

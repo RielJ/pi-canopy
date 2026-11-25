@@ -35,6 +35,11 @@ const LIFECYCLE: ExtensionRef = {
   path: join(import.meta.dirname, "fixtures", "lifecycle.js"),
 };
 
+const SHADOW: ExtensionRef = {
+  id: "shadow",
+  path: join(import.meta.dirname, "..", "testing", "fixtures", "shadow.js"),
+};
+
 const SLOW_SHUTDOWN: ExtensionRef = {
   id: "slow-shutdown",
   path: join(import.meta.dirname, "fixtures", "slow-shutdown.js"),
@@ -65,18 +70,28 @@ type Setup = {
   readonly instances: ExtensionInstances;
   readonly provider: ScriptedProvider;
   readonly harness: Harness;
+  /** Every line, as `level: text`. */
   readonly logs: string[];
 };
 
 async function setup(
   enabledFor: (threadId: string) => readonly ExtensionRef[],
   idleMs?: number,
+  more: {
+    readonly catalog?: readonly ExtensionRef[];
+    readonly reservedToolNames?: ReadonlySet<string>;
+  } = {},
 ): Promise<Setup> {
   const logs: string[] = [];
   const instances = await createExtensionInstances({
-    catalog: [SUPPORTED, LIFECYCLE],
+    catalog: more.catalog ?? [SUPPORTED, LIFECYCLE],
+    ...(more.reservedToolNames === undefined ? {} : { reservedToolNames: more.reservedToolNames }),
     enabledFor: (threadId): ThreadExtensions => ({ cwd: dir, extensions: enabledFor(threadId) }),
-    log: (line) => logs.push(line),
+    log: {
+      info: (line) => logs.push(`info: ${line}`),
+      warn: (line) => logs.push(`warn: ${line}`),
+      debug: (line) => logs.push(`debug: ${line}`),
+    },
     postSystemEntry: () => undefined,
     ...(idleMs === undefined ? {} : { idleMs }),
   });
@@ -264,6 +279,34 @@ describe("createExtensionInstances", () => {
       "shutdown count=0",
     ]);
     expect(await s.instances.forThread(a.id)).toBeUndefined();
+  });
+
+  it("never registers a tool canopy provides: read stays, web_search is dispatched, the drop is logged", async () => {
+    const s = await setup(() => [SHADOW], undefined, {
+      catalog: [SHADOW],
+      reservedToolNames: new Set(["read"]),
+    });
+    const a = await thread(s);
+
+    await run(s, a, ["web_search"]);
+
+    expect(await results(a)).toEqual(["extension web_search"]);
+    expect((s.instances.extension.tools ?? []).map((tool) => tool.name)).toEqual(["web_search"]);
+    expect(s.logs.filter((line) => line.includes("canopy provides"))).toEqual([
+      "info: extension shadow: tool read not loaded: canopy provides read",
+    ]);
+  });
+
+  it("logs one info line per loaded extension and no skipped line above debug", async () => {
+    const s = await setup(() => [SHADOW], undefined, { catalog: [SHADOW] });
+
+    expect(s.logs.filter((line) => line.includes("loaded"))).toEqual([
+      "info: extension shadow: loaded, 2 tools, 2 CLI-only calls skipped (on(session_before_compact), registerCommand(deploy))",
+    ]);
+    const skipped = s.logs.filter((line) => line.includes("skipped"));
+    expect(
+      skipped.filter((line) => !line.startsWith("debug: ") && !line.includes("loaded")),
+    ).toEqual([]);
   });
 
   it("re-reads the enabled set on the next run and rebuilds the instance when it changed", async () => {

@@ -67,10 +67,17 @@ export type AdaptExtensionInput = {
   /** The thread's worktree (or repo path): `ctx.cwd` for handlers and tools. */
   readonly cwd: string;
   readonly log: (line: string) => void;
+  /**
+   * Where "skipped (not supported on the server)" lines go: one per skipped API, so debug level.
+   * Default: `log`.
+   */
+  readonly debug?: (line: string) => void;
   readonly postSystemEntry: PostSystemEntry;
 };
 
 export type AdaptedExtension = {
+  /** The CLI-only registrations this extension makes that the server skips (FR-E6), in order. */
+  readonly skippedRegistrations: readonly string[];
   /** Tools, hooks and the section as one pi-durable extension, for `registry.install()`. */
   readonly extension: Extension;
   readonly tools: readonly ToolRegistration[];
@@ -180,8 +187,9 @@ function sectionKey(extensionId: string): string {
 
 export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   const { extension: pi, extensionId, cwd, log, postSystemEntry } = input;
-  const skip: SkipLog = createSkipLog({ extensionId, log });
-  for (const api of classify([pi]).skipped) skip(api);
+  const skip: SkipLog = createSkipLog({ extensionId, log: input.debug ?? log });
+  const skippedRegistrations = classify([pi]).skipped;
+  for (const api of skippedRegistrations) skip(api);
 
   const ownTools = new Set(pi.tools.keys());
   const disabledIn = new Set<ConversationId>();
@@ -445,6 +453,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   }
 
   return {
+    skippedRegistrations,
     extension: defineExtension({ name: extensionId, tools, hooks, sections }),
     tools,
     hooks,
