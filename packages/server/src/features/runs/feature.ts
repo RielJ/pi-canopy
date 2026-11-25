@@ -32,6 +32,7 @@
  * Routes: `POST /threads/:id/messages`, `POST /threads/:id/abort` (spec §5.4), and
  * `POST /threads/:id/retry` (§Error handling: Retry on a failed model turn).
  */
+import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -48,6 +49,7 @@ import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/build/queue";
 import type { ModelConfig } from "@/features/models/model-config";
+import { defaultModelsPaths } from "@/features/models/paths";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
@@ -79,6 +81,9 @@ import type { RunParticipant } from "./run-snapshots";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
+import type { OutsideAccess } from "./tools/outside-paths";
+import { grantedDirs } from "./outside-reads/grants";
+import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
@@ -160,6 +165,15 @@ export type RunsFeatureOptions = {
   readonly projectOf?: ProjectOf;
   /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
   readonly integration?: () => AgentResolveIntegration;
+  /**
+   * Outside reads (discuss tools on `/` and `~/` paths): the home `~` expands to (default
+   * `os.homedir()`) and the paths never readable besides the built-in deny-list (default: config
+   * dir, data dir, and the pi CLI `auth.json`, as the files feature protects).
+   */
+  readonly outsideReads?: {
+    readonly home?: string;
+    readonly protectedPaths?: readonly string[];
+  };
 };
 
 const NO_COMMANDS: RunAllowlist = { commands: [] };
@@ -238,6 +252,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
   let piExtensions: RunExtensions | undefined;
   let dataDir = "";
+  // Set by `harness` from the server paths.
+  let protectedPaths: readonly string[] = [];
 
   // Roots store `baseSha` short (`git rev-parse --short`); the tools need the full id. A root's
   // repo never changes, so each lookup runs git once.
@@ -282,6 +298,22 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     };
   }
 
+  async function resolveOutside({
+    conversationId,
+  }: {
+    conversationId: number;
+  }): Promise<OutsideAccess | undefined> {
+    const projection = await projectionReady;
+    await projection.ready();
+    const thread = projection.thread(String(conversationId));
+    if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
+    return {
+      home: options.outsideReads?.home ?? homedir(),
+      protectedPaths,
+      grants: grantedDirs(thread.doc),
+    };
+  }
+
   return {
     name: "runs",
     send(threadId, input) {
@@ -309,8 +341,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         options.cavemanMode ??
         (await loadCavemanMode(options.cavemanConfigPath ?? defaultCavemanConfigPath()));
       const economy = createContextEconomy({ dataDir: paths.dataDir, mode });
+      protectedPaths = options.outsideReads?.protectedPaths ?? [
+        paths.configDir,
+        paths.dataDir,
+        defaultModelsPaths().authJson,
+      ];
       const discussTools = createDiscussTools({
         resolveTarget,
+        resolveOutside,
         worktrees: createScratchWorktrees({ dataDir: paths.dataDir }),
       });
       const graph = threadGraphFromProjection(() => options.threads.projection());
@@ -433,6 +471,15 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
       };
+      registerOutsideReadRoute({
+        api,
+        harness,
+        projection,
+        send: sendWith,
+        failure,
+        invalid: badRequest,
+        context,
+      });
       const stop: RunsFeature["stop"] = async (threadId) => {
         // A queued build is cancelled first (W7.2), so its slot cannot start it mid-abort.
         const cancelled = await buildRuns.cancel(threadId);

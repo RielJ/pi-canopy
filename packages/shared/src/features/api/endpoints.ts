@@ -825,6 +825,36 @@ export type AbortRequest = z.infer<typeof AbortRequestSchema>;
 export const RetryRequestSchema = z.object({ requestId: RequestIdSchema });
 export type RetryRequest = z.infer<typeof RetryRequestSchema>;
 
+/** `details.kind` of a discuss tool result that asks the user to allow reading a folder. */
+export const OUTSIDE_READ_REQUEST_KIND = "outside-read-request";
+
+/**
+ * `details` of that tool result (`read`, `ls`, `grep`, `run`): the path the model asked for, as
+ * written, and the real folder a grant would cover.
+ */
+export const OutsideReadRequestDetailsSchema = z.object({
+  kind: z.literal(OUTSIDE_READ_REQUEST_KIND),
+  path: z.string(),
+  dir: z.string().startsWith("/"),
+});
+export type OutsideReadRequestDetails = z.infer<typeof OutsideReadRequestDetailsSchema>;
+
+export const OutsideReadDecisionSchema = z.enum(["allow", "deny"]);
+export type OutsideReadDecision = z.infer<typeof OutsideReadDecisionSchema>;
+
+/**
+ * POST /threads/:id/outside-reads: answer an outside-read request card. `allow` adds `dir` to the
+ * thread's `outsideReadGrants` (idempotent per folder), then sends `Allowed reading <dir>.`; `deny`
+ * only sends `Denied reading <dir>.`. The message goes through the send-message path, so
+ * `requestId` makes a replay a no-op. Secret paths stay refused whatever is granted.
+ */
+export const DecideOutsideReadRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  dir: z.string().startsWith("/"),
+  decision: OutsideReadDecisionSchema,
+});
+export type DecideOutsideReadRequest = z.infer<typeof DecideOutsideReadRequestSchema>;
+
 /** DELETE /threads/:id. `confirm` must equal the thread title. Hides the subtree (§12.1). */
 export const DeleteThreadRequestSchema = z.object({
   requestId: RequestIdSchema,
@@ -1089,6 +1119,14 @@ export const apiRoutes = {
     path: "/threads/:id/retry",
     params: ThreadParamsSchema,
     body: RetryRequestSchema,
+    response: AckResponseSchema,
+  },
+  decideOutsideRead: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/outside-reads",
+    params: ThreadParamsSchema,
+    body: DecideOutsideReadRequestSchema,
     response: AckResponseSchema,
   },
   deleteThread: {

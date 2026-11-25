@@ -1,8 +1,8 @@
 import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CommitSha } from "./git-tree";
-import { OUTSIDE_READ_REQUEST_KIND } from "./outside-paths";
 import { createReadTools } from "./read-tools";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 import { openToolHarness, resultText, type ToolHarness } from "./testing/tool-harness";

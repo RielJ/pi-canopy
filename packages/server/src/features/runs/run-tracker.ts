@@ -29,6 +29,7 @@ import {
   LiveDoc,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
+import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -69,9 +70,16 @@ export function runFromLive(value: unknown): Pick<RunState, "run" | "lastRunFail
   return { run: run === undefined ? "idle" : "active", lastRunFailure: failure };
 }
 
+const OutsideReadKindSchema = z.object({ kind: z.literal(OUTSIDE_READ_REQUEST_KIND) });
+
+function isOutsideReadRequest(details: unknown): boolean {
+  return OutsideReadKindSchema.safeParse(details).success;
+}
+
 /**
  * Pure: `needsYou` after one more transcript entry (§12.3). User input clears it, whatever kind it
- * was placed as (`pi.user`, or `canopy.synthesis` for a fork's synthesis); an `ask_user` result sets
+ * was placed as (`pi.user`, or `canopy.synthesis` for a fork's synthesis); an `ask_user` result or
+ * an outside-read request (a discuss tool asking to read a folder outside the repo) sets
  * `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it.
  */
 export function needsYouAfter(
@@ -82,7 +90,8 @@ export function needsYouAfter(
   const message = entry.model?.[0];
   if (message?.role === "user") return null;
   if (entry.kind === ToolResultEntry.kind) {
-    return message?.role === "toolResult" && message.toolName === ASK_USER_TOOL_NAME
+    if (message?.role !== "toolResult") return current;
+    return message.toolName === ASK_USER_TOOL_NAME || isOutsideReadRequest(message.details)
       ? "ask_user"
       : current;
   }

@@ -6,19 +6,9 @@
  */
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
 import { isSecretPath } from "@/features/files/secret-files";
 import { isWithin } from "./paths";
-
-/** `details.kind` of a tool result that asks the user to allow reading a folder. */
-export const OUTSIDE_READ_REQUEST_KIND = "outside-read-request";
-
-export type OutsideReadRequest = {
-  readonly kind: typeof OUTSIDE_READ_REQUEST_KIND;
-  /** The path the model asked for, as written. */
-  readonly path: string;
-  /** The real folder a grant would cover. */
-  readonly dir: string;
-};
 
 /** What a discuss tool needs to decide on outside paths for one thread. */
 export type OutsideAccess = {
@@ -86,7 +76,7 @@ export function deniedReason(path: string, deny: DenyList): string | undefined {
 
 export type OutsideResolution =
   | { readonly kind: "refused"; readonly reason: string }
-  | ({ readonly kind: "request" } & Omit<OutsideReadRequest, "kind">)
+  | ({ readonly kind: "request" } & Omit<OutsideReadRequestDetails, "kind">)
   | { readonly kind: "allowed"; readonly path: string; readonly isDirectory: boolean };
 
 /**

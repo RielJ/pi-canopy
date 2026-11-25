@@ -1,4 +1,7 @@
+import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
 import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
+import type { JsonValue } from "@earendil-works/chord/json";
+import { ToolResultEntry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { completingFrom, completionFailuresFrom, needsYouAfter } from "./run-tracker";
 
@@ -34,5 +37,30 @@ describe("needsYouAfter (§12.3)", () => {
   it("clears on any placed input, the synthesis entry included", () => {
     expect(needsYouAfter("ask_user", input("pi.user"), "ask_user")).toBeNull();
     expect(needsYouAfter("turn_finished", input(SYNTHESIS_ENTRY_KIND), "text")).toBeNull();
+  });
+
+  const toolResult = (toolName: string, details: JsonValue) => ({
+    kind: ToolResultEntry.kind,
+    model: [
+      {
+        role: "toolResult" as const,
+        toolCallId: "call-1",
+        toolName,
+        content: [],
+        details,
+        isError: false,
+        timestamp: 1,
+      },
+    ],
+  });
+
+  it("sets ask_user for an outside-read request, whichever tool asked", () => {
+    const details = { kind: OUTSIDE_READ_REQUEST_KIND, path: "~/x/a.ts", dir: "/h/x" };
+    expect(needsYouAfter(null, toolResult("read", details), "ask_user")).toBe("ask_user");
+    expect(needsYouAfter(null, toolResult("run", details), "text")).toBe("ask_user");
+  });
+
+  it("keeps the state for other tool results", () => {
+    expect(needsYouAfter(null, toolResult("read", { truncated: false }), "ask_user")).toBeNull();
   });
 });

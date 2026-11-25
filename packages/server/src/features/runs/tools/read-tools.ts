@@ -19,6 +19,10 @@ import {
   MAX_IMAGE_BYTES,
   type ImageMimeType,
 } from "@pi-canopy/shared/api/image-attachment";
+import {
+  OUTSIDE_READ_REQUEST_KIND,
+  type OutsideReadRequestDetails,
+} from "@pi-canopy/shared/api/endpoints";
 import { z } from "zod";
 import { entryAt, grepTree, listTree, readBlob, type GitTree, type TreeEntry } from "./git-tree";
 import { capture } from "./exec";
@@ -26,11 +30,9 @@ import {
   buildDenyList,
   deniedReason,
   isOutsidePath,
-  OUTSIDE_READ_REQUEST_KIND,
   outsideRequestText,
   resolveOutsidePath,
   type OutsideAccess,
-  type OutsideReadRequest,
 } from "./outside-paths";
 import { normalizeRepoPath } from "./paths";
 import { toolParameters } from "./schema";
@@ -68,7 +70,7 @@ export type ResolveOutsideAccess = (input: {
   readonly context: Context;
 }) => Promise<OutsideAccess | undefined>;
 
-type Output = ToolExecutionResult<{ readonly truncated: boolean } | OutsideReadRequest>;
+type Output = ToolExecutionResult<{ readonly truncated: boolean } | OutsideReadRequestDetails>;
 
 /** The result that asks the user to allow `dir`; `terminate` ends the run after this round. */
 export function outsideRequest(path: string, dir: string): Output {

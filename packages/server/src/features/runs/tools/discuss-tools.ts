@@ -10,7 +10,12 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolRegistration } from "@earendil-works/pi-durable";
 import type { RunAllowlist } from "./argv-policy";
 import type { CommitSha } from "./git-tree";
-import { createReadTools, DEFAULT_READ_LIMITS, type ReadLimits } from "./read-tools";
+import {
+  createReadTools,
+  DEFAULT_READ_LIMITS,
+  type ReadLimits,
+  type ResolveOutsideAccess,
+} from "./read-tools";
 import { createRunTool, DEFAULT_RUN_LIMITS, type RunLimits } from "./run-tool";
 import type { ScratchWorktrees } from "./scratch";
 
@@ -31,6 +36,8 @@ export type ResolveDiscussTarget = (input: {
 
 export function createDiscussTools(input: {
   readonly resolveTarget: ResolveDiscussTarget;
+  /** Home, protected paths and grants of the calling thread. Absent: outside paths are refused. */
+  readonly resolveOutside?: ResolveOutsideAccess;
   readonly worktrees: ScratchWorktrees;
   readonly readLimits?: ReadLimits;
   readonly runLimits?: RunLimits;
@@ -42,6 +49,7 @@ export function createDiscussTools(input: {
         ? undefined
         : { repoPath: target.repoPath, commit: target.commit };
     },
+    ...(input.resolveOutside === undefined ? {} : { resolveOutside: input.resolveOutside }),
     limits: input.readLimits ?? DEFAULT_READ_LIMITS,
   });
   const run = createRunTool({

@@ -132,6 +132,14 @@ export const ThreadDocSchema = z.object({
    * picks. Absent reads as `[]` (rows from before LF run without extensions).
    */
   extensions: z.array(ExtensionIdSchema).optional(),
+  /**
+   * Discuss threads: real folders outside the repo the user allowed the read tools and `run` to
+   * read (`POST /threads/:id/outside-reads`). One row per folder. Forks do not inherit them. Absent
+   * reads as `[]`.
+   */
+  outsideReadGrants: z
+    .array(z.object({ dir: z.string().min(1), grantedAt: z.number() }))
+    .optional(),
 });
 
 export type ThreadDoc = z.infer<typeof ThreadDocSchema>;
