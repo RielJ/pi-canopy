@@ -219,6 +219,22 @@ describe("headingsOf", () => {
     ]);
   });
 
+  it("counts a top-level paragraph that is only a short bold run as a heading below h6", () => {
+    const text = [
+      "Short answer: have the parent decide.",
+      "**What already exists** `driver-wake.ts`: a bold lead-in, not a title.",
+      "**Why blanket auto-complete is weak**",
+      "- **accept**",
+      "> **Quoted bold**",
+      "**Options:**",
+      `**${"Long emphasis ".repeat(8)}**`,
+    ].join("\n\n");
+    expect(headingsOf([text])).toEqual([
+      { level: 7, text: "Why blanket auto-complete is weak", index: 0 },
+      { level: 7, text: "Options", index: 1 },
+    ]);
+  });
+
   it("numbers headings across text parts in render order, nested ones included", () => {
     const headings = headingsOf(["# One\n\n> ## Quoted", "- ### In a list\n\n# Two"]);
     expect(headings.map(({ text, index }) => [text, index])).toEqual([
@@ -348,6 +364,33 @@ describe("outlineItems", () => {
       // The first line is the first heading, so it is listed once, as the reply's line.
       ["reply", 1, "Recommendation"],
       ["heading", 2, "Risks"],
+    ]);
+  });
+
+  it("nests bold titles one step under the deepest real heading, with no gap in depth", () => {
+    const mixed = assistantMessage({
+      content: [{ type: "text", text: "Intro\n\n# Plan\n\n**Why**\n\n### Detail\n\n**Risks**" }],
+    });
+    const bold = assistantMessage({
+      content: [
+        { type: "text", text: "Short answer.\n\n**Why it is weak**\n\n**Why the parent**" },
+      ],
+    });
+    const depths = outlineItems(
+      outlineOf(
+        toRows(itemsOf([userEntry(1, "q"), assistantEntry(2, mixed), assistantEntry(3, bold)])),
+      ),
+    ).map(({ depth, label }) => [depth, label]);
+    expect(depths).toEqual([
+      [0, "q"],
+      [1, "Intro"],
+      [2, "Plan"],
+      [4, "Why"],
+      [3, "Detail"],
+      [4, "Risks"],
+      [1, "Short answer."],
+      [2, "Why it is weak"],
+      [2, "Why the parent"],
     ]);
   });
 

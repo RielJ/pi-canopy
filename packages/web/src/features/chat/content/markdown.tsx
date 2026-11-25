@@ -6,12 +6,14 @@ import { parseThreadLinkTarget } from "@/features/thread-links/thread-link-targe
 import { Children, type ComponentProps } from "react";
 import {
   defaultComponents,
+  defaultRehypePlugins,
   defaultRemarkPlugins,
   Streamdown,
   type Components,
   type PluginConfig,
 } from "streamdown";
 import { codePlugin } from "@/lib/code-highlight/code-plugin";
+import { markBoldTitles } from "./bold-title";
 import { parkSkillRefs, SkillRefChip, skillRefName } from "./skill-ref";
 
 /** The code plugin also supplies the Shiki themes (streamdown asks `getThemes()`). */
@@ -35,6 +37,8 @@ function parkShortIdLinks(node: MdastNode): void {
 }
 
 const REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), () => parkShortIdLinks];
+/** Bold titles are marked after the sanitizer, which strips data attributes set earlier. */
+const REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), () => markBoldTitles];
 /** Typed text also shows its `/skill:name` references as chips (F26). */
 const TYPED_REMARK_PLUGINS = [...REMARK_PLUGINS, () => parkSkillRefs];
 
@@ -166,6 +170,7 @@ export function Markdown({
       parseIncompleteMarkdown={streaming}
       plugins={PLUGINS}
       remarkPlugins={typed ? TYPED_REMARK_PLUGINS : REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS}
       components={typed ? TYPED_COMPONENTS : MODEL_COMPONENTS}
       controls={{ code: { copy: true, download: false }, table: false, mermaid: false }}
       lineNumbers={false}

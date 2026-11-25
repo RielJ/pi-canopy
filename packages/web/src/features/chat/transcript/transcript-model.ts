@@ -17,6 +17,7 @@ import {
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { Lexer, type Token } from "marked";
+import { BOLD_TITLE_LEVEL, boldTitleLabel } from "../content/bold-title";
 import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
@@ -398,9 +399,36 @@ function plainText(tokens: readonly Token[]): string {
     .join("");
 }
 
-/** Headings in document order, including those nested in quotes and lists (they render too). */
-function collectHeadings(tokens: readonly Token[], into: Omit<Heading, "index">[]): void {
+/** A top-level paragraph that is one short bold run: its label, or undefined (`content/bold-title`). */
+function boldTitleOf(token: Token): string | undefined {
+  if (token.type !== "paragraph" || !("tokens" in token) || !Array.isArray(token.tokens)) {
+    return undefined;
+  }
+  const parts = token.tokens.filter(
+    (part: Token) => !(part.type === "text" && "text" in part && part.text.trim() === ""),
+  );
+  const only = parts.length === 1 ? parts[0] : undefined;
+  if (only?.type !== "strong" || !("tokens" in only) || !Array.isArray(only.tokens)) {
+    return undefined;
+  }
+  return boldTitleLabel(plainText(only.tokens));
+}
+
+/**
+ * Headings in document order, including those nested in quotes and lists (they render too). Bold
+ * titles count only at the top level, the one place the renderer marks them.
+ */
+function collectHeadings(
+  tokens: readonly Token[],
+  into: Omit<Heading, "index">[],
+  top = false,
+): void {
   for (const token of tokens) {
+    const title = top ? boldTitleOf(token) : undefined;
+    if (title !== undefined) {
+      into.push({ level: BOLD_TITLE_LEVEL, text: title });
+      continue;
+    }
     if (token.type === "heading" && "depth" in token && typeof token.depth === "number") {
       const text = plainText("tokens" in token && Array.isArray(token.tokens) ? token.tokens : [])
         .replaceAll(/\s+/g, " ")
@@ -421,7 +449,7 @@ function collectHeadings(tokens: readonly Token[], into: Omit<Heading, "index">[
 /** The headings of markdown `texts` (a message's text parts, each rendered on its own). */
 export function headingsOf(texts: readonly string[]): Heading[] {
   const found: Omit<Heading, "index">[] = [];
-  for (const text of texts) collectHeadings(Lexer.lex(text, { gfm: true }), found);
+  for (const text of texts) collectHeadings(Lexer.lex(text, { gfm: true }), found, true);
   return found.map((heading, index) => ({ ...heading, index }));
 }
 
@@ -554,7 +582,8 @@ export function outlineItems(entries: readonly OutlineEntry[]): OutlineItem[] {
     }
     items.push({ kind: "reply", id: key, key, row, label, depth: 1 });
     const listed = entry.labelIsHeading ? entry.headings.slice(1) : entry.headings;
-    const top = Math.min(...listed.map((heading) => heading.level));
+    // Depth follows the levels in use, so h1 then h3 (or a bold title, level 7) is one step.
+    const levels = [...new Set(listed.map((heading) => heading.level))].sort((a, b) => a - b);
     for (const heading of listed) {
       items.push({
         kind: "heading",
@@ -562,7 +591,7 @@ export function outlineItems(entries: readonly OutlineEntry[]): OutlineItem[] {
         key,
         row,
         label: heading.text,
-        depth: 2 + heading.level - top,
+        depth: 2 + levels.indexOf(heading.level),
         index: heading.index,
       });
     }

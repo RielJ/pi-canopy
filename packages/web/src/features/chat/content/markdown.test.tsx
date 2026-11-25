@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { MARKDOWN_HEADINGS } from "../transcript/scroll/transcript-nav";
 import { Markdown } from "./markdown";
 
 function withViewer(children: ReactNode) {
@@ -26,6 +27,24 @@ describe("Markdown", () => {
     const headerCells = [...container.querySelectorAll("thead tr > *")];
     expect(headerCells.map((cell) => cell.tagName)).toEqual(["TD", "TH", "TH"]);
     for (const th of container.querySelectorAll("th")) expect(th.textContent?.trim()).not.toBe("");
+  });
+
+  it("marks a bold-only title paragraph for the outline, in the same order the outline counts", async () => {
+    const { container } = render(
+      <Markdown
+        text={
+          "## Real\n\n**Bold lead** and more.\n\n**Why it is weak**\n\n- **accept**\n\n**Options:**"
+        }
+      />,
+    );
+    await screen.findByText("Why it is weak");
+    const marked = [...container.querySelectorAll("[data-outline-heading]")];
+    expect(marked.map((node) => [node.tagName, node.textContent])).toEqual([
+      ["P", "Why it is weak"],
+      ["P", "Options:"],
+    ]);
+    const counted = [...container.querySelectorAll(MARKDOWN_HEADINGS)];
+    expect(counted.map((node) => node.textContent)).toEqual(["Real", "Why it is weak", "Options:"]);
   });
 
   it("keeps a bare-text address as text in what the user typed", async () => {

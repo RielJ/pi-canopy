@@ -1,6 +1,7 @@
 import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
+import { BOLD_TITLE_ATTRIBUTE } from "../../content/bold-title";
 import { coveredTop, maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
@@ -37,7 +38,7 @@ export type TranscriptNav = {
  * A message's markdown headings, in the order the outline numbers them. Scoped to the markdown,
  * so a fork card's own heading in the same row is never counted.
  */
-export const MARKDOWN_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
+export const MARKDOWN_HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6", `p[${BOLD_TITLE_ATTRIBUTE}]`]
   .map((tag) => `.chat-markdown ${tag}`)
   .join(", ");
 
