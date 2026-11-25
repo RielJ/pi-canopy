@@ -14,7 +14,7 @@ import {
 /**
  * Sample transcripts for the dev mock (`just mock`), one per chat in `sampleData`. Between them they
  * show every row kind: markdown with headings, code, tables, nested lists and a blockquote
- * (`t-router`); user and tool-result images (`t-build-list`, `t-msw`); shell calls that exit 0
+ * (`t-router`); Filed task lines for `file_task` (`t-router`); user and tool-result images (`t-build-list`, `t-msw`); shell calls that exit 0
  * and 1 (`t-auth`); a running call with trimmed output and queued inputs (`t-docs-build`); a
  * compaction and a reset (`root-canopy`, `t-theme`); an errored reply (`t-msw`); and a long chat
  * for scrolling.
@@ -199,6 +199,56 @@ export function sampleTranscripts(): Record<string, unknown> {
           "Both spikes point to TanStack Router: React Router needs a wrapper per route for typed search params, and Wouter was dropped for nested layouts.",
         ),
       ]);
+      // Tracker spec FR-A5: a filed task (task-1 in `sampleTasks`) and a duplicate draw as Filed lines.
+      t.user("File the socket bug you hit while testing, so it does not get lost.");
+      t.assistant([
+        call("ft1", "file_task", {
+          title: "Sync socket drops after the phone resumes from sleep",
+          body: "Lock the phone for a minute, unlock it: the list stops updating until reload.",
+          kind: "bug",
+          tags: ["sync", "mobile"],
+        }),
+        call("ft2", "file_task", {
+          title: "Offline banner while the socket reconnects",
+          body: "Show that live updates paused.",
+          kind: "feature",
+        }),
+      ]);
+      t.result({
+        toolCallId: "ft1",
+        toolName: "file_task",
+        text: "Filed sync-socket-drops-on-resume.",
+        details: {
+          outcome: "filed",
+          task: {
+            id: "task-1",
+            slug: "sync-socket-drops-on-resume",
+            title: "Sync socket drops after the phone resumes from sleep",
+            kind: "bug",
+            state: "ready",
+            unblocks: 0,
+          },
+        },
+      });
+      t.result({
+        toolCallId: "ft2",
+        toolName: "file_task",
+        text: "duplicate: offline-banner matches. Take or link it, or call again with distinct.",
+        details: {
+          outcome: "duplicate",
+          matches: [
+            {
+              id: "task-2",
+              slug: "offline-banner",
+              title: "Show an offline banner while the socket reconnects",
+              kind: "feature",
+              state: "waiting",
+              unblocks: 0,
+            },
+          ],
+        },
+      });
+      t.assistant([text("Filed it. The offline banner was already on the Tracker.")]);
     }),
     "t-auth": transcript((t) => {
       t.user("Wire cookie sessions with better-auth one-time tokens.");

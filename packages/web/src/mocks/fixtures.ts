@@ -1,6 +1,8 @@
 import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { MockForkGroup } from "./fork-mock";
+import { MOCK_PROJECT_ID } from "./projects-mock";
 import { sampleTranscripts } from "./sample-transcripts";
 import { statusGallery } from "./status-gallery";
 
@@ -38,6 +40,7 @@ export function sampleData(now: number): {
   threadViews: Record<string, unknown>;
   forkGroups: MockForkGroup[];
   summaries: Record<string, string>;
+  tasks: Task[];
 } {
   const rootId = "root-canopy";
   const docsId = "root-docs";
@@ -218,5 +221,90 @@ export function sampleData(now: number): {
     summaries: {
       "t-theme": "Dark tokens live in index.css under .dark; body and muted text both pass AA.",
     },
+    tasks: sampleTasks(now),
   };
+}
+
+/**
+ * Tracker tasks for the dev mock (tracker spec FR-T1): every derived state (ready, taken, waiting,
+ * done, dropped), all three kinds, one task that blocks two others and one worst-case long title.
+ */
+export function sampleTasks(now: number): Task[] {
+  const task = (item: Pick<Task, "id" | "slug" | "title" | "kind"> & Partial<Task>): Task => ({
+    projectId: MOCK_PROJECT_ID,
+    body: "",
+    tags: [],
+    blockedBy: [],
+    takenBy: null,
+    threads: [],
+    closed: null,
+    filedBy: { kind: "user" },
+    createdAt: now - DAY,
+    updatedAt: now - DAY,
+    ...item,
+  });
+  return [
+    // Ready, and blocks two others (unblocks 2).
+    task({
+      id: "task-1",
+      slug: "sync-socket-drops-on-resume",
+      title: "Sync socket drops after the phone resumes from sleep",
+      kind: "bug",
+      body: "Lock the phone for a minute, unlock it: the list stops updating until reload.",
+      tags: ["sync", "mobile"],
+      filedBy: { kind: "thread", threadId: "t-router" },
+      createdAt: now - 2 * DAY,
+      updatedAt: now - 2 * DAY,
+    }),
+    // Waiting on task-1.
+    task({
+      id: "task-2",
+      slug: "offline-banner",
+      title: "Show an offline banner while the socket reconnects",
+      kind: "feature",
+      tags: ["sync"],
+      blockedBy: ["task-1"],
+    }),
+    // Waiting on task-1, with the long worst-case title.
+    task({
+      id: "task-3",
+      slug: "should-reconnect-replay-every-missed-patch",
+      // 119 characters, one under MAX_TASK_TITLE_LENGTH.
+      title:
+        "Should a reconnect replay every patch the client missed, or send one reset frame per topic even if it resends all rows?",
+      kind: "question",
+      blockedBy: ["task-1"],
+      filedBy: { kind: "thread", threadId: "t-auth" },
+    }),
+    // Taken by a live thread.
+    task({
+      id: "task-4",
+      slug: "cookie-refresh-race",
+      title: "Two tabs refresh the session cookie at once and one logs out",
+      kind: "bug",
+      tags: ["auth"],
+      takenBy: "t-auth",
+      threads: ["t-auth"],
+      updatedAt: now - 25 * MINUTE,
+    }),
+    // Done.
+    task({
+      id: "task-5",
+      slug: "dark-theme-tokens",
+      title: "Dark theme tokens for the chat surfaces",
+      kind: "feature",
+      threads: ["t-theme"],
+      closed: "done",
+      updatedAt: now - 5 * HOUR,
+    }),
+    // Dropped.
+    task({
+      id: "task-6",
+      slug: "which-router",
+      title: "Which router: TanStack or React Router?",
+      kind: "question",
+      closed: "dropped",
+      updatedAt: now - 3 * HOUR,
+    }),
+  ];
 }

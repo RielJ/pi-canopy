@@ -19,7 +19,14 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import { tagHandlers, withTags, type TagAction } from "./tags-mock";
+import {
+  createTasksMock,
+  tasksMockState,
+  tasksResetMessage,
+  type TasksMockState,
+} from "./tasks-mock";
 import {
   cancelQueuedBuild,
   enqueueBuild,
@@ -107,6 +114,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   nextPlanRows?: NextRow[];
   /** Plan cards by thread id, pushed as `thread.plans` on subscribe and by `pushPlans`. */
   threadPlans?: Record<string, PlanView[]>;
+  /** Every project's tasks (tracker spec FR-T1), served by `./tasks-mock`. */
+  tasks?: Task[];
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -153,6 +162,8 @@ export interface MockSocket {
   graphTopics: Set<string>;
   /** Subscribed to the `projects` topic (FR-P5). */
   projectsTopic: boolean;
+  /** Project ids whose `tasks` topic this connection is subscribed to (tracker FR-R11). */
+  tasksTopics: Set<string>;
   send(message: unknown): void;
   close(code: number, reason?: string): void;
 }
@@ -163,7 +174,8 @@ export interface MockApi {
   startQueuedBuild(threadId: string): void;
   state: ForkMockState &
     ProjectsMockState &
-    LineageMockState & {
+    LineageMockState &
+    TasksMockState & {
       signedIn: boolean;
       oneTimeTokens: Set<string>;
       roots: RootSummary[];
@@ -206,6 +218,8 @@ export interface MockApi {
   pushPlans(threadId: string): void;
   /** Push `projects.needsYou` to the `projects` topic, as the server does when a count changes. */
   pushProjectsNeedsYou(): void;
+  /** `threadId` takes a task (FR-T3), or the refusal (`task_taken`, `not_found`) the server sends. */
+  takeTask: ReturnType<typeof createTasksMock>["take"];
 }
 
 const MOCK_SESSION: MockSession = {
@@ -273,6 +287,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     summaries: { ...options.summaries },
     pulls: [],
     ...projectsMockState(options),
+    ...tasksMockState(options),
   };
   if (options.managedInstalls === true) addManagedFixtures(state.settings);
   const rootProjects = options.rootProjects ?? MOCK_ROOT_PROJECTS;
@@ -367,6 +382,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     if (rootId !== undefined) pushRootGraph(rootId);
   };
 
+  const tasks = createTasksMock({
+    state,
+    wait,
+    push: (message) =>
+      state.sockets
+        .filter((s) => s.tasksTopics.has(message.projectId))
+        .forEach((s) => s.send(message)),
+  });
+
   const handlers: AnyHandler[] = [
     // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.
     sync.addEventListener("connection", ({ client }) => {
@@ -379,6 +403,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         subscribed: new Set(),
         graphTopics: new Set(),
         projectsTopic: false,
+        tasksTopics: new Set(),
         send: (message) => client.send(JSON.stringify(message)),
         close: (code, reason) => client.close(code, reason),
       };
@@ -387,6 +412,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         socket.subscribed.clear();
         socket.graphTopics.clear();
         socket.projectsTopic = false;
+        socket.tasksTopics.clear();
       });
       client.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
@@ -410,8 +436,16 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
           if (socket.projectsTopic) socket.send(projectsNeedsYouMessage());
           return;
         }
-        // Tracker spec FR-R11: the mock tasks topic lands with the mock task API (tasks-web).
-        if (subscription.topic === "tasks") return;
+        // Tracker spec FR-R11: a subscribe gets every task of the project as a `reset` patch.
+        if (subscription.topic === "tasks") {
+          if (type === "subscribe") {
+            socket.tasksTopics.add(subscription.projectId);
+            socket.send(tasksResetMessage(state, subscription.projectId));
+          } else {
+            socket.tasksTopics.delete(subscription.projectId);
+          }
+          return;
+        }
         if (type === "unsubscribe") {
           socket.subscribed.delete(subscription.id);
           return;
@@ -747,6 +781,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...featureRootsHandlers({ state, wait, onChanged: pushRootGraph }),
     ...installsAddHandlers(createInstallsAddMockState()),
     ...installsManageHandlers(createInstallsManageMockState(state.settings)),
+    // Tracker tasks (tracker spec FR-T*, FR-A5, FR-R10).
+    ...tasks.handlers,
   ];
 
   return {
@@ -756,6 +792,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pushNextRows,
     pushPlans,
     pushProjectsNeedsYou,
+    takeTask: tasks.take,
   };
 }
 
