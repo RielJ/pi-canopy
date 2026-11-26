@@ -216,6 +216,7 @@ function ChatBody({
             )}
           >
             <ChatDropzone
+              mode={mode}
               threadId={threadId}
               store={sync.store}
               projectId={params.projectId}
@@ -264,7 +265,8 @@ function ChatBody({
                 // On a phone Build and Done move into ⋯ (spec, Responsive).
                 trailing: (
                   <>
-                    <BuildButton className="hidden sm:inline-flex" />
+                    {/* On a build thread the primary button already builds. */}
+                    {mode === "build" ? null : <BuildButton className="hidden sm:inline-flex" />}
                     <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
                   </>
                 ),

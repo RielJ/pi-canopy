@@ -107,8 +107,29 @@ describe("composer Build (W7.1)", () => {
     const build = within(form).getByRole("button", { name: "Build" });
     await user.click(build);
     expect(build).toBeDisabled();
-    await waitFor(() => expect(build).toBeEnabled());
+    // Sent: the thread is in build mode, so the primary button builds and the extra Build goes.
+    await waitFor(() =>
+      expect(within(form).getByRole("button", { name: "Build" })).toHaveAttribute("type", "submit"),
+    );
+    expect(within(form).getAllByRole("button", { name: "Build" })).toHaveLength(1);
     expect(app.mock.state.sentMessages).toHaveLength(1);
+  });
+
+  it("on a build thread the primary button is Build, and sends with no mode so it keeps building", async () => {
+    const user = userEvent.setup();
+    const { app, form, textbox } = await openThread([thread(ROOT, { mode: "build" })]);
+    expect(within(form).queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    const build = within(form).getByRole("button", { name: "Build" });
+    expect(build).toHaveAttribute("type", "submit");
+
+    await user.type(textbox, "Continue{Enter}");
+    await waitFor(() => expect(app.mock.state.sentMessages).toHaveLength(1));
+    // No `mode`: the server runs it in the thread's mode (build).
+    expect(app.mock.state.sentMessages[0]).toEqual({
+      threadId: ROOT,
+      text: "Continue",
+      requestId: expect.any(String),
+    });
   });
 
   it("asks Start anyway on a waiting draft and keeps build mode on the resend", async () => {

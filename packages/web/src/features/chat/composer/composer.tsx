@@ -106,10 +106,16 @@ export function ChatDropzone({
   queued = false,
   placeholder = composerPlaceholder("discuss", "queued"),
   projectId,
+  mode = "discuss",
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  /**
+   * The thread's mode. A message sent with no mode runs in it, so on a build thread the primary
+   * button reads Build: the thread keeps building.
+   */
+  mode?: ThreadMode;
   /** FR-S6: the project whose enabled skills the `/` picker lists; no picker without one. */
   projectId?: string;
   /** W10.6: from the thread's mode and execution, e.g. `Build (queued)…`. */
@@ -162,6 +168,7 @@ export function ChatDropzone({
         queued={queued}
         placeholder={placeholder}
         projectId={projectId}
+        mode={mode}
       />
     </div>
   );
@@ -203,10 +210,12 @@ function Composer({
   queued,
   placeholder,
   projectId,
+  mode,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   draft: Draft;
+  mode: ThreadMode;
   placeholder: string;
   projectId: string | undefined;
   onPickImages: () => void;
@@ -238,6 +247,8 @@ function Composer({
   const showStart = startable && !running && !queued && !hasDraft && !send.isPending;
   // FR-22a: Stop, then Interrupt / Queue / Steer, then Send.
   const showBusyModes = running && showSend;
+  // A build thread keeps building: its plain send goes in build mode (the server's default).
+  const sendLabel = mode === "build" ? "Build" : "Send";
 
   const deliver = (input: SendInput) =>
     send.mutate(input, {
@@ -462,11 +473,19 @@ function Composer({
                   type="submit"
                   size="lg"
                   className={cn("px-3 pointer-coarse:h-10", send.isPending && "cursor-progress")}
-                  aria-label="Send"
+                  aria-label={sendLabel}
                   disabled={!canSend}
                 >
-                  {send.isPending && !building ? <Spinner /> : <ArrowUpIcon />}
-                  <span className={cn(showBusyModes && "sr-only @xl:not-sr-only")}>Send</span>
+                  {send.isPending && !building ? (
+                    <Spinner />
+                  ) : mode === "build" ? (
+                    <PlayIcon />
+                  ) : (
+                    <ArrowUpIcon />
+                  )}
+                  <span className={cn(showBusyModes && "sr-only @xl:not-sr-only")}>
+                    {sendLabel}
+                  </span>
                 </Button>
               ) : null}
               <ComposerActionsContext value={actions}>{slots.menu}</ComposerActionsContext>
