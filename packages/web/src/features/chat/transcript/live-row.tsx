@@ -1,59 +1,75 @@
 import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
-import { AssistantParts } from "./message-rows";
+import { AssistantParts, answerStart } from "./message-rows";
+import { railLine, Step, type RailEnds } from "./step";
 import { useLiveGeneration } from "../thread-context";
 import type { ToolResultMessage } from "./transcript-model";
 
 const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
 
+/** Ends of a rail that starts and stops in this row: the live row off any rail. */
+const OWN_RAIL: RailEnds = { start: true, end: true };
+
 /**
- * The run in flight: the partial answer as it streams, a retry notice, or a working indicator. It
- * is the only row that reads `pi.live.generation`, so a token re-renders this row alone.
- * `quiet` drops the visible "Working…" line: the running activity group above already shows a
- * spinner and the run's call count, and one spinner is enough. Screen readers still hear the status.
+ * The run in flight: its thinking and calls as the rail's last steps, then the text streaming at
+ * full width, where the answer will stay; a retry notice; or a working step. It is the only row
+ * that reads `pi.live.generation`, so a token re-renders this row alone. `quiet` hides the visible
+ * "Working…" step: the running activity group above already spins and counts the run's calls, and
+ * one spinner is enough. Screen readers still hear the status.
  */
-export function LiveRow({ quiet = false }: { quiet?: boolean }) {
+export function LiveRow({ quiet = false, rail = OWN_RAIL }: { quiet?: boolean; rail?: RailEnds }) {
   const generation = useLiveGeneration();
   const content = generation?.message?.content ?? [];
   const retry = generation?.retry;
-  const streamingText = content.some((part) => part.type === "text" && part.text !== "");
+  const split = answerStart(content);
+  const streamingText = split < content.length;
 
-  // Nothing generated yet (a tool runs, or the request is in flight): a status line, not an
-  // empty reply card.
+  const working = quiet ? (
+    <p className="sr-only" role="status" aria-busy="true">
+      Working…
+    </p>
+  ) : (
+    <Step icon={<Spinner />} role="status" aria-busy="true">
+      <p className="flex min-h-8 items-center text-sm text-muted-foreground">Working…</p>
+    </Step>
+  );
+
+  // Nothing generated yet (a tool runs, or the request is in flight): the working step alone.
   if (content.length === 0 && retry === undefined) {
-    if (quiet) {
-      return (
-        <p className="sr-only" data-role="assistant" role="status" aria-busy="true">
-          Working…
-        </p>
-      );
-    }
     return (
-      <p
-        className="flex items-center gap-2 px-1 text-xs text-muted-foreground"
-        data-role="assistant"
-        role="status"
-        aria-busy="true"
-      >
-        <Spinner className="size-3.5" />
-        Working…
-      </p>
+      <div className={quiet ? undefined : railLine(rail, "none")} data-role="assistant">
+        {working}
+      </div>
     );
   }
 
   return (
     <article className="flex min-w-0 flex-col gap-3" data-role="assistant" aria-busy="true">
-      <AssistantParts content={content} results={NO_RESULTS} streaming />
+      {split === 0 && streamingText ? null : (
+        <div className={railLine(rail, "none")}>
+          <AssistantParts
+            content={content.slice(0, split)}
+            results={NO_RESULTS}
+            layout="steps"
+            streaming
+            running
+          />
+          {streamingText ? null : working}
+        </div>
+      )}
+      {streamingText ? (
+        <AssistantParts
+          content={content.slice(split)}
+          results={NO_RESULTS}
+          layout="answer"
+          streaming
+          running
+        />
+      ) : null}
       {retry === undefined ? null : (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
           <RotateCwIcon aria-hidden className="size-3.5" />
           Retrying after an error (attempt {(generation?.attempt ?? 0) + 1}): {retry.error}
-        </p>
-      )}
-      {streamingText || quiet ? null : (
-        <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-          <Spinner className="size-3.5" />
-          Working…
         </p>
       )}
     </article>

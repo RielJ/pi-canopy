@@ -69,7 +69,7 @@ async function renderCall(details: Details, tasks: readonly Task[] = [...sampleT
     path: "/p/$projectId",
     component: () => (
       <ThreadStoreContext value={createThreadSync("t1").store}>
-        <AssistantParts
+        <AssistantParts layout="answer"
           content={[
             {
               type: "toolCall",

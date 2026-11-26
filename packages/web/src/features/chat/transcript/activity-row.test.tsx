@@ -61,9 +61,10 @@ describe("activity row (FR-30a)", () => {
 
     const button = activityButton();
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByTestId("activity-summary")).toHaveTextContent(
-      "Explored 4 files · src/file-0.ts, src/file-1.ts +2",
-    );
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent(/^Explored 4 files$/);
+    // Its targets show as chips, by file name.
+    expect(screen.getByText("file-0.ts")).toBeInTheDocument();
+    expect(screen.getByText("file-3.ts")).toBeInTheDocument();
     expect(screen.queryByText("src/file-3.ts")).not.toBeInTheDocument();
 
     await userEvent.click(button);
@@ -95,14 +96,15 @@ describe("activity row (FR-30a)", () => {
     expect(screen.getByText("src/a.ts")).toBeInTheDocument();
   });
 
-  it("stays expanded while a fifth call joins, and counts the run's calls", async () => {
+  it("stays open while the run goes on, counts its calls, and folds when the run ends", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(view(reads(4), LIVE));
     await renderTranscript(sync);
     expect(screen.getByText("4 tool calls")).toBeInTheDocument();
     // One spinner: the running group's. "Working…" stays for screen readers only.
     expect(screen.getByText("Working…")).toHaveClass("sr-only");
-    await userEvent.click(activityButton());
+    // Open by itself while its run is in flight.
+    expect(activityButton()).toHaveAttribute("aria-expanded", "true");
 
     act(() => sync.applyValue(view(reads(5), LIVE)));
 
@@ -111,16 +113,34 @@ describe("activity row (FR-30a)", () => {
     expect(screen.getByText("src/file-4.ts")).toBeInTheDocument();
     expect(screen.getByText("5 tool calls")).toBeInTheDocument();
 
-    // The run ended: no running count.
+    // The run ended: no running count, and the group folds.
     act(() => sync.applyValue(view(reads(5))));
     expect(screen.queryByText("5 tool calls")).not.toBeInTheDocument();
+    expect(activityButton()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows Working… when the run's last row is not a group", async () => {
+  it("keeps a group the user closed closed while its run goes on", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(view(reads(4), LIVE));
+    await renderTranscript(sync);
+    await userEvent.click(activityButton());
+    act(() => sync.applyValue(view(reads(5), LIVE)));
+    expect(activityButton()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows Working… when nothing above it spins", async () => {
+    const sync = createThreadSync("t1");
+    const note = assistantMessage({ content: [{ type: "text", text: "Let me check." }] });
+    sync.applyValue(view([assistantEntry(2, note)], LIVE));
+    await renderTranscript(sync);
+    expect(screen.getByText("Working…")).not.toHaveClass("sr-only");
+  });
+
+  it("keeps Working… for screen readers only under a call that is still running", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(view(reads(1), LIVE));
     await renderTranscript(sync);
-    expect(screen.getByText("Working…")).not.toHaveClass("sr-only");
+    expect(screen.getByText("Working…")).toHaveClass("sr-only");
   });
 
   it("puts a Worked for line above a turn's answer, and none on a turn without tools", async () => {

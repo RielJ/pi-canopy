@@ -5,8 +5,11 @@ import {
   CircleAlertIcon,
   ChevronRightIcon,
   ClockIcon,
+  DotIcon,
   FileWarningIcon,
   GitMergeIcon,
+  LightbulbIcon,
+  MessageSquareTextIcon,
   PuzzleIcon,
   RepeatIcon,
   RotateCcwIcon,
@@ -14,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Fragment, memo, type ReactNode } from "react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { InlineImages } from "../content/inline-images";
 import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
@@ -29,6 +32,9 @@ import { AskUserQuestion } from "../ask-user/ask-user";
 import { askedArgs } from "../ask-user/ask-user-answers";
 import { OutsideReadCard } from "../outside-read/outside-read-card";
 import { outsideReadRequest } from "../outside-read/outside-read";
+import { railLine, Step, STEP_GRID, StepIcon, type RailEnds } from "./step";
+import type { TurnWork } from "./turn-work";
+import { WorkedDivider } from "./worked-divider";
 import {
   formatCount,
   formatTokens,
@@ -60,98 +66,148 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
 });
 
 /**
- * FR-30a: a thinking block, collapsed to its title (its first bold line or heading) and how long
- * the response took. Durable keeps no timing per block, so the time is the whole response's.
- * Expanded, the rest of the text renders as muted markdown; the title line is not repeated.
- * `live` thinking (the reply still streaming) starts open, so the reader sees what is being
- * drafted; the finished reply replaces the live row and its thinking starts collapsed.
+ * FR-30a: a thinking block as a step on the rail: "Thought for 8s" (or its title, the first bold
+ * line or heading, and the time), opening to the rest of the text as muted markdown. Durable keeps
+ * no timing per block, so the time is the whole response's. It stays open while its turn runs, so
+ * the reader can follow the reasoning, and folds once the turn is done; a click wins either way.
  */
 function Thinking({
   text,
   durationMs,
-  live = false,
+  running,
 }: {
   text: string;
   durationMs?: number;
-  live?: boolean;
+  running: boolean;
 }) {
   const { title, body } = thinkingParts(text);
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? running;
+  const time = durationMs === undefined ? undefined : formatDuration(durationMs);
+  const label =
+    title !== "Thinking"
+      ? title
+      : time !== undefined
+        ? `Thought for ${time}`
+        : running
+          ? "Thinking"
+          : "Thought";
   return (
-    <Collapsible defaultOpen={live}>
-      <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90"
-        />
-        <span className="min-w-0 truncate">{title}</span>
-        {durationMs === undefined ? null : (
-          <span
-            className="shrink-0 tabular-nums"
-            title={`The response took ${formatDuration(durationMs)}`}
-          >
-            <span aria-hidden>· </span>
-            {formatDuration(durationMs)}
-          </span>
+    <Collapsible open={open} onOpenChange={setChosen} className={STEP_GRID}>
+      <StepIcon>
+        <LightbulbIcon />
+      </StepIcon>
+      <div className="min-w-0">
+        <CollapsibleTrigger className="group -mx-1.5 flex min-h-8 max-w-[calc(100%+0.75rem)] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <span className="min-w-0 truncate">{label}</span>
+          {time === undefined || title === "Thinking" ? null : (
+            <span className="shrink-0 tabular-nums" title={`The response took ${time}`}>
+              <span aria-hidden>· </span>
+              {time}
+            </span>
+          )}
+          {body === "" ? null : (
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+            />
+          )}
+        </CollapsibleTrigger>
+        {body === "" ? null : (
+          <CollapsibleContent className="pt-0.5 pb-2 text-sm" data-testid="thinking-body">
+            <Markdown text={body} muted />
+          </CollapsibleContent>
         )}
-      </CollapsibleTrigger>
-      {body === "" ? null : (
-        <CollapsibleContent className="mt-1 border-l-2 pl-3" data-testid="thinking-body">
-          <Markdown text={body} muted />
-        </CollapsibleContent>
-      )}
+      </div>
     </Collapsible>
   );
 }
 
+/** A card (a question, an approval, a filed task, a plan) as a step: a dot in the gutter. */
+function CardStep({ children }: { children: ReactNode }) {
+  return (
+    <Step icon={<DotIcon />} className="py-1">
+      {children}
+    </Step>
+  );
+}
+
 /**
- * An assistant message's parts in order: text as markdown, thinking and tool calls as collapsed
- * blocks. `streaming` marks the last text part as still arriving.
+ * An assistant message's parts in order, each thinking block and tool call a step with its icon in
+ * the gutter. `steps`: text is a step too (the model narrating between calls). `answer`: text is
+ * the turn's answer, at full width. `streaming` marks the last text part as still arriving;
+ * `running` keeps thinking open while the turn runs.
  */
 export function AssistantParts({
   content,
   results,
+  layout,
   streaming = false,
+  running = false,
   durationMs,
 }: {
   content: readonly AssistantPart[];
   results: ReadonlyMap<string, ToolResultMessage>;
+  layout: "steps" | "answer";
   streaming?: boolean;
+  running?: boolean;
   /** How long the response took, shown on its thinking blocks. */
   durationMs?: number;
 }) {
   const lastText = content.findLastIndex((part) => part.type === "text");
+  const asCard = (node: ReactNode, key: string) =>
+    layout === "steps" ? <CardStep key={key}>{node}</CardStep> : node;
   return content.map((part, index) => {
     switch (part.type) {
-      case "text":
-        return part.text === "" ? null : (
+      case "text": {
+        if (part.text === "") return null;
+        const text = (
           <Markdown key={index} text={part.text} streaming={streaming && index === lastText} />
         );
+        return layout === "steps" ? (
+          <Step key={index} icon={<MessageSquareTextIcon />} className="py-1">
+            {text}
+          </Step>
+        ) : (
+          text
+        );
+      }
       case "thinking":
         return part.thinking === "" ? null : (
-          <Thinking key={index} text={part.thinking} durationMs={durationMs} live={streaming} />
+          <Thinking
+            key={index}
+            text={part.thinking}
+            durationMs={durationMs}
+            running={running || streaming}
+          />
         );
       case "toolCall": {
         const asked = isAskUserToolName(part.name)
           ? askedArgs(part, results.get(part.id))
           : undefined;
         if (asked !== undefined) {
-          return <AskUserQuestion key={part.id} callId={part.id} asked={asked} />;
+          return asCard(<AskUserQuestion key={part.id} callId={part.id} asked={asked} />, part.id);
         }
         // A read tool asked for a folder outside the repo: the approval card stands for the call.
         const outsideRead = outsideReadRequest(results.get(part.id));
         if (outsideRead !== undefined) {
-          return <OutsideReadCard key={part.id} callId={part.id} request={outsideRead} />;
+          return asCard(
+            <OutsideReadCard key={part.id} callId={part.id} request={outsideRead} />,
+            part.id,
+          );
         }
         // FR-A5: a parsed `file_task` result is one Filed line; anything else stays a tool block.
         const filed =
           part.name === FILE_TASK_TOOL_NAME
             ? filedTaskResult(results.get(part.id)?.details)
             : undefined;
-        if (filed !== undefined) return <FiledTaskCard key={part.id} result={filed} />;
+        if (filed !== undefined) {
+          return asCard(<FiledTaskCard key={part.id} result={filed} />, part.id);
+        }
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
             <ToolBlock call={part} result={results.get(part.id)} />
-            <PlanAtToolCall toolCallId={part.id} />
+            {asCard(<PlanAtToolCall toolCallId={part.id} />, `${part.id}-plan`)}
           </Fragment>
         ) : (
           <ToolBlock key={part.id} call={part} result={results.get(part.id)} />
@@ -230,21 +286,62 @@ export function UsageFooter({
   );
 }
 
+/** Where a reply's text starts: its first non-empty text part, else the end. */
+export function answerStart(content: readonly AssistantPart[]): number {
+  const index = content.findIndex((part) => part.type === "text" && part.text.trim() !== "");
+  return index === -1 ? content.length : index;
+}
+
+/**
+ * A reply. On the rail as `steps`, every part is a step (the transcript draws the rail). As the
+ * turn's `answer`, the parts before its text are the rail's last steps, drawn here; then the
+ * "Worked for" line; then the answer at full width. Off the rail it is the answer alone.
+ */
 export const AssistantRow = memo(function AssistantRow({
   message,
   results,
   action,
   usage = true,
+  rail,
+  work,
+  running = false,
 }: {
   message: AssistantMessage;
   results: ReadonlyMap<string, ToolResultMessage>;
   action?: ReactNode;
   /** Show the usage line: the turn's last reply only. */
   usage?: boolean;
+  rail?: RailEnds & { readonly mode: "steps" | "answer" };
+  work?: TurnWork;
+  running?: boolean;
 }) {
+  const { content, durationMs } = message;
+  const steps = rail?.mode === "steps";
+  const split = rail?.mode === "answer" ? answerStart(content) : 0;
   return (
-    <article className="flex min-w-0 flex-col gap-3" data-role="assistant">
-      <AssistantParts content={message.content} results={results} durationMs={message.durationMs} />
+    <article
+      className={cn("flex min-w-0 flex-col", steps ? "gap-0" : "gap-3")}
+      data-role="assistant"
+    >
+      {rail?.mode === "answer" ? (
+        <div className={railLine(rail, "none")}>
+          <AssistantParts
+            content={content.slice(0, split)}
+            results={results}
+            layout="steps"
+            running={running}
+            durationMs={durationMs}
+          />
+        </div>
+      ) : null}
+      {work === undefined ? null : <WorkedDivider work={work} />}
+      <AssistantParts
+        content={split === 0 ? content : content.slice(split)}
+        results={results}
+        layout={steps ? "steps" : "answer"}
+        running={running}
+        durationMs={durationMs}
+      />
       <UsageFooter message={message} action={action} usage={usage} />
     </article>
   );
@@ -447,24 +544,75 @@ function PulledSummaryRow({
   );
 }
 
+type StaticRowProps = Parameters<typeof StaticRowBody>[0];
+
+type RowRailProp = StaticRowProps["rail"];
+
+/** The list rebuilds `rail` and `work` on each pass, so they compare by value. */
+function sameRail(a: RowRailProp, b: RowRailProp): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.start === b.start && a.end === b.end && a.mode === b.mode;
+}
+
+function sameWork(a: TurnWork | undefined, b: TurnWork | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a.ms === b.ms &&
+    a.calls === b.calls &&
+    a.files === b.files &&
+    a.added === b.added &&
+    a.removed === b.removed
+  );
+}
+
+function sameRowProps(a: StaticRowProps, b: StaticRowProps): boolean {
+  return (
+    a.row === b.row &&
+    a.action === b.action &&
+    a.usage === b.usage &&
+    a.running === b.running &&
+    sameRail(a.rail, b.rail) &&
+    sameWork(a.work, b.work)
+  );
+}
+
 /** Every row kind except `live` (the run in flight reads its own store slice). */
-export const StaticRow = memo(function StaticRow({
+export const StaticRow = memo(StaticRowBody, sameRowProps);
+
+function StaticRowBody({
   row,
   action,
   usage = true,
+  rail,
+  work,
+  running,
 }: {
   row: Exclude<TranscriptRow, { kind: "live" }>;
   /** Retry, on the failed turn of a failed thread (an error reply or a run failure). */
   action?: ReactNode;
   /** A reply's usage line; false on a reply that does not end its turn. */
   usage?: boolean;
+  /** A reply's place on its turn's rail. */
+  rail?: RailEnds & { readonly mode: "steps" | "answer" };
+  /** On a turn's answer: the "Worked for" line. */
+  work?: TurnWork;
+  /** The reply is part of the run in flight. */
+  running?: boolean;
 }) {
   switch (row.kind) {
     case "user":
       return <UserRow message={row.message} />;
     case "assistant":
       return (
-        <AssistantRow message={row.message} results={row.results} action={action} usage={usage} />
+        <AssistantRow
+          message={row.message}
+          results={row.results}
+          action={action}
+          usage={usage}
+          rail={rail}
+          work={work}
+          running={running}
+        />
       );
     case "notice":
       return <NoticeRow notice={row} />;
@@ -485,4 +633,4 @@ export const StaticRow = memo(function StaticRow({
       return exhaustive;
     }
   }
-});
+}

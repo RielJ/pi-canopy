@@ -5,7 +5,7 @@ import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-men
 import type { ForkGroupView } from "@pi-canopy/shared/api/views";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { groupActivity, type ListItem } from "./activity";
+import { groupActivity, type ListItem, type RowRail } from "./activity";
 import { ActivityRow } from "./activity-row";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
@@ -22,7 +22,8 @@ import { PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
-import { WorkedDivider } from "./worked-divider";
+import { railLine } from "./step";
+import type { TurnWork } from "./turn-work";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;
@@ -38,9 +39,14 @@ type ListContext = {
   readonly origin?: ReactNode;
   /** W7.2: the build message waiting in the queue, under the last row. */
   readonly queued?: ReactNode;
-  /** Keys of the activity groups the user expanded; kept while a group grows or scrolls away. */
-  readonly expanded: ReadonlySet<string>;
+  /**
+   * Activity groups the user opened or closed, by key; kept while a group grows or scrolls away.
+   * A group nobody toggled is open while its run is in flight and closed after.
+   */
+  readonly expanded: ReadonlyMap<string, boolean>;
   readonly setExpanded: (key: string, open: boolean) => void;
+  /** The first row index of the run in flight; its rows keep their thinking open. */
+  readonly runFrom?: number;
   /** The live row follows a running activity group, whose spinner stands for the run. */
   readonly quietLive: boolean;
   /** Retry, drawn on the row with key `failedKey` (the failed turn). */
@@ -63,7 +69,7 @@ function failedTurnKey(rows: readonly TranscriptRow[]): string | undefined {
   return undefined;
 }
 
-const NO_KEYS: ReadonlySet<string> = new Set();
+const NO_CHOICES: ReadonlyMap<string, boolean> = new Map();
 
 const NO_GROUPS: readonly ForkGroupView[] = [];
 
@@ -93,10 +99,16 @@ function MessageRow({
   row,
   action,
   turnEnd,
+  rail,
+  work,
+  running,
 }: {
   row: Extract<TranscriptRow, { kind: "user" | "assistant" }>;
   action: ReactNode;
   turnEnd: boolean;
+  rail: RowRail | undefined;
+  work: TurnWork | undefined;
+  running: boolean;
 }) {
   const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
   if (row.kind === "user") {
@@ -113,7 +125,14 @@ function MessageRow({
     turnEnd || row.message.stopReason === "error" || row.message.stopReason === "aborted";
   return (
     <div className="group/row relative">
-      <StaticRow row={row} action={action} usage={turnEnd} />
+      <StaticRow
+        row={row}
+        action={action}
+        usage={turnEnd}
+        rail={rail}
+        work={work}
+        running={running}
+      />
       {footer ? (
         <div className={MENU_AT_FOOTER}>
           <MessageActionsMenu entryId={row.key} text={text} />
@@ -128,15 +147,30 @@ function RowBody({
   quietLive,
   action,
   turnEnd,
+  rail,
+  work,
+  running,
 }: {
   row: TranscriptRow;
   quietLive: boolean;
   action: ReactNode;
   turnEnd: boolean;
+  rail: RowRail | undefined;
+  work: TurnWork | undefined;
+  running: boolean;
 }) {
-  if (row.kind === "live") return <LiveRow quiet={quietLive} />;
+  if (row.kind === "live") return <LiveRow quiet={quietLive} rail={rail} />;
   if (row.kind === "user" || row.kind === "assistant") {
-    return <MessageRow row={row} action={action} turnEnd={turnEnd} />;
+    return (
+      <MessageRow
+        row={row}
+        action={action}
+        turnEnd={turnEnd}
+        rail={rail}
+        work={work}
+        running={running}
+      />
+    );
   }
   return <StaticRow row={row} action={action} />;
 }
@@ -147,39 +181,49 @@ function RowBody({
  */
 function renderItem(_index: number, item: ListItem, context: ListContext) {
   const { placement, renderGroup } = context;
+  const running = context.runFrom !== undefined && item.rowIndex >= context.runFrom;
   if (item.kind === "activity") {
     // A row with a fork card is never grouped, so the group has no cards under it.
     return (
       <div
-        className={cn("mx-auto w-full max-w-3xl px-4", item.turnEnd ? "pt-1 pb-3" : "py-1")}
+        className={cn(
+          "mx-auto w-full max-w-3xl px-4",
+          item.turnEnd || item.rail.end ? "pt-1 pb-3" : "py-1",
+          railLine(item.rail, "item"),
+        )}
         data-row-key={item.key}
         data-row-index={item.rowIndex}
       >
         <ActivityRow
           item={item}
-          open={context.expanded.has(item.key)}
+          open={context.expanded.get(item.key) ?? running}
+          running={running}
           onOpenChange={(open) => context.setExpanded(item.key, open)}
         />
       </div>
     );
   }
-  const { row } = item;
+  const { row, rail } = item;
   return (
     <div
       className={cn(
         "mx-auto w-full max-w-3xl px-4",
-        // A reply that only calls tools sits tight against its neighbours, as one line of work.
-        item.compact ? (item.turnEnd ? "pt-1 pb-3" : "py-1") : "py-3",
+        // Steps on a turn's rail sit tight against each other, as one run of work; the rail runs
+        // through the gaps. A row off the rail keeps its space.
+        rail === undefined ? "py-3" : rail.mode === "answer" || rail.end ? "pt-1 pb-3" : "py-1",
+        rail?.mode === "steps" && railLine(rail, "item"),
       )}
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
-      {item.work === undefined ? null : <WorkedDivider work={item.work} />}
       <RowBody
         row={row}
         quietLive={context.quietLive}
         action={row.key === context.failedKey ? context.retry : undefined}
         turnEnd={item.turnEnd}
+        rail={rail}
+        work={item.work}
+        running={running}
       />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
@@ -190,11 +234,16 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
 function followsRunningGroup(items: readonly ListItem[]): boolean {
   const last = items.at(-1);
   const before = items.at(-2);
+  if (last?.kind !== "row" || last.row.kind !== "live") return false;
+  if (before?.kind === "activity") return before.runningCount !== undefined;
+  return before?.kind === "row" && hasRunningCall(before.row);
+}
+
+/** A reply with a call that has no result yet: its tool line already spins "Running". */
+function hasRunningCall(row: TranscriptRow): boolean {
   return (
-    last?.kind === "row" &&
-    last.row.kind === "live" &&
-    before?.kind === "activity" &&
-    before.runningCount !== undefined
+    row.kind === "assistant" &&
+    row.message.content.some((part) => part.type === "toolCall" && !row.results.has(part.id))
   );
 }
 
@@ -305,18 +354,15 @@ export function Transcript({
     [renderGroup, rows, groups],
   );
   // FR-30a: runs of tool calls collapse at render time; rows, and their indexes, stay as they are.
-  const { items, itemOfRow } = useMemo(
+  const { items, itemOfRow, runFrom } = useMemo(
     () => groupActivity(rows, (key) => placement.byRow.has(key)),
     [rows, placement],
   );
-  const [expanded, setExpandedKeys] = useState(NO_KEYS);
+  const [expanded, setChoices] = useState(NO_CHOICES);
   const setExpanded = useCallback((key: string, open: boolean) => {
-    setExpandedKeys((keys) => {
-      if (keys.has(key) === open) return keys;
-      const next = new Set(keys);
-      if (open) next.add(key);
-      else next.delete(key);
-      return next;
+    setChoices((choices) => {
+      if (choices.get(key) === open) return choices;
+      return new Map(choices).set(key, open);
     });
   }, []);
   const context: ListContext = {
@@ -326,6 +372,7 @@ export function Transcript({
     expanded,
     setExpanded,
     quietLive: followsRunningGroup(items),
+    ...(runFrom === undefined ? {} : { runFrom }),
     ...(retry === undefined ? {} : { retry, failedKey: failedTurnKey(rows) }),
     ...(rows[0]?.kind === "earlier" ? {} : { origin }),
   };

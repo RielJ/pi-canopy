@@ -11,7 +11,7 @@ function plural(count: number, word: string): string {
 export function WorkedDivider({ work }: { work: TurnWork }) {
   return (
     <div
-      className="mb-3 flex items-center gap-3 text-xs text-muted-foreground"
+      className="flex items-center gap-3 text-xs text-muted-foreground"
       data-testid="worked-divider"
     >
       <span className="h-px flex-1 bg-border" aria-hidden />

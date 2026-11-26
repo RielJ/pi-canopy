@@ -5,10 +5,12 @@ import { FileLink } from "@/features/files/file-link";
 import { useFileViewer } from "@/features/files/file-viewer-context";
 import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
-import { CircleAlertIcon, CircleDashedIcon } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CircleDashedIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { UnifiedDiff } from "@/features/settings/installs/manage/unified-diff";
 import { InlineImages } from "./inline-images";
+import { commandLabel } from "./shell-read";
+import { STEP_GRID, StepIcon } from "../transcript/step";
 import { diffStat, editPatch, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
 import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "../thread-context";
 import {
@@ -67,23 +69,13 @@ function isFailure(state: ToolState): boolean {
 function StateMeta({ state, stat }: { state: ToolState; stat: DiffStat | undefined }) {
   switch (state.kind) {
     case "running":
-      return (
-        <>
-          <Spinner className="size-3.5" />
-          Running
-        </>
-      );
+      return <>Running</>;
     case "exited":
       return (
         <span className={cn(state.exitCode === 0 && "opacity-70")}>exit {state.exitCode}</span>
       );
     case "error":
-      return (
-        <>
-          <CircleAlertIcon aria-hidden className="size-3.5" />
-          Error
-        </>
-      );
+      return <>Error</>;
     case "unanswered":
       return (
         <>
@@ -274,16 +266,35 @@ function ToolDetails({
   );
 }
 
-/** The flat line's hover and focus box; `-mx-1.5` keeps the icon on the text's left edge. */
+/** The line's hover and focus box; `-mx-1.5` keeps the text on the step column's left edge. */
 const LINE_CLASS =
   "-mx-1.5 flex min-h-8 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/60";
 
 /**
- * One tool call (FR-30) as a flat line: an icon, a verb ("Read", "Edited", `$` for a shell
- * command), the target, and the state at the right end (running, exit code, `+N −M`, error).
- * Clicking the line opens what the call did: the diff of an edit, the output of the rest, or the
- * output streamed so far while it runs. A failed call starts open, its output on a red tint.
- * Images the tool returned stay visible under the line.
+ * The step's gutter icon: a spinner while the call runs; for a shell command a check on exit 0
+ * and a cross otherwise; an alert on a tool error; else the tool's icon.
+ */
+function GutterIcon({ state, name }: { state: ToolState; name: string }) {
+  if (state.kind === "running") return <Spinner />;
+  if (state.kind === "exited") {
+    return state.exitCode === 0 ? (
+      <CheckIcon className="text-status-done" />
+    ) : (
+      <XIcon className="text-destructive" />
+    );
+  }
+  if (state.kind === "error") return <CircleAlertIcon className="text-destructive" />;
+  const { icon: Icon } = toolVerb(name);
+  return <Icon />;
+}
+
+/**
+ * One tool call (FR-30) as a step: its icon in the gutter, then a verb ("Read", "Edited", "Ran"),
+ * the target, and the state at the right end (running, exit code, `+N −M`, error). A shell line
+ * shows the command without its leading `cd`, and the whole command once opened. Clicking the line
+ * opens what the call did: the diff of an edit, the output of the rest, or the output streamed so
+ * far while it runs. A failed call starts open, its output on a red tint. Images the tool returned
+ * stay visible under the line.
  */
 export function ToolBlock({
   call,
@@ -304,13 +315,7 @@ export function ToolBlock({
   const viewer = useFileViewer();
   const fileRef = toolFileRef(call);
   const stat = diffStat(call, result);
-  const { verb, icon: Icon } = toolVerb(call.name);
-  const icon = (
-    <Icon
-      aria-hidden
-      className={cn("size-3.5 shrink-0 text-muted-foreground", failed && "text-destructive")}
-    />
-  );
+  const { verb } = toolVerb(call.name);
 
   return (
     <Collapsible
@@ -318,64 +323,66 @@ export function ToolBlock({
       onOpenChange={setChosen}
       // `isolate`: the path link's `z-10` lifts it over the toggle only, never over the sticky
       // chat header when the line scrolls under it.
-      className="isolate"
+      className={cn("isolate", STEP_GRID)}
       data-tool-state={state.kind}
       data-exit-code={state.kind === "exited" ? state.exitCode : undefined}
     >
-      {fileRef === undefined || viewer === null ? (
-        <CollapsibleTrigger
-          className={cn(
-            LINE_CLASS,
-            "group w-full data-[state=open]:items-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-          )}
-        >
-          <span className="flex h-5 shrink-0 items-center">{icon}</span>
-          {command === undefined ? (
-            <>
-              <span className="shrink-0 text-muted-foreground">{verb}</span>
+      <StepIcon>
+        <GutterIcon state={state} name={call.name} />
+      </StepIcon>
+      <div className="min-w-0">
+        {fileRef === undefined || viewer === null ? (
+          <CollapsibleTrigger
+            className={cn(
+              LINE_CLASS,
+              "group w-[calc(100%+0.75rem)] data-[state=open]:items-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+            )}
+          >
+            <span className="shrink-0 text-muted-foreground">{verb}</span>{" "}
+            {command === undefined ? (
               <span className="min-w-0 flex-1 truncate font-mono text-xs">
                 {summarizeArguments(call.arguments)}
               </span>
-            </>
-          ) : (
-            // Truncated while closed; open, the line wraps to show the whole command.
-            <span className="min-w-0 flex-1 truncate font-mono text-[0.8125rem] group-data-[state=open]:whitespace-pre-wrap group-data-[state=open]:[overflow-wrap:anywhere]">
-              <span aria-hidden className="text-muted-foreground select-none">
-                ${" "}
+            ) : open ? (
+              // Open, the line wraps to show the whole command, `cd` and all.
+              <span className="min-w-0 flex-1 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {command}
               </span>
-              {command}
-            </span>
-          )}
-          <StateColumn state={state} stat={stat} className="h-5" />
-        </CollapsibleTrigger>
-      ) : (
-        // The path is a link beside the toggle, not inside it: the toggle's `after:` box covers
-        // the line so a click anywhere else still opens it.
-        <div className={cn(LINE_CLASS, "relative")}>
-          <CollapsibleTrigger className="flex shrink-0 items-center gap-2 rounded-md outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50">
-            {icon}
-            <span className="text-muted-foreground">{verb}</span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                {commandLabel(command)}
+              </span>
+            )}
+            <StateColumn state={state} stat={stat} className="h-5" />
           </CollapsibleTrigger>
-          <span className="flex min-w-0 flex-1">
-            <FileLink
-              fileRef={fileRef}
-              className="z-10 inline-block max-w-full truncate bg-transparent px-0 py-0 text-xs [overflow-wrap:normal]"
-              fallback={null}
-            >
-              {fileRef.path}
-            </FileLink>
-          </span>
-          <StateColumn state={state} stat={stat} />
-        </div>
-      )}
-      {images.length === 0 ? null : (
-        <div className="pt-1 pb-2 pl-5.5">
-          <InlineImages images={images} label={`from ${call.name}`} />
-        </div>
-      )}
-      <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2 pl-5.5">
-        <ToolDetails call={call} result={result} state={state} command={command} />
-      </CollapsibleContent>
+        ) : (
+          // The path is a link beside the toggle, not inside it: the toggle's `after:` box covers
+          // the line so a click anywhere else still opens it.
+          <div className={cn(LINE_CLASS, "relative w-[calc(100%+0.75rem)]")}>
+            <CollapsibleTrigger className="flex shrink-0 items-center gap-2 rounded-md outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50">
+              <span className="text-muted-foreground">{verb}</span>
+            </CollapsibleTrigger>
+            <span className="flex min-w-0 flex-1">
+              <FileLink
+                fileRef={fileRef}
+                className="z-10 inline-block max-w-full truncate bg-transparent px-0 py-0 text-xs [overflow-wrap:normal]"
+                fallback={null}
+              >
+                {fileRef.path}
+              </FileLink>
+            </span>
+            <StateColumn state={state} stat={stat} />
+          </div>
+        )}
+        {images.length === 0 ? null : (
+          <div className="pt-1 pb-2">
+            <InlineImages images={images} label={`from ${call.name}`} />
+          </div>
+        )}
+        <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2">
+          <ToolDetails call={call} result={result} state={state} command={command} />
+        </CollapsibleContent>
+      </div>
     </Collapsible>
   );
 }

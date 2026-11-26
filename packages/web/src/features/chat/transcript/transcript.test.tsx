@@ -294,7 +294,7 @@ describe("Transcript", () => {
     await renderTranscript(sync, "Let me look.");
 
     const trigger = toolTrigger("ls -la src");
-    expect(trigger).toHaveTextContent(/^\$ ls -la src\s*done$/i);
+    expect(trigger).toHaveTextContent(/^Ran ls -la src\s*done$/i);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
 
@@ -388,7 +388,7 @@ describe("Transcript", () => {
     await renderTranscript(sync, "Testing.");
 
     const trigger = toolTrigger("pnpm test 'a b'");
-    expect(trigger).toHaveTextContent(/^\$ pnpm test 'a b'\s*exit 1$/);
+    expect(trigger).toHaveTextContent(/^Ran pnpm test 'a b'\s*exit 1$/);
     // A failure opens itself, its output on the red tint; the user can still close it.
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Result")).toHaveTextContent("1 failed");
@@ -574,7 +574,7 @@ describe("Transcript", () => {
     expect([...markdownRenders.keys()]).toEqual(["Stream", "Streaming", "Streaming on"]);
   });
 
-  it("shows the thinking being drafted open, then collapses it once the reply is finished", async () => {
+  it("keeps thinking open while its turn runs, then folds it once the turn is done", async () => {
     const sync = createThreadSync("t1");
     const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
     sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
@@ -584,7 +584,8 @@ describe("Transcript", () => {
     act(() =>
       sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
     );
-    const trigger = () => screen.getByText("Thinking").closest("button");
+    const trigger = () => screen.getByText(/^(Thinking|Thought)$/).closest("button");
+    expect(screen.getByText("Thinking")).toBeInTheDocument();
     expect(trigger()).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/I'm settling the contracts\./)).toBeInTheDocument();
 
@@ -598,6 +599,7 @@ describe("Transcript", () => {
       sync.applyValue(threadView({ entries: [userEntry(1, "plan it"), assistantEntry(2, done)] })),
     );
     expect(await screen.findByText("Here is the plan.")).toBeInTheDocument();
+    expect(screen.getByText("Thought")).toBeInTheDocument();
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/I'm settling the contracts\./)).toBeNull();
   });

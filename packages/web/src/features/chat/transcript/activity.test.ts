@@ -10,7 +10,8 @@ import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools
 import { describe, expect, it } from "vitest";
 import {
   activityCounts,
-  activityTargets,
+  activityChips,
+  activityDuration,
   formatCallCount,
   groupActivity,
   turnEndKeys,
@@ -58,10 +59,26 @@ describe("groupActivity", () => {
   it("never folds edits, writes or commands, and they break a run of reads", () => {
     const rows = rowsOf([
       ...replies(1, [call("a"), call("b")]),
-      ...replies(3, [call("e", "edit"), call("w", "write"), call("r", "bash", { command: "ls" })]),
+      ...replies(3, [
+        call("e", "edit"),
+        call("w", "write"),
+        call("r", "bash", { command: "pnpm test" }),
+      ]),
       ...replies(6, [call("c"), call("d", "grep", { pattern: "x" })]),
     ]);
     expect(shape(groupActivity(rows).items)).toEqual(["[1,2]", "3", "4", "5", "[6,7]"]);
+  });
+
+  it("folds shell commands that only read in with the reads", () => {
+    const rows = rowsOf([
+      ...replies(1, [
+        call("a"),
+        call("b", "bash", { command: "cd packages/web && sed -n 1,40p a.ts; wc -l b.ts" }),
+        call("c", "run", { argv: ["git", "log", "--oneline", "-5"] }),
+        call("d", "bash", { command: "cd x && python3 - <<'EOF'\nprint(1)\nEOF" }),
+      ]),
+    ]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4"]);
   });
 
   it("keeps a reply that mixes a read with an edit out of a group", () => {
@@ -174,17 +191,58 @@ describe("groupActivity", () => {
 });
 
 describe("activity summary", () => {
-  it("says what was explored: files, then searches, then folders", () => {
-    expect(activityCounts(calls("grep", "read", "read", "ls"))).toBe(
-      "Explored 2 files, 1 search, 1 folder",
+  it("says what was explored: files, then searches, then folders, then commands", () => {
+    expect(activityCounts(calls("grep", "read", "read", "ls", "bash"))).toBe(
+      "Explored 2 files, 1 search, 1 folder, 1 command",
     );
     expect(activityCounts(calls("find", "glob", "grep"))).toBe("Explored 3 searches");
     expect(activityCounts(calls("read"))).toBe("Explored 1 file");
   });
 
-  it("shows the first two targets and +N for the rest", () => {
-    expect(activityTargets(calls("read", "bash", "read", "read"))).toBe("p0, cmd 1 +2");
-    expect(activityTargets(calls("read", "read"))).toBe("p0, p1");
+  it("names distinct targets as chips: file names, commands without their cd, +N past four", () => {
+    const explored: ToolCallPart[] = [
+      { type: "toolCall", id: "a", name: "read", arguments: { path: "src/chat/chat-list.tsx" } },
+      { type: "toolCall", id: "b", name: "read", arguments: { path: "src/chat/chat-list.tsx" } },
+      {
+        type: "toolCall",
+        id: "c",
+        name: "bash",
+        arguments: { command: "cd src && rg -n ChatList" },
+      },
+      { type: "toolCall", id: "d", name: "grep", arguments: { pattern: "archived" } },
+    ];
+    expect(activityChips(explored)).toEqual({
+      chips: ["chat-list.tsx", "rg -n ChatList", "archived"],
+      rest: 0,
+    });
+    expect(activityChips(calls("read", "read", "read", "read", "read", "read"))).toEqual({
+      chips: ["p0", "p1", "p2", "p3"],
+      rest: 2,
+    });
+  });
+
+  it("cuts a long chip with an ellipsis", () => {
+    const [chip] = activityChips(
+      calls("bash").map((c) => ({
+        ...c,
+        arguments: { command: `grep -n ${"x".repeat(60)} a.ts` },
+      })),
+    ).chips;
+    expect(chip).toHaveLength(40);
+    expect(chip?.endsWith("…")).toBe(true);
+  });
+
+  it("sums the run's response times, skipping replies without one", () => {
+    const timed = (ms: number | undefined) => {
+      // The wire message as pi-ai records it; the fixture's type has no `durationMs`.
+      const message = { ...assistantMessage({ content: [call("a")] }), durationMs: ms };
+      return assistantEntry(2, message);
+    };
+    const rows = rowsOf([timed(4_000), timed(undefined), timed(9_000)]).filter(
+      (row) => row.kind === "assistant",
+    );
+    expect(activityDuration(rows)).toBe(13_000);
+    expect(activityDuration(rows.slice(1, 2))).toBeUndefined();
   });
 
   it("counts tool calls with a plural", () => {

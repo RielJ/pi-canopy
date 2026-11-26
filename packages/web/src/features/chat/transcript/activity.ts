@@ -1,17 +1,27 @@
 /**
  * FR-30a activity grouping: a render-time pass over the transcript's rows. Two or more calls in a
- * row that only look around (reads, searches, listings), with no assistant text between them,
- * become one "Explored …" `activity` item that holds the original rows. Edits, writes, commands
- * and other tools stay one line each: they are the work the reader wants to see. Rows keep their
+ * row that only look around (reads, searches, listings, and shell commands that only read, such as
+ * `sed -n` or `git log`), with no assistant text between them, become one "Explored …" `activity`
+ * item that holds the original rows. Edits, writes, other commands and other tools stay one line
+ * each: they are the work the reader wants to see. Rows keep their
  * keys, so outline and plan anchors, fork card placement and `reconcileRows` work on rows as
  * before. Pure; no React.
  */
 import { turnWork, type TurnWork } from "./turn-work";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
+import { commandLabel, isReadOnlyCommand } from "../content/shell-read";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { outsideReadRequest } from "../outside-read/outside-read";
-import type { ToolCallPart, TranscriptRow } from "./transcript-model";
+import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
+import type { RailEnds } from "./step";
+
+/**
+ * How a row sits on its turn's rail. `steps`: every part is a step on the rail. `answer`: the
+ * turn's answer; the parts before its text (thinking, calls) are the rail's last steps, and the
+ * text sits under the rail at full width.
+ */
+export type RowRail = RailEnds & { readonly mode: "steps" | "answer" };
 
 export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;
 
@@ -34,6 +44,8 @@ export type ListItem =
       readonly turnEnd: boolean;
       /** On a turn's answer, when the turn called tools: the "Worked for" line above it. */
       readonly work?: TurnWork;
+      /** Set when the row has steps on its turn's rail. */
+      readonly rail?: RowRail;
     }
   | {
       readonly kind: "activity";
@@ -47,6 +59,7 @@ export type ListItem =
       readonly runningCount?: number;
       /** The group's last reply ends its turn: the group carries the turn's usage line. */
       readonly turnEnd: boolean;
+      readonly rail: RailEnds;
     };
 
 export type ActivityItem = Extract<ListItem, { kind: "activity" }>;
@@ -55,6 +68,8 @@ export type GroupedRows = {
   readonly items: readonly ListItem[];
   /** For each row index, the index of the item that holds it. */
   readonly itemOfRow: readonly number[];
+  /** The first row index of the run in flight; undefined when no run is active. */
+  readonly runFrom?: number;
 };
 
 function toolCalls(row: AssistantRowItem): ToolCallPart[] {
@@ -82,10 +97,26 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
   return calls > 0;
 }
 
+/** A shell call whose command only reads (`cat`, `rg`, `git log`). */
+function isShellRead(call: ToolCallPart): boolean {
+  const command = shellCommand(call);
+  return command !== undefined && isReadOnlyCommand(command);
+}
+
+/**
+ * A call that only looks around. A tool error (not a non-zero exit, which `grep` uses for "no
+ * match") keeps the call on its own line, where its error shows.
+ */
+function isExploreCall(call: ToolCallPart, result: ToolResultMessage | undefined): boolean {
+  if (result?.isError === true) return false;
+  return EXPLORE_TOOLS.has(call.name) || isShellRead(call);
+}
+
 /** A tool-only reply whose every call only looks around: it can join an "Explored …" group. */
 function isExploreRow(row: AssistantRowItem, hasCard: (key: string) => boolean): boolean {
   return (
-    isActivityRow(row, hasCard) && toolCalls(row).every((call) => EXPLORE_TOOLS.has(call.name))
+    isActivityRow(row, hasCard) &&
+    toolCalls(row).every((call) => isExploreCall(call, row.results.get(call.id)))
   );
 }
 
@@ -159,6 +190,7 @@ export function groupActivity(
         calls,
         rowIndex: index,
         turnEnd: last !== undefined && ends.has(last.key),
+        rail: { start: true, end: true },
       });
       index += run.length;
       continue;
@@ -179,15 +211,71 @@ export function groupActivity(
     index += 1;
   }
 
+  placeRails(items, hasCard);
+  const runFrom = markRunning(items, rows);
+  return runFrom === undefined ? { items, itemOfRow } : { items, itemOfRow, runFrom };
+}
+
+/**
+ * Puts the run's call count on the run in flight's last activity item. Returns the run's first
+ * row index, or undefined when no run is active.
+ */
+function markRunning(items: ListItem[], rows: readonly TranscriptRow[]): number | undefined {
   const running = runningCountOf(rows);
-  if (running !== undefined) {
-    const last = items.findLastIndex(
-      (item) => item.kind === "activity" && item.rowIndex >= running.from,
-    );
-    const item = items[last];
-    if (item?.kind === "activity") items[last] = { ...item, runningCount: running.count };
+  if (running === undefined) return undefined;
+  const last = items.findLastIndex(
+    (item) => item.kind === "activity" && item.rowIndex >= running.from,
+  );
+  const item = items[last];
+  if (item?.kind === "activity") items[last] = { ...item, runningCount: running.count };
+  return running.from;
+}
+
+function hasText(row: AssistantRowItem): boolean {
+  return row.message.content.some((part) => part.type === "text" && part.text.trim() !== "");
+}
+
+/** True when the reply has a thinking block or a call before its first text. */
+function hasLeadingSteps(row: AssistantRowItem): boolean {
+  for (const part of row.message.content) {
+    if (part.type === "text" && part.text.trim() !== "") return false;
+    if (part.type === "toolCall" || (part.type === "thinking" && part.thinking.trim() !== "")) {
+      return true;
+    }
   }
-  return { items, itemOfRow };
+  return false;
+}
+
+/** What an item puts on the rail: all of it, its leading steps (an answer), or nothing. */
+function railMode(item: ListItem): RowRail["mode"] | undefined {
+  if (item.kind === "activity") return "steps";
+  const { row } = item;
+  // The live row draws its own rail: its steps, then the text streaming under them.
+  if (row.kind === "live") return "answer";
+  if (row.kind !== "assistant") return undefined;
+  if (item.turnEnd && hasText(row)) return hasLeadingSteps(row) ? "answer" : undefined;
+  return "steps";
+}
+
+/**
+ * Marks where each turn's rail starts and stops. Consecutive work items share one rail; it ends
+ * at a turn's answer (after the answer's leading steps), at any other row, and under a row with a
+ * fork card, so the rail never runs past the card.
+ */
+function placeRails(items: ListItem[], hasCard: (key: string) => boolean): void {
+  const modes = items.map(railMode);
+  const joinsNext = (index: number): boolean => {
+    const item = items[index];
+    if (item === undefined || modes[index] !== "steps" || hasCard(item.key)) return false;
+    return modes[index + 1] !== undefined;
+  };
+  for (const [index, item] of items.entries()) {
+    const mode = modes[index];
+    if (mode === undefined) continue;
+    const ends: RailEnds = { start: !joinsNext(index - 1), end: !joinsNext(index) };
+    items[index] =
+      item.kind === "activity" ? { ...item, rail: ends } : { ...item, rail: { ...ends, mode } };
+  }
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -195,44 +283,70 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /**
- * What an exploring run looked at: "Explored 3 files, 2 searches". Files count distinct paths, so
- * reading one file in three slices is one file.
+ * What an exploring run looked at: "Explored 3 files, 2 searches, 4 commands". Files count
+ * distinct paths, so reading one file in three slices is one file.
  */
 export function activityCounts(calls: readonly ToolCallPart[]): string {
   const files = new Set<string>();
   let searches = 0;
   let listings = 0;
+  let commands = 0;
   let other = 0;
   for (const call of calls) {
     if (call.name === "read") files.add(callTarget(call));
     else if (call.name === "ls") listings += 1;
     else if (EXPLORE_TOOLS.has(call.name)) searches += 1;
+    else if (shellCommand(call) !== undefined) commands += 1;
     else other += 1;
   }
   const parts = [
     files.size > 0 ? plural(files.size, "file", "files") : "",
     searches > 0 ? plural(searches, "search", "searches") : "",
     listings > 0 ? plural(listings, "folder", "folders") : "",
+    commands > 0 ? plural(commands, "command", "commands") : "",
     other > 0 ? plural(other, "other call", "other calls") : "",
   ].filter((part) => part !== "");
   return `Explored ${parts.join(", ")}`;
 }
 
-/** What a call acts on, on one line: a command line, a path, a pattern. */
+/** What a call acts on, on one line: a command (without its leading `cd`), a path, a pattern. */
 export function callTarget(call: ToolCallPart): string {
   const command = shellCommand(call);
-  if (command !== undefined) return command.replaceAll(/\s+/g, " ").trim();
+  if (command !== undefined) return commandLabel(command);
   return summarizeArguments(call.arguments);
 }
 
-/** The first two targets and `+N` for the rest: "src/a.ts, src/b.ts +2". */
-export function activityTargets(calls: readonly ToolCallPart[]): string {
-  const shown = calls
-    .map(callTarget)
-    .filter((target) => target !== "")
-    .slice(0, 2);
-  const rest = calls.length - shown.length;
-  return [shown.join(", "), rest > 0 ? `+${rest}` : ""].filter((part) => part !== "").join(" ");
+/** Chips an Explored line shows before `+N`. */
+export const MAX_CHIPS = 4;
+
+/** A chip's longest text; longer targets end in `…`. */
+const CHIP_CHARS = 40;
+
+/** A call as a chip: a read's file name, a command line, a search pattern. */
+function chipOf(call: ToolCallPart): string {
+  const target = callTarget(call);
+  const short = call.name === "read" ? (target.split("/").at(-1) ?? target) : target;
+  return short.length > CHIP_CHARS ? `${short.slice(0, CHIP_CHARS - 1)}…` : short;
+}
+
+/**
+ * What an Explored line names: up to `MAX_CHIPS` distinct targets, in call order, and how many
+ * more there are.
+ */
+export function activityChips(calls: readonly ToolCallPart[]): {
+  readonly chips: readonly string[];
+  readonly rest: number;
+} {
+  const distinct = [...new Set(calls.map(chipOf).filter((chip) => chip !== ""))];
+  return { chips: distinct.slice(0, MAX_CHIPS), rest: Math.max(0, distinct.length - MAX_CHIPS) };
+}
+
+/** How long the run's replies took, summed; undefined when none has a duration. */
+export function activityDuration(rows: readonly AssistantRowItem[]): number | undefined {
+  const known = rows.flatMap((row) =>
+    row.message.durationMs === undefined ? [] : [row.message.durationMs],
+  );
+  return known.length === 0 ? undefined : known.reduce((sum, ms) => sum + ms, 0);
 }
 
 /** "9 tool calls". */
