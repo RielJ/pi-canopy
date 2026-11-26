@@ -46,7 +46,11 @@ function useTitleEdit(threadId: string) {
       }),
     onSuccess: ({ thread }) => {
       storeThreadRow(queryClient, thread);
-      return queryClient.invalidateQueries({ queryKey: ["threads"] });
+      // A root's title and archive flag are also in the root picker.
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["threads"] }),
+        queryClient.invalidateQueries({ queryKey: ["roots"] }),
+      ]);
     },
     onError: (error, { edit }) =>
       toast.error(FAILED[edit.kind], { description: errorMessage(error) }),
