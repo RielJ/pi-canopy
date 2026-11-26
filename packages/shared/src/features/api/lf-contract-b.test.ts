@@ -30,7 +30,7 @@ describe("loop factory routes: skills, extensions, feature roots (LF.1b)", () =>
       description: "Test first",
       path: "/home/u/.pi/agent/skills/tdd/SKILL.md",
       scope: "global",
-      enabled: true,
+      mode: "auto",
       missing: false,
       installedBy: "local",
     };
@@ -52,6 +52,12 @@ describe("loop factory routes: skills, extensions, feature roots (LF.1b)", () =>
         skills: [{ ...skill, scope: "repo" }],
         duplicates: [],
       }).success,
+    ).toBe(false);
+    expect(
+      apiRoutes.readSkillFile.params.safeParse({ id: "p1", scope: "project", name: "tdd" }).success,
+    ).toBe(true);
+    expect(
+      apiRoutes.readSkillFile.params.safeParse({ id: "p1", scope: "repo", name: "tdd" }).success,
     ).toBe(false);
     const extension = {
       id: "guard",

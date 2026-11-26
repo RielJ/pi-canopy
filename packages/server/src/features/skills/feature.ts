@@ -14,10 +14,15 @@
  * {@link SkillsFeature.runEnded} after every run, and its message service takes
  * {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
  */
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
-import { apiRoutes, type ListSkillsResponse } from "@pi-canopy/shared/api/endpoints";
+import {
+  apiRoutes,
+  type ListSkillsResponse,
+  type SkillFileResponse,
+} from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import { apiErrorResponse, badRequest } from "@/app/errors";
@@ -167,6 +172,32 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
             skills,
             duplicates: [...catalog.duplicates],
           } satisfies ListSkillsResponse);
+        },
+      );
+
+      const file = apiRoutes.readSkillFile;
+      api.get(
+        file.path,
+        zValidator("param", file.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id, scope, name } = c.req.valid("param");
+          const project = await options.projectById?.(id);
+          if (project === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such project" });
+          }
+          // Detection picks the file, so only a skill the project can load is ever read.
+          const catalog = await catalogAt(project.id, project.path);
+          const skill = catalog.skills.find((s) => s.scope === scope && s.name === name);
+          const text =
+            skill === undefined
+              ? undefined
+              : await readFile(skill.path, "utf8").catch(() => undefined);
+          if (text === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such skill" });
+          }
+          return c.json({ text } satisfies SkillFileResponse);
         },
       );
     },

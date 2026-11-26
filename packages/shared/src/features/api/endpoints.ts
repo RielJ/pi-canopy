@@ -20,7 +20,8 @@ import {
 } from "../projects/project";
 import { GlobalSettingsSchema, ProjectSettingsSchema } from "../projects/settings";
 import { StatusViewSchema } from "../projects/status-view";
-import { DuplicateSkillSchema, SkillViewSchema } from "../skills/skill-view";
+import { DuplicateSkillSchema, SkillScopeSchema, SkillViewSchema } from "../skills/skill-view";
+import { SkillNameSchema } from "../threads/picks";
 import { ExtensionViewSchema } from "../extensions/extension-view";
 import {
   ApplyUpdateRequestSchema,
@@ -337,6 +338,20 @@ export const ListSkillsResponseSchema = z.object({
   duplicates: z.array(DuplicateSkillSchema),
 });
 export type ListSkillsResponse = z.infer<typeof ListSkillsResponseSchema>;
+
+/**
+ * GET /projects/:id/skills/:scope/:name/file: one detected skill's whole `SKILL.md`, for the
+ * Settings preview. The server finds the file by detection, so the client never sends a path;
+ * `scope` picks between a global and a project skill with the same name. 404 when the project has
+ * no such skill or its file is gone.
+ */
+export const SkillFileParamsSchema = ProjectParamsSchema.extend({
+  scope: SkillScopeSchema,
+  name: SkillNameSchema,
+});
+export type SkillFileParams = z.infer<typeof SkillFileParamsSchema>;
+export const SkillFileResponseSchema = z.object({ text: z.string() });
+export type SkillFileResponse = z.infer<typeof SkillFileResponseSchema>;
 
 /**
  * GET /projects/:id/branches: the repo's local git branches, most recent commit first, for the New
@@ -1342,6 +1357,13 @@ export const apiRoutes = {
     path: "/projects/:id/skills",
     params: ProjectParamsSchema,
     response: ListSkillsResponseSchema,
+  },
+  readSkillFile: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/skills/:scope/:name/file",
+    params: SkillFileParamsSchema,
+    response: SkillFileResponseSchema,
   },
   listBranches: {
     milestone: "later",

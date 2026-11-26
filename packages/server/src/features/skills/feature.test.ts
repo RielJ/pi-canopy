@@ -1,7 +1,10 @@
-/** `GET /api/projects/:id/skills` (contract `listSkills`) on a real server with a temp home. */
-import { rm } from "node:fs/promises";
+/**
+ * `GET /api/projects/:id/skills` (contract `listSkills`) and `GET …/skills/:scope/:name/file`
+ * (`readSkillFile`) on a real server with a temp home.
+ */
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ListSkillsResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import { ListSkillsResponseSchema, SkillFileResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
@@ -125,5 +128,48 @@ describe("listSkills route", () => {
     });
     const res = await get("/projects/nope/skills");
     expect(res.status).toBe(404);
+  });
+});
+
+describe("readSkillFile route", () => {
+  it("returns a detected skill's whole SKILL.md, found by scope and name", async () => {
+    const globalPath = await writeSkill({
+      dir: join(home, ".pi", "agent", "skills"),
+      folder: "tdd",
+      description: "Test first",
+    });
+    const localPath = await writeSkill({
+      dir: join(project, ".agents", "skills"),
+      folder: "local",
+      description: "Local one",
+    });
+    const projects = new Map([["p1", { id: "p1", path: project }]]);
+    server = await bootTestServer({
+      dir,
+      features: [
+        modelsFeature,
+        createSkillsFeature({ homeDir: home, projectById: (id) => projects.get(id) }),
+      ],
+    });
+
+    const global = await get("/projects/p1/skills/global/tdd/file");
+    expect(global.status).toBe(200);
+    expect(SkillFileResponseSchema.parse(global.json).text).toBe(
+      await readFile(globalPath, "utf8"),
+    );
+    const local = SkillFileResponseSchema.parse(
+      (await get("/projects/p1/skills/project/local/file")).json,
+    );
+    expect(local.text).toBe(await readFile(localPath, "utf8"));
+
+    // The scope must match: a global skill is not found as a project one.
+    expect((await get("/projects/p1/skills/project/tdd/file")).status).toBe(404);
+    expect((await get("/projects/p1/skills/global/nope/file")).status).toBe(404);
+    expect((await get("/projects/nope/skills/global/tdd/file")).status).toBe(404);
+    // The name is only matched against detected skills, never joined into a path.
+    expect((await get("/projects/p1/skills/global/..%2F..%2Fetc%2Fpasswd/file")).status).toBe(404);
+
+    await rm(join(home, ".pi", "agent", "skills", "tdd"), { recursive: true });
+    expect((await get("/projects/p1/skills/global/tdd/file")).status).toBe(404);
   });
 });

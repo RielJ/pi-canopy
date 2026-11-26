@@ -202,6 +202,27 @@ function createSkillsAndExtensions(): Pick<
   };
 }
 
+/** A SKILL.md for a mock skill: its frontmatter, then a short body with a list and some code. */
+export function mockSkillMd(skill: Pick<SkillView, "name" | "description">): string {
+  return [
+    "---",
+    `name: ${skill.name}`,
+    `description: ${JSON.stringify(skill.description)}`,
+    "---",
+    "",
+    `# ${skill.name}`,
+    "",
+    skill.description,
+    "",
+    "## Steps",
+    "",
+    "1. Read the task and the code it touches.",
+    "2. Make the smallest change that works.",
+    "3. Run `pnpm test` and check the output.",
+    "",
+  ].join("\n");
+}
+
 const noSuchProject = () =>
   mockError({ status: 404, code: "not_found", message: "No such project." });
 const outsideRoots = (path: string) =>
@@ -395,6 +416,17 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
         mode: skillMode({ name: skill.name, global: state.global, project: settings }),
       }));
       return { skills, duplicates: state.duplicates };
+    }),
+
+    mockRoute("readSkillFile", ({ params }) => {
+      if (findProject(state, params.id) === undefined) return noSuchProject();
+      const skill = state.skills.find(
+        (s) => s.scope === params.scope && s.name === params.name && !s.missing,
+      );
+      if (skill === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such skill" });
+      }
+      return { text: mockSkillMd(skill) };
     }),
 
     mockRoute("listExtensions", ({ params }) => {

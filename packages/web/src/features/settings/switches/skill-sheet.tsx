@@ -5,8 +5,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Markdown } from "@/features/chat/content/markdown";
+import { useSkillFile } from "@/features/skills/queries";
+import { errorMessage } from "@/lib/api/errors";
 import type { SkillView } from "@pi-canopy/shared/skills/skill-view";
 import type { ReactNode } from "react";
+import { skillMdBody } from "../installs/add/skill-preview";
 import { MODE_HINTS, scopeLabel } from "./skill-row";
 import type { SkillState } from "./switches";
 
@@ -14,15 +20,18 @@ const MODE_NAMES = { off: "Off", manual: "Manual", auto: "Auto" } as const;
 
 /**
  * A skill's details, which its row leaves out: description, scope, mode, who installed it, its
- * package and path, and Update/Uninstall for a canopy install. `skill` undefined: closed.
+ * package and path, Update/Uninstall for a canopy install, and the whole SKILL.md rendered.
+ * `skill` undefined: closed.
  */
 export function SkillSheet({
+  projectId,
   skill,
   state,
   actions,
   onClose,
   returnTo,
 }: {
+  projectId: string;
   skill: SkillView | undefined;
   state: SkillState | undefined;
   actions?: ReactNode;
@@ -34,7 +43,7 @@ export function SkillSheet({
     <Sheet open={skill !== undefined} onOpenChange={(open) => (open ? undefined : onClose())}>
       <SheetContent
         side="right"
-        className="w-full gap-0 overflow-y-auto data-[side=right]:sm:max-w-xl"
+        className="w-full gap-0 overflow-y-auto data-[side=right]:sm:max-w-2xl"
         onCloseAutoFocus={(event) => {
           if (returnTo.current === null) return;
           event.preventDefault();
@@ -76,6 +85,7 @@ export function SkillSheet({
               ) : null}
               {actions}
             </div>
+            {skill.missing ? null : <SkillBody projectId={projectId} skill={skill} />}
           </>
         )}
       </SheetContent>
@@ -89,5 +99,30 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
       <dt className="text-foreground/80">{term}</dt>
       <dd className="min-w-0 text-foreground">{children}</dd>
     </>
+  );
+}
+
+/** The SKILL.md body, frontmatter stripped (the header above already shows name and description). */
+function SkillBody({ projectId, skill }: { projectId: string; skill: SkillView }) {
+  const file = useSkillFile({ projectId, skill });
+  return (
+    <section aria-label="SKILL.md" className="border-t p-4">
+      {file.data !== undefined ? (
+        <Markdown text={skillMdBody(file.data.text)} />
+      ) : file.isError ? (
+        <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+          <p className="text-destructive">Could not read SKILL.md: {errorMessage(file.error)}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void file.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <div aria-label="Loading SKILL.md" className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-1/3" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
+        </div>
+      )}
+    </section>
   );
 }

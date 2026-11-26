@@ -139,6 +139,7 @@ export function SkillsSection({
         </>
       )}
       <SkillSheet
+        projectId={projectId}
         skill={open?.skill}
         state={open === undefined ? undefined : stateOf(open.skill)}
         actions={

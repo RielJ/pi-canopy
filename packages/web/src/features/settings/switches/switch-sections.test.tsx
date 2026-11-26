@@ -120,8 +120,12 @@ describe("Skills section", () => {
     await screen.findByRole("radiogroup", { name: "design" });
     await userEvent.click(screen.getByRole("button", { name: "Preview design" }));
     const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByText(/Design engineering for web UI/)).toBeInTheDocument();
+    expect(sheet).toHaveAccessibleDescription(/Design engineering for web UI/);
     expect(within(sheet).getByText(/\.pi\/agent\/skills\/design\/SKILL\.md/)).toBeInTheDocument();
+    // The whole SKILL.md, rendered, without its frontmatter.
+    expect(await within(sheet).findByRole("heading", { name: "Steps" })).toBeInTheDocument();
+    expect(within(sheet).getByText("pnpm test")).toBeInTheDocument();
+    expect(within(sheet).queryByText(/^name: design/)).toBeNull();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("button", { name: "Preview design" })).toHaveFocus();
@@ -168,5 +172,16 @@ describe("Extensions section", () => {
     await waitFor(() =>
       expect(state.projectSettings.get("p-ship")?.extensions).toEqual({ guard: true }),
     );
+  });
+});
+
+describe("Skill preview", () => {
+  it("says the file is gone for a missing skill instead of reading it", async () => {
+    renderPage("project");
+    await screen.findByRole("radiogroup", { name: "release-notes" });
+    await userEvent.click(screen.getByRole("button", { name: "Preview release-notes" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    expect(sheet.getByRole("alert")).toHaveTextContent("SKILL.md is gone");
+    expect(sheet.queryByRole("heading", { name: "Steps" })).toBeNull();
   });
 });
