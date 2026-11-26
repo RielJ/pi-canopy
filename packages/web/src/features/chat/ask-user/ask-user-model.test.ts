@@ -137,6 +137,17 @@ describe("the answer format", () => {
     ]);
   });
 
+  it("does not double the period when a note already ends a sentence", () => {
+    const text = formatAnswers(questions, [pick(["dayjs"], "Keep it small."), pick([], "Why?")]);
+    expect(text).toBe(
+      '"Which library?"="dayjs". user notes: Keep it small.\n"Which features?"="(no option)". user notes: Why?',
+    );
+    expect(parseAnswers(questions, text)).toEqual([
+      pick(["dayjs"], "Keep it small"),
+      pick([], "Why?"),
+    ]);
+  });
+
   it('writes "(no option)" for a question with only a note', () => {
     const text = formatAnswers(questions, [pick(["dayjs"]), pick([], "None of these")]);
     expect(text).toBe(

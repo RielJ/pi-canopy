@@ -54,6 +54,11 @@ function oneLine(note: string): string {
   return note.replace(/\s*\n\s*/g, " ").trim();
 }
 
+/** A note ends its sentence once: a closing period is added only after other text. */
+function closed(note: string): string {
+  return /[.!?]$/.test(note) ? note : `${note}.`;
+}
+
 /** The question has an option or a note. */
 export function isAnswered(answer: Answer | undefined): boolean {
   return answer !== undefined && (answer.labels.length > 0 || oneLine(answer.note) !== "");
@@ -78,7 +83,7 @@ export function formatAnswers(questions: readonly AskUserQuestion[], answers: An
     const note = oneLine(answer.note);
     lines.push(
       `"${question.question}"="${labels.length === 0 ? NO_OPTION : labels.join(", ")}"` +
-        (note === "" ? "" : `${NOTES}${note}.`),
+        (note === "" ? "" : `${NOTES}${closed(note)}`),
     );
   }
   if (unanswered.length > 0) lines.push(`unanswered: ${unanswered.join(", ")}.`);
@@ -102,9 +107,9 @@ function readTail(rest: string): { note: string; rest: string } | undefined {
   if (!rest.startsWith(NOTES)) return undefined;
   const lineEnd = rest.indexOf("\n");
   const line = lineEnd === -1 ? rest : rest.slice(0, lineEnd);
-  if (!line.endsWith(".")) return undefined;
+  if (!/[.!?]$/.test(line)) return undefined;
   return {
-    note: line.slice(NOTES.length, -1),
+    note: line.slice(NOTES.length, line.endsWith(".") ? -1 : undefined),
     rest: lineEnd === -1 ? "" : rest.slice(lineEnd + 1),
   };
 }
