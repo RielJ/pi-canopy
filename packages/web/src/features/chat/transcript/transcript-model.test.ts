@@ -9,7 +9,11 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
-import { ROLL_UP_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
+import {
+  CHILD_QUESTION_ENTRY_KIND,
+  PARENT_ANSWER_ENTRY_KIND,
+  ROLL_UP_ENTRY_KIND,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -73,6 +77,33 @@ describe("toRows", () => {
     const data = { fromThreadId: "t-area", title: "UI area", summary: "All views themed." };
     const rows = toRows(itemsOf([{ ...pulledSummaryEntry(1, data), kind: ROLL_UP_ENTRY_KIND }]));
     expect(rows).toEqual([{ kind: "pulled", key: "1", via: "roll_up", ...data }]);
+  });
+
+  it("reads a child's question and a parent's answer as quiet rows (thread-structure FR-E1)", () => {
+    const question = { fromThreadId: "t-child", title: "Tokens", summary: "Which teal?" };
+    const answer = { fromThreadId: "t-area", title: "UI area", summary: "The brand teal." };
+    const rows = toRows(
+      itemsOf([
+        { ...pulledSummaryEntry(1, question), kind: CHILD_QUESTION_ENTRY_KIND },
+        { ...pulledSummaryEntry(2, answer), kind: PARENT_ANSWER_ENTRY_KIND },
+      ]),
+    );
+    expect(rows).toEqual([
+      { kind: "pulled", key: "1", via: "question", ...question },
+      { kind: "pulled", key: "2", via: "answer", ...answer },
+    ]);
+  });
+
+  it("reads a stopped reopen as a notice listing its verdicts (thread-structure FR-R1)", () => {
+    const verdicts = [
+      { tag: "tests", feedback: "Dark mode fails." },
+      { tag: "tests", feedback: "Still fails." },
+    ];
+    const data = { cause: "reopen_stopped", text: "Looping.", verdicts };
+    const rows = toRows(itemsOf([{ id: 1, conversationId: 1, kind: "canopy.notice", data }]));
+    expect(rows).toEqual([
+      { kind: "notice", key: "1", notice: "reopen_stopped", text: "Looping.", verdicts },
+    ]);
   });
 
   it("reads a merge-conflict notice, and skips a canopy.notice it cannot read", () => {

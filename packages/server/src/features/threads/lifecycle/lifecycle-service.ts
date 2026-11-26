@@ -213,17 +213,22 @@ export function createLifecycleService({
         thread?.doc.forkGroupId == null ? undefined : projection.forkGroup(thread.doc.forkGroupId);
       const parent = located === undefined ? undefined : liveThread(located.parentId);
       if (parent === undefined) return NO_THREAD;
-      return harness.commit(
-        (tx) =>
-          reopenInTx(tx, {
-            threadId,
-            requestId,
-            parentId: parent.conversationId,
-            parentThreadId: parent.id,
-            known,
-          }),
-        context,
-      );
+      return harness.commit(async (tx) => {
+        const outcome = await reopenInTx(tx, {
+          threadId,
+          requestId,
+          parentId: parent.conversationId,
+          parentThreadId: parent.id,
+          known,
+        });
+        // Thread-structure FR-R1: your Reopen takes the node over, so the parent's judging starts
+        // again from zero. `thread` is live here; the reopen above read the same row.
+        if (outcome.kind === "changed" && thread !== undefined) {
+          const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+          delete row.verdicts;
+        }
+        return outcome;
+      }, context);
     },
 
     async autoComplete({ threadId }) {

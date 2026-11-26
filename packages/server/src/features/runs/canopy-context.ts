@@ -271,6 +271,12 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
         `not cover it, ${up}, quoting the child's question and naming the child, then answer the ` +
         "child once you know.",
     );
+    lines.push(
+      "When a Build child under you finishes, judge it against the acceptance bar. If it fails, " +
+        "call reopen_child with a tag (tests, acceptance, scope or build) and the feedback it " +
+        "needs; it reopens and gets your feedback as its next message. After two reopens, or " +
+        "the same tag twice, the user decides instead.",
+    );
   }
   return lines;
 }

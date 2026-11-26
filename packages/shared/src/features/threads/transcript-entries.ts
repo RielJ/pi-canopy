@@ -35,6 +35,12 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     text: z.string(),
     extensionId: z.string().min(1),
   }),
+  /** Thread-structure FR-R1, FR-R2: the parent stopped reopening; every verdict, oldest first. */
+  z.object({
+    cause: z.literal("reopen_stopped"),
+    text: z.string(),
+    verdicts: z.array(z.object({ tag: z.string(), feedback: z.string() })).min(1),
+  }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;
 

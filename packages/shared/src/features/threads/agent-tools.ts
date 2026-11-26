@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VerdictTagSchema } from "./thread-doc";
 import { HandoffDocSchema } from "./handoff";
 import {
   CleanupFeatureResultSchema,
@@ -31,6 +32,8 @@ export const WRITE_SUMMARY_TOOL_NAME = "write_summary";
 export const ROLL_UP_TOOL_NAME = "roll_up";
 /** Thread-structure FR-E1: a parent answers a child's `ask_user` question routed to it. */
 export const ANSWER_CHILD_TOOL_NAME = "answer_child";
+/** Thread-structure FR-R1, FR-R2: a Discuss judge reopens a Done Build node with feedback. */
+export const REOPEN_CHILD_TOOL_NAME = "reopen_child";
 export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
 /** Loop factory driver tools (FR-I5, FR-I11). */
 export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
@@ -247,6 +250,19 @@ export const AnswerChildArgsSchema = z.strictObject({
   answer: Text.describe("Your answer. The child reads it as its next message and continues."),
 });
 export type AnswerChildArgs = z.infer<typeof AnswerChildArgsSchema>;
+
+/** `reopen_child` arguments (thread-structure FR-R1, FR-R2). */
+export const ReopenChildArgsSchema = z.strictObject({
+  threadId: z.string().min(1).describe("The id of the Done Build node that failed your judgment."),
+  tag: VerdictTagSchema.describe(
+    "Why it failed: tests (tests fail or are missing), acceptance (misses the acceptance bar), " +
+      "scope (changed what it does not own, or left out what it owns), build (does not build).",
+  ),
+  feedback: Text.describe(
+    "What is wrong and what done looks like. The node reads it and fixes it.",
+  ),
+});
+export type ReopenChildArgs = z.infer<typeof ReopenChildArgsSchema>;
 
 /** `write_summary` result `details`: the summary as stored in `ThreadDoc.summary`. */
 export const WriteSummaryResultSchema = z.object({ summary: z.string().min(1) });

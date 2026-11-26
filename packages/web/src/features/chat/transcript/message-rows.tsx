@@ -8,6 +8,7 @@ import {
   FileWarningIcon,
   GitMergeIcon,
   PuzzleIcon,
+  RepeatIcon,
   RotateCcwIcon,
   UnplugIcon,
   type LucideIcon,
@@ -38,6 +39,7 @@ import {
   type AssistantPart,
   type Notice,
   type NoticeKind,
+  type PulledVia,
   type ToolResultMessage,
   type TranscriptRow,
   type UserMessage,
@@ -278,11 +280,33 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   merge_conflict: GitMergeIcon,
   skill_missing: FileWarningIcon,
   extension_failed: PuzzleIcon,
+  reopen_stopped: RepeatIcon,
 };
 
-/** A notice row; a merge conflict lists its files under the line, each path free to wrap. */
+/**
+ * A notice row; a merge conflict lists its files under the line, each path free to wrap. A stopped
+ * reopen lists every verdict (thread-structure §7).
+ */
 function NoticeRow({ notice }: { notice: Notice }) {
   const line = <NoticeLine icon={NOTICE_ICON[notice.notice]}>{notice.text}</NoticeLine>;
+  if (notice.notice === "reopen_stopped") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        {line}
+        <ol
+          aria-label="Verdicts"
+          className="mx-auto flex max-w-[85%] min-w-0 flex-col gap-1 text-sm text-foreground"
+        >
+          {notice.verdicts.map((verdict, index) => (
+            // Verdicts never reorder, and two can share a tag and feedback.
+            <li key={index} className="min-w-0 wrap-anywhere">
+              <span className="font-medium">{verdict.tag}:</span> {verdict.feedback}
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   if (notice.notice !== "merge_conflict") return line;
   return (
     <div className="flex flex-col gap-1.5">
@@ -369,6 +393,13 @@ function SynthesisRow({ branches, text }: { branches: readonly SynthesisBranch[]
   );
 }
 
+const PULLED_LABEL: Record<PulledVia, string> = {
+  pull: "Pulled summary from",
+  roll_up: "Roll-up from",
+  question: "Question from",
+  answer: "Answer from",
+};
+
 /**
  * A Done thread's summary pulled into this chat (W10.2): one quiet line, "Pulled summary from X",
  * expandable to the summary the next run reads.
@@ -380,7 +411,7 @@ function PulledSummaryRow({
 }: {
   title: string;
   summary: string;
-  via: "pull" | "roll_up";
+  via: PulledVia;
 }) {
   return (
     <Collapsible
@@ -390,14 +421,14 @@ function PulledSummaryRow({
       <div className="flex items-center gap-2">
         <ArrowDownToLineIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 font-medium text-foreground/90 [overflow-wrap:anywhere]">
-          {via === "roll_up" ? "Roll-up from" : "Pulled summary from"} {title}
+          {PULLED_LABEL[via]} {title}
         </span>
         <CollapsibleTrigger className="ml-auto flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11 [@media(hover:hover)]:hover:text-foreground">
           <ChevronRightIcon
             aria-hidden
             className="size-3.5 transition-transform group-data-[state=open]/pulled:rotate-90 motion-reduce:transition-none"
           />
-          Summary
+          {via === "pull" || via === "roll_up" ? "Summary" : "Text"}
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">

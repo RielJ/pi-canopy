@@ -55,6 +55,8 @@ import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
 import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
+import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
+import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
 import { createRollUpTool } from "./lifecycle/roll-up-tool";
 import { createWriteSummaryTool } from "./write-summary";
 
@@ -147,6 +149,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const rollUpTool = createRollUpTool(() => lifecycle.get().rollUp);
   const escalation = late<ReturnType<typeof createEscalation>>("threads escalation");
   const answerChildTool = createAnswerChildTool(() => escalation.get().answerChild);
+  const judge = late<ReopenChildHandler>("threads judge");
+  const reopenChildTool = createReopenChildTool(judge.get);
   const propose = late<ProposeThreads>("threads propose_threads");
   const planStore = late<PlanStore>("threads plan store");
   const branchService = late<BranchService>("threads branches");
@@ -190,6 +194,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               writeSummaryTool,
               rollUpTool,
               answerChildTool,
+              reopenChildTool,
               proposeThreadsTool,
               suggestTagsTool,
             ],
@@ -248,6 +253,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       });
       lifecycle.set(lifecycleService);
       escalation.set(createEscalation({ projection: built, context }));
+      judge.set(createJudge({ projection: built, context }));
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });

@@ -1,4 +1,4 @@
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadDoc, Verdict } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
   ThreadStatusSchema,
@@ -198,6 +198,32 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
   it("archived beats dropped and done", () => {
     expect(status({ archived: true, lifecycle: "dropped" })).toEqual({ kind: "archived" });
     expect(status({ archived: true, lifecycle: "completed" })).toEqual({ kind: "archived" });
+  });
+  describe("a Done node its parent stopped reopening (thread-structure FR-R1, FR-R2)", () => {
+    const verdict = (tag: Verdict["tag"], n: number): Verdict => ({
+      tag,
+      feedback: `fix ${n}`,
+      at: n,
+      requestId: `v${n}`,
+    });
+    it("stays Done while reopens remain", () => {
+      const verdicts = [verdict("tests", 1), verdict("scope", 2)];
+      expect(status({ lifecycle: "completed", verdicts })).toEqual({ kind: "done" });
+    });
+    it("goes Needs-you on the third failed judgment (AC-B5)", () => {
+      const verdicts = [verdict("tests", 1), verdict("scope", 2), verdict("build", 3)];
+      expect(status({ lifecycle: "completed", verdicts })).toEqual({
+        kind: "needs_you",
+        cause: "reopen_cap",
+      });
+    });
+    it("goes Needs-you Looping on the second equal tag, before the cap (AC-B5)", () => {
+      const verdicts = [verdict("tests", 1), verdict("tests", 2)];
+      expect(status({ lifecycle: "completed", verdicts })).toEqual({
+        kind: "needs_you",
+        cause: "looping",
+      });
+    });
   });
   it("done beats completing (a stale completing flag after Done)", () => {
     expect(status({ lifecycle: "completed" }, { completing: true })).toEqual({ kind: "done" });

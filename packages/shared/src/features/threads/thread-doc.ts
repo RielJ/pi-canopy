@@ -27,6 +27,46 @@ export const ThreadSkillsSchema = z
   });
 export type ThreadSkills = z.infer<typeof ThreadSkillsSchema>;
 
+/** Thread-structure §11.2: the failure reason a parent picks for each reopen. */
+export const VERDICT_TAGS = ["tests", "acceptance", "scope", "build"] as const;
+export const VerdictTagSchema = z.enum(VERDICT_TAGS);
+export type VerdictTag = z.infer<typeof VerdictTagSchema>;
+
+/** One parent reopen of a node with feedback (FR-R1). */
+export const VerdictSchema = z.strictObject({
+  tag: VerdictTagSchema,
+  feedback: z.string().trim().min(1),
+  at: z.number(),
+  /** From the judging tool call: a replayed call adds nothing, and the feedback send dedupes. */
+  requestId: z.string().min(1),
+  /** The feedback reached the node as a message. Absent: not yet sent, or the verdict stopped it. */
+  delivered: z.literal(true).optional(),
+});
+export type Verdict = z.infer<typeof VerdictSchema>;
+
+/** FR-R1: a node is reopened at most this many times; the next failed judgment goes to the user. */
+export const MAX_REOPENS = 2;
+
+/**
+ * FR-R1, FR-R2: why a node's reopens stop and the user decides. `reopen_cap`: the parent judged it
+ * failed after `MAX_REOPENS` reopens. `looping`: two verdicts share a tag. Null: the parent may
+ * reopen again.
+ */
+export function reopenStop(verdicts: readonly Verdict[] | undefined): ReopenStop | null {
+  if (verdicts === undefined) return null;
+  const tags = new Set(verdicts.map((verdict) => verdict.tag));
+  if (tags.size < verdicts.length) return "looping";
+  return verdicts.length > MAX_REOPENS ? "reopen_cap" : null;
+}
+
+export type ReopenStop = "looping" | "reopen_cap";
+
+/** FR-G6: how many times the parent reopened the node; a verdict that stopped it did not reopen. */
+export function reopenCount(verdicts: readonly Verdict[] | undefined): number {
+  if (verdicts === undefined) return 0;
+  return reopenStop(verdicts) === null ? verdicts.length : verdicts.length - 1;
+}
+
 export const ThreadDocSchema = z.object({
   kind: z.enum(["head", "fork", "side_quest"]),
   title: z.string(),
@@ -121,6 +161,11 @@ export const ThreadDocSchema = z.object({
    * parent. Absent: `[]`.
    */
   askUser: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * Parent reopens with feedback (thread-structure FR-R1, FR-R2): one verdict per reopen, oldest
+   * first. Absent: none. The third verdict, or a repeated tag, leaves the node Needs-you.
+   */
+  verdicts: z.array(VerdictSchema).optional(),
   /**
    * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
    * Discuss nodes. The whole doc is the HEAD's first entry.

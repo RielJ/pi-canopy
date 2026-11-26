@@ -12,13 +12,18 @@
  * - `autoStart` is cleared in a commit after the send is accepted. A crash between the two leaves an
  *   active thread with `autoStart`; the next pass clears it, because only a draft can start.
  *   Archiving clears it in the PATCH commit; a thread the user started by hand loses it here too.
+ * - The same pass sends a reopened node its parent's feedback (thread-structure FR-R1,
+ *   `judge.ts`): the newest verdict, with its request id, through the same send. The verdict is
+ *   marked delivered after the send is accepted; a resend after a crash adds nothing.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
+import { reopenStop, type ThreadDoc, type Verdict } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { threadAutoStart } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { ThreadDocs } from "../thread-docs";
+import { nearestJudge } from "./judge";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 
 /** The idempotency key shared by Start and auto-start. */
@@ -53,6 +58,24 @@ function staleAutoStart(thread: ProjectedThread): boolean {
   return doc.deletedAt !== undefined || doc.lifecycle !== "draft" || doc.archived;
 }
 
+/** The newest verdict of a reopened node until its feedback is sent; undefined otherwise. */
+export function pendingFeedback(doc: ThreadDoc): Verdict | undefined {
+  const last = doc.verdicts?.at(-1);
+  if (last === undefined || last.delivered === true || reopenStop(doc.verdicts) !== null) {
+    return undefined;
+  }
+  const live = doc.lifecycle === "active" && doc.deletedAt === undefined && !doc.archived;
+  return live ? last : undefined;
+}
+
+/** The node's next message after a reopen: the parent's verdict, then what to do. */
+export function feedbackText(verdict: Verdict, judgeTitle: string): string {
+  return (
+    `[Reopened by "${judgeTitle}": ${verdict.tag}]\n\n${verdict.feedback}\n\n` +
+    "Fix this on your branch, then finish as before."
+  );
+}
+
 export function createAutoStart({
   harness,
   projection,
@@ -67,6 +90,7 @@ export function createAutoStart({
   context: Context;
 }): AutoStart {
   const inFlight = new Map<string, Promise<StartResult>>();
+  const delivering = new Set<string>();
   let stopped = false;
   let pass: Promise<void> = Promise.resolve();
   let passQueued = false;
@@ -102,6 +126,33 @@ export function createAutoStart({
     return sent;
   }
 
+  async function deliverOnce(thread: ProjectedThread, verdict: Verdict): Promise<void> {
+    const judge = nearestJudge(thread, (id) => projection.thread(id));
+    const sent = await send({
+      threadId: thread.id,
+      mode: thread.doc.mode,
+      requestId: verdict.requestId,
+      text: feedbackText(verdict, judge?.doc.title ?? "your parent"),
+    });
+    if (sent.kind !== "accepted") {
+      log.warn({ threadId: thread.id, result: sent }, "reopen feedback did not send");
+      return;
+    }
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
+      const mine = row.verdicts?.find((each) => each.requestId === verdict.requestId);
+      if (mine !== undefined) mine.delivered = true;
+    }, context);
+  }
+
+  /** One feedback send per node at a time, like `start`. */
+  function deliver(thread: ProjectedThread, verdict: Verdict): Promise<void> {
+    const key = `feedback:${thread.id}`;
+    if (delivering.has(key)) return Promise.resolve();
+    delivering.add(key);
+    return deliverOnce(thread, verdict).finally(() => delivering.delete(key));
+  }
+
   function start(threadId: string): Promise<StartResult> {
     const running = inFlight.get(threadId);
     if (running !== undefined) return running;
@@ -113,6 +164,15 @@ export function createAutoStart({
   async function check(): Promise<void> {
     for (const thread of projection.threads()) {
       if (stopped) return;
+      const feedback = pendingFeedback(thread.doc);
+      if (feedback !== undefined) {
+        try {
+          await deliver(thread, feedback);
+        } catch (err: unknown) {
+          log.error({ err, threadId: thread.id }, "reopen feedback failed");
+        }
+        continue;
+      }
       if (!threadAutoStart(thread.doc) || inFlight.has(thread.id)) continue;
       try {
         if (staleAutoStart(thread)) {

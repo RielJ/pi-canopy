@@ -245,12 +245,14 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(text).toContain("call ask_user with for: parent");
     expect(text).toContain("Ask the user (for: user) about: the brand palette.");
     expect(text).not.toContain("answer_child");
+    expect(text).not.toContain("reopen_child");
   });
 
   it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
     expect(render(subHead, [ledRoot])).toContain("ask your parent with ask_user (for: parent)");
     const head = render(ledRoot, []);
     expect(head).toContain("answer it with answer_child");
+    expect(head).toContain("call reopen_child with a tag");
     expect(head).toContain("ask the user with ask_user");
     expect(head).not.toContain("for: parent");
   });

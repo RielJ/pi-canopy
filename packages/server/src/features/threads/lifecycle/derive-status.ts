@@ -1,5 +1,5 @@
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,
@@ -97,8 +97,11 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   dropped: ({ thread }) => (thread.lifecycle === "dropped" ? { kind: "dropped" } : null),
   // A Done feature node whose integration into the feature branch conflicts is not finished for the
   // user: it falls through to Needs you (FR-M2). Only feature-merge sets this cause on a Done node.
+  // So does one whose parent stopped reopening it (thread-structure FR-R1, FR-R2).
   done: ({ thread, runtime }) =>
-    thread.lifecycle === "completed" && runtime.needsYou !== "merge_conflict"
+    thread.lifecycle === "completed" &&
+    runtime.needsYou !== "merge_conflict" &&
+    reopenStop(thread.verdicts) === null
       ? { kind: "done" }
       : null,
   completing: ({ runtime }) => (runtime.completing ? { kind: "completing" } : null),
@@ -132,8 +135,10 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
       : null,
   behind_dep: ({ runtime }) => (runtime.behindDep ? { kind: "behind_dep" } : null),
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
-  needs_you: ({ runtime }) =>
-    runtime.needsYou === null ? null : { kind: "needs_you", cause: runtime.needsYou },
+  needs_you: ({ thread, runtime }) => {
+    const cause = runtime.needsYou ?? reopenStop(thread.verdicts);
+    return cause === null ? null : { kind: "needs_you", cause };
+  },
   idle: () => ({ kind: "idle" }),
 };
 

@@ -14,6 +14,8 @@ import {
   CanopyNoticeDataSchema,
   PULLED_SUMMARY_ENTRY_KIND,
   ROLL_UP_ENTRY_KIND,
+  CHILD_QUESTION_ENTRY_KIND,
+  PARENT_ANSWER_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
@@ -71,7 +73,7 @@ export type TranscriptRow =
   | {
       readonly kind: "pulled";
       readonly key: string;
-      readonly via: "pull" | "roll_up";
+      readonly via: PulledVia;
       readonly fromThreadId: string;
       readonly title: string;
       readonly summary: string;
@@ -80,14 +82,20 @@ export type TranscriptRow =
 /**
  * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice:
  * `merge_conflict` (M4.2) lists the conflicted files under its line; `skill_missing` (FR-S7) and
- * `extension_failed` (FR-E10) show the server's `text`.
+ * `extension_failed` (FR-E10) show the server's `text`; `reopen_stopped` (thread-structure FR-R1,
+ * FR-R2) lists the parent's verdicts under its line.
  */
 export type Notice =
   | {
       readonly notice: "compaction" | "reset" | "skill_missing" | "extension_failed";
       readonly text: string;
     }
-  | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] };
+  | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] }
+  | {
+      readonly notice: "reopen_stopped";
+      readonly text: string;
+      readonly verdicts: readonly { readonly tag: string; readonly feedback: string }[];
+    };
 
 export type NoticeKind = Notice["notice"];
 
@@ -115,12 +123,28 @@ const NOTICE_KINDS: Readonly<Record<string, (entry: EntryRecord) => Notice | und
       case "skill_missing":
       case "extension_failed":
         return { notice: data.cause, text: data.text };
+      case "reopen_stopped":
+        return { notice: data.cause, text: data.text, verdicts: data.verdicts };
       default: {
         const unknown: never = data;
         return unknown;
       }
     }
   },
+};
+
+/**
+ * How a quiet row of another thread's text reached this chat: a pulled summary (W10.2), a
+ * sub-head's roll-up, a child's question, or a parent's answer (thread-structure FR-L2, FR-E1).
+ */
+export type PulledVia = "pull" | "roll_up" | "question" | "answer";
+
+/** Entry kinds that carry `PulledSummaryEntryData`, each drawn as one quiet row. */
+const PULLED_VIA: Readonly<Record<string, PulledVia>> = {
+  [PULLED_SUMMARY_ENTRY_KIND]: "pull",
+  [ROLL_UP_ENTRY_KIND]: "roll_up",
+  [CHILD_QUESTION_ENTRY_KIND]: "question",
+  [PARENT_ANSWER_ENTRY_KIND]: "answer",
 };
 
 function firstMessage(entry: EntryRecord): ModelMessage | undefined {
@@ -153,9 +177,9 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     const key = String(entry.id);
     // Before the message check: the entry also carries the text the model reads as a user message.
     // Data this client cannot read shows nothing rather than that text as a bubble.
-    if (entry.kind === PULLED_SUMMARY_ENTRY_KIND || entry.kind === ROLL_UP_ENTRY_KIND) {
+    const via = PULLED_VIA[entry.kind];
+    if (via !== undefined) {
       const pulled = PulledSummaryEntryDataSchema.safeParse(entry.data);
-      const via = entry.kind === ROLL_UP_ENTRY_KIND ? "roll_up" : "pull";
       if (pulled.success) rows.push({ kind: "pulled", key, via, ...pulled.data });
       continue;
     }
