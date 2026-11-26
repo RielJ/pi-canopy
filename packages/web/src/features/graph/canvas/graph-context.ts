@@ -6,7 +6,7 @@ import type { Direction } from "./graph-nav";
 
 /** Canvas UI state that many cards read: kept out of React Flow's node data so cards re-render alone. */
 export type GraphViewState = {
-  /** The hovered or focused card's lineage; null when nothing is highlighted. */
+  /** The hovered or focused card's lineage, lit without dimming the rest; null when none. */
   readonly lineage: ReadonlySet<string> | null;
   /** The card that holds the roving tab stop. */
   readonly activeId: string | null;
@@ -52,9 +52,9 @@ export function useGraphContext(): GraphContextValue {
 export type Emphasis = "normal" | "lit" | "dim";
 
 /**
- * A card's emphasis. A highlighted lineage wins: its cards are lit and the rest dim. Otherwise a
- * card outside the focused lineage, or one the filter doesn't match, is dim. `matched` comes from
- * the caller, which has the thread.
+ * A card's emphasis. A card in the hovered lineage is lit; a hover never dims anything
+ * (thread-structure FR-G7). Otherwise a card outside the focused lineage, or one the filter
+ * doesn't match, is dim. `matched` comes from the caller, which has the thread.
  */
 export function useNodeEmphasis(
   view: StoreApi<GraphViewState>,
@@ -79,7 +79,7 @@ function emphasis(
   within: (set: ReadonlySet<string>) => boolean,
   matched: boolean,
 ): Emphasis {
-  if (lineage !== null) return within(lineage) ? "lit" : "dim";
+  if (lineage !== null && within(lineage)) return "lit";
   if (focus !== null && !within(focus)) return "dim";
   return matched ? "normal" : "dim";
 }

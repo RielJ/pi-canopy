@@ -1,6 +1,8 @@
 /* Graph canvas (spec §6.7). Scoped to `.thread-graph` so React Flow elsewhere is untouched. */
 
 .thread-graph {
+  /* FR-G9's default edge colour: quiet, but visible against the dot grid. */
+  --graph-edge: color-mix(in oklab, var(--foreground) 32%, transparent);
   --xy-background-color: var(--background);
   /* A faint dot grid: the text colour at 11%. */
   --xy-background-pattern-dots-color-default: color-mix(
@@ -44,34 +46,53 @@
 
 .thread-graph .thread-edge {
   fill: none;
-  transition: opacity 150ms ease;
+  transition:
+    opacity 150ms ease,
+    stroke-width 150ms ease;
 }
 
-.thread-graph .thread-edge-dependency {
+/* FR-G8: a sub-head reports up. The dash flows slowly toward the parent. */
+.thread-graph .thread-edge-subhead {
   stroke-dasharray: 6 5;
+  animation: thread-edge-report 2.4s linear infinite;
 }
 
-.thread-graph .thread-edge-running {
-  stroke-dasharray: 8 6;
-  animation: thread-edge-dash 700ms linear infinite;
+/* FR-G7: a flow runs down the hovered lineage, drawn over its solid or dashed edge. */
+.thread-graph .thread-edge-flow {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1 11;
+  pointer-events: none;
+  filter: brightness(1.4);
+  animation: thread-edge-flow 900ms linear infinite;
 }
 
 .thread-graph .thread-edge-dim {
   opacity: 0.2;
 }
 
-@keyframes thread-edge-dash {
+@keyframes thread-edge-report {
   to {
-    stroke-dashoffset: -14;
+    stroke-dashoffset: 22;
   }
 }
 
-/* §8: reduced motion turns off layout movement and moving dashes; colour and dash pattern stay. */
+@keyframes thread-edge-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+/* FR-G12: reduced motion stops every animation; the colour, dash and width stay. */
 @media (prefers-reduced-motion: reduce) {
   .thread-graph .react-flow__node {
     transition: none;
   }
-  .thread-graph .thread-edge-running {
+  .thread-graph .thread-edge,
+  .thread-graph .thread-edge-subhead,
+  .thread-graph .thread-edge-flow {
     animation: none;
+    transition: none;
   }
 }

@@ -133,15 +133,17 @@ describe("GraphCanvas", () => {
     expect(card(/^Thread Gamma, Done/)).not.toHaveTextContent("unblocks");
   });
 
-  it("dims everything outside the hovered thread's lineage", async () => {
+  it("lights the hovered thread's lineage, scales the card, and dims no card", async () => {
     const user = userEvent.setup();
     setup();
     await waitFor(() => expect(card(/^Thread Gamma/)).toBeInTheDocument());
     await user.hover(card(/^Thread Gamma/));
     expect(card(/^Thread Gamma/)).toHaveAttribute("data-emphasis", "lit");
+    expect(card(/^Thread Gamma/)).toHaveClass("hover:scale-[1.03]");
     expect(card(/^Thread Alpha/)).toHaveAttribute("data-emphasis", "lit");
     expect(card(/^Head Root/)).toHaveAttribute("data-emphasis", "lit");
-    expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "dim");
+    // Beta is a sibling branch, and only a dependent of Alpha: neither lineage nor dimmed.
+    expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
     await user.unhover(card(/^Thread Gamma/));
     expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
   });

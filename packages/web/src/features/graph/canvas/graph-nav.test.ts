@@ -11,7 +11,7 @@ import {
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 describe("lineageOf", () => {
-  // a → b → d, a → c, and c depends on b (b ⇢ c).
+  // a → b → d, a → c, and c depends on b (b ⇢ c): the graph is a tree, so the link is no lineage.
   const edges = [
     graphEdge("parent", "a", "b"),
     graphEdge("parent", "b", "d"),
@@ -19,8 +19,8 @@ describe("lineageOf", () => {
     graphEdge("dependency", "b", "c"),
   ];
 
-  it("takes ancestors and descendants through parent and dependency edges", () => {
-    expect([...lineageOf("b", edges)].toSorted()).toEqual(["a", "b", "c", "d"]);
+  it("takes ancestors and descendants through parent edges only", () => {
+    expect([...lineageOf("b", edges)].toSorted()).toEqual(["a", "b", "d"]);
   });
 
   it("leaves out siblings", () => {

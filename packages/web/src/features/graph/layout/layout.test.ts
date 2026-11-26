@@ -37,30 +37,58 @@ describe("layoutGraph", () => {
     expect(leftOfSecond - (rightOfFirst + CARD_WIDTH)).toBeGreaterThanOrEqual(ROOT_GAP);
   });
 
-  it("puts a sibling one row below the sibling it waits on; free siblings stay in the first row", async () => {
-    const nodes = [
-      graphNode("head"),
-      graphNode("a", { parentId: "head" }),
-      graphNode("b", { parentId: "head" }),
-      graphNode("c", { parentId: "head" }),
-    ];
+  // Spec §1's "Auto-run dependent sibling tasks": six nodes under the HEAD, four of them in a
+  // chain of "waits on" links.
+  it("lays out by parent only: each child one row below its parent, one route per parent edge", async () => {
+    const children = ["n1", "n2", "n3", "n4", "n5", "n6"];
+    const nodes = [graphNode("head"), ...children.map((id) => graphNode(id, { parentId: "head" }))];
+    const parents = children.map((id) => graphEdge("parent", "head", id));
     const edges = [
-      graphEdge("parent", "head", "a"),
-      graphEdge("parent", "head", "b"),
-      graphEdge("parent", "head", "c"),
-      graphEdge("dependency", "a", "b"),
+      ...parents,
+      graphEdge("dependency", "n1", "n2"),
+      graphEdge("dependency", "n2", "n3"),
+      graphEdge("dependency", "n3", "n4"),
     ];
-    const { positions } = await layoutGraph({ elk, nodes, edges });
+    const { positions, routes } = await layoutGraph({ elk, nodes, edges });
+    expect([...routes.keys()].toSorted()).toEqual(parents.map((edge) => edge.id).toSorted());
     const y = (id: string) => positions.get(id)?.y ?? Number.NaN;
-    expect(y("c")).toBe(y("a"));
-    expect(y("b")).toBeGreaterThan(y("a"));
+    for (const id of children) expect(y(id)).toBeGreaterThan(y("head") + CARD_HEIGHT);
+    expect(new Set(children.map(y)).size).toBe(1);
+  });
+
+  it("routes each parent edge from its source card's bottom to its target card's top", async () => {
+    const first = growRootGraph({ rootId: "r1", count: 6, seed: 3, now: 0 });
+    const second = growRootGraph({ rootId: "r2", count: 6, seed: 4, now: 0 });
+    const edges = [...first.edges, ...second.edges].filter((edge) => edge.kind === "parent");
+    const { positions, routes } = await layoutGraph({
+      elk,
+      nodes: [...first.nodes, ...second.nodes],
+      edges,
+    });
+    expect(routes.size).toBe(edges.length);
+    for (const edge of edges) {
+      const route = routes.get(edge.id) ?? [];
+      const source = positions.get(edge.source);
+      const target = positions.get(edge.target);
+      const start = route[0];
+      const end = route.at(-1);
+      expect(source && target && start && end).toBeTruthy();
+      if (!source || !target || !start || !end) continue;
+      expect(start.y).toBeCloseTo(source.y + CARD_HEIGHT);
+      expect(start.x).toBeGreaterThanOrEqual(source.x);
+      expect(start.x).toBeLessThanOrEqual(source.x + CARD_WIDTH);
+      expect(end.y).toBeCloseTo(target.y);
+      expect(end.x).toBeGreaterThanOrEqual(target.x);
+      expect(end.x).toBeLessThanOrEqual(target.x + CARD_WIDTH);
+    }
   });
 
   it("ignores an edge whose ends are in different roots or missing", async () => {
     const nodes = [graphNode("a"), graphNode("b", { rootId: "r2" })];
     const edges = [graphEdge("dependency", "a", "b"), graphEdge("parent", "a", "gone")];
-    const { positions } = await layoutGraph({ elk, nodes, edges });
+    const { positions, routes } = await layoutGraph({ elk, nodes, edges });
     expect(positions.size).toBe(2);
+    expect(routes.size).toBe(0);
   });
 
   // The §6.7 time budget for this graph runs in `layout.bench.test.ts` (`just bench`).
