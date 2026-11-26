@@ -41,6 +41,13 @@ export function viewBottom(scroller: Scroller): number {
   return scroller === null ? window.innerHeight : scroller.getBoundingClientRect().bottom;
 }
 
+/** Where the reader's view ends: above the sticky composer, which covers the scroller's bottom. */
+export function readableBottom(scroller: Scroller): number {
+  const bottom = viewBottom(scroller);
+  const composer = document.querySelector('form[aria-label="Message"]');
+  return composer === null ? bottom : Math.min(bottom, composer.getBoundingClientRect().top);
+}
+
 /** How far the scroller is scrolled. */
 export function scrollTopOf(scroller: Scroller): number {
   return scroller === null ? window.scrollY : scroller.scrollTop;

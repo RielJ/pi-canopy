@@ -6,6 +6,7 @@ import {
 } from "@pi-canopy/shared/threads/thread-status";
 import { cva } from "class-variance-authority";
 import { cn } from "@/lib/utils";
+import type { ReactNode } from "react";
 
 /**
  * Status colour groups (spec §6.7, AC-11): running blue, needs-you orange, done green, failed red,
@@ -72,10 +73,16 @@ export function ThreadStatusChip({
   status,
   label,
   className,
+  labelClassName,
+  children,
 }: {
   status: ThreadStatus;
   label?: string;
   className?: string;
+  /** On the text alone, e.g. the chat header hides it on phones and keeps the dot. */
+  labelClassName?: string;
+  /** After the text, e.g. the header's jump arrow. */
+  children?: ReactNode;
 }) {
   const tone = statusTone(status);
   return (
@@ -87,7 +94,12 @@ export function ThreadStatusChip({
       className={cn(chipVariants({ tone }), className)}
     >
       <span aria-hidden className={dotVariants({ tone })} />
-      {label ?? formatThreadStatus(status)}
+      {labelClassName === undefined ? (
+        (label ?? formatThreadStatus(status))
+      ) : (
+        <span className={labelClassName}>{label ?? formatThreadStatus(status)}</span>
+      )}
+      {children}
     </Badge>
   );
 }

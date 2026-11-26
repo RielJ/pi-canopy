@@ -2,6 +2,7 @@ import { createContext, use } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { createStore, type StoreApi } from "zustand";
 import { BOLD_TITLE_ATTRIBUTE } from "../../content/bold-title";
+import { NO_JUMP_TARGETS, type JumpTargets } from "../jump-targets";
 import { coveredTop, maxScrollTop, scrollTopFor, scrollToTop, type Scroller } from "./scroller";
 
 /** Where the reader is in the transcript; written by the list, read by the outline. */
@@ -14,6 +15,10 @@ export type NavState = {
    */
   readonly headingsAbove: number;
   readonly atBottom: boolean;
+  /** The last row whose end shows above the composer: rows after it end out of view. */
+  readonly bottomRow: number;
+  /** Where the header's status chip jumps to; written by the transcript. */
+  readonly jumps: JumpTargets;
 };
 
 /** A heading to show once its row is on screen: the `index`th heading in row `key`. */
@@ -54,7 +59,13 @@ function rowElement(key: string): Element | null {
 }
 
 export function createTranscriptNav(): TranscriptNav {
-  const store = createStore<NavState>(() => ({ topRow: 0, headingsAbove: 0, atBottom: true }));
+  const store = createStore<NavState>(() => ({
+    topRow: 0,
+    headingsAbove: 0,
+    atBottom: true,
+    bottomRow: 0,
+    jumps: NO_JUMP_TARGETS,
+  }));
   const handle: { current: VirtuosoHandle | null } = { current: null };
   let scroller: Scroller = null;
 

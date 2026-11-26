@@ -3,7 +3,6 @@ import { useThreads } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
-import { ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
@@ -12,6 +11,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
+import { StatusJump, WaitingBar } from "./status-jump";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
 import { ThreadTitle } from "./thread-title";
@@ -112,7 +112,7 @@ export function ChatTopBar({
             {thread === undefined ? null : (
               <>
                 <TagPanel {...tags} panel={tagPanel} />
-                <ThreadStatusChip status={live?.status ?? thread.status} />
+                <StatusJump status={live?.status ?? thread.status} />
               </>
             )}
             {trailing}
@@ -123,6 +123,7 @@ export function ChatTopBar({
           </div>
         </div>
       </div>
+      <WaitingBar status={live?.status ?? thread?.status} />
       {notice}
     </div>
   );

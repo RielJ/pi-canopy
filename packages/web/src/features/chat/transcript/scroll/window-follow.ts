@@ -1,26 +1,42 @@
 import { useEffect, type RefObject } from "react";
-import { maxScrollTop, scrollToTop, viewBottom, viewTop, type Scroller } from "./scroller";
+import {
+  maxScrollTop,
+  readableBottom,
+  scrollToTop,
+  viewBottom,
+  viewTop,
+  type Scroller,
+} from "./scroller";
 import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
 
 /** How far past the view's bottom the list may end and still count as "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
 /**
- * The first row whose bottom shows below the view's top (or 0), and how many of its markdown
- * headings have reached that top: the outline marks the section at the top, heading by heading.
+ * The first row whose bottom shows below the view's top (or 0), how many of its markdown headings
+ * have reached that top (the outline marks the section at the top, heading by heading), and the
+ * last row whose end shows above the composer (an open question's card sits at its row's end).
  */
-function placeIn(list: HTMLElement, scroller: Scroller): { topRow: number; headingsAbove: number } {
+function placeIn(
+  list: HTMLElement,
+  scroller: Scroller,
+): { topRow: number; headingsAbove: number; bottomRow: number } {
   const top = viewTop(scroller);
+  const bottom = readableBottom(scroller);
+  let place: { topRow: number; headingsAbove: number } | undefined;
+  let bottomRow = 0;
   for (const row of list.querySelectorAll<HTMLElement>("[data-row-index]")) {
-    if (row.getBoundingClientRect().bottom <= top) continue;
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom <= bottom) bottomRow = Number(row.dataset.rowIndex);
+    if (place !== undefined || rect.bottom <= top) continue;
     let headingsAbove = 0;
     for (const heading of row.querySelectorAll(MARKDOWN_HEADINGS)) {
       if (heading.getBoundingClientRect().top > top + HEADING_REACHED_PX) break;
       headingsAbove += 1;
     }
-    return { topRow: Number(row.dataset.rowIndex), headingsAbove };
+    place = { topRow: Number(row.dataset.rowIndex), headingsAbove };
   }
-  return { topRow: 0, headingsAbove: 0 };
+  return { ...(place ?? { topRow: 0, headingsAbove: 0 }), bottomRow };
 }
 
 /**

@@ -299,9 +299,11 @@ export function sampleTranscripts(): Record<string, unknown> {
         details: { exitCode: 1, cwd: "/tmp/canopy-scratch" },
       });
       t.assistant([
-        text(
-          "The cookie name isn't set, so the test fails. Should the cookie be `canopy.session` (shared with the CLI) or a new `canopy.web` name?",
-        ),
+        text("The cookie name isn't set, so the test fails."),
+        call("ask-cookie", "ask_user", {
+          question:
+            "Should the cookie be `canopy.session` (shared with the CLI) or a new `canopy.web` name?",
+        }),
       ]);
     }),
     "t-build-list": transcript((t) => {

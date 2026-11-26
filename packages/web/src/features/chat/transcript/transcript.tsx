@@ -9,6 +9,7 @@ import { groupActivity, type ListItem, type RowRail } from "./activity";
 import { ActivityRow } from "./activity-row";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
+import { jumpTargets } from "./jump-targets";
 import { LiveRow } from "./live-row";
 import { MENU_AT_FOOTER, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
@@ -394,6 +395,10 @@ export function Transcript({
     () => ({ threadId: sync.id, open: openQuestionId(rows), answers: questionAnswers(rows) }),
     [sync.id, rows],
   );
+  // The header's status chip jumps to the open question or the newest failure.
+  useEffect(() => {
+    nav?.store.setState({ jumps: jumpTargets(rows, questions.open) });
+  }, [nav, rows, questions.open]);
   // Outside-read request cards and their decisions (`Allowed reading <dir>.` after the call).
   const outsideReads = useMemo(
     () => ({ threadId: sync.id, decisions: outsideReadDecisions(rows) }),

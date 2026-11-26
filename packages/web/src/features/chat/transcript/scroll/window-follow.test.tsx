@@ -88,7 +88,13 @@ describe("useWindowFollow", () => {
     boxes.set("h-1", { top: 600, bottom: 620 });
 
     scrollTo(900);
-    expect(nav.store.getState()).toEqual({ topRow: 5, headingsAbove: 0, atBottom: false });
+    expect(nav.store.getState()).toMatchObject({
+      topRow: 5,
+      headingsAbove: 0,
+      atBottom: false,
+      // Row 5 runs past the window's bottom (768); row 4 is the last that ends above it.
+      bottomRow: 4,
+    });
     scrollTo(820);
     expect(nav.store.getState().atBottom).toBe(true);
   });
@@ -161,9 +167,15 @@ describe("useWindowFollow in the chat card (lg+)", () => {
 
     boxes.set("list", { top: -1000, bottom: 1000 });
     act(() => window.dispatchEvent(new Event("scroll")));
-    expect(nav.store.getState()).toEqual({ topRow: 0, headingsAbove: 0, atBottom: true });
+    expect(nav.store.getState()).toMatchObject({ topRow: 0, headingsAbove: 0, atBottom: true });
 
     scrollCard(scroller, 1000);
-    expect(nav.store.getState()).toEqual({ topRow: 5, headingsAbove: 0, atBottom: false });
+    expect(nav.store.getState()).toMatchObject({
+      topRow: 5,
+      headingsAbove: 0,
+      atBottom: false,
+      // Row 5 runs past the window's bottom (768); row 4 is the last that ends above it.
+      bottomRow: 4,
+    });
   });
 });
