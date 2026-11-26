@@ -303,15 +303,14 @@ describe("Improve chat and nav", () => {
     const app = renderApp({ path: "/improve/t/t-done", api });
     server = app.server;
 
-    // The title becomes the crumb trail's h1 once the graph lists the path, so wait for that one.
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Done change" })).toBeInTheDocument(),
     );
     expect(screen.getByRole("region", { name: "Conversation" })).toBeInTheDocument();
     expect(await screen.findByText("Restart pi-canopy to use this change.")).toBeInTheDocument();
-    // The subline drops the execution ("queued"); the status is the chip, said once.
-    expect(await screen.findByText("Build", { selector: "p" })).toBeInTheDocument();
-    expect(screen.queryByText("Build · Done", { selector: "p" })).toBeNull();
+    // The mode chip drops the execution ("queued"); the status is its own chip, said once.
+    expect(await screen.findByTitle("Build")).toHaveTextContent(/^Build$/);
+    expect(screen.queryByText("Build · Done")).toBeNull();
     const main = screen.getByRole("navigation", { name: "Main" });
     expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
       "aria-current",
@@ -325,7 +324,6 @@ describe("Improve chat and nav", () => {
   it("shows no restart note on an open thread", async () => {
     const app = renderApp({ path: "/improve/t/t-new", api });
     server = app.server;
-    // The title becomes the crumb trail's h1 once the graph lists the path, so wait for that one.
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "New open change" })).toBeInTheDocument(),
     );

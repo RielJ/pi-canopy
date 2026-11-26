@@ -1,18 +1,20 @@
 import { usePanelState } from "@/components/ui/responsive-panel";
 import { useThreads } from "@/features/chat-list/queries";
-import { HeaderTagRow, TagEditTrigger, TagPanel } from "@/features/tags/header-tags";
+import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { ThreadCrumbs } from "./thread-crumbs";
-import { headerSubline } from "./thread-header";
+import { modeChip, type ModeChip } from "./thread-header";
+import { ThreadTitle } from "./thread-title";
 import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
@@ -25,13 +27,14 @@ export function useThreadItem(threadId: string): ChatListItem | undefined {
 
 /**
  * The chat's header, sticky at the top of the chat's scroll: under the app header while the window
- * scrolls (below lg), at the chat column's top from lg up. It holds a back chevron, the thread's title and chips, and the sync notice under them. ⋯ Thread actions lives in the composer toolbar (spec §1). The title comes from
- * the thread list, which most visits have loaded already. The status comes from the root's graph
- * topic, the live status the graph and the fork card show; the list's status (fetched once) is
- * only the fallback until the graph lists the thread. On a branch the title line is the thread's
- * path (W10.1), so the title is not repeated in a crumb row. Tags and the agent's suggestions sit
- * under the title (W11.4); the tag button opens their editor. A branch carries no Branch chip: its
- * crumbs already name the parent.
+ * scrolls (below lg), at the chat column's top from lg up. One quiet row: a back chevron, the mode
+ * chip and the title, then the status chip. ⋯ Thread actions lives in the composer toolbar (spec
+ * §1). The title opens the thread's menu (rename, tags, copy link, archive). Above the title, a
+ * small line says where the thread comes from: its ancestors on a branch (W10.1), its base commit
+ * on a root. Tags and the agent's suggestions sit under the title only when there are some
+ * (W11.4). The title comes from the thread list, which most visits have loaded already. The status
+ * and mode come from the root's graph topic, the live values the graph and the fork card show; the
+ * list's (fetched once) are only the fallback until the graph lists the thread.
  */
 export function ChatTopBar({
   threadId,
@@ -46,7 +49,7 @@ export function ChatTopBar({
 }: {
   threadId: string;
   rootId: string;
-  /** Root to this thread, from the graph topic; empty or one node shows a plain title. */
+  /** Root to this thread, from the graph topic; empty or one node shows no parent line. */
   path: readonly GraphNode[];
   notice?: ReactNode;
   /** Before the title: the phone outline button, and desktop "Show outline" while it is hidden. */
@@ -55,14 +58,15 @@ export function ChatTopBar({
   trailing?: ReactNode;
   /** The list a parentless chat goes back to (Improve passes its own); Chats by default. */
   back?: ChatBack;
-  /** Under the title and subline, e.g. Improve's restart note. */
+  /** Under the title, e.g. Improve's restart note. */
   titleNote?: ReactNode;
-  /** False drops the execution from the subline (Improve: its chats never queue). */
+  /** False drops the execution from the mode chip (Improve: its chats never queue). */
   executionInSubline?: boolean;
 }) {
   const thread = useThreadItem(threadId);
   const live = useGraphNode(useGraphSubscription(rootId), threadId);
-  const subline = useSubline(live, thread, executionInSubline);
+  const chip = useModeChip(live, thread, executionInSubline);
+  const baseShortSha = useBaseShortSha(live, thread);
   const tagPanel = usePanelState();
   const tags = {
     threadId,
@@ -78,7 +82,7 @@ export function ChatTopBar({
       {/* The rule spans the chat column's content edges, the same as the messages and the
           composer. */}
       <div className="mx-auto w-full max-w-3xl px-4">
-        {/* Row 1 centres back, title + subline and status on one axis; row 2 (a note, the tags)
+        {/* Row 1 centres back, the title block and status on one axis; row 2 (a note, the tags)
             sits under the title column. */}
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 border-b py-1.5">
           <div className="flex items-center gap-1">
@@ -88,17 +92,25 @@ export function ChatTopBar({
           <div className="flex min-w-0 flex-col">
             {path.length > 1 ? (
               <ThreadCrumbs path={path} />
-            ) : (
-              <h1 className="truncate text-sm font-medium">{live?.title ?? thread?.title}</h1>
+            ) : baseShortSha === undefined ? null : (
+              <p className="truncate text-xs leading-5 text-muted-foreground">
+                <span className="text-muted-foreground/70">about </span>
+                <span className="font-mono">{baseShortSha}</span>
+              </p>
             )}
-            {subline === undefined ? null : (
-              <p className="truncate font-mono text-xs text-muted-foreground">{subline}</p>
-            )}
+            <div className="flex min-w-0 items-center gap-2">
+              {chip === undefined ? null : <ModeChipView chip={chip} build={chip.build} />}
+              <ThreadTitle
+                threadId={threadId}
+                title={live?.title ?? thread?.title}
+                thread={thread}
+                onOpenTags={tagPanel.openFrom}
+              />
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {thread === undefined ? null : (
               <>
-                <TagEditTrigger panel={tagPanel} count={tags.tags.length} />
                 <TagPanel {...tags} panel={tagPanel} />
                 <ThreadStatusChip status={live?.status ?? thread.status} />
               </>
@@ -113,6 +125,21 @@ export function ChatTopBar({
       </div>
       {notice}
     </div>
+  );
+}
+
+/** The mode before the title: muted for Discuss, the primary tone for Build. */
+function ModeChipView({ chip, build }: { chip: ModeChip; build: boolean }) {
+  return (
+    <span
+      title={chip.title}
+      className={cn(
+        "shrink-0 rounded-md px-1.5 py-0.5 text-xs leading-4 whitespace-nowrap",
+        build ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {chip.label}
+    </span>
   );
 }
 
@@ -151,26 +178,32 @@ function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack
 }
 
 /**
- * W10.6: `Mode · execution`, plus `about <short sha>` on a root. The model is on the composer's model
- * chip (DR.6). The mode comes from the live graph node; the list item fills in the mode until the graph lists the thread. The status is
- * the chip beside the title, never the subline.
+ * W10.6: the mode chip's label and tooltip. The mode comes from the live graph node; the list item
+ * fills it in until the graph lists the thread. The model is on the composer's model chip (DR.6).
  */
-function useSubline(
+function useModeChip(
   live: GraphNode | undefined,
   thread: ChatListItem | undefined,
   withExecution: boolean,
-): string | undefined {
-  const isRoot = (live?.kind ?? thread?.kind) === "head";
-  const { data: roots } = useRoots({ enabled: isRoot });
+): (ModeChip & { readonly build: boolean }) | undefined {
   const mode = live?.mode ?? thread?.mode;
   if (mode === undefined) return undefined;
-  const baseShortSha = isRoot
-    ? roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha
-    : undefined;
-  return headerSubline({
+  const chip = modeChip({
     mode,
     buildExecution: thread?.settings.buildExecution ?? defaultRunSettingsView().buildExecution,
     withExecution,
-    ...(baseShortSha === undefined ? {} : { baseShortSha }),
   });
+  return { ...chip, build: mode === "build" };
+}
+
+/** A root's abbreviated base commit, shown above its title; undefined on a branch. */
+function useBaseShortSha(
+  live: GraphNode | undefined,
+  thread: ChatListItem | undefined,
+): string | undefined {
+  const isRoot = (live?.kind ?? thread?.kind) === "head";
+  const { data: roots } = useRoots({ enabled: isRoot });
+  if (!isRoot) return undefined;
+  const sha = roots?.find((root) => root.id === (live?.rootId ?? thread?.rootId))?.baseShortSha;
+  return sha === "" ? undefined : sha;
 }

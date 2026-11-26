@@ -1,7 +1,7 @@
 /**
- * W10.1 and W10.6: the chat header's breadcrumbs (`Root › … › Parent › Current`, from the root
- * graph topic), its subline (`model · Mode · execution`, `about <short sha>` on a root) and the
- * composer placeholder.
+ * W10.1 and W10.6: the chat header's parent line (`in Root › … › Parent`, from the root graph
+ * topic; `about <short sha>` on a root), its mode chip, the title menu (rename, tags, copy link,
+ * archive) and the composer placeholder.
  */
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import { threadView, userEntry } from "@/mocks/thread-fixtures";
@@ -130,7 +130,7 @@ function crumbTexts(): string[] {
 }
 
 describe("thread header", () => {
-  it("shows the path from the root to the thread, ancestors as links and the thread as the current page", async () => {
+  it("shows the thread's ancestors as links above its title, which is the page heading", async () => {
     const app = open("match");
     await pushGraph(
       app,
@@ -141,7 +141,6 @@ describe("thread header", () => {
       expect(crumbTexts()).toEqual([
         "Maps and sets in Std",
         "Syntax: literals and pattern matching",
-        "Map pattern matching in match",
       ]),
     );
     expect(crumbs().getByRole("link", { name: "Maps and sets in Std" })).toHaveAttribute(
@@ -151,10 +150,11 @@ describe("thread header", () => {
     expect(
       crumbs().getByRole("link", { name: "Syntax: literals and pattern matching" }),
     ).toHaveAttribute("href", inProject(`/r/${ROOT}/t/syntax`));
-    const current = crumbs().getByText("Map pattern matching in match");
-    expect(current).toHaveAttribute("aria-current", "page");
-    expect(current.closest("a")).toBeNull();
-    expect(screen.getByText("Discuss · parallel")).toBeVisible();
+    expect(crumbs().queryByText("Map pattern matching in match")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Map pattern matching in match" }),
+    ).toBeVisible();
+    expect(screen.getByTitle("Discuss · parallel")).toHaveTextContent(/^Discuss$/);
     expect(screen.getByPlaceholderText("Discuss (parallel, off-queue)…")).toBeVisible();
     // The model moved from the subline to the composer's model chip (DR.6).
     expect(await screen.findByRole("button", { name: /^Model: .+\. Change model$/ })).toBeVisible();
@@ -174,19 +174,15 @@ describe("thread header", () => {
       expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/syntax`)),
     );
     await pushGraph(app, nodes, 2);
-    await waitFor(() =>
-      expect(crumbTexts()).toEqual([
-        "Maps and sets in Std",
-        "Syntax: literals and pattern matching",
-      ]),
-    );
+    await waitFor(() => expect(crumbTexts()).toEqual(["Maps and sets in Std"]));
 
     await user.click(crumbs().getByRole("link", { name: "Maps and sets in Std" }));
     await waitFor(() =>
       expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}/t/${ROOT}`)),
     );
     await pushGraph(app, nodes, 3);
-    expect(await screen.findByText("Discuss · parallel · about 6df2a91")).toBeVisible();
+    expect(await screen.findByText("6df2a91")).toBeVisible();
+    expect(screen.getByTitle("Discuss · parallel")).toBeVisible();
     expect(screen.queryByRole("navigation", { name: "Thread path" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
   });
@@ -200,12 +196,7 @@ describe("thread header", () => {
     );
 
     await waitFor(() =>
-      expect(crumbTexts()).toEqual([
-        "Maps and sets in Std",
-        "…",
-        "Guards in map patterns",
-        "Guard evaluation order",
-      ]),
+      expect(crumbTexts()).toEqual(["Maps and sets in Std", "…", "Guards in map patterns"]),
     );
     await user.click(crumbs().getByRole("button", { name: "Show 2 more threads in the path" }));
     const menu = await screen.findByRole("menu");
@@ -220,7 +211,7 @@ describe("thread header", () => {
     );
   });
 
-  it("shows only … › parent › current on a phone", async () => {
+  it("shows only … › parent on a phone", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,
       matches: query === "(max-width: 767px)",
@@ -234,11 +225,7 @@ describe("thread header", () => {
     );
 
     await waitFor(() =>
-      expect(crumbTexts()).toEqual([
-        "…",
-        "Syntax: literals and pattern matching",
-        "Map pattern matching in match",
-      ]),
+      expect(crumbTexts()).toEqual(["…", "Syntax: literals and pattern matching"]),
     );
   });
 
@@ -283,13 +270,13 @@ describe("thread header", () => {
     expect(await screen.findByRole("link", { name: "Back to Maps and sets in Std" })).toBeVisible();
   });
 
-  it("says Build (queued) in the placeholder and subline of a build thread", async () => {
+  it("says Build (queued) in the placeholder and mode chip of a build thread", async () => {
     const app = open("guards");
     await pushGraph(
       app,
       threads.map((thread) => nodeOf(thread)),
     );
-    expect(await screen.findByText("Build · queued")).toBeVisible();
+    expect(await screen.findByTitle("Build · queued")).toHaveTextContent(/^Build$/);
     expect(screen.getByPlaceholderText("Build (queued)…")).toBeVisible();
   });
 
@@ -301,5 +288,69 @@ describe("thread header", () => {
     );
     expect(await screen.findByText("Build · off-queue")).toBeVisible();
     expect(screen.getByPlaceholderText("Build (off-queue)…")).toBeVisible();
+  });
+
+  describe("title menu", () => {
+    async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+      const title = await screen.findByRole("button", { name: "Map pattern matching in match" });
+      await user.click(title);
+      return within(await screen.findByRole("menu"));
+    }
+
+    it("renames the thread in place: Enter saves, and the heading shows the new title", async () => {
+      const user = userEvent.setup();
+      const app = open("match");
+      const menu = await openMenu(user);
+      await user.click(menu.getByRole("menuitem", { name: "Rename" }));
+      const field = await screen.findByRole("textbox", { name: "Chat title" });
+      expect(field).toHaveFocus();
+      await user.clear(field);
+      await user.type(field, "Map patterns{Enter}");
+
+      await waitFor(() =>
+        expect(app.mock.state.patches).toEqual([
+          expect.objectContaining({ threadId: "match", title: "Map patterns" }),
+        ]),
+      );
+      expect(await screen.findByRole("heading", { level: 1, name: "Map patterns" })).toBeVisible();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Map patterns" })).toHaveFocus(),
+      );
+    });
+
+    it("keeps the title when Esc cancels the rename", async () => {
+      const user = userEvent.setup();
+      const app = open("match");
+      const menu = await openMenu(user);
+      await user.click(menu.getByRole("menuitem", { name: "Rename" }));
+      await user.type(await screen.findByRole("textbox", { name: "Chat title" }), "x{Escape}");
+
+      expect(
+        await screen.findByRole("button", { name: "Map pattern matching in match" }),
+      ).toBeVisible();
+      expect(app.mock.state.patches).toEqual([]);
+    });
+
+    it("archives the thread", async () => {
+      const user = userEvent.setup();
+      const app = open("match");
+      const menu = await openMenu(user);
+      await user.click(menu.getByRole("menuitem", { name: "Archive" }));
+
+      await waitFor(() =>
+        expect(app.mock.state.patches).toEqual([
+          expect.objectContaining({ threadId: "match", archived: true }),
+        ]),
+      );
+    });
+
+    it("opens the tag editor from the menu; the header has no separate tag button", async () => {
+      const user = userEvent.setup();
+      open("match");
+      const menu = await openMenu(user);
+      expect(screen.queryByRole("button", { name: /^(Add|Edit) tags$/ })).toBeNull();
+      await user.click(menu.getByRole("menuitem", { name: "Add tags" }));
+      expect(await screen.findByRole("dialog", { name: "Tags" })).toBeVisible();
+    });
   });
 });

@@ -762,7 +762,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
-      if (updated.mode !== current.mode || body.tags !== undefined) {
+      // The server diffs its graph after every write, so a rename reaches the graph topic too.
+      if (updated.mode !== current.mode || body.tags !== undefined || body.title !== undefined) {
         pushRootGraph(updated.rootId);
       }
       return { thread: updated };

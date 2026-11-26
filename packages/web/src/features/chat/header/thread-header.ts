@@ -20,35 +20,33 @@ export function threadPath(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
   return path.toReversed();
 }
 
-/** One position in the breadcrumb row: a thread, or the `…` button holding the hidden ones. */
+/** One position in the parent line: a thread, or the `…` button holding the hidden ones. */
 export type CrumbItem =
   | { readonly kind: "crumb"; readonly node: GraphNode }
   | { readonly kind: "more"; readonly nodes: readonly GraphNode[] };
 
-/** Crumbs a wide row shows in full; a longer path collapses its middle into `…`. */
-export const MAX_WIDE_CRUMBS = 4;
+/** Ancestors a wide parent line shows in full; more collapse their middle into `…`. */
+export const MAX_WIDE_CRUMBS = 3;
 
 /**
- * What the breadcrumb row shows for a path (W10.1). A root shows none: its title is the heading.
- * Wide: every crumb up to {@link MAX_WIDE_CRUMBS}, else `Root › … › Parent › Current`. Narrow
- * (phones): `… › Parent › Current`, or `Root › Current` when the parent is the root.
+ * The parent line above the header title (W10.1): the thread's ancestors, without the thread
+ * itself, whose title is the heading below. A root shows none. Wide: every ancestor up to
+ * {@link MAX_WIDE_CRUMBS}, else `Root › … › Parent`. Narrow (phones): `… › Parent`, or only the
+ * parent when it is the root.
  */
 export function crumbLayout(path: readonly GraphNode[], narrow: boolean): CrumbItem[] {
-  if (path.length <= 1) return [];
+  const ancestors = path.slice(0, -1);
+  const parent = ancestors.at(-1);
+  if (parent === undefined) return [];
   const crumb = (node: GraphNode): CrumbItem => ({ kind: "crumb", node });
-  const parent = path.at(-2);
-  const current = path.at(-1);
-  if (parent === undefined || current === undefined) return [];
   if (narrow) {
-    const hidden = path.slice(0, -2);
-    return hidden.length === 0
-      ? [crumb(parent), crumb(current)]
-      : [{ kind: "more", nodes: hidden }, crumb(parent), crumb(current)];
+    const hidden = ancestors.slice(0, -1);
+    return hidden.length === 0 ? [crumb(parent)] : [{ kind: "more", nodes: hidden }, crumb(parent)];
   }
-  if (path.length <= MAX_WIDE_CRUMBS) return path.map(crumb);
-  const [root] = path;
+  if (ancestors.length <= MAX_WIDE_CRUMBS) return ancestors.map(crumb);
+  const [root] = ancestors;
   if (root === undefined) return [];
-  return [crumb(root), { kind: "more", nodes: path.slice(1, -2) }, crumb(parent), crumb(current)];
+  return [crumb(root), { kind: "more", nodes: ancestors.slice(1, -1) }, crumb(parent)];
 }
 
 /** How a thread's runs execute: Discuss runs in parallel; Build waits for a slot unless off-queue. */
@@ -65,27 +63,30 @@ export function executionOf(mode: ThreadMode, buildExecution: BuildExecution): E
 
 const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
 
+/** The header's mode chip: a short label, and the full `Mode · execution` for its tooltip. */
+export type ModeChip = { readonly label: string; readonly title: string };
+
 /**
- * The header subline (W10.6): `Mode · execution`, plus `about <short SHA>` on a root. An Improve
- * chat (W13.4) leaves the execution out. The model is not here: the composer's model chip shows it
- * (DR.6).
+ * The mode chip before the header title (W10.6). Discuss always runs in parallel and Build queues
+ * by default, so the label adds the execution only for an off-queue Build; the tooltip always
+ * names it. An Improve chat (W13.4) never queues, so its chip leaves the execution out. The model
+ * is not here: the composer's model chip shows it (DR.6).
  */
-export function headerSubline({
+export function modeChip({
   mode,
   buildExecution,
   withExecution = true,
-  baseShortSha,
 }: {
   mode: ThreadMode;
   buildExecution: BuildExecution;
   /** False leaves the execution out (Improve chats, which never queue). */
   withExecution?: boolean;
-  /** The root's abbreviated base commit; only a root passes it. */
-  baseShortSha?: string;
-}): string {
-  const parts = [MODE_LABEL[mode], withExecution ? executionOf(mode, buildExecution) : null];
-  if (baseShortSha !== undefined && baseShortSha !== "") parts.push(`about ${baseShortSha}`);
-  return parts.filter((part) => part !== null && part !== "").join(" · ");
+}): ModeChip {
+  const label = MODE_LABEL[mode];
+  if (!withExecution) return { label, title: label };
+  const execution = executionOf(mode, buildExecution);
+  const full = `${label} · ${execution}`;
+  return { label: execution === "off-queue" ? full : label, title: full };
 }
 
 /**

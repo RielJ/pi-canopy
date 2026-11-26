@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   composerPlaceholder,
   crumbLayout,
-  headerSubline,
+  modeChip,
   threadPath,
   type CrumbItem,
 } from "./thread-header";
@@ -53,71 +53,60 @@ describe("threadPath", () => {
 });
 
 describe("crumbLayout", () => {
-  it("shows no crumbs on a root", () => {
+  it("shows no parent line on a root", () => {
     expect(crumbLayout(threadPath(chain, "head"), false)).toEqual([]);
     expect(crumbLayout(threadPath(chain, "head"), true)).toEqual([]);
   });
 
-  it("shows every crumb of a short path on a wide screen", () => {
+  it("lists every ancestor of a short path on a wide screen, never the thread itself", () => {
     expect(describeLayout(crumbLayout(threadPath(chain, "c"), false))).toEqual([
       "Maps and sets in Std",
       "Syntax",
       "Map patterns",
-      "Rest binding",
     ]);
   });
 
-  it("collapses the middle of a long path into … on a wide screen", () => {
+  it("collapses the middle ancestors of a long path into … on a wide screen", () => {
     expect(describeLayout(crumbLayout(threadPath(chain, "d"), false))).toEqual([
       "Maps and sets in Std",
       "…[Syntax, Map patterns]",
       "Rest binding",
-      "Codegen",
     ]);
   });
 
-  it("shows only … › parent › current on a narrow screen", () => {
+  it("shows only … › parent on a narrow screen", () => {
     expect(describeLayout(crumbLayout(threadPath(chain, "b"), true))).toEqual([
       "…[Maps and sets in Std]",
       "Syntax",
-      "Map patterns",
     ]);
     expect(describeLayout(crumbLayout(threadPath(chain, "a"), true))).toEqual([
       "Maps and sets in Std",
-      "Syntax",
     ]);
   });
 });
 
-describe("headerSubline", () => {
-  it("is Mode · execution, with no model (the composer chip shows it)", () => {
-    expect(headerSubline({ mode: "discuss", buildExecution: "queued" })).toBe("Discuss · parallel");
-    expect(headerSubline({ mode: "build", buildExecution: "queued" })).toBe("Build · queued");
-    expect(headerSubline({ mode: "build", buildExecution: "off_queue" })).toBe("Build · off-queue");
-    expect(headerSubline({ mode: "discuss", buildExecution: "off_queue" })).toBe(
-      "Discuss · parallel",
-    );
+describe("modeChip", () => {
+  it("names the mode, and the execution only when Build skips the queue", () => {
+    expect(modeChip({ mode: "discuss", buildExecution: "queued" })).toEqual({
+      label: "Discuss",
+      title: "Discuss · parallel",
+    });
+    expect(modeChip({ mode: "build", buildExecution: "queued" })).toEqual({
+      label: "Build",
+      title: "Build · queued",
+    });
+    expect(modeChip({ mode: "build", buildExecution: "off_queue" })).toEqual({
+      label: "Build · off-queue",
+      title: "Build · off-queue",
+    });
+    expect(modeChip({ mode: "discuss", buildExecution: "off_queue" }).label).toBe("Discuss");
   });
 
-  it("leaves out the execution when asked (Improve; the status is the header chip)", () => {
-    expect(
-      headerSubline({
-        mode: "build",
-        buildExecution: "queued",
-        withExecution: false,
-      }),
-    ).toBe("Build");
-  });
-
-  it("adds about <short SHA> on a root", () => {
-    expect(
-      headerSubline({
-        mode: "discuss",
-        buildExecution: "queued",
-        baseShortSha: "6df2a91",
-      }),
-    ).toBe("Discuss · parallel · about 6df2a91");
-    expect(headerSubline({ mode: "discuss", buildExecution: "queued" })).toBe("Discuss · parallel");
+  it("leaves out the execution when asked (Improve chats never queue)", () => {
+    expect(modeChip({ mode: "build", buildExecution: "off_queue", withExecution: false })).toEqual({
+      label: "Build",
+      title: "Build",
+    });
   });
 });
 

@@ -1,0 +1,185 @@
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { storeThreadRow } from "@/features/chat-list/queries";
+import { apiRequest } from "@/lib/api/client";
+import { errorMessage } from "@/lib/api/errors";
+import { copyLink } from "@/lib/copy-link";
+import { useRequestId } from "@/lib/use-request-id";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ChevronDownIcon,
+  LinkIcon,
+  PencilIcon,
+  TagIcon,
+} from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { toast } from "sonner";
+
+/** A header edit to the open thread: a new title, or archiving it (FR-12a). */
+type TitleEdit =
+  | { readonly kind: "rename"; readonly title: string }
+  | { readonly kind: "archive"; readonly archived: boolean };
+
+const FAILED: Record<TitleEdit["kind"], string> = {
+  rename: "Couldn't rename the chat",
+  archive: "Couldn't archive the chat",
+};
+
+/** `PATCH /threads/:id` for the title menu; the updated row goes into the list cache at once. */
+function useTitleEdit(threadId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: ["thread-title", threadId],
+    mutationFn: ({ edit, requestId }: { edit: TitleEdit; requestId: string }) =>
+      apiRequest("patchThread", {
+        params: { id: threadId },
+        body: edit.kind === "rename" ? { title: edit.title } : { archived: edit.archived },
+        requestId,
+      }),
+    onSuccess: ({ thread }) => {
+      storeThreadRow(queryClient, thread);
+      return queryClient.invalidateQueries({ queryKey: ["threads"] });
+    },
+    onError: (error, { edit }) =>
+      toast.error(FAILED[edit.kind], { description: errorMessage(error) }),
+  });
+}
+
+/**
+ * The header title (W10.1): the page's `h1`, and a button that opens the thread's menu: Rename,
+ * Tags, Copy link, Archive (spec §1; Zed, Amp and Codex put the same actions on the title). Rename
+ * edits the title in place: Enter or leaving the field saves, Esc cancels. `thread` is undefined
+ * until the thread list loads (or for an archived thread, which the open list leaves out); Tags and
+ * Archive wait for it.
+ */
+export function ThreadTitle({
+  threadId,
+  title,
+  thread,
+  onOpenTags,
+}: {
+  threadId: string;
+  title: string | undefined;
+  thread: ChatListItem | undefined;
+  /** Opens the tag editor, returning focus to `trigger` when it closes. */
+  onOpenTags: (trigger: HTMLElement | null) => void;
+}) {
+  const [renaming, setRenaming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const edit = useTitleEdit(threadId);
+  const requestId = useRequestId();
+  const send = (change: TitleEdit) => edit.mutate({ edit: change, requestId: requestId(change) });
+
+  if (title === undefined) return <h1 className="min-w-0 text-sm font-medium" />;
+  if (renaming) {
+    return (
+      <h1 className="min-w-0 flex-1 text-sm font-medium">
+        <RenameField
+          title={title}
+          onDone={(next) => {
+            setRenaming(false);
+            if (next !== undefined) send({ kind: "rename", title: next });
+            requestAnimationFrame(() => trigger.current?.focus());
+          }}
+        />
+      </h1>
+    );
+  }
+  const archive = (archived: boolean) => {
+    send({ kind: "archive", archived });
+    if (archived) {
+      toast.success("Chat archived", {
+        action: { label: "Undo", onClick: () => send({ kind: "archive", archived: false }) },
+      });
+    }
+  };
+  return (
+    <h1 className="flex min-w-0 text-sm font-medium">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            ref={trigger}
+            type="button"
+            title={title}
+            className="-mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            <span className="truncate">{title}</span>
+            <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-44">
+          <DropdownMenuItem onSelect={() => setRenaming(true)}>
+            <PencilIcon />
+            Rename
+          </DropdownMenuItem>
+          {thread === undefined ? null : (
+            <DropdownMenuItem onSelect={() => onOpenTags(trigger.current)}>
+              <TagIcon />
+              {(thread.tags ?? []).length === 0 ? "Add tags" : "Edit tags"}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={copyLink}>
+            <LinkIcon />
+            Copy link
+          </DropdownMenuItem>
+          {thread === undefined ? null : (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => archive(!thread.archived)}>
+                {thread.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+                {thread.archived ? "Unarchive" : "Archive"}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </h1>
+  );
+}
+
+/** The title as a text field. `onDone` gets the new title, or undefined to keep the old one. */
+function RenameField({
+  title,
+  onDone,
+}: {
+  title: string;
+  onDone: (next: string | undefined) => void;
+}) {
+  const done = useRef(false);
+  const finish = (value: string | undefined) => {
+    if (done.current) return;
+    done.current = true;
+    const next = value?.trim();
+    onDone(next === undefined || next === "" || next === title ? undefined : next);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(event.currentTarget.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(undefined);
+    }
+  };
+  return (
+    <input
+      aria-label="Chat title"
+      defaultValue={title}
+      maxLength={200}
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user asked to rename; the field is the target
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => finish(event.currentTarget.value)}
+      className="-mx-1 w-full min-w-0 rounded-md bg-muted px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    />
+  );
+}

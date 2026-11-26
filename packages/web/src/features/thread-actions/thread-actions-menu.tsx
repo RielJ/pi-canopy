@@ -1,3 +1,4 @@
+import { copyLink } from "@/lib/copy-link";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,6 @@ import {
   XIcon,
 } from "lucide-react";
 import { useRef } from "react";
-import { toast } from "sonner";
 import { useThreadActions } from "./actions-context";
 import { useCompleteBranch, useCompletingIds } from "./queries";
 
@@ -34,13 +34,6 @@ const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
 /** A branch that has not settled can be completed or dropped (W6). */
 function isOpenBranch(thread: ThreadActionTarget): boolean {
   return thread.kind !== "head" && !SETTLED.has(thread.status.kind);
-}
-
-function copyLink() {
-  navigator.clipboard.writeText(window.location.href).then(
-    () => toast.success("Link copied"),
-    () => toast.error("Couldn't copy the link"),
-  );
 }
 
 /**

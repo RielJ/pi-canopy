@@ -3,7 +3,7 @@ import { apiRequest } from "@/lib/api/client";
 import type { CreateRootRequest } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 /**
@@ -12,6 +12,21 @@ import { useEffect } from "react";
  */
 export const threadsQueryKey = (projectId: string | undefined, archived: boolean) =>
   ["threads", { archived, projectId: projectId ?? null }] as const;
+
+/** Writes the server's updated row into every cached thread list, so chips change at once. */
+export function storeThreadRow(queryClient: QueryClient, row: ChatListItem) {
+  // Only the list keys, in every project (`threadsQueryKey`): `["threads", id, "files", …]` holds
+  // file bodies. The cache holds the raw `listThreads` body; `useThreads` sorts it in `select`.
+  for (const archived of [false, true]) {
+    queryClient.setQueriesData<{ threads: ChatListItem[] }>(
+      { queryKey: ["threads", { archived }] },
+      (data) =>
+        data === undefined
+          ? undefined
+          : { ...data, threads: data.threads.map((item) => (item.id === row.id ? row : item)) },
+    );
+  }
+}
 
 /** FR-33: newest activity first. The server sorts too; this keeps the order if it ever doesn't. */
 function byLastActivity(threads: ChatListItem[]): ChatListItem[] {

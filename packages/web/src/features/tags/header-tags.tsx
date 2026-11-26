@@ -1,9 +1,7 @@
-import { Button } from "@/components/ui/button";
 import { ResponsivePanel, type PanelState } from "@/components/ui/responsive-panel";
 import { useThreads } from "@/features/chat-list/queries";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
-import { TagIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useTagEdit } from "./queries";
 import { SuggestionChip, TagChip } from "./tag-chips";
@@ -31,24 +29,6 @@ export function TagPanel({ panel, ...thread }: ThreadTags & { panel: PanelState 
     >
       <TagPanelBody {...thread} />
     </ResponsivePanel>
-  );
-}
-
-/** The trigger itself, kept apart so the header can place it with the status chips. */
-export function TagEditTrigger({ panel, count }: { panel: PanelState; count: number }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label={count === 0 ? "Add tags" : "Edit tags"}
-      aria-haspopup="dialog"
-      aria-expanded={panel.open}
-      className="relative text-muted-foreground pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
-      onClick={(event) => panel.openFrom(event.currentTarget)}
-    >
-      <TagIcon />
-    </Button>
   );
 }
 

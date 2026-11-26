@@ -2,7 +2,6 @@ import {
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbList,
-  BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
@@ -32,19 +31,21 @@ const CRUMB_LINK =
   "inline-flex items-center rounded-sm text-muted-foreground underline-offset-4 outline-none hover:text-primary hover:underline focus-visible:text-primary focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-11";
 
 /**
- * W10.1: the chat header's title line on a branch, `Root › … › Parent › Current`. Ancestors are
- * muted links to their chat; the current thread is the page's `h1` and not a link. On one line:
- * ancestors shrink first, then the title truncates. An ancestor never shrinks below a few letters
- * and an ellipsis, so no separator is left bare. Null on a root, whose header shows a plain title.
+ * W10.1: the small line above the chat header's title on a branch, `in Root › … › Parent`. Each
+ * ancestor is a muted link to its chat; the thread itself is the heading below, so the line never
+ * repeats it. Ancestors shrink before the line wraps, never below a few letters and an ellipsis,
+ * so no separator is left bare. Null on a root.
  */
 export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
   const narrow = useMediaQuery(PHONE_QUERY);
   const items = crumbLayout(path, narrow);
   if (items.length === 0) return null;
-  const last = items.length - 1;
   return (
     <Breadcrumb aria-label="Thread path" className="min-w-0">
-      <BreadcrumbList className="flex-nowrap gap-1 text-sm">
+      <BreadcrumbList className="flex-nowrap gap-1 text-xs leading-5">
+        <li aria-hidden className="shrink-0 text-muted-foreground/70">
+          in
+        </li>
         {items.map((item, index) => (
           <Fragment key={item.kind === "crumb" ? item.node.id : "more"}>
             {index === 0 ? null : (
@@ -52,8 +53,8 @@ export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
                 ›
               </BreadcrumbSeparator>
             )}
-            <BreadcrumbItem className={itemClass(item, index === last)}>
-              <Crumb item={item} current={index === last} />
+            <BreadcrumbItem className={itemClass(item, index === items.length - 1)}>
+              <Crumb item={item} />
             </BreadcrumbItem>
           </Fragment>
         ))}
@@ -65,21 +66,15 @@ export function ThreadCrumbs({ path }: { path: readonly GraphNode[] }) {
 /** Titles this short never shrink; longer ancestors keep at least `min-w-14` ("Impr…"). */
 const SHORT_CRUMB = 6;
 
-function itemClass(item: CrumbItem, current: boolean): string {
-  if (current) return "min-w-0 shrink";
+/** The parent, last, gets the most room; earlier ancestors give theirs up first. */
+function itemClass(item: CrumbItem, parent: boolean): string {
   if (item.kind === "more" || item.node.title.length <= SHORT_CRUMB) return "shrink-0";
-  return "max-w-[40%] min-w-14 shrink-[2]";
+  return parent ? "min-w-14 shrink" : "max-w-[40%] min-w-14 shrink-[2]";
 }
 
-function Crumb({ item, current }: { item: CrumbItem; current: boolean }) {
+function Crumb({ item }: { item: CrumbItem }) {
   if (item.kind === "more") return <MoreCrumbs nodes={item.nodes} />;
   const { node } = item;
-  if (current)
-    return (
-      <h1 className="min-w-0 truncate font-medium text-foreground">
-        <BreadcrumbPage className="font-medium">{node.title}</BreadcrumbPage>
-      </h1>
-    );
   return (
     <Link
       from="/p/$projectId"
@@ -101,7 +96,7 @@ function MoreCrumbs({ nodes }: { nodes: readonly GraphNode[] }) {
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-xs"
           aria-label={label}
           className="text-muted-foreground pointer-coarse:size-11"
         >
