@@ -288,6 +288,6 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
 
   return {
     ok: false,
-    reason: `"${program}" is not allowed. Allowed: ${describeAllowlist(allowlist)}.`,
+    reason: `"${program}" is not allowed.`,
   };
 }

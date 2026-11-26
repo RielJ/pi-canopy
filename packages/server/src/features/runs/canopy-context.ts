@@ -144,6 +144,11 @@ function discussWhere(thread: ContextThread, root: ContextThread): string {
     : "the repository at the base commit";
 }
 
+/** Discuss threads verify work themselves instead of proposing a thread to run the checks. */
+const RUN_CHECKS_LINE =
+  "run also runs the repository's own check scripts (for example pnpm test, pnpm test <file>, pnpm typecheck, " +
+  "pnpm lint, just ci): use them to check that work is complete before proposing a thread for it. ";
+
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, driver } = input;
   const siblings = driver === undefined ? input.siblings : [];
@@ -228,6 +233,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the branch moves. " +
+        RUN_CHECKS_LINE +
         "Uncommitted changes in the build worktree are not visible. You cannot switch modes: when the " +
         "user wants the build continued, tell them to send their message with Build, not Send. " +
         OUTSIDE_READS_LINE +
@@ -237,6 +243,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(
       `Discuss mode: tools are read-only. read, ls and grep see ${discussWhere(thread, root)}; ` +
         "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the commit changes. " +
+        RUN_CHECKS_LINE +
         OUTSIDE_READS_LINE +
         ASK_USER_LINE,
     );

@@ -80,6 +80,7 @@ import {
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
+import { readRepoScripts } from "./tools/repo-scripts";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
@@ -152,13 +153,14 @@ export type RunsFeatureOptions = {
    */
   readonly projects?: { readonly service: () => ProjectPaths };
   /**
-   * The root's configured test and typecheck commands for `run` (§12.2). No root has any yet, so
-   * the default allows git read commands and `rg` only.
+   * The commands `run` allows besides git reads and `rg` (§12.2), for the thread's repo at `commit`.
+   * Default: the repository's own check scripts at that commit (`tools/repo-scripts.ts`).
    */
   readonly allowlistFor?: (root: {
     readonly rootId: string;
     readonly repoPath: string;
-  }) => RunAllowlist;
+    readonly commit: CommitSha;
+  }) => RunAllowlist | Promise<RunAllowlist>;
   /**
    * Build slot limits (loop factory FR-Q1, FR-Q2), read at every pump. Default: the global cap from
    * `maxConcurrentBuilds` (else 2) and no project limits.
@@ -179,7 +181,8 @@ export type RunsFeatureOptions = {
   };
 };
 
-const NO_COMMANDS: RunAllowlist = { commands: [] };
+/** Check-script allowlists by `repoPath@commit`; a commit's files never change. */
+const MAX_CACHED_ALLOWLISTS = 64;
 
 export type RunsFeature = ServerFeature & {
   /**
@@ -234,7 +237,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const context = BACKGROUND_CONTEXT;
   const needsYouMode = (threadId: string): NeedsYouMode =>
     options.threads.settings(threadId)?.needsYouMode ?? DEFAULT_NEEDS_YOU_MODE;
-  const allowlistFor = options.allowlistFor ?? (() => NO_COMMANDS);
+  const scriptAllowlists = new Map<string, Promise<RunAllowlist>>();
+  const allowlistFor =
+    options.allowlistFor ??
+    (({ repoPath, commit }: { repoPath: string; commit: CommitSha }) => {
+      const key = `${repoPath}@${commit}`;
+      let found = scriptAllowlists.get(key);
+      if (found === undefined) {
+        if (scriptAllowlists.size >= MAX_CACHED_ALLOWLISTS) scriptAllowlists.clear();
+        found = readRepoScripts({ repoPath, commit }, context);
+        scriptAllowlists.set(key, found);
+      }
+      return found;
+    });
   const { skills, features } = options.participants;
   const participants = skills === undefined ? features : [skills, ...features];
 
@@ -303,7 +318,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       commit,
       rootId: thread.doc.rootId,
       threadId: thread.id,
-      allowlist: allowlistFor({ rootId: thread.doc.rootId, repoPath: repo.path }),
+      allowlist: await allowlistFor({ rootId: thread.doc.rootId, repoPath: repo.path, commit }),
     };
   }
 
