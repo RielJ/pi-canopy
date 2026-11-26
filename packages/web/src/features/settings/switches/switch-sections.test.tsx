@@ -115,7 +115,42 @@ describe("Skills section", () => {
     expect(screen.getByRole("radiogroup", { name: "design" })).toBeInTheDocument();
   });
 
-  it("pages a long list 20 at a time, and the scope filter starts over at page one", async () => {
+  it("filters by mode, counts each mode within the scope, and a second press clears it", async () => {
+    renderPage("project", (state) => {
+      state.global = { ...state.global, skills: { tdd: "off" } };
+      const ship = state.projectSettings.get("p-ship");
+      if (ship === undefined) throw new Error("the mock has no p-ship settings");
+      state.projectSettings.set("p-ship", { ...ship, skills: { design: "auto" } });
+    });
+    await screen.findByRole("radiogroup", { name: "design" });
+    const modes = screen.getByRole("radiogroup", { name: "Filter by mode" });
+    const shownNames = () =>
+      within(screen.getByRole("list", { name: "Skills" }))
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector("[data-row-name]")?.textContent);
+    expect(within(modes).getByRole("radio", { name: "Off 1" })).toBeInTheDocument();
+    expect(within(modes).getByRole("radio", { name: "Manual 3" })).toBeInTheDocument();
+    expect(within(modes).getByRole("radio", { name: "Auto 1" })).toBeInTheDocument();
+
+    await userEvent.click(within(modes).getByRole("radio", { name: "Off 1" }));
+    expect(shownNames()).toEqual(["tdd"]);
+    await userEvent.click(within(modes).getByRole("radio", { name: "Auto 1" }));
+    expect(shownNames()).toEqual(["design"]);
+
+    // The scope filter narrows the mode counts, and the mode filter narrows the scope counts.
+    const scopes = screen.getByRole("radiogroup", { name: "Show skills" });
+    expect(within(scopes).getByRole("radio", { name: "All 1" })).toBeInTheDocument();
+    await userEvent.click(within(scopes).getByRole("radio", { name: /^Local/ }));
+    expect(within(modes).getByRole("radio", { name: "Auto 0" })).toBeInTheDocument();
+    expect(within(modes).getByRole("radio", { name: "Manual 1" })).toBeInTheDocument();
+    expect(screen.getByText("No skills match these filters.")).toBeInTheDocument();
+
+    // Pressing the picked mode again shows every mode.
+    await userEvent.click(within(modes).getByRole("radio", { name: "Auto 0" }));
+    expect(shownNames()).toEqual(["pi-durable"]);
+  });
+
+  it("pages a long list 10 at a time, and the scope filter starts over at page one", async () => {
     renderPage("project", (state) => {
       const [template] = state.skills;
       if (template === undefined) throw new Error("the mock has no skills");
@@ -128,10 +163,10 @@ describe("Skills section", () => {
     });
     await screen.findByRole("radiogroup", { name: "tdd" });
     const pages = screen.getByRole("navigation", { name: "Skills pages" });
-    expect(within(pages).getByText("1–20 of 25")).toBeInTheDocument();
+    expect(within(pages).getByText("1–10 of 25")).toBeInTheDocument();
     expect(
       within(screen.getByRole("list", { name: "Skills" })).getAllByRole("listitem"),
-    ).toHaveLength(20);
+    ).toHaveLength(10);
     expect(screen.getByRole("button", { name: "Previous page of skills" })).toBeDisabled();
 
     const scrolled: Element[] = [];
@@ -140,6 +175,8 @@ describe("Skills section", () => {
     ) {
       scrolled.push(this);
     });
+    await userEvent.click(screen.getByRole("button", { name: "Next page of skills" }));
+    expect(within(pages).getByText("11–20 of 25")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next page of skills" }));
     expect(within(pages).getByText("21–25 of 25")).toBeInTheDocument();
     // The short last page would leave the reader below the list, so the section's top comes back.
@@ -150,7 +187,7 @@ describe("Skills section", () => {
 
     const filter = screen.getByRole("radiogroup", { name: "Show skills" });
     await userEvent.click(within(filter).getByRole("radio", { name: /Global/ }));
-    expect(within(pages).getByText("1–20 of 24")).toBeInTheDocument();
+    expect(within(pages).getByText("1–10 of 24")).toBeInTheDocument();
     await userEvent.click(within(filter).getByRole("radio", { name: /Local/ }));
     expect(screen.queryByRole("navigation", { name: "Skills pages" })).toBeNull();
   });
@@ -206,7 +243,7 @@ describe("Extensions section", () => {
     expect(screen.getAllByText("Restart the server to load its tools.")).toHaveLength(1);
   });
 
-  it("pages more than 20 extensions and shows no pager when they fit", async () => {
+  it("pages more than 10 extensions and shows no pager when they fit", async () => {
     renderPage("project", (state) => {
       const [template] = state.extensions;
       if (template === undefined) throw new Error("the mock has no extensions");
@@ -219,10 +256,11 @@ describe("Extensions section", () => {
     });
     await screen.findByRole("switch", { name: "guard" });
     const pages = screen.getByRole("navigation", { name: "Extensions pages" });
-    expect(within(pages).getByText(/^1–20 of \d+$/)).toBeInTheDocument();
+    expect(within(pages).getByText(/^1–10 of \d+$/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next page of extensions" }));
+    expect(within(pages).getByText(/^11–20 of \d+$/)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "guard" })).toBeNull();
-    expect(screen.getByRole("switch", { name: "extra-20" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "extra-10" })).toBeInTheDocument();
   });
 
   it("shows no pager when every extension fits on one page", async () => {

@@ -8,7 +8,11 @@ import { rowTarget, skillRef } from "@/features/settings/installs/manage/install
 import { RowActions } from "@/features/settings/installs/manage/row-actions";
 import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
-import type { SkillModes } from "@pi-canopy/shared/projects/settings";
+import {
+  SkillModeSchema,
+  type SkillMode,
+  type SkillModes,
+} from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
@@ -28,13 +32,21 @@ const FILTERS: readonly { readonly value: ScopeFilter; readonly label: string }[
   { value: "project", label: "Local" },
 ];
 
+const MODE_FILTERS: readonly { readonly value: SkillMode; readonly label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "manual", label: "Manual" },
+  { value: "auto", label: "Auto" },
+];
+
 const rowKey = (skill: SkillView) => `${skill.scope}:${skill.name}`;
 
 /**
  * Skills (FR-S1, FR-S2): each detected skill with its mode. Auto lists it for the agent; Manual
  * loads it only when the user picks it; Off never loads it. On the Project tab (`project` set) a
  * mode writes the project file and overrides the global one; on the Global tab it writes the
- * global file. Preview opens the skill's details.
+ * global file. Preview opens the skill's details. Two filters narrow the list: scope (All, Global,
+ * Local) and mode (Off, Manual, Auto; press the picked mode again to show every mode). Each
+ * filter's counts follow the other filter.
  */
 export function SkillsSection({
   projectId,
@@ -51,6 +63,7 @@ export function SkillsSection({
 }) {
   const skills = useProjectSkills(projectId);
   const [filter, setFilter] = useState<ScopeFilter>("all");
+  const [modeFilter, setModeFilter] = useState<SkillMode | undefined>(undefined);
   const [openKey, setOpenKey] = useState<string | undefined>(undefined);
   const panel = usePanelState();
   const all = skills.data?.skills ?? [];
@@ -62,17 +75,27 @@ export function SkillsSection({
     "skill",
     rows.map(({ managed }) => managed),
   );
-  const shown = rows.filter(({ skill }) => filter === "all" || skill.scope === filter);
+  const stateOf = (skill: SkillView) => skillState({ name: skill.name, global, project });
+  const inScope = (skill: SkillView) => filter === "all" || skill.scope === filter;
+  const inMode = (skill: SkillView) =>
+    modeFilter === undefined || stateOf(skill).mode === modeFilter;
+  const shown = rows.filter(({ skill }) => inScope(skill) && inMode(skill));
   const [pageIndex, setPageIndex] = useState(0);
   const page = pageOf({ items: shown, page: pageIndex, size: PAGE_SIZE });
+  const ofMode = all.filter(inMode);
   const counts: Readonly<Record<ScopeFilter, number>> = {
-    all: all.length,
-    global: all.filter((skill) => skill.scope === "global").length,
-    project: all.filter((skill) => skill.scope === "project").length,
+    all: ofMode.length,
+    global: ofMode.filter((skill) => skill.scope === "global").length,
+    project: ofMode.filter((skill) => skill.scope === "project").length,
+  };
+  const inScopeNow = all.filter(inScope);
+  const modeCounts: Readonly<Record<SkillMode, number>> = {
+    off: inScopeNow.filter((skill) => stateOf(skill).mode === "off").length,
+    manual: inScopeNow.filter((skill) => stateOf(skill).mode === "manual").length,
+    auto: inScopeNow.filter((skill) => stateOf(skill).mode === "auto").length,
   };
   // Derived, so an uninstalled skill closes its sheet.
   const open = rows.find(({ skill }) => rowKey(skill) === openKey);
-  const stateOf = (skill: SkillView) => skillState({ name: skill.name, global, project });
   return (
     <SettingsSection
       id="skills"
@@ -96,30 +119,55 @@ export function SkillsSection({
         <NoneFound title="No skills found" where="~/.pi/agent/skills or .agents/skills" />
       ) : (
         <>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            spacing={0}
-            value={filter}
-            aria-label="Show skills"
-            onValueChange={(value) => {
-              const next = FILTERS.find((option) => option.value === value);
-              if (next === undefined) return;
-              setFilter(next.value);
-              setPageIndex(0);
-            }}
-          >
-            {FILTERS.map(({ value, label }) => (
-              <ToggleGroupItem key={value} value={value} className="h-11 px-3 md:h-8">
-                {label} <span className="tabular-nums">{counts[value]}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              spacing={0}
+              value={filter}
+              aria-label="Show skills"
+              onValueChange={(value) => {
+                const next = FILTERS.find((option) => option.value === value);
+                if (next === undefined) return;
+                setFilter(next.value);
+                setPageIndex(0);
+              }}
+            >
+              {FILTERS.map(({ value, label }) => (
+                <ToggleGroupItem key={value} value={value} className="h-11 px-3 md:h-8">
+                  {label} <span className="tabular-nums">{counts[value]}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              spacing={0}
+              value={modeFilter ?? ""}
+              aria-label="Filter by mode"
+              onValueChange={(value) => {
+                // Radix sends "" when the picked mode is pressed again: show every mode.
+                const mode = SkillModeSchema.safeParse(value);
+                setModeFilter(mode.success ? mode.data : undefined);
+                setPageIndex(0);
+              }}
+            >
+              {MODE_FILTERS.map(({ value, label }) => (
+                <ToggleGroupItem
+                  key={value}
+                  value={value}
+                  title={`Show only ${label} skills. Press again to show every mode.`}
+                  className="h-11 px-3 md:h-8"
+                >
+                  {label} <span className="tabular-nums">{modeCounts[value]}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
           {shown.length === 0 ? (
-            <p className="text-sm text-foreground/80">
-              No {filter === "global" ? "global" : "local"} skills.
-            </p>
+            <p className="text-sm text-foreground/80">No skills match these filters.</p>
           ) : (
             <>
               <SwitchList label="Skills">

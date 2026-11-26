@@ -4,10 +4,10 @@ import { useRef } from "react";
 import type { Page } from "./paging";
 
 /** Rows per page in the Skills and Extensions lists. */
-export const PAGE_SIZE = 20;
+export const PAGE_SIZE = 10;
 
 /**
- * "21–40 of 72" with Previous and Next under a paged list. Renders nothing when everything fits on
+ * "11–20 of 72" with Previous and Next under a paged list. Renders nothing when everything fits on
  * one page. Turning the page scrolls the enclosing section's top into view: a short last page would
  * otherwise leave the reader below the list, in the next section.
  */
