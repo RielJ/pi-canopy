@@ -206,6 +206,8 @@ export const GraphNodeSchema = z.object({
   title: z.string(),
   /** Thread-structure FR-G4: the first non-blank line of the brief. Absent without a brief. */
   goal: z.string().min(1).optional(),
+  /** Thread-structure FR-G6: how many times its parent reopened it. Absent at zero. */
+  reopens: z.int().positive().optional(),
   mode: ThreadModeSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),

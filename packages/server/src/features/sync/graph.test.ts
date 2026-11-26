@@ -199,6 +199,26 @@ describe("buildGraph", () => {
     expect(goals.nodes.get("3")?.goal).toBeUndefined();
   });
 
+  it("counts the reopens a verdict made, not the one that stopped it (thread-structure FR-G6)", () => {
+    const verdict = (tag: "tests" | "scope", n: number) => ({
+      tag,
+      feedback: "fix",
+      at: n,
+      requestId: `v${n}`,
+    });
+    const graph = buildGraph(
+      projectionOf([
+        thread("1", { kind: "head", parentId: null }),
+        thread("2", { verdicts: [verdict("tests", 1)] }),
+        thread("3", { verdicts: [verdict("tests", 1), verdict("tests", 2)] }),
+      ]),
+      options,
+    );
+    expect(graph.nodes.get("1")?.reopens).toBeUndefined();
+    expect(graph.nodes.get("2")?.reopens).toBe(1);
+    expect(graph.nodes.get("3")?.reopens).toBe(1);
+  });
+
   it("scopes to one root and diffs to a patch", () => {
     const scoped = scopeGraph(graph, "7");
     expect([...scoped.nodes.keys()]).toEqual(["7"]);

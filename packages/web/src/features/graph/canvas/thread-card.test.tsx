@@ -149,6 +149,21 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(card).toHaveAccessibleName(/, 3 need you/);
   });
 
+  it("shows how many times its parent reopened it, and Looping (thread-structure FR-G6)", () => {
+    const card = contentCard({
+      node: graphNode("c", { status: { kind: "needs_you", cause: "looping" }, reopens: 1 }),
+      needsYou: 0,
+    });
+    expect(card).toHaveTextContent("Looping");
+    expect(screen.getByText("reopened 1")).toHaveClass("text-foreground");
+    expect(card).toHaveAccessibleName(/, Looping, reopened 1$/);
+  });
+
+  it("shows no reopen count at zero", () => {
+    const card = contentCard({ node: graphNode("c"), needsYou: 0 });
+    expect(card).not.toHaveTextContent("reopened");
+  });
+
   it("puts a pulsing dot beside Building that stops under reduced motion", () => {
     contentCard({ node: graphNode("n", { status: { kind: "building" } }) });
     expect(screen.getByTestId("building-dot")).toHaveClass(

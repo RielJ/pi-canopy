@@ -57,7 +57,7 @@ function cardAriaLabel({
   needsYou,
   unblocks,
 }: {
-  node: Pick<GraphNode, "label" | "title" | "status">;
+  node: Pick<GraphNode, "label" | "title" | "status" | "reopens">;
   task: CardTask | undefined;
   waitingOn: string;
   needsYou: number;
@@ -70,6 +70,7 @@ function cardAriaLabel({
       : [`waiting on ${waitingOn}`]),
     ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),
     ...(needsYou > 0 ? [`${needsYou} need you`] : []),
+    ...(node.reopens === undefined ? [] : [`reopened ${node.reopens}`]),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
   ].join(", ");
 }
@@ -219,7 +220,7 @@ function StatusPill({ node, waitingOn }: { node: GraphNode; waitingOn: string })
   );
 }
 
-/** `mode · model`, then how many children need you (FR-G5) and `unblocks N`. */
+/** `mode · model`, then how many children need you (FR-G5), `reopened N` (FR-G6) and `unblocks N`. */
 function CardFooter({
   node,
   needsYou,
@@ -240,6 +241,10 @@ function CardFooter({
             {needsYou} need you
           </span>
         ) : null}
+        {node.reopens === undefined ? null : (
+          // FR-G6: how many times its parent reopened it.
+          <span className="font-semibold text-foreground">reopened {node.reopens}</span>
+        )}
         {unblocks > 0 ? (
           <span className="font-semibold text-primary">unblocks {unblocks}</span>
         ) : null}

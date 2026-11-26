@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ThreadDocSchema, type ThreadDoc } from "./thread-doc";
+import {
+  reopenCount,
+  reopenStop,
+  ThreadDocSchema,
+  type ThreadDoc,
+  type Verdict,
+  type VerdictTag,
+} from "./thread-doc";
 import {
   isHeadLed,
   threadAutoStart,
@@ -67,5 +74,24 @@ describe("ThreadDocSchema", () => {
     expect(ThreadDocSchema.safeParse({ ...head, tags: ["a", "a"] }).success).toBe(false);
     expect(ThreadDocSchema.safeParse({ ...head, suggestedTags: ["-x"] }).success).toBe(false);
     expect(ThreadDocSchema.safeParse({ ...head, autoStart: "yes" }).success).toBe(false);
+  });
+});
+
+describe("reopenStop and reopenCount (thread-structure FR-R1, FR-R2, FR-G6)", () => {
+  const verdicts = (...tags: VerdictTag[]): Verdict[] =>
+    tags.map((tag, n) => ({ tag, feedback: "fix", at: n, requestId: `v${n}` }));
+
+  it("lets the parent reopen twice with different tags", () => {
+    expect(reopenStop(undefined)).toBeNull();
+    expect(reopenStop(verdicts("tests", "scope"))).toBeNull();
+    expect(reopenCount(verdicts("tests", "scope"))).toBe(2);
+  });
+
+  it("stops at the third verdict, and on a repeated tag first", () => {
+    expect(reopenStop(verdicts("tests", "scope", "build"))).toBe("reopen_cap");
+    expect(reopenStop(verdicts("tests", "tests"))).toBe("looping");
+    expect(reopenCount(verdicts("tests", "scope", "build"))).toBe(2);
+    expect(reopenCount(verdicts("tests", "tests"))).toBe(1);
+    expect(reopenCount(undefined)).toBe(0);
   });
 });

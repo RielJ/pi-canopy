@@ -7,6 +7,7 @@ import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { isBlockingDependency, isRetired } from "@/features/threads/lifecycle/derive-status";
+import { reopenCount } from "@pi-canopy/shared/threads/thread-doc";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
@@ -90,6 +91,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     if (status === undefined) continue;
     const { doc } = thread;
     const goal = goalOf(doc.brief);
+    const reopens = reopenCount(doc.verdicts);
     nodes.set(thread.id, {
       id: thread.id,
       shortId: shortIdOf(shortIds, thread.id),
@@ -100,6 +102,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       label: labelOf(thread),
       title: doc.title,
       ...(goal === undefined ? {} : { goal }),
+      ...(reopens === 0 ? {} : { reopens }),
       mode: doc.mode,
       lifecycle: doc.lifecycle,
       archived: doc.archived,

@@ -122,7 +122,8 @@ export function formatThreadStatus(status: ThreadStatus): string {
     case "ready":
       return "Ready";
     case "needs_you":
-      return "Needs you";
+      // Thread-structure FR-G6: a node its parent judged failed with the same tag twice.
+      return status.cause === "looping" ? "Looping" : "Needs you";
     case "idle":
       return "Idle";
     default:
