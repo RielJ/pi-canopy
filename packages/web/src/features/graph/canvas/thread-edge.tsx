@@ -5,12 +5,10 @@ import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
 import { cn } from "@/lib/utils";
 import { edgeMatchesFilter } from "../filter/filter";
-import type { Point } from "../layout/layout";
-import { routePath } from "./edge-path";
 import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
-/** A parent edge. `route` is ELK's route for it; an edge without one is drawn as a bezier. */
-export type ThreadFlowEdge = Edge<{ route?: readonly Point[] | undefined }, "thread">;
+/** A parent edge. It carries no data: its look comes from its two cards' threads. */
+export type ThreadFlowEdge = Edge<Record<string, never>, "thread">;
 
 /** Minimap colour by status (spec §6.7): four groups only, failed counts as other. */
 export type EdgeTone = "running" | "attention" | "done" | "neutral";
@@ -42,7 +40,8 @@ const STROKE: Record<StrokeTone, string> = {
 const ARROW = { half: 4, length: 7 };
 
 /**
- * A parent edge along its ELK route (FR-G3). An edge from a Discuss parent to a Discuss child (a
+ * A parent edge: a curve from the parent card's bottom centre to the child card's top centre
+ * (FR-G3). An edge from a Discuss parent to a Discuss child (a
  * sub-head) is dashed, with an arrowhead at the parent and a slow flow toward it (FR-G8). Every
  * other edge is solid. On hover the lineage's edges get brighter and thicker and a flow runs
  * along them (FR-G7); no edge dims for a hover.
@@ -51,7 +50,6 @@ export function ThreadEdge({
   id,
   target,
   source,
-  data,
   sourceX,
   sourceY,
   sourcePosition,
@@ -70,12 +68,15 @@ export function ThreadEdge({
     edgeMatchesFilter(s.nodes, { source, target }, filter),
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
-  const route = data?.route;
-  const path =
-    route === undefined
-      ? getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })[0]
-      : routePath(route);
-  const start = route?.[0] ?? { x: sourceX, y: sourceY };
+  const [path] = getBezierPath({
+    sourceX,
+    sourceY,
+    sourcePosition,
+    targetX,
+    targetY,
+    targetPosition,
+  });
+  const start = { x: sourceX, y: sourceY };
   const lit = emphasis === "lit";
   const stroke = lit ? `color-mix(in oklab, ${STROKE[tone]} 70%, var(--foreground))` : STROKE[tone];
   return (

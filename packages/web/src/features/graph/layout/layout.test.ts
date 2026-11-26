@@ -1,7 +1,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { graphEdge, graphNode, growRootGraph } from "@/mocks/graph-mock";
-import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, layoutGraph } from "./layout";
+import { CARD_HEIGHT, CARD_WIDTH, ROOT_GAP, ROW_GAP, layoutGraph } from "./layout";
 
 // The bundled build runs ELK on this thread; the app runs the same code in a Web Worker.
 const elk = new ELK();
@@ -39,56 +39,69 @@ describe("layoutGraph", () => {
 
   // Spec §1's "Auto-run dependent sibling tasks": six nodes under the HEAD, four of them in a
   // chain of "waits on" links.
-  it("lays out by parent only: each child one row below its parent, one route per parent edge", async () => {
+  it("lays out by parent only: each child one row below its parent", async () => {
     const children = ["n1", "n2", "n3", "n4", "n5", "n6"];
     const nodes = [graphNode("head"), ...children.map((id) => graphNode(id, { parentId: "head" }))];
-    const parents = children.map((id) => graphEdge("parent", "head", id));
     const edges = [
-      ...parents,
+      ...children.map((id) => graphEdge("parent", "head", id)),
       graphEdge("dependency", "n1", "n2"),
       graphEdge("dependency", "n2", "n3"),
       graphEdge("dependency", "n3", "n4"),
     ];
-    const { positions, routes } = await layoutGraph({ elk, nodes, edges });
-    expect([...routes.keys()].toSorted()).toEqual(parents.map((edge) => edge.id).toSorted());
+    const { positions } = await layoutGraph({ elk, nodes, edges });
     const y = (id: string) => positions.get(id)?.y ?? Number.NaN;
-    for (const id of children) expect(y(id)).toBeGreaterThan(y("head") + CARD_HEIGHT);
-    expect(new Set(children.map(y)).size).toBe(1);
+    for (const id of children) expect(y(id)).toBe(y("head") + CARD_HEIGHT + ROW_GAP);
   });
 
-  it("routes each parent edge from its source card's bottom to its target card's top", async () => {
-    const first = growRootGraph({ rootId: "r1", count: 6, seed: 3, now: 0 });
-    const second = growRootGraph({ rootId: "r2", count: 6, seed: 4, now: 0 });
-    const edges = [...first.edges, ...second.edges].filter((edge) => edge.kind === "parent");
-    const { positions, routes } = await layoutGraph({
-      elk,
-      nodes: [...first.nodes, ...second.nodes],
-      edges,
-    });
-    expect(routes.size).toBe(edges.length);
-    for (const edge of edges) {
-      const route = routes.get(edge.id) ?? [];
-      const source = positions.get(edge.source);
-      const target = positions.get(edge.target);
-      const start = route[0];
-      const end = route.at(-1);
-      expect(source && target && start && end).toBeTruthy();
-      if (!source || !target || !start || !end) continue;
-      expect(start.y).toBeCloseTo(source.y + CARD_HEIGHT);
-      expect(start.x).toBeGreaterThanOrEqual(source.x);
-      expect(start.x).toBeLessThanOrEqual(source.x + CARD_WIDTH);
-      expect(end.y).toBeCloseTo(target.y);
-      expect(end.x).toBeGreaterThanOrEqual(target.x);
-      expect(end.x).toBeLessThanOrEqual(target.x + CARD_WIDTH);
+  // thread-structure FR-G3: a tree, each parent centred over its children, children in the
+  // order they were created.
+  it("centres each parent over its children and keeps their order", async () => {
+    const nodes = [
+      graphNode("head"),
+      graphNode("a", { parentId: "head" }),
+      graphNode("b", { parentId: "head" }),
+      graphNode("c", { parentId: "head" }),
+      graphNode("a1", { parentId: "a" }),
+      graphNode("a2", { parentId: "a" }),
+      graphNode("c1", { parentId: "c" }),
+    ];
+    const edges = nodes.flatMap((node) =>
+      node.parentId === null ? [] : [graphEdge("parent", node.parentId, node.id)],
+    );
+    const { positions } = await layoutGraph({ elk, nodes, edges });
+    const at = (id: string) => positions.get(id) ?? { x: Number.NaN, y: Number.NaN };
+    const centre = (id: string) => at(id).x + CARD_WIDTH / 2;
+    const row = (depth: number) => depth * (CARD_HEIGHT + ROW_GAP);
+
+    expect(centre("head")).toBeCloseTo((centre("a") + centre("c")) / 2);
+    expect(centre("a")).toBeCloseTo((centre("a1") + centre("a2")) / 2);
+    expect(centre("c")).toBeCloseTo(centre("c1"));
+    expect(centre("a")).toBeLessThan(centre("b"));
+    expect(centre("b")).toBeLessThan(centre("c"));
+    expect(at("head").y).toBe(row(0));
+    for (const id of ["a", "b", "c"]) expect(at(id).y).toBe(row(1));
+    for (const id of ["a1", "a2", "c1"]) expect(at(id).y).toBe(row(2));
+    const xs = nodes.map((node) => at(node.id).x).toSorted((p, q) => p - q);
+    expect(xs[0]).toBe(0);
+  });
+
+  it("keeps cards on one row apart in a deep, wide tree", async () => {
+    const graph = growRootGraph({ rootId: "r1", count: 60, seed: 5, now: 0 });
+    const { positions } = await layoutGraph({ elk, ...graph });
+    const cards = [...positions.values()];
+    for (const [i, a] of cards.entries()) {
+      for (const b of cards.slice(i + 1)) {
+        if (a.y !== b.y) continue;
+        expect(Math.abs(a.x - b.x)).toBeGreaterThanOrEqual(CARD_WIDTH);
+      }
     }
   });
 
   it("ignores an edge whose ends are in different roots or missing", async () => {
     const nodes = [graphNode("a"), graphNode("b", { rootId: "r2" })];
     const edges = [graphEdge("dependency", "a", "b"), graphEdge("parent", "a", "gone")];
-    const { positions, routes } = await layoutGraph({ elk, nodes, edges });
+    const { positions } = await layoutGraph({ elk, nodes, edges });
     expect(positions.size).toBe(2);
-    expect(routes.size).toBe(0);
   });
 
   // The §6.7 time budget for this graph runs in `layout.bench.test.ts` (`just bench`).

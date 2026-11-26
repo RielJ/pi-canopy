@@ -2,7 +2,7 @@ import type { ElkNode } from "elkjs/lib/elk-api";
 import { LAYOUT_OPTIONS } from "./layout";
 import { layoutEngine } from "./layout-engine";
 
-/** Two cards and one edge: enough to load, parse and JIT the ELK layered code path. */
+/** Two cards and one edge: enough to load, parse and JIT the ELK mrtree code path. */
 const WARM_GRAPH: ElkNode = {
   id: "prewarm",
   layoutOptions: LAYOUT_OPTIONS,

@@ -7,13 +7,6 @@ import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { createGraphViewStore, GraphContext, type GraphContextValue } from "./graph-context";
 import { ThreadEdge } from "./thread-edge";
 
-const ROUTE = [
-  { x: 130, y: 96 },
-  { x: 130, y: 132 },
-  { x: 430, y: 132 },
-  { x: 430, y: 168 },
-];
-
 /** Renders the edge head → child, with `child` built from `overrides`. */
 function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<GraphNode> } = {}) {
   const graph = createGraphSync("r1");
@@ -44,11 +37,10 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
           id="e"
           source="head"
           target="c"
-          data={{ route: ROUTE }}
-          sourceX={0}
-          sourceY={0}
-          targetX={0}
-          targetY={0}
+          sourceX={130}
+          sourceY={96}
+          targetX={430}
+          targetY={168}
           sourcePosition={Position.Bottom}
           targetPosition={Position.Top}
           animated={false}
@@ -64,9 +56,10 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
 }
 
 describe("ThreadEdge", () => {
-  it("follows the ELK route and is solid under a Build child", () => {
+  it("curves from the parent's bottom centre to the child's top centre, solid under a Build child (FR-G3)", () => {
     const { container, edge } = renderEdge();
-    expect(edge()?.getAttribute("d")).toMatch(/^M 130 96 L 130 124 Q 130 132 138 132/);
+    // One cubic bezier: it leaves the parent heading down and reaches the child heading down.
+    expect(edge()?.getAttribute("d")).toMatch(/^M130,96 C130,\d+(\.\d+)? 430,\d+(\.\d+)? 430,168$/);
     expect(edge()).not.toHaveClass("thread-edge-subhead");
     expect(container.querySelector(".thread-edge-arrow")).toBeNull();
   });
@@ -74,7 +67,7 @@ describe("ThreadEdge", () => {
   it("is dashed with an arrowhead at the parent for a Discuss sub-head (FR-G8)", () => {
     const { container, edge } = renderEdge({ child: { mode: "discuss" } });
     expect(edge()).toHaveClass("thread-edge-subhead");
-    // The arrow's tip is the route's start: the parent's bottom edge.
+    // The arrow's tip is the edge's start: the parent's bottom centre.
     expect(container.querySelector(".thread-edge-arrow")?.getAttribute("d")).toMatch(/^M 130 96 /);
   });
 

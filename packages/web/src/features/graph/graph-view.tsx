@@ -277,7 +277,6 @@ export function GraphCanvas({
         type: "thread",
         source: edge.source,
         target: edge.target,
-        data: { route: result.routes.get(edge.id) },
         focusable: false,
         selectable: false,
         // Decoration only: the cards carry the structure for assistive tech.

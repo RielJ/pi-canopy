@@ -6,21 +6,20 @@ export const CARD_WIDTH = 260;
 export const CARD_HEIGHT = 96;
 /** Horizontal gap between two roots laid out side by side. */
 export const ROOT_GAP = 160;
+/** Vertical gap between a parent's row and its children's row. */
+export const ROW_GAP = 72;
 
 /**
- * ELK layered settings from spec §6.7; spacing tuned to the 260×96 card. Edges are drawn along
- * the routes ELK returns (thread-structure FR-G3), so they bend around cards instead of cutting
- * through them. ORTHOGONAL routing gives right-angle bends that read as a tree.
+ * ELK mrtree settings: a tree, each parent centred over its children, children in the order they
+ * were created (thread-structure FR-G3). mrtree ties its row gap to `nodeNode`, so layout keeps
+ * its x and sets each row's y from tree depth with `ROW_GAP`. Edges are drawn by the canvas as
+ * curves from the parent's bottom centre to the child's top centre, so ELK routes none.
  */
 export const LAYOUT_OPTIONS: LayoutOptions = {
-  "elk.algorithm": "layered",
+  "elk.algorithm": "mrtree",
   "elk.direction": "DOWN",
-  "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
-  "elk.edgeRouting": "ORTHOGONAL",
   "elk.spacing.nodeNode": "40",
-  "elk.layered.spacing.nodeNodeBetweenLayers": "72",
-  "elk.spacing.edgeNode": "24",
-  "elk.layered.spacing.edgeNodeBetweenLayers": "24",
+  "elk.mrtree.weighting": "MODEL_ORDER",
 };
 
 export interface Point {
@@ -31,11 +30,6 @@ export interface Point {
 export interface LayoutResult {
   /** Top-left corner of each card, in flow coordinates. */
   readonly positions: ReadonlyMap<string, Point>;
-  /**
-   * Each laid-out edge's route by edge id, from its start through its bends to its end, in flow
-   * coordinates. Edges between roots take no part in layout and have no route.
-   */
-  readonly routes: ReadonlyMap<string, readonly Point[]>;
   /** Wall time of the whole layout, worker round trip included. */
   readonly ms: number;
 }
@@ -63,10 +57,10 @@ export type LayoutNode = Pick<GraphNode, "id" | "rootId">;
 export type LayoutEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
 
 /**
- * Lay out every root as its own ELK layered graph, then place the roots side by side in the order
- * they first appear in `nodes`. Only parent edges shape the tree (thread-structure FR-G1): each
- * child sits a row below its parent, and a dependency edge takes no part in layout. Edges that
- * cross roots take no part either.
+ * Lay out every root as its own ELK tree, then place the roots side by side in the order they
+ * first appear in `nodes`. Only parent edges shape the tree (thread-structure FR-G1): each child
+ * sits a row below its parent, and a dependency edge takes no part in layout. Edges that cross
+ * roots take no part either. A node whose parent is not shown starts a tree of its own.
  */
 export async function layoutGraph({
   elk,
@@ -89,10 +83,13 @@ export async function layoutGraph({
     }
     root.children.push({ id: node.id, width: CARD_WIDTH, height: CARD_HEIGHT });
   }
+  const parentOf = new Map<string, string>();
   for (const edge of edges) {
     if (edge.kind !== "parent") continue;
     const rootId = rootOf.get(edge.source);
     if (rootId === undefined || rootId !== rootOf.get(edge.target)) continue;
+    if (parentOf.has(edge.target)) continue;
+    parentOf.set(edge.target, edge.source);
     roots.get(rootId)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
   }
 
@@ -108,30 +105,42 @@ export async function layoutGraph({
     }),
   );
 
+  const depthOf = depths(parentOf);
   const positions = new Map<string, Point>();
-  const routes = new Map<string, readonly Point[]>();
   let offsetX = 0;
   for (const root of laidOut) {
-    for (const child of root.children ?? []) {
-      positions.set(child.id, { x: offsetX + (child.x ?? 0), y: child.y ?? 0 });
+    const children = root.children ?? [];
+    const left = Math.min(...children.map((child) => child.x ?? 0));
+    let right = 0;
+    for (const child of children) {
+      const x = (child.x ?? 0) - left;
+      right = Math.max(right, x + CARD_WIDTH);
+      const y = depthOf(child.id) * (CARD_HEIGHT + ROW_GAP);
+      positions.set(child.id, { x: offsetX + x, y });
     }
-    for (const edge of root.edges ?? []) {
-      const route = routeOf(edge, offsetX);
-      if (route !== undefined) routes.set(edge.id, route);
-    }
-    offsetX += (root.width ?? 0) + ROOT_GAP;
+    offsetX += right + ROOT_GAP;
   }
   measureFirstLayout(started);
-  return { positions, routes, ms: performance.now() - started };
+  return { positions, ms: performance.now() - started };
 }
 
 /**
- * An edge's route, shifted right by its root's offset. ELK gives an edge between two cards one
- * section; an edge with none (or a split one, which layered layout does not produce) gets no route.
+ * Each node's depth below the top of its tree, memoised. A cycle in bad data must not hang the
+ * page, so a node seen again while its depth is being worked out counts as a top.
  */
-function routeOf(edge: ElkExtendedEdge, offsetX: number): Point[] | undefined {
-  const [section, ...rest] = edge.sections ?? [];
-  if (section === undefined || rest.length > 0) return undefined;
-  const points = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint];
-  return points.map((point) => ({ x: offsetX + point.x, y: point.y }));
+function depths(parentOf: ReadonlyMap<string, string>): (id: string) => number {
+  const memo = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (id: string): number => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    const parent = parentOf.get(id);
+    if (parent === undefined || visiting.has(parent)) return 0;
+    visiting.add(id);
+    const depth = depthOf(parent) + 1;
+    visiting.delete(id);
+    memo.set(id, depth);
+    return depth;
+  };
+  return depthOf;
 }
