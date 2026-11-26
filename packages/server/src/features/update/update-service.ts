@@ -204,16 +204,22 @@ export function createUpdateService({
         });
         log?.info({ pid, target }, "update: release.sh started");
         await save({ job: { state: "building", target, startedAt }, pid, from: running });
-        void exited.then(async (code) => {
-          if (code === 0) {
-            log?.info({ target }, "update: release built, restarting");
-            await save({ job: { state: "restarting", target, startedAt }, from: running });
-            onBuilt();
-          } else {
-            log?.warn({ target, code }, "update: release.sh failed");
-            await failed(target, startedAt);
-          }
-        });
+        // Nothing awaits this chain, so a failed write (the data dir gone, a full disk) is logged
+        // here instead of becoming an unhandled rejection, which would stop the server.
+        void exited
+          .then(async (code) => {
+            if (code === 0) {
+              log?.info({ target }, "update: release built, restarting");
+              await save({ job: { state: "restarting", target, startedAt }, from: running });
+              onBuilt();
+            } else {
+              log?.warn({ target, code }, "update: release.sh failed");
+              await failed(target, startedAt);
+            }
+          })
+          .catch((error: unknown) => {
+            log?.warn({ err: error, target }, "update: could not record how release.sh ended");
+          });
         return { kind: "started", status: await status() };
       } finally {
         starting = false;
