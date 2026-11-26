@@ -1,7 +1,6 @@
 import type { SyncStatus } from "@/features/sync/sync-client";
 import type { StatusView } from "@pi-canopy/shared/projects/status-view";
 import { formatDistanceStrict } from "date-fns";
-import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 
 /** The colour of a status dot, mapped to the `--status-*` tokens. */
 export type DotTone = "done" | "attention" | "failed" | "running" | "neutral";
@@ -60,9 +59,4 @@ function agoText(at: number, now: number): string {
     .replace(/ hours?/, " h")
     .replace(/ days?/, " d");
   return `${distance} ago`;
-}
-
-/** Model row: the project's default model, or the note that the global default applies. */
-export function modelText(model: ModelRef | undefined): string {
-  return model === undefined ? "Global default" : model.id;
 }

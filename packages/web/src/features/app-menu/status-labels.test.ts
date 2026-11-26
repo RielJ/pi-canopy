@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modelText, queueText, runsValue, serverValue } from "./status-labels";
+import { queueText, runsValue, serverValue } from "./status-labels";
 import { switchTarget } from "./switch-target";
 
 describe("status card values", () => {
@@ -21,11 +21,6 @@ describe("status card values", () => {
 
   it("shows the queue as queued · running/cap", () => {
     expect(queueText({ queued: 1, globalRunning: 2, globalCap: 3 })).toBe("1 queued · 2/3");
-  });
-
-  it("shows the model id, or the global default", () => {
-    expect(modelText({ provider: "anthropic", id: "claude-opus" })).toBe("claude-opus");
-    expect(modelText(undefined)).toBe("Global default");
   });
 });
 

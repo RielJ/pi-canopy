@@ -24,24 +24,14 @@ function row(label: string, status: StatusCardProps["status"]): HTMLElement {
   return value;
 }
 
-describe("StatusCard Model row (F31)", () => {
-  it("shows the model `/status` reports", () => {
-    const value = row("Model", {
-      data: { ...STATUS, model: { provider: "anthropic", id: "claude-project" } },
-      isError: false,
-      dataUpdatedAt: NOW,
-    });
-    expect(value).toHaveTextContent("claude-project");
-  });
-
-  it("says Global default only when `/status` sends no model", () => {
-    expect(row("Model", { data: STATUS, isError: false, dataUpdatedAt: NOW })).toHaveTextContent(
-      "Global default",
-    );
+describe("StatusCard rows", () => {
+  it("has no Model row: the model shows where a chat picks it", () => {
+    row("Queue", { data: STATUS, isError: false, dataUpdatedAt: NOW });
+    expect(screen.queryByText("Model", { selector: "dt" })).toBeNull();
   });
 
   it("says Unavailable when `/status` failed", () => {
-    expect(row("Model", { data: undefined, isError: true, dataUpdatedAt: 0 })).toHaveTextContent(
+    expect(row("Version", { data: undefined, isError: true, dataUpdatedAt: 0 })).toHaveTextContent(
       "Unavailable",
     );
   });

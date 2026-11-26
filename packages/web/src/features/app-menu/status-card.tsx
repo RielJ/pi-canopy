@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import {
   type DotTone,
   type StatusValue,
-  modelText,
   queueText,
   runsValue,
   serverValue,
@@ -70,8 +69,8 @@ function Pending({ failed }: { failed: boolean }) {
 }
 
 /**
- * The status card (FR-U1): Project (opens the switcher), Server (the sync socket), Runs, Queue,
- * Version and Model, all but the first two from `/status`. `/status` is polled only while the menu
+ * The status card (FR-U1): Project (opens the switcher), Server (the sync socket), Runs, Queue
+ * and Version, all but the first two from `/status`. `/status` is polled only while the menu
  * is open.
  */
 export function StatusCard({ projectName, onOpenSwitcher, syncStatus, status }: StatusCardProps) {
@@ -107,13 +106,6 @@ export function StatusCard({ projectName, onOpenSwitcher, syncStatus, status }: 
           <Pending failed={status.isError} />
         ) : (
           <Version data={data} now={status.dataUpdatedAt} />
-        )}
-      </Row>
-      <Row label="Model">
-        {data === undefined ? (
-          <Pending failed={status.isError} />
-        ) : (
-          <Mono>{modelText(data.model)}</Mono>
         )}
       </Row>
     </dl>

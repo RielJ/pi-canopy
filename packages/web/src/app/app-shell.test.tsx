@@ -112,7 +112,7 @@ describe("the ⋯ menu (FR-U1)", () => {
     expect(within(menu).getByRole("heading", { name: "pi-canopy" })).toBeTruthy();
     // The status rows fill from `/status` and the project settings.
     expect(await within(menu).findByText("dev")).toBeTruthy();
-    for (const label of ["Project", "Server", "Runs", "Queue", "Version", "Model"]) {
+    for (const label of ["Project", "Server", "Runs", "Queue", "Version"]) {
       expect(within(menu).getByText(label, { selector: "dt" })).toBeTruthy();
     }
     expect(await within(menu).findByText(/^7902790 · updated \d+ h ago$/)).toBeTruthy();
