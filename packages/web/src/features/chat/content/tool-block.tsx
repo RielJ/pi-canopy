@@ -5,8 +5,11 @@ import { FileLink } from "@/features/files/file-link";
 import { useFileViewer } from "@/features/files/file-viewer-context";
 import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
-import { CheckIcon, ChevronRightIcon, CircleAlertIcon, CircleDashedIcon } from "lucide-react";
+import { CircleAlertIcon, CircleDashedIcon } from "lucide-react";
+import { useState } from "react";
+import { UnifiedDiff } from "@/features/settings/installs/manage/unified-diff";
 import { InlineImages } from "./inline-images";
+import { diffStat, editPatch, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
 import { useToolSlotDroppedLines, useToolSlotOutput, useToolSlotStatus } from "../thread-context";
 import {
   formatCount,
@@ -57,18 +60,43 @@ function isFailure(state: ToolState): boolean {
   return state.kind === "error" || (state.kind === "exited" && state.exitCode !== 0);
 }
 
-function stateLabel(state: ToolState): string {
+/**
+ * The line's right end: a spinner while running, the exit code of a shell command, `+N −M` for a
+ * file change, or the failure. A plain success says nothing: the line itself is the record.
+ */
+function StateMeta({ state, stat }: { state: ToolState; stat: DiffStat | undefined }) {
   switch (state.kind) {
     case "running":
-      return "Running";
+      return (
+        <>
+          <Spinner className="size-3.5" />
+          Running
+        </>
+      );
     case "exited":
-      return `exit ${state.exitCode}`;
-    case "done":
-      return "Done";
+      return (
+        <span className={cn(state.exitCode === 0 && "opacity-70")}>exit {state.exitCode}</span>
+      );
     case "error":
-      return "Error";
+      return (
+        <>
+          <CircleAlertIcon aria-hidden className="size-3.5" />
+          Error
+        </>
+      );
     case "unanswered":
-      return "No result";
+      return (
+        <>
+          <CircleDashedIcon aria-hidden className="size-3.5" />
+          No result
+        </>
+      );
+    case "done":
+      return stat === undefined ? (
+        <span className="sr-only">Done</span>
+      ) : (
+        <DiffStatLabel stat={stat} />
+      );
     default: {
       const exhaustive: never = state;
       return exhaustive;
@@ -76,15 +104,12 @@ function stateLabel(state: ToolState): string {
   }
 }
 
-function StateIcon({ state }: { state: ToolState }) {
-  if (state.kind === "running") return <Spinner className="size-3.5" />;
-  if (state.kind === "unanswered") {
-    return <CircleDashedIcon aria-hidden className="size-3.5" />;
-  }
-  return isFailure(state) ? (
-    <CircleAlertIcon aria-hidden className="size-3.5" />
-  ) : (
-    <CheckIcon aria-hidden className="size-3.5" />
+function DiffStatLabel({ stat }: { stat: DiffStat }) {
+  return (
+    <span>
+      <span className="text-status-done">+{stat.added}</span>{" "}
+      <span className="text-destructive">−{stat.removed}</span>
+    </span>
   );
 }
 
@@ -144,6 +169,9 @@ function toolFileRef(call: ToolCallPart): FileRef | undefined {
 const OUTPUT_CLASS =
   "max-h-80 overflow-auto rounded-md bg-code px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre";
 
+/** A failed call's output: the destructive tint, so the failure reads without opening anything. */
+const FAILED_OUTPUT_CLASS = "border border-destructive/30 bg-destructive/10 text-destructive";
+
 /**
  * Output streamed by the tool while it runs (its `pi.live` slot). The slot keeps the tail, so a
  * note says how many earlier lines it dropped.
@@ -187,11 +215,75 @@ function ShellCopyBar({
   );
 }
 
+/** The line's state column, right-aligned; red when the call failed. */
+function StateColumn({
+  state,
+  stat,
+  className,
+}: {
+  state: ToolState;
+  stat: DiffStat | undefined;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums",
+        isFailure(state) && "text-destructive",
+        className,
+      )}
+    >
+      <StateMeta state={state} stat={stat} />
+    </span>
+  );
+}
+
+/** What the call did, opened: the copy bar, a diff, the arguments of an unknown tool, the output. */
+function ToolDetails({
+  call,
+  result,
+  state,
+  command,
+}: {
+  call: ToolCallPart;
+  result: ToolResultMessage | undefined;
+  state: ToolState;
+  command: string | undefined;
+}) {
+  const patch = state.kind === "done" ? editPatch(result) : undefined;
+  if (patch !== undefined) return <UnifiedDiff diff={patch} />;
+  return (
+    <>
+      {command === undefined ? null : <ShellCopyBar command={command} result={result} />}
+      {command === undefined && !isKnownTool(call.name) ? (
+        <pre className={OUTPUT_CLASS} aria-label="Arguments">
+          {JSON.stringify(call.arguments, null, 2)}
+        </pre>
+      ) : null}
+      {result === undefined ? (
+        <LiveToolOutput callId={call.id} />
+      ) : (
+        <pre
+          className={cn(OUTPUT_CLASS, isFailure(state) && FAILED_OUTPUT_CLASS)}
+          aria-label="Result"
+        >
+          {toolResultText(result) || "(no text output)"}
+        </pre>
+      )}
+    </>
+  );
+}
+
+/** The flat line's hover and focus box; `-mx-1.5` keeps the icon on the text's left edge. */
+const LINE_CLASS =
+  "-mx-1.5 flex min-h-8 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/60";
+
 /**
- * One tool call (FR-30): a collapsed line, `$ <command>` for a shell tool or the tool's name and
- * first argument otherwise, with its state (running, exit code, done, error). Expanded, the line
- * wraps to the full command (or the arguments show), then the output, or the output streamed so
- * far while the tool runs. Images the tool returned stay visible under the line.
+ * One tool call (FR-30) as a flat line: an icon, a verb ("Read", "Edited", `$` for a shell
+ * command), the target, and the state at the right end (running, exit code, `+N −M`, error).
+ * Clicking the line opens what the call did: the diff of an edit, the output of the rest, or the
+ * output streamed so far while it runs. A failed call starts open, its output on a red tint.
+ * Images the tool returned stay visible under the line.
  */
 export function ToolBlock({
   call,
@@ -205,27 +297,43 @@ export function ToolBlock({
   const command = shellCommand(call);
   const images = result === undefined ? [] : toolResultImages(result);
   const failed = isFailure(state);
+  // A failure opens itself, including one that fails after the line mounted, until the user
+  // toggles it.
+  const [chosen, setChosen] = useState<boolean>();
+  const open = chosen ?? failed;
   const viewer = useFileViewer();
   const fileRef = toolFileRef(call);
+  const stat = diffStat(call, result);
+  const { verb, icon: Icon } = toolVerb(call.name);
+  const icon = (
+    <Icon
+      aria-hidden
+      className={cn("size-3.5 shrink-0 text-muted-foreground", failed && "text-destructive")}
+    />
+  );
 
   return (
     <Collapsible
+      open={open}
+      onOpenChange={setChosen}
       // `isolate`: the path link's `z-10` lifts it over the toggle only, never over the sticky
-      // chat header when the block scrolls under it.
-      className="isolate rounded-lg border bg-background/40"
+      // chat header when the line scrolls under it.
+      className="isolate"
       data-tool-state={state.kind}
       data-exit-code={state.kind === "exited" ? state.exitCode : undefined}
     >
       {fileRef === undefined || viewer === null ? (
-        <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2 data-[state=open]:items-start rounded-lg px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          <ChevronRightIcon
-            aria-hidden
-            className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:mt-0.5 group-data-[state=open]:rotate-90"
-          />
+        <CollapsibleTrigger
+          className={cn(
+            LINE_CLASS,
+            "group w-full data-[state=open]:items-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          )}
+        >
+          <span className="flex h-5 shrink-0 items-center">{icon}</span>
           {command === undefined ? (
             <>
-              <span className="shrink-0 font-mono text-[0.8125rem] font-medium">{call.name}</span>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+              <span className="shrink-0 text-muted-foreground">{verb}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">
                 {summarizeArguments(call.arguments)}
               </span>
             </>
@@ -238,26 +346,15 @@ export function ToolBlock({
               {command}
             </span>
           )}
-          <span
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums group-data-[state=open]:mt-0.5",
-              failed && "text-destructive",
-            )}
-          >
-            <StateIcon state={state} />
-            {stateLabel(state)}
-          </span>
+          <StateColumn state={state} stat={stat} className="h-5" />
         </CollapsibleTrigger>
       ) : (
         // The path is a link beside the toggle, not inside it: the toggle's `after:` box covers
-        // the row so a click anywhere else still opens the block.
-        <div className="relative flex min-h-10 items-center gap-2 px-3 py-2">
-          <CollapsibleTrigger className="group flex shrink-0 items-center gap-2 rounded-lg outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50">
-            <ChevronRightIcon
-              aria-hidden
-              className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90"
-            />
-            <span className="font-mono text-[0.8125rem] font-medium">{call.name}</span>
+        // the line so a click anywhere else still opens it.
+        <div className={cn(LINE_CLASS, "relative")}>
+          <CollapsibleTrigger className="flex shrink-0 items-center gap-2 rounded-md outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-3 focus-visible:after:ring-ring/50">
+            {icon}
+            <span className="text-muted-foreground">{verb}</span>
           </CollapsibleTrigger>
           <span className="flex min-w-0 flex-1">
             <FileLink
@@ -268,40 +365,16 @@ export function ToolBlock({
               {fileRef.path}
             </FileLink>
           </span>
-          <span
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums",
-              failed && "text-destructive",
-            )}
-          >
-            <StateIcon state={state} />
-            {stateLabel(state)}
-          </span>
+          <StateColumn state={state} stat={stat} />
         </div>
       )}
       {images.length === 0 ? null : (
-        <div className="px-3 pb-3">
+        <div className="pt-1 pb-2 pl-5.5">
           <InlineImages images={images} label={`from ${call.name}`} />
         </div>
       )}
-      <CollapsibleContent className="flex flex-col gap-2 border-t px-3 py-3">
-        {command === undefined ? null : <ShellCopyBar command={command} result={result} />}
-        {command === undefined ? (
-          <pre className={OUTPUT_CLASS} aria-label="Arguments">
-            {JSON.stringify(call.arguments, null, 2)}
-          </pre>
-        ) : null}
-        {result === undefined ? (
-          <LiveToolOutput callId={call.id} />
-        ) : (
-          // A nonzero exit is ordinary output (the code is in the line above); a tool error is red.
-          <pre
-            className={cn(OUTPUT_CLASS, state.kind === "error" && "text-destructive")}
-            aria-label="Result"
-          >
-            {toolResultText(result) || "(no text output)"}
-          </pre>
-        )}
+      <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2 pl-5.5">
+        <ToolDetails call={call} result={result} state={state} command={command} />
       </CollapsibleContent>
     </Collapsible>
   );

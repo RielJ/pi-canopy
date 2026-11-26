@@ -308,7 +308,7 @@ describe("Transcript", () => {
     expect(screen.queryByLabelText("Result")).not.toBeInTheDocument();
   });
 
-  it("shows a non-shell tool's name, first argument and full arguments", async () => {
+  it("reads a known tool as a verb and its target, and opens to the output alone", async () => {
     const user = userEvent.setup();
     const sync = createThreadSync("t1");
     const read = assistantMessage({
@@ -329,12 +329,39 @@ describe("Transcript", () => {
     await renderTranscript(sync, "Reading.");
 
     const trigger = toolTrigger("src/app.ts");
-    expect(trigger).toHaveTextContent(/^read\s*src\/app\.ts\s*done$/i);
+    expect(trigger).toHaveTextContent(/^Read\s*src\/app\.ts\s*Done$/);
     await user.click(trigger);
-    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"path": "src/app.ts"');
+    expect(screen.getByLabelText("Result")).toHaveTextContent("export {};");
+    expect(screen.queryByLabelText("Arguments")).not.toBeInTheDocument();
   });
 
-  it("reads a run call as a shell line with its exit code", async () => {
+  it("shows an unknown tool's name, first argument and full arguments", async () => {
+    const user = userEvent.setup();
+    const sync = createThreadSync("t1");
+    const fetch = assistantMessage({
+      content: [
+        { type: "text", text: "Fetching." },
+        { type: "toolCall", id: "f1", name: "web_fetch", arguments: { url: "https://x.dev" } },
+      ],
+    });
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "go"),
+          assistantEntry(2, fetch),
+          toolResultEntry(3, { toolCallId: "f1", toolName: "web_fetch", text: "<html>" }),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Fetching.");
+
+    const trigger = toolTrigger("https://x.dev");
+    expect(trigger).toHaveTextContent(/^web_fetch\s*https:\/\/x\.dev\s*Done$/);
+    await user.click(trigger);
+    expect(screen.getByLabelText("Arguments")).toHaveTextContent('"url": "https://x.dev"');
+  });
+
+  it("reads a failed run call as a shell line with its exit code, open to its output", async () => {
     const user = userEvent.setup();
     const sync = createThreadSync("t1");
     const run = assistantMessage({
@@ -362,8 +389,11 @@ describe("Transcript", () => {
 
     const trigger = toolTrigger("pnpm test 'a b'");
     expect(trigger).toHaveTextContent(/^\$ pnpm test 'a b'\s*exit 1$/);
-    await user.click(trigger);
+    // A failure opens itself, its output on the red tint; the user can still close it.
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Result")).toHaveTextContent("1 failed");
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
   it("keeps a tool's images visible while its block is collapsed", async () => {

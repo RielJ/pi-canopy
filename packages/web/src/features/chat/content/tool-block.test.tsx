@@ -27,29 +27,30 @@ function renderBlock(part: ToolCallPart, viewer?: FileViewerApi) {
 }
 
 describe("ToolBlock file links (W10.7)", () => {
-  it.each(["read", "edit", "write"])(
-    "opens the path a %s call names, without toggling the block",
-    async (name) => {
-      const open = vi.fn<FileViewerApi["open"]>();
-      renderBlock(call(name, { path: "packages/server/src/features/auth/auth.ts" }), { open });
+  it.each([
+    ["read", "Read"],
+    ["edit", "Edited"],
+    ["write", "Wrote"],
+  ])("opens the path a %s call names, without toggling the block", async (name, verb) => {
+    const open = vi.fn<FileViewerApi["open"]>();
+    renderBlock(call(name, { path: "packages/server/src/features/auth/auth.ts" }), { open });
 
-      const link = screen.getByRole("button", {
-        name: "packages/server/src/features/auth/auth.ts",
-      });
-      await userEvent.click(link);
-      expect(open).toHaveBeenCalledWith({
-        fileRef: { path: "packages/server/src/features/auth/auth.ts" },
-        trigger: link,
-      });
-      const toggle = screen.getByRole("button", {
-        expanded: false,
-        name: (label) => label.startsWith(name),
-      });
-      expect(toggle).toHaveAttribute("aria-expanded", "false");
-      // The link is not nested inside the toggle button.
-      expect(toggle).not.toContainElement(link);
-    },
-  );
+    const link = screen.getByRole("button", {
+      name: "packages/server/src/features/auth/auth.ts",
+    });
+    await userEvent.click(link);
+    expect(open).toHaveBeenCalledWith({
+      fileRef: { path: "packages/server/src/features/auth/auth.ts" },
+      trigger: link,
+    });
+    const toggle = screen.getByRole("button", {
+      expanded: false,
+      name: verb,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // The link is not nested inside the toggle button.
+    expect(toggle).not.toContainElement(link);
+  });
 
   it("selects the lines a read call's offset and limit cover", async () => {
     const open = vi.fn<FileViewerApi["open"]>();
