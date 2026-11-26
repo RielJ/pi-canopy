@@ -31,4 +31,22 @@ describe("ToggleGroup outline", () => {
     );
     expect(onStateTokens(on)).not.toContain("data-[state=on]:bg-muted");
   });
+
+  it("keeps every border on a joined item, so the picked one is outlined on all four sides", () => {
+    // Joined items used to drop their left border (border-l-0). A picked Manual between Off and
+    // Auto then showed the primary colour on three sides and Off's grey border on the fourth.
+    render(
+      <ToggleGroup type="single" variant="outline" spacing={0} aria-label="Mode" value="manual">
+        <ToggleGroupItem value="off">Off</ToggleGroupItem>
+        <ToggleGroupItem value="manual">Manual</ToggleGroupItem>
+        <ToggleGroupItem value="auto">Auto</ToggleGroupItem>
+      </ToggleGroup>,
+    );
+    const middle = screen.getByRole("radio", { name: "Manual" });
+    const tokens = middle.className.split(" ");
+    expect(tokens.filter((token) => /border-[lt]-0$/.test(token))).toEqual([]);
+    // Neighbours overlap by one pixel instead, and the picked item draws on top.
+    expect(tokens.some((token) => token.endsWith(":not-first:-ml-px"))).toBe(true);
+    expect(tokens).toContain("data-[state=on]:z-10");
+  });
 });
