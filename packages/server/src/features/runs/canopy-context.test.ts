@@ -127,6 +127,21 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(text).toContain("send their message with Build, not Send");
   });
 
+  it("tells a launched feature's HEAD and children that they read and run the feature branch", () => {
+    const head = {
+      id: "root-0001",
+      doc: doc({ repo, featureOf: "driver", featureBranch: "canopy/stale" }),
+    };
+    const forHead = renderCanopyContext({ thread: head, lineage: [], siblings: [], shortId });
+    const forChild = renderCanopyContext({ thread: fork, lineage: [head], siblings: [], shortId });
+    for (const text of [forHead, forChild]) {
+      expect(text).toContain("see the feature branch canopy/stale at its latest commit");
+      expect(text).not.toContain("the repository at the base commit");
+    }
+    const unlaunched = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
+    expect(unlaunched).toContain("see the repository at the base commit");
+  });
+
   it("tells discuss threads how outside reads work, and build threads nothing about them", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).toContain("pass a path starting with / or ~/");

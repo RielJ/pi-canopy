@@ -5,14 +5,15 @@
  *
  * Create is idempotent and survives a restart: an existing, registered worktree is reused as is.
  *
- * Start-point policy: a worktree stays at the commit it was created at. When `ensure` is called
- * with a newer `commit` (the base branch moved, or in M4 a build ancestor committed), the existing
- * worktree is reused unchanged and `commit` is ignored; nothing is reset or re-checked-out under a
- * running conversation. In M1 every discuss thread passes its root's pinned `baseSha`, which never
- * changes, so the worktree always matches what the read tools see. Moving a thread to a newer
- * start point is an explicit action (remove, then ensure) that a later milestone owns.
+ * Start-point policy: the worktree follows the commit the thread's read tools see. When `ensure`
+ * is called with a different `commit` (a node merged into the feature branch, or the build branch
+ * got a commit), the worktree is moved there: a forced detached checkout, then `git clean -fd`.
+ * Edits and untracked files a run left behind are dropped; ignored files (node_modules, build
+ * output) stay, so a move costs a checkout, not an install. `ensure` runs before each `run`
+ * command, never during one, so nothing moves under a running command started by the same call.
  *
- * A new worktree gets its dependencies once, right after `git worktree add` (`scratch-deps.ts`).
+ * A new worktree gets its dependencies right after `git worktree add` (`scratch-deps.ts`). A move
+ * installs again only when a lockfile changed between the two commits.
  */
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -20,14 +21,14 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import { capture } from "./exec";
 import { safeGitArgv } from "./git-safety";
 import type { CommitSha } from "./git-tree";
-import { dependencyNotice, prepareDependencies, type RunInstall } from "./scratch-deps";
+import { dependencyNotice, LOCKFILES, prepareDependencies, type RunInstall } from "./scratch-deps";
 
 export type ScratchTarget = {
   /** The root repo the worktree belongs to. */
   readonly repoPath: string;
   readonly rootId: string;
   readonly threadId: string;
-  /** Where a new worktree is checked out: the nearest build ancestor or the base. Ignored on reuse. */
+  /** The commit the worktree must be at: the one the thread's read tools see. */
   readonly commit: CommitSha;
 };
 
@@ -36,7 +37,7 @@ export type ScratchResult =
       readonly ok: true;
       readonly path: string;
       readonly created: boolean;
-      /** For the model, once, when this call created the worktree: how its dependencies got there. */
+      /** For the model, when this call created or moved the worktree: what changed. */
       readonly notice?: string;
     }
   | { readonly ok: false; readonly reason: string };
@@ -118,8 +119,7 @@ export function createScratchWorktrees(input: {
     context: Context,
   ): Promise<ScratchResult> {
     const registered = await registeredWorktrees(target.repoPath, context);
-    if (registered.has(path) && (await isDirectory(path)))
-      return { ok: true, path, created: false };
+    if (registered.has(path) && (await isDirectory(path))) return moveTo(target, path, context);
     // A registration without its directory, or a directory without a registration, is left over
     // from a crash or a manual delete: clear both and create it fresh.
     await git(target.repoPath, ["worktree", "prune"], context);
@@ -131,14 +131,49 @@ export function createScratchWorktrees(input: {
       context,
     );
     if (!added.ok) return { ok: false, reason: `git worktree add failed: ${added.out.trim()}` };
-    const dependencies = await prepareDependencies({
+    const notice = dependencyNotice(await dependencies(target, path, context));
+    return { ok: true, path, created: true, ...(notice === undefined ? {} : { notice }) };
+  }
+
+  async function dependencies(
+    target: ScratchTarget,
+    path: string,
+    context: Context,
+  ): ReturnType<typeof prepareDependencies> {
+    return prepareDependencies({
       checkout: target.repoPath,
       worktree: path,
       context,
       ...(input.runInstall === undefined ? {} : { run: input.runInstall }),
     });
-    const notice = dependencyNotice(dependencies);
-    return { ok: true, path, created: true, ...(notice === undefined ? {} : { notice }) };
+  }
+
+  /** Brings a reused worktree to `target.commit`; see the start-point policy above. */
+  async function moveTo(
+    target: ScratchTarget,
+    path: string,
+    context: Context,
+  ): Promise<ScratchResult> {
+    const head = await git(path, ["rev-parse", "HEAD"], context);
+    const from = head.out.trim();
+    if (head.ok && from === target.commit) return { ok: true, path, created: false };
+    const checkedOut = await git(path, ["checkout", "--detach", "--force", target.commit], context);
+    if (!checkedOut.ok)
+      return { ok: false, reason: `moving the scratch worktree failed: ${checkedOut.out.trim()}` };
+    const cleaned = await git(path, ["clean", "-fd"], context);
+    if (!cleaned.ok)
+      return { ok: false, reason: `cleaning the scratch worktree failed: ${cleaned.out.trim()}` };
+    const lead = `scratch worktree moved to ${target.commit.slice(0, 7)}`;
+    // An unreadable old HEAD counts as a lockfile change: reinstalling is the safe side.
+    const changed = head.ok
+      ? await git(path, ["diff", "--name-only", from, target.commit, "--", ...LOCKFILES], context)
+      : { ok: false, out: "" };
+    if (changed.ok && changed.out.trim() === "")
+      return { ok: true, path, created: false, notice: `[${lead}]` };
+    const notice =
+      dependencyNotice(await dependencies(target, path, context), `${lead}, lockfile changed`) ??
+      `[${lead}]`;
+    return { ok: true, path, created: false, notice };
   }
 
   async function ensure(target: ScratchTarget, context: Context): Promise<ScratchResult> {

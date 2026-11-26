@@ -79,6 +79,7 @@ import {
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import type { RunParticipant } from "./run-snapshots";
+import { discussSource } from "./tools/discuss-source";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
@@ -283,13 +284,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     await projection.ready();
     const thread = projection.thread(String(conversationId));
     if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
-    const repo = projection.thread(thread.doc.rootId)?.doc.repo;
+    const root = projection.thread(thread.doc.rootId)?.doc;
+    const repo = root?.repo;
     if (repo === undefined) return undefined;
-    // A build thread's discuss tools read its branch head (§12.4); others read the base commit.
+    const source = discussSource({ thread: thread.doc, root });
+    // A build branch has no fallback; a deleted feature branch falls back to the base commit.
+    const branchHead =
+      source.kind === "base"
+        ? undefined
+        : await resolveBranchHead(repo.path, source.branch, context);
     const commit =
-      thread.doc.build === undefined
-        ? await fullSha(repo.path, repo.baseSha)
-        : await resolveBranchHead(repo.path, thread.doc.build.branch, context);
+      source.kind === "build"
+        ? branchHead
+        : (branchHead ?? (await fullSha(repo.path, repo.baseSha)));
     if (commit === undefined) return undefined;
     return {
       repoPath: repo.path,

@@ -42,6 +42,9 @@ const INSTALLERS: readonly Installer[] = [
   { lockfile: "package-lock.json", manager: "npm", argv: ["npm", "ci", "--offline"] },
 ];
 
+/** Lockfile names `prepareDependencies` installs from; a scratch move that changes one reinstalls. */
+export const LOCKFILES: readonly string[] = INSTALLERS.map(({ lockfile }) => lockfile);
+
 const INSTALL_TIMEOUT_MS = 180_000;
 
 /** The real installer: the command's last stderr line is the reason on failure. */
@@ -143,17 +146,23 @@ export async function prepareDependencies(input: {
   return link(`${installer.argv.slice(0, 3).join(" ")} failed: ${installed.reason}`);
 }
 
-/** One line for the model about the worktree's dependencies, or undefined when there are none. */
-export function dependencyNotice(outcome: DependencyOutcome): string | undefined {
+/**
+ * One line for the model about the worktree's dependencies, or undefined when there are none.
+ * `lead` says what just happened to the worktree, e.g. "scratch worktree created".
+ */
+export function dependencyNotice(
+  outcome: DependencyOutcome,
+  lead = "scratch worktree created",
+): string | undefined {
   switch (outcome.kind) {
     case "none":
       return undefined;
     case "installed":
-      return `[scratch worktree created; dependencies installed offline with ${outcome.manager}]`;
+      return `[${lead}; dependencies installed offline with ${outcome.manager}]`;
     case "linked":
       return outcome.count === 0
-        ? `[scratch worktree created; no dependencies (${outcome.reason}, and the checkout has no node_modules)]`
-        : `[scratch worktree created; ${outcome.reason}, so node_modules is linked from the user's checkout and may not match this commit]`;
+        ? `[${lead}; no dependencies (${outcome.reason}, and the checkout has no node_modules)]`
+        : `[${lead}; ${outcome.reason}, so node_modules is linked from the user's checkout and may not match this commit]`;
     default: {
       const _exhaustive: never = outcome;
       return String(_exhaustive);

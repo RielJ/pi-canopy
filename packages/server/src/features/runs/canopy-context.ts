@@ -37,6 +37,7 @@ import type { ThreadProjection } from "@/features/threads/views/projection";
 import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { discussSource } from "./tools/discuss-source";
 
 /**
  * The spec calls this section `canopy.context`, but Durable section keys must match
@@ -135,6 +136,14 @@ const FINAL_REPLY_LINE =
   "When it covers more than one topic, give each topic its own ## heading named for the topic " +
   '("Auth token expiry", not "Details"), so the outline lists one line per topic.';
 
+/** What a non-build thread's discuss tools see, in the words of the mode line. */
+function discussWhere(thread: ContextThread, root: ContextThread): string {
+  const source = discussSource({ thread: thread.doc, root: root.doc });
+  return source.kind === "feature"
+    ? `the feature branch ${source.branch} at its latest commit, which includes the nodes merged into it so far`
+    : "the repository at the base commit";
+}
+
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, driver } = input;
   const siblings = driver === undefined ? input.siblings : [];
@@ -218,7 +227,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   } else if (build !== undefined) {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
-        "run executes allowlisted commands in a scratch checkout of that commit. " +
+        "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the branch moves. " +
         "Uncommitted changes in the build worktree are not visible. You cannot switch modes: when the " +
         "user wants the build continued, tell them to send their message with Build, not Send. " +
         OUTSIDE_READS_LINE +
@@ -226,8 +235,8 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     );
   } else {
     lines.push(
-      "Discuss mode: tools are read-only. read, ls and grep see the repository at the base commit; " +
-        "run executes allowlisted commands in a scratch checkout of that commit. " +
+      `Discuss mode: tools are read-only. read, ls and grep see ${discussWhere(thread, root)}; ` +
+        "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the commit changes. " +
         OUTSIDE_READS_LINE +
         ASK_USER_LINE,
     );
