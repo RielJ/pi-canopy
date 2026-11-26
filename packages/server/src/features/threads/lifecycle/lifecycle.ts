@@ -89,12 +89,15 @@ export function synthesisRequestId(groupId: string, round = 0): string {
 /**
  * The synthesis input (W6.4): each branch's result, in group order. After a Reopen (W10.5) only
  * the reopened branches are listed. A branch whose summary the parent already pulled (`pulled`)
- * is listed by title only, since the parent has its summary.
+ * is listed by title only, since the parent has its summary. `withIds` puts each branch's thread id
+ * after its title: a judge in a HEAD-led feature names the branch to `reopen_child` by that id
+ * (thread-structure FR-R1), and neither its titles nor its context's short ids resolve.
  */
 export function synthesisText(
   group: ForkGroup,
   rowOf: (id: string) => ThreadDoc | undefined,
   pulled: ReadonlySet<string> = new Set(),
+  { withIds = false }: { readonly withIds?: boolean } = {},
 ): string {
   const reopened = group.reopened;
   const ids =
@@ -104,12 +107,13 @@ export function synthesisText(
   const sections = ids.map((id) => {
     const row = rowOf(id);
     if (row === undefined || row.deletedAt !== undefined) return `### Branch ${id}: deleted`;
+    const title = withIds ? `${row.title} (id ${id})` : row.title;
     if (row.lifecycle === "dropped") {
       const reason = row.dropReason === null ? "" : ` (${row.dropReason})`;
-      return `### ${row.title}: dropped${reason}`;
+      return `### ${title}: dropped${reason}`;
     }
-    if (pulled.has(id)) return `### ${row.title}: done (summary already pulled)`;
-    return `### ${row.title}: done\n\n${row.summary ?? "(no summary)"}`;
+    if (pulled.has(id)) return `### ${title}: done (summary already pulled)`;
+    return `### ${title}: done\n\n${row.summary ?? "(no summary)"}`;
   });
   const heading =
     reopened === undefined
@@ -285,7 +289,10 @@ export async function settleInTx(
   if (subHead && input.rollUpTool !== undefined) {
     await configure(tx, input.parent.id, { modelTools: { add: [input.rollUpTool] } });
   }
-  const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []));
+  const headLed = parent !== undefined && isHeadLed(input.known(parent.rootId)?.doc ?? parent);
+  const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []), {
+    withIds: headLed,
+  });
   await input.parent.submit(tx, {
     type: "input",
     content: subHead ? `${synthesis}\n\n${ROLL_UP_HINT}` : synthesis,

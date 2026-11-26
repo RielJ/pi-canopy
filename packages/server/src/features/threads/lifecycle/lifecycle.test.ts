@@ -347,7 +347,11 @@ describe("fork groups in a feature root (FR-I9)", () => {
       (await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" })).status,
     ).toBe(200);
     expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
-    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
+    const inputs = await inputsStartingWith(harness, rootConversation, SYNTH);
+    expect(inputs).toHaveLength(1);
+    // reopen_child takes a thread id: the settle input names each branch's, so the HEAD can judge.
+    expect(inputs[0]).toContain(`### A (id ${a}): done`);
+    expect(inputs[0]).toContain(`### B (id ${b}): done`);
   });
 
   it("a head-led sub-head gets one settle turn, then roll_up sends one roll-up to the HEAD (AC-B3)", async () => {
