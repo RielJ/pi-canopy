@@ -227,6 +227,21 @@ describe("Chats", () => {
     );
   });
 
+  it("archives a chat from its row, and unarchives it from the Archived view (FR-12a)", async () => {
+    const user = userEvent.setup();
+    const app = openChats();
+    const list = await screen.findByRole("list", { name: "Chats" });
+    await user.click(within(list).getByRole("button", { name: "Archive Pick a router" }));
+    await waitFor(() => expect(rowTitles(list)).not.toContain("Pick a router"));
+    expect(app.mock.state.threads.find((t) => t.id === "t-router")?.archived).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Archived" }));
+    await user.click(await screen.findByRole("button", { name: "Unarchive Pick a router" }));
+    await waitFor(() =>
+      expect(app.mock.state.threads.find((t) => t.id === "t-router")?.archived).toBe(false),
+    );
+  });
+
   it("loads an old link with root, sort and filter params as the plain list", async () => {
     openChats("/chats?root=r-docs&sort=status&status=%5B%22building%22%5D");
     const list = await screen.findByRole("list", { name: "Chats" });

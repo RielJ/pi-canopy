@@ -12,6 +12,8 @@ import {
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useNavigate } from "@tanstack/react-router";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CheckIcon,
   CompassIcon,
   EllipsisIcon,
@@ -24,10 +26,14 @@ import {
 } from "lucide-react";
 import { useRef } from "react";
 import { useThreadActions } from "./actions-context";
+import { useArchiveThread } from "./archive";
 import { useCompleteBranch, useCompletingIds } from "./queries";
 
 /** The fields of a thread that decide which actions apply. */
-export type ThreadActionTarget = Pick<ChatListItem, "id" | "rootId" | "kind" | "title" | "status">;
+export type ThreadActionTarget = Pick<
+  ChatListItem,
+  "id" | "rootId" | "kind" | "title" | "status" | "archived"
+>;
 
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
 
@@ -62,6 +68,7 @@ export function ThreadActionsMenu({
   const actions = useThreadActions();
   const trigger = useRef<HTMLButtonElement>(null);
   const complete = useCompleteBranch();
+  const archive = useArchiveThread();
   const navigate = useNavigate();
   if (actions === null) return null;
   const { openDialog, rootId } = actions;
@@ -153,6 +160,12 @@ export function ThreadActionsMenu({
           <LinkIcon />
           Copy link
         </DropdownMenuItem>
+        {thread === undefined ? null : (
+          <DropdownMenuItem onSelect={() => archive(thread, !thread.archived)}>
+            {thread.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+            {thread.archived ? "Unarchive" : "Archive"}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

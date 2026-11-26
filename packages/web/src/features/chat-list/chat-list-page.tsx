@@ -1,7 +1,14 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
-import { ArchiveIcon, MessagesSquareIcon, NetworkIcon, PlusIcon, SearchXIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  MessagesSquareIcon,
+  NetworkIcon,
+  PlusIcon,
+  SearchXIcon,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useImproveRoot } from "@/features/improve/queries";
+import { useArchiveThread } from "@/features/thread-actions/archive";
 import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
@@ -70,6 +78,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
     });
   const searching = (search.q ?? "").trim() !== "";
 
+  const archive = useArchiveThread();
   const showInGraph = (row: TrackerRow) =>
     void navigate({
       from: "/p/$projectId",
@@ -161,21 +170,28 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                   meta={<MetaLine parts={metaParts(meta)} />}
                   status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
                   actions={
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-lg"
-                          aria-label={`Show ${row.title} in graph`}
-                          className="size-11 text-muted-foreground"
-                          onClick={() => showInGraph(row)}
-                        >
-                          <NetworkIcon />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Show in graph</TooltipContent>
-                    </Tooltip>
+                    <>
+                      <RowArchiveButton
+                        title={row.title}
+                        archived={row.archived === true}
+                        onToggle={() => archive(row, row.archived !== true)}
+                      />
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-lg"
+                            aria-label={`Show ${row.title} in graph`}
+                            className="size-11 text-muted-foreground"
+                            onClick={() => showInGraph(row)}
+                          >
+                            <NetworkIcon />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Show in graph</TooltipContent>
+                      </Tooltip>
+                    </>
                   }
                 />
               );
@@ -185,6 +201,36 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
       </div>
       <NewChatDialog open={creating} onOpenChange={setCreating} />
     </div>
+  );
+}
+
+/** A row's Archive, or Unarchive in the Archived view: one click, with Undo in the toast. */
+function RowArchiveButton({
+  title,
+  archived,
+  onToggle,
+}: {
+  title: string;
+  archived: boolean;
+  onToggle: () => void;
+}) {
+  const label = archived ? "Unarchive" : "Archive";
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`${label} ${title}`}
+          className="size-11 text-muted-foreground"
+          onClick={onToggle}
+        >
+          {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 

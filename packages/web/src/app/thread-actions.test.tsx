@@ -3,9 +3,10 @@ import type { MockForkGroup } from "@/mocks/fork-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
 
@@ -186,6 +187,27 @@ describe("thread actions", () => {
         { route: "complete", id: "t-a", body: { requestId: expect.any(String) } },
       ]),
     );
+  });
+
+  it("archives the open thread from the menu, and Undo brings it back", async () => {
+    // Sonner's Toaster reads the colour scheme; jsdom has no matchMedia.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<Toaster />);
+    const app = await openThread();
+    const archived = () => app.mock.state.threads.find((item) => item.id === ROOT)?.archived;
+    await chooseThreadAction("Archive");
+    await screen.findByText("Chat archived");
+    expect(archived()).toBe(true);
+    // `fireEvent`: a pointer press starts Sonner's swipe, which needs `setPointerCapture`.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(archived()).toBe(false));
+    // Sonner's toasts are module state: clear them so the next test's toaster starts empty.
+    toast.dismiss();
   });
 });
 

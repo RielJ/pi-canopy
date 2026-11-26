@@ -6,6 +6,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { storeThreadRow } from "@/features/chat-list/queries";
+import { useArchiveThread } from "@/features/thread-actions/archive";
 import { apiRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
 import { copyLink } from "@/lib/copy-link";
@@ -23,17 +24,10 @@ import {
 import { useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
-/** A header edit to the open thread: a new title, or archiving it (FR-12a). */
-type TitleEdit =
-  | { readonly kind: "rename"; readonly title: string }
-  | { readonly kind: "archive"; readonly archived: boolean };
+/** A header rename of the open thread. Archive goes through `useArchiveThread`. */
+type TitleEdit = { readonly kind: "rename"; readonly title: string };
 
-const FAILED: Record<TitleEdit["kind"], string> = {
-  rename: "Couldn't rename the chat",
-  archive: "Couldn't archive the chat",
-};
-
-/** `PATCH /threads/:id` for the title menu; the updated row goes into the list cache at once. */
+/** `PATCH /threads/:id { title }`; the updated row goes into the list cache at once. */
 function useTitleEdit(threadId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -41,19 +35,19 @@ function useTitleEdit(threadId: string) {
     mutationFn: ({ edit, requestId }: { edit: TitleEdit; requestId: string }) =>
       apiRequest("patchThread", {
         params: { id: threadId },
-        body: edit.kind === "rename" ? { title: edit.title } : { archived: edit.archived },
+        body: { title: edit.title },
         requestId,
       }),
     onSuccess: ({ thread }) => {
       storeThreadRow(queryClient, thread);
-      // A root's title and archive flag are also in the root picker.
+      // A root's title is also in the root picker.
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ["threads"] }),
         queryClient.invalidateQueries({ queryKey: ["roots"] }),
       ]);
     },
-    onError: (error, { edit }) =>
-      toast.error(FAILED[edit.kind], { description: errorMessage(error) }),
+    onError: (error) =>
+      toast.error("Couldn't rename the chat", { description: errorMessage(error) }),
   });
 }
 
@@ -81,6 +75,7 @@ export function ThreadTitle({
   const edit = useTitleEdit(threadId);
   const requestId = useRequestId();
   const send = (change: TitleEdit) => edit.mutate({ edit: change, requestId: requestId(change) });
+  const archive = useArchiveThread();
 
   if (title === undefined) return <h1 className="min-w-0 text-sm font-medium" />;
   if (renaming) {
@@ -97,14 +92,6 @@ export function ThreadTitle({
       </h1>
     );
   }
-  const archive = (archived: boolean) => {
-    send({ kind: "archive", archived });
-    if (archived) {
-      toast.success("Chat archived", {
-        action: { label: "Undo", onClick: () => send({ kind: "archive", archived: false }) },
-      });
-    }
-  };
   return (
     <h1 className="flex min-w-0 text-sm font-medium">
       <DropdownMenu>
@@ -137,7 +124,7 @@ export function ThreadTitle({
           {thread === undefined ? null : (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => archive(!thread.archived)}>
+              <DropdownMenuItem onSelect={() => archive(thread, !thread.archived)}>
                 {thread.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
                 {thread.archived ? "Unarchive" : "Archive"}
               </DropdownMenuItem>
