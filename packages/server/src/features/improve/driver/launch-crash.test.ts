@@ -89,7 +89,8 @@ describe("launch_plan crash rerun (AC-I2)", () => {
       await conversation.waitForIdle(ctx);
 
       // The rerun repeated the launch's requestId and got the same threads.
-      expect(booted.launches).toEqual([{ planId, requestId: launch.requestId }]);
+      expect(booted.launches).toHaveLength(1);
+      expect(booted.launches[0]).toMatchObject({ planId, requestId: launch.requestId });
       const plans = booted.threads.plans();
       await plans.ready();
       expect(plans.get(planId)).toMatchObject({ state: "launched", launched: launch });

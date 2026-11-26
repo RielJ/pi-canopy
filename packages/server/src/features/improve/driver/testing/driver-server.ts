@@ -10,6 +10,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Provider } from "@earendil-works/pi-ai";
 import { CreatedThreadResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import { LAUNCH_PLAN_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import type { HandoffDoc } from "@pi-canopy/shared/threads/handoff";
 import { pino } from "pino";
 import { z } from "zod";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
@@ -156,11 +157,21 @@ export function featureNodes(booted: DriverServer, driverId: string) {
   return projection.threads().filter((t) => t.doc.rootId === rootId && t.doc.kind !== "head");
 }
 
-/** The first plan's `launch_plan` call. */
+/** A handoff doc the driver tests launch with (thread-structure FR-H1). */
+export const HANDOFF = {
+  title: "Dark mode",
+  goal: "A dark theme for every page.",
+  acceptanceBar: "Contrast passes AA in both themes.",
+  constraints: "No new dependencies.",
+  decisions: [{ decision: "Use CSS variables.", reason: "The theme switches without a reload." }],
+  escalation: "The HEAD picks colours; scope changes go to the user.",
+} satisfies HandoffDoc;
+
+/** The first plan's `launch_plan` call, with the handoff doc. */
 export function launchCall(booted: DriverServer) {
   const planId = booted.threads.plans().all()[0]?.id;
   if (planId === undefined) throw new Error("no plan");
-  return callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId }));
+  return callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId, brief: HANDOFF }));
 }
 
 export const PROPOSAL = {

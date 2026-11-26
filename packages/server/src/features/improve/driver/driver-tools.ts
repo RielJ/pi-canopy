@@ -30,6 +30,8 @@ import {
   type ProposeCompleteResult,
   ProposeCompleteResultSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
+import { type HandoffDoc, renderHandoff } from "@pi-canopy/shared/threads/handoff";
+import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
 import type { PlanService } from "@/features/plans/plan-service";
@@ -50,6 +52,19 @@ export type DriverToolOptions = {
 };
 
 export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
+/** The feature brief of a handoff doc: its title, the rendered doc, and the bar the root keeps. */
+function handoffBrief(handoff: HandoffDoc, plan: Plan): FeatureBrief {
+  return {
+    title: handoff.title,
+    text: renderHandoff({ handoff, branches: plan.branches }),
+    handoff: { goal: handoff.goal, acceptanceBar: handoff.acceptanceBar },
+  };
+}
+
+/** FR-H1: a plan's first launch must carry the handoff doc. */
+export const NO_HANDOFF =
+  "The first launch needs brief: the handoff doc (title, goal, acceptanceBar, constraints, " +
+  "decisions, escalation). Call launch_plan again with it.";
 export const NO_APPROVAL =
   "The user has not clearly approved this plan. Ask the user to approve it, end your turn, and " +
   "call launch_plan only after they reply with a clear yes.";
@@ -174,12 +189,15 @@ export function createDriverTools({
         context,
       );
       if (!approved) return failed(NO_APPROVAL);
-      // F3: the model's brief, when it wrote one; else the launcher writes the default.
-      const { brief } = args.data;
+      // FR-H1: the first launch carries the handoff doc; a relaunch of a launched plan or a
+      // launch into the driver's existing feature root does not need it.
+      const { brief: handoff } = args.data;
+      const firstLaunch = projection().thread(threadId)?.doc.featureRootId === undefined;
+      if (handoff === undefined && firstLaunch && !ours) return failed(NO_HANDOFF);
       const outcome = await launch(
-        brief === undefined
+        handoff === undefined
           ? { planId: plan.id, requestId }
-          : { planId: plan.id, requestId, brief },
+          : { planId: plan.id, requestId, brief: handoffBrief(handoff, plan) },
       );
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);

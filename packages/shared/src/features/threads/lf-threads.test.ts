@@ -172,16 +172,24 @@ describe("loop factory agent tools", () => {
 
   it("parses the driver and feature-HEAD tool arguments", () => {
     expect(LaunchPlanArgsSchema.parse({ planId: "p1" })).toEqual({ planId: "p1" });
-    const brief = { title: " Dark mode ", text: "# Dark mode" };
+    // Thread-structure FR-H1: `brief` is the handoff doc; the old `{ title, text }` is refused.
+    const brief = {
+      title: " Dark mode ",
+      goal: "A dark theme.",
+      acceptanceBar: "AA contrast.",
+      constraints: "None.",
+      decisions: [],
+      escalation: "Scope goes to the user.",
+    };
     expect(LaunchPlanArgsSchema.parse({ planId: "p1", brief })).toEqual({
       planId: "p1",
-      brief: { title: "Dark mode", text: "# Dark mode" },
+      brief: { ...brief, title: "Dark mode" },
     });
-    expect(LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { title: "A" } }).success).toBe(
-      false,
-    );
     expect(
-      LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { title: " ", text: "x" } }).success,
+      LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { title: "A", text: "x" } }).success,
+    ).toBe(false);
+    expect(
+      LaunchPlanArgsSchema.safeParse({ planId: "p1", brief: { ...brief, title: " " } }).success,
     ).toBe(false);
     expect(ProposeCompleteArgsSchema.safeParse({ summary: " " }).success).toBe(false);
     expect(MergeFeatureArgsSchema.parse({})).toEqual({});

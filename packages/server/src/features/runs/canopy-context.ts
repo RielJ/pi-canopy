@@ -30,7 +30,9 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
+import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
@@ -171,6 +173,11 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
   }
   if (thread.doc.brief !== null) lines.push(`Brief: ${thread.doc.brief}`);
+  const bar = featureBar(root, thread, lineage.length);
+  if (bar !== undefined) {
+    lines.push(`Feature goal: ${bar.goal}`);
+    lines.push(`Feature acceptance bar: ${bar.acceptanceBar}`);
+  }
   const dependencies = input.dependencies ?? [];
   if (dependencies.length > 0) {
     const listed = dependencies.map(
@@ -223,6 +230,20 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     );
   }
   return lines.join("\n");
+}
+
+/**
+ * Thread-structure FR-H3: a Discuss node of a head-led feature (a sub-head) sees the handoff doc's
+ * goal and acceptance bar next to its own brief, which is its area's part of the node tree. The
+ * HEAD has the whole doc as its first entry, and build nodes work from their briefs.
+ */
+function featureBar(
+  root: ContextThread,
+  thread: ContextThread,
+  depth: number,
+): HandoffBar | undefined {
+  if (depth === 0 || thread.doc.mode !== "discuss" || !isHeadLed(root.doc)) return undefined;
+  return root.doc.handoff;
 }
 
 /**

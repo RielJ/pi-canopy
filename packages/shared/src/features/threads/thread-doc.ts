@@ -116,6 +116,11 @@ export const ThreadDocSchema = z.object({
    * `propose_complete`. Never migrated.
    */
   lead: z.literal("head").optional(),
+  /**
+   * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
+   * Discuss nodes. The whole doc is the HEAD's first entry.
+   */
+  handoff: z.strictObject({ goal: z.string().min(1), acceptanceBar: z.string().min(1) }).optional(),
   /** Feature-root heads: merge into base (FR-M3). Absent reads as `none`. */
   mergeState: FeatureMergeStateSchema.optional(),
   /** Feature-root heads, `mergeState: conflict` only: the conflicting repo-relative files. */

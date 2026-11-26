@@ -191,6 +191,36 @@ describe("Improve driver context (FR-I2)", () => {
   });
 });
 
+describe("feature bar for sub-heads (thread-structure FR-H3)", () => {
+  const handoff = { goal: "A dark theme.", acceptanceBar: "AA contrast in both themes." };
+  const ledRoot = { id: "root-0001", doc: doc({ repo, lead: "head", handoff }) };
+  const subHead = {
+    id: "fork-aaaa",
+    doc: doc({ kind: "fork", title: "UI area", parentId: "root-0001", brief: "The UI area." }),
+  };
+  const render = (thread: typeof subHead, lineage: (typeof ledRoot)[]): string =>
+    renderCanopyContext({ thread, lineage, siblings: [], shortId });
+
+  it("gives a head-led Discuss node the goal and acceptance bar next to its brief", () => {
+    const text = render(subHead, [ledRoot]);
+    expect(text).toContain("Brief: The UI area.");
+    expect(text).toContain("Feature goal: A dark theme.");
+    expect(text).toContain("Feature acceptance bar: AA contrast in both themes.");
+  });
+
+  it("gives nothing to build nodes, the HEAD, or driver-led features", () => {
+    const build = { ...subHead, doc: { ...subHead.doc, mode: "build" as const } };
+    const driverLed = { id: "root-0001", doc: doc({ repo, handoff }) };
+    for (const text of [
+      render(build, [ledRoot]),
+      render(ledRoot, []),
+      render(subHead, [driverLed]),
+    ]) {
+      expect(text).not.toContain("Feature goal:");
+    }
+  });
+});
+
 describe("Improve root context (W13.7)", () => {
   let dir: string | undefined;
   afterEach(async () => {

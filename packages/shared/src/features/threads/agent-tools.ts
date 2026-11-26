@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HandoffDocSchema } from "./handoff";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -226,30 +227,15 @@ export type WriteSummaryResult = z.infer<typeof WriteSummaryResultSchema>;
  * message follows the `propose_threads` call that wrote it; the failure text tells the agent to
  * ask for approval.
  *
- * `brief` (F3) is the feature brief the driver writes for the plan's first launch: the feature
- * root's title and the text at the start of its HEAD. Without it the server writes one from the
- * driver's title, summary and node list. Later launches ignore it.
+ * `brief` is the handoff doc (thread-structure FR-H1), required on the plan's first launch: the
+ * feature root's title and its HEAD's first entry. Later launches ignore it.
  */
 export const LaunchPlanArgsSchema = z.strictObject({
   planId: z.string().min(1).describe("The planId from your propose_threads result."),
-  brief: z
-    .strictObject({
-      title: z
-        .string()
-        .trim()
-        .min(1)
-        .describe("The feature's name, a few words. It also names the feature branch."),
-      text: z
-        .string()
-        .trim()
-        .min(1)
-        .describe(
-          "Markdown: what the feature is, the acceptance bar (when it is done), and the " +
-            "constraints the nodes must respect.",
-        ),
-    })
-    .optional()
-    .describe("The feature brief, written by you. Send it on the plan's first launch."),
+  brief: HandoffDocSchema.optional().describe(
+    "The handoff doc, written by you. Required on the plan's first launch. It is all the " +
+      "feature's HEAD learns from this discussion.",
+  ),
 });
 export type LaunchPlanArgs = z.infer<typeof LaunchPlanArgsSchema>;
 

@@ -4,6 +4,7 @@
  * extension installed by the test server (the run-server wiring is the orchestrator's).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { JsonObject } from "@earendil-works/pi-ai";
 import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
 import {
   LAUNCH_PLAN_TOOL_NAME,
@@ -12,6 +13,7 @@ import {
   PROPOSE_THREADS_TOOL_NAME,
   WRITE_SUMMARY_TOOL_NAME,
 } from "@pi-canopy/shared/threads/agent-tools";
+import { renderHandoff } from "@pi-canopy/shared/threads/handoff";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURE_BRIEF_ENTRY } from "@/features/feature-roots/launch/feature-launch";
 import { callApi } from "@/features/runs/testing/runs-server";
@@ -35,6 +37,7 @@ import {
   conversationOf,
   type DriverServer,
   featureNodes,
+  HANDOFF,
   launchCall,
   PROPOSAL,
   StartResponseSchema,
@@ -135,7 +138,7 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     // A second launch_plan repeats the launch's requestId: it creates nothing.
     provider.enqueue(() => launchCall(booted), answer("already launched"));
     await send(booted, started.threadId, "m-3", "launch it again");
-    expect(booted.launches).toEqual([
+    expect(booted.launches.map(({ planId, requestId }) => ({ planId, requestId }))).toEqual([
       { planId: plan.id, requestId: `launch_plan:${plan.id}` },
       { planId: plan.id, requestId: `launch_plan:${plan.id}` },
     ]);
@@ -202,52 +205,62 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
   }, 30_000);
 });
 
-describe("launch_plan brief (F3)", () => {
-  const BRIEF = {
-    title: "Dark mode",
-    text: "# Dark mode\n\nA dark theme for every page.\n\nDone when: contrast passes AA.",
-  };
-
-  /** Propose, approve, launch with `brief`; the feature root's row and its HEAD's first entry. */
-  async function launchWith(brief: typeof BRIEF | undefined) {
+describe("launch_plan handoff doc (F3, thread-structure FR-H1)", () => {
+  /**
+   * Propose, approve, then send `launch_plan` with `brief` (or none); the driver's last result.
+   * A refused launch creates no branch, so the branch's answer is queued only for a valid doc.
+   */
+  async function launchWith(brief: JsonObject | undefined, { valid = true } = {}) {
     provider.enqueue(answer("noted"));
     const booted = await boot();
     const started = await startDriver(booted, dir);
     await idle(booted, started.threadId);
     provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSAL)), answer("approve?"));
     await send(booted, started.threadId, "m-1", "split it up");
-    const planId = booted.threads.plans().all()[0]!.id;
+    const plan = booted.threads.plans().all()[0]!;
     const call =
       brief === undefined
-        ? toolCall(LAUNCH_PLAN_TOOL_NAME, { planId })
-        : toolCall(LAUNCH_PLAN_TOOL_NAME, { planId, brief });
-    provider.enqueue(callTools(call), answer("launched"), answer("branch"));
+        ? toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: plan.id })
+        : toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: plan.id, brief });
+    provider.enqueue(callTools(call), answer(valid ? "launched" : "refused"));
+    if (valid) provider.enqueue(answer("branch"));
     await send(booted, started.threadId, "m-yes", "yes");
     for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
     const launched = (await launchResults(booted, started.threadId)).at(-1);
+    return { booted, plan, launched };
+  }
+
+  it("makes the rendered doc the HEAD's first entry and keeps goal and bar on the root", async () => {
+    const { booted, plan, launched } = await launchWith(HANDOFF);
     expect(launched?.isError).toBe(false);
     const rootId = LaunchPlanResultSchema.parse(launched?.details).featureRootId;
     const root = booted.threads.projection().thread(rootId)!.doc;
+    expect(root).toMatchObject({
+      title: HANDOFF.title,
+      lead: "head",
+      handoff: { goal: HANDOFF.goal, acceptanceBar: HANDOFF.acceptanceBar },
+    });
     const conversation = await conversationOf(booted, rootId);
-    const first = (await conversation.entries({}, 1, undefined, ctx)).items[0];
-    expect(first?.kind).toBe(FEATURE_BRIEF_ENTRY);
-    return { root, first: first?.model?.[0], booted };
-  }
-
-  it("creates the feature root from the brief the model wrote", async () => {
-    const { root, first, booted } = await launchWith(BRIEF);
-    expect(root.title).toBe(BRIEF.title);
-    expect(first).toMatchObject({ role: "user", content: BRIEF.text });
-    expect(booted.launches.at(-1)?.brief).toEqual(BRIEF);
+    const entries = (await conversation.entries({ order: "ascending" }, 1, undefined, ctx)).items;
+    expect(entries[0]?.kind).toBe(FEATURE_BRIEF_ENTRY);
+    expect(entries[0]?.model?.[0]).toMatchObject({
+      role: "user",
+      content: renderHandoff({ handoff: HANDOFF, branches: plan.branches }),
+    });
   }, 30_000);
 
-  it("falls back to the generated brief when the model sends none", async () => {
-    const { root, first } = await launchWith(undefined);
-    expect(root.title).toBe("Add dark mode");
-    expect(first).toMatchObject({ role: "user" });
-    const content = first?.role === "user" ? first.content : undefined;
-    expect(content).toContain("# Add dark mode");
-    expect(content).toContain("- **API** (discuss): Build the API");
+  it("refuses a first launch without the handoff doc", async () => {
+    const { booted, launched } = await launchWith(undefined, { valid: false });
+    expect(launched?.isError).toBe(true);
+    expect(booted.launches).toEqual([]);
+    expect(booted.threads.plans().all()[0]?.state).toBe("pending");
+  }, 30_000);
+
+  it("names a missing part of the handoff doc", async () => {
+    const { escalation: _, ...partial } = HANDOFF;
+    const { booted, launched } = await launchWith(partial, { valid: false });
+    expect(launched?.isError).toBe(true);
+    expect(booted.launches).toEqual([]);
   }, 30_000);
 });
 

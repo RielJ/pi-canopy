@@ -22,6 +22,7 @@ import { describeFailure, runGit } from "@/features/build/git";
 import { threadSlug } from "@/features/build/naming";
 import type { ProjectService } from "@/features/projects/project-service";
 import { resolveRepo } from "@/features/threads/repo";
+import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
 import { RootRequests, ThreadDocs } from "@/features/threads/thread-docs";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 
@@ -39,7 +40,15 @@ export const FEATURE_BRIEF_ENTRY = "canopy.feature_brief";
  */
 export const FEATURE_NODE_ANCHOR_ENTRY = "canopy.feature_node_anchor";
 
-export type FeatureBrief = { readonly title: string; readonly text: string };
+/**
+ * The feature root's title and the text of its HEAD's first entry. `handoff` is set when the text
+ * is a rendered handoff doc (thread-structure FR-H1); the root keeps it for FR-H3.
+ */
+export type FeatureBrief = {
+  readonly title: string;
+  readonly text: string;
+  readonly handoff?: HandoffBar;
+};
 
 /** Writes the feature brief of a driver's first Launch. */
 export type FeatureBriefWriter = (input: {
@@ -200,6 +209,11 @@ export function createFeatureLauncher({
             featureOf: driver.id,
             featureBranch,
             lead: "head",
+            ...(brief.handoff === undefined
+              ? {}
+              : {
+                  handoff: { goal: brief.handoff.goal, acceptanceBar: brief.handoff.acceptanceBar },
+                }),
           };
           await tx.doc(ThreadDocs, rootId, row);
           await tx.doc(RootRequests, featureRootRequestId(plan.id), { threadId: rootId });

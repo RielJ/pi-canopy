@@ -26,6 +26,7 @@ import { createServer, type CanopyServer } from "@/app/create-server";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
 import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
 import { DriverWakeMarks } from "@/features/improve/driver/driver-wake";
+import { HANDOFF } from "@/features/improve/driver/testing/driver-server";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { isSupervised } from "@/features/restart/feature";
 import { callApi } from "@/features/runs/testing/runs-server";
@@ -268,7 +269,7 @@ describe(
         return answer("done");
       };
       provider.enqueue(
-        callTools(toolCall("launch_plan", { planId: plan!.id })),
+        callTools(toolCall("launch_plan", { planId: plan!.id, brief: HANDOFF })),
         route,
         route,
         route,
