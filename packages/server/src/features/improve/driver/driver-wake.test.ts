@@ -10,6 +10,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import {
   answer,
@@ -103,13 +105,14 @@ describe("driver auto-wake at boot (F44)", () => {
   }, 30_000);
 });
 
-describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1)", () => {
-  /** A Done node of the driver's feature root, then the auto-wake's pass over it. */
-  async function doneNodeEntries(headLed: boolean): Promise<number> {
+describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1, AC-B8)", () => {
+  /** A driver, its feature root with one node, and the auto-wake running over them. */
+  async function featureNode(headLed: boolean) {
     const { booted, built, driverId } = await idleFeatureDriver({ pending: false });
     const projection = booted.threads.projection();
     const driver = await conversationOf(booted, driverId);
-    const before = (await driver.entries({ order: "ascending" }, 500, undefined, ctx)).items.length;
+    const entries = async () =>
+      (await driver.entries({ order: "ascending" }, 500, undefined, ctx)).items.length;
     // A root of its own: a fork of the Improve root would read as a driver.
     const improveRoot = projection.thread(projection.thread(driverId)!.doc.rootId)!;
     const created = await callApi(booted, "POST", "/roots", {
@@ -134,28 +137,63 @@ describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1)",
     });
     expect(forked.status).toBe(201);
     const nodeId = CreatedThreadResponseSchema.parse(forked.json).threadId;
-    await booted.server.harness.commit(async (tx) => {
-      const root = await tx.doc(ThreadDocs, rootId, projection.thread(rootId)!.doc);
+    await write(rootId, (root) => {
       root.featureOf = driverId;
       root.featureBranch = "canopy/feat-tokens";
       if (headLed) root.lead = "head";
-      const node = await tx.doc(ThreadDocs, nodeId, projection.thread(nodeId)!.doc);
-      node.lifecycle = "completed";
-      node.summary = "Tokens shipped.";
-    }, ctx);
-    await vi.waitFor(() => expect(projection.status(nodeId)?.kind).toBe("done"));
+    });
     await built.start();
     await built.idle();
-    return (
-      (await driver.entries({ order: "ascending" }, 500, undefined, ctx)).items.length - before
-    );
+
+    function write(id: string, patch: (row: ThreadDoc) => void) {
+      return booted.server.harness.commit(async (tx) => {
+        patch(await tx.doc(ThreadDocs, id, projection.thread(id)!.doc));
+      }, ctx);
+    }
+    /** Applies `patch` to the node and lets the auto-wake handle the status it reaches. */
+    async function step(patch: (row: ThreadDoc) => void, kind: ThreadStatus["kind"]) {
+      await write(nodeId, patch);
+      await vi.waitFor(() => expect(projection.status(nodeId)?.kind).toBe(kind));
+      await built.idle();
+    }
+    return { rootId, entries, step, write, idle: () => built.idle() };
   }
 
+  const verdict = (requestId: string) =>
+    ({ tag: "tests", feedback: "Tests fail.", at: 1, requestId }) as const;
+
   it("posts a driver-led node's Done to its driver", async () => {
-    expect(await doneNodeEntries(false)).toBeGreaterThan(0);
+    const run = await featureNode(false);
+    const before = await run.entries();
+    await run.step((node) => {
+      node.lifecycle = "completed";
+      node.summary = "Tokens shipped.";
+    }, "done");
+    expect(await run.entries()).toBeGreaterThan(before);
   }, 30_000);
 
-  it("posts nothing from a HEAD-led feature's node", async () => {
-    expect(await doneNodeEntries(true)).toBe(0);
+  it("gives the driver no entries and no turns across a HEAD-led run to merge", async () => {
+    const run = await featureNode(true);
+    const before = await run.entries();
+    const requests = provider.requests.length;
+    // Needs you (Looping: two verdicts with one tag), then Done once the verdicts clear.
+    await run.step((node) => {
+      node.lifecycle = "completed";
+      node.verdicts = [verdict("j-1"), verdict("j-2")];
+    }, "needs_you");
+    await run.step((node) => {
+      node.verdicts = undefined;
+      node.summary = "Tokens shipped.";
+    }, "done");
+    // The HEAD marks the feature done, then the user merges it.
+    await run.write(run.rootId, (root) => {
+      root.featureDone = { summary: "Shipped.", at: 2 };
+    });
+    await run.write(run.rootId, (root) => {
+      root.mergeState = "merged";
+    });
+    await run.idle();
+    expect(await run.entries()).toBe(before);
+    expect(provider.requests.length).toBe(requests);
   }, 30_000);
 });
