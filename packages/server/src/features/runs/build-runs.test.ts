@@ -142,6 +142,8 @@ describe("POST /threads/:id/messages mode build", () => {
 
     const agent = await (await conversationOf(booted, threadId)).agent(ctx);
     expect(agent.cwd).toBe(build.worktree);
+    // A build has no turn cap (spec §6.9): it runs until it finishes or is stopped.
+    expect(agent.maxTurns).toBeUndefined();
     expect(agent.extensions.map((e) => e.name)).toContain(BUILD_EXTENSION);
     expect(agent.tools.map((t) => t.name)).toEqual(
       expect.arrayContaining(["read", "write", "edit", "bash", "ask_user"]),
@@ -155,6 +157,28 @@ describe("POST /threads/:id/messages mode build", () => {
     );
     expect(context.join("\n")).toContain("Never push");
     expect(provider.pending()).toBe(0);
+  });
+
+  it("a discuss send after a build puts back the discuss turn cap and tools", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("built"), answer("discussed"));
+    expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+    expect((await (await conversationOf(booted, threadId)).agent(ctx)).maxTurns).toBeUndefined();
+
+    const res = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
+      requestId: nextRequestId(),
+      text: "what changed?",
+      mode: "discuss",
+    });
+    expect(res.status).toBe(202);
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+
+    const agent = await (await conversationOf(booted, threadId)).agent(ctx);
+    expect(agent.maxTurns).toBe(30);
+    expect(agent.cwd).toBeUndefined();
+    expect(agent.extensions.map((e) => e.name)).not.toContain(BUILD_EXTENSION);
   });
 
   it("refuses git push from the bash tool", async () => {

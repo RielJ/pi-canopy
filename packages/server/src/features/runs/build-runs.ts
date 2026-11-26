@@ -100,9 +100,6 @@ import { createAncestryCache } from "./ancestry-cache";
 import { sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
 
-/** Spend cap for a build run (spec §6.9). */
-export const BUILD_MAX_TURNS = 80;
-
 /** A queued build's message, keyed by thread id. */
 export type PendingBuildDoc = {
   requestId: string;
@@ -437,14 +434,15 @@ export function createBuildRuns({
       text: pending.text,
       ...(pending.images === undefined ? {} : { images: pending.images }),
     });
-    // The run settings (W10.3) except `maxTurns`: a build has its own cap.
+    // The run settings (W10.3) except `maxTurns`: a build has no turn cap (spec §6.9). `null`
+    // clears the discuss cap; a discuss send afterwards puts it back (`discussGate`).
     const { maxTurns: _discussCap, ...runSettings } =
       (await messages.agentChange(item.threadId, conversation)) ?? {};
     const settings: AgentChange = {
       ...runSettings,
       extensions: { add: [buildExtension], remove: [discussExtension] },
       cwd: ready.path,
-      maxTurns: BUILD_MAX_TURNS,
+      maxTurns: null,
     };
     const baseline = projection.thread(item.threadId)?.messageCount ?? 0;
     const submitted = await harness.commit(async (tx) => {
