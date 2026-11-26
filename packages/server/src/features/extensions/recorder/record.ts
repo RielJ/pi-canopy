@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoverAndLoadExtensions, type Extension } from "@earendil-works/pi-coding-agent";
 import type { ExtensionLevel } from "@pi-canopy/shared/extensions/extension-view";
+import { bindRuntimeActions } from "./runtime-actions";
 
 /** Events the adapter maps onto pi-durable (FR-E5). */
 export const MAPPED_EVENTS: ReadonlySet<string> = new Set([
@@ -42,6 +43,7 @@ function isolatedDir(): string {
 /**
  * Loads the extension at `path` with pi's own jiti loader (FR-E4) and runs its factory. The
  * returned `Extension`s hold what the factory registered; nothing is fired. One load per call.
+ * Their `pi.*` actions are bound to canopy's (`runtime-actions.ts`), so handlers may call them.
  */
 export async function loadExtensionAt(
   path: string,
@@ -52,7 +54,9 @@ export async function loadExtensionAt(
   if (result.extensions.length === 0) {
     return { extensions: [], error: error === "" ? `no extension found at ${path}` : error };
   }
-  return error === "" ? { extensions: result.extensions } : { extensions: [], error };
+  if (error !== "") return { extensions: [], error };
+  bindRuntimeActions(result.runtime, result.extensions);
+  return { extensions: result.extensions };
 }
 
 /** Classifies what a factory registered (FR-E3). */
