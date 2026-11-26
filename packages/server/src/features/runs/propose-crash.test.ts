@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PROPOSE_THREADS_RESULT_TEXT } from "@pi-canopy/shared/threads/agent-tools";
+import { proposeThreadsResultText } from "@pi-canopy/shared/threads/agent-tools";
 import { answer, createScriptedProvider } from "@/lib/durable/testing/scripted-provider";
 import { bootRunsServer, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
@@ -99,7 +99,9 @@ describe("propose_threads crash rerun (FR-15)", () => {
       expect(results).toHaveLength(1);
       expect(results[0]?.isError).toBe(false);
       expect(results[0]?.details).toMatchObject({ planId });
-      expect(results[0]?.content).toEqual([{ type: "text", text: PROPOSE_THREADS_RESULT_TEXT }]);
+      expect(results[0]?.content).toEqual([
+        { type: "text", text: proposeThreadsResultText(planId) },
+      ]);
     } finally {
       await booted.server.close();
     }

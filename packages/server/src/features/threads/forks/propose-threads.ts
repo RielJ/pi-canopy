@@ -17,7 +17,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import { defineTool, type Harness, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
-  PROPOSE_THREADS_RESULT_TEXT,
+  proposeThreadsResultText,
   PROPOSE_THREADS_TOOL_NAME,
   type ProposePlanResult,
   type ProposedThread,
@@ -466,7 +466,7 @@ export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistr
         return { output: [{ type: "text", text: outcome.message }], isError: true };
       }
       return {
-        output: [{ type: "text", text: PROPOSE_THREADS_RESULT_TEXT }],
+        output: [{ type: "text", text: proposeThreadsResultText(outcome.result.planId) }],
         details: outcome.result,
       };
     },

@@ -162,6 +162,10 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     await idle(booted, started.threadId);
     provider.enqueue(callTools(toolCall(PROPOSE_THREADS_TOOL_NAME, PROPOSAL)), answer("approve?"));
     await send(booted, started.threadId, "m-1", "split it up");
+    // A provider sends the model a tool result's text, not its details: the planId launch_plan
+    // needs is in the text.
+    const proposed = booted.threads.plans().all()[0]!;
+    expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toContain(`planId: ${proposed.id}`);
 
     for (const [i, text] of ["no", "not yet, change X"].entries()) {
       provider.enqueue(() => launchCall(booted), answer("waiting"));

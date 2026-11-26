@@ -10,7 +10,7 @@ import {
   CreateRootResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import {
-  PROPOSE_THREADS_RESULT_TEXT,
+  proposeThreadsResultText,
   PROPOSE_THREADS_TOOL_NAME,
   ProposePlanResultSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
@@ -124,7 +124,7 @@ describe("propose_threads (FR-15)", () => {
         },
       ],
     });
-    expect(toolResultTexts(provider.requests[1]!)[0]).toBe(PROPOSE_THREADS_RESULT_TEXT);
+    expect(toolResultTexts(provider.requests[1]!)[0]).toBe(proposeThreadsResultText(plans[0]!.id));
   });
 
   it("refuses dependsOnTitles: order comes from nesting (thread-structure FR-P1)", async () => {

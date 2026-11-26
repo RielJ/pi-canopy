@@ -50,6 +50,14 @@ export const CLEANUP_FEATURE_TOOL_NAME = "cleanup_feature";
 export const PROPOSE_THREADS_RESULT_TEXT =
   "Plan shown to the user. Branches are created only if they press Launch.";
 
+/**
+ * The full tool-result text for the plan `planId`. A model reads the text, not `details`, and
+ * `launch_plan` needs the planId.
+ */
+export function proposeThreadsResultText(planId: string): string {
+  return `${PROPOSE_THREADS_RESULT_TEXT}\nplanId: ${planId}`;
+}
+
 /** Most branches one `propose_threads` call may create. */
 export const MAX_PROPOSED_THREADS = 20;
 
