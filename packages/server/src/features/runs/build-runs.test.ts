@@ -159,10 +159,14 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(provider.pending()).toBe(0);
   });
 
-  it("a discuss send after a build puts back the discuss turn cap and tools", async () => {
+  it("a discuss send after a build puts back the discuss turn cap and tools, which read the branch", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
-    provider.enqueue(answer("built"), answer("discussed"));
+    provider.enqueue(
+      answer("built"),
+      callTools(toolCall("read", { path: "README.md" })),
+      answer("discussed"),
+    );
     expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
     await waitBuildDone(booted, threadId);
     expect((await (await conversationOf(booted, threadId)).agent(ctx)).maxTurns).toBeUndefined();
@@ -179,6 +183,8 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(agent.maxTurns).toBe(30);
     expect(agent.cwd).toBeUndefined();
     expect(agent.extensions.map((e) => e.name)).not.toContain(BUILD_EXTENSION);
+    // The discuss read tool reads the build branch's head, not "only available in discuss threads".
+    expect(toolResultTexts(provider.requests.at(-1)!).join("\n")).toContain("hello canopy");
   });
 
   it("refuses git push from the bash tool", async () => {

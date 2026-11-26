@@ -80,7 +80,7 @@ import {
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
-import { type CommitSha, resolveCommit } from "./tools/git-tree";
+import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
 import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
@@ -289,7 +289,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     const commit =
       thread.doc.build === undefined
         ? await fullSha(repo.path, repo.baseSha)
-        : await resolveCommit(repo.path, thread.doc.build.branch, context);
+        : await resolveBranchHead(repo.path, thread.doc.build.branch, context);
     if (commit === undefined) return undefined;
     return {
       repoPath: repo.path,

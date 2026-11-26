@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type CommitSha, resolveCommit } from "./git-tree";
+import { type CommitSha, resolveBranchHead, resolveCommit } from "./git-tree";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -40,5 +40,23 @@ describe("resolveCommit", () => {
   it("returns undefined for a tree id", async () => {
     const tree = repo.git("rev-parse", "HEAD^{tree}").trim();
     expect(await resolveCommit(repo.path, tree, ctx)).toBeUndefined();
+  });
+});
+
+describe("resolveBranchHead", () => {
+  it("resolves a pi-canopy build branch to its head commit", async () => {
+    repo.git("branch", "pi-canopy/add-login-001", "HEAD");
+    expect(await resolveBranchHead(repo.path, "pi-canopy/add-login-001", ctx)).toBe(commit);
+  });
+
+  it("returns undefined for revision syntax, options, tags and missing branches", async () => {
+    repo.git("tag", "v1", "HEAD");
+    const inputs = ["HEAD~0", "main^", "main..main", "main@{0}", ":README.md", "-h", "--all", ""];
+    for (const input of [...inputs, "v1", commit, "pi-canopy/missing"]) {
+      expect({ input, sha: await resolveBranchHead(repo.path, input, ctx) }).toEqual({
+        input,
+        sha: undefined,
+      });
+    }
   });
 });

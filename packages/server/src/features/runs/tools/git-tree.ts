@@ -44,8 +44,30 @@ export async function resolveCommit(
 ): Promise<CommitSha | undefined> {
   // Hex only, so the argument can be neither an option nor a ref name.
   if (!/^[0-9a-f]{4,64}$/.test(abbreviated)) return undefined;
+  return revParseCommit(repoPath, abbreviated, context);
+}
+
+/**
+ * The commit local branch `branch` points at (a build thread's `pi-canopy/…` branch). `undefined`
+ * when the name carries revision syntax (`..`, `^`, `~`, `:`, `@{`, spaces) or the branch does not
+ * exist. Resolved as `refs/heads/<branch>`, so it can be neither an option nor a tag or sha.
+ */
+export async function resolveBranchHead(
+  repoPath: string,
+  branch: string,
+  context: Context,
+): Promise<CommitSha | undefined> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes("..")) return undefined;
+  return revParseCommit(repoPath, `refs/heads/${branch}`, context);
+}
+
+async function revParseCommit(
+  repoPath: string,
+  rev: string,
+  context: Context,
+): Promise<CommitSha | undefined> {
   const result = await capture({
-    argv: safeGitArgv("rev-parse", ["--verify", "--quiet", `${abbreviated}^{commit}`]),
+    argv: safeGitArgv("rev-parse", ["--verify", "--quiet", `${rev}^{commit}`]),
     cwd: repoPath,
     maxStdoutBytes: 1024,
     timeoutMs: GIT_TIMEOUT_MS,

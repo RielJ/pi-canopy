@@ -114,6 +114,19 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(text).not.toContain("Improve:");
   });
 
+  it("tells a discuss run on a built thread that the worktree is unseen and Build continues it", () => {
+    const build = { branch: "pi-canopy/x", worktree: "/wt", startSha: "s0" };
+    const text = renderCanopyContext({
+      thread: { id: "root-0001", doc: doc({ repo, mode: "build", build }) },
+      lineage: [],
+      siblings: [],
+      shortId,
+    });
+    expect(text).toContain("see the build branch at its latest commit");
+    expect(text).toContain("Uncommitted changes in the build worktree are not visible.");
+    expect(text).toContain("send their message with Build, not Send");
+  });
+
   it("tells discuss threads how outside reads work, and build threads nothing about them", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).toContain("pass a path starting with / or ~/");

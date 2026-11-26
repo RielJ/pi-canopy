@@ -219,6 +219,8 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(
       "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
         "run executes allowlisted commands in a scratch checkout of that commit. " +
+        "Uncommitted changes in the build worktree are not visible. You cannot switch modes: when the " +
+        "user wants the build continued, tell them to send their message with Build, not Send. " +
         OUTSIDE_READS_LINE +
         ASK_USER_LINE,
     );
