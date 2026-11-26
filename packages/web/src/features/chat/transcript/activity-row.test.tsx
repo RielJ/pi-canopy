@@ -50,11 +50,11 @@ function buttonWith(text: string | RegExp): HTMLElement {
 }
 
 function activityButton(): HTMLElement {
-  return buttonWith(/^\d+ reads$/);
+  return buttonWith(/^Explored \d+ files$/);
 }
 
 describe("activity row (FR-30a)", () => {
-  it("collapses four tool calls into one button that expands to the tool blocks", async () => {
+  it("collapses a run of reads into one Explored line that expands to each call", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(view(reads(4)));
     await renderTranscript(sync);
@@ -62,7 +62,7 @@ describe("activity row (FR-30a)", () => {
     const button = activityButton();
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByTestId("activity-summary")).toHaveTextContent(
-      "4 reads · src/file-0.ts, src/file-1.ts +2",
+      "Explored 4 files · src/file-0.ts, src/file-1.ts +2",
     );
     expect(screen.queryByText("src/file-3.ts")).not.toBeInTheDocument();
 
@@ -71,13 +71,28 @@ describe("activity row (FR-30a)", () => {
     expect(screen.getByText("src/file-3.ts")).toBeInTheDocument();
   });
 
-  it("leaves three tool calls as individual blocks", async () => {
+  it("leaves a single read as its own line", async () => {
     const sync = createThreadSync("t1");
-    sync.applyValue(view(reads(3)));
+    sync.applyValue(view(reads(1)));
     await renderTranscript(sync);
 
     expect(screen.queryByTestId("activity-summary")).not.toBeInTheDocument();
-    expect(screen.getByText("src/file-2.ts")).toBeInTheDocument();
+    expect(screen.getByText("src/file-0.ts")).toBeInTheDocument();
+  });
+
+  it("never folds an edit into the Explored line", async () => {
+    const sync = createThreadSync("t1");
+    const edit = assistantEntry(
+      4,
+      assistantMessage({
+        content: [{ type: "toolCall", id: "e", name: "edit", arguments: { path: "src/a.ts" } }],
+      }),
+    );
+    sync.applyValue(view([...reads(2), edit]));
+    await renderTranscript(sync);
+
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("Explored 2 files");
+    expect(screen.getByText("src/a.ts")).toBeInTheDocument();
   });
 
   it("stays expanded while a fifth call joins, and counts the run's calls", async () => {
@@ -92,7 +107,7 @@ describe("activity row (FR-30a)", () => {
     act(() => sync.applyValue(view(reads(5), LIVE)));
 
     expect(activityButton()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("activity-summary")).toHaveTextContent("5 reads");
+    expect(screen.getByTestId("activity-summary")).toHaveTextContent("Explored 5 files");
     expect(screen.getByText("src/file-4.ts")).toBeInTheDocument();
     expect(screen.getByText("5 tool calls")).toBeInTheDocument();
 
@@ -103,7 +118,7 @@ describe("activity row (FR-30a)", () => {
 
   it("shows Working… when the run's last row is not a group", async () => {
     const sync = createThreadSync("t1");
-    sync.applyValue(view(reads(2), LIVE));
+    sync.applyValue(view(reads(1), LIVE));
     await renderTranscript(sync);
     expect(screen.getByText("Working…")).not.toHaveClass("sr-only");
   });

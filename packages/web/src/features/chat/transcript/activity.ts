@@ -1,7 +1,8 @@
 /**
- * FR-30a activity grouping: a render-time pass over the transcript's rows. Four or more tool calls
- * in a row, with no assistant text between them, become one `activity` item that holds the
- * original rows. Rows keep their keys, so outline and plan anchors, fork card placement and
+ * FR-30a activity grouping: a render-time pass over the transcript's rows. Two or more calls in a
+ * row that only look around (reads, searches, listings), with no assistant text between them,
+ * become one "Explored …" `activity` item that holds the original rows. Edits, writes, commands
+ * and other tools stay one line each: they are the work the reader wants to see. Rows keep their keys, so outline and plan anchors, fork card placement and
  * `reconcileRows` work on rows as before. Pure; no React.
  */
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -12,8 +13,11 @@ import type { ToolCallPart, TranscriptRow } from "./transcript-model";
 
 export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;
 
-/** Tool calls in a row that collapse into one activity item. */
-export const MIN_ACTIVITY_CALLS = 4;
+/** Exploring calls in a row that collapse into one activity item. */
+export const MIN_ACTIVITY_CALLS = 2;
+
+/** Tools that only look around: they fold into an "Explored …" line. */
+const EXPLORE_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "find", "glob", "ls"]);
 
 export type ListItem =
   | {
@@ -74,6 +78,13 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
   return calls > 0;
 }
 
+/** A tool-only reply whose every call only looks around: it can join an "Explored …" group. */
+function isExploreRow(row: AssistantRowItem, hasCard: (key: string) => boolean): boolean {
+  return (
+    isActivityRow(row, hasCard) && toolCalls(row).every((call) => EXPLORE_TOOLS.has(call.name))
+  );
+}
+
 /** Tool calls in the run in flight: in replies after the last user input, before the live row. */
 function runningCountOf(
   rows: readonly TranscriptRow[],
@@ -128,7 +139,7 @@ export function groupActivity(
     const calls: ToolCallPart[] = [];
     for (let next = index; next < rows.length; next += 1) {
       const row = rows[next];
-      if (row === undefined || row.kind !== "assistant" || !isActivityRow(row, hasCard)) break;
+      if (row === undefined || row.kind !== "assistant" || !isExploreRow(row, hasCard)) break;
       run.push(row);
       calls.push(...toolCalls(row));
     }
@@ -173,42 +184,32 @@ export function groupActivity(
   return { items, itemOfRow };
 }
 
-/** A tool call's kind as the summary counts it: singular and plural. */
-function kindOf(name: string): readonly [string, string] {
-  switch (name) {
-    case "bash":
-    case "run":
-      return ["command", "commands"];
-    case "read":
-      return ["read", "reads"];
-    case "edit":
-      return ["edit", "edits"];
-    case "write":
-      return ["write", "writes"];
-    case "grep":
-      return ["grep", "greps"];
-    case "find":
-    case "glob":
-      return ["glob", "globs"];
-    case "ls":
-      return ["listing", "listings"];
-    default:
-      return [`${name} call`, `${name} calls`];
-  }
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Counts by kind in order of first use: "2 globs, 1 grep, 1 command". */
+/**
+ * What an exploring run looked at: "Explored 3 files, 2 searches". Files count distinct paths, so
+ * reading one file in three slices is one file.
+ */
 export function activityCounts(calls: readonly ToolCallPart[]): string {
-  const counts = new Map<string, { forms: readonly [string, string]; count: number }>();
+  const files = new Set<string>();
+  let searches = 0;
+  let listings = 0;
+  let other = 0;
   for (const call of calls) {
-    const forms = kindOf(call.name);
-    const entry = counts.get(forms[0]);
-    if (entry === undefined) counts.set(forms[0], { forms, count: 1 });
-    else entry.count += 1;
+    if (call.name === "read") files.add(callTarget(call));
+    else if (call.name === "ls") listings += 1;
+    else if (EXPLORE_TOOLS.has(call.name)) searches += 1;
+    else other += 1;
   }
-  return [...counts.values()]
-    .map(({ forms, count }) => `${count} ${count === 1 ? forms[0] : forms[1]}`)
-    .join(", ");
+  const parts = [
+    files.size > 0 ? plural(files.size, "file", "files") : "",
+    searches > 0 ? plural(searches, "search", "searches") : "",
+    listings > 0 ? plural(listings, "folder", "folders") : "",
+    other > 0 ? plural(other, "other call", "other calls") : "",
+  ].filter((part) => part !== "");
+  return `Explored ${parts.join(", ")}`;
 }
 
 /** What a call acts on, on one line: a command line, a path, a pattern. */

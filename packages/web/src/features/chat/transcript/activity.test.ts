@@ -50,12 +50,29 @@ function calls(...names: string[]): ToolCallPart[] {
 }
 
 describe("groupActivity", () => {
-  it("keeps three tool calls as individual rows", () => {
-    const rows = rowsOf([userEntry(1, "go"), ...replies(2, [call("a"), call("b"), call("c")])]);
-    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "4"]);
+  it("keeps a lone read as its own row", () => {
+    const rows = rowsOf([userEntry(1, "go"), ...replies(2, [call("a")])]);
+    expect(shape(groupActivity(rows).items)).toEqual(["1", "2"]);
   });
 
-  it("collapses four tool calls in a row into one activity item keyed by the first row", () => {
+  it("never folds edits, writes or commands, and they break a run of reads", () => {
+    const rows = rowsOf([
+      ...replies(1, [call("a"), call("b")]),
+      ...replies(3, [call("e", "edit"), call("w", "write"), call("r", "bash", { command: "ls" })]),
+      ...replies(6, [call("c"), call("d", "grep", { pattern: "x" })]),
+    ]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2]", "3", "4", "5", "[6,7]"]);
+  });
+
+  it("keeps a reply that mixes a read with an edit out of a group", () => {
+    const rows = rowsOf([
+      ...replies(1, [call("a"), call("b")]),
+      assistantEntry(3, assistantMessage({ content: [call("c"), call("e", "edit")] })),
+    ]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2]", "3"]);
+  });
+
+  it("collapses reads in a row into one activity item keyed by the first row", () => {
     const rows = rowsOf([
       userEntry(1, "go"),
       ...replies(2, [call("a"), call("b"), call("c"), call("d")]),
@@ -87,7 +104,7 @@ describe("groupActivity", () => {
       ),
       ...replies(7, [call("f")]),
     ]);
-    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "[4,5,6,7]"]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2]", "3", "[4,5,6,7]"]);
   });
 
   it("never folds an ask_user question into a group", () => {
@@ -95,7 +112,7 @@ describe("groupActivity", () => {
       ...replies(1, [call("a"), call("b"), call("c")]),
       ...replies(4, [call("q", "ask_user", { question: "Which host?" })]),
     ]);
-    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "4"]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4"]);
   });
 
   it("breaks a run at a row with a fork card or a plan call", () => {
@@ -105,16 +122,13 @@ describe("groupActivity", () => {
       ...replies(5, [call("d"), call("e"), call("f"), call("g")]),
     ];
     const rows = rowsOf(entries);
-    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "4", "[5,6,7,8]"]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4", "[5,6,7,8]"]);
     expect(shape(groupActivity(rows, (key) => key === "6").items)).toEqual([
-      "1",
-      "2",
-      "3",
+      "[1,2,3]",
       "4",
       "5",
       "6",
-      "7",
-      "8",
+      "[7,8]",
     ]);
   });
 
@@ -123,7 +137,7 @@ describe("groupActivity", () => {
       ...replies(1, [call("a"), call("b"), call("c")]),
       assistantEntry(4, assistantMessage({ content: [call("d")], stopReason: "error" })),
     ]);
-    expect(shape(groupActivity(rows).items)).toEqual(["1", "2", "3", "4"]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4"]);
   });
 
   it("keeps the group's key when a fifth call joins it", () => {
@@ -160,13 +174,12 @@ describe("groupActivity", () => {
 });
 
 describe("activity summary", () => {
-  it("counts calls by kind in order of first use, with plurals", () => {
-    expect(activityCounts(calls("find", "glob", "grep", "bash"))).toBe(
-      "2 globs, 1 grep, 1 command",
+  it("says what was explored: files, then searches, then folders", () => {
+    expect(activityCounts(calls("grep", "read", "read", "ls"))).toBe(
+      "Explored 2 files, 1 search, 1 folder",
     );
-    expect(activityCounts(calls("bash", "run", "read", "screenshot"))).toBe(
-      "2 commands, 1 read, 1 screenshot call",
-    );
+    expect(activityCounts(calls("find", "glob", "grep"))).toBe("Explored 3 searches");
+    expect(activityCounts(calls("read"))).toBe("Explored 1 file");
   });
 
   it("shows the first two targets and +N for the rest", () => {

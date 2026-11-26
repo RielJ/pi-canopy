@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, TelescopeIcon } from "lucide-react";
 import { memo } from "react";
 import {
   activityCounts,
@@ -25,8 +25,8 @@ const ActivityParts = memo(function ActivityParts({ row }: { row: AssistantRowIt
 });
 
 /**
- * FR-30a: four or more tool calls in a row as one collapsed line, "2 globs, 1 grep, 1 command ·
- * src/a.ts, TODO +2". Expanded, it shows each call's tool block. When the group ends its turn it
+ * FR-30a: a run of reads and searches as one collapsed line, "Explored 3 files, 1 search ·
+ * src/a.ts, TODO +2", drawn like a tool line. Expanded, it shows each call's line. When the group ends its turn it
  * keeps one usage line and one ⋯ menu, both for its last reply: "Fork from here" forks after the
  * whole run.
  */
@@ -44,13 +44,10 @@ export function ActivityRow({
   return (
     <div className="group/row relative flex min-w-0 flex-col gap-2" data-role="assistant">
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          <ChevronRightIcon
-            aria-hidden
-            className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-          />
+        <CollapsibleTrigger className="group -mx-1.5 flex min-h-8 w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <TelescopeIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate" data-testid="activity-summary">
-            <span className="font-medium text-foreground">{activityCounts(item.calls)}</span>
+            <span>{activityCounts(item.calls)}</span>
             {targets === "" ? null : (
               <>
                 {" · "}
@@ -58,8 +55,13 @@ export function ActivityRow({
               </>
             )}
           </span>
+          <ChevronRightIcon
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+          />
         </CollapsibleTrigger>
-        <CollapsibleContent className="mt-3 flex flex-col gap-3">
+        {/* The calls hang off a short rule under the summary's icon. */}
+        <CollapsibleContent className="mt-1 ml-[0.1875rem] flex flex-col gap-0.5 border-l pl-3">
           {item.rows.map((row) => (
             <ActivityParts key={row.key} row={row} />
           ))}
