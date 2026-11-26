@@ -53,6 +53,7 @@ import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
+import { createRollUpTool } from "./lifecycle/roll-up-tool";
 import { createWriteSummaryTool } from "./write-summary";
 
 /** The threads feature's harness extension (`write_summary`, `propose_threads`). */
@@ -139,6 +140,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const openHarness = late<Harness>("threads harness");
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => lifecycle.get().writeSummary);
+  const rollUpTool = createRollUpTool(() => lifecycle.get().rollUp);
   const propose = late<ProposeThreads>("threads propose_threads");
   const planStore = late<PlanStore>("threads plan store");
   const branchService = late<BranchService>("threads branches");
@@ -177,7 +179,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [writeSummaryTool, proposeThreadsTool, suggestTagsTool],
+            tools: [writeSummaryTool, rollUpTool, proposeThreadsTool, suggestTagsTool],
           }),
         ],
         optionalExtensions: [splitterExtension],
@@ -229,6 +231,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         projection: built,
         context,
         writeSummaryTool,
+        rollUpTool,
       });
       lifecycle.set(lifecycleService);
       const pullService = createPullService({ harness, projection: built, context });

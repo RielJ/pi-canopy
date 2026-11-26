@@ -9,6 +9,7 @@ import {
   toolResultEntry,
   userEntry,
 } from "@/mocks/thread-fixtures";
+import { ROLL_UP_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -64,8 +65,14 @@ describe("toRows", () => {
         { ...pulledSummaryEntry(2, data), data: { title: 3 } },
       ]),
     );
-    expect(rows).toEqual([{ kind: "pulled", key: "1", ...data }]);
+    expect(rows).toEqual([{ kind: "pulled", key: "1", via: "pull", ...data }]);
     expect(outlineOf(rows)).toEqual([]);
+  });
+
+  it("reads a sub-head's roll-up as a pulled row marked roll_up (thread-structure FR-L2)", () => {
+    const data = { fromThreadId: "t-area", title: "UI area", summary: "All views themed." };
+    const rows = toRows(itemsOf([{ ...pulledSummaryEntry(1, data), kind: ROLL_UP_ENTRY_KIND }]));
+    expect(rows).toEqual([{ kind: "pulled", key: "1", via: "roll_up", ...data }]);
   });
 
   it("reads a merge-conflict notice, and skips a canopy.notice it cannot read", () => {

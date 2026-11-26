@@ -35,6 +35,8 @@ import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
+  type PulledSummaryEntryData,
+  ROLL_UP_ENTRY_KIND,
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
@@ -64,6 +66,8 @@ export type LifecycleDeps = {
   readonly known: Known;
   /** The `write_summary` tool, enabled on a branch for its completion turn. */
   readonly writeSummaryTool: ToolRegistration;
+  /** The `roll_up` tool, offered to a HEAD-led sub-head when its children settle (FR-L2). */
+  readonly rollUpTool?: ToolRegistration;
   readonly now: number;
 };
 
@@ -257,6 +261,7 @@ export async function settleInTx(
     readonly groupId: string;
     readonly known: Known;
     readonly now: number;
+    readonly rollUpTool?: ToolRegistration;
   },
 ): Promise<boolean> {
   const forks = await tx.doc(ForksDocs, input.parent.id);
@@ -276,15 +281,34 @@ export async function settleInTx(
     delete group.reopened;
     return true;
   }
+  const subHead = parent !== undefined && isHeadLedSubHead(parent, input.known);
+  if (subHead && input.rollUpTool !== undefined) {
+    await configure(tx, input.parent.id, { modelTools: { add: [input.rollUpTool] } });
+  }
+  const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []));
   await input.parent.submit(tx, {
     type: "input",
-    content: synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? [])),
+    content: subHead ? `${synthesis}\n\n${ROLL_UP_HINT}` : synthesis,
     requestId: synthesisRequestId(group.id, group.round),
     entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
   delete group.reopened;
   return true;
 }
+
+/**
+ * Thread-structure FR-L2: a Discuss node below a HEAD-led feature root. Its own children's settle
+ * offers it `roll_up`, which sends one summary to its parent.
+ */
+export function isHeadLedSubHead(row: ThreadDoc, known: Known): boolean {
+  if (row.kind !== "fork" || row.mode !== "discuss") return false;
+  const root = known(row.rootId);
+  return root !== undefined && isHeadLed(root.doc);
+}
+
+export const ROLL_UP_HINT =
+  "You lead this area. If these results meet your area's acceptance bar, call roll_up with one " +
+  "summary for your parent. If they do not, say what is missing.";
 
 /** A driver-led feature root (FR-I9): its settles post no synthesis. */
 function silentFeatureRoot(row: ThreadDoc): boolean {
@@ -394,13 +418,14 @@ type BranchWrite = {
 };
 
 /** Settle the branch's group after `row` changed in this commit. */
-async function settleAfter(tx: Tx, input: BranchWrite, row: ThreadDoc): Promise<void> {
-  if (row.forkGroupId === null || input.parent === undefined) return;
-  await settleInTx(tx, {
+async function settleAfter(tx: Tx, input: BranchWrite, row: ThreadDoc): Promise<boolean> {
+  if (row.forkGroupId === null || input.parent === undefined) return false;
+  return settleInTx(tx, {
     parent: input.parent,
     groupId: row.forkGroupId,
     known: input.deps.known,
     now: input.deps.now,
+    rollUpTool: input.deps.rollUpTool,
   });
 }
 
@@ -445,6 +470,64 @@ export async function completeInTx(
   await settleAfter(tx, input, row);
   return { kind: "changed" };
 }
+
+/**
+ * `roll_up` (thread-structure FR-L2): a HEAD-led sub-head whose children have settled is Done with
+ * `summary`, and the summary reaches its parent. When this settles the parent's group, the
+ * synthesis carries it; otherwise one roll-up entry wakes the parent. A rerun with the same
+ * summary changes nothing.
+ */
+export async function rollUpInTx(
+  tx: Tx,
+  input: BranchWrite & { readonly summary: string },
+): Promise<LifecycleOutcome> {
+  const thread = input.deps.known(input.threadId);
+  const row = await readRow(tx, input.deps.known, input.threadId);
+  if (thread === undefined || row === undefined || row.deletedAt !== undefined) {
+    return { kind: "conflict", message: "No such thread" };
+  }
+  if (row.lifecycle === "completed" && row.summary === input.summary) return { kind: "unchanged" };
+  if (row.lifecycle !== "active") {
+    return { kind: "conflict", message: `A ${row.lifecycle} thread cannot roll up` };
+  }
+  if (!isHeadLedSubHead(row, input.deps.known) || input.parent === undefined) {
+    return { kind: "conflict", message: ROLL_UP_NOT_SUB_HEAD };
+  }
+  const forks = await tx.doc(ForksDocs, thread.conversationId);
+  if (forks.groups.some((group) => group.state === "open")) {
+    return { kind: "conflict", message: ROLL_UP_OPEN_CHILDREN };
+  }
+  row.lifecycle = "completed";
+  row.summary = input.summary;
+  await taskFollowsThreadInTx(tx, {
+    threadId: input.threadId,
+    taskId: row.taskId,
+    event: "completed",
+    now: input.deps.now,
+  });
+  await endCompletion(tx, thread);
+  await configure(tx, thread.conversationId, { modelTools: null });
+  if (await settleAfter(tx, input, row)) return { kind: "changed" };
+  await input.parent.submit(tx, {
+    type: "input",
+    content: `[Roll-up] ${row.title} is done. Its summary:\n\n${input.summary}`,
+    requestId: `roll-up:${input.threadId}:${input.deps.now}`,
+    entry: {
+      kind: ROLL_UP_ENTRY_KIND,
+      data: {
+        fromThreadId: input.threadId,
+        title: row.title,
+        summary: input.summary,
+      } satisfies PulledSummaryEntryData,
+    },
+  } satisfies SubmissionDraft);
+  return { kind: "changed" };
+}
+
+export const ROLL_UP_NOT_SUB_HEAD =
+  "roll_up is only for a Discuss node that leads an area of a HEAD-led feature.";
+export const ROLL_UP_OPEN_CHILDREN =
+  "Your children are still running. Call roll_up after their results come back.";
 
 /** Drop a draft or active branch (W6.2) and settle its group when this was its last open branch. */
 export async function dropInTx(

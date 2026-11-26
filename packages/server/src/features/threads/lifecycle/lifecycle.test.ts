@@ -14,13 +14,25 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
-import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
+import {
+  ROLL_UP_ENTRY_KIND,
+  SYNTHESIS_ENTRY_KIND,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "../feature";
-import { CANCELLED_DROP_REASON, settleInTx, synthesisRequestId } from "./lifecycle";
+import {
+  CANCELLED_DROP_REASON,
+  ROLL_UP_HINT,
+  ROLL_UP_NOT_SUB_HEAD,
+  ROLL_UP_OPEN_CHILDREN,
+  rollUpInTx,
+  settleInTx,
+  synthesisRequestId,
+} from "./lifecycle";
+import { createWriteSummaryTool } from "../write-summary";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "../testing";
 import { Completions, ForksDocs, ThreadDocs } from "../thread-docs";
 
@@ -336,6 +348,92 @@ describe("fork groups in a feature root (FR-I9)", () => {
     ).toBe(200);
     expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
     expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
+  });
+
+  it("a head-led sub-head gets one settle turn, then roll_up sends one roll-up to the HEAD (AC-B3)", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds } = await groupOf(booted, ["Area", "Build"]);
+    const [area, build] = branchIds;
+    const projection = booted.threads.projection();
+    const root = projection.thread(rootId);
+    const areaThread = area === undefined ? undefined : projection.thread(area);
+    if (root === undefined || areaThread === undefined || build === undefined) {
+      throw new Error("no root");
+    }
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, rootId, root.doc);
+      row.featureOf = "driver";
+      row.featureBranch = "canopy/feat-x";
+      row.lead = "head";
+      (await tx.doc(ThreadDocs, areaThread.id, areaThread.doc)).mode = "discuss";
+    }, ctx);
+    const deps = {
+      known: (id: string) => booted.threads.projection().thread(id),
+      writeSummaryTool: createWriteSummaryTool(() => async () => ({ ok: true }) as const),
+      now: 50,
+    };
+    const head = await harness.conversation(rootConversation, ctx);
+    if (head === undefined) throw new Error("no HEAD conversation");
+    const rollUp = (summary: string) =>
+      harness.commit(
+        (tx) => rollUpInTx(tx, { threadId: areaThread.id, parent: head, deps, summary }),
+        ctx,
+      );
+
+    // The sub-head's own child.
+    const areaConversation = await conversationIdOf(harness, areaThread.id);
+    await appendUserMessage({
+      harness,
+      conversationId: areaConversation,
+      text: "a0",
+      timestamp: 2,
+    });
+    const child = await call(booted, `/threads/${areaThread.id}/fork`, {
+      requestId: rid(),
+      title: "Child",
+    });
+    expect(child.status).toBe(201);
+    const childId = CreatedThreadResponseSchema.parse(child.json).threadId;
+    expect(await rollUp("too early")).toEqual({
+      kind: "conflict",
+      message: ROLL_UP_OPEN_CHILDREN,
+    });
+
+    const done = { requestId: rid(), summary: "Child done" };
+    expect((await call(booted, `/threads/${childId}/complete`, done)).status).toBe(200);
+    const settle = await inputsStartingWith(harness, areaConversation, SYNTH);
+    expect(settle).toHaveLength(1);
+    expect(settle[0]).toContain(ROLL_UP_HINT);
+
+    expect(await rollUp("Area result")).toEqual({ kind: "changed" });
+    expect(await rollUp("Area result")).toEqual({ kind: "unchanged" });
+    expect(booted.threads.projection().thread(areaThread.id)?.doc.lifecycle).toBe("completed");
+    // Build is still running, so the HEAD's group is open: one roll-up entry, no synthesis.
+    const headEntries = await settledEntries(harness, rootConversation);
+    expect(headEntries.filter((entry) => entry.kind === ROLL_UP_ENTRY_KIND)).toHaveLength(1);
+    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toHaveLength(1);
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+  });
+
+  it("refuses roll_up outside a head-led feature", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootConversation, branchIds } = await groupOf(booted, ["Area"]);
+    const [area] = branchIds;
+    if (area === undefined) throw new Error("no branch");
+    const deps = {
+      known: (id: string) => booted.threads.projection().thread(id),
+      writeSummaryTool: createWriteSummaryTool(() => async () => ({ ok: true }) as const),
+      now: 50,
+    };
+    const head = await harness.conversation(rootConversation, ctx);
+    if (head === undefined) throw new Error("no HEAD conversation");
+    const outcome = await harness.commit(
+      (tx) => rollUpInTx(tx, { threadId: area, parent: head, deps, summary: "x" }),
+      ctx,
+    );
+    expect(outcome).toEqual({ kind: "conflict", message: ROLL_UP_NOT_SUB_HEAD });
   });
 
   it("a legacy open group on the Improve root's HEAD settles silently", async () => {

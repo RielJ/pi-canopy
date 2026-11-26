@@ -13,6 +13,7 @@ import {
   CANOPY_NOTICE_KIND,
   CanopyNoticeDataSchema,
   PULLED_SUMMARY_ENTRY_KIND,
+  ROLL_UP_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
@@ -63,10 +64,14 @@ export type TranscriptRow =
       readonly branches: readonly SynthesisBranch[];
       readonly text: string;
     }
-  /** A Done thread's summary pulled in as context (W10.2): a notice row, not a bubble. */
+  /**
+   * A Done thread's summary pulled in as context (W10.2), or a sub-head's roll-up (thread-structure
+   * FR-L2): a notice row, not a bubble.
+   */
   | {
       readonly kind: "pulled";
       readonly key: string;
+      readonly via: "pull" | "roll_up";
       readonly fromThreadId: string;
       readonly title: string;
       readonly summary: string;
@@ -148,9 +153,10 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     const key = String(entry.id);
     // Before the message check: the entry also carries the text the model reads as a user message.
     // Data this client cannot read shows nothing rather than that text as a bubble.
-    if (entry.kind === PULLED_SUMMARY_ENTRY_KIND) {
+    if (entry.kind === PULLED_SUMMARY_ENTRY_KIND || entry.kind === ROLL_UP_ENTRY_KIND) {
       const pulled = PulledSummaryEntryDataSchema.safeParse(entry.data);
-      if (pulled.success) rows.push({ kind: "pulled", key, ...pulled.data });
+      const via = entry.kind === ROLL_UP_ENTRY_KIND ? "roll_up" : "pull";
+      if (pulled.success) rows.push({ kind: "pulled", key, via, ...pulled.data });
       continue;
     }
     const toNotice = NOTICE_KINDS[entry.kind];
@@ -223,7 +229,9 @@ export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
     case "synthesis":
       return b.kind === "synthesis" && a.text === b.text;
     case "pulled":
-      return b.kind === "pulled" && a.title === b.title && a.summary === b.summary;
+      return (
+        b.kind === "pulled" && a.via === b.via && a.title === b.title && a.summary === b.summary
+      );
     case "gap":
     case "earlier":
     case "live":

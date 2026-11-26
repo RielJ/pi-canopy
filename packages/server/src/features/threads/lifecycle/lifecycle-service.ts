@@ -28,8 +28,10 @@ import {
   type LifecycleDeps,
   type LifecycleOutcome,
   type ParentHandle,
+  rollUpInTx,
   startCompletionInTx,
 } from "./lifecycle";
+import type { RollUpHandler } from "./roll-up-tool";
 import type { ThreadProjection } from "../views/projection";
 import { ThreadDocs } from "../thread-docs";
 import type { WriteSummaryHandler } from "../write-summary";
@@ -62,6 +64,7 @@ export type LifecycleService = {
   autoComplete(input: { threadId: string }): Promise<LifecycleResult>;
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
+  rollUp: RollUpHandler;
 };
 
 /** Durable conversation ids are positive safe integers. */
@@ -79,16 +82,18 @@ export function createLifecycleService({
   projection,
   context,
   writeSummaryTool,
+  rollUpTool,
   now = Date.now,
 }: {
   harness: Harness;
   projection: ThreadProjection;
   context: Context;
   writeSummaryTool: ToolRegistration;
+  rollUpTool?: ToolRegistration;
   now?: () => number;
 }): LifecycleService {
   const known: Known = (id) => projection.thread(id);
-  const deps = (): LifecycleDeps => ({ known, writeSummaryTool, now: now() });
+  const deps = (): LifecycleDeps => ({ known, writeSummaryTool, rollUpTool, now: now() });
   const fromHarness: HandleSource = (id) => harness.conversation(id, context);
 
   function liveThread(threadId: string) {
@@ -249,6 +254,18 @@ export function createLifecycleService({
       const thread = projection.thread(threadId);
       if (thread === undefined) return NO_THREAD;
       return harness.commit((tx) => failCompletionInTx(tx, { thread, requestId }), context);
+    },
+
+    async rollUp({ threadId, summary, api }) {
+      if (liveThread(threadId) === undefined) return { ok: false, message: "No such thread" };
+      const handles: HandleSource = (id) => api.conversation(id, context);
+      const parent = await parentOf(threadId, handles);
+      const outcome = await api.commit(
+        (tx): Promise<LifecycleOutcome> =>
+          rollUpInTx(tx, { threadId, parent, deps: deps(), summary }),
+        context,
+      );
+      return outcome.kind === "conflict" ? { ok: false, message: outcome.message } : { ok: true };
     },
 
     async writeSummary({ threadId, summary, api }) {

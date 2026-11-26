@@ -27,6 +27,8 @@ const Text = z.string().trim().min(1);
 
 export const PROPOSE_THREADS_TOOL_NAME = "propose_threads";
 export const WRITE_SUMMARY_TOOL_NAME = "write_summary";
+/** Thread-structure FR-L2: a sub-head's one summary for the HEAD once its children settle. */
+export const ROLL_UP_TOOL_NAME = "roll_up";
 export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
 /** Loop factory driver tools (FR-I5, FR-I11). */
 export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
@@ -217,6 +219,18 @@ export const WriteSummaryArgsSchema = z.strictObject({
   ),
 });
 export type WriteSummaryArgs = z.infer<typeof WriteSummaryArgsSchema>;
+
+/**
+ * `roll_up` arguments (thread-structure FR-L2). Offered to a sub-head of a HEAD-led feature when
+ * its children settle; the call marks the sub-head Done with this summary and sends it up.
+ */
+export const RollUpArgsSchema = z.strictObject({
+  summary: Text.describe(
+    "Your area's result for the HEAD: what each child delivered, what was decided, and what is " +
+      "still open. Call it only when the results meet your area's acceptance bar.",
+  ),
+});
+export type RollUpArgs = z.infer<typeof RollUpArgsSchema>;
 
 /** `write_summary` result `details`: the summary as stored in `ThreadDoc.summary`. */
 export const WriteSummaryResultSchema = z.object({ summary: z.string().min(1) });

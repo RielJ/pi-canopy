@@ -63,6 +63,13 @@ export const PulledSummaryEntryDataSchema = z.object({
 export type PulledSummaryEntryData = z.infer<typeof PulledSummaryEntryDataSchema>;
 
 /**
+ * A sub-head's roll-up reaching its parent (thread-structure FR-L2): the model reads the text as a
+ * user message and runs a turn. Same data as a pulled summary. When the roll-up settles the
+ * parent's group, the synthesis carries the summary instead and no roll-up entry is written.
+ */
+export const ROLL_UP_ENTRY_KIND = "canopy.roll_up";
+
+/**
  * A thread's mode changed (FR-4, W10.3 Phase): display only, no model message. The server writes
  * one per actual change; setting the same mode writes nothing.
  */
