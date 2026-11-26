@@ -313,6 +313,31 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
   });
 
+  it("a head-led HEAD (lead: head) gets one synthesis turn per group settle, none per Done (AC-B3)", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds, groupId } = await groupOf(booted, ["A", "B"]);
+    const [a, b] = branchIds;
+    const root = booted.threads.projection().thread(rootId);
+    if (root === undefined || a === undefined || b === undefined) throw new Error("no root");
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, rootId, root.doc);
+      row.featureOf = "driver";
+      row.featureBranch = "canopy/feat-x";
+      row.lead = "head";
+    }, ctx);
+
+    expect(
+      (await call(booted, `/threads/${a}/complete`, { requestId: rid(), summary: "A" })).status,
+    ).toBe(200);
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+    expect(
+      (await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" })).status,
+    ).toBe(200);
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
+    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toHaveLength(1);
+  });
+
   it("a legacy open group on the Improve root's HEAD settles silently", async () => {
     const booted = await boot();
     const { harness } = booted.server;

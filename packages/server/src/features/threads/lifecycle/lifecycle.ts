@@ -33,6 +33,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
@@ -267,10 +268,11 @@ export async function settleInTx(
   group.state = "settled";
   group.settledAt = input.now;
   const parent = await parentRow(tx, input.known, rows);
-  // FR-I9: a feature root's HEAD gets no synthesis turn; its driver gets each node's summary.
-  // An Improve root's HEAD gets none either: drivers are standalone, and a group left from before
-  // that settles silently instead of running a turn over unrelated features.
-  if (parent !== undefined && (isFeatureRoot(parent) || isImproveHead(parent))) {
+  // FR-I9: a driver-led feature root's HEAD gets no synthesis turn; its driver gets each node's
+  // summary. A head-led one (thread-structure FR-L1) does: the HEAD leads the feature. An Improve
+  // root's HEAD gets none either: drivers are standalone, and a group left from before that
+  // settles silently instead of running a turn over unrelated features.
+  if (parent !== undefined && (silentFeatureRoot(parent) || isImproveHead(parent))) {
     delete group.reopened;
     return true;
   }
@@ -282,6 +284,11 @@ export async function settleInTx(
   } satisfies SubmissionDraft);
   delete group.reopened;
   return true;
+}
+
+/** A driver-led feature root (FR-I9): its settles post no synthesis. */
+function silentFeatureRoot(row: ThreadDoc): boolean {
+  return isFeatureRoot(row) && !isHeadLed(row);
 }
 
 /** The Improve root's HEAD (FR-I1). */
