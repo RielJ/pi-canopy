@@ -12,6 +12,7 @@ import {
   CreatedThreadResponseSchema,
   CreateRootResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -69,6 +70,27 @@ export function headLedTesting(prefix: string) {
     return CreatedThreadResponseSchema.parse(created.json).threadId;
   }
 
+  /**
+   * Another Build fork of `parentId` at the same anchor, so it joins the group of the fork made
+   * last, and its doc gets `doc`'s fields.
+   */
+  async function addSibling(
+    booted: Booted,
+    parentId: string,
+    title: string,
+    doc: Partial<ThreadDoc> = {},
+  ): Promise<string> {
+    const created = await post(booted, `/threads/${parentId}/fork`, { title });
+    if (created.status !== 201) throw new Error(`fork ${title}: HTTP ${created.status}`);
+    const id = CreatedThreadResponseSchema.parse(created.json).threadId;
+    const thread = booted.threads.projection().thread(id);
+    if (thread === undefined) throw new Error(`no thread ${id}`);
+    await booted.server.harness.commit(async (tx) => {
+      Object.assign(await tx.doc(ThreadDocs, id, thread.doc), { mode: "build", ...doc });
+    }, ctx);
+    return id;
+  }
+
   /** HEAD > Area (Discuss sub-head) > Child (Build); the root is head-led unless `headLed` is false. */
   async function feature(booted: Booted, { headLed = true } = {}): Promise<HeadLedFeature> {
     if (repo === undefined) throw new Error("call setUp first");
@@ -95,7 +117,7 @@ export function headLedTesting(prefix: string) {
     return { rootId, area, child };
   }
 
-  return { setUp, tearDown, boot, post, forkOf, feature };
+  return { setUp, tearDown, boot, post, forkOf, addSibling, feature };
 }
 
 /** The tool api a call gets, backed by the Harness. */

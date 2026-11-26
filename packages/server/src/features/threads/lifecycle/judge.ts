@@ -29,7 +29,7 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
-import { reopenInTx } from "./lifecycle";
+import { doneWaiters, reopenInTx } from "./lifecycle";
 
 type ToolApi = Pick<ToolExecutionApi, "commit" | "conversation">;
 
@@ -46,7 +46,7 @@ export type ReopenChildHandler = (input: {
   readonly api: ToolApi;
 }) => Promise<ReopenChildResult>;
 
-type Projection = Pick<ThreadProjection, "thread" | "forkGroup">;
+type Projection = Pick<ThreadProjection, "thread" | "threads" | "forkGroup">;
 
 function live(thread: ProjectedThread | undefined): ProjectedThread | undefined {
   return thread === undefined || thread.doc.deletedAt !== undefined ? undefined : thread;
@@ -138,6 +138,7 @@ export function createJudge({
           parentId: groupParent.conversationId,
           parentThreadId: groupParent.id,
           known,
+          waiters: doneWaiters(projection.threads(), node.id),
         });
         if (reopened.kind === "conflict") return { ok: false, message: reopened.message };
       } else {

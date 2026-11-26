@@ -15,6 +15,8 @@
  * - The same pass sends a reopened node its parent's feedback (thread-structure FR-R1,
  *   `judge.ts`): the newest verdict, with its request id, through the same send. The verdict is
  *   marked delivered after the send is accepted; a resend after a crash adds nothing.
+ * - And it runs the reopen cascade (thread-structure FR-R3, `rebase-cascade.ts`): a Done waiter
+ *   whose reopened blockers are Done again is reopened and sent the merge message.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
@@ -24,6 +26,7 @@ import { threadAutoStart } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { ThreadDocs } from "../thread-docs";
 import { nearestJudge } from "./judge";
+import { createRebaseStep } from "./rebase-cascade";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 
 /** The idempotency key shared by Start and auto-start. */
@@ -91,6 +94,7 @@ export function createAutoStart({
 }): AutoStart {
   const inFlight = new Map<string, Promise<StartResult>>();
   const delivering = new Set<string>();
+  const rebase = createRebaseStep({ harness, projection, send, log, context });
   let stopped = false;
   let pass: Promise<void> = Promise.resolve();
   let passQueued = false;
@@ -171,6 +175,12 @@ export function createAutoStart({
         } catch (err: unknown) {
           log.error({ err, threadId: thread.id }, "reopen feedback failed");
         }
+        continue;
+      }
+      try {
+        if (await rebase(thread)) continue;
+      } catch (err: unknown) {
+        log.error({ err, threadId: thread.id }, "reopen cascade failed");
         continue;
       }
       if (!threadAutoStart(thread.doc) || inFlight.has(thread.id)) continue;

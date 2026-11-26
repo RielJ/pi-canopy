@@ -1,0 +1,130 @@
+/**
+ * The reopen cascade (thread-structure FR-R3, AC-B6) through a real server and Harness on temp
+ * SQLite: reopening a blocker marks its Done waiter, and the waiter is reopened with the merge
+ * message once the blocker is Done again.
+ */
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import pino from "pino";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ThreadDocs } from "../thread-docs";
+import { createAutoStart, type StartSend } from "./auto-start";
+import { type Booted, complete, headLedTesting } from "./head-led-testing";
+import { rebaseText } from "./rebase-cascade";
+
+const ctx = BACKGROUND_CONTEXT;
+const { setUp, tearDown, boot, post, feature, addSibling } = headLedTesting("rebase");
+
+beforeEach(setUp);
+afterEach(tearDown);
+
+type Sent = Parameters<StartSend>[0];
+
+function watch(booted: Booted) {
+  const sent: Sent[] = [];
+  const autoStart = createAutoStart({
+    harness: booted.server.harness,
+    projection: booted.threads.projection(),
+    send: async (input) => {
+      sent.push(input);
+      return { kind: "accepted" };
+    },
+    log: pino({ level: "silent" }),
+    context: ctx,
+  });
+  return { sent, autoStart };
+}
+
+const docOf = (booted: Booted, id: string): ThreadDoc => {
+  const doc = booted.threads.projection().thread(id)?.doc;
+  if (doc === undefined) throw new Error(`no thread ${id}`);
+  return doc;
+};
+
+/** Area > Blocker (the feature's Child) and Waiter, which depends on it; both Done. */
+async function doneChain(booted: Booted) {
+  const { area, child: blocker } = await feature(booted);
+  const waiter = await addSibling(booted, area, "Waiter", { dependsOn: [blocker] });
+  await complete(booted, blocker);
+  await complete(booted, waiter);
+  return { area, blocker, waiter };
+}
+
+describe("reopen cascade (thread-structure FR-R3, AC-B6)", () => {
+  it("marks a Done waiter, then reopens it with the merge message once the blocker is Done", async () => {
+    const booted = await boot();
+    const { blocker, waiter } = await doneChain(booted);
+    const { sent, autoStart } = watch(booted);
+
+    expect((await post(booted, `/threads/${blocker}/reopen`, {})).status).toBe(200);
+    await autoStart.settled();
+    expect(docOf(booted, waiter).rebaseOn).toEqual([blocker]);
+    expect(docOf(booted, waiter).lifecycle).toBe("completed");
+    expect(sent).toEqual([]);
+
+    await complete(booted, blocker);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await autoStart.settled();
+    autoStart.stop();
+
+    const fix = docOf(booted, blocker).reopenRequestId;
+    expect(sent[0]).toEqual({
+      threadId: waiter,
+      mode: "build",
+      requestId: `rebase:${waiter}:${fix}`,
+      text: rebaseText([docOf(booted, blocker)]),
+    });
+    const doc = docOf(booted, waiter);
+    expect(doc.lifecycle).toBe("active");
+    expect(doc.rebaseOn).toBeUndefined();
+    expect(doc.rebaseMessage).toBeUndefined();
+  });
+
+  it("sends the message without reopening a waiter you reopened yourself", async () => {
+    const booted = await boot();
+    const { blocker, waiter } = await doneChain(booted);
+    const { sent, autoStart } = watch(booted);
+    await post(booted, `/threads/${blocker}/reopen`, {});
+    await autoStart.settled();
+    await post(booted, `/threads/${waiter}/reopen`, {});
+    const ownReopen = docOf(booted, waiter).reopenRequestId;
+
+    await complete(booted, blocker);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    autoStart.stop();
+    expect(docOf(booted, waiter).reopenRequestId).toBe(ownReopen);
+    expect(sent[0]?.threadId).toBe(waiter);
+  });
+
+  it("forgets the mark when the blocker is dropped instead", async () => {
+    const booted = await boot();
+    const { blocker, waiter } = await doneChain(booted);
+    const { sent, autoStart } = watch(booted);
+    await post(booted, `/threads/${blocker}/reopen`, {});
+    await autoStart.settled();
+
+    const thread = booted.threads.projection().thread(blocker);
+    if (thread === undefined) throw new Error("no blocker");
+    await booted.server.harness.commit(async (tx) => {
+      (await tx.doc(ThreadDocs, blocker, thread.doc)).lifecycle = "dropped";
+    }, ctx);
+    await vi.waitFor(() => expect(docOf(booted, waiter).rebaseOn).toBeUndefined());
+    autoStart.stop();
+    expect(docOf(booted, waiter).lifecycle).toBe("completed");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("rebaseText", () => {
+  it("names each fixed blocker and how to merge it", () => {
+    const blocker = (title: string, branch?: string): Pick<ThreadDoc, "title" | "build"> =>
+      branch === undefined
+        ? { title }
+        : { title, build: { branch, worktree: "/w", startSha: "a" } };
+    expect(rebaseText([blocker("Tokens", "pi-canopy/tokens"), blocker("Icons")])).toBe(
+      '[Rebase on "Tokens" (pi-canopy/tokens), "Icons"\'s fix]\n\n' +
+        "A thread you build on was reopened and fixed. Merge its fix into your branch " +
+        "(git merge pi-canopy/tokens), check your work still passes, then finish as before.",
+    );
+  });
+});

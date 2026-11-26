@@ -167,6 +167,15 @@ export const ThreadDocSchema = z.object({
    */
   verdicts: z.array(VerdictSchema).optional(),
   /**
+   * Thread-structure FR-R3: a Done waiter whose blockers were reopened. It is reopened to merge
+   * their fix once every one is Done again. Absent: nothing to merge.
+   */
+  rebaseOn: z.array(z.string()).optional(),
+  /** FR-R3: the merge-the-fix message a reopened waiter gets next; cleared once it is sent. */
+  rebaseMessage: z
+    .strictObject({ requestId: z.string().min(1), text: z.string().min(1) })
+    .optional(),
+  /**
    * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
    * Discuss nodes. The whole doc is the HEAD's first entry.
    */

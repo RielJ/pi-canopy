@@ -20,6 +20,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import {
   cancelGroupInTx,
+  doneWaiters,
   reopenInTx,
   completeInTx,
   dropInTx,
@@ -220,6 +221,7 @@ export function createLifecycleService({
           parentId: parent.conversationId,
           parentThreadId: parent.id,
           known,
+          waiters: doneWaiters(projection.threads(), threadId),
         });
         // Thread-structure FR-R1: your Reopen takes the node over, so the parent's judging starts
         // again from zero. `thread` is live here; the reopen above read the same row.

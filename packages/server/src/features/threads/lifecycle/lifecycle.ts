@@ -366,6 +366,8 @@ export async function reopenInTx(
     readonly parentId: ConversationId;
     readonly parentThreadId: string;
     readonly known: Known;
+    /** Thread-structure FR-R3: the branch's Done waiters, from {@link doneWaiters}. */
+    readonly waiters?: readonly string[];
   },
 ): Promise<LifecycleOutcome> {
   const row = await readRow(tx, input.known, input.threadId);
@@ -401,7 +403,41 @@ export async function reopenInTx(
   if (parent?.pulledFrom?.includes(input.threadId) === true) {
     parent.pulledFrom = parent.pulledFrom.filter((id) => id !== input.threadId);
   }
+  await markWaitersInTx(tx, input.known, input.threadId, input.waiters ?? []);
   return { kind: "changed" };
+}
+
+/** FR-R3: each live Done waiter of the reopened `blockerId` waits for its fix. */
+async function markWaitersInTx(
+  tx: Tx,
+  known: Known,
+  blockerId: string,
+  waiters: readonly string[],
+): Promise<void> {
+  for (const id of waiters) {
+    const waiter = await readRow(tx, known, id);
+    if (waiter?.lifecycle !== "completed" || waiter.deletedAt !== undefined) continue;
+    if (waiter.rebaseOn?.includes(blockerId) === true) continue;
+    waiter.rebaseOn = [...(waiter.rebaseOn ?? []), blockerId];
+  }
+}
+
+/**
+ * Thread-structure FR-R3: the live Done threads that depend on `blockerId`. Reopening the blocker
+ * marks them, so they merge its fix once it is Done again.
+ */
+export function doneWaiters(
+  threads: readonly { readonly id: string; readonly doc: ThreadDoc }[],
+  blockerId: string,
+): readonly string[] {
+  return threads
+    .filter(
+      ({ doc }) =>
+        doc.lifecycle === "completed" &&
+        doc.deletedAt === undefined &&
+        doc.dependsOn.includes(blockerId),
+    )
+    .map(({ id }) => id);
 }
 
 export type LifecycleOutcome =
