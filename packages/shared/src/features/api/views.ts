@@ -132,6 +132,8 @@ export const RootSummarySchema = z.object({
   projectId: z.string().min(1).optional(),
   /** Present only on a feature root (FR-I6). */
   feature: FeatureRootViewSchema.optional(),
+  /** Present only when the root's HEAD is archived: the tree is put away, off All roots. */
+  archived: z.literal(true).optional(),
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 

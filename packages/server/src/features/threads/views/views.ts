@@ -298,6 +298,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
     ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
     ...withFeature(root.doc),
+    ...(root.doc.archived === true ? { archived: true } : {}),
   };
 }
 

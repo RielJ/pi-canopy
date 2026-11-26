@@ -43,6 +43,7 @@ import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
+import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
@@ -81,16 +82,10 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
   const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
-  // FR-I2: the Improve root is a chat space, never a graph. Its threads are no nodes and it is
-  // no entry in the root picker.
-  const graphRoots = useMemo(
-    () => roots.data?.filter((root) => root.system !== "improve"),
-    [roots.data],
-  );
-  const hiddenRoots = useMemo(
-    () => new Set(roots.data?.filter((root) => root.system === "improve").map((root) => root.id)),
-    [roots.data],
-  );
+  // FR-I2: the Improve root is a chat space, never a graph, and an archived tree is put away:
+  // neither is a picker entry or a tree on All roots. The open root always shows.
+  const graphRoots = useMemo(() => pickerRoots(roots.data), [roots.data]);
+  const hiddenRoots = useMemo(() => hiddenRootIds(roots.data, rootId), [roots.data, rootId]);
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&

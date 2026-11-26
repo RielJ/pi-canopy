@@ -526,7 +526,16 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       await wait();
       const roots = state.roots
         .filter((root) => inProject(query.projectId, root.id))
-        .map((root) => ({ ...root, projectId: root.projectId ?? projectOfRoot(root.id) }))
+        .map((root) => {
+          // The root's HEAD carries the archive flag, as on the server.
+          const head = state.threads.find((t) => t.id === root.id);
+          const { archived: _stale, ...rest } = root;
+          return {
+            ...rest,
+            projectId: root.projectId ?? projectOfRoot(root.id),
+            ...(head?.archived === true ? { archived: true as const } : {}),
+          };
+        })
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return { roots };
     }),

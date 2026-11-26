@@ -124,6 +124,24 @@ describe("projectId on rows (AC-P1)", () => {
       "400": undefined,
     });
     expect(listRoots(projection).find((root) => root.id === "400")).not.toHaveProperty("projectId");
+  });
+
+  it("flags a root whose HEAD is archived, and no other", () => {
+    const archived = fakeProjection([
+      fakeThread("500", { kind: "head", rootId: "500", parentId: null, repo: repo("/c") }),
+      fakeThread("600", {
+        kind: "head",
+        rootId: "600",
+        parentId: null,
+        repo: repo("/c"),
+        archived: true,
+      }),
+    ]);
+    const flags = listRoots(archived).map((root) => [root.id, root.archived]);
+    expect(flags.toSorted()).toEqual([
+      ["500", undefined],
+      ["600", true],
+    ]);
     const rows = listThreads(projection, {}, global);
     const row = (id: string) => rows.find((r) => r.id === id);
     expect(row("101")?.projectId).toBe("alpha");
