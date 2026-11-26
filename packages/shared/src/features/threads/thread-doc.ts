@@ -176,6 +176,13 @@ export const ThreadDocSchema = z.object({
     .strictObject({ requestId: z.string().min(1), text: z.string().min(1) })
     .optional(),
   /**
+   * FR-R4: the dropped waiter this fresh branch replaced, because merging its blocker's fix would
+   * have conflicted. A Next notice says so until the branch is Done.
+   */
+  replaces: z.string().min(1).optional(),
+  /** FR-R4: the fresh branch that replaced this dropped waiter; its row links there. */
+  replacedBy: z.string().min(1).optional(),
+  /**
    * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
    * Discuss nodes. The whole doc is the HEAD's first entry.
    */

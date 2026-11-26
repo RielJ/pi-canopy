@@ -379,7 +379,7 @@ function spawnGit(file: string): Git {
       execFile(file, [...args], { cwd }, (error, stdout, stderr) => {
         if (error === null) done({ kind: "ok", stdout });
         else if (typeof error.code === "number")
-          done({ kind: "exit", exitCode: error.code, stderr: stderr.trim() });
+          done({ kind: "exit", exitCode: error.code, stderr: stderr.trim(), stdout });
         else done({ kind: "failed", message: error.message });
       });
     });

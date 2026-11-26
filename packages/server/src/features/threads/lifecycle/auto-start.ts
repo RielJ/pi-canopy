@@ -26,7 +26,8 @@ import { threadAutoStart } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import { ThreadDocs } from "../thread-docs";
 import { nearestJudge } from "./judge";
-import { createRebaseStep } from "./rebase-cascade";
+import type { BranchService } from "../forks/branches";
+import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 
 /** The idempotency key shared by Start and auto-start. */
@@ -85,16 +86,30 @@ export function createAutoStart({
   send,
   log,
   context,
+  branches,
+  checkMerge,
 }: {
   harness: Harness;
   projection: ThreadProjection;
   send: StartSend;
   log: Logger;
   context: Context;
+  /** FR-R4's fresh branches for the reopen cascade (`rebase-cascade.ts`). */
+  branches?: Pick<BranchService, "addBranch"> | undefined;
+  /** FR-R4's conflict check; `mergeConflicts` by default. */
+  checkMerge?: CheckMerge | undefined;
 }): AutoStart {
   const inFlight = new Map<string, Promise<StartResult>>();
   const delivering = new Set<string>();
-  const rebase = createRebaseStep({ harness, projection, send, log, context });
+  const rebase = createRebaseStep({
+    harness,
+    projection,
+    send,
+    log,
+    context,
+    branches,
+    ...(checkMerge === undefined ? {} : { checkMerge }),
+  });
   let stopped = false;
   let pass: Promise<void> = Promise.resolve();
   let passQueued = false;

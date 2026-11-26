@@ -64,3 +64,43 @@ export async function isAncestor(input: {
   if (result.kind === "exit" && result.exitCode === 1) return false;
   return undefined;
 }
+
+export type MergeCheck =
+  | { readonly kind: "clean" }
+  | { readonly kind: "conflicts"; readonly paths: readonly string[] }
+  | { readonly kind: "failed"; readonly message: string };
+
+/**
+ * Whether merging `theirs` into `ours` would conflict, without touching a worktree or the index
+ * (`git merge-tree --write-tree`, git 2.38+; it writes only loose objects). `paths` lists each
+ * conflicting file once.
+ */
+export async function mergeConflicts(input: {
+  readonly repoPath: string;
+  readonly ours: string;
+  readonly theirs: string;
+  readonly context?: Context;
+}): Promise<MergeCheck> {
+  const args = [
+    "merge-tree",
+    "--write-tree",
+    "--name-only",
+    "--no-messages",
+    `refs/heads/${input.ours}`,
+    `refs/heads/${input.theirs}`,
+  ];
+  const result = await runGit({
+    cwd: input.repoPath,
+    args,
+    ...(input.context === undefined ? {} : { context: input.context }),
+  });
+  if (result.kind === "ok") return { kind: "clean" };
+  // A conflict exits 1 and prints the tree id, then the conflicting files. A bad ref also exits 1,
+  // with nothing on stdout.
+  const [tree, ...rest] = result.kind === "exit" ? result.stdout.split("\n") : [];
+  if (result.kind === "exit" && result.exitCode === 1 && /^[0-9a-f]{40,64}$/.test(tree ?? "")) {
+    const paths = rest.filter((line) => line.length > 0);
+    return { kind: "conflicts", paths: [...new Set(paths)] };
+  }
+  return { kind: "failed", message: describeFailure(args, result) };
+}

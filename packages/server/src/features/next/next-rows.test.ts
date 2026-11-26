@@ -181,6 +181,37 @@ describe("buildNextRows", () => {
     ]);
   });
 
+  it("notes a fresh branch that replaced a dropped waiter until it is Done (FR-R4)", () => {
+    const projection = projectionOf([
+      {
+        id: "201",
+        status: { kind: "dropped" },
+        lastActivityAt: 1,
+        doc: { title: "Waiter", lifecycle: "dropped", replacedBy: "202" },
+      },
+      {
+        id: "202",
+        status: { kind: "building" },
+        lastActivityAt: 2,
+        doc: { title: "Waiter", replaces: "201" },
+      },
+      {
+        id: "203",
+        status: { kind: "done" },
+        lastActivityAt: 3,
+        doc: { lifecycle: "completed", replaces: "201" },
+      },
+    ]);
+    const rows = buildNextRows(projection, NO_PLANS);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      group: "replaced",
+      threadId: "202",
+      meta: "Replaces Waiter: merging a fix into it conflicted",
+      replaced: { id: "201", title: "Waiter" },
+    });
+  });
+
   it("orders groups as W11.2 and oldest first within a group", () => {
     const projection = projectionOf([
       { id: "201", status: { kind: "ready" }, lastActivityAt: 1 },

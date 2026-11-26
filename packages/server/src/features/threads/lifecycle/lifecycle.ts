@@ -32,7 +32,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
   type PulledSummaryEntryData,
@@ -408,6 +408,63 @@ export async function reopenInTx(
 }
 
 /** FR-R3: each live Done waiter of the reopened `blockerId` waits for its fix. */
+/** The fields a fresh branch takes from the waiter it replaces (FR-R4, §11 Q3). */
+const ReplacedFieldsSchema = ThreadDocSchema.pick({
+  skills: true,
+  extensions: true,
+  askUser: true,
+  settings: true,
+  autoStart: true,
+});
+
+/**
+ * FR-R4: in one commit, the fresh branch `freshId` replaces the Done waiter `oldId`, whose merge of
+ * its blocker's fix would conflict. The old waiter is dropped and links to the fresh branch, which
+ * takes its run fields. Threads that depended on the old waiter (`dependents`) depend on the fresh
+ * branch instead, and the Done ones among them merge its fix once it is Done. Replay-safe.
+ */
+export async function replaceInTx(
+  tx: Tx,
+  input: {
+    readonly known: Known;
+    readonly oldId: string;
+    readonly freshId: string;
+    readonly reason: string;
+    readonly dependents: readonly string[];
+  },
+): Promise<LifecycleOutcome> {
+  const old = await readRow(tx, input.known, input.oldId);
+  const fresh = await readRow(tx, input.known, input.freshId);
+  if (old === undefined || fresh === undefined || old.deletedAt !== undefined) {
+    return { kind: "conflict", message: "No such thread" };
+  }
+  if (old.replacedBy === input.freshId) return { kind: "unchanged" };
+  if (old.lifecycle !== "completed") {
+    return { kind: "conflict", message: "Only a Done waiter is replaced" };
+  }
+  // A plain copy: `structuredClone` cannot copy the transaction's doc proxies.
+  const { skills, extensions, askUser, settings, autoStart } = old;
+  const copied = ReplacedFieldsSchema.parse(
+    JSON.parse(JSON.stringify({ skills, extensions, askUser, settings, autoStart })),
+  );
+  Object.assign(fresh, copied);
+  fresh.replaces = input.oldId;
+  old.lifecycle = "dropped";
+  old.dropReason = input.reason;
+  old.replacedBy = input.freshId;
+  delete old.rebaseOn;
+  delete old.rebaseMessage;
+  for (const id of input.dependents) {
+    const dependent = await readRow(tx, input.known, id);
+    if (dependent === undefined || !dependent.dependsOn.includes(input.oldId)) continue;
+    dependent.dependsOn = dependent.dependsOn.map((dep) =>
+      dep === input.oldId ? input.freshId : dep,
+    );
+  }
+  await markWaitersInTx(tx, input.known, input.freshId, input.dependents);
+  return { kind: "changed" };
+}
+
 async function markWaitersInTx(
   tx: Tx,
   known: Known,

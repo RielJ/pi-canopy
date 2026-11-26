@@ -36,6 +36,7 @@ export function forkGroupViews(
             ? []
             : [{ id: depId, title: dep.title }];
         }),
+        ...replacedByOf(projection, row.replacedBy),
       });
     }
     return {
@@ -48,6 +49,16 @@ export function forkGroupViews(
       ...splitView(group.split),
     };
   });
+}
+
+/** FR-R4: the live fresh branch that replaced a dropped branch, for the row's link. */
+function replacedByOf(
+  projection: Pick<ThreadProjection, "thread">,
+  id: string | undefined,
+): Pick<ForkBranchView, "replacedBy"> {
+  const fresh = id === undefined ? undefined : projection.thread(id)?.doc;
+  if (id === undefined || fresh === undefined || fresh.deletedAt !== undefined) return {};
+  return { replacedBy: { id, title: fresh.title } };
 }
 
 /** W10.4: the stored split state as the card shows it; nothing once the latest split succeeded. */

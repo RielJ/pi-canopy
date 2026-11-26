@@ -84,3 +84,38 @@ describe("forkGroupViews waitsOn (W10.5)", () => {
     });
   });
 });
+
+describe("forkGroupViews replacedBy (thread-structure FR-R4)", () => {
+  it("links a dropped branch to the live fresh branch that replaced it", () => {
+    const rows = [
+      row("1", { kind: "head", parentId: null, forkGroupId: null, title: "Root" }),
+      row("2", { title: "Waiter", lifecycle: "dropped", replacedBy: "3" }),
+      row("3", { title: "Waiter again", replaces: "2" }),
+      row("4", { title: "Other", lifecycle: "dropped", replacedBy: "5" }),
+      row("5", { title: "Gone", deletedAt: 1 }),
+    ];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const group: ForkGroup = {
+      id: "g1",
+      anchorEntryId: "10",
+      branchIds: ["2", "3", "4"],
+      state: "open",
+      createdAt: 0,
+    };
+    const views = forkGroupViews(
+      {
+        forkGroups: (id) => (id === "1" ? [group] : []),
+        thread: (id) => byId.get(id),
+        status: (id) => (byId.has(id) ? { kind: "ready" } : undefined),
+        runtime: () => IDLE_RUNTIME,
+      },
+      "1",
+    );
+    const replacedBy = (views[0]?.branches ?? []).map((branch) => [branch.id, branch.replacedBy]);
+    expect(replacedBy).toEqual([
+      ["2", { id: "3", title: "Waiter again" }],
+      ["3", undefined],
+      ["4", undefined],
+    ]);
+  });
+});

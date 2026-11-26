@@ -11,16 +11,22 @@
  *
  * The waiter merges the fix itself: a single-dependency branch is cut from its blocker once and is
  * never moved by the server (`ensureWorktree`).
+ *
+ * FR-R4: when merging a fix into the waiter's branch would conflict (`git merge-tree`), the waiter
+ * is not repaired in place. A fresh branch with its brief and dependencies is cut from the fixed
+ * blocker, and the old waiter is dropped with a link to it (`replaceInTx`).
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
+import { type MergeCheck, mergeConflicts } from "@/features/build/history";
+import type { BranchService } from "../forks/branches";
 import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { isBlockingDependency, isRetired } from "./derive-status";
-import { doneWaiters, reopenInTx } from "./lifecycle";
+import { doneWaiters, reopenInTx, replaceInTx } from "./lifecycle";
 
 type Projection = Pick<ThreadProjection, "thread" | "threads" | "forkGroup">;
 
@@ -31,6 +37,13 @@ type Send = (input: {
   readonly requestId: string;
   readonly text: string;
 }) => Promise<{ readonly kind: string }>;
+
+/** Whether merging branch `theirs` into `ours` conflicts; `mergeConflicts` in production. */
+export type CheckMerge = (input: {
+  readonly repoPath: string;
+  readonly ours: string;
+  readonly theirs: string;
+}) => Promise<MergeCheck>;
 
 /** Handles `thread`'s part of the cascade; true when it acted, so the pass skips the rest. */
 export type RebaseStep = (thread: ProjectedThread) => Promise<boolean>;
@@ -62,14 +75,92 @@ export function createRebaseStep({
   send,
   log,
   context,
+  branches,
+  checkMerge = (input) => mergeConflicts({ ...input, context }),
 }: {
   harness: Harness;
   projection: Projection;
   send: Send;
   log: Logger;
   context: Context;
+  /** Creates FR-R4's fresh branch; without it a conflicting waiter is reopened in place. */
+  branches?: Pick<BranchService, "addBranch"> | undefined;
+  checkMerge?: CheckMerge | undefined;
 }): RebaseStep {
   const known = (id: string) => projection.thread(id);
+
+  function parentOf(thread: ProjectedThread): ProjectedThread | undefined {
+    const { forkGroupId } = thread.doc;
+    const located = forkGroupId === null ? undefined : projection.forkGroup(forkGroupId);
+    return located === undefined ? undefined : projection.thread(located.parentId);
+  }
+
+  /** FR-R4: the files a merge of the blockers' fixes into the waiter's branch would conflict on. */
+  async function conflictsOf(
+    thread: ProjectedThread,
+    blockers: readonly ProjectedThread[],
+  ): Promise<readonly string[]> {
+    const repoPath = projection.thread(thread.doc.rootId)?.doc.repo?.path;
+    const ours = thread.doc.build?.branch;
+    if (repoPath === undefined || ours === undefined) return [];
+    const paths: string[] = [];
+    for (const blocker of blockers) {
+      const theirs = blocker.doc.build?.branch;
+      if (theirs === undefined) continue;
+      const check = await checkMerge({ repoPath, ours, theirs });
+      if (check.kind === "conflicts") paths.push(...check.paths);
+      if (check.kind === "failed") {
+        log.warn({ threadId: thread.id, message: check.message }, "rebase check failed");
+      }
+    }
+    return [...new Set(paths)];
+  }
+
+  /** FR-R4: a fresh branch replaces the waiter; false when it could not be created. */
+  async function replace(
+    thread: ProjectedThread,
+    fixes: string,
+    paths: readonly string[],
+  ): Promise<boolean> {
+    const parent = parentOf(thread);
+    if (branches === undefined || parent === undefined) return false;
+    const { doc } = thread;
+    const created = await branches.addBranch({
+      parentId: parent.id,
+      requestId: `replace:${thread.id}:${fixes}`,
+      title: doc.title,
+      brief: doc.brief ?? doc.title,
+      mode: "build",
+      dependsOn: doc.dependsOn.filter((id) => {
+        const dep = projection.thread(id);
+        return dep !== undefined && !isRetired(dep.doc);
+      }),
+      ...(doc.tags === undefined ? {} : { tags: doc.tags }),
+      ...(doc.planId === undefined ? {} : { planId: doc.planId }),
+    });
+    if (created.kind !== "created" && created.kind !== "existing") {
+      log.warn({ threadId: thread.id, result: created }, "rebase replacement not created");
+      return false;
+    }
+    const dependents = projection
+      .threads()
+      .filter((other) => other.doc.dependsOn.includes(thread.id) && !isRetired(other.doc))
+      .map((other) => other.id);
+    await harness.commit(async (tx) => {
+      await replaceInTx(tx, {
+        known,
+        oldId: thread.id,
+        freshId: created.threadId,
+        reason: `Merging the fix conflicted on ${paths.join(", ")}; replaced by a fresh branch`,
+        dependents,
+      });
+    }, context);
+    log.warn(
+      { threadId: thread.id, freshId: created.threadId, paths },
+      "rebase conflicted; waiter replaced by a fresh branch",
+    );
+    return true;
+  }
 
   async function clear(thread: ProjectedThread): Promise<void> {
     await harness.commit(async (tx) => {
@@ -96,12 +187,12 @@ export function createRebaseStep({
 
   /** Reopens a Done waiter whose blockers are all Done, and stores its message. */
   async function reopen(thread: ProjectedThread, blockers: readonly ProjectedThread[]) {
-    const fixes = blockers.map((blocker) => blocker.doc.reopenRequestId ?? blocker.id);
-    const requestId = `rebase:${thread.id}:${fixes.join(",")}`;
+    const fixes = blockers.map((blocker) => blocker.doc.reopenRequestId ?? blocker.id).join(",");
+    const paths = await conflictsOf(thread, blockers);
+    if (paths.length > 0 && (await replace(thread, fixes, paths))) return;
+    const requestId = `rebase:${thread.id}:${fixes}`;
     const text = rebaseText(blockers.map((blocker) => blocker.doc));
-    const located =
-      thread.doc.forkGroupId === null ? undefined : projection.forkGroup(thread.doc.forkGroupId);
-    const parent = located === undefined ? undefined : projection.thread(located.parentId);
+    const parent = parentOf(thread);
     await harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
       if (row.lifecycle === "completed") {

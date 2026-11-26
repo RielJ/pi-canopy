@@ -128,7 +128,7 @@ export type RunsFeatureOptions = {
    * from `routes` on. The global Needs-you mode is its option.
    */
   readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
-    Partial<Pick<ThreadsFeature, "routeQuestion">>;
+    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -574,6 +574,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         projection,
         log,
         context,
+        branches: options.threads.branches?.(),
         send: async ({ threadId, mode, requestId, text }) => {
           const refused = await refusal(threadId);
           if (refused !== undefined) return refused;

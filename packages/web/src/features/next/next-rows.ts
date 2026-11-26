@@ -7,6 +7,7 @@ const NEXT_GROUP_LABEL = {
   "behind-dep": "Behind dep",
   plan: "Plan to review",
   ready: "Ready",
+  replaced: "Replaced after a conflict",
 } as const satisfies Record<NextGroup, string>;
 
 export interface NextSection {

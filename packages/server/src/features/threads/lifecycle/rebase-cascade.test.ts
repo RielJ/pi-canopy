@@ -8,6 +8,7 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThreadDocs } from "../thread-docs";
+import type { MergeCheck } from "@/features/build/history";
 import { createAutoStart, type StartSend } from "./auto-start";
 import { type Booted, complete, headLedTesting } from "./head-led-testing";
 import { rebaseText } from "./rebase-cascade";
@@ -20,9 +21,11 @@ afterEach(tearDown);
 
 type Sent = Parameters<StartSend>[0];
 
-function watch(booted: Booted) {
+function watch(booted: Booted, conflict?: MergeCheck) {
   const sent: Sent[] = [];
   const autoStart = createAutoStart({
+    branches: booted.threads.branches(),
+    checkMerge: async () => conflict ?? { kind: "clean" },
     harness: booted.server.harness,
     projection: booted.threads.projection(),
     send: async (input) => {
@@ -112,6 +115,74 @@ describe("reopen cascade (thread-structure FR-R3, AC-B6)", () => {
     autoStart.stop();
     expect(docOf(booted, waiter).lifecycle).toBe("completed");
     expect(sent).toEqual([]);
+  });
+});
+
+describe("fresh branch on a rebase conflict (thread-structure FR-R4, AC-B6)", () => {
+  /** Gives the root a repo and both threads a build branch, so the conflict check runs. */
+  async function withBranches(booted: Booted, ids: readonly string[]) {
+    const rootId = docOf(booted, ids[0] ?? "").rootId;
+    await booted.server.harness.commit(async (tx) => {
+      const root = await tx.doc(ThreadDocs, rootId, docOf(booted, rootId));
+      root.repo = { path: "/repo", baseBranch: "main", baseSha: "a".repeat(40) };
+      for (const id of ids) {
+        const doc = await tx.doc(ThreadDocs, id, docOf(booted, id));
+        doc.build = { branch: `pi-canopy/${id}`, worktree: `/w/${id}`, startSha: "a".repeat(40) };
+      }
+    }, ctx);
+  }
+
+  it("drops the waiter and starts a fresh branch with its brief and dependencies", async () => {
+    const booted = await boot();
+    const { area, blocker, waiter } = await doneChain(booted);
+    const later = await addSibling(booted, area, "Later", { dependsOn: [waiter] });
+    await complete(booted, later);
+    await withBranches(booted, [blocker, waiter]);
+    await booted.server.harness.commit(async (tx) => {
+      const doc = await tx.doc(ThreadDocs, waiter, docOf(booted, waiter));
+      doc.brief = "Wire the waiter.";
+      doc.skills = { picked: ["design"], runFirst: [] };
+    }, ctx);
+    const { sent, autoStart } = watch(booted, { kind: "conflicts", paths: ["src/a.ts"] });
+
+    await post(booted, `/threads/${blocker}/reopen`, {});
+    await autoStart.settled();
+    await complete(booted, blocker);
+    await vi.waitFor(() => expect(docOf(booted, waiter).lifecycle).toBe("dropped"), 5000);
+    await autoStart.settled();
+    autoStart.stop();
+
+    const old = docOf(booted, waiter);
+    const freshId = old.replacedBy;
+    if (freshId === undefined) throw new Error("no replacement");
+    expect(old.dropReason).toContain("src/a.ts");
+    expect(old.rebaseOn).toBeUndefined();
+    const fresh = docOf(booted, freshId);
+    expect(fresh).toMatchObject({
+      title: "Waiter",
+      brief: "Wire the waiter.",
+      mode: "build",
+      dependsOn: [blocker],
+      replaces: waiter,
+      skills: { picked: ["design"], runFirst: [] },
+    });
+    // A thread built on the old waiter now waits on the fresh branch, and merges it once Done.
+    expect(docOf(booted, later)).toMatchObject({ dependsOn: [freshId], rebaseOn: [freshId] });
+    expect(sent.some((input) => input.threadId === waiter)).toBe(false);
+  });
+
+  it("reopens the waiter in place when the merge is clean", async () => {
+    const booted = await boot();
+    const { blocker, waiter } = await doneChain(booted);
+    await withBranches(booted, [blocker, waiter]);
+    const { sent, autoStart } = watch(booted, { kind: "clean" });
+    await post(booted, `/threads/${blocker}/reopen`, {});
+    await autoStart.settled();
+    await complete(booted, blocker);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    autoStart.stop();
+    expect(docOf(booted, waiter).replacedBy).toBeUndefined();
+    expect(docOf(booted, waiter).lifecycle).toBe("active");
   });
 });
 

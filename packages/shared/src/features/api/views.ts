@@ -277,6 +277,11 @@ export const ForkBranchViewSchema = z.object({
   pulled: z.boolean(),
   /** The branch's dependencies with their titles, in `dependsOn` order: "Waits on: A, B" (W10.5). */
   waitsOn: z.array(ThreadRefSchema),
+  /**
+   * Thread-structure FR-R4: the fresh branch that replaced this dropped branch after its rebase
+   * conflicted. The row links to it.
+   */
+  replacedBy: ThreadRefSchema.optional(),
 });
 export type ForkBranchView = z.infer<typeof ForkBranchViewSchema>;
 
@@ -343,7 +348,14 @@ export type TrackerRow = z.infer<typeof TrackerRowSchema>;
 // ---- W11.2 next ----
 
 /** Next groups in display order (W11.2). */
-export const NEXT_GROUPS = ["needs-you", "failed", "behind-dep", "plan", "ready"] as const;
+export const NEXT_GROUPS = [
+  "needs-you",
+  "failed",
+  "behind-dep",
+  "plan",
+  "ready",
+  "replaced",
+] as const;
 export const NextGroupSchema = z.enum(NEXT_GROUPS);
 export type NextGroup = z.infer<typeof NextGroupSchema>;
 
@@ -367,6 +379,9 @@ const NextRowBase = z.object({
  * - `plan`: "Plan: N branches". The row opens the chat at the plan card (`toolCallId`).
  * - `ready`: the brief's first line, or "". Ready threads with `autoStart` are not listed. The row
  *   has Start (`POST /threads/:id/start`).
+ * - `replaced`: a notice (thread-structure FR-R4, §11 Q3) on a fresh branch that replaced the
+ *   dropped waiter in `replaced`, because merging its blocker's fix conflicted. Listed until the
+ *   fresh branch is Done.
  */
 export const NextRowSchema = z.discriminatedUnion("group", [
   NextRowBase.extend({ group: z.literal("needs-you") }),
@@ -382,6 +397,10 @@ export const NextRowSchema = z.discriminatedUnion("group", [
     branchCount: z.int().min(1),
   }),
   NextRowBase.extend({ group: z.literal("ready") }),
+  NextRowBase.extend({
+    group: z.literal("replaced"),
+    replaced: z.object({ id: z.string().min(1), shortId: ShortIdSchema, title: z.string() }),
+  }),
 ]);
 export type NextRow = z.infer<typeof NextRowSchema>;
 

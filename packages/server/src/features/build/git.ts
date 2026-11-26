@@ -25,7 +25,13 @@ const SAFE_FLAGS: readonly string[] = [
 
 export type GitResult =
   | { readonly kind: "ok"; readonly stdout: string }
-  | { readonly kind: "exit"; readonly exitCode: number; readonly stderr: string }
+  | {
+      readonly kind: "exit";
+      readonly exitCode: number;
+      readonly stderr: string;
+      /** What git printed before exiting; `git merge-tree` lists conflicts here with exit 1. */
+      readonly stdout: string;
+    }
   | { readonly kind: "failed"; readonly message: string };
 
 /** Run `git <args>` in `cwd`. `env` adds variables on top of the scrubbed environment. */
@@ -53,7 +59,7 @@ export function runGit(input: {
       (error, stdout, stderr) => {
         if (error === null) resolve({ kind: "ok", stdout });
         else if (typeof error.code === "number")
-          resolve({ kind: "exit", exitCode: error.code, stderr: stderr.trim() });
+          resolve({ kind: "exit", exitCode: error.code, stderr: stderr.trim(), stdout });
         else resolve({ kind: "failed", message: error.message });
       },
     );

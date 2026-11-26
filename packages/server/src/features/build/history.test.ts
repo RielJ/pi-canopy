@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isCommitSha } from "@/lib/git/commit-sha";
-import { buildDiff, isAncestor } from "./history";
+import { buildDiff, isAncestor, mergeConflicts } from "./history";
 import { createFixture, tempDir, type Fixture } from "./testing/git-fixture";
 
 let root: string;
@@ -66,5 +66,37 @@ describe("isAncestor", () => {
     expect(
       await isAncestor({ repoPath: repo.path, ancestor: later, descendant: sha(baseSha) }),
     ).toBe(false);
+  });
+});
+
+describe("mergeConflicts (thread-structure FR-R4)", () => {
+  function branchWith(name: string, from: string, file: string, text: string) {
+    repo.git("switch", "--quiet", "-c", name, from);
+    return repo.write(file, text).then(() => {
+      repo.commit(name);
+      repo.git("switch", "--quiet", "main");
+    });
+  }
+
+  it("is clean when the branches touch different files", async () => {
+    await branchWith("ours", "main", "a.txt", "a\n");
+    await branchWith("theirs", "main", "b.txt", "b\n");
+    expect(await mergeConflicts({ repoPath: repo.path, ours: "ours", theirs: "theirs" })).toEqual({
+      kind: "clean",
+    });
+  });
+
+  it("names each conflicting file once", async () => {
+    await branchWith("ours", "main", "shared.txt", "ours\n");
+    await branchWith("theirs", "main", "shared.txt", "theirs\n");
+    expect(await mergeConflicts({ repoPath: repo.path, ours: "ours", theirs: "theirs" })).toEqual({
+      kind: "conflicts",
+      paths: ["shared.txt"],
+    });
+  });
+
+  it("fails on an unknown branch", async () => {
+    const result = await mergeConflicts({ repoPath: repo.path, ours: "main", theirs: "nope" });
+    expect(result.kind).toBe("failed");
   });
 });

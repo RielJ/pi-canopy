@@ -3,7 +3,8 @@
  * passes the needs-you meta lines it loaded (they come from transcripts and the build conflicts).
  *
  * A row per live, unarchived thread that is `Needs you`, `Failed`, `Behind dep`, or `Ready`
- * without `autoStart`, plus one per pending plan whose thread is live and unarchived. Archive hides
+ * without `autoStart`, plus a `replaced` notice per fresh branch that is not Done (FR-R4), plus one
+ * per pending plan whose thread is live and unarchived. Archive hides
  * a thread and its subtree (spec §3), so a thread under an archived ancestor gets no row.
  */
 import type { ThreadProjection, ProjectedThread } from "@/features/threads/views/projection";
@@ -70,6 +71,18 @@ function movedDependency(
   return moved[0] ?? deps[0];
 }
 
+/** FR-R4: the dropped waiter a not-yet-Done fresh branch replaced; its notice row names it. */
+function replacedRow(
+  projection: NextProjection,
+  thread: ProjectedThread,
+): ProjectedThread | undefined {
+  const { replaces, lifecycle } = thread.doc;
+  if (replaces === undefined || lifecycle === "completed" || lifecycle === "dropped")
+    return undefined;
+  const old = projection.thread(replaces);
+  return old === undefined || old.doc.deletedAt !== undefined ? undefined : old;
+}
+
 /** W11.2 rows for the scope in `options` (or every root), sorted with `sortNextRows`. */
 export function buildNextRows(
   projection: NextProjection,
@@ -115,6 +128,18 @@ export function buildNextRows(
         break;
       default:
         break;
+    }
+    const replaced = replacedRow(projection, thread);
+    if (replaced !== undefined) {
+      rows.push({
+        ...base(thread, `Replaces ${replaced.doc.title}: merging a fix into it conflicted`),
+        group: "replaced",
+        replaced: {
+          id: replaced.id,
+          shortId: shortIdOf(short, replaced.id),
+          title: replaced.doc.title,
+        },
+      });
     }
   }
 

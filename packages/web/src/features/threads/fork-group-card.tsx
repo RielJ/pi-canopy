@@ -451,6 +451,7 @@ function BranchRow({
           {meta}
         </p>
       )}
+      <ReplacedByLine branch={branch} rootId={rootId} />
       {summary === undefined || summary === "" ? null : (
         <details className="group text-sm">
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden [@media(hover:hover)]:hover:text-foreground">
@@ -466,5 +467,23 @@ function BranchRow({
         </details>
       )}
     </li>
+  );
+}
+
+/** Thread-structure FR-R4: a dropped branch whose rebase conflicted links to its replacement. */
+function ReplacedByLine({ branch, rootId }: { branch: ForkBranchView; rootId: string }) {
+  if (branch.replacedBy === undefined) return null;
+  return (
+    <p data-branch-replaced className="text-xs leading-relaxed text-muted-foreground">
+      Replaced by{" "}
+      <Link
+        from="/p/$projectId"
+        to="/p/$projectId/r/$rootId/t/$threadId"
+        params={{ rootId, threadId: branch.replacedBy.id }}
+        className="font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 [overflow-wrap:anywhere]"
+      >
+        {branch.replacedBy.title}
+      </Link>
+    </p>
   );
 }

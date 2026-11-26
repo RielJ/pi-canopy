@@ -74,6 +74,29 @@ describe("ForkGroupCard", () => {
     expect(screen.queryByText(/Waits on/)).toBeNull();
   });
 
+  it("links a dropped branch to the fresh branch that replaced it (FR-R4)", async () => {
+    const group = forkGroup({
+      id: "gr",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", {
+          title: "Wire the API",
+          status: { kind: "dropped" },
+          replacedBy: { id: "b2", title: "Wire the API again" },
+        }),
+        forkBranch("b2", { title: "Wire the API again" }),
+      ],
+    });
+    await renderInRouter(card(group));
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[0]!).getByText(/Replaced by/)).toBeVisible();
+    expect(within(rows[0]!).getByRole("link", { name: "Wire the API again" })).toHaveAttribute(
+      "href",
+      testThreadHref("root-1", "b2"),
+    );
+    expect(within(rows[1]!).queryByText(/Replaced by/)).toBeNull();
+  });
+
   it("renders Waits on from waitsOn, in order, and a closed Summary from summary", async () => {
     const group = forkGroup({
       id: "gw",
