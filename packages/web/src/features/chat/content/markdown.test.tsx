@@ -177,4 +177,14 @@ describe("Markdown copy and download (W10 item 8)", () => {
     expect(screen.getByRole("button", { name: "Copy image" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download image" })).toBeInTheDocument();
   });
+
+  it("opens a Markdown image full size on click", async () => {
+    render(<Markdown text={"![chart](https://example.com/chart.png)"} />);
+    await userEvent.click(screen.getByRole("button", { name: "Open chart full size" }));
+    const dialog = await screen.findByRole("dialog", { name: "chart" });
+    expect(within(dialog).getByRole("img", { name: "chart" })).toHaveAttribute(
+      "src",
+      "https://example.com/chart.png",
+    );
+  });
 });

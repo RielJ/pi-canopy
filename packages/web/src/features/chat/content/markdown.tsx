@@ -1,5 +1,6 @@
 import { FileLink } from "@/features/files/file-link";
 import { ImageActions } from "@/features/files/image-actions";
+import { ImageZoom } from "@/features/files/image-zoom";
 import { parseFileRef } from "@/features/files/parse-file-ref";
 import { ThreadLink } from "@/features/thread-links/thread-link";
 import { parseThreadLinkTarget } from "@/features/thread-links/thread-link-target";
@@ -71,17 +72,26 @@ function TypedTextLink(props: ComponentProps<typeof DefaultLink>) {
 const DefaultImage = defaultComponents.img;
 
 /**
- * A Markdown image with Copy image and Download over its corner (W10 item 8). Spans, not divs: the
- * image sits inside a paragraph. A half-streamed image keeps streamdown's placeholder.
+ * A Markdown image with Copy image and Download over its corner (W10 item 8); a click opens it full
+ * size. Spans, not divs: the image sits inside a paragraph (the trigger is a button, which may).
+ * A half-streamed image keeps streamdown's placeholder.
  */
 function MarkdownImage(props: ComponentProps<typeof DefaultImage>) {
   const { src, alt } = props;
   if (typeof src !== "string" || src === "" || src.startsWith("streamdown:")) {
     return <DefaultImage {...props} />;
   }
+  const name = alt === undefined || alt.trim() === "" ? "Image" : alt;
   return (
     <span className="group/image relative my-2 inline-block max-w-full align-top">
-      <img src={src} alt={alt ?? ""} loading="lazy" className="max-w-full rounded-md" />
+      <ImageZoom
+        src={src}
+        name={name}
+        index={1}
+        triggerClassName="block max-w-full cursor-zoom-in rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <img src={src} alt={alt ?? ""} loading="lazy" className="max-w-full rounded-md" />
+      </ImageZoom>
       <ImageActions
         src={src}
         index={1}

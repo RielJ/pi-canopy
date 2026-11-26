@@ -196,6 +196,15 @@ describe("composer images", () => {
     expect(within(thumbs).getByRole("img", { name: "picked.png" })).toBeInTheDocument();
   });
 
+  it("opens an attached image full size before it is sent", async () => {
+    const user = userEvent.setup();
+    await openThread();
+    await user.upload(screen.getByLabelText("Image files"), png("picked.png"));
+    await user.click(await screen.findByRole("button", { name: "Open picked.png full size" }));
+    const dialog = await screen.findByRole("dialog", { name: "picked.png" });
+    expect(within(dialog).getByRole("img", { name: "picked.png" })).toBeInTheDocument();
+  });
+
   it("adds images dropped anywhere on the chat", async () => {
     await openThread();
     const dataTransfer = fileTransfer([png("dropped.png")]);

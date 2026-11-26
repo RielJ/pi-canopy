@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { ImageZoom } from "@/features/files/image-zoom";
 import type { ThreadState } from "@/features/sync/thread-store";
 import { liveOf } from "@/features/sync/thread-view";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
@@ -372,13 +373,21 @@ function Composer({
         )}
         {draft.attachments.length === 0 ? null : (
           <ul className="flex flex-wrap gap-2" aria-label="Attached images">
-            {draft.attachments.map((attachment) => (
+            {draft.attachments.map((attachment, index) => (
               <li key={attachment.id} className="relative">
-                <img
+                <ImageZoom
                   src={attachment.previewUrl}
-                  alt={attachment.name}
-                  className="size-16 rounded-lg border object-cover"
-                />
+                  name={attachment.name}
+                  mimeType={attachment.mimeType}
+                  index={index + 1}
+                  triggerClassName="block cursor-zoom-in rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <img
+                    src={attachment.previewUrl}
+                    alt={attachment.name}
+                    className="size-16 rounded-lg border object-cover"
+                  />
+                </ImageZoom>
                 <Button
                   type="button"
                   variant="secondary"
