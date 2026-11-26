@@ -7,6 +7,7 @@ import { cardFacts } from "./card-facts";
 import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
+import { NodeMenu } from "./node-menu";
 import { ThreadCard } from "./thread-card";
 
 /** React Flow node: carries no data; the card reads its own thread from the graph store by id. */
@@ -16,7 +17,7 @@ export type ThreadFlowNode = Node<Record<string, never>, "thread">;
 const HANDLE_CLASS = "!pointer-events-none !opacity-0";
 
 export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
-  const { graph, view, highlight, open, actions, move } = useGraphContext();
+  const { graph, view, highlight, open, href, move } = useGraphContext();
   const node = useGraphNode(graph, id);
   const filter = useStore(view, (s) => s.filter);
   const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
@@ -57,21 +58,22 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         isConnectable={false}
         className={HANDLE_CLASS}
       />
-      <ThreadCard
-        node={node}
-        task={task}
-        waitingOn={waitingOn}
-        wait={waitTotal === 0 ? undefined : { settled: waitSettled, total: waitTotal }}
-        needsYou={needsYou}
-        emphasis={emphasis}
-        tabbable={active}
-        focused={focused}
-        buttonRef={buttonRef}
-        onOpen={() => open(id)}
-        onActions={() => actions(id)}
-        onKeyDown={onKeyDown}
-        onHighlight={(on) => highlight(on ? id : null)}
-      />
+      <NodeMenu node={node} onOpen={() => open(id)} href={() => href(id)}>
+        <ThreadCard
+          node={node}
+          task={task}
+          waitingOn={waitingOn}
+          wait={waitTotal === 0 ? undefined : { settled: waitSettled, total: waitTotal }}
+          needsYou={needsYou}
+          emphasis={emphasis}
+          tabbable={active}
+          focused={focused}
+          buttonRef={buttonRef}
+          onOpen={() => open(id)}
+          onKeyDown={onKeyDown}
+          onHighlight={(on) => highlight(on ? id : null)}
+        />
+      </NodeMenu>
       <Handle
         type="source"
         position={Position.Bottom}

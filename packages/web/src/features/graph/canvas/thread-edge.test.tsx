@@ -27,7 +27,7 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
     view,
     highlight() {},
     open() {},
-    actions() {},
+    href: () => undefined,
     move() {},
   };
   const { container } = render(

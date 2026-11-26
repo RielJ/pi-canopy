@@ -38,7 +38,7 @@ export type ThreadActionTarget = Pick<
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
 
 /** A branch that has not settled can be completed or dropped (W6). */
-function isOpenBranch(thread: ThreadActionTarget): boolean {
+export function isOpenBranch(thread: Pick<ThreadActionTarget, "kind" | "status">): boolean {
   return thread.kind !== "head" && !SETTLED.has(thread.status.kind);
 }
 

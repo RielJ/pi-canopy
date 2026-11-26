@@ -82,7 +82,6 @@ function colourClasses(): Set<string> {
           emphasis={emphasis}
           tabbable
           onOpen={() => {}}
-          onActions={() => {}}
           onKeyDown={() => {}}
           onHighlight={() => {}}
         />,

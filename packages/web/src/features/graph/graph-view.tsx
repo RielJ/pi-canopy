@@ -1,6 +1,6 @@
 import "@xyflow/react/dist/style.css";
 import "./graph.css";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   Background,
   Controls,
@@ -63,18 +63,23 @@ export type GraphViewProps = {
   rootId?: string;
   /** The route's search params: thread filter, view and focus (W8). */
   search?: GraphSearch;
-  /** Right-click (or the context-menu key) on a card. Thread actions menu, filled in by M2. */
-  onThreadActions?: (threadId: string) => void;
 };
 
 /** The graph page (spec §6.7, W8): the toolbar over one root's graph, or all roots. */
-export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewProps) {
+export function GraphView({ rootId, search = {} }: GraphViewProps) {
   const navigate = useNavigate();
   const graph = useGraphSubscription(rootId);
   const roots = useRoots();
   // Tracker FR-G2: cards read their task's kind and "unblocks N" from the live task list, through
   // one `tasks` topic subscription for the whole page.
-  const cardTasks = useCardTasks(useActiveProject().projectId);
+  const { projectId } = useActiveProject();
+  const cardTasks = useCardTasks(projectId);
+  const router = useRouter();
+  const threadHref = (node: { id: string; rootId: string }) =>
+    router.buildLocation({
+      to: "/p/$projectId/r/$rootId/t/$threadId",
+      params: { projectId, rootId: node.rootId, threadId: node.id },
+    }).href;
   const headTitle = useGraphState(graph, (s) =>
     rootId === undefined ? undefined : s.nodes.get(rootId)?.title,
   );
@@ -185,7 +190,7 @@ export function GraphView({ rootId, search = {}, onThreadActions }: GraphViewPro
                   params: { rootId: node.rootId, threadId: node.id },
                 })
               }
-              onThreadActions={onThreadActions}
+              threadHref={threadHref}
             />
           </CardTasksContext>
         )}
@@ -213,7 +218,7 @@ export function GraphCanvas({
   focus,
   onClearFocus,
   onOpenThread,
-  onThreadActions,
+  threadHref,
 }: {
   graph: GraphSync;
   /** Dims the cards that don't match; "Hide settled" also removes settled threads (W8). */
@@ -227,7 +232,8 @@ export function GraphCanvas({
   focus?: string;
   onClearFocus?: () => void;
   onOpenThread(node: { id: string; rootId: string }): void;
-  onThreadActions?: (threadId: string) => void;
+  /** A thread chat's path, for a card menu's Copy link. */
+  threadHref(node: { id: string; rootId: string }): string;
 }) {
   const loaded = useGraphState(graph, (s) => s.loaded);
   const error = useGraphState(graph, (s) => s.error);
@@ -306,7 +312,7 @@ export function GraphCanvas({
         focus={focus}
         onClearFocus={onClearFocus}
         onOpenThread={onOpenThread}
-        onThreadActions={onThreadActions}
+        threadHref={threadHref}
       />
     </ReactFlowProvider>
   );
@@ -319,7 +325,7 @@ function Canvas({
   focus,
   onClearFocus,
   onOpenThread,
-  onThreadActions,
+  threadHref,
 }: {
   graph: GraphSync;
   layout: Layout;
@@ -327,7 +333,7 @@ function Canvas({
   focus: string | undefined;
   onClearFocus: (() => void) | undefined;
   onOpenThread(node: { id: string; rootId: string }): void;
-  onThreadActions?: (threadId: string) => void;
+  threadHref(node: { id: string; rootId: string }): string;
 }) {
   const flow = useReactFlow<ThreadFlowNode, ThreadFlowEdge>();
   const [view] = useState(() => {
@@ -361,9 +367,9 @@ function Canvas({
   useFocusCamera({ focus, lineage: focusLineage, positions: layout.positions });
 
   // Latest props for the stable context callbacks below.
-  const latest = useRef({ layout, onOpenThread, onThreadActions, flow });
+  const latest = useRef({ layout, onOpenThread, threadHref, flow });
   useEffect(() => {
-    latest.current = { layout, onOpenThread, onThreadActions, flow };
+    latest.current = { layout, onOpenThread, threadHref, flow };
   });
 
   const nodes = useMemo(
@@ -406,8 +412,9 @@ function Canvas({
         const node = graph.store.getState().nodes.get(threadId);
         if (node !== undefined) latest.current.onOpenThread(node);
       },
-      actions(threadId) {
-        latest.current.onThreadActions?.(threadId);
+      href(threadId) {
+        const node = graph.store.getState().nodes.get(threadId);
+        return node === undefined ? undefined : latest.current.threadHref(node);
       },
       move(threadId: string, direction: Direction) {
         const { layout: current, flow: instance } = latest.current;

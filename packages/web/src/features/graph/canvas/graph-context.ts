@@ -37,7 +37,8 @@ export type GraphContextValue = {
   readonly view: StoreApi<GraphViewState>;
   highlight(threadId: string | null): void;
   open(threadId: string): void;
-  actions(threadId: string): void;
+  /** The thread chat's path, for Copy link; undefined once the thread is gone. */
+  href(threadId: string): string | undefined;
   move(threadId: string, direction: Direction): void;
 };
 

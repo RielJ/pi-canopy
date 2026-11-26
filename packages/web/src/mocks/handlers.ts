@@ -407,6 +407,20 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         .forEach((s) => s.send(message)),
   });
 
+  // The server derives Archived ahead of every other status; unarchiving derives the old one
+  // again. The mock keeps the status it had, keyed by thread, to give it back.
+  const statusBeforeArchive = new Map<string, ChatListItem["status"]>();
+  const withArchiveStatus = (before: ChatListItem, after: ChatListItem): ChatListItem => {
+    if (after.archived === before.archived) return after;
+    if (after.archived) {
+      statusBeforeArchive.set(after.id, before.status);
+      return { ...after, status: { kind: "archived" } };
+    }
+    const status = statusBeforeArchive.get(after.id) ?? { kind: "idle" };
+    statusBeforeArchive.delete(after.id);
+    return { ...after, status };
+  };
+
   const handlers: AnyHandler[] = [
     // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.
     sync.addEventListener("connection", ({ client }) => {
@@ -765,14 +779,19 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         if (rejected !== null) return mockError({ status: 400, ...rejected });
       }
       state.patches.push({ ...body, threadId });
-      const updated = patchThread(current, body);
+      const updated = withArchiveStatus(current, patchThread(current, body));
       state.threads = state.threads.map((t) => (t.id === threadId ? updated : t));
       if (body.dependsOn !== undefined) {
         const patch = dependsOnGraphPatch(state.threads, updated);
         state.sockets.forEach((socket) => socket.send(patch));
       }
       // The server diffs its graph after every write, so a rename reaches the graph topic too.
-      if (updated.mode !== current.mode || body.tags !== undefined || body.title !== undefined) {
+      if (
+        updated.mode !== current.mode ||
+        body.tags !== undefined ||
+        body.title !== undefined ||
+        updated.archived !== current.archived
+      ) {
         pushRootGraph(updated.rootId);
       }
       return { thread: updated };

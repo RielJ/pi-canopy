@@ -1,6 +1,6 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import type { KeyboardEvent, MouseEvent, Ref } from "react";
+import type { KeyboardEvent, Ref } from "react";
 import { statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
@@ -156,7 +156,6 @@ export function ThreadCard({
   focused = false,
   buttonRef,
   onOpen,
-  onActions,
   onKeyDown,
   onHighlight,
 }: {
@@ -175,17 +174,12 @@ export function ThreadCard({
   focused?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   onOpen(): void;
-  onActions(): void;
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void;
   onHighlight(on: boolean): void;
 }) {
   const unblocks = unblocksCount(node, task);
   const tone = cardTone(node.status);
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
-  const onContextMenu = (event: MouseEvent) => {
-    event.preventDefault();
-    onActions();
-  };
   return (
     <button
       ref={buttonRef}
@@ -195,7 +189,6 @@ export function ThreadCard({
       data-emphasis={emphasis}
       aria-current={focused ? "true" : undefined}
       onClick={onOpen}
-      onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       onMouseEnter={() => onHighlight(true)}
       onMouseLeave={() => onHighlight(false)}

@@ -13,7 +13,6 @@ function renderCard(node: ReturnType<typeof graphNode>, task?: CardTask): HTMLEl
       emphasis="normal"
       tabbable
       onOpen={() => {}}
-      onActions={() => {}}
       onKeyDown={() => {}}
       onHighlight={() => {}}
     />,
@@ -60,7 +59,6 @@ function needsYouCard(emphasis: Emphasis): HTMLElement {
       emphasis={emphasis}
       tabbable
       onOpen={() => {}}
-      onActions={() => {}}
       onKeyDown={() => {}}
       onHighlight={() => {}}
     />,
@@ -135,7 +133,6 @@ function contentCard({
       emphasis="normal"
       tabbable
       onOpen={() => {}}
-      onActions={() => {}}
       onKeyDown={() => {}}
       onHighlight={() => {}}
     />,

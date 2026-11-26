@@ -1,7 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ELK from "elkjs/lib/elk.bundled.js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { setupServer, type SetupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { SyncProvider } from "@/features/sync/sync-provider";
+import { createMockApi } from "@/mocks/handlers";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import type { ThreadFilter } from "./filter/filter";
@@ -45,7 +49,14 @@ vi.mock("./layout/layout-engine", () => {
   return { layoutEngine: () => elk };
 });
 
-function setup(filter: ThreadFilter = {}, focus?: string) {
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+/** `api`: the mock API and sync socket, which the card menu's items need (Complete, Archive). */
+function setup(filter: ThreadFilter = {}, focus?: string, { api = false } = {}) {
   const graph = createGraphSync("r1");
   //       head
   //     a      b      (b depends on a)
@@ -88,7 +99,7 @@ function setup(filter: ThreadFilter = {}, focus?: string) {
     }),
   );
   const onOpenThread = vi.fn<(node: { id: string; rootId: string }) => void>();
-  const onThreadActions = vi.fn<(threadId: string) => void>();
+
   const onClearFilter = vi.fn<() => void>();
   const onClearFocus = vi.fn<() => void>();
   const ui = (current: ThreadFilter, currentFocus: string | undefined) => (
@@ -100,15 +111,25 @@ function setup(filter: ThreadFilter = {}, focus?: string) {
         focus={currentFocus}
         onClearFocus={onClearFocus}
         onOpenThread={onOpenThread}
-        onThreadActions={onThreadActions}
+        threadHref={(node) => `/p/p1/r/${node.rootId}/t/${node.id}`}
       />
     </div>
   );
-  const { rerender } = render(ui(filter, focus));
+  const queryClient = new QueryClient();
+  if (api) {
+    server = setupServer(...createMockApi({ signedIn: true }).handlers);
+    server.listen({ onUnhandledFrame: "error" });
+  }
+  const { rerender } = render(ui(filter, focus), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>
+        {api ? <SyncProvider>{children}</SyncProvider> : children}
+      </QueryClientProvider>
+    ),
+  });
   return {
     graph,
     onOpenThread,
-    onThreadActions,
     onClearFilter,
     onClearFocus,
     setFilter: (next: ThreadFilter) => rerender(ui(next, focus)),
@@ -153,14 +174,40 @@ describe("GraphCanvas", () => {
     expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
   });
 
-  it("opens a chat on click and asks for thread actions on right-click", async () => {
+  it("opens a chat on click", async () => {
     // fireEvent, not user-event: user-event's mousedown has no `view`, which d3-zoom's pan needs.
-    const { onOpenThread, onThreadActions } = setup();
+    const { onOpenThread } = setup();
     await waitFor(() => expect(card(/^Thread Alpha/)).toBeInTheDocument());
     fireEvent.click(card(/^Thread Alpha/));
     expect(onOpenThread).toHaveBeenCalledWith(expect.objectContaining({ id: "a", rootId: "r1" }));
+  });
+
+  it("opens the card's menu on right-click, with the branch actions on an open branch", async () => {
+    const { onOpenThread } = setup({}, undefined, { api: true });
+    await waitFor(() => expect(card(/^Draft Beta/)).toBeInTheDocument());
     expect(fireEvent.contextMenu(card(/^Draft Beta/))).toBe(false); // default menu prevented
-    expect(onThreadActions).toHaveBeenCalledWith("b");
+    const menu = await screen.findByRole("menu");
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    expect(items).toEqual(["Open chat", "Copy link", "Complete branch", "Drop branch…", "Archive"]);
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Open chat" }));
+    expect(onOpenThread).toHaveBeenCalledWith(expect.objectContaining({ id: "b", rootId: "r1" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("offers no branch actions on a HEAD or a settled branch", async () => {
+    setup({}, undefined, { api: true });
+    await waitFor(() => expect(card(/^Thread Gamma, Done/)).toBeInTheDocument());
+    for (const name of [/^Head Root/, /^Thread Gamma, Done/]) {
+      fireEvent.contextMenu(card(name));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByRole("menuitem", { name: "Complete branch" })).toBeNull();
+      expect(within(menu).getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
   });
 
   it("moves focus with the arrow keys and opens with Enter, one tab stop at a time", async () => {
