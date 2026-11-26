@@ -7,7 +7,7 @@ import {
   resolveOutsidePath,
   type OutsideAccess,
 } from "./outside-paths";
-import { removeDir, tempDir } from "./testing/temp-repo";
+import { createTempRepo, removeDir, tempDir } from "./testing/temp-repo";
 
 let root: string;
 let home: string;
@@ -149,5 +149,55 @@ describe("resolveOutsidePath grants", () => {
   it("refuses a missing path", async () => {
     const result = await resolveOutsidePath({ raw: "~/nope.txt", access, repoPath: repo });
     expect(result).toMatchObject({ kind: "refused", reason: "~/nope.txt does not exist." });
+  });
+});
+
+describe("resolveOutsidePath into git-ignored files of the checkout", () => {
+  // The read tools see the repo at a commit, and node_modules is never committed. Without this,
+  // installed dependency sources had no path that worked: repo-relative missed them, and an
+  // absolute path was sent back to repo-relative.
+  let checkout: string;
+  let none: OutsideAccess;
+
+  beforeAll(async () => {
+    checkout = join(root, "checkout");
+    const git = await createTempRepo(checkout);
+    await git.write(".gitignore", "node_modules/\n.env\n");
+    await git.write("src/app.ts", "export {};\n");
+    git.commit("app");
+    await git.write("node_modules/dep/index.d.ts", "export type Dep = 1;\n");
+    await git.write(".env", "TOKEN=1\n");
+    // No grants: the thread's own checkout needs no approval.
+    none = { home, protectedPaths: [], grants: [] };
+  });
+
+  it("allows an ignored file and an ignored folder without a grant", async () => {
+    const file = join(checkout, "node_modules/dep/index.d.ts");
+    expect(await resolveOutsidePath({ raw: file, access: none, repoPath: checkout })).toEqual({
+      kind: "allowed",
+      path: file,
+      isDirectory: false,
+    });
+    const dir = join(checkout, "node_modules");
+    expect(await resolveOutsidePath({ raw: dir, access: none, repoPath: checkout })).toEqual({
+      kind: "allowed",
+      path: dir,
+      isDirectory: true,
+    });
+  });
+
+  it("still refuses committed files and ignored secrets", async () => {
+    const tracked = await resolveOutsidePath({
+      raw: join(checkout, "src/app.ts"),
+      access: none,
+      repoPath: checkout,
+    });
+    expect(tracked.kind === "refused" && tracked.reason).toContain("repo-relative");
+    const secret = await resolveOutsidePath({
+      raw: join(checkout, ".env"),
+      access: none,
+      repoPath: checkout,
+    });
+    expect(secret.kind === "refused" && secret.reason).toContain("secret path");
   });
 });

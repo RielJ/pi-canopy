@@ -87,7 +87,7 @@ const ReadArgs = z.strictObject({
   path: z
     .string()
     .describe(
-      "Repo-relative file path, e.g. src/index.ts, or an absolute or ~/ path outside the repo.",
+      "Repo-relative file path, e.g. src/index.ts, or an absolute or ~/ path outside the repo. Git-ignored files in the checkout (node_modules, build output) are not at the commit: read them by absolute path.",
     ),
   offset: z.int().min(1).optional().describe("1-based line to start at. Default 1."),
   limit: z.int().min(1).optional().describe("Most lines to return. Default and max 2000."),
@@ -98,7 +98,7 @@ const LsArgs = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Repo-relative directory, or an absolute or ~/ folder outside the repo. Default: the repository root.",
+      "Repo-relative directory, or an absolute or ~/ folder outside the repo, or an absolute git-ignored folder in the checkout such as node_modules. Default: the repository root.",
     ),
 });
 
@@ -108,7 +108,7 @@ const GrepArgs = z.strictObject({
     .string()
     .optional()
     .describe(
-      "Repo-relative directory to search, or an absolute or ~/ folder outside the repo (searched with rg). Default: the whole repository.",
+      "Repo-relative directory to search, or an absolute or ~/ folder outside the repo, or an absolute git-ignored folder in the checkout such as node_modules (searched with rg). Default: the whole repository.",
     ),
   glob: z
     .string()

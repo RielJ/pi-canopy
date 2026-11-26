@@ -5,13 +5,16 @@
  * thread doc). Without a grant the tool returns an `outside-read-request` result that ends the turn.
  */
 import { realpath, stat } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import {
   OUTSIDE_READ_REQUEST_KIND,
   type OutsideReadRequestDetails,
 } from "@pi-canopy/shared/api/endpoints";
 import { isSecretPath } from "@/features/files/secret-files";
+import { capture } from "./exec";
+import { safeGitArgv } from "./git-safety";
 import { isWithin } from "./paths";
 
 /** What a discuss tool needs to decide on outside paths for one thread. */
@@ -85,7 +88,9 @@ export type OutsideResolution =
 
 /**
  * Resolve an outside path. Order: deny-list on the expanded path, real path, deny-list on the real
- * path (a symlink cannot launder a secret), refuse paths inside the repo checkout, then the grants.
+ * path (a symlink cannot launder a secret), paths inside the repo checkout, then the grants. Inside
+ * the checkout, git-ignored paths (node_modules, build output) are allowed without a grant, since no
+ * commit holds them; everything else there is refused toward the repo-relative tools.
  * `dir` of a request is the folder itself for a directory and the parent folder for a file.
  */
 export async function resolveOutsidePath(input: {
@@ -112,15 +117,28 @@ export async function resolveOutsidePath(input: {
   if (denied !== undefined) return { kind: "refused", reason: denied };
   const repo = await realpath(input.repoPath).catch(() => resolve(input.repoPath));
   if (isWithin(repo, real)) {
+    if (await isIgnored(repo, real)) return { kind: "allowed", path: real, isDirectory };
     return {
       kind: "refused",
-      reason: `${raw} is inside the repository; use a repo-relative path.`,
+      reason: `${raw} is inside the repository; use a repo-relative path. Only git-ignored paths there, like node_modules, are read by absolute path.`,
     };
   }
   if (access.grants.some((grant) => isWithin(grant, real))) {
     return { kind: "allowed", path: real, isDirectory };
   }
   return { kind: "request", path: raw, dir: isDirectory ? real : dirname(real) };
+}
+
+/** True when git ignores `path` in the `repo` checkout. Any git failure counts as not ignored. */
+async function isIgnored(repo: string, path: string): Promise<boolean> {
+  const result = await capture({
+    argv: safeGitArgv("check-ignore", ["--quiet", "--", relative(repo, path)]),
+    cwd: repo,
+    maxStdoutBytes: 4096,
+    timeoutMs: 5000,
+    context: BACKGROUND_CONTEXT,
+  });
+  return result.kind === "exited" && result.exitCode === 0;
 }
 
 /** Text of the result that asks for approval; the model must stop and wait. */
