@@ -35,7 +35,7 @@ When a version bump lands, re-check every fact in `references/api-facts.md` agai
 
 ## M0 spike checklist
 
-The spike proves these before M1 builds on them. Record each result, with the command and output, in `.plans/pi-canopy-spec.md` §11.
+The spike proves these before M1 builds on them. Record each result, with the command and output, in `.pi/plans/pi-canopy-spec.md` §11.
 
 - [x] Harness boots on `openNodeSqliteStorage` with the pi-canopy `CredentialStore`; one real request succeeds. (M0.1 used a fake provider. M0.4 made real requests on `anthropic/claude-opus-5-5` and `openai-codex/gpt-6-luna`.)
 - [x] `fork()` with `init` writes the `canopy.threads` row in the creating commit.

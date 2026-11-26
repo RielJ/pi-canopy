@@ -6,7 +6,7 @@ metadata:
   license: "MIT, Copyright (c) 2026 framara. See LICENSE. Modified: added the pi-canopy version note below."
 ---
 
-> **pi-canopy note (local edit):** this repo targets `@xyflow/react` **13.x**. The guidance below was reviewed against 12.12.0. Per reactflow.dev's performance guide, v13 ships compiled with the React Compiler, so the library's own internals are memoized. Where this skill and the installed v13 types or docs disagree, the installed types win. The pi-canopy graph design (ELK in a Web Worker, fixed 260×96 cards, layout recomputed only on topology change) is in `.plans/pi-canopy-spec.md`.
+> **pi-canopy note (local edit):** this repo targets `@xyflow/react` **13.x**. The guidance below was reviewed against 12.12.0. Per reactflow.dev's performance guide, v13 ships compiled with the React Compiler, so the library's own internals are memoized. Where this skill and the installed v13 types or docs disagree, the installed types win. The pi-canopy graph design (ELK in a Web Worker, fixed 260×96 cards, layout recomputed only on topology change) is in `.pi/plans/pi-canopy-spec.md`.
 
 # React Flow
 

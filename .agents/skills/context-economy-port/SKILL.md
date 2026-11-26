@@ -5,7 +5,7 @@ description: How pi-canopy ports condensed-milk, pi-vcc, caveman-milk, and the 2
 
 # Context economy port
 
-Goal: a pi-canopy thread costs about what the same conversation costs in the user's pi CLI setup. Decisions are recorded in `.plans/pi-canopy-spec.md` (context economy section). Hook signatures and citations are in the `pi-durable` skill's `references/api-facts.md`.
+Goal: a pi-canopy thread costs about what the same conversation costs in the user's pi CLI setup. Decisions are recorded in `.pi/plans/pi-canopy-spec.md` (context economy section). Hook signatures and citations are in the `pi-durable` skill's `references/api-facts.md`.
 
 ## Mapping
 

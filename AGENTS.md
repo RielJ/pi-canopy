@@ -1,8 +1,8 @@
 # pi-canopy
 
-Spec: `.plans/pi-canopy-spec.md`. Project skills: `.agents/skills/`.
+Spec: `.pi/plans/pi-canopy-spec.md`. Project skills: `.agents/skills/`.
 
-Reference app (teej_dv's Ship studio), what each page is for and what we take or improve: `.plans/research/reference-app.md`. Read it before designing a page or flow.
+Reference app (teej_dv's Ship studio), what each page is for and what we take or improve: `.pi/plans/research/reference-app.md`. Read it before designing a page or flow.
 
 ## Code layout: feature folders
 
@@ -17,7 +17,7 @@ Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`,
 
 ## Libraries over hand-rolled code
 
-If a proven, widely used library does the job, use it instead of writing your own. Check weekly downloads and recent releases with `npm view <pkg>` (or the npm page) and name the numbers in your report. Node built-ins count as proven. Write your own only when no such library fits, and say why. Checked picks per area are in `.plans/libraries.md`; start there and update it when a choice changes.
+If a proven, widely used library does the job, use it instead of writing your own. Check weekly downloads and recent releases with `npm view <pkg>` (or the npm page) and name the numbers in your report. Node built-ins count as proven. Write your own only when no such library fits, and say why. Checked picks per area are in `.pi/plans/libraries.md`; start there and update it when a choice changes.
 
 The package manager is pnpm (workspaces in `pnpm-workspace.yaml`, lockfile `pnpm-lock.yaml`). Node stays at 24 via fnm.
 
@@ -33,7 +33,7 @@ Load the skills for the area you touch before writing code, and pass them in `sk
 | Server code that calls Pi Durable (`threads`, `runs`, `build`, `sync`, `models`, `lib/durable`) | `pi-durable` (local)                                                                          |
 | `server/src/features/context-economy`                                                           | `context-economy-port` (local), `pi-durable` (local)                                          |
 | `web/src/features/graph`                                                                        | `react-flow` (local), `vercel-react-best-practices`, `design`                                 |
-| Other web UI (`chat`, `thread-actions`, `settings`)                                             | `shadcn`, `vercel-react-best-practices`, `design`; add `mobile-native` for chat (phone-first) |
+| Other web UI (`chat`, `thread-actions`, `settings`)                                             | `vercel-react-best-practices`, `design`; add `shadcn` only when adding or restyling shadcn components, `mobile-native` only for touch, viewport, or keyboard work |
 | A bug or failing test                                                                           | `systematic-debugging`, then `tdd` for the regression test                                    |
 | Performance budgets (AC-10, layout < 300 ms)                                                    | `benchmark-optimization-loop`, `web-perf`                                                     |
 | Reviewing a diff before reporting it done                                                       | `blast-radius`                                                                                |
