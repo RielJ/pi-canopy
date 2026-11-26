@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import { defineExtension, type Harness } from "@earendil-works/pi-durable";
 import {
+  DEFAULT_NEEDS_YOU_MODE,
   defaultRunSettingsView,
   type NeedsYouMode,
   type RunSettingsView,
@@ -131,7 +132,7 @@ export type ThreadsFeatureOptions = {
 
 export function createThreadsFeature(options: ThreadsFeatureOptions = {}): ThreadsFeature {
   const context = BACKGROUND_CONTEXT;
-  const needsYouMode = options.needsYouMode ?? (() => "ask_user");
+  const needsYouMode = options.needsYouMode ?? (() => DEFAULT_NEEDS_YOU_MODE);
   /** The global level of the run settings; set by `routes`, which has the model config. */
   let globalSettings: () => RunSettingsView = defaultRunSettingsView;
   /** The level under a root's settings: `globalSettings` with the project's default model. */

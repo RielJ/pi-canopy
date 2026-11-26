@@ -27,6 +27,12 @@ export const NeedsYouModeSchema = z.enum(["ask_user", "text"]);
 export type NeedsYouMode = z.infer<typeof NeedsYouModeSchema>;
 
 /**
+ * Needs-you mode with no override anywhere: `text`, so a thread whose turn ends without it being
+ * Done shows Needs you, whether or not the agent called `ask_user` (§12.3).
+ */
+export const DEFAULT_NEEDS_YOU_MODE: NeedsYouMode = "text";
+
+/**
  * How a build run gets its slot (W10.3, W7.2). `queued` waits for a build slot; `off_queue` starts
  * at once and does not count against the cap. Every build has its own worktree either way.
  */
@@ -53,7 +59,7 @@ export function defaultRunSettingsView(): RunSettingsView {
   return {
     model: null,
     thinkingLevel: null,
-    needsYouMode: "ask_user",
+    needsYouMode: DEFAULT_NEEDS_YOU_MODE,
     buildExecution: "queued",
     autoComplete: false,
     extraInstructions: null,

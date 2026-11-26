@@ -412,15 +412,16 @@ describe("graph topic", () => {
     provider.enqueue(gated.step);
     await sendMessage(booted, rootA, "make root A busy");
     const busy = (p: GraphPatch) =>
-      p.upsertNodes.some((n) => n.id === rootA && n.status.kind !== "idle");
+      p.upsertNodes.some((n) => n.id === rootA && n.status.kind === "discussing");
     const busyAll = await all.next(patchWith(busy));
     const afterBusy = all.frames.length;
     await scoped.next(patchWith(busy));
     expect(busyAll.upsertNodes.find((n) => n.id === rootA)?.status.kind).toBe("discussing");
 
     gated.release();
+    // The default Needs-you mode is `text`: a finished turn leaves the root Needs you.
     const settled = (p: GraphPatch) =>
-      p.upsertNodes.some((n) => n.id === rootA && n.status.kind === "idle");
+      p.upsertNodes.some((n) => n.id === rootA && n.status.kind === "needs_you");
     await all.next(patchWith(settled), { start: afterBusy });
   });
 });

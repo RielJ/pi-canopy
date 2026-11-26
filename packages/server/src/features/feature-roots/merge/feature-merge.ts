@@ -229,7 +229,9 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     wrapRuntime(source) {
       return (threadId) => {
         const runtime = source(threadId);
-        if (!conflicts.has(threadId) || runtime.needsYou !== null) return runtime;
+        // A finished turn (`text` Needs-you mode) must not hide the conflict: it is the action.
+        const free = runtime.needsYou === null || runtime.needsYou === "turn_finished";
+        if (!conflicts.has(threadId) || !free) return runtime;
         return { ...runtime, needsYou: "merge_conflict" };
       };
     },

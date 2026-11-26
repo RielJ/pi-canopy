@@ -188,7 +188,7 @@ describe("thread.forks (M2-D)", () => {
     const mark = ws.frames.length;
     gated.release();
     await ws.next(
-      forksOf(rootId, (m) => branchStatus(m, branchId) === "idle"),
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "needs_you"),
       { start: mark },
     );
     await waitIdle(booted, branchId);
@@ -277,7 +277,7 @@ describe("thread.forks (M2-D)", () => {
 });
 
 describe("Draft activation (W5.1)", () => {
-  it("moves an added branch from Ready to running to idle in thread.forks and the graph", async () => {
+  it("moves an added branch from Ready to running to Needs you in thread.forks and the graph", async () => {
     const booted = await boot();
     const rootId = await answeredRoot(booted);
     await fork(booted, rootId, "First branch");
@@ -310,7 +310,7 @@ describe("Draft activation (W5.1)", () => {
     );
     gated.release();
     await ws.next(
-      forksOf(rootId, (m) => branchStatus(m, branchId) === "idle"),
+      forksOf(rootId, (m) => branchStatus(m, branchId) === "needs_you"),
       { start: mark },
     );
     await waitIdle(booted, branchId);

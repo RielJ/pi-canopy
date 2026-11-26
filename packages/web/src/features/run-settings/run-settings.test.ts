@@ -57,8 +57,8 @@ describe("settingsPatch", () => {
   it("sends auto-complete and needs-you changes", () => {
     const current = thread();
     expect(
-      settingsPatch(current, { ...draftOf(current), autoComplete: true, needsYouMode: "text" }),
-    ).toEqual({ settings: { autoComplete: true, needsYouMode: "text" } });
+      settingsPatch(current, { ...draftOf(current), autoComplete: true, needsYouMode: "ask_user" }),
+    ).toEqual({ settings: { autoComplete: true, needsYouMode: "ask_user" } });
   });
 });
 

@@ -2,8 +2,8 @@
  * AC-1 crash recovery (spec §10), end to end: the full server on a real port, paired over HTTP,
  * a discuss run started with `POST /roots`, the process SIGKILLed mid-stream. A new server on the
  * same data dir and port must finish the run; the paired cookie still works, `GET /threads` shows
- * the thread idle with two messages, and a fresh WebSocket subscriber gets a transcript with one
- * user message and exactly one final answer.
+ * the thread Needs you (its turn finished) with two messages, and a fresh WebSocket subscriber
+ * gets a transcript with one user message and exactly one final answer.
  *
  * `features/runs/crash.test.ts` proves the same through the runs feature alone.
  */
@@ -111,7 +111,10 @@ describe("AC-1 crash recovery, full server", () => {
           const thread = ListThreadsResponseSchema.parse(res.json).threads.find(
             (t) => t.id === threadId,
           );
-          expect(thread).toMatchObject({ status: { kind: "idle" }, messageCount: 2 });
+          expect(thread).toMatchObject({
+            status: { kind: "needs_you", cause: "turn_finished" },
+            messageCount: 2,
+          });
         },
         { timeout: 20_000, interval: 100 },
       );

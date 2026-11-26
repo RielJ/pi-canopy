@@ -177,6 +177,9 @@ describe("feature merge (AC-M1, AC-M2)", () => {
     const runtime = service.wrapRuntime(() => IDLE_RUNTIME);
     expect(runtime("3").needsYou).toBe("merge_conflict");
     expect(runtime("2").needsYou).toBeNull();
+    // A node whose last turn finished (`text` Needs-you mode) still shows its conflict.
+    const finished = service.wrapRuntime(() => ({ ...IDLE_RUNTIME, needsYou: "turn_finished" }));
+    expect(finished("3").needsYou).toBe("merge_conflict");
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({ threadId: "3", data: { cause: "merge_conflict" } });
 

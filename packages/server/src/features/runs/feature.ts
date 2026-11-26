@@ -44,7 +44,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
-import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
+import { DEFAULT_NEEDS_YOU_MODE, type NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -232,7 +232,7 @@ function failure(result: Exclude<SendResult, { kind: "accepted" }>): Response {
 export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const context = BACKGROUND_CONTEXT;
   const needsYouMode = (threadId: string): NeedsYouMode =>
-    options.threads.settings(threadId)?.needsYouMode ?? "ask_user";
+    options.threads.settings(threadId)?.needsYouMode ?? DEFAULT_NEEDS_YOU_MODE;
   const allowlistFor = options.allowlistFor ?? (() => NO_COMMANDS);
   const { skills, features } = options.participants;
   const participants = skills === undefined ? features : [skills, ...features];
