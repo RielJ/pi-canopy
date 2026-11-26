@@ -113,3 +113,39 @@ describe("driver progress with several drivers (FR-I12, F41)", () => {
     expect(walks).toBe(3);
   });
 });
+
+describe("a HEAD-led feature's status on its driver row (thread-structure FR-D1)", () => {
+  const improve = fakeThread("1", {
+    kind: "head",
+    rootId: "1",
+    parentId: null,
+    system: "improve",
+    projectId: "p",
+  });
+  const driver = fakeThread("2", { rootId: "1", parentId: "1", featureRootId: "10" });
+  const node = fakeThread("11", { rootId: "10", parentId: "10" });
+
+  function statusOf(
+    root: Parameters<typeof fakeThread>[1],
+    statuses: Parameters<typeof fakeProjection>[1] = {},
+  ) {
+    const head = fakeThread("10", { kind: "head", rootId: "10", parentId: null, ...root });
+    const rows = listThreads(fakeProjection([improve, driver, head, node], statuses), {}, global);
+    return rows.find((row) => row.id === "2")?.driver?.featureStatus;
+  }
+
+  it("reads Running, Needs you, Done and Merged from the projection", () => {
+    expect(statusOf({ lead: "head" })).toBe("running");
+    expect(statusOf({ lead: "head" }, { "11": { kind: "needs_you", cause: "ask_user" } })).toBe(
+      "needs_you",
+    );
+    expect(statusOf({ lead: "head", featureDone: { summary: "Shipped.", at: 1 } })).toBe("done");
+    expect(
+      statusOf({ lead: "head", featureDone: { summary: "Shipped.", at: 1 }, mergeState: "merged" }),
+    ).toBe("merged");
+  });
+
+  it("is absent for a driver-led feature", () => {
+    expect(statusOf({})).toBeUndefined();
+  });
+});

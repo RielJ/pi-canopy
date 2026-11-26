@@ -19,6 +19,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import { defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import {
   PULLED_SUMMARY_ENTRY_KIND,
@@ -150,7 +151,10 @@ export function createDriverWake({
   /** The live driver of `node`'s feature root, or undefined when `node` is not a feature node. */
   function driverOf(node: ProjectedThread): ProjectedThread | undefined {
     if (node.doc.kind === "head" || !isLive(node)) return undefined;
-    const driverId = projection.thread(node.doc.rootId)?.doc.featureOf;
+    const root = projection.thread(node.doc.rootId);
+    // Thread-structure FR-D1: a HEAD-led feature sends its driver nothing after launch.
+    if (root === undefined || isHeadLed(root.doc)) return undefined;
+    const driverId = root.doc.featureOf;
     const driver = driverId === undefined ? undefined : projection.thread(driverId);
     return driver !== undefined && isLive(driver) ? driver : undefined;
   }

@@ -100,7 +100,13 @@ export const DriverViewSchema = z.object({
   autoWake: z.boolean(),
   /** Present once the feature root exists. */
   progress: DriverProgressSchema.optional(),
+  /**
+   * Thread-structure FR-D1: a HEAD-led feature's state, from the projection (no model call).
+   * Absent for a driver-led feature or before launch.
+   */
+  featureStatus: z.enum(["running", "needs_you", "done", "merged"]).optional(),
 });
+export type FeatureStatus = NonNullable<DriverView["featureStatus"]>;
 export type DriverView = z.infer<typeof DriverViewSchema>;
 
 /** A driver's Feature complete card waiting for `POST /threads/:id/feature-complete` (FR-I11). */

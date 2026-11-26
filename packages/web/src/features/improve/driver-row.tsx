@@ -1,12 +1,20 @@
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
-import type { ChatListItem, DriverProgress } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, DriverProgress, FeatureStatus } from "@pi-canopy/shared/api/views";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
-import { NetworkIcon, PauseIcon } from "lucide-react";
+import { MessageSquareIcon, NetworkIcon, PauseIcon } from "lucide-react";
 import { FeatureCompleteCard } from "./feature-complete-card";
 import { isSettled } from "./queries";
 import { RestartNote } from "./restart-note";
+
+/** Thread-structure FR-D1: a HEAD-led feature's state, as its Improve list item shows it. */
+export const FEATURE_STATUS_LABEL: Record<FeatureStatus, string> = {
+  running: "Running",
+  needs_you: "Needs you",
+  done: "Done",
+  merged: "Merged",
+};
 
 /** FR-I12: `3/7 nodes done · 1 need you`. */
 export function driverProgressText({ done, total, needsYou }: DriverProgress): string {
@@ -55,6 +63,7 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
           <DriverMeta
             progress={driver.progress}
             featureRootId={featureRootId}
+            featureStatus={driver.featureStatus}
             autoWake={driver.autoWake}
           />
         )}
@@ -86,14 +95,21 @@ function rowStatus(thread: ChatListItem): ThreadStatus {
 function DriverMeta({
   progress,
   featureRootId,
+  featureStatus,
   autoWake,
 }: {
   progress: DriverProgress | undefined;
   featureRootId: string | undefined;
+  featureStatus: FeatureStatus | undefined;
   autoWake: boolean;
 }) {
   return (
     <>
+      {featureStatus === undefined ? null : (
+        <span data-feature-status={featureStatus} className="font-medium text-foreground">
+          Feature: {FEATURE_STATUS_LABEL[featureStatus]}
+        </span>
+      )}
       {progress === undefined ? null : (
         <span className="tabular-nums">{driverProgressText(progress)}</span>
       )}
@@ -106,6 +122,18 @@ function DriverMeta({
         >
           <NetworkIcon aria-hidden className="size-3.5 shrink-0" />
           Feature graph
+        </Link>
+      )}
+      {featureRootId === undefined || featureStatus === undefined ? null : (
+        // FR-D2: a HEAD-led feature is run from its HEAD's chat.
+        <Link
+          from="/p/$projectId"
+          to="/p/$projectId/r/$rootId/t/$threadId"
+          params={{ rootId: featureRootId, threadId: featureRootId }}
+          className="relative z-10 -my-2 inline-flex min-h-8 items-center gap-1 font-medium text-foreground underline-offset-4 outline-none focus-visible:underline pointer-coarse:min-h-10 [@media(hover:hover)]:hover:underline"
+        >
+          <MessageSquareIcon aria-hidden className="size-3.5 shrink-0" />
+          HEAD chat
         </Link>
       )}
       {autoWake ? null : (

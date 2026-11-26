@@ -43,6 +43,32 @@ describe("DriverRow", () => {
     );
     expect(screen.getByText("Building")).toBeInTheDocument();
     expect(screen.queryByText("Auto-wake paused")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "HEAD chat" })).not.toBeInTheDocument();
+  });
+
+  it("shows a HEAD-led feature's status and links its HEAD chat (thread-structure FR-D1)", async () => {
+    renderInProject(
+      <DriverRow
+        thread={improveThread({
+          id: "d-4",
+          rootId: ROOT,
+          title: "Dark mode",
+          status: { kind: "idle" },
+          driver: {
+            featureRootId: "root-feat",
+            waves: 1,
+            autoWake: true,
+            progress: { done: 1, total: 2, needsYou: 1 },
+            featureStatus: "needs_you",
+          },
+        })}
+      />,
+    );
+    expect(await screen.findByText("Feature: Needs you")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "HEAD chat" })).toHaveAttribute(
+      "href",
+      `/p/${TEST_PROJECT_ID}/r/root-feat/t/root-feat`,
+    );
   });
 
   it("shows Needs you, not the thread's own status, while a completion waits to be confirmed", async () => {

@@ -31,6 +31,7 @@ import {
   ProposeCompleteResultSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
 import { type HandoffDoc, renderHandoff } from "@pi-canopy/shared/threads/handoff";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
@@ -52,6 +53,12 @@ export type DriverToolOptions = {
 };
 
 export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
+/** Thread-structure FR-D3: a HEAD-led feature takes no more launches from its driver. */
+export const HEAD_LEADS_FEATURE =
+  "This feature's HEAD leads it now. New work for it comes from the HEAD's plan cards; start " +
+  "a new driver for separate work.";
+/** FR-L4: the HEAD, not the driver, marks a HEAD-led feature done. */
+export const HEAD_MARKS_DONE = "This feature's HEAD marks it done; the user merges it from there.";
 /** The feature brief of a handoff doc: its title, the rendered doc, and the bar the root keeps. */
 function handoffBrief(handoff: HandoffDoc, plan: Plan): FeatureBrief {
   return {
@@ -160,6 +167,14 @@ export function createDriverTools({
     return isDriver(built, threadId);
   }
 
+  /** The driver's feature root is HEAD-led (launched since thread-structure B1). */
+  function headLed(threadId: string): boolean {
+    const built = projection();
+    const rootId = built.thread(threadId)?.doc.featureRootId;
+    const root = rootId === undefined ? undefined : built.thread(rootId);
+    return root !== undefined && isHeadLed(root.doc);
+  }
+
   const launchPlan = defineTool({
     name: LAUNCH_PLAN_TOOL_NAME,
     description:
@@ -184,6 +199,7 @@ export function createDriverTools({
       if (plan.state !== "pending" && !ours) {
         return failed(`Plan ${plan.id} is ${plan.state}, not pending.`);
       }
+      if (!ours && headLed(threadId)) return failed(HEAD_LEADS_FEATURE);
       const approved = await api.commit(
         (tx) => approvedAfter(tx, api.conversationId, plan.toolCallId),
         context,
@@ -237,6 +253,7 @@ export function createDriverTools({
       const args = ProposeCompleteArgsSchema.safeParse(rawArgs);
       if (!args.success) return failed(z.prettifyError(args.error));
       if (!(await driver(String(api.conversationId)))) return failed(NOT_A_DRIVER);
+      if (headLed(String(api.conversationId))) return failed(HEAD_MARKS_DONE);
       const details: ProposeCompleteResult = { summary: args.data.summary };
       return { output: [{ type: "text", text: PROPOSE_COMPLETE_RESULT_TEXT }], details };
     },

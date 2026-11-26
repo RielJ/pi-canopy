@@ -31,7 +31,7 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import { DRIVER_COMPLETION_PROMPT, DRIVER_SECTION_KEY } from "./driver";
 import { completeInProcess } from "./driver-feature";
-import { NO_APPROVAL } from "./driver-tools";
+import { HEAD_LEADS_FEATURE, HEAD_MARKS_DONE, NO_APPROVAL } from "./driver-tools";
 import {
   bootDriverServer,
   conversationOf,
@@ -177,7 +177,8 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     expect(plan.state).toBe("launched");
     for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
 
-    // F9: a second approved plan is wave 2 of the same feature root.
+    // Thread-structure FR-D3: the root is HEAD-led, so a second approved plan is refused. (F9's
+    // wave 2 into the same root holds only for driver-led roots from before B1.)
     const second = {
       threads: [{ title: "UI", brief: "Build the UI", mode: "discuss" }],
     } satisfies typeof PROPOSAL;
@@ -187,21 +188,31 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
       .plans()
       .all()
       .find((p) => p.id !== plan.id)!;
+    const nodes = featureNodes(booted, started.threadId).length;
     provider.enqueue(
       callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: next.id })),
-      answer("launched"),
-      answer("branch"),
+      answer("refused"),
     );
     await send(booted, started.threadId, "m-yes-2", "ok");
+    expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toBe(HEAD_LEADS_FEATURE);
     const results = (await launchResults(booted, started.threadId)).filter((m) => !m.isError);
-    const first = LaunchPlanResultSchema.parse(results[0]?.details);
-    expect(LaunchPlanResultSchema.parse(results[1]?.details)).toMatchObject({
-      planId: next.id,
-      featureRootId: first.featureRootId,
-      wave: 2,
-    });
-    expect(first.wave).toBe(1);
-    for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
+    expect(results).toHaveLength(1);
+    expect(LaunchPlanResultSchema.parse(results[0]?.details).wave).toBe(1);
+    expect(
+      booted.threads
+        .plans()
+        .all()
+        .find((p) => p.id === next.id)?.state,
+    ).toBe("pending");
+    expect(featureNodes(booted, started.threadId)).toHaveLength(nodes);
+
+    // FR-L4: the HEAD marks a HEAD-led feature done, so the driver's propose_complete refuses.
+    provider.enqueue(
+      callTools(toolCall(PROPOSE_COMPLETE_TOOL_NAME, { summary: "All shipped" })),
+      answer("ok"),
+    );
+    await send(booted, started.threadId, "m-done", "is it done?");
+    expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toBe(HEAD_MARKS_DONE);
   }, 30_000);
 });
 

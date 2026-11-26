@@ -3,10 +3,12 @@ import type {
   DriverProgress,
   DriverView,
   FeatureRootView,
+  FeatureStatus,
   RootSummary,
 } from "@pi-canopy/shared/api/views";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
+  isHeadLed,
   threadAutoStart,
   threadSuggestedTags,
   threadTags,
@@ -154,12 +156,30 @@ function driverView(
   if (!isDriver(projection, thread.id)) return undefined;
   const { featureRootId, waves = 0, autoWake = true } = thread.doc;
   const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
+  if (root === undefined || !isLive(root)) {
+    return { ...(featureRootId === undefined ? {} : { featureRootId }), waves, autoWake };
+  }
+  const progress = index.progressOf(root.id);
+  const status = isHeadLed(root.doc) ? featureStatus(projection, root, progress) : undefined;
   return {
-    ...(featureRootId === undefined ? {} : { featureRootId }),
+    featureRootId: root.id,
     waves,
     autoWake,
-    ...(root === undefined || !isLive(root) ? {} : { progress: index.progressOf(root.id) }),
+    progress,
+    ...(status === undefined ? {} : { featureStatus: status }),
   };
+}
+
+/** Thread-structure FR-D1: a HEAD-led feature's state for its Improve list item. */
+function featureStatus(
+  projection: ThreadProjection,
+  root: ProjectedThread,
+  progress: DriverProgress,
+): FeatureStatus {
+  if (root.doc.mergeState === "merged") return "merged";
+  if (root.doc.featureDone !== undefined) return "done";
+  const needsYou = projection.status(root.id)?.kind === "needs_you" || progress.needsYou > 0;
+  return needsYou ? "needs_you" : "running";
 }
 
 /** A feature root's fields (FR-I6, FR-M3, FR-M4); undefined on every other root. */

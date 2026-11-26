@@ -3,6 +3,10 @@
  * set, so an idle driver can be deleted at once. Real server and Harness on temp SQLite.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  CreatedThreadResponseSchema,
+  CreateRootResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
@@ -96,5 +100,62 @@ describe("driver auto-wake at boot (F44)", () => {
     await built.idle();
     expect(built.isDriverAwake(driverId)).toBe(false);
     expect(provider.pending()).toBe(0);
+  }, 30_000);
+});
+
+describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1)", () => {
+  /** A Done node of the driver's feature root, then the auto-wake's pass over it. */
+  async function doneNodeEntries(headLed: boolean): Promise<number> {
+    const { booted, built, driverId } = await idleFeatureDriver({ pending: false });
+    const projection = booted.threads.projection();
+    const driver = await conversationOf(booted, driverId);
+    const before = (await driver.entries({ order: "ascending" }, 500, undefined, ctx)).items.length;
+    // A root of its own: a fork of the Improve root would read as a driver.
+    const improveRoot = projection.thread(projection.thread(driverId)!.doc.rootId)!;
+    const created = await callApi(booted, "POST", "/roots", {
+      requestId: `root-${String(headLed)}`,
+      title: "Tokens feature",
+      repoPath: improveRoot.doc.repo!.path,
+      projectId: improveRoot.doc.projectId,
+    });
+    expect(created.status).toBe(201);
+    const rootId = CreateRootResponseSchema.parse(created.json).root.id;
+    await booted.server.harness.commit(async (tx) => {
+      await tx.appendEntry(projection.thread(rootId)!.conversationId, {
+        kind: "canopy.test.message",
+        model: [{ role: "user", content: "plan", timestamp: 1 }],
+      });
+      const row = await tx.doc(ThreadDocs, driverId, projection.thread(driverId)!.doc);
+      row.featureRootId = rootId;
+    }, ctx);
+    const forked = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: `fork-${String(headLed)}`,
+      title: "Tokens",
+    });
+    expect(forked.status).toBe(201);
+    const nodeId = CreatedThreadResponseSchema.parse(forked.json).threadId;
+    await booted.server.harness.commit(async (tx) => {
+      const root = await tx.doc(ThreadDocs, rootId, projection.thread(rootId)!.doc);
+      root.featureOf = driverId;
+      root.featureBranch = "canopy/feat-tokens";
+      if (headLed) root.lead = "head";
+      const node = await tx.doc(ThreadDocs, nodeId, projection.thread(nodeId)!.doc);
+      node.lifecycle = "completed";
+      node.summary = "Tokens shipped.";
+    }, ctx);
+    await vi.waitFor(() => expect(projection.status(nodeId)?.kind).toBe("done"));
+    await built.start();
+    await built.idle();
+    return (
+      (await driver.entries({ order: "ascending" }, 500, undefined, ctx)).items.length - before
+    );
+  }
+
+  it("posts a driver-led node's Done to its driver", async () => {
+    expect(await doneNodeEntries(false)).toBeGreaterThan(0);
+  }, 30_000);
+
+  it("posts nothing from a HEAD-led feature's node", async () => {
+    expect(await doneNodeEntries(true)).toBe(0);
   }, 30_000);
 });
