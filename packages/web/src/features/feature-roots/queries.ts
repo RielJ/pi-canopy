@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
@@ -17,20 +18,36 @@ function useRefreshRoots() {
 }
 
 /**
- * Thread-structure FR-L4: the roots list carries a HEAD-led feature's done summary, which no sync
- * frame carries. The HEAD writes it in a turn, and the turn's status change patches the root's
- * graph node, so a change to that node refetches the roots.
+ * The roots list carries what no sync frame carries: a HEAD-led feature's done summary, written in
+ * the HEAD's turn, and the feature's node progress, which gates Merge into base. So a change to
+ * the root's graph node, a node added or removed, or a node's status changing refetches the roots.
  */
 export function useRootsFollowRootNode(graph: GraphSync, rootId: string): void {
   const queryClient = useQueryClient();
   useEffect(
     () =>
       graph.store.subscribe((next, prev) => {
-        if (next.nodes.get(rootId) === prev.nodes.get(rootId)) return;
+        if (!rootsMayHaveChanged(next.nodes, prev.nodes, rootId)) return;
         void queryClient.invalidateQueries({ queryKey: ["roots"] });
       }),
     [graph, queryClient, rootId],
   );
+}
+
+/** True when the root's node changed, or a node's status kind or presence did. */
+export function rootsMayHaveChanged(
+  next: ReadonlyMap<string, GraphNode>,
+  prev: ReadonlyMap<string, GraphNode>,
+  rootId: string,
+): boolean {
+  if (next === prev) return false;
+  if (next.get(rootId) !== prev.get(rootId)) return true;
+  if (next.size !== prev.size) return true;
+  for (const [id, node] of next) {
+    const before = prev.get(id);
+    if (before === undefined || before.status.kind !== node.status.kind) return true;
+  }
+  return false;
 }
 
 /**

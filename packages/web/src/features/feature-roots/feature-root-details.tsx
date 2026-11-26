@@ -1,4 +1,5 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
+import { featureMergeBlocker } from "@pi-canopy/shared/feature-roots/feature-root";
 import { Link } from "@tanstack/react-router";
 import { GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -104,22 +105,29 @@ function MergeStateBody({
   );
 
   switch (feature.mergeState) {
-    case "none":
-      if (feature.lead === "head") {
+    case "none": {
+      const blocker = featureMergeBlocker(feature.progress);
+      if (blocker !== undefined) {
         return (
-          <HeadLedUnmerged summary={feature.doneSummary}>
-            <Actions>{mergeButton("Merge into base")}</Actions>
-            {mergeError}
-          </HeadLedUnmerged>
+          <p data-feature-waiting className="text-muted-foreground">
+            Not merged into base. Merge waits until every node is completed: {blocker}
+          </p>
         );
       }
       return (
         <>
-          <p className="text-muted-foreground">Not merged into base yet.</p>
+          {feature.lead === "head" ? (
+            <HeadLedReady summary={feature.doneSummary} />
+          ) : (
+            <p className="text-muted-foreground">
+              Every node is completed. Not merged into base yet.
+            </p>
+          )}
           <Actions>{mergeButton("Merge into base")}</Actions>
           {mergeError}
         </>
       );
+    }
     case "conflict": {
       const files =
         feature.conflictFiles ??
@@ -150,20 +158,14 @@ function MergeStateBody({
 }
 
 /**
- * Thread-structure FR-L4: a HEAD-led feature merges only after its HEAD marks it done. Then the
- * summary and Merge into base (`children`) show; a message to the HEAD sends it back instead.
+ * Thread-structure FR-L4: every node of a HEAD-led feature is completed. The HEAD's summary shows
+ * once it marked the feature done; you click Merge into base or ask the HEAD to merge.
  */
-function HeadLedUnmerged({
-  summary,
-  children,
-}: {
-  summary: string | undefined;
-  children: ReactNode;
-}) {
+function HeadLedReady({ summary }: { summary: string | undefined }) {
   if (summary === undefined) {
     return (
-      <p data-feature-waiting className="text-muted-foreground">
-        Not merged into base. The HEAD has not marked the feature done yet.
+      <p className="text-muted-foreground">
+        Every node is completed. Merge into base here, or ask the HEAD to merge.
       </p>
     );
   }
@@ -172,10 +174,6 @@ function HeadLedUnmerged({
       <p className="font-medium">The HEAD marked the feature done.</p>
       <p data-feature-summary dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
         {summary}
-      </p>
-      {children}
-      <p className="text-muted-foreground">
-        Not ready? Send the HEAD feedback in its chat to start another round.
       </p>
     </>
   );

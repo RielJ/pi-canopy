@@ -58,18 +58,27 @@ function featureThread(
   };
 }
 
+/** Every mock feature's nodes are completed, so Merge into base shows. */
+const ALL_DONE = { done: 2, total: 2, needsYou: 0 } as const satisfies FeatureRootView["progress"];
+
 /** Adds the three feature roots, their HEADs and the conflicted node to `state`. */
 export function seedFeatureRoots(state: MockData, now: number): void {
   const roots: [string, string, FeatureRootView][] = [
     [
       MOCK_FEATURE_ROOT_IDS.ready,
       "Token counts in the graph tooltip",
-      { of: DRIVER_ID, branch: "canopy/feat-tooltips", mergeState: "none" },
+      { of: DRIVER_ID, branch: "canopy/feat-tooltips", mergeState: "none", progress: ALL_DONE },
     ],
     [
       MOCK_FEATURE_ROOT_IDS.merged,
       "Dark mode for the file viewer",
-      { of: DRIVER_ID, branch: "canopy/feat-dark-mode", mergeState: "merged", cleanup: "offered" },
+      {
+        of: DRIVER_ID,
+        branch: "canopy/feat-dark-mode",
+        mergeState: "merged",
+        cleanup: "offered",
+        progress: ALL_DONE,
+      },
     ],
     [
       MOCK_FEATURE_ROOT_IDS.conflict,
@@ -79,6 +88,7 @@ export function seedFeatureRoots(state: MockData, now: number): void {
         branch: "canopy/feat-search",
         mergeState: "conflict",
         conflictFiles: ["packages/web/src/features/graph/search.ts", "packages/server/src/app.ts"],
+        progress: ALL_DONE,
       },
     ],
   ];
@@ -169,6 +179,7 @@ export function featureRootsHandlers({
         branch: feature.branch,
         mergeState: "merged",
         cleanup: "offered",
+        progress: feature.progress,
       });
       return { result: "merged", sha: "9c0ffee" };
     }),
