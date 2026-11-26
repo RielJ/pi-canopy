@@ -53,6 +53,8 @@ import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
+import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
+import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
 import { createRollUpTool } from "./lifecycle/roll-up-tool";
 import { createWriteSummaryTool } from "./write-summary";
 
@@ -90,6 +92,8 @@ export type ThreadsFeature = ServerFeature & {
    * awaited by callers. Available from `routes` on; a no-op without `titleGenerator`.
    */
   nameThread: NameThread;
+  /** Thread-structure FR-E1: `ask_user`'s routing of `for: "parent"` questions. */
+  routeQuestion: QuestionRoute;
 };
 
 export type ThreadsFeatureOptions = {
@@ -141,6 +145,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => lifecycle.get().writeSummary);
   const rollUpTool = createRollUpTool(() => lifecycle.get().rollUp);
+  const escalation = late<ReturnType<typeof createEscalation>>("threads escalation");
+  const answerChildTool = createAnswerChildTool(() => escalation.get().answerChild);
   const propose = late<ProposeThreads>("threads propose_threads");
   const planStore = late<PlanStore>("threads plan store");
   const branchService = late<BranchService>("threads branches");
@@ -174,12 +180,19 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     branches: branchService.get,
     complete: completeThread,
     nameThread,
+    routeQuestion: (input) => escalation.get().routeQuestion(input),
     harness() {
       return {
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [writeSummaryTool, rollUpTool, proposeThreadsTool, suggestTagsTool],
+            tools: [
+              writeSummaryTool,
+              rollUpTool,
+              answerChildTool,
+              proposeThreadsTool,
+              suggestTagsTool,
+            ],
           }),
         ],
         optionalExtensions: [splitterExtension],
@@ -234,6 +247,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         rollUpTool,
       });
       lifecycle.set(lifecycleService);
+      escalation.set(createEscalation({ projection: built, context }));
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });

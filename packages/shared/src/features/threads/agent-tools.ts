@@ -29,6 +29,8 @@ export const PROPOSE_THREADS_TOOL_NAME = "propose_threads";
 export const WRITE_SUMMARY_TOOL_NAME = "write_summary";
 /** Thread-structure FR-L2: a sub-head's one summary for the HEAD once its children settle. */
 export const ROLL_UP_TOOL_NAME = "roll_up";
+/** Thread-structure FR-E1: a parent answers a child's `ask_user` question routed to it. */
+export const ANSWER_CHILD_TOOL_NAME = "answer_child";
 export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
 /** Loop factory driver tools (FR-I5, FR-I11). */
 export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
@@ -81,6 +83,13 @@ export const ProposedThreadSchema = z.strictObject({
     .describe(
       "Build nodes only, required for them: the repository paths (files or directories, no " +
         "globs) the node changes. Parallel build nodes must own disjoint paths.",
+    ),
+  askUser: z
+    .array(z.string().trim().min(1))
+    .optional()
+    .describe(
+      "Escalation notes: topics this node must ask the user about instead of its parent, such " +
+        'as "the public API names". Add one only when the user said they want to decide it.',
     ),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
@@ -231,6 +240,13 @@ export const RollUpArgsSchema = z.strictObject({
   ),
 });
 export type RollUpArgs = z.infer<typeof RollUpArgsSchema>;
+
+/** `answer_child` arguments (thread-structure FR-E1). */
+export const AnswerChildArgsSchema = z.strictObject({
+  threadId: z.string().min(1).describe("The id of the child that asked, from its question."),
+  answer: Text.describe("Your answer. The child reads it as its next message and continues."),
+});
+export type AnswerChildArgs = z.infer<typeof AnswerChildArgsSchema>;
 
 /** `write_summary` result `details`: the summary as stored in `ThreadDoc.summary`. */
 export const WriteSummaryResultSchema = z.object({ summary: z.string().min(1) });

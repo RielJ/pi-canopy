@@ -178,6 +178,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Feature goal: ${bar.goal}`);
     lines.push(`Feature acceptance bar: ${bar.acceptanceBar}`);
   }
+  lines.push(...escalationLines(root, thread, lineage.length));
   const dependencies = input.dependencies ?? [];
   if (dependencies.length > 0) {
     const listed = dependencies.map(
@@ -244,6 +245,34 @@ function featureBar(
 ): HandoffBar | undefined {
   if (depth === 0 || thread.doc.mode !== "discuss" || !isHeadLed(root.doc)) return undefined;
   return root.doc.handoff;
+}
+
+/**
+ * Thread-structure FR-E1, FR-E2: how a node of a HEAD-led feature routes its questions, and the
+ * topics its plan sends to the user. The HEAD has no parent; it asks the user.
+ */
+function escalationLines(root: ContextThread, thread: ContextThread, depth: number): string[] {
+  if (!isHeadLed(root.doc)) return [];
+  const lines: string[] = [];
+  if (depth > 0) {
+    lines.push(
+      "Questions: call ask_user with for: parent when the handoff doc or the acceptance bar " +
+        "covers the answer; your parent answers. Use for: user for scope changes, " +
+        "acceptance-bar changes, credentials, and actions outside the repository.",
+    );
+    const notes = thread.doc.askUser ?? [];
+    if (notes.length > 0) lines.push(`Ask the user (for: user) about: ${notes.join("; ")}.`);
+  }
+  if (depth === 0 || thread.doc.mode === "discuss") {
+    const up =
+      depth === 0 ? "ask the user with ask_user" : "ask your parent with ask_user (for: parent)";
+    lines.push(
+      "When a child asks you a question, answer it with answer_child. When the handoff doc does " +
+        `not cover it, ${up}, quoting the child's question and naming the child, then answer the ` +
+        "child once you know.",
+    );
+  }
+  return lines;
 }
 
 /**

@@ -276,6 +276,9 @@ export function createFeatureLauncher({
         if (row.skills !== undefined) return;
         row.skills = { picked: [...picked], runFirst: [...runFirst] };
         row.extensions = extensions;
+        if (branch.askUser !== undefined && branch.askUser.length > 0) {
+          row.askUser = [...branch.askUser];
+        }
         row.autoStart = true;
       }, context);
     },

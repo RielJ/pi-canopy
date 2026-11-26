@@ -81,10 +81,21 @@ describe("AskUserArgsSchema", () => {
     expect(errorOf({ question: "Q?", extra: 1 })).toContain("extra");
   });
 
-  it("offers the model one object schema with both fields", () => {
+  it("offers the model one object schema with both fields and the route", () => {
     const schema = z.toJSONSchema(AskUserArgsSchema, { io: "input" });
     expect(schema.type).toBe("object");
-    expect(Object.keys(schema.properties ?? {})).toEqual(["question", "questions"]);
+    expect(Object.keys(schema.properties ?? {})).toEqual(["question", "questions", "for"]);
+  });
+
+  it("keeps the route when given and leaves it off otherwise (thread-structure FR-E1)", () => {
+    expect(AskUserArgsSchema.parse({ question: "Which tab?", for: "parent" })).toEqual({
+      question: "Which tab?",
+      for: "parent",
+    });
+    expect(AskUserArgsSchema.parse({ question: "Which tab?" })).toEqual({ question: "Which tab?" });
+    expect(AskUserArgsSchema.safeParse({ question: "Which tab?", for: "driver" }).success).toBe(
+      false,
+    );
   });
 });
 

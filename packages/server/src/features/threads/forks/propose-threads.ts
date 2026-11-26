@@ -265,6 +265,7 @@ export function proposalBranches(input: {
     ...(thread.runFirst === undefined ? {} : { runFirst: thread.runFirst }),
     ...(thread.extensions === undefined ? {} : { extensions: thread.extensions }),
     ...(thread.owns === undefined ? {} : { owns: thread.owns }),
+    ...(thread.askUser === undefined ? {} : { askUser: thread.askUser }),
   }));
   const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {

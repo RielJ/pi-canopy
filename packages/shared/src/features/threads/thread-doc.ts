@@ -117,6 +117,11 @@ export const ThreadDocSchema = z.object({
    */
   lead: z.literal("head").optional(),
   /**
+   * Escalation notes (thread-structure FR-E2): topics whose questions go to the user, not the
+   * parent. Absent: `[]`.
+   */
+  askUser: z.array(z.string().trim().min(1)).optional(),
+  /**
    * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
    * Discuss nodes. The whole doc is the HEAD's first entry.
    */

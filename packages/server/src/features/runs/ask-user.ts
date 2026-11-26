@@ -23,6 +23,7 @@ import {
   type AskUserToolName,
 } from "@pi-canopy/shared/threads/ask-user";
 import { z } from "zod";
+import type { QuestionRoute } from "@/features/threads/lifecycle/escalation";
 import { toolParameters } from "./tools/schema";
 
 const RESULT_TEXT =
@@ -36,18 +37,30 @@ export const ASK_USER_DESCRIPTION =
   "The user can always type their own answer instead, so never add an 'other' option. " +
   "Use a single `question` only for an open-ended question.";
 
-function createTool(name: AskUserToolName): ToolRegistration {
+/**
+ * Thread-structure FR-E1: posts a `for: "parent"` question on the asking node's parent. Read per
+ * call; undefined (tests without the threads feature) routes nothing.
+ */
+export type RouteQuestion = () => QuestionRoute | undefined;
+
+function createTool(name: AskUserToolName, route: RouteQuestion): ToolRegistration {
   return defineTool({
     name,
     description: ASK_USER_DESCRIPTION,
     parameters: toolParameters(AskUserArgsSchema),
-    // No side effects: rerunning after a restart only produces the same result.
+    // A rerun after a restart routes with the same request id, so it posts nothing twice.
     replay: "safe",
-    execute: async (rawArgs) => {
+    execute: async (rawArgs, api) => {
       const args = AskUserArgsSchema.safeParse(rawArgs);
       if (!args.success) {
         return { output: [{ type: "text", text: z.prettifyError(args.error) }], isError: true };
       }
+      await route()?.({
+        threadId: String(api.conversationId),
+        asked: args.data,
+        callId: api.callId,
+        api,
+      });
       return {
         output: [{ type: "text", text: RESULT_TEXT }],
         details: args.data,
@@ -58,6 +71,6 @@ function createTool(name: AskUserToolName): ToolRegistration {
 }
 
 /** One registration per name: `ask_user` and `ask_user_question`. */
-export function createAskUserTools(): ToolRegistration[] {
-  return ASK_USER_TOOL_NAMES.map(createTool);
+export function createAskUserTools(route: RouteQuestion = () => undefined): ToolRegistration[] {
+  return ASK_USER_TOOL_NAMES.map((name) => createTool(name, route));
 }

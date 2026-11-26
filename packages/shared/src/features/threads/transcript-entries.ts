@@ -70,6 +70,18 @@ export type PulledSummaryEntryData = z.infer<typeof PulledSummaryEntryDataSchema
 export const ROLL_UP_ENTRY_KIND = "canopy.roll_up";
 
 /**
+ * Thread-structure FR-E1: a node's `ask_user` question for its parent, placed on the parent as a
+ * user message that runs a turn. Same data as a pulled summary; `summary` holds the question.
+ */
+export const CHILD_QUESTION_ENTRY_KIND = "canopy.child_question";
+
+/**
+ * The parent's `answer_child` reply, placed on the waiting node as its next user message. Same
+ * data as a pulled summary; `summary` holds the answer and `fromThreadId` the parent.
+ */
+export const PARENT_ANSWER_ENTRY_KIND = "canopy.parent_answer";
+
+/**
  * A thread's mode changed (FR-4, W10.3 Phase): display only, no model message. The server writes
  * one per actual change; setting the same mode writes nothing.
  */

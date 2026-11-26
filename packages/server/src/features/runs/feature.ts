@@ -127,7 +127,8 @@ export type RunsFeatureOptions = {
    * The threads feature, listed before this one: its projection and run settings (W10.3) are read
    * from `routes` on. The global Needs-you mode is its option.
    */
-  readonly threads: Pick<ThreadsFeature, "projection" | "settings">;
+  readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
+    Partial<Pick<ThreadsFeature, "routeQuestion">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -355,7 +356,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const graph = threadGraphFromProjection(() => options.threads.projection());
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
-        tools: [...discussTools, ...createAskUserTools()],
+        tools: [...discussTools, ...createAskUserTools(() => options.threads.routeQuestion)],
         // The projection exists once `routes` ran; sections render only after that.
         sections: [createCanopyContextSection(graph)],
       });

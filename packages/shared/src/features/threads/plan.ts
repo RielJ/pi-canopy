@@ -91,6 +91,11 @@ export const PlanBranchSchema = z.strictObject({
    * before the rule have none.
    */
   owns: z.array(OwnedPathSchema).optional(),
+  /**
+   * Escalation notes (thread-structure FR-E2): topics whose questions go to the user, not the
+   * parent. Absent: `[]`.
+   */
+  askUser: z.array(z.string().trim().min(1)).optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
 

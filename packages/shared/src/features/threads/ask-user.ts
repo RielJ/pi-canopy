@@ -108,6 +108,10 @@ const AskUserQuestionSchema = z
     }
   });
 
+/** Thread-structure FR-E1: who answers a question. Absent reads as `user`. */
+export const AskUserForSchema = z.enum(["parent", "user"]);
+export type AskUserFor = z.infer<typeof AskUserForSchema>;
+
 const AskUserInputSchema = z.strictObject({
   question: z
     .string()
@@ -134,23 +138,31 @@ const AskUserInputSchema = z.strictObject({
     })
     .optional()
     .describe(`1-${ASK_USER_MAX_QUESTIONS} questions, each with answer options.`),
+  for: AskUserForSchema.optional().describe(
+    "Who answers (thread-structure FR-E1). parent: anything the handoff doc or the acceptance " +
+      "bar covers. user (default): scope changes, acceptance-bar changes, credentials, actions " +
+      "outside the repository, and every topic in your escalation notes.",
+  ),
 });
 
 export type AskUserOption = z.output<typeof AskUserOptionSchema>;
 export type AskUserQuestion = z.output<typeof AskUserQuestionSchema>;
 /** A parsed call: the legacy free-text question, or the structured questions. */
-export type AskUserArgs = { question: string } | { questions: AskUserQuestion[] };
+export type AskUserArgs = ({ question: string } | { questions: AskUserQuestion[] }) & {
+  for?: AskUserFor;
+};
 
 /**
  * Parses a call's arguments, or the `details` the tool stored (which hold the parsed arguments, so
  * they parse again unchanged). Exactly one of `question` and `questions` is required.
  */
 export const AskUserArgsSchema = AskUserInputSchema.transform((input, ctx): AskUserArgs => {
+  const routed = input.for === undefined ? {} : { for: input.for };
   if (input.questions !== undefined && input.question === undefined) {
-    return { questions: input.questions };
+    return { questions: input.questions, ...routed };
   }
   if (input.question !== undefined && input.questions === undefined) {
-    return { question: input.question };
+    return { question: input.question, ...routed };
   }
   ctx.addIssue({
     code: "custom",

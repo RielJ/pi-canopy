@@ -221,6 +221,48 @@ describe("feature bar for sub-heads (thread-structure FR-H3)", () => {
   });
 });
 
+describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
+  const ledRoot = { id: "root-0001", doc: doc({ repo, lead: "head" }) };
+  const subHead = {
+    id: "fork-aaaa",
+    doc: doc({ kind: "fork", title: "UI area", parentId: "root-0001", mode: "discuss" }),
+  };
+  const leaf = {
+    id: "fork-bbbb",
+    doc: doc({
+      kind: "fork",
+      title: "Tokens",
+      parentId: "fork-aaaa",
+      mode: "build",
+      askUser: ["the brand palette"],
+    }),
+  };
+  const render = (thread: typeof leaf, lineage: (typeof ledRoot)[]): string =>
+    renderCanopyContext({ thread, lineage, siblings: [], shortId });
+
+  it("tells a node to route questions to its parent, and its plan's user topics", () => {
+    const text = render(leaf, [ledRoot, subHead]);
+    expect(text).toContain("call ask_user with for: parent");
+    expect(text).toContain("Ask the user (for: user) about: the brand palette.");
+    expect(text).not.toContain("answer_child");
+  });
+
+  it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
+    expect(render(subHead, [ledRoot])).toContain("ask your parent with ask_user (for: parent)");
+    const head = render(ledRoot, []);
+    expect(head).toContain("answer it with answer_child");
+    expect(head).toContain("ask the user with ask_user");
+    expect(head).not.toContain("for: parent");
+  });
+
+  it("says nothing in a driver-led feature", () => {
+    const driverLed = { id: "root-0001", doc: doc({ repo }) };
+    const text = render(leaf, [driverLed, subHead]);
+    expect(text).not.toContain("for: parent");
+    expect(text).not.toContain("for: user");
+  });
+});
+
 describe("Improve root context (W13.7)", () => {
   let dir: string | undefined;
   afterEach(async () => {
