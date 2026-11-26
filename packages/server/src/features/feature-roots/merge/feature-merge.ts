@@ -31,6 +31,7 @@ import { featureProgress } from "@/features/threads/views/views";
 import { isFeatureRoot } from "../is-feature-root";
 import {
   cleanupFeature,
+  featureInBase,
   finishIntegration,
   type Git,
   integrateNode,
@@ -98,9 +99,14 @@ type FeatureRoot = {
   readonly id: string;
   readonly doc: ThreadDoc;
   readonly repoPath: string;
-  readonly baseBranch: string;
+  /** Where Merge into base goes; undefined when no branch other than the feature's is known. */
+  readonly baseBranch: string | undefined;
   readonly featureBranch: string;
 };
+
+const UNKNOWN_BASE =
+  "This feature doesn't know which branch to merge into: its base is its own feature branch. " +
+  "Merge it by hand with `git merge --no-ff <feature branch>` on your base branch.";
 
 function slugOf(featureBranch: string): string {
   return featureBranch.replace(/^canopy\/feat-/, "").replace(/[^A-Za-z0-9._-]/g, "-");
@@ -122,9 +128,44 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       id: rootId,
       doc,
       repoPath: doc.repo.path,
-      baseBranch: doc.repo.baseBranch,
+      baseBranch: baseOf(doc, doc.featureBranch),
       featureBranch: doc.featureBranch,
     };
+  }
+
+  /**
+   * `featureBase`, else (roots from before it) the base of the driver's Improve root, which is what
+   * launch cut the feature branch from, else `repo.baseBranch`. Launch sets that to the feature
+   * branch so nodes fork from it, and a feature never merges into itself.
+   */
+  function baseOf(doc: ThreadDoc, featureBranch: string): string | undefined {
+    const driver = doc.featureOf === undefined ? undefined : projection.thread(doc.featureOf);
+    const improve = driver === undefined ? undefined : projection.thread(driver.doc.rootId);
+    const base = doc.featureBase ?? improve?.doc.repo?.baseBranch ?? doc.repo?.baseBranch;
+    return base === featureBranch ? undefined : base;
+  }
+
+  /**
+   * Roots merged before `featureBase` merged into their own feature branch and were marked merged.
+   * Clear the mark when base doesn't contain the branch, so Merge into base shows again.
+   */
+  async function repairMergedMark(root: FeatureRoot): Promise<void> {
+    if (root.doc.mergeState !== "merged" || root.doc.cleanup === "done") return;
+    const merged =
+      root.baseBranch === undefined
+        ? { kind: "not_in_base" as const }
+        : await featureInBase({
+            repoPath: root.repoPath,
+            baseBranch: root.baseBranch,
+            featureBranch: root.featureBranch,
+            ...(options.git === undefined ? {} : { git: options.git }),
+          });
+    if ("message" in merged || merged.kind !== "not_in_base") return;
+    options.log?.warn({ rootId: root.id }, "feature marked merged but not in base; mark cleared");
+    await options.updateThread(root.id, (row) => {
+      delete row.mergeState;
+      delete row.cleanup;
+    });
   }
 
   const pathOf = (root: FeatureRoot) =>
@@ -207,7 +248,11 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       unsubscribe = projection.subscribe((change) => {
         if (change.kind === "upsert") consider(change.threadId);
       });
-      for (const thread of projection.threads()) consider(thread.id);
+      for (const thread of projection.threads()) {
+        const root = featureRoot(thread.id);
+        if (root !== undefined) void serial(root.id, () => repairMergedMark(root));
+        consider(thread.id);
+      }
     },
     stop() {
       unsubscribe?.();
@@ -249,6 +294,7 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       if (root === undefined) return { kind: "not_found", message: "Not a feature root." };
       const blocker = featureMergeBlocker(featureProgress(projection, rootId));
       if (blocker !== undefined) return { kind: "refused", message: blocker };
+      if (root.baseBranch === undefined) return { kind: "refused", message: UNKNOWN_BASE };
       const result = await mergeIntoBase({
         repoPath: root.repoPath,
         baseBranch: root.baseBranch,
@@ -316,6 +362,7 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
           kind: "refused",
           message: "Merge the feature into base before cleaning up.",
         };
+      if (root.baseBranch === undefined) return { kind: "refused", message: UNKNOWN_BASE };
       const nodes = nodesOf(root);
       const result = await cleanupFeature({
         repoPath: root.repoPath,

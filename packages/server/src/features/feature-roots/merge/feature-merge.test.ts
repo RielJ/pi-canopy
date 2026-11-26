@@ -73,16 +73,37 @@ function fakeProjection() {
   };
 }
 
+/** A feature root as launch writes it: its repo base is the feature branch, nodes fork there. */
 function rootDoc(): ThreadDoc {
   return {
     kind: "head",
     rootId: "1",
     parentId: null,
     title: "OAuth",
-    repo: { path: repo.path, baseBranch: "main", baseSha: tip("main") },
+    repo: { path: repo.path, baseBranch: FEATURE, baseSha: tip(FEATURE) },
     featureOf: "driver",
     featureBranch: FEATURE,
+    featureBase: "main",
   } as unknown as ThreadDoc;
+}
+
+/** A root from before `featureBase`: the base comes from the Improve root of its driver. */
+function legacyRootDoc(): ThreadDoc {
+  const { featureBase: _, ...doc } = rootDoc();
+  return doc;
+}
+
+function improveDocs(): Record<string, ThreadDoc> {
+  return {
+    driver: { kind: "side_quest", rootId: "improve", parentId: "improve" } as unknown as ThreadDoc,
+    improve: {
+      kind: "head",
+      rootId: "improve",
+      parentId: null,
+      system: "improve",
+      repo: { path: repo.path, baseBranch: "main", baseSha: tip("main") },
+    } as unknown as ThreadDoc,
+  };
 }
 
 function nodeDoc(branch: string, worktree: string): ThreadDoc {
@@ -226,5 +247,63 @@ describe("feature merge (AC-M1, AC-M2)", () => {
     });
     expect(fake.docs.get("1")?.cleanup).toBe("kept");
     expect(branches()).toContain(FEATURE);
+  });
+});
+
+describe("feature merge base", () => {
+  /** One commit on the feature branch, so main lacks it. */
+  async function featureWork() {
+    repo.git("switch", "--quiet", FEATURE);
+    await repo.write("feature.txt", "feature\n");
+    repo.commit("feature work");
+    repo.git("switch", "--quiet", "main");
+  }
+
+  it("merges a root from before featureBase into its Improve root's base", async () => {
+    const { fake, service } = setup();
+    for (const [id, doc] of Object.entries(improveDocs())) fake.set(id, doc);
+    fake.set("1", legacyRootDoc());
+    await featureWork();
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+
+    expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
+    expect(repo.git("merge-base", "--is-ancestor", FEATURE, "main")).toBe("");
+  });
+
+  it("refuses to merge when it can't tell the base from the feature branch", async () => {
+    const { fake, service } = setup();
+    fake.set("1", legacyRootDoc());
+    await featureWork();
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+
+    expect(await service.mergeFeature("1")).toMatchObject({ kind: "refused" });
+    expect(fake.docs.get("1")?.mergeState).toBeUndefined();
+  });
+
+  it("clears a merged mark whose feature branch is not in base", async () => {
+    const { fake, service } = setup();
+    await featureWork();
+    fake.set("1", { ...rootDoc(), mergeState: "merged", cleanup: "offered" });
+    await service.start();
+    await service.idle();
+
+    expect(fake.docs.get("1")?.mergeState).toBeUndefined();
+    expect(fake.docs.get("1")?.cleanup).toBeUndefined();
+    expect(await service.cleanupFeature("1")).toMatchObject({ kind: "refused" });
+    service.stop();
+  });
+
+  it("keeps a merged mark whose feature branch is in base", async () => {
+    const { fake, service } = setup();
+    fake.set("1", rootDoc());
+    await featureWork();
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+    expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
+
+    await service.start();
+    await service.idle();
+
+    expect(fake.docs.get("1")?.mergeState).toBe("merged");
+    service.stop();
   });
 });

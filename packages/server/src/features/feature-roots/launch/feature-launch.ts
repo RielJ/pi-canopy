@@ -208,6 +208,7 @@ export function createFeatureLauncher({
             ...(projectId === undefined ? {} : { projectId }),
             featureOf: driver.id,
             featureBranch,
+            featureBase: baseBranch,
             lead: "head",
             ...(brief.handoff === undefined
               ? {}

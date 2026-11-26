@@ -162,6 +162,8 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       title: "Faster search",
       featureOf: s.driverId,
       featureBranch: "canopy/feat-faster-search",
+      // Merge into base targets this; repo.baseBranch is the feature branch nodes fork from.
+      featureBase: "main",
       // Thread-structure FR-C1: a launch makes the HEAD lead.
       lead: "head",
       repo: { path: repo.path, baseBranch: "canopy/feat-faster-search" },

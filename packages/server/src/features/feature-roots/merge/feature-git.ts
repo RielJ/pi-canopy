@@ -259,6 +259,31 @@ export type MergeIntoBaseResult =
   | { readonly kind: "conflict"; readonly files: readonly string[] };
 
 /**
+ * Whether base contains the feature branch. `unknown` when either branch is missing (a cleaned-up
+ * feature has no branch left to check).
+ */
+export function featureInBase(input: {
+  readonly repoPath: string;
+  readonly baseBranch: string;
+  readonly featureBranch: string;
+  readonly git?: Git;
+}): Promise<{ readonly kind: "in_base" | "not_in_base" | "unknown" } | StepFailure> {
+  const git = input.git ?? defaultGit();
+  return guarded(async () => {
+    const repoPath = await realpath(input.repoPath).catch(() => resolve(input.repoPath));
+    for (const branch of [input.featureBranch, input.baseBranch])
+      if (!(await branchExists(git, repoPath, branch))) return { kind: "unknown" } as const;
+    const contained = await ask(git, repoPath, [
+      "merge-base",
+      "--is-ancestor",
+      `refs/heads/${input.featureBranch}`,
+      `refs/heads/${input.baseBranch}`,
+    ]);
+    return { kind: contained ? "in_base" : "not_in_base" } as const;
+  });
+}
+
+/**
  * FR-M3: merge the feature branch into base. Where base is checked out decides where:
  * - the project path: there, only with an empty `git status --porcelain`;
  * - another worktree: refused, naming it;
