@@ -1,5 +1,6 @@
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { ELK, ElkExtendedEdge, ElkNode, LayoutOptions } from "elkjs/lib/elk-api";
+import { type TreeEdge, treeEdges } from "./tree";
 
 /** Fixed card size (spec §6.7), so layout needs no measuring pass. */
 export const CARD_WIDTH = 260;
@@ -30,6 +31,8 @@ export interface Point {
 export interface LayoutResult {
   /** Top-left corner of each card, in flow coordinates. */
   readonly positions: ReadonlyMap<string, Point>;
+  /** The tree that was laid out: one edge into each card that has a parent on screen. */
+  readonly tree: readonly TreeEdge[];
   /** Wall time of the whole layout, worker round trip included. */
   readonly ms: number;
 }
@@ -58,9 +61,9 @@ export type LayoutEdge = Pick<GraphEdge, "id" | "kind" | "source" | "target">;
 
 /**
  * Lay out every root as its own ELK tree, then place the roots side by side in the order they
- * first appear in `nodes`. Only parent edges shape the tree (thread-structure FR-G1): each child
- * sits a row below its parent, and a dependency edge takes no part in layout. Edges that cross
- * roots take no part either. A node whose parent is not shown starts a tree of its own.
+ * first appear in `nodes`. The tree is `treeEdges`: a node that waits on another hangs under
+ * it, any other node under its fork parent (thread-structure FR-G1). Edges that cross roots
+ * take no part. A node whose parent is not shown starts a tree of its own.
  */
 export async function layoutGraph({
   elk,
@@ -83,13 +86,14 @@ export async function layoutGraph({
     }
     root.children.push({ id: node.id, width: CARD_WIDTH, height: CARD_HEIGHT });
   }
+  const tree = treeEdges({
+    nodes: [...rootOf].map(([id, rootId]) => ({ id, rootId })),
+    edges,
+  });
   const parentOf = new Map<string, string>();
-  for (const edge of edges) {
-    if (edge.kind !== "parent") continue;
-    const rootId = rootOf.get(edge.source);
-    if (rootId === undefined || rootId !== rootOf.get(edge.target)) continue;
-    if (parentOf.has(edge.target)) continue;
+  for (const edge of tree) {
     parentOf.set(edge.target, edge.source);
+    const rootId = rootOf.get(edge.target) ?? "";
     roots.get(rootId)?.edges.push({ id: edge.id, sources: [edge.source], targets: [edge.target] });
   }
 
@@ -121,7 +125,7 @@ export async function layoutGraph({
     offsetX += right + ROOT_GAP;
   }
   measureFirstLayout(started);
-  return { positions, ms: performance.now() - started };
+  return { positions, tree, ms: performance.now() - started };
 }
 
 /**

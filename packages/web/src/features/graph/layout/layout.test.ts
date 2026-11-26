@@ -39,7 +39,7 @@ describe("layoutGraph", () => {
 
   // Spec §1's "Auto-run dependent sibling tasks": six nodes under the HEAD, four of them in a
   // chain of "waits on" links.
-  it("lays out by parent only: each child one row below its parent", async () => {
+  it("puts a node one row below the node it waits on (FR-G1)", async () => {
     const children = ["n1", "n2", "n3", "n4", "n5", "n6"];
     const nodes = [graphNode("head"), ...children.map((id) => graphNode(id, { parentId: "head" }))];
     const edges = [
@@ -48,9 +48,12 @@ describe("layoutGraph", () => {
       graphEdge("dependency", "n2", "n3"),
       graphEdge("dependency", "n3", "n4"),
     ];
-    const { positions } = await layoutGraph({ elk, nodes, edges });
-    const y = (id: string) => positions.get(id)?.y ?? Number.NaN;
-    for (const id of children) expect(y(id)).toBe(y("head") + CARD_HEIGHT + ROW_GAP);
+    const { positions, tree } = await layoutGraph({ elk, nodes, edges });
+    const row = (id: string) => (positions.get(id)?.y ?? Number.NaN) / (CARD_HEIGHT + ROW_GAP);
+    expect(["head", ...children].map(row)).toEqual([0, 1, 2, 3, 4, 1, 1]);
+    expect(tree.map((edge) => `${edge.source}>${edge.target}`).toSorted()).toEqual(
+      ["head>n1", "n1>n2", "n2>n3", "n3>n4", "head>n5", "head>n6"].toSorted(),
+    );
   });
 
   // thread-structure FR-G3: a tree, each parent centred over its children, children in the

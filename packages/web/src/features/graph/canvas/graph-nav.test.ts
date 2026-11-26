@@ -11,20 +11,21 @@ import {
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 describe("lineageOf", () => {
-  // a → b → d, a → c, and c depends on b (b ⇢ c): the graph is a tree, so the link is no lineage.
-  const edges = [
+  // The drawn tree: a → b → d, a → c, and e waits on b so it hangs under b (b → e).
+  const tree = [
     graphEdge("parent", "a", "b"),
     graphEdge("parent", "b", "d"),
     graphEdge("parent", "a", "c"),
-    graphEdge("dependency", "b", "c"),
+    graphEdge("dependency", "b", "e"),
   ];
 
-  it("takes ancestors and descendants through parent edges only", () => {
-    expect([...lineageOf("b", edges)].toSorted()).toEqual(["a", "b", "d"]);
+  it("takes ancestors and descendants through the tree's edges", () => {
+    expect([...lineageOf("b", tree)].toSorted()).toEqual(["a", "b", "d", "e"]);
+    expect([...lineageOf("e", tree)].toSorted()).toEqual(["a", "b", "e"]);
   });
 
   it("leaves out siblings", () => {
-    expect([...lineageOf("d", edges)].toSorted()).toEqual(["a", "b", "d"]);
+    expect([...lineageOf("d", tree)].toSorted()).toEqual(["a", "b", "d"]);
   });
 });
 

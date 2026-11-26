@@ -35,13 +35,7 @@ import {
   nextInDirection,
   type Direction,
 } from "./canvas/graph-nav";
-import {
-  CARD_HEIGHT,
-  CARD_WIDTH,
-  layoutGraph,
-  type LayoutEdge,
-  type LayoutResult,
-} from "./layout/layout";
+import { CARD_HEIGHT, CARD_WIDTH, layoutGraph, type LayoutResult } from "./layout/layout";
 import { layoutEngine } from "./layout/layout-engine";
 import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
 import { tagOptions } from "./filter/filter";
@@ -211,8 +205,6 @@ const NO_ROOTS: ReadonlySet<string> = new Set();
 const PHONE_QUERY = "(max-width: 640px)";
 
 type Layout = LayoutResult & {
-  /** The parent edges among the laid-out cards: the tree that lineage walks. */
-  readonly parents: readonly LayoutEdge[];
   readonly edges: ThreadFlowEdge[];
 };
 
@@ -266,13 +258,14 @@ export function GraphCanvas({
     const shown = (id: string) =>
       (keep?.has(id) ?? true) && !hiddenRoots.has(state.nodes.get(id)?.rootId ?? "");
     const nodes = [...state.nodes.values()].filter((node) => shown(node.id));
-    // The graph is a tree (thread-structure FR-G1): only parent edges are laid out and drawn.
-    const parents = [...state.edges.values()].filter(
-      (edge) => edge.kind === "parent" && shown(edge.source) && shown(edge.target),
+    // The graph is a tree (thread-structure FR-G1): a node that waits on one sibling hangs under
+    // it, else under its fork parent. Layout picks that tree, and only its edges are drawn.
+    const links = [...state.edges.values()].filter(
+      (edge) => shown(edge.source) && shown(edge.target),
     );
-    void layoutGraph({ elk: layoutEngine(), nodes, edges: parents }).then((result) => {
+    void layoutGraph({ elk: layoutEngine(), nodes, edges: links }).then((result) => {
       if (!current) return;
-      const flowEdges = parents.map((edge): ThreadFlowEdge => ({
+      const flowEdges = result.tree.map((edge): ThreadFlowEdge => ({
         id: edge.id,
         type: "thread",
         source: edge.source,
@@ -283,7 +276,7 @@ export function GraphCanvas({
         ariaRole: "presentation",
         domAttributes: { "aria-hidden": true },
       }));
-      setLayout({ ...result, parents, edges: flowEdges });
+      setLayout({ ...result, edges: flowEdges });
     });
     return () => {
       current = false;
@@ -357,7 +350,7 @@ function Canvas({
   // focus, so a stale link never dims everything.
   const focusLineage = useMemo(
     () =>
-      focus !== undefined && layout.positions.has(focus) ? lineageOf(focus, layout.parents) : null,
+      focus !== undefined && layout.positions.has(focus) ? lineageOf(focus, layout.tree) : null,
     [focus, layout],
   );
   useEffect(() => {
@@ -411,8 +404,8 @@ function Canvas({
       graph,
       view,
       highlight(threadId) {
-        const edges = graph.store.getState().edges.values();
-        view.setState({ lineage: threadId === null ? null : lineageOf(threadId, edges) });
+        const tree = latest.current.layout.tree;
+        view.setState({ lineage: threadId === null ? null : lineageOf(threadId, tree) });
       },
       open(threadId) {
         const node = graph.store.getState().nodes.get(threadId);
