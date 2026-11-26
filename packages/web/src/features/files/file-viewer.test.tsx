@@ -28,6 +28,13 @@ function fileBody(path: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Files whose names say how they end, served as `trail/<name>.<ts|txt>`. */
+const TRAILING: Record<string, string> = {
+  "no-newline": "const a = 1;",
+  newline: "const a = 1;\n",
+  "blank-line": "const a = 1;\n\n",
+};
+
 /** `slow.ts` answers only once the test resolves this, so the loading state can't race it. */
 let slowGate: Promise<void> = Promise.resolve();
 
@@ -36,12 +43,18 @@ const handlers = [
   http.get("/api/threads/:id/files", async ({ request, params }) => {
     if (params.id !== "t1") return HttpResponse.json({}, { status: 500 });
     const path = new URL(request.url).searchParams.get("path") ?? "";
+    const trailing = /^trail\/([a-z-]+)\.(?:ts|txt)$/.exec(path)?.[1];
+    if (trailing !== undefined && Object.hasOwn(TRAILING, trailing)) {
+      return HttpResponse.json(fileBody(path, { content: TRAILING[trailing] }));
+    }
     switch (path) {
       case "src/app.ts":
       case "/repo/src/app.ts":
         return HttpResponse.json(fileBody("src/app.ts"));
       case "src/other.ts":
         return HttpResponse.json(fileBody("src/other.ts", { content: "export const other = 1;" }));
+      case "src/newline.ts":
+        return HttpResponse.json(fileBody("src/newline.ts", { content: `${APP_TS}\n` }));
       case "slow.ts":
         await slowGate;
         return HttpResponse.json(fileBody("slow.ts"));
@@ -69,6 +82,15 @@ const handlers = [
       case "logo.png":
         return HttpResponse.json(
           fileBody("assets/logo.png", { content: "", binary: true, size: 2048 }),
+        );
+      case "shot.png":
+        return HttpResponse.json(
+          fileBody("docs/shot.png", {
+            content: "",
+            binary: true,
+            size: 70,
+            image: { mimeType: "image/png", data: "iVBORw0KGgo=" },
+          }),
         );
       case "big.log":
         return HttpResponse.json(fileBody("big.log", { truncated: true, size: 1_048_576 }));
@@ -124,6 +146,72 @@ async function openLink(path: string) {
 }
 
 describe("FileViewer", () => {
+  it("does not number the empty line after a final newline once highlighted", async () => {
+    renderLinks({ path: "src/newline.ts" });
+    const viewer = await openLink("src/newline.ts");
+
+    // Shiki's result replaces the plain lines (colour `inherit`); wait for a real colour.
+    await waitFor(
+      () => {
+        const spans = viewer.querySelectorAll<HTMLElement>('[data-testid="file-line"] span[style]');
+        const colours = [...spans].map((span) => span.style.getPropertyValue("--sdm-c"));
+        expect(colours.some((colour) => colour !== "" && colour !== "inherit")).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+    const lines = within(viewer).getAllByTestId("file-line");
+    expect(lines).toHaveLength(5);
+    expect(lines.at(-1)).toHaveTextContent("5}");
+  });
+
+  // One rule on both paths: a single final newline ends the last line and adds no row; any
+  // further newline is a real, empty line that a `:N` link can select.
+  describe.each([
+    { view: "highlighted", ext: "ts" },
+    { view: "plain", ext: "txt" },
+  ])("trailing newlines, $view", ({ view, ext }) => {
+    async function openLines(name: string, lines?: { start: number; end: number }) {
+      const path = `trail/${name}.${ext}`;
+      renderLinks({ path, lines });
+      const viewer = await openLink(path);
+      await within(viewer).findAllByTestId("file-line");
+      // Shiki's result replaces the plain lines (colour `inherit`); wait for a real colour.
+      const coloured = () =>
+        [...viewer.querySelectorAll<HTMLElement>('[data-testid="file-line"] span[style]')]
+          .map((span) => span.style.getPropertyValue("--sdm-c"))
+          .some((colour) => colour !== "" && colour !== "inherit");
+      if (view === "highlighted") {
+        await waitFor(
+          () => {
+            if (!coloured()) throw new Error("not highlighted yet");
+          },
+          { timeout: 5000 },
+        );
+      }
+      return { viewer, rows: within(viewer).getAllByTestId("file-line") };
+    }
+
+    it("shows one row for a file without a final newline", async () => {
+      const { rows } = await openLines("no-newline");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent("1const a = 1;");
+    });
+
+    it("shows one row for a file with a single final newline", async () => {
+      const { rows } = await openLines("newline");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent("1const a = 1;");
+    });
+
+    it("shows a blank line after the final newline as a selectable row", async () => {
+      const { viewer, rows } = await openLines("blank-line", { start: 2, end: 2 });
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toHaveTextContent(/^2$/);
+      expect(rows.map((row) => row.dataset.selected === "true")).toEqual([false, true]);
+      expect(within(viewer).getByText("Line 2")).toBeInTheDocument();
+    });
+  });
+
   it("shows the file with line numbers and marks and scrolls to the selected lines", async () => {
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
     renderLinks({ path: "src/app.ts", lines: { start: 2, end: 3 } });
@@ -277,6 +365,19 @@ describe("FileViewer", () => {
     const viewer = await openLink("logo.png");
     expect(await within(viewer).findByText("Binary file, 2 KB")).toBeInTheDocument();
     expect(within(viewer).queryAllByTestId("file-line")).toHaveLength(0);
+  });
+
+  it("shows an image file as an image that opens full size", async () => {
+    renderLinks({ path: "shot.png" });
+    const viewer = await openLink("shot.png");
+    const image = await within(viewer).findByRole("img", { name: "docs/shot.png" });
+    expect(image).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+    expect(within(viewer).getByText("PNG image, 1 KB")).toBeInTheDocument();
+    expect(within(viewer).queryByText(/^Binary file/)).not.toBeInTheDocument();
+    await userEvent.click(
+      within(viewer).getByRole("button", { name: "Open docs/shot.png full size" }),
+    );
+    expect(await screen.findByRole("dialog", { name: "docs/shot.png" })).toBeInTheDocument();
   });
 
   it("notes a truncated file", async () => {

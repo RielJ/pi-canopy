@@ -36,8 +36,14 @@ const BUILD_LOG = Array.from(
   (_, i) => `[build] ${String(i + 1).padStart(5, "0")} compiled packages/web/src/module-${i}.ts`,
 ).join("\n");
 
-/** The mock repo: repo-relative path → content, or `binary` with its size. */
-const FILES: Record<string, string | { binary: number }> = {
+/** Colour bars as a small PNG, so the file viewer's image preview has something to show. */
+const LOGO =
+  "iVBORw0KGgoAAAANSUhEUgAAAPAAAACHCAIAAACnEEO8AAACE0lEQVR42u3UMQ2AUBAFwV8igCAGW7TowQANmkgQQIeODZOsgCvm3Xi3Jde+Prnm68h1n1OuATTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAAw000EADDTTQQAMNNNBAA50FXTy6iKM4wuKzAxpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhpooIEGGmiggQYaaKCBBhrov4L+AFbYTfx0BliaAAAAAElFTkSuQmCC";
+
+type BinaryFile = { binary: number; image?: { mimeType: string; data: string } };
+
+/** The mock repo: repo-relative path → content, or `binary` with its size (and image bytes). */
+const FILES: Record<string, string | BinaryFile> = {
   "README.md": "# pi-canopy\n\nRun `just dev` to start the server and the web app.\n",
   "packages/server/src/features/auth/auth.ts": [
     'import { betterAuth } from "better-auth";',
@@ -94,7 +100,7 @@ const FILES: Record<string, string | { binary: number }> = {
     "- Should `%{}` print for an empty set?",
   ].join("\n"),
   "logs/build.log": BUILD_LOG,
-  "assets/logo.png": { binary: 2_048 },
+  "assets/logo.png": { binary: 588, image: { mimeType: "image/png", data: LOGO } },
   ...POLYGLOT_FILES,
 };
 
@@ -176,7 +182,14 @@ export function fileHandlers() {
           const entry = FILES[resolved.path]!;
           const base = { path: resolved.path, source: SOURCES[params.id] ?? "worktree" };
           if (typeof entry !== "string") {
-            return { ...base, content: "", truncated: false, binary: true, size: entry.binary };
+            return {
+              ...base,
+              content: "",
+              truncated: false,
+              binary: true,
+              size: entry.binary,
+              ...(entry.image === undefined ? {} : { image: entry.image }),
+            };
           }
           const size = byteLength(entry);
           const truncated = size > MAX_CONTENT_BYTES;

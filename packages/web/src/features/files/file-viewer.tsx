@@ -9,6 +9,8 @@ import type { HighlightToken } from "streamdown";
 import { fetchFile } from "./api";
 import type { FileView } from "@pi-canopy/shared/api/endpoints";
 import { CopyButton, copyText } from "./copy-button";
+import { ImageActions } from "./image-actions";
+import { ImageZoom } from "./image-zoom";
 import { languageForPath } from "./file-language";
 import { clampLineRange, type FileRef, type LineRange } from "./parse-file-ref";
 import { useHighlighted } from "./use-highlighted";
@@ -178,6 +180,44 @@ function Candidates({
   );
 }
 
+/** "PNG image", "SVG image": the subtype of `image/png`, `image/svg+xml`, `image/x-icon`. */
+function imageKind(mimeType: string): string {
+  const subtype = mimeType.replace(/^image\/(x-)?/, "").replace(/\+.*$/, "");
+  return `${subtype.toUpperCase()} image`;
+}
+
+/**
+ * An image file (the server sends its bytes when it is small enough): the image on a muted
+ * backdrop, a click opens it full size, plus its type, size, Copy image and Download.
+ */
+function ImagePreview({ file, image }: { file: FileView; image: NonNullable<FileView["image"]> }) {
+  const src = `data:${image.mimeType};base64,${image.data}`;
+  return (
+    <figure className="flex flex-col gap-2 border-b border-border p-4">
+      <ImageZoom
+        src={src}
+        name={file.path}
+        mimeType={image.mimeType}
+        index={1}
+        triggerClassName="flex min-h-32 cursor-zoom-in items-center justify-center rounded-md bg-muted p-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <img
+          src={src}
+          alt={file.path}
+          className="max-h-[60dvh] max-w-full object-contain"
+          decoding="async"
+        />
+      </ImageZoom>
+      <figcaption className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          {imageKind(image.mimeType)}, {kb(file.size)}
+        </span>
+        <ImageActions src={src} mimeType={image.mimeType} index={1} />
+      </figcaption>
+    </figure>
+  );
+}
+
 function FileBody({ file, lines }: { file: FileView; lines: LineRange | undefined }) {
   const stale =
     file.source === "root" ? (
@@ -185,17 +225,20 @@ function FileBody({ file, lines }: { file: FileView; lines: LineRange | undefine
         Showing the current version; this thread's branch no longer exists.
       </p>
     ) : null;
+  const preview = file.image === undefined ? null : <ImagePreview file={file} image={file.image} />;
   if (file.binary) {
     return (
       <>
         {stale}
-        <Notice title={`Binary file, ${kb(file.size)}`} />
+        {preview ?? <Notice title={`Binary file, ${kb(file.size)}`} />}
       </>
     );
   }
+  // A text image (SVG) shows the picture above its source, so line links still land.
   return (
     <>
       {stale}
+      {preview}
       {file.truncated && (
         <p className="border-b border-border bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
           Showing the first {TRUNCATE_KB} KB of {kb(file.size)}.
@@ -204,6 +247,16 @@ function FileBody({ file, lines }: { file: FileView; lines: LineRange | undefine
       <CodeLines code={file.content} path={file.path} lines={lines} />
     </>
   );
+}
+
+/**
+ * `lines` as exactly `count` rows, the `countLines` rule: a single final newline adds no row, and
+ * every blank line after it is a row. Shiki emits one empty row past a final newline (cut here);
+ * `plainResult` drops every trailing empty row, as streamdown's transcript blocks do (added back).
+ */
+function fitRows(lines: HighlightToken[][], count: number): HighlightToken[][] {
+  if (lines.length >= count) return lines.length === count ? lines : lines.slice(0, count);
+  return [...lines, ...Array.from({ length: count - lines.length }, (): HighlightToken[] => [])];
 }
 
 /** The token styles streamdown's code blocks use, so both read the same in light and dark. */
@@ -233,12 +286,14 @@ function CodeLines({
     firstSelected.current?.scrollIntoView({ block: "center" });
   }, [path, start]);
 
-  const total = highlighted.tokens.length;
+  // The same count the header clamps `lines` to, so every line a link can select has a row.
+  const rows = fitRows(highlighted.tokens, countLines(code));
+  const total = rows.length;
   const gutter = `${String(total).length + 1}ch`;
   return (
     <pre className="min-w-max py-2 font-mono text-[0.8125rem] leading-5">
       <code>
-        {highlighted.tokens.map((tokens, index) => {
+        {rows.map((tokens, index) => {
           const number = index + 1;
           const selected = lines !== undefined && number >= lines.start && number <= lines.end;
           return (
