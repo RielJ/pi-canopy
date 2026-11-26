@@ -69,6 +69,13 @@ export const FeatureRootViewSchema = z.object({
   conflictFiles: z.array(z.string()).optional(),
   /** The Clean up offer (FR-M4). Absent: not offered yet. */
   cleanup: FeatureCleanupStateSchema.optional(),
+  /** Thread-structure FR-C1: the HEAD leads the feature. Absent: driver-led. */
+  lead: z.literal("head").optional(),
+  /**
+   * HEAD-led only (FR-L4): the HEAD marked the feature done with this summary, and Merge into base
+   * waits for you. Absent: not done, or the HEAD got feedback since.
+   */
+  doneSummary: z.string().min(1).optional(),
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
 

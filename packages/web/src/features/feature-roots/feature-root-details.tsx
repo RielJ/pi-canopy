@@ -105,6 +105,14 @@ function MergeStateBody({
 
   switch (feature.mergeState) {
     case "none":
+      if (feature.lead === "head") {
+        return (
+          <HeadLedUnmerged summary={feature.doneSummary}>
+            <Actions>{mergeButton("Merge into base")}</Actions>
+            {mergeError}
+          </HeadLedUnmerged>
+        );
+      }
       return (
         <>
           <p className="text-muted-foreground">Not merged into base yet.</p>
@@ -139,6 +147,38 @@ function MergeStateBody({
       return exhaustive;
     }
   }
+}
+
+/**
+ * Thread-structure FR-L4: a HEAD-led feature merges only after its HEAD marks it done. Then the
+ * summary and Merge into base (`children`) show; a message to the HEAD sends it back instead.
+ */
+function HeadLedUnmerged({
+  summary,
+  children,
+}: {
+  summary: string | undefined;
+  children: ReactNode;
+}) {
+  if (summary === undefined) {
+    return (
+      <p data-feature-waiting className="text-muted-foreground">
+        Not merged into base. The HEAD has not marked the feature done yet.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="font-medium">The HEAD marked the feature done.</p>
+      <p data-feature-summary dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+        {summary}
+      </p>
+      {children}
+      <p className="text-muted-foreground">
+        Not ready? Send the HEAD feedback in its chat to start another round.
+      </p>
+    </>
+  );
 }
 
 function MergedBody({

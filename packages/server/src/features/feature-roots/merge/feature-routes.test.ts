@@ -6,13 +6,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ApiErrorSchema, ListThreadsResponseSchema } from "@pi-canopy/shared/api/endpoints";
+import {
+  ApiErrorSchema,
+  ListRootsResponseSchema,
+  ListThreadsResponseSchema,
+} from "@pi-canopy/shared/api/endpoints";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
 } from "@pi-canopy/shared/feature-roots/feature-root";
 import {
   CLEANUP_FEATURE_TOOL_NAME,
+  MARK_FEATURE_DONE_TOOL_NAME,
   MERGE_FEATURE_TOOL_NAME,
 } from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +41,7 @@ import {
   waitIdle,
   writeThread,
 } from "@/features/threads/views/testing/composed-server";
+import { USER_MERGES } from "./feature-merge";
 
 const FEATURE = "canopy/feat-login";
 
@@ -252,5 +258,80 @@ describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30
         cleanup: "done",
       }),
     );
+  });
+});
+
+describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 30_000 }, () => {
+  const SUMMARY = "1. Login shipped. 2. canopy/feat-login: abc1234 Add login. 3. None.";
+
+  async function headLed(): Promise<Setup> {
+    const s = await setup({ feature: true });
+    await writeThread(s.booted, s.rootId, (row) => {
+      row.lead = "head";
+    });
+    return s;
+  }
+
+  const send = (s: Setup, text: string) =>
+    callApi(s.booted, "POST", `/threads/${s.rootId}/messages`, {
+      requestId: nextRequestId(),
+      text,
+      mode: "discuss",
+    });
+
+  async function featureView(s: Setup) {
+    const listed = await callApi(s.booted, "GET", "/roots");
+    return ListRootsResponseSchema.parse(listed.json).roots.find((root) => root.id === s.rootId)
+      ?.feature;
+  }
+
+  /** The HEAD's turn: it tries merge_feature (refused), then marks the feature done. */
+  async function markDone(s: Setup): Promise<void> {
+    provider.enqueue(
+      callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})),
+      callTools(toolCall(MARK_FEATURE_DONE_TOOL_NAME, { summary: SUMMARY })),
+      answer("done"),
+    );
+    expect((await send(s, "wrap up")).status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+  }
+
+  it("marking done does not merge; the user's Merge into base does", async () => {
+    const s = await headLed();
+    await markDone(s);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
+      USER_MERGES,
+      "The feature is marked done. The user confirms the merge or sends feedback.",
+    ]);
+    expect(git(s.repoPath, ["log", "--format=%s"])).not.toContain(`Merge ${FEATURE}`);
+    await vi.waitFor(async () =>
+      expect(await featureView(s)).toMatchObject({
+        lead: "head",
+        mergeState: "none",
+        doneSummary: SUMMARY,
+      }),
+    );
+
+    const merged = await merge(s);
+    expect(merged.status).toBe(200);
+    expect(MergeFeatureResultSchema.parse(merged.json)).toMatchObject({ result: "merged" });
+    expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+  });
+
+  it("feedback starts a HEAD turn and leaves the feature open", async () => {
+    const s = await headLed();
+    await markDone(s);
+    await vi.waitFor(() => expect(threadOf(s.booted, s.rootId).doc.featureDone).toBeDefined());
+    const turns = provider.requests.length;
+
+    provider.enqueue(answer("on it"));
+    expect((await send(s, "The login form needs a remember-me box.")).status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(provider.requests.length).toBe(turns + 1);
+    expect(threadOf(s.booted, s.rootId).doc.featureDone).toBeUndefined();
+    expect((await featureView(s))?.doneSummary).toBeUndefined();
+    expect(threadOf(s.booted, s.rootId).doc.mergeState ?? "none").toBe("none");
   });
 });

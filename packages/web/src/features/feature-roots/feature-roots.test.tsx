@@ -110,6 +110,44 @@ describe("feature root bar on the HEAD chat", () => {
   });
 });
 
+describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
+  const SUMMARY = "1. Tooltips shipped.\n2. canopy/feat-tooltips: abc1234 Add tooltips.\n3. None.";
+
+  /** The ready root, HEAD-led; `doneSummary` when its HEAD marked it done. */
+  function openHeadLed(doneSummary?: string) {
+    const api = featureApi();
+    const root = api.roots?.find((r) => r.id === MOCK_FEATURE_ROOT_IDS.ready);
+    if (root?.feature === undefined) throw new Error("no ready feature root");
+    root.feature = {
+      ...root.feature,
+      lead: "head",
+      ...(doneSummary === undefined ? {} : { doneSummary }),
+    };
+    const app = renderApp({ path: headPath(MOCK_FEATURE_ROOT_IDS.ready), api });
+    server = app.server;
+  }
+
+  it("offers no merge until the HEAD marks the feature done", async () => {
+    openHeadLed();
+    const bar = await strip();
+    expect(
+      await bar.findByText("Not merged into base. The HEAD has not marked the feature done yet."),
+    ).toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: "Merge into base" })).not.toBeInTheDocument();
+  });
+
+  it("shows the HEAD's summary next to Merge into base once it is done", async () => {
+    openHeadLed(SUMMARY);
+    const bar = await strip();
+    expect(await bar.findByText("The HEAD marked the feature done.")).toBeInTheDocument();
+    expect(bar.getByText(/Tooltips shipped\./)).toHaveTextContent(/abc1234 Add tooltips/);
+    expect(bar.getByText(/Send the HEAD feedback in its chat/)).toBeInTheDocument();
+
+    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
+  });
+});
+
 describe("I resolved it", () => {
   it("shows the 409 reason, then commits the merge and leaves Needs you", async () => {
     open(inProject(`/r/${MOCK_FEATURE_ROOT_IDS.ready}/t/${MOCK_CONFLICT_NODE_ID}`));

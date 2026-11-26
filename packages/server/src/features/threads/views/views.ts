@@ -172,6 +172,8 @@ function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
     mergeState,
     ...(mergeConflictFiles === undefined ? {} : { conflictFiles: mergeConflictFiles }),
     ...(cleanup === undefined ? {} : { cleanup }),
+    ...(doc.lead === undefined ? {} : { lead: doc.lead }),
+    ...(doc.featureDone === undefined ? {} : { doneSummary: doc.featureDone.summary }),
   };
 }
 

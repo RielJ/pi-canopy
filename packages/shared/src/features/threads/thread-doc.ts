@@ -193,6 +193,12 @@ export const ThreadDocSchema = z.object({
   mergeConflictFiles: z.array(z.string()).optional(),
   /** Feature-root heads: the Clean up offer (FR-M4). Absent: not offered yet (no merge). */
   cleanup: FeatureCleanupStateSchema.optional(),
+  /**
+   * HEAD-led feature roots (thread-structure FR-L4): the HEAD marked the feature done with this
+   * summary. Merge into base waits for the user's click; a user message to the HEAD clears it and
+   * starts another round.
+   */
+  featureDone: z.strictObject({ summary: z.string().min(1), at: z.number() }).optional(),
   /** Drivers: the feature root created by their first Launch (FR-I6). Absent before it. */
   featureRootId: z.string().min(1).optional(),
   /** Drivers: Launches since your last message (FR-I7, FR-I10). Absent reads as `0`. */

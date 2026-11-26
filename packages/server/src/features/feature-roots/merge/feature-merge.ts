@@ -22,6 +22,7 @@ import type {
   MergeFeatureResult,
 } from "@pi-canopy/shared/feature-roots/feature-root";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
@@ -52,6 +53,11 @@ export type FeatureMergeOptions = {
   readonly log?: Pick<Logger, "warn">;
 };
 
+/** FR-L4: why `merge_feature` refuses on a HEAD-led feature. */
+export const USER_MERGES =
+  "The user merges this feature into base. Call mark_feature_done with the feature summary; " +
+  "Merge into base waits for their click.";
+
 /** A refusal or failure: the route answers 409 (refused) or 500, the tool fails with `message`. */
 export type FeatureMergeFailure =
   | { readonly kind: "not_found"; readonly message: string }
@@ -70,7 +76,24 @@ export type FeatureMerge = {
   integrationConflict(nodeId: string): IntegrationConflict | undefined;
   /** "I resolved it" against the integration worktree. */
   resolveIntegration(nodeId: string): Promise<{ readonly sha: string } | FeatureMergeFailure>;
-  mergeFeature(rootId: string): Promise<MergeFeatureResult | FeatureMergeFailure>;
+  /**
+   * `by: "agent"` is the `merge_feature` tool: a HEAD-led feature refuses it, because its merge
+   * waits for the user's click (thread-structure FR-L4).
+   */
+  mergeFeature(
+    rootId: string,
+    options?: { readonly by?: "user" | "agent" },
+  ): Promise<MergeFeatureResult | FeatureMergeFailure>;
+  /**
+   * FR-L4: the HEAD of a HEAD-led feature marks it done with its summary. Nothing merges. A second
+   * call replaces the summary.
+   */
+  markDone(rootId: string, summary: string): Promise<{ readonly ok: true } | FeatureMergeFailure>;
+  /**
+   * FR-L4 send back: a user message to the HEAD clears a done mark made before `markedBefore` (when
+   * the message arrived). A mark from the turn that message started stays. No-op when not done.
+   */
+  clearDone(rootId: string, markedBefore: number): Promise<void>;
   cleanupFeature(
     rootId: string,
     options?: { readonly keep?: boolean },
@@ -224,10 +247,11 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       projection.runtimeChanged(nodeId);
       return { sha: result.sha };
     },
-    async mergeFeature(rootId) {
+    async mergeFeature(rootId, { by = "user" } = {}) {
       await projection.ready();
       const root = featureRoot(rootId);
       if (root === undefined) return { kind: "not_found", message: "Not a feature root." };
+      if (by === "agent" && isHeadLed(root.doc)) return { kind: "refused", message: USER_MERGES };
       const result = await mergeIntoBase({
         repoPath: root.repoPath,
         baseBranch: root.baseBranch,
@@ -256,6 +280,28 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
         default:
           return result;
       }
+    },
+    async markDone(rootId, summary) {
+      await projection.ready();
+      const root = featureRoot(rootId);
+      if (root === undefined || !isHeadLed(root.doc))
+        return { kind: "not_found", message: "Not the HEAD of a HEAD-led feature." };
+      if (root.doc.mergeState === "merged")
+        return { kind: "refused", message: "The feature is already merged into base." };
+      if (root.doc.featureDone?.summary !== summary)
+        await options.updateThread(rootId, (row) => {
+          row.featureDone = { summary, at: Date.now() };
+        });
+      return { ok: true };
+    },
+    async clearDone(rootId, markedBefore) {
+      await projection.ready();
+      const done = featureRoot(rootId)?.doc.featureDone;
+      if (done === undefined || done.at > markedBefore) return;
+      await options.updateThread(rootId, (row) => {
+        if (row.featureDone !== undefined && row.featureDone.at <= markedBefore)
+          delete row.featureDone;
+      });
     },
     async cleanupFeature(rootId, { keep = false } = {}) {
       await projection.ready();

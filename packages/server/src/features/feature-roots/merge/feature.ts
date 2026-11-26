@@ -25,6 +25,8 @@ import type {
 import {
   CLEANUP_FEATURE_TOOL_NAME,
   CleanupFeatureArgsSchema,
+  MARK_FEATURE_DONE_TOOL_NAME,
+  MarkFeatureDoneArgsSchema,
   MERGE_FEATURE_TOOL_NAME,
   MergeFeatureArgsSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
@@ -140,9 +142,32 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
         execute: async (rawArgs, api) => {
           const args = MergeFeatureArgsSchema.safeParse(rawArgs);
           if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
-          const result = await service().mergeFeature(String(api.conversationId));
+          const result = await service().mergeFeature(String(api.conversationId), {
+            by: "agent",
+          });
           if (isFailure(result)) return { output: text(failureText(result)), isError: true };
           return { output: text(mergeSummary(result)), details: result };
+        },
+      }),
+      defineTool({
+        name: MARK_FEATURE_DONE_TOOL_NAME,
+        description:
+          "HEAD-led features: mark the feature done once it meets its acceptance bar, with the " +
+          "feature summary. Nothing merges: Merge into base waits for the user's click, and their " +
+          "feedback starts another round.",
+        parameters: toolParameters(MarkFeatureDoneArgsSchema),
+        replay: "safe",
+        execute: async (rawArgs, api) => {
+          const args = MarkFeatureDoneArgsSchema.safeParse(rawArgs);
+          if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
+          const result = await service().markDone(String(api.conversationId), args.data.summary);
+          if ("kind" in result) return { output: text(result.message), isError: true };
+          return {
+            output: text(
+              "The feature is marked done. The user confirms the merge or sends feedback.",
+            ),
+            details: { summary: args.data.summary },
+          };
         },
       }),
       defineTool({
@@ -222,6 +247,15 @@ export function createFeatureMergeFeature({
           return isFailure(result) ? failureResponse(result) : c.json(result);
         },
       );
+      // FR-L4 send back: an accepted user message to a HEAD that marked its feature done clears
+      // the mark. Wraps the runs feature's send route, listed after this feature.
+      api.on("POST", apiRoutes.sendMessage.path, async (c, next) => {
+        const arrived = Date.now();
+        await next();
+        const threadId = c.req.param("id");
+        if (threadId !== undefined && c.res.ok) await merger.clearDone(threadId, arrived);
+        return undefined;
+      });
       const cleanup = apiRoutes.cleanupFeature;
       api.post(
         cleanup.path,

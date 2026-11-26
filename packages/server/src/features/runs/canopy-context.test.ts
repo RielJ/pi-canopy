@@ -257,6 +257,11 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(head).not.toContain("for: parent");
   });
 
+  it("tells only the HEAD that it marks the feature done (FR-L4)", () => {
+    expect(render(ledRoot, [])).toContain("call mark_feature_done with the feature summary");
+    expect(render(subHead, [ledRoot])).not.toContain("mark_feature_done");
+  });
+
   it("says nothing in a driver-led feature", () => {
     const driverLed = { id: "root-0001", doc: doc({ repo }) };
     const text = render(leaf, [driverLed, subHead]);

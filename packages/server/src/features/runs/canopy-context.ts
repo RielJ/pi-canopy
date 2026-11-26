@@ -278,6 +278,13 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
         "the same tag twice, the user decides instead.",
     );
   }
+  if (depth === 0) {
+    lines.push(
+      "You decide when the feature is done. When its results meet the acceptance bar, call " +
+        "mark_feature_done with the feature summary. Nothing merges: the user clicks Merge into " +
+        "base, or sends you feedback, which starts another round.",
+    );
+  }
   return lines;
 }
 

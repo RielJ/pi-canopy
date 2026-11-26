@@ -40,6 +40,7 @@ export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
 export const PROPOSE_COMPLETE_TOOL_NAME = "propose_complete";
 /** Loop factory feature-HEAD tools (FR-M3, FR-M4, FR-M5): its only write tools. */
 export const MERGE_FEATURE_TOOL_NAME = "merge_feature";
+export const MARK_FEATURE_DONE_TOOL_NAME = "mark_feature_done";
 export const CLEANUP_FEATURE_TOOL_NAME = "cleanup_feature";
 
 /**
@@ -308,6 +309,19 @@ export type ProposeCompleteResult = z.infer<typeof ProposeCompleteResultSchema>;
 /** `merge_feature` arguments (FR-M3): none. Feature HEADs only. */
 export const MergeFeatureArgsSchema = z.strictObject({});
 export type MergeFeatureArgs = z.infer<typeof MergeFeatureArgsSchema>;
+
+/**
+ * `mark_feature_done` arguments (thread-structure FR-L4): the HEAD of a HEAD-led feature marks it
+ * done. Merge into base then waits for the user's click.
+ */
+export const MarkFeatureDoneArgsSchema = z.strictObject({
+  summary: Text.describe(
+    "The feature summary in three parts, in this order: 1. What shipped, one line per part. " +
+      "2. Commits per branch: each node's branch, then its commits (short sha and subject). " +
+      '3. Open questions: what is unresolved, dropped, or left for later, or "None".',
+  ),
+});
+export type MarkFeatureDoneArgs = z.infer<typeof MarkFeatureDoneArgsSchema>;
 
 /** `merge_feature` result `details`, as `POST /roots/:id/merge-feature`. */
 export const MergeFeatureToolResultSchema = MergeFeatureResultSchema;
