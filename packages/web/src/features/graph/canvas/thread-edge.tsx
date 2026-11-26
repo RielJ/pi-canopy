@@ -21,11 +21,13 @@ export function edgeTone(status: ThreadStatus | undefined): EdgeTone {
 
 /**
  * An edge's colour by its child's status (thread-structure FR-G9): the accent when the child
- * needs you, the running colour while it works, and the default edge colour otherwise.
+ * needs you, the Building colour while it builds, the running colour while it otherwise works,
+ * and the default edge colour otherwise.
  */
-export type StrokeTone = "attention" | "running" | "neutral";
+export type StrokeTone = "attention" | "building" | "running" | "neutral";
 
 export function strokeTone(status: ThreadStatus | undefined): StrokeTone {
+  if (status?.kind === "building") return "building";
   const tone = edgeTone(status);
   return tone === "attention" || tone === "running" ? tone : "neutral";
 }
@@ -33,6 +35,7 @@ export function strokeTone(status: ThreadStatus | undefined): StrokeTone {
 const STROKE: Record<StrokeTone, string> = {
   // The same primary colour as the Needs-you card outline it leads into.
   attention: "var(--primary)",
+  building: "var(--status-building)",
   running: "var(--status-running)",
   neutral: "var(--graph-edge)",
 };
@@ -43,8 +46,9 @@ const ARROW = { half: 4, length: 7 };
 /**
  * A parent edge: a curve from the parent card's bottom centre to the child card's top centre
  * (FR-G3). An edge from a Discuss parent to a Discuss child (a
- * sub-head) is dashed, with an arrowhead at the parent and a slow flow toward it (FR-G8). Every
- * other edge is solid. On hover the lineage's edges get brighter and thicker and a flow runs
+ * sub-head) is dashed, with an arrowhead at the parent and a slow flow toward it (FR-G8). An edge
+ * into a Building child carries a dash that runs from parent to child (FR-G9). Every other edge
+ * is solid. On hover the lineage's edges get brighter and thicker and a flow runs
  * along them (FR-G7); no edge dims for a hover.
  */
 export function ThreadEdge({
@@ -88,6 +92,7 @@ export function ThreadEdge({
         className={cn(
           "thread-edge",
           subHead && "thread-edge-subhead",
+          tone === "building" && "thread-edge-building",
           lit && "thread-edge-lit",
           emphasis === "dim" && "thread-edge-dim",
         )}

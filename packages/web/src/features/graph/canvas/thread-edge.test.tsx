@@ -73,12 +73,20 @@ describe("ThreadEdge", () => {
 
   it.each([
     [{ kind: "needs_you", cause: "ask_user" } as const, "attention"],
-    [{ kind: "building" } as const, "running"],
+    [{ kind: "building" } as const, "building"],
+    [{ kind: "discussing" } as const, "running"],
     [{ kind: "done" } as const, "neutral"],
     [{ kind: "ready" } as const, "neutral"],
   ])("takes its colour from the child's status %j (FR-G9)", (status, tone) => {
     const { edge } = renderEdge({ child: { status } });
     expect(edge()).toHaveAttribute("data-tone", tone);
+  });
+
+  it("runs a dash from parent to child while the child builds", () => {
+    const { edge } = renderEdge({ child: { status: { kind: "building" } } });
+    expect(edge()).toHaveClass("thread-edge-building");
+    const { edge: idle } = renderEdge({ child: { status: { kind: "ready" } } });
+    expect(idle()).not.toHaveClass("thread-edge-building");
   });
 
   it("brightens, thickens and adds a flow for a lit lineage; a hover elsewhere dims nothing (FR-G7)", () => {

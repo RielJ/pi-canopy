@@ -57,6 +57,12 @@
   animation: thread-edge-report 2.4s linear infinite;
 }
 
+/* FR-G9: work flows into a Building child: a dash runs from the parent down to the child. */
+.thread-graph .thread-edge-building {
+  stroke-dasharray: 8 6;
+  animation: thread-edge-build 1.2s linear infinite;
+}
+
 /* FR-G7: a flow runs down the hovered lineage, drawn over its solid or dashed edge. */
 .thread-graph .thread-edge-flow {
   fill: none;
@@ -78,6 +84,12 @@
   }
 }
 
+@keyframes thread-edge-build {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
 @keyframes thread-edge-flow {
   to {
     stroke-dashoffset: -24;
@@ -91,6 +103,7 @@
   }
   .thread-graph .thread-edge,
   .thread-graph .thread-edge-subhead,
+  .thread-graph .thread-edge-building,
   .thread-graph .thread-edge-flow {
     animation: none;
     transition: none;

@@ -52,34 +52,60 @@ export function cardStatusText(node: Pick<GraphNode, "status">, wait?: SiblingWa
   return formatThreadStatus(node.status);
 }
 
-type Tone = ReturnType<typeof statusTone>;
+/**
+ * The card's tone: the app-wide status tone, with two graph-only splits. Building leaves the
+ * running group for its own colour, and a thread that has not started because it waits (on
+ * siblings, a dependency or the queue) is "waiting" (thread-structure FR-G9a).
+ */
+export type CardTone = ReturnType<typeof statusTone> | "building" | "waiting";
+
+export function cardTone(status: GraphNode["status"]): CardTone {
+  switch (status.kind) {
+    case "building":
+      return "building";
+    case "waiting_on_sibling":
+    case "behind_dep":
+    case "queued":
+      return "waiting";
+    default:
+      return statusTone(status);
+  }
+}
 
 /**
- * The card's outline by status tone: primary with a glow for Needs you, and a colour of its own
- * for Done, running and Failed. Dimmed, the coloured outline fades to 40% and drops the glow.
+ * The card's outline by tone: primary with a glow for Needs you, a colour of its own for Building,
+ * the other running statuses, Done and Failed, and a dashed line while it waits to start. Dimmed,
+ * the outline fades to 40% and drops the glow.
  */
-const OUTLINE: Record<Exclude<Tone, "neutral">, { readonly full: string; readonly dim: string }> = {
+const OUTLINE: Record<
+  Exclude<CardTone, "neutral">,
+  { readonly full: string; readonly dim: string }
+> = {
   attention: {
     full: "border-primary shadow-[0_0_0_1px_var(--primary)]",
     dim: "border-primary/40",
   },
-  done: { full: "border-status-done", dim: "border-status-done/40" },
+  building: { full: "border-status-building", dim: "border-status-building/40" },
   running: { full: "border-status-running", dim: "border-status-running/40" },
+  done: { full: "border-status-done", dim: "border-status-done/40" },
   failed: { full: "border-destructive", dim: "border-destructive/40" },
+  waiting: { full: "border-dashed border-foreground/40", dim: "border-dashed border-border/40" },
 };
 
-function outlineClass(tone: Tone, emphasis: Emphasis): string {
+function outlineClass(tone: CardTone, emphasis: Emphasis): string {
   if (tone !== "neutral") return OUTLINE[tone][emphasis === "dim" ? "dim" : "full"];
   if (emphasis === "lit") return "border-foreground/40";
   return emphasis === "dim" ? "border-border/40" : "border-border";
 }
 
-/** The chip's fill and text by tone. Neutral and Needs you use full-contrast text, never grey. */
-const CHIP: Record<Tone, string> = {
+/** The chip's fill and text by tone. Neutral, waiting and Needs you use full-contrast text, never grey. */
+const CHIP: Record<CardTone, string> = {
+  building: "bg-status-building/15 text-status-building",
   running: "bg-status-running/15 text-status-running",
   done: "bg-status-done/15 text-status-done",
   failed: "bg-destructive/15 text-destructive",
   attention: "bg-muted text-foreground",
+  waiting: "bg-muted text-foreground",
   neutral: "bg-muted text-foreground",
 };
 
@@ -154,7 +180,7 @@ export function ThreadCard({
   onHighlight(on: boolean): void;
 }) {
   const unblocks = unblocksCount(node, task);
-  const tone = statusTone(node.status);
+  const tone = cardTone(node.status);
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -223,7 +249,7 @@ export function ThreadCard({
 }
 
 /** The status chip: a filled pill in the tone's colour, FR-G10's Building dot, and Waiting n/m. */
-function StatusChip({ node, tone, wait }: { node: GraphNode; tone: Tone; wait?: SiblingWait }) {
+function StatusChip({ node, tone, wait }: { node: GraphNode; tone: CardTone; wait?: SiblingWait }) {
   return (
     <span
       className={cn(
@@ -236,7 +262,7 @@ function StatusChip({ node, tone, wait }: { node: GraphNode; tone: Tone; wait?: 
         <span
           aria-hidden
           data-testid="building-dot"
-          className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-running motion-reduce:animate-none"
+          className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-building motion-reduce:animate-none"
         />
       ) : null}
       <span className="truncate">{cardStatusText(node, wait)}</span>

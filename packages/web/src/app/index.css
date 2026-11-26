@@ -68,6 +68,7 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
   --color-status-running: var(--status-running);
+  --color-status-building: var(--status-building);
   --color-status-attention: var(--status-attention);
   --color-status-done: var(--status-done);
   --color-status-failed: var(--status-failed);
@@ -111,6 +112,7 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   --status-running: oklch(0.55 0.16 250);
+  --status-building: oklch(0.55 0.2 295);
   --status-attention: oklch(0.62 0.2 42);
   --status-done: oklch(0.55 0.15 150);
   --status-failed: oklch(0.577 0.245 27.325);
@@ -163,6 +165,8 @@
   --sidebar-ring: oklch(0.7 0.2 42);
   /* Status colours (spec §6.7 edges, AC-11): running blue, needs-you orange, done green. */
   --status-running: oklch(0.72 0.14 250);
+  /* Building gets its own violet, apart from the blue of Discussing (thread-structure FR-G9a). */
+  --status-building: oklch(0.72 0.17 295);
   --status-attention: oklch(0.74 0.19 48);
   --status-done: oklch(0.74 0.16 150);
   --status-failed: oklch(0.7 0.19 22);

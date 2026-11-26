@@ -71,11 +71,26 @@ function needsYouCard(emphasis: Emphasis): HTMLElement {
 describe("ThreadCard: outline by status", () => {
   it.each([
     [{ kind: "done" }, "border-status-done"],
-    [{ kind: "building" }, "border-status-running"],
+    [{ kind: "building" }, "border-status-building"],
+    [{ kind: "discussing" }, "border-status-running"],
     [{ kind: "failed", reason: "boom" }, "border-destructive"],
     [{ kind: "idle" }, "border-border"],
   ] as const)("outlines %o with %s", (status, border) => {
     expect(renderCard(graphNode("n", { status }))).toHaveClass(border);
+  });
+
+  it.each([
+    [{ kind: "waiting_on_sibling" }],
+    [{ kind: "behind_dep" }],
+    [{ kind: "queued", position: 2 }],
+  ] as const)("draws a dashed outline while %o waits to start", (status) => {
+    expect(renderCard(graphNode("n", { status }))).toHaveClass("border-dashed");
+  });
+
+  it("gives Building its own chip colour and a pulsing dot in that colour", () => {
+    renderCard(graphNode("n", { status: { kind: "building" } }));
+    expect(screen.getByText("Building").parentElement).toHaveClass("text-status-building");
+    expect(screen.getByTestId("building-dot")).toHaveClass("bg-status-building");
   });
 
   it("shows the status as a filled chip, never grey text", () => {
