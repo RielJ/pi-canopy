@@ -159,7 +159,7 @@ export function createRunTool(input: {
     name: "run",
     description:
       "Run an allowlisted command in this thread's scratch worktree (a detached checkout of the thread's commit; " +
-      "your edits there are not saved). Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and " +
+      "your edits there are not saved; dependencies are installed offline, or linked from the user's checkout). Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and " +
       "the repository's configured test and typecheck commands. argv is passed without a shell. " +
       "rg may also search absolute or ~/ folders outside the repo once the user allows them; secrets are refused. " +
       `Output keeps the last ${limits.maxLines} lines; timeout ${limits.timeoutSeconds} s.`,
@@ -192,6 +192,7 @@ export function createRunTool(input: {
       if (resolved.kind === "done") return resolved.output;
       const worktree = await input.worktrees.ensure(target.scratch, context);
       if (!worktree.ok) return fail(worktree.reason);
+      if (worktree.notice !== undefined) api.output(`${worktree.notice}\n`);
       const escaped = await checkRealPaths(worktree.path, decision.pathArgs);
       if (escaped !== undefined) return fail(escaped);
 

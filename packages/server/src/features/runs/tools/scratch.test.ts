@@ -56,3 +56,30 @@ describe("scratch worktree start point", () => {
     expect(headOf(reopened.path)).toBe(base);
   });
 });
+
+describe("scratch worktree dependencies", () => {
+  it("installs once on create and tells the model; a reused worktree says nothing", async () => {
+    const app = await createTempRepo(join(dir, "app"));
+    await app.write("package.json", "{}");
+    await app.write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    const commit = app.commit("app");
+    const installs: string[] = [];
+    const worktrees = createScratchWorktrees({
+      dataDir: join(dir, "data3"),
+      runInstall: async ({ cwd }) => {
+        installs.push(cwd);
+        return { ok: true };
+      },
+    });
+    const target = { repoPath: app.path, rootId: "r1", threadId: "t3", commit };
+    const first = await worktrees.ensure(target, ctx);
+    expect(first).toMatchObject({
+      ok: true,
+      created: true,
+      notice: "[scratch worktree created; dependencies installed offline with pnpm]",
+    });
+    const again = await worktrees.ensure(target, ctx);
+    expect(again).toEqual({ ok: true, path: worktrees.pathFor(target), created: false });
+    expect(installs).toEqual([worktrees.pathFor(target)]);
+  });
+});

@@ -11,6 +11,8 @@
  * running conversation. In M1 every discuss thread passes its root's pinned `baseSha`, which never
  * changes, so the worktree always matches what the read tools see. Moving a thread to a newer
  * start point is an explicit action (remove, then ensure) that a later milestone owns.
+ *
+ * A new worktree gets its dependencies once, right after `git worktree add` (`scratch-deps.ts`).
  */
 import { mkdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -18,6 +20,7 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context"
 import { capture } from "./exec";
 import { safeGitArgv } from "./git-safety";
 import type { CommitSha } from "./git-tree";
+import { dependencyNotice, prepareDependencies, type RunInstall } from "./scratch-deps";
 
 export type ScratchTarget = {
   /** The root repo the worktree belongs to. */
@@ -29,7 +32,13 @@ export type ScratchTarget = {
 };
 
 export type ScratchResult =
-  | { readonly ok: true; readonly path: string; readonly created: boolean }
+  | {
+      readonly ok: true;
+      readonly path: string;
+      readonly created: boolean;
+      /** For the model, once, when this call created the worktree: how its dependencies got there. */
+      readonly notice?: string;
+    }
   | { readonly ok: false; readonly reason: string };
 
 export type ScratchWorktrees = {
@@ -82,7 +91,11 @@ async function registeredWorktrees(repoPath: string, context: Context): Promise<
   return paths;
 }
 
-export function createScratchWorktrees(input: { readonly dataDir: string }): ScratchWorktrees {
+export function createScratchWorktrees(input: {
+  readonly dataDir: string;
+  /** Replaces the real install command; tests use it to avoid a package manager. */
+  readonly runInstall?: RunInstall;
+}): ScratchWorktrees {
   const scratchRoot = resolve(input.dataDir, "scratch");
   /** In-flight `ensure` per worktree path, so concurrent first `run`s create it once. */
   const pending = new Map<string, Promise<ScratchResult>>();
@@ -118,7 +131,14 @@ export function createScratchWorktrees(input: { readonly dataDir: string }): Scr
       context,
     );
     if (!added.ok) return { ok: false, reason: `git worktree add failed: ${added.out.trim()}` };
-    return { ok: true, path, created: true };
+    const dependencies = await prepareDependencies({
+      checkout: target.repoPath,
+      worktree: path,
+      context,
+      ...(input.runInstall === undefined ? {} : { run: input.runInstall }),
+    });
+    const notice = dependencyNotice(dependencies);
+    return { ok: true, path, created: true, ...(notice === undefined ? {} : { notice }) };
   }
 
   async function ensure(target: ScratchTarget, context: Context): Promise<ScratchResult> {
