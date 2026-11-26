@@ -529,6 +529,10 @@ export const SendMessageRequestSchema = z
     /** Trimmed. May be empty when `images` is not. */
     text: z.string().trim().default(""),
     images: z.array(ImageAttachmentSchema).max(MAX_IMAGES_PER_MESSAGE).optional(),
+    /**
+     * How this message runs. Omitted: in the thread's mode, so a build thread keeps building.
+     * `discuss` on a build thread runs read-only against its branch; the thread stays in build mode.
+     */
     mode: ThreadModeSchema.optional(),
     /**
      * W5.2: the user confirmed starting a DRAFT branch whose dependencies are not Done. Without it
@@ -839,8 +843,9 @@ export type AbortRequest = z.infer<typeof AbortRequestSchema>;
 /**
  * POST /threads/:id/retry (§Error handling): run a discuss thread's failed model turn again. The
  * server submits a Durable `continue` under `requestId`, so the model answers the context the failed
- * run left, with no new user message. 202 when accepted (a retried `requestId` too); 409 when the
- * thread's run has not failed, it is a build thread, or the conversation is busy.
+ * run left, with no new user message. On a build thread the retry is queued as a build, so it keeps
+ * the worktree and build tools. 202 when accepted (a retried `requestId` too); 409 when the thread's
+ * run has not failed, its build never started, or the conversation is busy.
  */
 export const RetryRequestSchema = z.object({ requestId: RequestIdSchema });
 export type RetryRequest = z.infer<typeof RetryRequestSchema>;

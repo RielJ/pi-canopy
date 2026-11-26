@@ -31,9 +31,14 @@
  *    the pending build and take the item off the queue. A crash before it leaves the item queued and
  *    the next boot runs the launch again; the request id keeps a retry from submitting twice.
  *
- * Discuss in a build thread (§12.4) is read-only against its own branch: the send selects the
- * default extensions again (the discuss tools, which read the branch head) in its own commit, and is
- * refused while a build is queued or running.
+ * Retry (`POST /threads/:id/retry`) on a build thread whose run failed queues a build too, so it
+ * keeps the build's slot, tools and worktree. Its pending build has `continue` set: the launch
+ * submits `{ type: "continue" }` with no new user message.
+ *
+ * A message sent with no mode continues in the thread's mode, so a build thread keeps building. An
+ * explicit `mode: "discuss"` on a build thread (§12.4) is read-only against its own branch: the
+ * send selects the default extensions again (the discuss tools, which read the branch head) in its
+ * own commit, and is refused while a build is queued or running. The thread stays in build mode.
  *
  * A build that cannot start (no repository, a git failure) leaves the queue and shows `Failed` with
  * the reason until the thread's next build is queued.
@@ -93,7 +98,7 @@ import {
 } from "@/features/build/worktrees";
 import { buildDiff, isAncestor } from "@/features/build/history";
 import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
-import type { ThreadProjection } from "@/features/threads/views/projection";
+import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { createAncestryCache } from "./ancestry-cache";
@@ -103,7 +108,10 @@ import type { MessageService, SendInput, SendResult } from "./messages";
 /** A queued build's message, keyed by thread id. */
 export type PendingBuildDoc = {
   requestId: string;
+  /** Empty for a retry (`continue`). */
   text: string;
+  /** A retry of the failed run: the launch submits `continue`, not the text. */
+  continue?: true;
   images?: { mimeType: ImageMimeType; data: string }[];
   /** Where the worktree goes, committed before it is created (launch step 1). */
   location?: { path: string; branch: string };
@@ -153,6 +161,9 @@ export const BuildConflicts = defineDoc<BuildConflictsDoc>({
   checkpointWhen: () => true,
 });
 
+/** What the queued bubble shows for a waiting retry (it has no message of its own). */
+export const RETRY_QUEUED_TEXT = "Retry the failed run";
+
 /** Transcript entry kind for build notices (a merge conflict); display only, no model message. */
 export const BUILD_NOTICE_KIND = CANOPY_NOTICE_KIND;
 
@@ -171,6 +182,11 @@ export type BuildDiff =
 export type BuildRuns = {
   /** Queue a build (`mode: "build"`). */
   send(threadId: string, input: SendInput): Promise<SendResult>;
+  /**
+   * Queue a retry of the thread's failed build run: it launches like a build and submits
+   * `continue`. Conflict when the run has not failed or the build never started.
+   */
+  retry(threadId: string, requestId: string): Promise<SendResult>;
   /**
    * Before a discuss send: refused while the thread's build is queued or running; otherwise the
    * change to make in the submitting commit (a build thread gets its discuss tools back).
@@ -263,6 +279,7 @@ export function createBuildRuns({
   const waiting = new Map<string, QueuedMessage>();
 
   function queuedMessageOf(pending: PendingBuildDoc): QueuedMessage {
+    if (pending.continue === true) return { text: RETRY_QUEUED_TEXT, imageCount: 0 };
     return { text: pending.text, imageCount: pending.images?.length ?? 0 };
   }
 
@@ -429,11 +446,14 @@ export function createBuildRuns({
     }
 
     // Step 3: record, configure, submit, dequeue: one commit.
-    const content = await messages.content(conversation, {
-      requestId: pending.requestId,
-      text: pending.text,
-      ...(pending.images === undefined ? {} : { images: pending.images }),
-    });
+    const retrying = pending.continue === true;
+    const content = retrying
+      ? undefined
+      : await messages.content(conversation, {
+          requestId: pending.requestId,
+          text: pending.text,
+          ...(pending.images === undefined ? {} : { images: pending.images }),
+        });
     // The run settings (W10.3) except `maxTurns`: a build has no turn cap (spec §6.9). `null`
     // clears the discuss cap; a discuss send afterwards puts it back (`discussGate`).
     const { maxTurns: _discussCap, ...runSettings } =
@@ -458,7 +478,12 @@ export function createBuildRuns({
       if (item.offQueue === true) row.build.offQueue = true;
       else delete row.build.offQueue;
       await configure(tx, conversation.id, settings);
-      await conversation.submit(tx, { type: "input", content, requestId: pending.requestId });
+      await conversation.submit(
+        tx,
+        content === undefined
+          ? { type: "continue", requestId: pending.requestId }
+          : { type: "input", content, requestId: pending.requestId },
+      );
       await tx.retireDoc(PendingBuilds, item.threadId);
       await clearConflictInTx(tx, item.threadId);
       await removeInTx(tx);
@@ -469,9 +494,13 @@ export function createBuildRuns({
       log.info({ threadId: item.threadId }, "a build was cancelled before it started");
       return { kind: "removed" };
     }
-    // The waiting message stays on the row until the transcript holds it (W7.2).
-    handOver.set(item.threadId, baseline);
-    handOverIfDelivered(item.threadId);
+    // The waiting message stays on the row until the transcript holds it (W7.2). A retry adds no
+    // message to wait for.
+    if (retrying) stopWaiting(item.threadId);
+    else {
+      handOver.set(item.threadId, baseline);
+      handOverIfDelivered(item.threadId);
+    }
     if (conflicts.delete(item.threadId)) changed(item.threadId);
     log.info({ threadId: item.threadId, branch: ready.branch }, "build started");
     return { kind: "started" };
@@ -602,8 +631,80 @@ export function createBuildRuns({
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
   });
 
+  /** Queue `pending` as the thread's next build; switches the thread to build mode. */
+  async function enqueue(thread: ProjectedThread, pending: PendingBuildDoc): Promise<SendResult> {
+    const threadId = thread.id;
+    const result = await scheduler.enqueue(
+      {
+        threadId,
+        requestId: pending.requestId,
+        enqueuedAt: Date.now(),
+        ...(settings(threadId)?.buildExecution === "off_queue" ? { offQueue: true } : {}),
+      },
+      async (tx) => {
+        const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+        row.mode = "build";
+        // W5.1: a build sent to a draft activates it in the queueing commit.
+        if (row.lifecycle === "draft") row.lifecycle = "active";
+        await tx.doc(BuildRequests, pending.requestId, { threadId });
+        // A conflict stays until the launch: its location is where the next worktree goes.
+        const doc = await tx.doc(PendingBuilds, threadId, pending);
+        // A member left by a build that never started (its item was dropped) is replaced.
+        doc.requestId = pending.requestId;
+        doc.text = pending.text;
+        if (pending.images === undefined) delete doc.images;
+        else doc.images = pending.images;
+        if (pending.continue === undefined) delete doc.continue;
+        else doc.continue = pending.continue;
+      },
+    );
+    switch (result.kind) {
+      case "queued":
+        waiting.set(threadId, queuedMessageOf(pending));
+        failures.delete(threadId);
+        changed(threadId);
+        scheduler.kick();
+        return { kind: "accepted" };
+      case "duplicate":
+        return { kind: "accepted" };
+      case "already_queued":
+        return { kind: "conflict", message: "A build is already queued for this thread" };
+      default: {
+        const exhaustive: never = result;
+        return exhaustive;
+      }
+    }
+  }
+
+  /** Accepted when `requestId` already queued a build for this thread; conflict for another. */
+  async function seenRequest(threadId: string, requestId: string): Promise<SendResult | undefined> {
+    const seen = await harness.snapshot(BuildRequests, requestId, context);
+    if (seen === undefined) return undefined;
+    return seen.threadId === threadId
+      ? { kind: "accepted" }
+      : { kind: "conflict", message: "The request id was used for another thread" };
+  }
+
   return {
     scheduler,
+    async retry(threadId, requestId) {
+      await projection.ready();
+      const thread = projection.thread(threadId);
+      if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const seen = await seenRequest(threadId, requestId);
+      if (seen !== undefined) return seen;
+      if (
+        projection.status(threadId)?.kind !== "failed" ||
+        projection.runtime(threadId).lastRunFailure === null
+      ) {
+        return { kind: "conflict", message: "This thread has no failed run to retry." };
+      }
+      // A build that never started has no run to continue: its message never reached the model.
+      if (failures.has(threadId)) {
+        return { kind: "conflict", message: "This build never started. Send it again with Build." };
+      }
+      return enqueue(thread, { requestId, text: "", continue: true });
+    },
     async send(threadId, input) {
       await projection.ready();
       const thread = projection.thread(threadId);
@@ -613,12 +714,8 @@ export function createBuildRuns({
       if (projection.thread(thread.doc.rootId)?.doc.repo === undefined) {
         return { kind: "conflict", message: "The thread's root has no repository to build in" };
       }
-      const seen = await harness.snapshot(BuildRequests, input.requestId, context);
-      if (seen !== undefined) {
-        return seen.threadId === threadId
-          ? { kind: "accepted" }
-          : { kind: "conflict", message: "The request id was used for another thread" };
-      }
+      const seen = await seenRequest(threadId, input.requestId);
+      if (seen !== undefined) return seen;
       // FR-22a: what a send to a busy build thread does (see the module comment).
       if (!scheduler.has(threadId) && isRunActive(threadId)) {
         if (input.whenBusy === "steer" && (await buildSelected(thread.conversationId))) {
@@ -628,51 +725,13 @@ export function createBuildRuns({
         }
         if (input.whenBusy === "interrupt") await messages.abort(threadId);
       }
-      const pending: PendingBuildDoc = {
+      return enqueue(thread, {
         requestId: input.requestId,
         text: input.text,
         ...(input.images === undefined
           ? {}
           : { images: input.images.map((image) => ({ ...image })) }),
-      };
-      const result = await scheduler.enqueue(
-        {
-          threadId,
-          requestId: input.requestId,
-          enqueuedAt: Date.now(),
-          ...(settings(threadId)?.buildExecution === "off_queue" ? { offQueue: true } : {}),
-        },
-        async (tx) => {
-          const row = await tx.doc(ThreadDocs, threadId, thread.doc);
-          row.mode = "build";
-          // W5.1: a build sent to a draft activates it in the queueing commit.
-          if (row.lifecycle === "draft") row.lifecycle = "active";
-          await tx.doc(BuildRequests, input.requestId, { threadId });
-          // A conflict stays until the launch: its location is where the next worktree goes.
-          const doc = await tx.doc(PendingBuilds, threadId, pending);
-          // A member left by a build that never started (its item was dropped) is replaced.
-          doc.requestId = pending.requestId;
-          doc.text = pending.text;
-          if (pending.images === undefined) delete doc.images;
-          else doc.images = pending.images;
-        },
-      );
-      switch (result.kind) {
-        case "queued":
-          waiting.set(threadId, queuedMessageOf(pending));
-          failures.delete(threadId);
-          changed(threadId);
-          scheduler.kick();
-          return { kind: "accepted" };
-        case "duplicate":
-          return { kind: "accepted" };
-        case "already_queued":
-          return { kind: "conflict", message: "A build is already queued for this thread" };
-        default: {
-          const exhaustive: never = result;
-          return exhaustive;
-        }
-      }
+      });
     },
     async discussGate(threadId) {
       await projection.ready();

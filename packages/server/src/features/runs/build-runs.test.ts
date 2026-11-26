@@ -187,6 +187,72 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(toolResultTexts(provider.requests.at(-1)!).join("\n")).toContain("hello canopy");
   });
 
+  it("a send with no mode on a build thread builds again, in the same worktree", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      answer("built"),
+      callTools(toolCall("write", { path: "more.txt", content: "more\n" })),
+      answer("continued"),
+    );
+    expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+
+    const res = await callApi(booted, "POST", `/threads/${threadId}/messages`, {
+      requestId: nextRequestId(),
+      text: "continue",
+    });
+    expect(res.status).toBe(202);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+
+    const agent = await (await conversationOf(booted, threadId)).agent(ctx);
+    expect(agent.extensions.map((e) => e.name)).toContain(BUILD_EXTENSION);
+    expect(agent.cwd).toBe(build.worktree);
+    expect(await readFile(join(build.worktree, "more.txt"), "utf8")).toBe("more\n");
+  });
+
+  it("Retry of a failed build continues it as a build, with no new user message", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    // No answer queued: the provider errors and the build run fails.
+    expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+    const projection = booted.threads.projection();
+    expect(projection.status(threadId)?.kind).toBe("failed");
+
+    provider.enqueue(
+      callTools(toolCall("write", { path: "retried.txt", content: "again\n" })),
+      answer("done"),
+    );
+    const res = await callApi(booted, "POST", `/threads/${threadId}/retry`, {
+      requestId: "build-retry-1",
+    });
+    expect(res).toEqual({ status: 202, json: { ok: true } });
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+
+    expect(await readFile(join(build.worktree, "retried.txt"), "utf8")).toBe("again\n");
+    const agent = await (await conversationOf(booted, threadId)).agent(ctx);
+    expect(agent.extensions.map((e) => e.name)).toContain(BUILD_EXTENSION);
+    const users = provider.requests
+      .at(-1)!
+      .messages.filter((m) => m.role === "user")
+      .map((m) => JSON.stringify(m.content));
+    expect(users).toHaveLength(1);
+    expect(users[0]).toContain("build it");
+    expect(projection.status(threadId)?.kind).not.toBe("failed");
+
+    // The same requestId again is accepted and queues nothing.
+    const before = provider.requests.length;
+    const again = await callApi(booted, "POST", `/threads/${threadId}/retry`, {
+      requestId: "build-retry-1",
+    });
+    expect(again.status).toBe(202);
+    expect(booted.threads.projection().runtime(threadId).queuePosition ?? null).toBeNull();
+    expect(provider.requests).toHaveLength(before);
+  });
+
   it("refuses git push from the bash tool", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);

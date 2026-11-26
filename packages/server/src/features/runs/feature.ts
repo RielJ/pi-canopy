@@ -477,10 +477,16 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         });
         return message === undefined ? undefined : { kind: "conflict", message };
       };
+      // A send with no mode continues in the thread's mode: a build thread keeps building.
+      const modeOf = async (threadId: string, mode: ThreadMode | undefined) => {
+        if (mode !== undefined) return mode;
+        await projection.ready();
+        return projection.thread(threadId)?.doc.mode ?? "discuss";
+      };
       sendWith = async (threadId, { mode, ...input }) => {
         const refused = await refusal(threadId);
         if (refused !== undefined) return refused;
-        if (mode === "build") return buildRuns.send(threadId, input);
+        if ((await modeOf(threadId, mode)) === "build") return buildRuns.send(threadId, input);
         const gate = await buildRuns.discussGate(threadId);
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
@@ -555,7 +561,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
             // FR-22a: a client that sends no `whenBusy` steers.
             whenBusy: body.whenBusy ?? "steer",
           };
-          if (body.mode === "build") {
+          if ((await modeOf(id, body.mode)) === "build") {
             const result = await buildRuns.send(id, input);
             if (result.kind !== "accepted") return failure(result);
             return c.json({ ok: true } satisfies AckResponse, 202);
@@ -615,8 +621,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         },
       );
 
-      // §Error handling: Retry a failed discuss turn. A build thread's run belongs to the build
-      // queue (a slot, the build extension), so a continue here would bypass it.
+      // §Error handling: Retry a failed turn. A build thread's run belongs to the build queue (a
+      // slot, the build extension, the worktree), so its retry is queued as a build.
       api.post(
         apiRoutes.retry.path,
         zValidator("param", apiRoutes.retry.params, (result) =>
@@ -628,14 +634,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         async (c) => {
           const { id } = c.req.valid("param");
           const { requestId } = c.req.valid("json");
-          if (projection.thread(id)?.doc.mode === "build") {
-            return failure({
-              kind: "conflict",
-              message: "Retry a build by sending it again in Build mode.",
-            });
-          }
           const refused = await refusal(id);
           if (refused !== undefined) return failure(refused);
+          if ((await modeOf(id, undefined)) === "build") {
+            const result = await buildRuns.retry(id, requestId);
+            if (result.kind !== "accepted") return failure(result);
+            return c.json({ ok: true } satisfies AckResponse, 202);
+          }
           const gate = await buildRuns.discussGate(id);
           if (gate.kind !== "ok") return failure(gate);
           const result = await messages.retry(id, requestId, gate.within);
