@@ -25,7 +25,7 @@ import type {
 } from "@earendil-works/pi-durable";
 
 /** Durable ids are positive safe integers minted by storage (`Storage.mintId`). */
-function isEntryId(value: number): value is EntryId {
+export function isEntryId(value: number): value is EntryId {
   return Number.isSafeInteger(value) && value > 0;
 }
 

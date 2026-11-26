@@ -928,6 +928,48 @@ export const FileViewSchema = z.object({
 });
 export type FileView = z.infer<typeof FileViewSchema>;
 
+/** The most entries one `GET /threads/:id/entries` returns. */
+export const LIST_ENTRIES_LIMIT_MAX = 200;
+/** The page size of `GET /threads/:id/entries` when `limit` is absent. */
+export const LIST_ENTRIES_LIMIT_DEFAULT = 50;
+
+/** A positive decimal integer in a query string, such as a Durable `EntryId`; no sign, no leading zero. */
+const PositiveIntQuery = z
+  .string()
+  .regex(/^[1-9][0-9]*$/, { message: "Expected a positive decimal integer" })
+  .transform(Number)
+  .pipe(z.int().min(1));
+
+/**
+ * GET /threads/:id/entries?minEntryId=&maxEntryId=&order=&limit=: one page of the thread's
+ * conversation history, as Durable's `Conversation.entries()` without a cursor. Fork-aware: a fork's
+ * history includes its parent's entries up to the fork point. Both bounds are inclusive entry ids;
+ * `order` defaults to `descending` (newest first). `limit` defaults to
+ * `LIST_ENTRIES_LIMIT_DEFAULT`; over `LIST_ENTRIES_LIMIT_MAX` is 400. The web's
+ * `ConversationTranscript` re-queries with id bounds, so the response has no cursor.
+ */
+export const ListEntriesQuerySchema = z.object({
+  minEntryId: PositiveIntQuery.optional(),
+  maxEntryId: PositiveIntQuery.optional(),
+  order: z.enum(["ascending", "descending"]).optional(),
+  limit: PositiveIntQuery.pipe(z.int().max(LIST_ENTRIES_LIMIT_MAX)).default(
+    LIST_ENTRIES_LIMIT_DEFAULT,
+  ),
+});
+export type ListEntriesQuery = z.infer<typeof ListEntriesQuerySchema>;
+
+/**
+ * GET /threads/:id/entries response. `items` are Durable `EntryRecord`s in the query's order, relayed
+ * unchanged; typed `unknown` here so shared does not depend on pi-durable (the web checks their
+ * shape). `more` is true when Durable's page has a next page: entries past the last item may match
+ * the bounds. The transcript reads `more: false` as "the history starts (or the gap ends) here".
+ */
+export const ListEntriesResponseSchema = z.object({
+  items: z.array(z.unknown()),
+  more: z.boolean(),
+});
+export type ListEntriesResponse = z.infer<typeof ListEntriesResponseSchema>;
+
 /** M1. GET /models. `defaultModel` comes from ~/.pi/agent/settings.json. */
 export const ListModelsResponseSchema = z.object({
   models: z.array(ModelInfoSchema),
@@ -1178,6 +1220,14 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     query: FileQuerySchema,
     response: FileViewSchema,
+  },
+  listEntries: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/entries",
+    params: ThreadParamsSchema,
+    query: ListEntriesQuerySchema,
+    response: ListEntriesResponseSchema,
   },
   listModels: {
     milestone: "M1",
