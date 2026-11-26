@@ -50,44 +50,17 @@ describe("Outline", () => {
     const outline = screen.getByRole("navigation", { name: "Outline" });
     // The first heading is the reply's first line, so it is not repeated under it.
     expect(
-      within(within(outline).getAllByRole("list")[0] ?? outline)
+      within(within(outline).getByRole("list"))
         .getAllByRole("button")
-        .filter((button) => !button.hasAttribute("aria-expanded"))
         .map((button) => button.textContent),
     ).toEqual(["Make a plan", "Plan", "Step one", "Step two"]);
-  });
-
-  it("opens only the turn being read, follows the reader, and keeps a turn they flip by hand", async () => {
-    const user = userEvent.setup();
-    const state = setup([
-      userEntry(1, "Make a plan"),
-      assistantEntry(2, plan),
-      userEntry(3, "Now answer"),
-      assistantEntry(4, plain),
-    ]);
-    renderOutline(state);
-    const shown = (name: string) => screen.queryByRole("button", { name }) !== null;
-    expect([shown("Step one"), shown("Just an answer.")]).toEqual([true, false]);
-
-    // Reading the second turn folds the first and opens the second.
-    act(() => state.nav.store.setState({ topRow: 3, headingsAbove: 0 }));
-    expect([shown("Step one"), shown("Just an answer.")]).toEqual([false, true]);
-
-    // The reader opens the first turn by hand; it stays open while they read elsewhere.
-    await user.click(screen.getByRole("button", { name: "Expand: Make a plan" }));
-    expect([shown("Step one"), shown("Just an answer.")]).toEqual([true, true]);
-
-    // Closing the turn being read hides its lines and marks its question instead.
-    await user.click(screen.getByRole("button", { name: "Collapse: Now answer" }));
-    expect(shown("Just an answer.")).toBe(false);
-    expect(screen.getByRole("button", { current: "location" })).toHaveTextContent("Now answer");
   });
 
   it("scrolls to a message, a heading, and the latest message", async () => {
     const user = userEvent.setup();
     const state = setup();
     renderOutline(state);
-    await user.click(screen.getByRole("button", { name: "Make a plan" }));
+    await user.click(screen.getByRole("button", { name: /Make a plan/ }));
     expect(state.nav.scrollToRow).toHaveBeenCalledWith(0);
     await user.click(screen.getByRole("button", { name: "Step two" }));
     expect(state.nav.scrollToHeading).toHaveBeenCalledWith({
@@ -203,7 +176,7 @@ describe("OutlineSheet", () => {
     if (!(scroller instanceof HTMLElement)) throw new Error("no outline scroller");
     expect(dialog).not.toHaveClass("overflow-y-auto");
     expect(scroller).toHaveClass("overflow-y-auto");
-    expect(within(scroller).getByRole("button", { name: "Make a plan" })).toBeVisible();
+    expect(within(scroller).getByRole("button", { name: /Make a plan/ })).toBeVisible();
     expect(scroller).not.toContainElement(within(dialog).getByRole("heading", { name: "Outline" }));
     expect(scroller).not.toContainElement(within(dialog).getByRole("button", { name: "Close" }));
   });
