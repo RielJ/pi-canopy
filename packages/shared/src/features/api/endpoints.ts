@@ -908,6 +908,7 @@ export type FileQuery = z.infer<typeof FileQuerySchema>;
  * - `path`: the resolved repo-relative path.
  * - `content`: UTF-8 text, cut at 512 KB (`truncated`); empty when `binary`.
  * - `size`: the file's full size in bytes.
+ * - `image`: an image file (by extension) up to 8 MiB, whole and base64, for a preview.
  * - `source`: where it was read from.
  *   - `worktree`: the thread's build worktree.
  *   - `repo`: the root's checkout (the thread never had a build).
@@ -922,6 +923,7 @@ export const FileViewSchema = z.object({
   truncated: z.boolean(),
   binary: z.boolean(),
   size: z.int().min(0),
+  image: z.object({ mimeType: z.string(), data: z.string() }).optional(),
   source: z.enum(["worktree", "repo", "branch", "root"]),
 });
 export type FileView = z.infer<typeof FileViewSchema>;

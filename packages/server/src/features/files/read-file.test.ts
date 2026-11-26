@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFileLister } from "./file-list";
-import { FILE_CONTENT_MAX_BYTES, readThreadFile } from "./read-file";
+import { FILE_CONTENT_MAX_BYTES, IMAGE_PREVIEW_MAX_BYTES, readThreadFile } from "./read-file";
 
 const GIT_ENV = {
   ...process.env,
@@ -200,14 +200,49 @@ describe("readThreadFile", () => {
       content: "a".repeat(FILE_CONTENT_MAX_BYTES - 1),
       truncated: true,
     });
-    await put("image.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
-    expect(await read("image.png")).toEqual({
+    await put("blob.bin", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]));
+    expect(await read("blob.bin")).toEqual({
       kind: "ok",
-      path: "image.png",
+      path: "blob.bin",
       content: "",
       truncated: false,
       binary: true,
       size: 7,
+    });
+  });
+
+  it("carries an image file's bytes for a preview, up to the image cap", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]);
+    await put("logo.PNG", png);
+    expect(await read("logo.PNG")).toEqual({
+      kind: "ok",
+      path: "logo.PNG",
+      content: "",
+      truncated: false,
+      binary: true,
+      size: 7,
+      image: { mimeType: "image/png", data: png.toString("base64") },
+    });
+    // Past 512 KB: still whole, so it previews.
+    const photo = Buffer.alloc(FILE_CONTENT_MAX_BYTES * 2, 1);
+    await put("photo.jpg", photo);
+    expect(await read("photo.jpg")).toMatchObject({
+      image: { mimeType: "image/jpeg", data: photo.toString("base64") },
+    });
+    // Past the cap: no preview, only the size.
+    await put("huge.webp", Buffer.alloc(IMAGE_PREVIEW_MAX_BYTES + 1, 0));
+    const huge = await read("huge.webp");
+    expect(huge).toMatchObject({ kind: "ok", binary: true, size: IMAGE_PREVIEW_MAX_BYTES + 1 });
+    expect(huge).not.toHaveProperty("image");
+  });
+
+  it("previews an SVG and still shows its text, cut at 512 KB", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    await put("icon.svg", svg);
+    expect(await read("icon.svg")).toMatchObject({
+      content: svg,
+      binary: false,
+      image: { mimeType: "image/svg+xml", data: Buffer.from(svg).toString("base64") },
     });
   });
 });

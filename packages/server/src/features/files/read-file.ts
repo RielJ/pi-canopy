@@ -15,7 +15,7 @@
  * Refused (`secret`): secret files (`secret-files.ts`) unless `allowSecrets`.
  */
 import { open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import { extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import type { FileLister } from "./file-list";
@@ -25,6 +25,31 @@ import { isSecretPath } from "./secret-files";
 export const FILE_CONTENT_MAX_BYTES = 512 * 1024;
 /** A NUL byte in this many leading bytes marks a file binary, as git's own check does. */
 const BINARY_SNIFF_BYTES = 8 * 1024;
+/** An image file up to this size carries its bytes, so the viewer can show it. */
+export const IMAGE_PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Image types a browser shows in `<img>`, by lowercase extension. */
+const IMAGE_MIME_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".gif", "image/gif"],
+  [".webp", "image/webp"],
+  [".avif", "image/avif"],
+  [".bmp", "image/bmp"],
+  [".ico", "image/x-icon"],
+  // Safe as a preview: the web app shows it through `<img>`, where an SVG's scripts never run.
+  [".svg", "image/svg+xml"],
+]);
+
+function imageMimeType(path: string): string | undefined {
+  return IMAGE_MIME_BY_EXTENSION.get(extname(path).toLowerCase());
+}
+
+/** How many leading bytes to read: an image whole (up to its cap), anything else its text cap. */
+export function fileReadLimit(path: string): number {
+  return imageMimeType(path) === undefined ? FILE_CONTENT_MAX_BYTES : IMAGE_PREVIEW_MAX_BYTES;
+}
 
 export type FileResult =
   | {
@@ -35,6 +60,8 @@ export type FileResult =
       readonly truncated: boolean;
       readonly binary: boolean;
       readonly size: number;
+      /** A whole image file, base64, for a preview (see {@link IMAGE_PREVIEW_MAX_BYTES}). */
+      readonly image?: { readonly mimeType: string; readonly data: string };
     }
   | { readonly kind: "invalid"; readonly message: string }
   | { readonly kind: "secret"; readonly message: string }
@@ -186,7 +213,7 @@ async function readContent(real: string, rel: string, asked: string): Promise<Fi
   try {
     const info = await handle.stat();
     if (!info.isFile()) return notFound(asked);
-    const length = Math.min(info.size, FILE_CONTENT_MAX_BYTES);
+    const length = Math.min(info.size, fileReadLimit(rel));
     const buffer = Buffer.alloc(length);
     const { bytesRead } = await handle.read(buffer, 0, length, 0);
     return fileContent({
@@ -200,8 +227,9 @@ async function readContent(real: string, rel: string, asked: string): Promise<Fi
 }
 
 /**
- * The `ok` result for a file's leading bytes (at most {@link FILE_CONTENT_MAX_BYTES}) and its full
- * size: binary when a NUL shows up early, else UTF-8 text, truncated when bytes are missing.
+ * The `ok` result for a file's leading bytes (at most {@link fileReadLimit}) and its full size:
+ * binary when a NUL shows up early, else UTF-8 text cut at {@link FILE_CONTENT_MAX_BYTES},
+ * truncated when bytes are missing. An image file read whole also carries its bytes as `image`.
  */
 export function fileContent({
   path,
@@ -213,7 +241,18 @@ export function fileContent({
   size: number;
 }): FileResult {
   const binary = bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0);
+  const text = bytes.subarray(0, FILE_CONTENT_MAX_BYTES);
   // `write` alone keeps a multi-byte character cut by the limit back instead of mangling it.
-  const content = binary ? "" : new StringDecoder("utf8").write(bytes);
-  return { kind: "ok", path, content, truncated: !binary && size > bytes.length, binary, size };
+  const content = binary ? "" : new StringDecoder("utf8").write(text);
+  const result: Extract<FileResult, { kind: "ok" }> = {
+    kind: "ok",
+    path,
+    content,
+    truncated: !binary && size > text.length,
+    binary,
+    size,
+  };
+  const mimeType = imageMimeType(path);
+  if (mimeType === undefined || bytes.length !== size) return result;
+  return { ...result, image: { mimeType, data: bytes.toString("base64") } };
 }

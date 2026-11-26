@@ -12,7 +12,7 @@ import { isAbsolute, posix, relative } from "node:path";
 import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import { runGit } from "@/features/build/git";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
-import { FILE_CONTENT_MAX_BYTES, type FileResult, fileContent, secretRefusal } from "./read-file";
+import { type FileResult, fileContent, fileReadLimit, secretRefusal } from "./read-file";
 
 export type ReadBranchFileInput = {
   /** The root's repository, which holds the branch. */
@@ -55,8 +55,8 @@ async function treeBlobs(repo: string, commit: string): Promise<TreeEntry[]> {
   return entries;
 }
 
-/** The blob's first {@link FILE_CONTENT_MAX_BYTES} bytes; git is stopped once they arrive. */
-function blobHead(repo: string, object: string): Promise<Buffer> {
+/** The blob's first `limit` bytes ({@link fileReadLimit}); git is stopped once they arrive. */
+function blobHead(repo: string, object: string, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["cat-file", "blob", object], {
       cwd: repo,
@@ -69,11 +69,11 @@ function blobHead(repo: string, object: string): Promise<Buffer> {
     child.stdout.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
       length += chunk.length;
-      if (length >= FILE_CONTENT_MAX_BYTES) child.kill("SIGKILL");
+      if (length >= limit) child.kill("SIGKILL");
     });
     child.on("error", reject);
     child.on("close", () => {
-      resolve(Buffer.concat(chunks).subarray(0, FILE_CONTENT_MAX_BYTES));
+      resolve(Buffer.concat(chunks).subarray(0, limit));
     });
   });
 }
@@ -138,6 +138,6 @@ export async function readBranchFile(input: ReadBranchFileInput): Promise<Branch
   }
   const secret = secretRefusal(entry.path, input.allowSecrets);
   if (secret !== undefined) return read(secret);
-  const bytes = await blobHead(input.repo, entry.object);
+  const bytes = await blobHead(input.repo, entry.object, fileReadLimit(entry.path));
   return read(fileContent({ path: entry.path, bytes, size: entry.size }));
 }

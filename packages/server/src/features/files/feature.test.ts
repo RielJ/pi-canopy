@@ -84,7 +84,8 @@ async function boot() {
 
 /**
  * The root thread as a build thread on branch `canopy/build`, whose one commit changes README.md,
- * adds files (one secret, one binary, one past the size cap) and deletes src/b/index.ts.
+ * adds files (one secret, one binary, one image, one past the size cap) and deletes
+ * src/b/index.ts.
  */
 async function bootWithBuild() {
   const booted = await boot();
@@ -97,6 +98,8 @@ async function bootWithBuild() {
   await writeFile(join(worktree, "src/new/index.ts"), "new\n");
   await writeFile(join(worktree, "server.pem"), "-----BEGIN-----\n");
   await writeFile(join(worktree, "logo.bin"), Buffer.from([1, 0, 2, 3]));
+  // Past the text cap, so the branch reader must read an image further than text.
+  await writeFile(join(worktree, "shot.png"), Buffer.alloc(FILE_CONTENT_MAX_BYTES + 10, 7));
   await writeFile(join(worktree, "big.txt"), "x".repeat(FILE_CONTENT_MAX_BYTES + 10));
   await rm(join(worktree, "src/b/index.ts"));
   git(worktree, "add", "-A");
@@ -206,6 +209,16 @@ describe("GET /threads/:id/files", () => {
       expect(big.truncated).toBe(true);
       expect(big.size).toBe(FILE_CONTENT_MAX_BYTES + 10);
       expect(big.content).toHaveLength(FILE_CONTENT_MAX_BYTES);
+    });
+
+    it("carries a whole image from the branch for a preview", async () => {
+      const { get, rootId } = await retired();
+      const shot = FileViewSchema.parse((await get(file(rootId, "shot.png"))).json);
+      expect(shot.source).toBe("branch");
+      expect(shot.image?.mimeType).toBe("image/png");
+      expect(Buffer.from(shot.image?.data ?? "", "base64")).toEqual(
+        Buffer.alloc(FILE_CONTENT_MAX_BYTES + 10, 7),
+      );
     });
   });
 
