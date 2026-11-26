@@ -36,6 +36,10 @@ import {
   ThreadParamsSchema,
   apiRoutes,
   IMAGE_BODY_ROUTES,
+  LIST_ENTRIES_LIMIT_DEFAULT,
+  LIST_ENTRIES_LIMIT_MAX,
+  ListEntriesQuerySchema,
+  ListEntriesResponseSchema,
 } from "./endpoints";
 import { ChatListItemSchema, RootSummarySchema, chatListChips } from "./views";
 import { RequestIdSchema, type RequestId } from "./request-id";
@@ -485,6 +489,54 @@ describe("api schemas", () => {
   });
 });
 
+describe("ListEntriesQuery", () => {
+  it("defaults limit to 50 and leaves bounds and order unset", () => {
+    expect(ListEntriesQuerySchema.parse({})).toEqual({ limit: LIST_ENTRIES_LIMIT_DEFAULT });
+    expect(LIST_ENTRIES_LIMIT_DEFAULT).toBe(50);
+  });
+
+  it("parses decimal entry ids, an order and a limit from query text", () => {
+    expect(
+      ListEntriesQuerySchema.parse({
+        minEntryId: "3",
+        maxEntryId: "120",
+        order: "ascending",
+        limit: "200",
+      }),
+    ).toEqual({ minEntryId: 3, maxEntryId: 120, order: "ascending", limit: 200 });
+    expect(ListEntriesQuerySchema.parse({ order: "descending" }).order).toBe("descending");
+  });
+
+  it.each([
+    ["minEntryId", "0"],
+    ["minEntryId", "-1"],
+    ["minEntryId", "abc"],
+    ["minEntryId", "1.5"],
+    ["minEntryId", "1e3"],
+    ["minEntryId", "007"],
+    ["minEntryId", " 7"],
+    ["maxEntryId", ""],
+    ["maxEntryId", String(Number.MAX_SAFE_INTEGER + 2)],
+    ["order", "newest"],
+    ["limit", "0"],
+    ["limit", "abc"],
+    ["limit", String(LIST_ENTRIES_LIMIT_MAX + 1)],
+  ])("rejects %s=%j", (key, value) => {
+    expect(ListEntriesQuerySchema.safeParse({ [key]: value }).success).toBe(false);
+  });
+
+  it("caps limit at 200", () => {
+    expect(LIST_ENTRIES_LIMIT_MAX).toBe(200);
+    expect(ListEntriesQuerySchema.parse({ limit: "200" }).limit).toBe(200);
+  });
+
+  it("answers items with a more flag and no cursor", () => {
+    const parsed = ListEntriesResponseSchema.parse({ items: [{ id: 1 }], more: true, next: {} });
+    expect(parsed).toEqual({ items: [{ id: 1 }], more: true });
+    expect(ListEntriesResponseSchema.safeParse({ items: [] }).success).toBe(false);
+  });
+});
+
 describe("apiRoutes", () => {
   it("has a body with requestId on every mutating route", () => {
     for (const route of Object.values(apiRoutes)) {
@@ -525,8 +577,8 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 2 server update and 1 skill-file endpoints (W13's 3 removed, F6)", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(78);
+  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 2 server update, 1 skill-file and 1 entries endpoints (W13's 3 removed, F6)", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(79);
   });
 
   it("routes the M5 endpoints (W11, W12, FR-11a)", () => {
@@ -561,6 +613,12 @@ describe("apiRoutes", () => {
     const route = apiRoutes.file;
     expect(`${route.method} ${route.path}`).toBe("GET /threads/:id/files");
     expect(route.query.parse({ path: "README.md" })).toEqual({ path: "README.md" });
+    expect(route.params.parse({ id: "t1" })).toEqual({ id: "t1" });
+  });
+
+  it("routes older transcript entries as GET /threads/:id/entries", () => {
+    const route = apiRoutes.listEntries;
+    expect(`${route.method} ${route.path}`).toBe("GET /threads/:id/entries");
     expect(route.params.parse({ id: "t1" })).toEqual({ id: "t1" });
   });
 
