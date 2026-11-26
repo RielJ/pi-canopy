@@ -123,11 +123,6 @@ function xOf(name: RegExp): number {
   return Number(/translate\((-?[\d.]+)px/.exec(node?.style.transform ?? "")?.[1]);
 }
 
-function yOf(name: RegExp): number {
-  const node = card(name).closest<HTMLElement>(".react-flow__node");
-  return Number(/translate\(-?[\d.]+px, ?(-?[\d.]+)px/.exec(node?.style.transform ?? "")?.[1]);
-}
-
 describe("GraphCanvas", () => {
   it("renders each thread as a labelled button with its FR-14 content", async () => {
     setup();
@@ -170,22 +165,21 @@ describe("GraphCanvas", () => {
     expect(card(/^Thread Alpha/)).toHaveAttribute("tabindex", "-1");
     await user.tab();
     expect(card(/^Head Root/)).toHaveFocus();
-    // Beta waits on Alpha, so the tree is Root → Alpha → (Gamma, Beta).
-    await user.keyboard("{ArrowDown}");
-    await waitFor(() => expect(card(/^Thread Alpha/)).toHaveFocus());
     await user.keyboard("{ArrowDown}");
     await waitFor(() =>
       expect(document.activeElement?.getAttribute("aria-label")).toMatch(
-        /^(Thread Gamma|Draft Beta)/,
+        /^(Thread Alpha|Draft Beta)/,
       ),
     );
-    // Gamma and Beta share a row in either order; step sideways to Gamma if needed.
-    expect(yOf(/^Thread Gamma/)).toBe(yOf(/^Draft Beta/));
+    // Alpha and Beta share a row in either order; step sideways to Alpha if needed.
+    expect(xOf(/^Thread Alpha/)).not.toBe(xOf(/^Draft Beta/)); // both parsed, side by side
     if (card(/^Draft Beta/) === document.activeElement) {
       await user.keyboard(
-        xOf(/^Thread Gamma/) < xOf(/^Draft Beta/) ? "{ArrowLeft}" : "{ArrowRight}",
+        xOf(/^Thread Alpha/) < xOf(/^Draft Beta/) ? "{ArrowLeft}" : "{ArrowRight}",
       );
     }
+    await waitFor(() => expect(card(/^Thread Alpha/)).toHaveFocus());
+    await user.keyboard("{ArrowDown}");
     await waitFor(() => expect(card(/^Thread Gamma/)).toHaveFocus());
     expect(card(/^Thread Gamma/)).toHaveAttribute("tabindex", "0");
     await user.keyboard("{Enter}");

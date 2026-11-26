@@ -3,13 +3,17 @@ import { getViewportForBounds } from "@xyflow/react";
 import { CARD_HEIGHT, CARD_WIDTH, type Point } from "../layout/layout";
 
 /**
- * A thread's lineage: itself, its ancestors and its descendants, along the drawn tree's edges
- * (thread-structure FR-G1, `treeEdges`). Siblings are not lineage.
+ * A thread's lineage: itself, its ancestors and its descendants, along parent edges only
+ * (thread-structure FR-G1). Siblings and dependency links are not lineage.
  */
-export function lineageOf(id: string, tree: Iterable<Pick<GraphEdge, "source" | "target">>) {
+export function lineageOf(
+  id: string,
+  edges: Iterable<Pick<GraphEdge, "kind" | "source" | "target">>,
+) {
   const up = new Map<string, string[]>();
   const down = new Map<string, string[]>();
-  for (const { source, target } of tree) {
+  for (const { kind, source, target } of edges) {
+    if (kind !== "parent") continue;
     up.set(target, [...(up.get(target) ?? []), source]);
     down.set(source, [...(down.get(source) ?? []), target]);
   }
