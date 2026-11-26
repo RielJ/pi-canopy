@@ -1,12 +1,13 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
+import { graphNode, graphPatch } from "@/mocks/graph-mock";
 import {
   MOCK_CONFLICT_NODE_ID,
   MOCK_FEATURE_ROOT_IDS,
   seedFeatureRoots,
 } from "@/mocks/feature-roots-mock";
 import type { MockApiOptions } from "@/mocks/handlers";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http } from "msw";
 import type { SetupServer } from "msw/node";
@@ -125,7 +126,40 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     };
     const app = renderApp({ path: headPath(MOCK_FEATURE_ROOT_IDS.ready), api });
     server = app.server;
+    return app;
   }
+
+  it("shows the summary when the HEAD marks the feature done while the chat is open", async () => {
+    const app = openHeadLed();
+    const bar = await strip();
+    await bar.findByText("Not merged into base. The HEAD has not marked the feature done yet.");
+    const id = MOCK_FEATURE_ROOT_IDS.ready;
+    await waitFor(() =>
+      expect(
+        app.mock.state.sockets.some((socket) =>
+          socket.received.some((message) =>
+            JSON.stringify(message).includes(JSON.stringify({ topic: "graph", rootId: id })),
+          ),
+        ),
+      ).toBe(true),
+    );
+
+    // mark_feature_done runs in the HEAD's turn; the turn ending patches the root's graph node.
+    const root = app.mock.state.roots.find((r) => r.id === id);
+    if (root?.feature === undefined) throw new Error("no ready feature root");
+    root.feature = { ...root.feature, doneSummary: SUMMARY };
+    act(() =>
+      app.mock.state.sockets.forEach((socket) =>
+        socket.send(
+          graphPatch({
+            rootId: id,
+            upsertNodes: [graphNode(id, { rootId: id, status: { kind: "idle" } })],
+          }),
+        ),
+      ),
+    );
+    expect(await bar.findByText("The HEAD marked the feature done.")).toBeInTheDocument();
+  });
 
   it("offers no merge until the HEAD marks the feature done", async () => {
     openHeadLed();

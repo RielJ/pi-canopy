@@ -4,7 +4,7 @@ import { useThreadItem } from "@/features/chat/header/chat-top-bar";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
 import { FeatureRootDetails } from "./feature-root-details";
-import { useFeatureRootActions } from "./queries";
+import { useFeatureRootActions, useRootsFollowRootNode } from "./queries";
 import { ResolveIntegration } from "./resolve-integration";
 
 /** A node that conflicted while merging into the feature branch (FR-M2). */
@@ -20,7 +20,9 @@ export function isIntegrationConflict(status: ThreadStatus | undefined): boolean
 export function FeatureRootChatBar({ threadId, rootId }: { threadId: string; rootId: string }) {
   const { data: roots } = useRoots();
   const feature = roots?.find((root) => root.id === rootId)?.feature;
-  const live = useGraphNode(useGraphSubscription(rootId), threadId);
+  const graph = useGraphSubscription(rootId);
+  const live = useGraphNode(graph, threadId);
+  useRootsFollowRootNode(graph, rootId);
   const listed = useThreadItem(threadId);
   if (feature === undefined) return null;
   if (threadId === rootId) return <FeatureRootStrip rootId={rootId} feature={feature} />;

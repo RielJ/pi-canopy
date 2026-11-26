@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import type { GraphSync } from "@/features/sync/graph-store";
 import { toast } from "sonner";
 import { rootsQueryKey } from "@/features/threads/queries";
 import { apiRequest } from "@/lib/api/client";
@@ -12,6 +14,23 @@ function useRefreshRoots() {
       queryClient.invalidateQueries({ queryKey: ["roots"] }),
       queryClient.invalidateQueries({ queryKey: ["threads"] }),
     ]);
+}
+
+/**
+ * Thread-structure FR-L4: the roots list carries a HEAD-led feature's done summary, which no sync
+ * frame carries. The HEAD writes it in a turn, and the turn's status change patches the root's
+ * graph node, so a change to that node refetches the roots.
+ */
+export function useRootsFollowRootNode(graph: GraphSync, rootId: string): void {
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      graph.store.subscribe((next, prev) => {
+        if (next.nodes.get(rootId) === prev.nodes.get(rootId)) return;
+        void queryClient.invalidateQueries({ queryKey: ["roots"] });
+      }),
+    [graph, queryClient, rootId],
+  );
 }
 
 /**
