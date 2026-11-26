@@ -8,12 +8,84 @@
 #
 # Evidence lives in RUN_DIR = <repo>/.pi/verify-runs/<timestamp>/ (git-ignored globally).
 # Scratch (throwaway HOME, temp git repo) lives under $TMPDIR and is removed by cleanup.
-set -euo pipefail
+#
+# Sourcing this file defines the functions (with_timeout, ab, ab_shot, cmd_*) and nothing else:
+# no shell options change and no subcommand runs. journey.sh sources it.
+#
+# Every agent-browser call runs under a time limit (macOS has no `timeout`):
+#   AB_TIMEOUT_S       per command, default 30
+#   AB_SHOT_TIMEOUT_S  per screenshot attempt, default 20; a failed screenshot is retried once
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
 READY_TIMEOUT_S="${READY_TIMEOUT_S:-120}"
+AB_TIMEOUT_S="${AB_TIMEOUT_S:-30}"
+AB_SHOT_TIMEOUT_S="${AB_SHOT_TIMEOUT_S:-20}"
 
 die() { echo "driver: $*" >&2; exit 1; }
+
+# with_timeout SECS CMD...: run CMD, killed after SECS. Exit 124 on timeout, 127 if CMD is not
+# found, else CMD's status. Uses gtimeout (Homebrew coreutils) or GNU timeout when present, else
+# perl (macOS has no `timeout`). Both stop CMD's whole process group, so a child that holds
+# stdout open cannot keep a `$(...)` waiting after the limit. CMD's stdin is /dev/null: in its
+# own (background) process group, a read from the terminal would stop it with SIGTTIN until the
+# limit, and no driven command reads stdin.
+with_timeout() {
+  local secs="${1:?with_timeout SECS CMD...}"
+  shift
+  if command -v gtimeout >/dev/null 2>&1; then
+    gtimeout -k 5 "$secs" "$@"
+  elif command -v timeout >/dev/null 2>&1; then
+    timeout -k 5 "$secs" "$@"
+  else
+    perl -e "$WITH_TIMEOUT_PL" "$secs" "$@"
+  fi </dev/null
+}
+
+# CMD runs in its own process group. On the alarm: SIGTERM to the group, SIGKILL after 2 s.
+# INT and TERM sent to perl are passed on to the group too.
+WITH_TIMEOUT_PL='
+use POSIX ":sys_wait_h";
+my $secs = shift;
+my $pid = fork;
+die "with_timeout: fork: $!\n" unless defined $pid;
+if ($pid == 0) {
+  setpgrp(0, 0);
+  exec { $ARGV[0] } @ARGV or do { print STDERR "with_timeout: exec $ARGV[0]: $!\n"; POSIX::_exit(127) };
+}
+sub stop {
+  kill "TERM", -$pid;
+  for (1 .. 20) { return if waitpid($pid, WNOHANG) == $pid; select(undef, undef, undef, 0.1) }
+  kill "KILL", -$pid;
+  waitpid($pid, 0);
+}
+$SIG{INT} = $SIG{TERM} = sub { stop(); exit 130 };
+$SIG{ALRM} = sub { stop(); exit 124 };
+alarm $secs;
+waitpid($pid, 0);
+alarm 0;
+exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+'
+
+# agent-browser with the per-command limit. Never call agent-browser without one.
+ab() { with_timeout "$AB_TIMEOUT_S" agent-browser "$@"; }
+
+# ab_shot PATH: screenshot, retried once ("CDP command timed out: Page.captureScreenshot" is
+# usually transient). After a second failure prints `FAIL screenshot-timeout PATH: <error>` (or
+# screenshot-error) on stderr and returns 1; the caller decides whether to go on.
+ab_shot() {
+  local path="${1:?ab_shot PATH}" out rc attempt
+  for attempt in 1 2; do
+    rc=0
+    out="$(with_timeout "$AB_SHOT_TIMEOUT_S" agent-browser screenshot "$path" 2>&1)" || rc=$?
+    ((rc == 0)) && return 0
+    ((attempt == 1)) && echo "ab_shot: attempt 1 failed (rc $rc), retrying: ${out//$'\n'/ }" >&2
+  done
+  local kind=screenshot-error
+  if ((rc == 124)) || [[ "$out" == *"timed out"* ]]; then kind=screenshot-timeout; fi
+  [[ "$rc" == 124 && -z "$out" ]] && out="no answer in ${AB_SHOT_TIMEOUT_S}s"
+  echo "FAIL $kind $path: ${out//$'\n'/ }" >&2
+  return 1
+}
 
 load() {
   local run="${1:?RUN_DIR required}"
@@ -62,13 +134,19 @@ PGID='$pid'
 BROWSER_SESSION='verify-pi-canopy-$stamp'
 EOF
 
+  # The caller only learns $run on success, so a failed launch must stop its own server group
+  # and remove the scratch HOME before exiting.
+  launch_failed() {
+    cmd_cleanup "$run" >/dev/null 2>&1 || true
+    die "$1; log: $run/server.log"
+  }
   local deadline=$((SECONDS + READY_TIMEOUT_S))
   until grep -q '"msg":"pair a device"' "$run/server.log" 2>/dev/null; do
     if ! kill -0 "$pid" 2>/dev/null; then
       tail -20 "$run/server.log" >&2
-      die "server exited before it was ready; log: $run/server.log"
+      launch_failed "server exited before it was ready"
     fi
-    ((SECONDS < deadline)) || die "not ready after ${READY_TIMEOUT_S}s; log: $run/server.log"
+    ((SECONDS < deadline)) || launch_failed "not ready after ${READY_TIMEOUT_S}s"
     sleep 0.5
   done
   echo "$run"
@@ -76,7 +154,7 @@ EOF
 
 cmd_doctor() {
   load "$1"
-  local ok=1 check
+  local ok=1
   check() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; ok=0; fi; }
   check "process group $PGID alive" "kill -0 -- -$PGID 2>/dev/null"
   local listener
@@ -98,19 +176,21 @@ cmd_pair() {
   local url
   url="$(pair_url "$RUN_DIR")"
   [[ "$url" == "$ORIGIN/pair#ott="* ]] || die "unexpected pair link: $url"
-  agent-browser open "$url" >/dev/null
-  agent-browser set viewport 1280 900 >/dev/null
+  ab open "$url" >/dev/null
+  ab set viewport 1280 900 >/dev/null
 }
 
 cmd_shot() {
   load "$1"
-  agent-browser screenshot "$RUN_DIR/${2:?NAME required}.png" >/dev/null
-  echo "$RUN_DIR/$2.png"
+  local path="$RUN_DIR/${2:?NAME required}.png"
+  mkdir -p "$(dirname "$path")"
+  ab_shot "$path" || return 1
+  echo "$path"
 }
 
 cmd_cleanup() {
   load "$1"
-  agent-browser close >/dev/null 2>&1 || true
+  ab close >/dev/null 2>&1 || true
   if kill -0 -- -"$PGID" 2>/dev/null; then
     kill -TERM -- -"$PGID" 2>/dev/null || true
     for _ in $(seq 1 40); do kill -0 -- -"$PGID" 2>/dev/null || break; sleep 0.25; done
@@ -128,13 +208,18 @@ cmd_cleanup() {
   echo "cleanup: done; evidence kept in $RUN_DIR"
 }
 
-sub="${1:-}"
-shift || true
-case "$sub" in
-  launch) cmd_launch "$@" ;;
-  doctor) cmd_doctor "$@" ;;
-  pair) cmd_pair "$@" ;;
-  shot) cmd_shot "$@" ;;
-  cleanup) cmd_cleanup "$@" ;;
-  *) die "usage: driver.sh launch | doctor RUN_DIR | pair RUN_DIR | shot RUN_DIR NAME | cleanup RUN_DIR" ;;
-esac
+main() {
+  set -euo pipefail
+  local sub="${1:-}"
+  shift || true
+  case "$sub" in
+    launch) cmd_launch "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    pair) cmd_pair "$@" ;;
+    shot) cmd_shot "$@" ;;
+    cleanup) cmd_cleanup "$@" ;;
+    *) die "usage: driver.sh launch | doctor RUN_DIR | pair RUN_DIR | shot RUN_DIR NAME | cleanup RUN_DIR" ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi

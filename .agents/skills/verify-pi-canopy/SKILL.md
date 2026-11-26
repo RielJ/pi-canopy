@@ -1,6 +1,6 @@
 ---
 name: verify-pi-canopy
-description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end: pairing, creating a chat on a git repo, sending a message and watching it stream, the outline, pasting an image into the composer. Skip for logic a unit test covers.
+description: Drive the real pi-canopy web app in a browser (agent-browser) against `just start-faux` on a throwaway HOME, and return screenshots plus a pass/fail list. Use after M1 to prove a user-facing change end to end with a named journey: core (pairing, a chat on a git repo, streaming, the outline, images), fork (Fork conversation, Split with AI, side quest), lineage (breadcrumbs, Lineage & dependencies, completion and pull), file-viewer (file links and the viewer). Skip for logic a unit test covers.
 ---
 
 # Verify pi-canopy
@@ -47,45 +47,92 @@ never drive a server this run did not launch.
 
 ## Drive
 
-The full M1 journey, one command. Steps: `pair`, `create-chat`, `send-stream`, `outline-desktop`,
-`paste-image`, `image-reaches-model`, `pick-and-remove-image`, `outline-phone`, `chat-listed`,
-`bad-repo-refused`, `used-pair-link`.
+Run named journeys. Never improvise a browser session for something a journey covers.
 
 ```bash
-.agents/skills/verify-pi-canopy/scripts/journey.sh "$RUN"
+.agents/skills/verify-pi-canopy/scripts/journey.sh --list            # core fork lineage file-viewer
+.agents/skills/verify-pi-canopy/scripts/journey.sh fork              # launch, doctor, run, cleanup
+.agents/skills/verify-pi-canopy/scripts/journey.sh "$RUN" core fork  # on a launched instance
 ```
 
-It prints `PASS|FAIL  <step>: <detail>`, writes `$RUN/results.tsv`, takes one screenshot per step,
-and exits 1 if any step failed. It does not stop at the first failure.
+| Journey       | Spec          | Steps                                                                                                                                                                                                  |
+| ------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `core`        | M1            | `pair`, `bad-repo-refused` (Add project refuses a plain folder), `add-project`, `create-chat` (New chat's first message), `send-stream`, `outline-desktop`, `paste-image`, `image-reaches-model`, `pick-and-remove-image`, `outline-phone`, `chat-listed`, `used-pair-link` |
+| `fork`        | W10.4         | `pair`, `add-project`, `setup`, `fork-dialog`, `manual-draft`, `split-with-ai` (Faux part 2 waits on Faux part 1), `side-quest` (faux brief seeds the thread), `open-branch`                                           |
+| `lineage`     | W10.1, W10.2  | `pair`, `add-project`, `setup` (a split), `breadcrumbs`, `lineage-panel`, `unlink-dependency`, `link-dependency`, `sibling-chip`, `cycle-refused`, `complete-sibling`, `pull-prompt`, `pull-summary`, `open-graph`     |
+| `file-viewer` | W10.7         | `pair`, `add-project`, `setup`, `file-link` (reply only, not the user message), `open-viewer`, `line-selection`, `copy-path`, `escape-closes` (focus back on the link), `missing-file`, `phone-sheet`                 |
 
-For one feature, follow its file under `features/` with the run's browser session:
+- No name runs `core`. Several names run in one instance and one browser session; `core` goes
+  first because it proves pairing from the one-time link. The others reuse the paired cookie.
+- Every journey works in one project, the scratch repo (`$SCRATCH_REPO`, in the throwaway HOME).
+  The first journey adds it through Add project; later ones reuse it (`add-project` PASS).
+- Without `$RUN` the script launches its own instance, runs doctor (stops if it fails) and cleans
+  up at exit; `KEEP_RUN=1` keeps it. With `$RUN` it drives that instance and leaves it running.
+- An unknown name exits 2 and lists the journeys.
+
+Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`, then a total per
+journey. The script never stops at the first failure. A step whose earlier step failed is `FAIL`
+(`not run: needs <step>`). `SKIP` means the UI for the step is not in this build (for example no
+Fork conversation menu item) and is never a pass. Exit 0 = no FAIL, 1 = a step failed, 2 = usage.
+
+### Asking another agent to run one
+
+Browser journeys share the browser conflict group, so builders do not run them directly. Name a
+journey in `request_test`, never free text:
+
+```
+request_test({"test": ".agents/skills/verify-pi-canopy/scripts/journey.sh fork"})
+request_test({"test": ".agents/skills/verify-pi-canopy/scripts/journey.sh lineage file-viewer"})
+```
+
+If no journey covers the change, add steps to the closest journey (or a new named one) in
+`scripts/journey.sh` and request that, rather than asking for an ad-hoc browser session.
+
+### Time limits
+
+Every `agent-browser` call goes through `with_timeout` in `driver.sh` (`gtimeout`, else GNU
+`timeout`, else a perl fallback, since macOS has no `timeout`). It kills the call's whole process
+group. Limits, in seconds, from the environment: `AB_TIMEOUT_S` (default 30) per command,
+`AB_SHOT_TIMEOUT_S` (default 20) per screenshot attempt. A failed screenshot ("CDP command timed
+out: Page.captureScreenshot") is retried once; a second failure is a `FAIL shot-<name>` row
+(`screenshot-timeout` or `screenshot-error`) and the journey goes on. Never call `agent-browser`
+without a limit; source `driver.sh` and use `ab`/`ab_shot`.
+
+### By hand
+
+For one feature outside a journey, follow its file under `features/` with the run's browser
+session:
 
 ```bash
-source "$RUN/state.env"; export AGENT_BROWSER_SESSION="$BROWSER_SESSION"
+source .agents/skills/verify-pi-canopy/scripts/driver.sh; load "$RUN"   # sourcing runs nothing
 .agents/skills/verify-pi-canopy/scripts/driver.sh pair "$RUN"     # opens the printed link
-agent-browser find role button click --name "New chat"
+ab find role button click --name "New chat"                       # agent-browser, 30 s limit
 .agents/skills/verify-pi-canopy/scripts/driver.sh shot "$RUN" my-step   # $RUN/my-step.png
 ```
 
-Handles: use `agent-browser find role|label …` with the accessible names in the feature files
-(`New chat`, `Title`, `Repo path`, `Start chat`, `Message text`, `Send`, `Outline`). Snapshot
-refs (`@e12`) change between snapshots; do not script with them.
+Handles: use `find role|label …` with the accessible names in the feature files (`Folder path`,
+`Add project`, `Skip`, `New chat`, `First message`, `Message text`, `Send`, `Outline`,
+`Thread actions`). New chat is only a composer: it starts the chat in the current project, and
+`First message` becomes the title until the server renames it.
+Snapshot refs (`@e12`) change between snapshots; do not script with them.
 
 ## Evidence
 
-- `$RUN/results.tsv`: one row per step, `PASS` or `FAIL`, with the observed detail.
-- `$RUN/NN-<step>.png`: the state after each action (01-paired … 08c-bad-repo, 09-used-pair-link).
+- `$RUN/<journey>/results.tsv`: one row per step (`step`, `PASS|FAIL|SKIP`, observed detail).
+- `$RUN/summary.tsv`: every row of every journey on this run, with a `journey` column.
+- `$RUN/<journey>/NN-<name>.png`: the state after each action (core: 01-paired … 09-used-pair-link).
 - `$RUN/server.log`: the server's pino log, including the faux banner and the pair link.
 
 Proof standards:
 
-- Go through the UI. The only HTTP call the journey makes itself is `fetch("/api/threads")`
+- Go through the UI. The only HTTP call the journeys make themselves is `fetch("/api/threads")`
   from the page, to show the paired cookie works.
 - A step proves the action and the resulting state: "reply grew through N lengths" (streaming
   seen, not just the final text), "Images received: 1" (the image reached the model, not just the
-  composer).
-- The faux model is a stand-in only behind the provider boundary. Everything else (better-auth,
-  Durable, git worktree, sync socket, web build) is the real code.
+  composer), "Faux part 2 shows Waits on: Faux part 1" (the splitter's dependency was saved).
+- The faux model is a stand-in only behind the provider boundary. It also answers the split,
+  side-quest brief and completion turns (`packages/server/src/app/faux-model.ts`). Everything
+  else (better-auth, Durable, git worktree, sync socket, web build) is the real code.
 - A real-provider run is not covered: it needs real credentials in the scratch HOME's
   `~/.pi/agent/auth.json` and `just start`. Say so when a change depends on a real model.
 

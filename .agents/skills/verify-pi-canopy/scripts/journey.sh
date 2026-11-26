@@ -1,33 +1,194 @@
 #!/usr/bin/env bash
-# The M1 end-to-end journey on a running instance: pair, create a chat on a temp git repo, send a
-# message and watch it stream, open the outline (desktop sidebar and phone sheet), paste an image
-# into the composer and send it, and check a used pair link shows the rejection text.
+# Named end-to-end journeys through the real pi-canopy web app (agent-browser, `just start-faux`).
 #
-#   journey.sh RUN_DIR       (RUN_DIR from `driver.sh launch`; run `driver.sh doctor` first)
+#   journey.sh --list                     print the journey names
+#   journey.sh [RUN_DIR] [JOURNEY...]     run journeys; no JOURNEY means `core`
 #
-# Writes RUN_DIR/results.tsv (step, PASS|FAIL, detail) and one screenshot per step. Exits 1 if any
-# step failed. It never stops at the first failure: later steps still run and report.
+# Journeys:
+#   core         pair, Add project refuses a plain folder and adds a temp git repo, New chat
+#                starts a chat with its first message, send and watch it stream, the outline
+#                (desktop and phone), paste and pick images, the chat list, and a used pair link
+#   fork         W10.4: Fork conversation dialog, Manual draft, Split with AI, side quest, open a
+#                branch from the fork card
+#   lineage      W10.1/W10.2: breadcrumbs, Lineage & dependencies (path, siblings, waits on),
+#                unlink and link a dependency, a refused cycle, complete a sibling, pull its summary,
+#                open in graph
+#   file-viewer  W10.7: a path in a reply is a link, the viewer shows the file with the selected
+#                lines, Escape closes it and returns focus, a missing file, the phone sheet
+#
+# Every journey works in one project: the scratch repo, added on first run through Add project.
+# A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
+#
+# RUN_DIR (from `driver.sh launch`, checked with `driver.sh doctor`) drives that instance and
+# leaves it running. Without RUN_DIR the script launches its own instance, runs doctor, and cleans
+# up at exit (KEEP_RUN=1 keeps it).
+#
+# Output: one line per step, `PASS|FAIL|SKIP  <journey>/<step>: <detail>`. Each journey writes
+# RUN_DIR/<journey>/results.tsv (step, result, detail) and its screenshots RUN_DIR/<journey>/NN-*.png;
+# RUN_DIR/summary.tsv collects every row. SKIP means the UI for the step is not in this build; it
+# is never a pass. A step whose earlier step failed is a FAIL. Never stops at the first failure.
+# Exit: 0 no FAIL, 1 a step failed, 2 usage error (unknown journey, bad RUN_DIR).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DRIVER="$HERE/driver.sh"
-RUN="${1:?usage: journey.sh RUN_DIR}"
-# shellcheck disable=SC1091
-source "$RUN/state.env"
-export AGENT_BROWSER_SESSION="$BROWSER_SESSION"
-RESULTS="$RUN/results.tsv"
-printf 'step\tresult\tdetail\n' >"$RESULTS"
+# with_timeout, ab (agent-browser with a time limit), ab_shot, load. Sourcing has no side effects.
+# shellcheck source=driver.sh
+source "$DRIVER"
+
+JOURNEYS="core fork lineage file-viewer"
+
+usage() {
+  echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
+  exit 2
+}
+
+# ---------------------------------------------------------------------------------------------
+# Arguments.
+
+RUN=""
+NAMES=""
+case "${1:-}" in
+  --list)
+    echo "$JOURNEYS"
+    exit 0
+    ;;
+  -h | --help) usage ;;
+esac
+if [[ $# -gt 0 && ("$1" == */* || -d "$1") ]]; then
+  RUN="${1%/}"
+  shift
+  [[ -f "$RUN/state.env" ]] || {
+    echo "journey.sh: $RUN has no state.env; pass a RUN_DIR from 'driver.sh launch'" >&2
+    exit 2
+  }
+fi
+for name in "$@"; do
+  case " $JOURNEYS " in
+    *" $name "*) ;;
+    *)
+      echo "journey.sh: unknown journey '$name'. Available: $JOURNEYS" >&2
+      exit 2
+      ;;
+  esac
+  case " $NAMES " in *" $name "*) ;; *) NAMES="$NAMES $name" ;; esac
+done
+[[ -n "$NAMES" ]] || NAMES=" core"
+# core proves pairing with the one-time link, so it runs first when asked for.
+case "$NAMES " in
+  *" core "*) NAMES="core$(echo "$NAMES " | sed 's/ core / /')" ;;
+esac
+NAMES="$(echo $NAMES)"
+
+# ---------------------------------------------------------------------------------------------
+# The instance: given, or launched here and cleaned up at exit.
+
+OWN_RUN=0
+finish_own_run() {
+  ((OWN_RUN)) || return 0
+  if [[ "${KEEP_RUN:-0}" == 1 ]]; then
+    echo "journey: KEEP_RUN=1, instance left running; clean up with: $DRIVER cleanup $RUN"
+  else
+    "$DRIVER" cleanup "$RUN" || true
+  fi
+}
+if [[ -z "$RUN" ]]; then
+  # On failure, launch stops its own server and prints the log path itself.
+  RUN="$("$DRIVER" launch)" || {
+    echo "journey: driver.sh launch failed" >&2
+    exit 1
+  }
+  OWN_RUN=1
+  trap finish_own_run EXIT
+  trap 'exit 130' INT TERM
+  echo "journey: launched $RUN"
+  if ! "$DRIVER" doctor "$RUN"; then
+    echo "journey: doctor failed; not driving this instance" >&2
+    exit 1
+  fi
+fi
+load "$RUN"
+SUMMARY="$RUN/summary.tsv"
+[[ -f "$SUMMARY" ]] || printf 'journey\tstep\tresult\tdetail\n' >"$SUMMARY"
 FAILED=0
 
-ab() { agent-browser "$@"; }
-# JSON-decoded result of a page expression.
-js() { ab eval "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})'; }
-record() {
-  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$RESULTS"
-  echo "$2  $1: $3"
-  [[ "$2" == PASS ]] || FAILED=1
+# ---------------------------------------------------------------------------------------------
+# Results.
+
+J=""
+J_DIR=""
+J_PASS=0
+J_FAIL=0
+J_SKIP=0
+TOTALS=""
+
+begin_journey() {
+  J="$1"
+  J_DIR="$RUN/$J"
+  mkdir -p "$J_DIR"
+  printf 'step\tresult\tdetail\n' >"$J_DIR/results.tsv"
+  J_PASS=0 J_FAIL=0 J_SKIP=0
+  echo
+  echo "== journey $J"
+  ab set viewport 1280 900 >/dev/null 2>&1 || true
 }
-shot() { "$DRIVER" shot "$RUN" "$1" >/dev/null; }
+
+end_journey() {
+  echo "== journey $J: $J_PASS pass, $J_FAIL fail, $J_SKIP skip ($J_DIR/results.tsv)"
+  TOTALS="$TOTALS
+journey $J: $J_PASS pass, $J_FAIL fail, $J_SKIP skip"
+}
+
+status_var() { local key="ST_${J}_$1"; echo "${key//[^A-Za-z0-9_]/_}"; }
+
+# record STEP PASS|FAIL|SKIP DETAIL
+record() {
+  local step="$1" result="$2" detail="${3//[$'\t\n']/ }"
+  printf '%s\t%s\t%s\n' "$step" "$result" "$detail" >>"$J_DIR/results.tsv"
+  printf '%s\t%s\t%s\t%s\n' "$J" "$step" "$result" "$detail" >>"$SUMMARY"
+  printf '%-4s  %s/%s: %s\n' "$result" "$J" "$step" "$detail"
+  printf -v "$(status_var "$step")" '%s' "$result"
+  case "$result" in
+    PASS) J_PASS=$((J_PASS + 1)) ;;
+    SKIP) J_SKIP=$((J_SKIP + 1)) ;;
+    *)
+      J_FAIL=$((J_FAIL + 1))
+      FAILED=1
+      ;;
+  esac
+}
+
+# need DEP STEP: true when step DEP of this journey passed. Otherwise records STEP: SKIP when DEP
+# was skipped (UI absent), else FAIL.
+need() {
+  local var st
+  var="$(status_var "$1")"
+  st="${!var:-}"
+  [[ "$st" == PASS ]] && return 0
+  if [[ "$st" == SKIP ]]; then
+    record "$2" SKIP "needs $1, which was skipped"
+  else
+    record "$2" FAIL "not run: needs $1 (${st:-not run})"
+  fi
+  return 1
+}
+
+# shot NAME: RUN_DIR/<journey>/NAME.png. A screenshot that fails twice is its own FAIL row
+# (screenshot-timeout or screenshot-error); the journey goes on.
+shot() {
+  local err kind=screenshot-error
+  err="$(ab_shot "$J_DIR/$1.png" 2>&1 >/dev/null)" && return 0
+  [[ "$err" == *"FAIL screenshot-timeout"* ]] && kind=screenshot-timeout
+  record "shot-$1" FAIL "$kind: $(printf '%s\n' "$err" | tail -1 | sed -E 's/^FAIL [a-z-]+ [^ ]+: //')"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Page helpers.
+
+# JSON-decoded result of a page expression.
+js() {
+  ab eval "$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let v;try{v=JSON.parse(s)}catch{v=s.trim()}process.stdout.write(typeof v==="string"?v:JSON.stringify(v))})'
+}
 # Poll a page expression until it returns "true", up to $2 seconds.
 wait_js() {
   local deadline=$((SECONDS + $2))
@@ -37,180 +198,758 @@ wait_js() {
   done
   return 1
 }
-CONVERSATION='document.querySelector("section[aria-label=Conversation]")?.innerText ?? ""'
+# A JSON string literal, to put a shell value into page code.
+json() { node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$1"; }
 
-# 1. Pair from the printed link. A fresh server has no projects, so the app asks for one (FR-P4).
-"$DRIVER" pair "$RUN"
-if wait_js 'location.pathname.endsWith("/chats") || !!document.querySelector("input[aria-label=\"Folder path\"]")' 15; then
-  status="$(js 'fetch("/api/threads").then(r => r.status)')"
-  [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/threads $status" ||
-    record pair FAIL "landed on $(js 'location.pathname') but GET /api/threads $status"
-else
-  record pair FAIL "still on $(js 'location.href') after 15 s"
-fi
-shot 01-paired
+# Shared page code for jsf/wait_jsf/click_el bodies.
+JSLIB='
+const all = (s, r = document) => [...r.querySelectorAll(s)];
+const txt = (e) => (e?.innerText ?? "").trim();
+const conversation = () => txt(document.querySelector("section[aria-label=Conversation]"));
+const replies = () => (conversation().match(/shows it arriving\./g) ?? []).length;
+const dialog = (title) => all("[role=dialog]").find((d) => txt(d).includes(title));
+const branchLink = (title) => all("section[data-fork-group] a").find((a) => txt(a) === title);
+const branchRow = (title) => branchLink(title)?.closest("li");
+// Panel headings are CSS-uppercased, and innerText follows text-transform: match textContent.
+const panelSection = (title) =>
+  all("[role=dialog] section").find((s) => (s.querySelector("h3")?.textContent ?? "").startsWith(title));
+const crumbs = () => document.querySelector("nav[aria-label=\"Thread path\"]");
+'
+# jsf BODY: run a function body (with JSLIB in scope) and print its JSON-decoded return value.
+jsf() { js "(() => { $JSLIB
+$1
+})()"; }
+# wait_jsf BODY SECS: poll until BODY returns true.
+wait_jsf() { wait_js "(() => { $JSLIB
+$1
+})()" "$2"; }
+# click_el BODY: BODY returns an element; agent-browser clicks it (real pointer events). 1 if absent.
+click_el() {
+  local r
+  r="$(jsf "all('[data-verify-target]').forEach((e) => e.removeAttribute('data-verify-target'));
+const el = (() => { $1 })();
+if (!el) return 'missing';
+el.setAttribute('data-verify-target', '');
+el.scrollIntoView({ block: 'center' });
+return 'ok';")"
+  [[ "$r" == ok ]] || return 1
+  ab click '[data-verify-target]' >/dev/null
+}
 
-# 1b. Add a temp git repo as the first project. It sits in the throwaway HOME, which the folder
-# browser can reach.
-SCRATCH_REPO="$(mktemp -d "$SCRATCH_HOME/verify-repo.XXXXXX")"
-echo "SCRATCH_REPO='$SCRATCH_REPO'" >>"$RUN/state.env"
-(cd "$SCRATCH_REPO" && git init -q -b main && echo "# verify" >README.md && git add -A &&
-  git -c user.name=verify -c user.email=verify@example.com commit -qm init)
-ab find label "Folder path" fill "$SCRATCH_REPO" >/dev/null
-wait_js '[...document.querySelectorAll("[role=dialog] button[type=submit]")].some(b => b.innerText.trim() === "Add project" && !b.disabled)' 10 || true
-shot 01b-add-project
-ab find role button click --name "Add project" >/dev/null
-# The setup step (Save / Skip) only shows when the dialog outlives the add: from a legacy path the
-# redirect to the new project closes it first.
-if wait_js '[...document.querySelectorAll("[role=dialog] button")].some(b => b.innerText.trim() === "Skip") || /^\/p\/[^/]+/.test(location.pathname)' 10 &&
-  [[ "$(js '[...document.querySelectorAll("[role=dialog] button")].some(b => b.innerText.trim() === "Skip")')" == true ]]; then
-  ab find role button click --name "Skip" >/dev/null
-fi
-if wait_js '/^\/p\/[^/]+(\/chats)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15; then
-  record add-project PASS "added $SCRATCH_REPO; on $(js 'location.pathname')"
-else
-  record add-project FAIL "no project page; at $(js 'location.href')"
-fi
-ab find role link click --name "Chats" >/dev/null
-wait_js 'location.pathname.endsWith("/chats")' 10 || true
+session_paired() { [[ "$(js 'fetch("/api/threads").then(r => r.status)' 2>/dev/null)" == 200 ]]; }
 
-# 2. Create a chat in that project.
-ab find role button click --name "New chat" >/dev/null
-ab find label "Title" fill "Verify chat" >/dev/null
-ab find label "Repo path" fill "$SCRATCH_REPO" >/dev/null
-shot 02-new-chat-dialog
-ab find role button click --name "Start chat" >/dev/null
-if wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15; then
-  record create-chat PASS "on $(js 'location.pathname') with the composer"
-else
-  record create-chat FAIL "no chat page; at $(js 'location.href')"
-fi
-shot 03-chat-created
+# After pairing, the legacy /chats opens the project's Chats page, or Add project when the
+# instance has no project yet (FR-P4).
+LANDED='location.pathname.endsWith("/chats") || !!document.querySelector("input[aria-label=\"Folder path\"]")'
 
-# 3. Send a message and see the reply stream in.
-ab find label "Message text" fill "Hello from the verify run" >/dev/null
-ab find role button click --name "Send" >/dev/null
-lengths=()
-for _ in $(seq 1 40); do
-  n="$(js "($CONVERSATION).match(/Faux reply[^]*?arriving\\./)?.[0].length ?? (($CONVERSATION).match(/Faux reply[^]*/)?.[0].length ?? 0)")"
-  lengths+=("$n")
-  [[ "$(js "($CONVERSATION).includes(\"shows it arriving.\")")" == true ]] && break
-  sleep 0.1
-done
-shot 04-streamed
-distinct="$(printf '%s\n' "${lengths[@]}" | grep -v '^0$' | sort -un | wc -l | tr -d ' ')"
-if [[ "$(js "($CONVERSATION).includes(\"You said: \\\"Hello from the verify run\\\". Images received: 0\")")" == true ]] &&
-  ((distinct >= 2)); then
-  record send-stream PASS "reply grew through $distinct lengths: ${lengths[*]}"
-else
-  record send-stream FAIL "reply lengths seen: ${lengths[*]}"
-fi
-
-# 4. Outline: desktop sidebar lists both messages; clicking one moves there.
-if wait_js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length >= 2' 5; then
-  ab find role button click --name "You Hello from the verify run" >/dev/null
-  if wait_js '[...document.querySelectorAll("nav[aria-label=Outline] [aria-current=location]")].some(b => b.innerText.includes("Hello from the verify run"))' 5; then
-    record outline-desktop PASS "sidebar lists $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries; the chosen one is current"
-  else
-    record outline-desktop FAIL "chosen entry never became aria-current"
+# ensure_paired: records `pair`. Reuses the session's cookie when an earlier journey paired it.
+ensure_paired() {
+  ab open "$ORIGIN/chats" >/dev/null
+  if session_paired; then
+    record pair PASS "session already paired; GET /api/threads 200"
+    return
   fi
-else
-  record outline-desktop FAIL "sidebar has $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries"
-fi
-shot 05-outline-desktop
-
-# 5. Paste an image into the composer, send it, and see the model receive it.
-paste_result="$(js "$(cat "$HERE/paste-image.js")")"
-if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
-  shot 06-image-pasted
-  record paste-image PASS "attached after paste ($paste_result)"
-  ab find label "Message text" fill "What is in this image?" >/dev/null
-  ab find role button click --name "Send" >/dev/null
-  if wait_js "($CONVERSATION).includes(\"You said: \\\"What is in this image?\\\". Images received: 1\")" 15; then
-    record image-reaches-model PASS "faux model reported Images received: 1"
+  "$DRIVER" pair "$RUN" >/dev/null
+  if wait_js "$LANDED" 15 && session_paired; then
+    record pair PASS "paired from the printed link; GET /api/threads 200"
   else
-    record image-reaches-model FAIL "no reply counting the image"
+    record pair FAIL "not paired; at $(js 'location.href' 2>/dev/null)"
   fi
-else
-  shot 06-image-pasted
-  record paste-image FAIL "no attachment after paste ($paste_result)"
-  record image-reaches-model FAIL "skipped: nothing attached"
-fi
-shot 07-image-sent
+}
 
-# 5b. Pick an image with the file input, then remove it before sending.
-node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))' "$SCRATCH_REPO.picked.png"
-wait_js '!document.querySelector("textarea[aria-label=\"Message text\"]")?.placeholder.startsWith("Queue")' 15 || true
-ab upload 'input[aria-label="Image files"]' "$SCRATCH_REPO.picked.png" >/dev/null
-if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
-  name="$(js 'document.querySelector("[aria-label=\"Attached images\"] img").alt')"
-  ab find role button click --name "Remove $name" >/dev/null
-  if wait_js '!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
-    record pick-and-remove-image PASS "picked $name attached, then removed"
+# The temp git repo every journey's project is: README.md and a 40-line src/verify.ts. One per
+# run. It sits in the throwaway HOME, a browse root of the folder browser. Realpath, as the server
+# stores project paths ($TMPDIR is under the /var symlink on macOS).
+ensure_scratch_repo() {
+  [[ -n "${SCRATCH_REPO:-}" && -d "${SCRATCH_REPO:-}/.git" ]] && return 0
+  SCRATCH_REPO="$(cd "$(mktemp -d "$SCRATCH_HOME/verify-repo.XXXXXX")" && pwd -P)"
+  echo "SCRATCH_REPO='$SCRATCH_REPO'" >>"$RUN/state.env"
+  (
+    cd "$SCRATCH_REPO" && git init -q -b main && echo "# verify" >README.md && mkdir src &&
+      for i in $(seq 1 40); do echo "export const line$i = $i;"; done >src/verify.ts &&
+      git add -A && git -c user.name=verify -c user.email=verify@example.com commit -qm init
+  )
+}
+
+# The live project at the scratch repo's path: its id, or empty.
+project_id() {
+  jsf "return fetch('/api/projects').then((r) => r.json())
+  .then(({ projects }) => projects.find((p) => p.path === $(json "$SCRATCH_REPO") && !p.removedAt)?.id ?? '');"
+}
+
+# ensure_project: records `add-project` and sets PROJECT_ID. Reuses the scratch repo's project when
+# this instance has it, else adds the repo in the first-run Add project dialog (Skip on setup).
+ensure_project() {
+  PROJECT_ID=""
+  ensure_scratch_repo
+  ab open "$ORIGIN/chats" >/dev/null
+  wait_js "$LANDED" 15 || true
+  PROJECT_ID="$(project_id 2>/dev/null)"
+  if [[ -n "$PROJECT_ID" ]]; then
+    record add-project PASS "project $PROJECT_ID already holds $SCRATCH_REPO"
+    return
+  fi
+  if [[ "$(js '!!document.querySelector("input[aria-label=\"Folder path\"]")')" != true ]]; then
+    record add-project FAIL "no Add project dialog and no project at $SCRATCH_REPO (use a fresh instance); at $(js 'location.href' 2>/dev/null)"
+    return
+  fi
+  ab find label "Folder path" fill "$SCRATCH_REPO" >/dev/null
+  wait_jsf 'return all("[role=dialog] button[type=submit]").some((b) => txt(b) === "Add project" && !b.disabled);' 10 || true
+  shot add-project
+  ab find role button click --name "Add project" >/dev/null
+  # The setup step (Save / Skip) shows once the project exists; the redirect waits for it to close.
+  if wait_jsf 'return all("[role=dialog] button").some((b) => txt(b) === "Skip") || /^\/p\/[^/]+/.test(location.pathname);' 10 &&
+    [[ "$(jsf 'return all("[role=dialog] button").some((b) => txt(b) === "Skip");')" == true ]]; then
+    ab find role button click --name "Skip" >/dev/null
+  fi
+  if wait_js '/^\/p\/[^/]+(\/chats)?$/.test(location.pathname) && !document.querySelector("[role=dialog]")' 15 &&
+    PROJECT_ID="$(project_id 2>/dev/null)" && [[ -n "$PROJECT_ID" ]]; then
+    record add-project PASS "added $SCRATCH_REPO as project $PROJECT_ID; on $(js 'location.pathname')"
   else
-    record pick-and-remove-image FAIL "picked $name attached but Remove left it"
+    record add-project FAIL "no project at $SCRATCH_REPO; at $(js 'location.href' 2>/dev/null); dialog: $(jsf 'return txt(document.querySelector("[role=dialog]")).replace(/\s+/g, " ");' 2>/dev/null)"
   fi
-else
-  record pick-and-remove-image FAIL "no attachment after picking a file"
-fi
-rm -f "$SCRATCH_REPO.picked.png"
+}
 
-# 6. Outline on a phone: the sheet opens from the jump bar.
-ab set viewport 390 844 >/dev/null
-sleep 0.5
-ab find role button click --name "Outline" >/dev/null
-if wait_js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length >= 4' 5; then
-  record outline-phone PASS "sheet lists $(js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length') entries"
-else
-  record outline-phone FAIL "sheet entries: $(js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length')"
-fi
-shot 08-outline-phone
-ab press Escape >/dev/null
-# The sheet is modal: the rest of the page stays aria-hidden until it has closed.
-wait_js '!document.querySelector("[role=dialog]")' 5 || true
-ab set viewport 1280 900 >/dev/null
+# new_chat MESSAGE [SHOT]: New chat in the project from its Chats page, started with MESSAGE (the
+# dialog is only a composer; the repo is the project's). SHOT names a screenshot of the filled
+# dialog. True once the chat page shows and the faux model has answered MESSAGE, so a later send
+# is not queued behind that first run. The title starts as MESSAGE's first line; the server may
+# rename it in the background (the faux title echoes MESSAGE), so match titles with includes.
+new_chat() {
+  [[ -n "${PROJECT_ID:-}" ]] || return 1
+  ab open "$ORIGIN/p/$PROJECT_ID/chats" >/dev/null
+  wait_js "location.pathname === $(json "/p/$PROJECT_ID/chats")" 10 || return 1
+  ab find role button click --name "New chat" >/dev/null || return 1
+  wait_js '!!document.querySelector("[role=dialog] textarea[aria-label=\"First message\"]")' 5 || return 1
+  ab find label "First message" fill "$1" >/dev/null || return 1
+  # Send stays disabled until the text is non-empty and the project record has loaded.
+  wait_js '!!document.querySelector("[role=dialog] button[aria-label=Send]:not(:disabled)")' 10 || return 1
+  [[ -z "${2:-}" ]] || shot "$2"
+  click_el 'return document.querySelector("[role=dialog] button[aria-label=Send]");' || return 1
+  wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !!document.querySelector("textarea[aria-label=\"Message text\"]")' 15 || return 1
+  wait_jsf "return conversation().includes($(json "You said: \"$1\"")) && replies() >= 1;" 30
+}
 
-# 6b. The chat list shows the new chat; a non-repo path is refused inline.
-ab find role link click --name "Chats" >/dev/null
-if wait_js '[...document.querySelectorAll("ul[aria-label=Chats] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
-  record chat-listed PASS "Chats list has Verify chat"
-else
-  record chat-listed FAIL "Verify chat not in the Chats list"
-fi
-shot 08b-chat-list
-ab find role button click --name "New chat" >/dev/null
-ab find label "Title" fill "Not a repo" >/dev/null
-ab find label "Repo path" fill "$SCRATCH_HOME" >/dev/null
-ab find role button click --name "Start chat" >/dev/null
-# FR-P3: the server refuses a path outside every project before it checks for a repo, with a
-# generic code, so the dialog shows it as a form alert rather than on the Repo path field.
-if wait_js 'document.querySelector("#root-repo")?.getAttribute("aria-invalid") === "true" || [...document.querySelectorAll("[role=dialog] [role=alert]")].some(e => e.innerText.includes("not a project"))' 10; then
-  record bad-repo-refused PASS "refused in the dialog: $(js '[...document.querySelectorAll("[role=dialog] [data-slot=field-error], [role=dialog] [role=alert]")].map(e => e.innerText).join(" ")')"
-else
-  record bad-repo-refused FAIL "no inline error for a non-repo path"
-fi
-shot 08c-bad-repo
-ab find role button click --name "Cancel" >/dev/null
+# send_wait TEXT [SECS]: send TEXT; true once one more faux reply has finished streaming.
+send_wait() {
+  local before
+  before="$(jsf 'return replies();' 2>/dev/null)"
+  [[ "$before" =~ ^[0-9]+$ ]] || before=0
+  wait_js '!!document.querySelector("textarea[aria-label=\"Message text\"]")' 10 || return 1
+  ab find label "Message text" fill "$1" >/dev/null &&
+    ab find role button click --name "Send" >/dev/null || return 1
+  wait_jsf "return replies() > $before;" "${2:-30}"
+}
 
-# 7. A used pair link, in a fresh browser session (no cookie), shows the rejection text.
-used_url="$(grep '"msg":"pair a device"' "$RUN/server.log" | tail -1 |
-  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).pairUrl))')"
-(
-  export AGENT_BROWSER_SESSION="$BROWSER_SESSION-used"
-  agent-browser open "$used_url" >/dev/null
-  deadline=$((SECONDS + 10))
-  text=""
-  while ((SECONDS < deadline)); do
-    text="$(agent-browser eval 'document.querySelector("[role=alert]")?.innerText ?? ""')"
-    [[ "$text" == *"already used"* ]] && break
-    sleep 0.25
+# menu_item NAME: pick NAME from the chat header's Thread actions menu. 2 = no such item.
+menu_item() {
+  wait_js '!!document.querySelector("button[aria-label=\"Thread actions\"]")' 5 || return 2
+  ab find role button click --name "Thread actions" >/dev/null || return 1
+  if ! wait_jsf "return all('[role=menuitem]').some((e) => txt(e).startsWith($(json "$1")));" 5; then
+    ab press Escape >/dev/null
+    return 2
+  fi
+  ab find role menuitem click --name "$1" >/dev/null
+}
+
+# close_dialogs: Escape until no dialog is open (modal panels hide the page until closed).
+close_dialogs() {
+  local _
+  for _ in 1 2 3; do
+    wait_js '!document.querySelector("[role=dialog]")' 1 && return 0
+    ab press Escape >/dev/null
   done
-  agent-browser screenshot "$RUN/09-used-pair-link.png" >/dev/null
-  agent-browser close >/dev/null 2>&1
-  [[ "$text" == *"already used, has expired, or is not a pi-canopy link"* ]]
-) && record used-pair-link PASS "alert names a used or expired link" ||
-  record used-pair-link FAIL "alert text missing; see 09-used-pair-link.png"
+  wait_js '!document.querySelector("[role=dialog]")' 3
+}
+
+# open_branch TITLE: open TITLE from a fork card on this page; true once its crumbs show it.
+open_branch() {
+  local title
+  title="$(json "$1")"
+  click_el "return branchLink($title);" || return 1
+  wait_jsf "return txt(crumbs()?.querySelector('[aria-current=page]')) === $title;" 15
+}
+
+# ---------------------------------------------------------------------------------------------
+# core: the M1 journey.
+
+journey_core() {
+  local CONVERSATION='document.querySelector("section[aria-label=Conversation]")?.innerText ?? ""'
+
+  # 1. Pair from the printed link.
+  ab open "$ORIGIN/chats" >/dev/null 2>&1
+  if session_paired; then
+    record pair SKIP "session already paired by an earlier journey on this run; pairing is proven on a fresh run"
+  else
+    "$DRIVER" pair "$RUN"
+    # A fresh server has no projects, so the app lands on Add project (FR-P4).
+    if wait_js "$LANDED" 15; then
+      local status
+      status="$(js 'fetch("/api/threads").then(r => r.status)')"
+      [[ "$status" == 200 ]] && record pair PASS "landed on $(js 'location.pathname'); GET /api/threads $status" ||
+        record pair FAIL "landed on $(js 'location.pathname') but GET /api/threads $status"
+    else
+      record pair FAIL "still on $(js 'location.href') after 15 s"
+    fi
+  fi
+  shot 01-paired
+
+  # 1b. Add project refuses a plain folder: the path of a chat now comes from its project, so this
+  # is where a non-repo path can still be typed. Then the scratch repo becomes the project.
+  ensure_scratch_repo
+  if [[ "$(js '!!document.querySelector("input[aria-label=\"Folder path\"]")' 2>/dev/null)" == true ]]; then
+    local plain="$SCRATCH_HOME/verify-not-a-repo"
+    # A subfolder: the browser lists folders only, and a folder without one reads as "Empty folder"
+    # (offered git init), not as a plain folder.
+    mkdir -p "$plain/notes" && echo notes >"$plain/notes/todo.txt"
+    plain="$(cd "$plain" && pwd -P)"
+    ab find label "Folder path" fill "$plain" >/dev/null
+    if wait_jsf 'const d = document.querySelector("[role=dialog]");
+return txt(d).includes("Not a git repository.") && all("button[type=submit]", d).some((b) => txt(b) === "Add project" && b.disabled);' 10; then
+      record bad-repo-refused PASS "Add project says Not a git repository. for $plain and keeps Add project disabled"
+    else
+      record bad-repo-refused FAIL "plain folder not refused: $(jsf 'return txt(document.querySelector("[role=dialog]")).replace(/\s+/g, " ");' 2>/dev/null)"
+    fi
+    shot 01b-bad-repo
+  else
+    record bad-repo-refused SKIP "Add project is not open: this instance already has a project; the refusal is proven on a fresh run"
+  fi
+  ensure_project
+
+  # 2. New chat: the dialog is only a composer; its first message starts the chat.
+  if need add-project create-chat; then
+    if new_chat "Verify chat" 02-new-chat-dialog; then
+      record create-chat PASS "on $(js 'location.pathname') with the composer; the faux model answered the first message"
+    else
+      record create-chat FAIL "no chat with a reply to its first message; at $(js 'location.href')"
+    fi
+  fi
+  shot 03-chat-created
+
+  # 3. Send a message and see the reply stream in: the length of the newest "Faux reply." while it
+  # grows, until one more reply has finished.
+  local lengths=() n _ distinct before_n before_r sample
+  before_n="$(jsf 'return conversation().split("Faux reply.").length - 1;')"
+  before_r="$(jsf 'return replies();')"
+  ab find label "Message text" fill "Hello from the verify run" >/dev/null
+  ab find role button click --name "Send" >/dev/null
+  for _ in $(seq 1 80); do
+    sample="$(jsf "const c = conversation();
+const done = replies() > ${before_r:-0} ? ' done' : '';
+if (c.split('Faux reply.').length - 1 <= ${before_n:-0}) return '0' + done;
+const t = c.slice(c.lastIndexOf('Faux reply.'));
+return (t.match(/^[^]*?arriving\\./)?.[0] ?? t).length + done;")"
+    n="${sample% done}"
+    lengths+=("$n")
+    [[ "$sample" == *" done" ]] && break
+    sleep 0.1
+  done
+  shot 04-streamed
+  distinct="$(printf '%s\n' "${lengths[@]}" | grep -v '^0$' | sort -un | wc -l | tr -d ' ')"
+  if [[ "$(js "($CONVERSATION).includes(\"You said: \\\"Hello from the verify run\\\". Images received: 0\")")" == true ]] &&
+    ((distinct >= 2)); then
+    record send-stream PASS "reply grew through $distinct lengths: ${lengths[*]}"
+  else
+    record send-stream FAIL "reply lengths seen: ${lengths[*]}"
+  fi
+
+  # 4. Outline: desktop sidebar lists both messages; clicking one moves there.
+  if wait_js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length >= 2' 5; then
+    # Click an entry that is not current yet, so becoming current proves the click moved there.
+    # "Current" is the section at the top of the transcript, which can only change when the page
+    # scrolls: one short exchange fits 1280x900, so this step uses a short viewport.
+    local target
+    ab set viewport 1280 360 >/dev/null
+    wait_js 'document.documentElement.scrollHeight > innerHeight' 5 || true
+    target="$(jsf 'const b = all("nav[aria-label=Outline] [data-outline-key] button").find((x) => x.getAttribute("aria-current") !== "location");
+return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : "";')"
+    if [[ -z "$target" ]]; then
+      record outline-desktop FAIL "every outline entry was already current; nothing to move to"
+    elif ! click_el "return document.querySelector('nav[aria-label=Outline] [data-outline-key=\"$target\"] button');"; then
+      record outline-desktop FAIL "could not click outline entry $target"
+    elif wait_js "document.querySelector('nav[aria-label=Outline] [data-outline-key=\"$target\"] button')?.getAttribute('aria-current') === 'location'" 5; then
+      record outline-desktop PASS "sidebar lists $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries; entry $target was not current, became current after the click"
+    else
+      record outline-desktop FAIL "entry $target never became aria-current after the click (scrollHeight $(js 'document.documentElement.scrollHeight'), viewport $(js 'innerHeight'))"
+    fi
+    ab set viewport 1280 900 >/dev/null
+  else
+    record outline-desktop FAIL "sidebar has $(js 'document.querySelectorAll("nav[aria-label=Outline] [data-outline-key]").length') entries"
+  fi
+  shot 05-outline-desktop
+
+  # 5. Paste an image into the composer, send it, and see the model receive it.
+  local paste_result
+  paste_result="$(js "$(cat "$HERE/paste-image.js")")"
+  if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
+    shot 06-image-pasted
+    record paste-image PASS "attached after paste ($paste_result)"
+    ab find label "Message text" fill "What is in this image?" >/dev/null
+    ab find role button click --name "Send" >/dev/null
+    if wait_js "($CONVERSATION).includes(\"You said: \\\"What is in this image?\\\". Images received: 1\")" 15; then
+      record image-reaches-model PASS "faux model reported Images received: 1"
+    else
+      record image-reaches-model FAIL "no reply counting the image"
+    fi
+  else
+    shot 06-image-pasted
+    record paste-image FAIL "no attachment after paste ($paste_result)"
+    record image-reaches-model FAIL "not run: nothing attached"
+  fi
+  shot 07-image-sent
+
+  # 5b. Pick an image with the file input, then remove it before sending.
+  node -e 'require("fs").writeFileSync(process.argv[1], Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"))' "$SCRATCH_REPO.picked.png"
+  wait_js '!document.querySelector("textarea[aria-label=\"Message text\"]")?.placeholder.startsWith("Queue")' 15 || true
+  ab upload 'input[aria-label="Image files"]' "$SCRATCH_REPO.picked.png" >/dev/null
+  if wait_js '!!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
+    local name
+    name="$(js 'document.querySelector("[aria-label=\"Attached images\"] img").alt')"
+    ab find role button click --name "Remove $name" >/dev/null
+    if wait_js '!document.querySelector("[aria-label=\"Attached images\"] img")' 5; then
+      record pick-and-remove-image PASS "picked $name attached, then removed"
+    else
+      record pick-and-remove-image FAIL "picked $name attached but Remove left it"
+    fi
+  else
+    record pick-and-remove-image FAIL "no attachment after picking a file"
+  fi
+  rm -f "$SCRATCH_REPO.picked.png"
+
+  # 6. Outline on a phone: the sheet opens from the jump bar.
+  ab set viewport 390 844 >/dev/null
+  sleep 0.5
+  ab find role button click --name "Outline" >/dev/null
+  if wait_js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length >= 4' 5; then
+    record outline-phone PASS "sheet lists $(js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length') entries"
+  else
+    record outline-phone FAIL "sheet entries: $(js 'document.querySelectorAll("[role=dialog] [data-outline-key]").length')"
+  fi
+  shot 08-outline-phone
+  ab press Escape >/dev/null
+  # The sheet is modal: the rest of the page stays aria-hidden until it has closed.
+  wait_js '!document.querySelector("[role=dialog]")' 5 || true
+  ab set viewport 1280 900 >/dev/null
+
+  # 6b. The chat list shows the new chat. Its title is the first message's first line, or the
+  # model-written title, which on the faux model echoes that message: match with includes.
+  ab find role link click --name "Chats" >/dev/null
+  if wait_js '[...document.querySelectorAll("ul[aria-label=Chats] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
+    record chat-listed PASS "Chats list has the chat: $(jsf 'return txt(all("ul[aria-label=Chats] li").find((li) => txt(li).includes("Verify chat"))).replace(/\s+/g, " ");')"
+  else
+    record chat-listed FAIL "no Verify chat in the Chats list"
+  fi
+  shot 08b-chat-list
+
+  # 7. A used pair link, in a fresh browser session (no cookie), shows the rejection text.
+  local used_url
+  used_url="$(grep '"msg":"pair a device"' "$RUN/server.log" | tail -1 |
+    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).pairUrl))')"
+  (
+    export AGENT_BROWSER_SESSION="$BROWSER_SESSION-used"
+    ab open "$used_url" >/dev/null
+    deadline=$((SECONDS + 10))
+    text=""
+    while ((SECONDS < deadline)); do
+      text="$(ab eval 'document.querySelector("[role=alert]")?.innerText ?? ""')"
+      [[ "$text" == *"already used"* ]] && break
+      sleep 0.25
+    done
+    ab_shot "$J_DIR/09-used-pair-link.png" >/dev/null || true
+    ab close >/dev/null 2>&1
+    [[ "$text" == *"already used, has expired, or is not a pi-canopy link"* ]]
+  ) && record used-pair-link PASS "alert names a used or expired link" ||
+    record used-pair-link FAIL "alert text missing; see 09-used-pair-link.png"
+}
+
+# ---------------------------------------------------------------------------------------------
+# fork: W10.4 Fork conversation (Multi-branch, Manual draft, Split with AI, Side quest).
+
+journey_fork() {
+  local rc detail
+  ensure_paired
+  ensure_project
+
+  # 1. A chat with one reply to fork from.
+  if need add-project setup; then
+    if new_chat "Fork root" && send_wait "Plan the fork"; then
+      FORK_ROOT="$(js 'location.pathname')"
+      record setup PASS "chat Fork root at $FORK_ROOT with one faux reply"
+    else
+      record setup FAIL "no chat with a reply; at $(js 'location.href' 2>/dev/null)"
+    fi
+  fi
+  shot 01-setup
+
+  # 2. Thread actions -> Fork conversation opens the dialog with both tabs.
+  if need setup fork-dialog; then
+    menu_item "Fork conversation"
+    rc=$?
+    if ((rc == 2)); then
+      record fork-dialog SKIP "Thread actions has no Fork conversation item"
+    elif wait_jsf 'const d = dialog("Fork conversation");
+return !!d && ["Multi-branch", "Side quest"].every((t) => all("[role=tab]", d).some((e) => txt(e) === t))
+  && all("button", d).some((b) => txt(b) === "Manual draft") && all("button", d).some((b) => txt(b) === "Split with AI");' 5; then
+      record fork-dialog PASS "dialog has Multi-branch and Side quest tabs, Manual draft and Split with AI"
+    else
+      record fork-dialog FAIL "no Fork conversation dialog with both tabs and both buttons"
+    fi
+  fi
+  shot 02-fork-dialog
+
+  # 3. Manual draft with a hint: one branch titled from the hint, on the parent's fork card.
+  if need fork-dialog manual-draft; then
+    if ab find label "Focus / split hint (optional)" fill "Verify branch A" >/dev/null &&
+      ab find role button click --name "Manual draft" >/dev/null &&
+      wait_jsf 'return !!branchLink("Verify branch A");' 15; then
+      detail="fork card lists Verify branch A"
+      [[ "$(jsf 'return document.body.innerText.includes("Forked “Verify branch A”");')" == true ]] &&
+        detail="$detail; toast: Forked “Verify branch A”"
+      record manual-draft PASS "$detail"
+    else
+      record manual-draft FAIL "no branch Verify branch A on a fork card"
+    fi
+    close_dialogs
+  fi
+  shot 03-manual-draft
+
+  # 4. Split with AI: the faux splitter proposes two drafts, the second waiting on the first.
+  if need fork-dialog split-with-ai; then
+    if menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
+      ab find role button click --name "Split with AI" >/dev/null; then
+      local splitting=no
+      wait_jsf 'return document.body.innerText.includes("Splitting…") || !!branchLink("Faux part 1");' 10 &&
+        [[ "$(jsf 'return document.body.innerText.includes("Splitting…");')" == true ]] && splitting=yes
+      if wait_jsf 'return !!branchLink("Faux part 1") && !!branchLink("Faux part 2");' 30; then
+        detail="fork card lists Faux part 1 and Faux part 2 (Splitting… seen: $splitting)"
+        if [[ "$(jsf 'return txt(branchRow("Faux part 2")).includes("Waits on: Faux part 1");')" == true ]]; then
+          record split-with-ai PASS "$detail; Faux part 2 shows Waits on: Faux part 1"
+        else
+          record split-with-ai FAIL "$detail, but Faux part 2 does not show Waits on: Faux part 1"
+        fi
+      else
+        record split-with-ai FAIL "no drafts after 30 s; card: $(jsf 'return all("section[data-fork-group]").map(txt).join(" | ");' 2>/dev/null)"
+      fi
+    else
+      record split-with-ai FAIL "could not open the dialog and press Split with AI"
+    fi
+    close_dialogs
+  fi
+  shot 04-split-with-ai
+
+  # 5. Side quest: the faux brief writer seeds the new thread; the toast's Open goes there.
+  if need setup side-quest; then
+    menu_item "Spin off a side quest"
+    rc=$?
+    if ((rc == 2)); then
+      record side-quest SKIP "Thread actions has no Spin off a side quest item"
+    elif wait_jsf 'const d = dialog("Fork conversation");
+return !!d && txt(d.querySelector("[role=tab][aria-selected=true]")) === "Side quest";' 5 &&
+      ab find label "Title" fill "Verify side quest" >/dev/null &&
+      ab find label "Instruction" fill "check the README" >/dev/null &&
+      ab find role button click --name "Start side quest" >/dev/null &&
+      wait_jsf 'return document.body.innerText.includes("Started side quest “Verify side quest”");' 20; then
+      if click_el 'return all("[data-sonner-toast] button").find((b) => txt(b) === "Open");' &&
+        wait_jsf 'return conversation().includes("Faux brief. Goal: Verify side quest");' 30; then
+        record side-quest PASS "toast Open went to $(js 'location.pathname'); the thread holds the faux brief"
+      else
+        record side-quest FAIL "side quest started but its thread never showed Faux brief. Goal: Verify side quest"
+      fi
+    else
+      record side-quest FAIL "no Started side quest toast (or the Side quest tab did not open)"
+    fi
+    close_dialogs
+  fi
+  shot 05-side-quest
+
+  # 6. Open the manual branch from the parent's fork card.
+  if need manual-draft open-branch; then
+    ab open "$ORIGIN$FORK_ROOT" >/dev/null
+    if wait_jsf 'return !!branchLink("Verify branch A");' 10 && open_branch "Verify branch A"; then
+      record open-branch PASS "on $(js 'location.pathname'); crumbs: $(jsf 'return txt(crumbs());')"
+    else
+      record open-branch FAIL "fork card link did not open Verify branch A; at $(js 'location.href' 2>/dev/null)"
+    fi
+  fi
+  shot 06-open-branch
+}
+
+# ---------------------------------------------------------------------------------------------
+# lineage: W10.1 breadcrumbs and W10.2 Lineage & dependencies.
+
+journey_lineage() {
+  local rc
+  ensure_paired
+  ensure_project
+
+  # 1. A root with a split: Faux part 1 and Faux part 2 (which waits on part 1). The root's title
+  # starts as "Lineage root"; the faux model-written title that may replace it echoes it, so the
+  # checks below match the root's crumb with includes.
+  if need add-project setup; then
+    if new_chat "Lineage root" && send_wait "Plan the lineage" &&
+      menu_item "Fork conversation" && wait_jsf 'return !!dialog("Fork conversation");' 5 &&
+      ab find role button click --name "Split with AI" >/dev/null &&
+      wait_jsf 'return !!branchLink("Faux part 1") && !!branchLink("Faux part 2");' 30; then
+      close_dialogs
+      ROOT_PATH="$(js 'location.pathname')"
+      record setup PASS "Lineage root at $ROOT_PATH split into Faux part 1 and Faux part 2"
+    else
+      close_dialogs
+      record setup FAIL "no split to build lineage on; at $(js 'location.href' 2>/dev/null)"
+    fi
+  fi
+  shot 01-setup
+
+  # 2. Breadcrumbs: Lineage root › Faux part 2, the root a link.
+  if need setup breadcrumbs; then
+    if open_branch "Faux part 2" &&
+      wait_jsf 'return all("a", crumbs()).some((a) => txt(a).includes("Lineage root"));' 5; then
+      record breadcrumbs PASS "crumbs: $(jsf 'return txt(crumbs()).replace(/\s+/g, " ");')"
+    else
+      record breadcrumbs FAIL "crumbs: $(jsf 'return txt(crumbs()) || "none";' 2>/dev/null)"
+    fi
+  fi
+  shot 02-breadcrumbs
+
+  # 3. Thread actions -> Lineage & graph: path, siblings 0/2 done, waits on Faux part 1.
+  if need breadcrumbs lineage-panel; then
+    menu_item "Lineage & graph"
+    rc=$?
+    if ((rc == 2)); then
+      record lineage-panel SKIP "Thread actions has no Lineage & graph item"
+    elif wait_jsf 'return !!dialog("Lineage & dependencies") && !!panelSection("Siblings") && !!panelSection("Waits on");' 10 &&
+      wait_jsf 'return txt(panelSection("Path")).includes("Lineage root")
+  && /siblings · 0\/1 done/i.test(txt(panelSection("Siblings")))
+  && all("a", panelSection("Siblings")).some((a) => txt(a).startsWith("Faux part 1"))
+  && all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 1");' 10; then
+      record lineage-panel PASS "path Lineage root › Faux part 2, Siblings · 0/1 done (Faux part 1; the thread itself is not listed), Waits on Faux part 1"
+    else
+      record lineage-panel FAIL "panel: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ");' 2>/dev/null)"
+    fi
+  fi
+  shot 03-lineage-panel
+
+  # 4. Remove the dependency, then link it again from the search.
+  if need lineage-panel unlink-dependency; then
+    if ab find role button click --name "Remove Faux part 1" >/dev/null &&
+      wait_jsf 'return txt(panelSection("Waits on")).includes("Waits on no other thread.");' 10; then
+      record unlink-dependency PASS "Waits on no other thread."
+    else
+      record unlink-dependency FAIL "Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
+    fi
+  fi
+  if need unlink-dependency link-dependency; then
+    if ab find role button click --name "Link a thread this waits on…" >/dev/null &&
+      ab find placeholder "Search threads in this root…" fill "Faux part 1" >/dev/null &&
+      click_el 'return all("[role=dialog] [cmdk-item]").find((e) => txt(e).startsWith("Faux part 1"));' &&
+      wait_jsf 'return all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 1");' 10; then
+      record link-dependency PASS "picked Faux part 1 from the search; Waits on lists it again"
+    else
+      record link-dependency FAIL "Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
+    fi
+  fi
+  shot 04-dependency
+
+  # 5. A sibling chip opens that branch.
+  if need lineage-panel sibling-chip; then
+    if click_el 'return all("a", panelSection("Siblings")).find((a) => txt(a).startsWith("Faux part 1"));' &&
+      wait_jsf 'return txt(crumbs()?.querySelector("[aria-current=page]")) === "Faux part 1";' 15; then
+      record sibling-chip PASS "chip opened Faux part 1 ($(js 'location.pathname'))"
+    else
+      record sibling-chip FAIL "still at $(js 'location.href' 2>/dev/null)"
+    fi
+    close_dialogs
+  fi
+  shot 05-sibling-chip
+
+  # 6. FR-11: Faux part 1 waiting on Faux part 2 would be a cycle, and is refused.
+  if need sibling-chip cycle-refused; then
+    if menu_item "Lineage & graph" && wait_jsf 'return !!panelSection("Waits on");' 10 &&
+      ab find role button click --name "Link a thread this waits on…" >/dev/null &&
+      ab find placeholder "Search threads in this root…" fill "Faux part 2" >/dev/null; then
+      if ! click_el 'return all("[role=dialog] [cmdk-item]").find((e) => txt(e).startsWith("Faux part 2"));'; then
+        record cycle-refused PASS "Faux part 2 is not offered as a candidate"
+      elif wait_jsf 'return txt(panelSection("Waits on")?.querySelector("[role=alert]")) !== "";' 10 &&
+        [[ "$(jsf 'return !all("a", panelSection("Waits on")).some((a) => txt(a) === "Faux part 2");')" == true ]]; then
+        record cycle-refused PASS "refused: $(jsf 'return txt(panelSection("Waits on").querySelector("[role=alert]"));')"
+      else
+        record cycle-refused FAIL "no refusal; Waits on: $(jsf 'return txt(panelSection("Waits on"));' 2>/dev/null)"
+      fi
+    else
+      record cycle-refused FAIL "could not open Link a thread this waits on… on Faux part 1"
+    fi
+    shot 06-cycle-refused
+    close_dialogs
+  fi
+
+  # 7. Complete Faux part 1 (the first send activates the draft); the parent's card shows Done.
+  if need sibling-chip complete-sibling; then
+    if send_wait "Finish part 1" &&
+      wait_js '!!document.querySelector("button[aria-label=\"Done: complete this branch\"]")' 10 &&
+      ab find role button click --name "Done: complete this branch" >/dev/null &&
+      click_el 'return all("a", crumbs()).find((a) => txt(a).includes("Lineage root"));' &&
+      wait_jsf 'return !!branchRow("Faux part 1")?.querySelector("[data-tone=done]");' 45; then
+      record complete-sibling PASS "fork card row: $(jsf 'return txt(branchRow("Faux part 1")).replace(/\s+/g, " ");')"
+    else
+      record complete-sibling FAIL "Faux part 1 row: $(jsf 'return txt(branchRow("Faux part 1")).replace(/\s+/g, " ") || "none";' 2>/dev/null); at $(js 'location.pathname' 2>/dev/null)"
+    fi
+  fi
+  shot 07-complete-sibling
+
+  # 8. On Faux part 2: Siblings 1/2 done and a pull prompt; Pull takes the summary in.
+  if need complete-sibling pull-prompt; then
+    if open_branch "Faux part 2" && menu_item "Lineage & graph" &&
+      wait_jsf 'return /siblings · 1\/1 done/i.test(txt(panelSection("Siblings")))
+  && !!document.querySelector("[role=dialog] [aria-label=\"Pull Faux part 1\"]");' 15; then
+      record pull-prompt PASS "Siblings · 1/1 done; prompt: $(jsf 'return txt(document.querySelector("[role=dialog] ul[aria-label=\"Pull prompts\"]")).replace(/\s+/g, " ");')"
+    else
+      record pull-prompt FAIL "panel: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ") || "not open";' 2>/dev/null)"
+    fi
+  fi
+  shot 08-pull-prompt
+  if need pull-prompt pull-summary; then
+    if ab find role button click --name "Pull Faux part 1" >/dev/null &&
+      wait_js '!document.querySelector("[role=dialog] [aria-label=\"Pull Faux part 1\"]")' 15; then
+      close_dialogs
+      if wait_jsf 'return all("section[aria-label=Conversation] [data-role=pulled-summary]").some((e) => txt(e).includes("Pulled summary from Faux part 1"));' 15; then
+        record pull-summary PASS "prompt gone; transcript shows Pulled summary from Faux part 1"
+      else
+        record pull-summary FAIL "prompt gone, but no Pulled summary from Faux part 1 row in the transcript"
+      fi
+    else
+      record pull-summary FAIL "prompt still shown: $(jsf 'return txt(dialog("Lineage & dependencies")).replace(/\s+/g, " ");' 2>/dev/null)"
+    fi
+  fi
+  shot 09-pull-summary
+
+  # 9. Open in graph, focused on this thread.
+  if need lineage-panel open-graph; then
+    if wait_jsf 'return !!dialog("Lineage & dependencies");' 2 || { menu_item "Lineage & graph" &&
+      wait_jsf 'return !!dialog("Lineage & dependencies");' 10; }; then
+      if ab find role link click --name "Open in graph" >/dev/null &&
+        wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !location.pathname.includes("/t/") && new URLSearchParams(location.search).has("focus")' 10; then
+        record open-graph PASS "at $(js 'location.pathname + location.search')"
+      else
+        record open-graph FAIL "at $(js 'location.href' 2>/dev/null)"
+      fi
+    else
+      record open-graph FAIL "could not open the lineage panel"
+    fi
+  fi
+  shot 10-open-graph
+}
+
+# ---------------------------------------------------------------------------------------------
+# file-viewer: W10.7 file links and the file viewer.
+
+journey_file_viewer() {
+  local LINK='[data-file-link="src/verify.ts"]' MISSING='[data-file-link="nope/missing.ts"]'
+  ensure_paired
+  ensure_project
+
+  # 1. A reply that names a file with a line range, and a file that does not exist.
+  if need add-project setup; then
+    if new_chat "Files root" && send_wait 'Open `src/verify.ts:3-5` and `nope/missing.ts`'; then
+      record setup PASS "the faux reply echoes both paths as inline code"
+    else
+      record setup FAIL "no chat with a reply; at $(js 'location.href' 2>/dev/null)"
+    fi
+  fi
+  shot 01-setup
+
+  # 2. The path in the reply is a link; the same path in the user's message is not.
+  if need setup file-link; then
+    if wait_js "!!document.querySelector('section[aria-label=Conversation] $LINK')" 10; then
+      local count
+      count="$(js "document.querySelectorAll('section[aria-label=Conversation] $LINK').length")"
+      if [[ "$count" == 1 ]]; then
+        record file-link PASS "one link for src/verify.ts (the reply); the user message is not linked"
+      else
+        record file-link FAIL "$count links for src/verify.ts; expected 1 (user messages are not linked)"
+      fi
+    elif [[ "$(js 'document.querySelectorAll("[data-file-link]").length')" == 0 ]]; then
+      record file-link SKIP "no [data-file-link] anywhere: this build has no file links"
+    else
+      record file-link FAIL "file links exist but none for src/verify.ts"
+    fi
+  fi
+
+  # 3. Clicking opens the viewer: the path, 40 numbered lines, lines 3-5 selected.
+  if need file-link open-viewer; then
+    # window.__fvLink keeps the clicked link, so escape-closes can tell a remounted link apart.
+    if click_el "return (window.__fvLink = document.querySelector('section[aria-label=Conversation] $LINK'));" &&
+      wait_jsf 'const v = document.querySelector("aside[aria-label=\"File viewer\"]");
+return txt(v?.querySelector("h2")) === "src/verify.ts" &&
+  all("[data-testid=file-line] span[style]", v).some((s) => !/^(|inherit)$/.test(s.style.getPropertyValue("--sdm-c"))) &&
+  all("[data-testid=file-line]", v).length === 40;' 15; then
+      # Highlighted (a real token colour) and exactly 40 lines: a final newline adds no line.
+      record open-viewer PASS "viewer shows src/verify.ts, $(js 'document.querySelectorAll("aside[aria-label=\"File viewer\"] [data-testid=file-line]").length') rendered lines (file has 40); header: $(jsf 'return txt(document.querySelector("aside[aria-label=\"File viewer\"] header")).replace(/\s+/g, " ");'); clicked link still in the page: $(js 'window.__fvLink?.isConnected ?? "unknown"')"
+    else
+      record open-viewer FAIL "viewer: $(jsf 'return txt(document.querySelector("aside[aria-label=\"File viewer\"]")).slice(0, 200) || "not open";' 2>/dev/null)"
+    fi
+  fi
+  shot 02-open-viewer
+  if need open-viewer line-selection; then
+    local selected
+    selected="$(jsf 'const lines = all("aside[aria-label=\"File viewer\"] [data-testid=file-line]");
+return lines.flatMap((l, i) => (l.dataset.selected === "true" ? [i + 1] : [])).join(",");')"
+    [[ "$selected" == "3,4,5" ]] && record line-selection PASS "selected lines 3,4,5" ||
+      record line-selection FAIL "selected lines: ${selected:-none}"
+    [[ "$(js '!!document.querySelector("aside[aria-label=\"File viewer\"] [aria-label=\"Copy path\"]")')" == true ]] &&
+      record copy-path PASS "Copy path button present (not clicked: headless clipboard)" ||
+      record copy-path FAIL "no Copy path button in the viewer header"
+  fi
+
+  # 4. Escape closes the viewer and puts focus back on the link.
+  if need open-viewer escape-closes; then
+    ab press Escape >/dev/null
+    if wait_js "!document.querySelector('aside[aria-label=\"File viewer\"]') && document.activeElement?.matches('$LINK')" 5; then
+      record escape-closes PASS "viewer closed; focus is on the src/verify.ts link"
+    else
+      record escape-closes FAIL "viewer open: $(js '!!document.querySelector("aside[aria-label=\"File viewer\"]")'); clicked link still in the page: $(js 'window.__fvLink?.isConnected ?? "unknown"'); focus on: $(js 'document.activeElement?.outerHTML.slice(0, 120) ?? "none"')"
+    fi
+  fi
+  shot 03-escape-closes
+
+  # 5. A path that matches nothing: the viewer says so.
+  if need file-link missing-file; then
+    if click_el "return document.querySelector('section[aria-label=Conversation] $MISSING');" &&
+      wait_js 'document.querySelector("aside[aria-label=\"File viewer\"]")?.innerText.includes("File not found")' 15; then
+      record missing-file PASS "viewer: File not found"
+    else
+      record missing-file FAIL "viewer: $(jsf 'return txt(document.querySelector("aside[aria-label=\"File viewer\"]")).slice(0, 200) || "not open";' 2>/dev/null)"
+    fi
+    shot 04-missing-file
+    ab find role button click --name "Close file" >/dev/null 2>&1 || ab press Escape >/dev/null
+    wait_js '!document.querySelector("aside[aria-label=\"File viewer\"]")' 5 || true
+  fi
+
+  # 6. On a phone the viewer is a full-screen sheet.
+  if need open-viewer phone-sheet; then
+    ab set viewport 390 844 >/dev/null
+    sleep 0.5
+    if click_el "return document.querySelector('section[aria-label=Conversation] $LINK');" &&
+      wait_jsf 'const r = document.querySelector("aside[aria-label=\"File viewer\"]")?.getBoundingClientRect();
+return !!r && r.width >= innerWidth - 1 && r.height >= innerHeight - 1;' 10; then
+      record phone-sheet PASS "viewer covers the 390x844 viewport"
+    else
+      record phone-sheet FAIL "viewer box: $(js 'JSON.stringify(document.querySelector("aside[aria-label=\"File viewer\"]")?.getBoundingClientRect() ?? null)' 2>/dev/null)"
+    fi
+    shot 05-phone-sheet
+    ab press Escape >/dev/null
+    ab set viewport 1280 900 >/dev/null
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+
+for name in $NAMES; do
+  begin_journey "$name"
+  "journey_${name//-/_}"
+  end_journey
+done
 
 echo
-echo "results: $RESULTS"
+printf '%s\n' "$TOTALS" | sed '/^$/d'
+echo "summary: $SUMMARY"
 exit "$FAILED"

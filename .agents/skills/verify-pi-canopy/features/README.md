@@ -24,10 +24,11 @@ driving the app, then use the matching feature file as the recipe.
 ## Proof and skip reporting
 
 - Capture the action and the resulting state: a screenshot after each step, plus the observed
-  value in `results.tsv`.
+  value in `<journey>/results.tsv` (all journeys: `summary.tsv` in the run directory).
 - For a mutation, prove it from a second view: the reply counts the image the server got; the
   chat list shows the chat the dialog created.
-- A step whose precondition is missing is a FAIL with the reason, never a skip that reads as a pass.
+- A step whose precondition is missing is a FAIL with the reason. `SKIP` is only for a step whose
+  UI is not built yet; it carries the reason and is counted apart from `PASS`, never as one.
 - Do not report an entry point as verified through a different one (a picked file does not prove
   paste).
 
@@ -44,3 +45,6 @@ sections in this order: `Sub-features`, `How to get to it (user POV)`,
 - [Messaging](./messaging.md): send a message; the reply streams in.
 - [Outline](./outline.md): jump through the conversation from the sidebar or the phone sheet.
 - [Images](./images.md): paste, pick, or drop an image into the composer and send it.
+
+Scripted journeys (`scripts/journey.sh --list`) cover these features plus fork, lineage and the
+file viewer. `SKILL.md` describes each journey; there is no feature file for those three yet.
