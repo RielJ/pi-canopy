@@ -2,9 +2,11 @@
  * FR-30a activity grouping: a render-time pass over the transcript's rows. Two or more calls in a
  * row that only look around (reads, searches, listings), with no assistant text between them,
  * become one "Explored …" `activity` item that holds the original rows. Edits, writes, commands
- * and other tools stay one line each: they are the work the reader wants to see. Rows keep their keys, so outline and plan anchors, fork card placement and
- * `reconcileRows` work on rows as before. Pure; no React.
+ * and other tools stay one line each: they are the work the reader wants to see. Rows keep their
+ * keys, so outline and plan anchors, fork card placement and `reconcileRows` work on rows as
+ * before. Pure; no React.
  */
+import { turnWork, type TurnWork } from "./turn-work";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { shellCommand, summarizeArguments } from "../content/tool-block";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
@@ -30,6 +32,8 @@ export type ListItem =
       readonly compact: boolean;
       /** The last reply of its turn: it carries the turn's usage line. */
       readonly turnEnd: boolean;
+      /** On a turn's answer, when the turn called tools: the "Worked for" line above it. */
+      readonly work?: TurnWork;
     }
   | {
       readonly kind: "activity";
@@ -133,6 +137,7 @@ export function groupActivity(
   const items: ListItem[] = [];
   const itemOfRow: number[] = [];
   const ends = turnEndKeys(rows);
+  const work = turnWork(rows, ends);
   let index = 0;
   while (index < rows.length) {
     const run: AssistantRowItem[] = [];
@@ -168,6 +173,7 @@ export function groupActivity(
         rowIndex: index,
         compact: isActivityRow(row, hasCard),
         turnEnd: ends.has(row.key),
+        work: work.get(row.key),
       });
     }
     index += 1;

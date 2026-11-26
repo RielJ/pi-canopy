@@ -123,6 +123,28 @@ describe("activity row (FR-30a)", () => {
     expect(screen.getByText("Working…")).not.toHaveClass("sr-only");
   });
 
+  it("puts a Worked for line above a turn's answer, and none on a turn without tools", async () => {
+    const sync = createThreadSync("t1");
+    const answer = assistantEntry(4, {
+      ...assistantMessage({ content: [{ type: "text", text: "Both files are small." }] }),
+      // 52 s after the user's message (entry 1).
+      timestamp: 1_700_000_052_001,
+    });
+    sync.applyValue(view([...reads(2), answer]));
+    await renderTranscript(sync);
+
+    expect(screen.getByTestId("worked-divider")).toHaveTextContent(/^Worked for 52s·2 calls$/);
+
+    const plain = createThreadSync("t1");
+    plain.applyValue(view([answer]));
+    render(
+      <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+        <Transcript sync={plain} />
+      </VirtuosoMockContext.Provider>,
+    );
+    expect(screen.getAllByTestId("worked-divider")).toHaveLength(1);
+  });
+
   it("shows a thinking block collapsed, with its title and the response's duration", async () => {
     const sync = createThreadSync("t1");
     // The wire message as pi-ai records it: `durationMs` is the whole response's time.

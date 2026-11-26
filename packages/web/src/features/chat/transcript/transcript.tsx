@@ -22,6 +22,7 @@ import { PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
+import { WorkedDivider } from "./worked-divider";
 
 function itemKey(_index: number, item: ListItem): string {
   return item.key;
@@ -173,6 +174,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
+      {item.work === undefined ? null : <WorkedDivider work={item.work} />}
       <RowBody
         row={row}
         quietLive={context.quietLive}
