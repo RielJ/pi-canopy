@@ -47,7 +47,7 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
   });
 });
 
-const GLOW = "shadow-[0_0_0_1px_var(--status-attention)]";
+const GLOW = "shadow-[0_0_0_1px_var(--primary)]";
 
 function needsYouCard(emphasis: Emphasis): HTMLElement {
   const node = graphNode("n", {
@@ -68,17 +68,34 @@ function needsYouCard(emphasis: Emphasis): HTMLElement {
   return screen.getByRole("button", { name: /Cookie sessions/ });
 }
 
-describe("ThreadCard: a Needs-you card", () => {
-  it.each(["normal", "lit"] as const)("keeps the orange border and glow when %s", (emphasis) => {
-    const card = needsYouCard(emphasis);
-    expect(card).toHaveClass("border-status-attention", GLOW);
-    expect(card).not.toHaveClass("border-status-attention/40");
+describe("ThreadCard: outline by status", () => {
+  it.each([
+    [{ kind: "done" }, "border-status-done"],
+    [{ kind: "building" }, "border-status-running"],
+    [{ kind: "failed", reason: "boom" }, "border-destructive"],
+    [{ kind: "idle" }, "border-border"],
+  ] as const)("outlines %o with %s", (status, border) => {
+    expect(renderCard(graphNode("n", { status }))).toHaveClass(border);
   });
 
-  it("dims only its border: no glow, the orange border at 40%, text stays opaque (FR-G11)", () => {
+  it("shows the status as a filled chip, never grey text", () => {
+    renderCard(graphNode("n", { status: { kind: "needs_you", cause: "turn_finished" } }));
+    const chip = screen.getByText("Needs you").parentElement;
+    expect(chip).toHaveClass("rounded-full", "bg-muted", "text-foreground");
+  });
+});
+
+describe("ThreadCard: a Needs-you card", () => {
+  it.each(["normal", "lit"] as const)("keeps the primary border and glow when %s", (emphasis) => {
+    const card = needsYouCard(emphasis);
+    expect(card).toHaveClass("border-primary", GLOW);
+    expect(card).not.toHaveClass("border-primary/40");
+  });
+
+  it("dims only its border: no glow, the primary border at 40%, text stays opaque (FR-G11)", () => {
     const card = needsYouCard("dim");
-    expect(card).toHaveClass("border-status-attention/40");
-    expect(card).not.toHaveClass("border-status-attention", GLOW, "border-border", "opacity-35");
+    expect(card).toHaveClass("border-primary/40");
+    expect(card).not.toHaveClass("border-primary", GLOW, "border-border", "opacity-35");
     expect(screen.getByText("Cookie sessions")).toHaveClass("text-muted-foreground");
   });
 });
@@ -86,16 +103,19 @@ describe("ThreadCard: a Needs-you card", () => {
 function contentCard({
   node,
   waitingOn = "",
+  wait,
   needsYou = 0,
 }: {
   node: ReturnType<typeof graphNode>;
   waitingOn?: string;
+  wait?: { settled: number; total: number };
   needsYou?: number;
 }): HTMLElement {
   render(
     <ThreadCard
       node={node}
       waitingOn={waitingOn}
+      wait={wait}
       needsYou={needsYou}
       emphasis="normal"
       tabbable
@@ -125,12 +145,14 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(card).toHaveTextContent("build");
   });
 
-  it("names what a waiting thread waits on, in the pill and the accessible name", () => {
+  it("counts a sibling wait in the chip and names the blockers in the accessible name", () => {
     const card = contentCard({
       node: graphNode("n", { title: "Wire-up", status: { kind: "waiting_on_sibling" } }),
       waitingOn: "Parser, Lexer",
+      wait: { settled: 1, total: 3 },
     });
-    expect(card).toHaveTextContent("Waiting on Parser, Lexer");
+    expect(screen.getByText("Waiting 1/3").parentElement).toHaveClass("rounded-full");
+    expect(card).not.toHaveTextContent("Parser");
     expect(card).toHaveAccessibleName(/, waiting on Parser, Lexer/);
   });
 

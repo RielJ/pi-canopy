@@ -39,6 +39,31 @@ describe("cardFacts", () => {
     expect(cardFacts(graph, "w").waitingOn).toEqual(["Parser"]);
   });
 
+  it("counts settled and total dependencies for Waiting n/m", () => {
+    expect(cardFacts(graph, "w")).toMatchObject({ waitSettled: 1, waitTotal: 2 });
+  });
+
+  it("counts a dropped dependency as settled and skips one missing from the graph", () => {
+    const g = state(
+      [
+        graphNode("x", { title: "Gone", status: { kind: "dropped" } }),
+        graphNode("y", { title: "Open", status: { kind: "idle" } }),
+        graphNode("w", { status: { kind: "waiting_on_sibling" } }),
+      ],
+      [
+        graphEdge("dependency", "x", "w"),
+        graphEdge("dependency", "y", "w"),
+        graphEdge("dependency", "missing", "w"),
+      ],
+    );
+    expect(cardFacts(g, "w")).toEqual({
+      waitingOn: ["Open"],
+      waitSettled: 1,
+      waitTotal: 2,
+      needsYou: 0,
+    });
+  });
+
   it("counts the children that need you", () => {
     expect(cardFacts(graph, "h").needsYou).toBe(2);
     expect(cardFacts(graph, "a").needsYou).toBe(0);
@@ -46,7 +71,12 @@ describe("cardFacts", () => {
 
   it("returns one shared empty value for a card with nothing to show", () => {
     expect(cardFacts(graph, "b")).toBe(cardFacts(graph, "c"));
-    expect(cardFacts(graph, "b")).toEqual({ waitingOn: [], needsYou: 0 });
+    expect(cardFacts(graph, "b")).toEqual({
+      waitingOn: [],
+      waitSettled: 0,
+      waitTotal: 0,
+      needsYou: 0,
+    });
   });
 
   it("returns the same object for the same state, so a selector stays stable", () => {

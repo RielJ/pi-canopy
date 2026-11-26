@@ -38,16 +38,50 @@ export function unblocksCount(
   return node.status.kind === "done" ? 0 : node.unblocks;
 }
 
+/** Settled and total sibling dependencies of a card (thread-structure FR-G4). */
+export type SiblingWait = { readonly settled: number; readonly total: number };
+
 /**
- * The status pill's text. A thread waiting on dependencies names them (thread-structure FR-G4)
- * instead of the generic "Waiting on sibling".
+ * The status chip's text. A thread waiting on siblings counts them, "Waiting 1/3", like a parent
+ * counts its children (thread-structure FR-G4); no edge joins siblings, so the count is the cue.
  */
-export function cardStatusText(node: Pick<GraphNode, "status">, waitingOn: string): string {
-  if (node.status.kind === "waiting_on_sibling" && waitingOn !== "") {
-    return `Waiting on ${waitingOn}`;
+export function cardStatusText(node: Pick<GraphNode, "status">, wait?: SiblingWait): string {
+  if (node.status.kind === "waiting_on_sibling" && wait !== undefined && wait.total > 0) {
+    return `Waiting ${wait.settled}/${wait.total}`;
   }
   return formatThreadStatus(node.status);
 }
+
+type Tone = ReturnType<typeof statusTone>;
+
+/**
+ * The card's outline by status tone: primary with a glow for Needs you, and a colour of its own
+ * for Done, running and Failed. Dimmed, the coloured outline fades to 40% and drops the glow.
+ */
+const OUTLINE: Record<Exclude<Tone, "neutral">, { readonly full: string; readonly dim: string }> = {
+  attention: {
+    full: "border-primary shadow-[0_0_0_1px_var(--primary)]",
+    dim: "border-primary/40",
+  },
+  done: { full: "border-status-done", dim: "border-status-done/40" },
+  running: { full: "border-status-running", dim: "border-status-running/40" },
+  failed: { full: "border-destructive", dim: "border-destructive/40" },
+};
+
+function outlineClass(tone: Tone, emphasis: Emphasis): string {
+  if (tone !== "neutral") return OUTLINE[tone][emphasis === "dim" ? "dim" : "full"];
+  if (emphasis === "lit") return "border-foreground/40";
+  return emphasis === "dim" ? "border-border/40" : "border-border";
+}
+
+/** The chip's fill and text by tone. Neutral and Needs you use full-contrast text, never grey. */
+const CHIP: Record<Tone, string> = {
+  running: "bg-status-running/15 text-status-running",
+  done: "bg-status-done/15 text-status-done",
+  failed: "bg-destructive/15 text-destructive",
+  attention: "bg-muted text-foreground",
+  neutral: "bg-muted text-foreground",
+};
 
 /** The card's accessible name: §8's label, then the task's kind, roll-ups and "unblocks N". */
 function cardAriaLabel({
@@ -89,6 +123,7 @@ export function ThreadCard({
   node,
   task,
   waitingOn = "",
+  wait,
   needsYou = 0,
   emphasis,
   tabbable,
@@ -104,6 +139,8 @@ export function ThreadCard({
   task?: CardTask;
   /** Titles of the dependencies not Done yet, comma-joined; "" for none. */
   waitingOn?: string;
+  /** Settled and total sibling dependencies; absent when it has none. */
+  wait?: SiblingWait;
   /** Children that need you. */
   needsYou?: number;
   emphasis: Emphasis;
@@ -117,7 +154,7 @@ export function ThreadCard({
   onHighlight(on: boolean): void;
 }) {
   const unblocks = unblocksCount(node, task);
-  const attention = statusTone(node.status) === "attention";
+  const tone = statusTone(node.status);
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -144,17 +181,7 @@ export function ThreadCard({
         "transition-[border-color,box-shadow,background-color,scale] duration-150 ease-out motion-reduce:transition-none",
         // FR-G7: the hovered card scales up about 3%; nothing else dims.
         "hover:scale-[1.03] hover:bg-muted/50 focus-visible:scale-[1.03] focus-visible:ring-3 focus-visible:ring-ring/50",
-        // Needs you: an orange border, as on the edges into the card. Dimmed, the border fades
-        // and drops its glow, so it doesn't compete with the focused lineage.
-        attention
-          ? emphasis === "dim"
-            ? "border-status-attention/40"
-            : "border-status-attention shadow-[0_0_0_1px_var(--status-attention)]"
-          : emphasis === "lit"
-            ? "border-foreground/40"
-            : emphasis === "dim"
-              ? "border-border/40"
-              : "border-border",
+        outlineClass(tone, emphasis),
         // `?focus=`: a primary ring outside the border, so a Needs-you border still shows.
         focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
@@ -169,7 +196,7 @@ export function ThreadCard({
             </span>
           )}
         </span>
-        <StatusPill node={node} waitingOn={waitingOn} />
+        <StatusChip node={node} tone={tone} wait={wait} />
       </span>
       {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
       <span
@@ -195,16 +222,13 @@ export function ThreadCard({
   );
 }
 
-/** The status pill: tone colour, FR-G10's Building dot, and the named waits (FR-G4). */
-function StatusPill({ node, waitingOn }: { node: GraphNode; waitingOn: string }) {
-  const tone = statusTone(node.status);
+/** The status chip: a filled pill in the tone's colour, FR-G10's Building dot, and Waiting n/m. */
+function StatusChip({ node, tone, wait }: { node: GraphNode; tone: Tone; wait?: SiblingWait }) {
   return (
     <span
       className={cn(
-        "flex min-w-0 items-center gap-1",
-        tone === "running" && "text-status-running",
-        tone === "failed" && "text-destructive",
-        tone !== "running" && tone !== "failed" && "text-muted-foreground",
+        "flex h-4 min-w-0 items-center gap-1 rounded-full px-1.5 font-medium",
+        CHIP[tone],
       )}
     >
       {node.status.kind === "building" ? (
@@ -215,7 +239,7 @@ function StatusPill({ node, waitingOn }: { node: GraphNode; waitingOn: string })
           className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-running motion-reduce:animate-none"
         />
       ) : null}
-      <span className="truncate">{cardStatusText(node, waitingOn)}</span>
+      <span className="truncate">{cardStatusText(node, wait)}</span>
     </span>
   );
 }
@@ -237,7 +261,7 @@ function CardFooter({
         {needsYou > 0 ? (
           // FR-G5. The dot carries the accent; the text stays a 4.5:1 token (FR-G11).
           <span className="flex items-center gap-1 font-semibold text-foreground">
-            <span aria-hidden className="size-1.5 rounded-full bg-status-attention" />
+            <span aria-hidden className="size-1.5 rounded-full bg-primary" />
             {needsYou} need you
           </span>
         ) : null}

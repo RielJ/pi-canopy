@@ -27,6 +27,8 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
   const waitingOn = useGraphState(graph, (s) => cardFacts(s, id).waitingOn.join(", "));
   const needsYou = useGraphState(graph, (s) => cardFacts(s, id).needsYou);
+  const waitSettled = useGraphState(graph, (s) => cardFacts(s, id).waitSettled);
+  const waitTotal = useGraphState(graph, (s) => cardFacts(s, id).waitTotal);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   // An arrow key made this card active: focus it as soon as it is on screen (it may mount late
@@ -59,6 +61,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         node={node}
         task={task}
         waitingOn={waitingOn}
+        wait={waitTotal === 0 ? undefined : { settled: waitSettled, total: waitTotal }}
         needsYou={needsYou}
         emphasis={emphasis}
         tabbable={active}

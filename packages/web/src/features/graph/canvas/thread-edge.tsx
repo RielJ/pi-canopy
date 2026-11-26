@@ -31,7 +31,8 @@ export function strokeTone(status: ThreadStatus | undefined): StrokeTone {
 }
 
 const STROKE: Record<StrokeTone, string> = {
-  attention: "var(--status-attention)",
+  // The same primary colour as the Needs-you card outline it leads into.
+  attention: "var(--primary)",
   running: "var(--status-running)",
   neutral: "var(--graph-edge)",
 };
