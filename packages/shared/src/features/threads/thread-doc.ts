@@ -110,6 +110,12 @@ export const ThreadDocSchema = z.object({
   featureOf: z.string().min(1).optional(),
   /** Feature-root heads: `canopy/feat-<slug>`, the base of every build node (FR-I6, FR-M1). */
   featureBranch: z.string().min(1).optional(),
+  /**
+   * Feature-root heads launched since thread-structure B1: the HEAD leads the feature (FR-C1).
+   * Absent: driver-led, with today's `driver-wake`, the FR-I9 silent settle and the driver's
+   * `propose_complete`. Never migrated.
+   */
+  lead: z.literal("head").optional(),
   /** Feature-root heads: merge into base (FR-M3). Absent reads as `none`. */
   mergeState: FeatureMergeStateSchema.optional(),
   /** Feature-root heads, `mergeState: conflict` only: the conflicting repo-relative files. */

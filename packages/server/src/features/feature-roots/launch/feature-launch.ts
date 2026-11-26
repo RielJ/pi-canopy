@@ -199,6 +199,7 @@ export function createFeatureLauncher({
             ...(projectId === undefined ? {} : { projectId }),
             featureOf: driver.id,
             featureBranch,
+            lead: "head",
           };
           await tx.doc(ThreadDocs, rootId, row);
           await tx.doc(RootRequests, featureRootRequestId(plan.id), { threadId: rootId });
