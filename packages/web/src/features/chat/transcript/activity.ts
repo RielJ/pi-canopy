@@ -22,6 +22,10 @@ export type ListItem =
       readonly row: TranscriptRow;
       /** The row's index in the transcript's rows. */
       readonly rowIndex: number;
+      /** A reply that only calls tools: drawn as tight tool lines, not a spaced reply. */
+      readonly compact: boolean;
+      /** The last reply of its turn: it carries the turn's usage line. */
+      readonly turnEnd: boolean;
     }
   | {
       readonly kind: "activity";
@@ -33,6 +37,8 @@ export type ListItem =
       readonly rowIndex: number;
       /** Tool calls so far in the run in flight; set on the run's last activity item only. */
       readonly runningCount?: number;
+      /** The group's last reply ends its turn: the group carries the turn's usage line. */
+      readonly turnEnd: boolean;
     };
 
 export type ActivityItem = Extract<ListItem, { kind: "activity" }>;
@@ -52,7 +58,7 @@ function toolCalls(row: AssistantRowItem): ToolCallPart[] {
  * `ask_user` call (its question stays visible), no outside-read request (its approval card stays
  * visible), no failed or stopped request (its error line stays visible) and no fork card under it.
  */
-function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
+export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
   if (row.kind !== "assistant" || hasCard(row.key)) return false;
   const { content, stopReason } = row.message;
   if (stopReason === "error" || stopReason === "aborted") return false;
@@ -86,6 +92,26 @@ function runningCountOf(
 }
 
 /**
+ * Keys of the replies that end a turn: no later reply, and no run in flight, before the next user
+ * input or synthesis. A turn's usage line shows on that reply only.
+ */
+export function turnEndKeys(rows: readonly TranscriptRow[]): ReadonlySet<string> {
+  const ends = new Set<string>();
+  let laterInTurn = false;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row === undefined) continue;
+    if (row.kind === "user" || row.kind === "synthesis") laterInTurn = false;
+    else if (row.kind === "live") laterInTurn = true;
+    else if (row.kind === "assistant") {
+      if (!laterInTurn) ends.add(row.key);
+      laterInTurn = true;
+    }
+  }
+  return ends;
+}
+
+/**
  * Groups runs of tool-only replies. `hasCard` names rows with a fork card under them; such a row
  * is never grouped, so a card is never hidden in a collapsed group.
  */
@@ -95,6 +121,7 @@ export function groupActivity(
 ): GroupedRows {
   const items: ListItem[] = [];
   const itemOfRow: number[] = [];
+  const ends = turnEndKeys(rows);
   let index = 0;
   while (index < rows.length) {
     const run: AssistantRowItem[] = [];
@@ -108,14 +135,29 @@ export function groupActivity(
     const first = run[0];
     if (first !== undefined && calls.length >= MIN_ACTIVITY_CALLS) {
       for (const _ of run) itemOfRow.push(items.length);
-      items.push({ kind: "activity", key: first.key, rows: run, calls, rowIndex: index });
+      const last = run.at(-1);
+      items.push({
+        kind: "activity",
+        key: first.key,
+        rows: run,
+        calls,
+        rowIndex: index,
+        turnEnd: last !== undefined && ends.has(last.key),
+      });
       index += run.length;
       continue;
     }
     const row = rows[index];
     if (row !== undefined) {
       itemOfRow.push(items.length);
-      items.push({ kind: "row", key: row.key, row, rowIndex: index });
+      items.push({
+        kind: "row",
+        key: row.key,
+        row,
+        rowIndex: index,
+        compact: isActivityRow(row, hasCard),
+        turnEnd: ends.has(row.key),
+      });
     }
     index += 1;
   }

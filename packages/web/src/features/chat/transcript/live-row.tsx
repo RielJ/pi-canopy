@@ -1,7 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
-import { ASSISTANT_CARD, AssistantParts } from "./message-rows";
-import { cn } from "@/lib/utils";
+import { AssistantParts } from "./message-rows";
 import { useLiveGeneration } from "../thread-context";
 import type { ToolResultMessage } from "./transcript-model";
 
@@ -43,11 +42,7 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
   }
 
   return (
-    <article
-      className={cn(ASSISTANT_CARD, "flex min-w-0 flex-col gap-3")}
-      data-role="assistant"
-      aria-busy="true"
-    >
+    <article className="flex min-w-0 flex-col gap-3" data-role="assistant" aria-busy="true">
       <AssistantParts content={content} results={NO_RESULTS} streaming />
       {retry === undefined ? null : (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">

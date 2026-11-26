@@ -165,9 +165,8 @@ export function AssistantParts({
   });
 }
 
-/** The assistant reply's card (shared by finished rows and the run in flight). */
-export const ASSISTANT_CARD =
-  "rounded-xl border bg-card px-4 py-4 text-card-foreground sm:px-6 sm:py-5";
+/** The reply's ⋯ menu, on the right end of its usage line (the footer clears it with `pr-8`). */
+export const MENU_AT_FOOTER = "absolute right-0 -bottom-1.5";
 
 /**
  * FR-32: model, input, cache write, cache read and output tokens on one muted line,
@@ -178,11 +177,16 @@ export const ASSISTANT_CARD =
 export function UsageFooter({
   message,
   action,
+  usage: showUsage = true,
 }: {
   message: AssistantMessage;
   /** Retry on a failed turn; shown beside the error. */
   action?: ReactNode;
+  /** Show the usage line; only a turn's last reply does. An error or a stop shows either way. */
+  usage?: boolean;
 }) {
+  const failed = message.stopReason === "error" || message.stopReason === "aborted";
+  if (!showUsage && !failed) return null;
   const usage = usageOf(message);
   const figures = (
     [
@@ -193,7 +197,7 @@ export function UsageFooter({
     ] as const
   ).filter(([, , value]) => value > 0);
   return (
-    // Right padding clears the reply's ⋯ menu, which sits in the card's bottom-right corner.
+    // Right padding clears the reply's ⋯ menu, which sits at the line's right end.
     <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
       {message.stopReason === "error" ? (
         <FailureBox action={action}>
@@ -206,20 +210,22 @@ export function UsageFooter({
         </p>
       ) : null}
       {/* A `<p>` cannot carry `aria-label` (axe aria-prohibited-attr), so the label is hidden text. */}
-      <p className="tabular-nums">
-        <span className="sr-only">Usage: </span>
-        <span className="[overflow-wrap:anywhere]">{usage.model}</span>
-        {/* The space before each figure is outside it, so the line wraps between figures only. */}
-        {figures.map(([suffix, label, value]) => (
-          <Fragment key={suffix}>
-            {" "}
-            <span className="whitespace-nowrap" title={`${label}: ${formatCount(value)} tokens`}>
-              <span aria-hidden>· </span>
-              {formatTokens(value)} {suffix}
-            </span>
-          </Fragment>
-        ))}
-      </p>
+      {showUsage ? (
+        <p className="tabular-nums">
+          <span className="sr-only">Usage: </span>
+          <span className="[overflow-wrap:anywhere]">{usage.model}</span>
+          {/* The space before each figure is outside it, so the line wraps between figures only. */}
+          {figures.map(([suffix, label, value]) => (
+            <Fragment key={suffix}>
+              {" "}
+              <span className="whitespace-nowrap" title={`${label}: ${formatCount(value)} tokens`}>
+                <span aria-hidden>· </span>
+                {formatTokens(value)} {suffix}
+              </span>
+            </Fragment>
+          ))}
+        </p>
+      ) : null}
     </footer>
   );
 }
@@ -228,15 +234,18 @@ export const AssistantRow = memo(function AssistantRow({
   message,
   results,
   action,
+  usage = true,
 }: {
   message: AssistantMessage;
   results: ReadonlyMap<string, ToolResultMessage>;
   action?: ReactNode;
+  /** Show the usage line: the turn's last reply only. */
+  usage?: boolean;
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3" data-role="assistant">
       <AssistantParts content={message.content} results={results} durationMs={message.durationMs} />
-      <UsageFooter message={message} action={action} />
+      <UsageFooter message={message} action={action} usage={usage} />
     </article>
   );
 });
@@ -442,16 +451,21 @@ function PulledSummaryRow({
 export const StaticRow = memo(function StaticRow({
   row,
   action,
+  usage = true,
 }: {
   row: Exclude<TranscriptRow, { kind: "live" }>;
   /** Retry, on the failed turn of a failed thread (an error reply or a run failure). */
   action?: ReactNode;
+  /** A reply's usage line; false on a reply that does not end its turn. */
+  usage?: boolean;
 }) {
   switch (row.kind) {
     case "user":
       return <UserRow message={row.message} />;
     case "assistant":
-      return <AssistantRow message={row.message} results={row.results} action={action} />;
+      return (
+        <AssistantRow message={row.message} results={row.results} action={action} usage={usage} />
+      );
     case "notice":
       return <NoticeRow notice={row} />;
     case "gap":

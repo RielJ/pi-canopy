@@ -13,6 +13,7 @@ import {
   activityTargets,
   formatCallCount,
   groupActivity,
+  turnEndKeys,
   type ListItem,
 } from "./activity";
 import { toRows, type ToolCallPart, type TranscriptRow } from "./transcript-model";
@@ -176,5 +177,29 @@ describe("activity summary", () => {
   it("counts tool calls with a plural", () => {
     expect(formatCallCount(1)).toBe("1 tool call");
     expect(formatCallCount(9)).toBe("9 tool calls");
+  });
+});
+
+describe("turnEndKeys", () => {
+  it("marks each turn's last reply only", () => {
+    const rows = rowsOf([
+      userEntry(1, "go"),
+      ...replies(2, [call("a"), { type: "text", text: "Done." }]),
+      userEntry(4, "again"),
+      assistantEntry(5, assistantMessage({ content: [{ type: "text", text: "Sure." }] })),
+    ]);
+    expect([...turnEndKeys(rows)]).toEqual(["5", "3"]);
+  });
+
+  it("flags tool-only replies as compact and text replies as spaced", () => {
+    const rows = rowsOf([
+      userEntry(1, "go"),
+      ...replies(2, [call("a"), { type: "text", text: "Done." }]),
+    ]);
+    const { items } = groupActivity(rows);
+    expect(items.slice(1)).toMatchObject([
+      { key: "2", compact: true, turnEnd: false },
+      { key: "3", compact: false, turnEnd: true },
+    ]);
   });
 });

@@ -1,6 +1,5 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
 import { MessageActionsMenu } from "@/features/thread-actions/thread-actions-menu";
 import { ChevronRightIcon } from "lucide-react";
 import { memo } from "react";
@@ -11,7 +10,7 @@ import {
   type ActivityItem,
   type AssistantRowItem,
 } from "./activity";
-import { ASSISTANT_CARD, AssistantParts, UsageFooter } from "./message-rows";
+import { AssistantParts, MENU_AT_FOOTER, UsageFooter } from "./message-rows";
 import { assistantText } from "./transcript-model";
 
 /** One reply's tool blocks (and thinking) inside an expanded group; kept while the group grows. */
@@ -27,8 +26,9 @@ const ActivityParts = memo(function ActivityParts({ row }: { row: AssistantRowIt
 
 /**
  * FR-30a: four or more tool calls in a row as one collapsed line, "2 globs, 1 grep, 1 command ·
- * src/a.ts, TODO +2". Expanded, it shows each call's tool block. The card keeps one usage footer
- * and one ⋯ menu, both for the group's last reply: "Fork from here" forks after the whole run.
+ * src/a.ts, TODO +2". Expanded, it shows each call's tool block. When the group ends its turn it
+ * keeps one usage line and one ⋯ menu, both for its last reply: "Fork from here" forks after the
+ * whole run.
  */
 export function ActivityRow({
   item,
@@ -42,10 +42,7 @@ export function ActivityRow({
   const last = item.rows.at(-1);
   const targets = activityTargets(item.calls);
   return (
-    <div
-      className={cn("group/row relative flex min-w-0 flex-col gap-3", ASSISTANT_CARD)}
-      data-role="assistant"
-    >
+    <div className="group/row relative flex min-w-0 flex-col gap-2" data-role="assistant">
       <Collapsible open={open} onOpenChange={onOpenChange}>
         <CollapsibleTrigger className="group flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-md text-left text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
           <ChevronRightIcon
@@ -76,10 +73,12 @@ export function ActivityRow({
       )}
       {last === undefined ? null : (
         <>
-          <UsageFooter message={last.message} />
-          <div className="absolute right-2 bottom-2 sm:right-3 sm:bottom-3">
-            <MessageActionsMenu entryId={last.key} text={assistantText(last.message)} />
-          </div>
+          <UsageFooter message={last.message} usage={item.turnEnd} />
+          {item.turnEnd ? (
+            <div className={MENU_AT_FOOTER}>
+              <MessageActionsMenu entryId={last.key} text={assistantText(last.message)} />
+            </div>
+          ) : null}
         </>
       )}
     </div>

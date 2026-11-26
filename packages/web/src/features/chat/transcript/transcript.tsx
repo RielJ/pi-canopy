@@ -10,7 +10,7 @@ import { ActivityRow } from "./activity-row";
 import { useStore } from "zustand";
 import { NO_PLACEMENT, placeGroups, type GroupPlacement } from "./fork-placement";
 import { LiveRow } from "./live-row";
-import { ASSISTANT_CARD, StaticRow } from "./message-rows";
+import { MENU_AT_FOOTER, StaticRow } from "./message-rows";
 import { rowsSelectorFor } from "./rows-selector";
 import { ThreadStoreContext } from "../thread-context";
 import { assistantText, userText, type TranscriptRow } from "./transcript-model";
@@ -84,15 +84,18 @@ function GroupCards({
 }
 
 /**
- * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble; in the reply
- * card's bottom-right corner, on the usage line, so the reply keeps the card's full width.
+ * A message row with its ⋯ menu (W3 "Fork from here"): left of the user's bubble; at the right
+ * end of a reply's usage line, so the reply keeps its full width. Only the reply that ends a turn
+ * shows usage, so only it (or a failed reply) carries the menu.
  */
 function MessageRow({
   row,
   action,
+  turnEnd,
 }: {
   row: Extract<TranscriptRow, { kind: "user" | "assistant" }>;
   action: ReactNode;
+  turnEnd: boolean;
 }) {
   const text = row.kind === "user" ? userText(row.message.content) : assistantText(row.message);
   if (row.kind === "user") {
@@ -105,12 +108,16 @@ function MessageRow({
       </div>
     );
   }
+  const footer =
+    turnEnd || row.message.stopReason === "error" || row.message.stopReason === "aborted";
   return (
-    <div className={cn("group/row relative", ASSISTANT_CARD)}>
-      <StaticRow row={row} action={action} />
-      <div className="absolute right-2 bottom-2 sm:right-3 sm:bottom-3">
-        <MessageActionsMenu entryId={row.key} text={text} />
-      </div>
+    <div className="group/row relative">
+      <StaticRow row={row} action={action} usage={turnEnd} />
+      {footer ? (
+        <div className={MENU_AT_FOOTER}>
+          <MessageActionsMenu entryId={row.key} text={text} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -119,14 +126,16 @@ function RowBody({
   row,
   quietLive,
   action,
+  turnEnd,
 }: {
   row: TranscriptRow;
   quietLive: boolean;
   action: ReactNode;
+  turnEnd: boolean;
 }) {
   if (row.kind === "live") return <LiveRow quiet={quietLive} />;
   if (row.kind === "user" || row.kind === "assistant") {
-    return <MessageRow row={row} action={action} />;
+    return <MessageRow row={row} action={action} turnEnd={turnEnd} />;
   }
   return <StaticRow row={row} action={action} />;
 }
@@ -141,7 +150,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
     // A row with a fork card is never grouped, so the group has no cards under it.
     return (
       <div
-        className="mx-auto w-full max-w-3xl px-4 py-3"
+        className={cn("mx-auto w-full max-w-3xl px-4", item.turnEnd ? "pt-1 pb-3" : "py-1")}
         data-row-key={item.key}
         data-row-index={item.rowIndex}
       >
@@ -156,7 +165,11 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
   const { row } = item;
   return (
     <div
-      className="mx-auto w-full max-w-3xl px-4 py-3"
+      className={cn(
+        "mx-auto w-full max-w-3xl px-4",
+        // A reply that only calls tools sits tight against its neighbours, as one line of work.
+        item.compact ? (item.turnEnd ? "pt-1 pb-3" : "py-1") : "py-3",
+      )}
       data-row-key={row.key}
       data-row-index={item.rowIndex}
     >
@@ -164,6 +177,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
         row={row}
         quietLive={context.quietLive}
         action={row.key === context.failedKey ? context.retry : undefined}
+        turnEnd={item.turnEnd}
       />
       <GroupCards groups={placement.byRow.get(row.key)} renderGroup={renderGroup} />
     </div>
