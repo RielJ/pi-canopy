@@ -166,6 +166,9 @@ async function readChecked({
   if (secret !== undefined) return secret;
   for (const path of input.protectedPaths) {
     const guarded = await realOrSelf(path);
+    // A protected path that holds the thread's directory guards what is around it, not the
+    // thread's own files: build worktrees live under dataDir. Links out were refused above.
+    if (root === guarded || inside(guarded, root) !== undefined) continue;
     if (real === guarded || inside(guarded, real) !== undefined) {
       return invalid(`${rel} is a protected config or secret path`);
     }

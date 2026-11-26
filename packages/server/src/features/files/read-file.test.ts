@@ -153,6 +153,30 @@ describe("readThreadFile", () => {
     expect(await read("creds", { protectedPaths })).toMatchObject({ kind: "invalid" });
   });
 
+  it("reads a build worktree that lives inside a protected path", async () => {
+    // Build worktrees sit at <dataDir>/worktrees/<root>/<name>, and dataDir is protected so the
+    // viewer cannot open harness.sqlite or auth.sqlite. The thread's own directory is the user's
+    // code, though: every file in a build used to come back "protected config or secret path".
+    const protectedPaths = [dir];
+    expect(await read("README.md", { protectedPaths })).toMatchObject({
+      kind: "ok",
+      content: "hello\n",
+    });
+    expect(await read("auth.ts", { protectedPaths })).toMatchObject({
+      kind: "ok",
+      path: "packages/server/src/auth.ts",
+    });
+    // A protected path inside the directory is still refused, and links still cannot escape.
+    await put("config/pi-canopy/auth-secret", "s3cret\n");
+    const nested = [dir, join(repo, "config/pi-canopy")];
+    expect(await read("config/pi-canopy/auth-secret", { protectedPaths: nested })).toMatchObject({
+      kind: "invalid",
+    });
+    await writeFile(join(dir, "harness.sqlite"), "db");
+    await symlink(join(dir, "harness.sqlite"), join(repo, "db"));
+    expect(await read("db", { protectedPaths })).toMatchObject({ kind: "invalid" });
+  });
+
   it("answers not_found for a missing path or a directory", async () => {
     expect(await read("nope/missing.ts")).toMatchObject({ kind: "not_found" });
     expect(await read("maps")).toMatchObject({ kind: "not_found" });
