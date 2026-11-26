@@ -1,13 +1,16 @@
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import {
   ConversationTranscript,
   type ConversationView,
   type EntryLoader,
   type TranscriptItem,
+  type TranscriptView,
 } from "@earendil-works/pi-durable";
 import type { ForkGroupView, PlanView } from "@pi-canopy/shared/api/views";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { parseThreadOps, parseThreadValue } from "./thread-view";
+import { apiRequest } from "@/lib/api/client";
+import { parseEntries, parseThreadOps, parseThreadValue } from "./thread-view";
 
 export type ThreadState = {
   /** The client's whole transcript (`ConversationTranscript.merge`): entries, gaps, "earlier". */
@@ -39,14 +42,37 @@ export type ThreadSync = {
   fail(message: string): void;
   /** The subscribe `from` that resumes this transcript (FR-29), or undefined for the newest window. */
   resumeFrom(): string | undefined;
+  /**
+   * Fetch the page before the oldest entry held and merge it above the window. Once the history's
+   * start is reached the `earlier` item is gone. Rejects when the request fails; `items` then stay.
+   */
+  loadEarlier(): Promise<void>;
+  /** Fetch the next page of `gap`, an item of `items`, shrinking or removing it. Rejects like `loadEarlier`. */
+  fillGap(gap: Gap): Promise<void>;
 };
 
+type Gap = Extract<TranscriptItem, { kind: "gap" }>;
+
 /**
- * M1 has no entries endpoint, so `loadEarlier()` and `fillGap()` are never called; gaps render as a
- * non-interactive "missed entries" line.
+ * The transcript's loader over `GET /threads/:id/entries`. The endpoint sends no cursor, only
+ * `more`; the transcript never reads a cursor's contents, only whether `next` is set, so `more`
+ * becomes an empty one.
  */
-const noEntriesEndpoint: EntryLoader = () =>
-  Promise.reject(new Error("Loading earlier entries needs an entries endpoint (not in M1)."));
+function entriesEndpoint(threadId: string): EntryLoader {
+  return async ({ minEntryId, maxEntryId, order }, limit) => {
+    const page = await apiRequest("listEntries", {
+      params: { id: threadId },
+      query: {
+        ...(minEntryId === undefined ? {} : { minEntryId: String(minEntryId) }),
+        ...(maxEntryId === undefined ? {} : { maxEntryId: String(maxEntryId) }),
+        ...(order === undefined ? {} : { order }),
+        limit: String(limit),
+      },
+    });
+    const items = parseEntries(page.items);
+    return page.more ? { items, next: {} } : { items };
+  };
+}
 
 /** One empty list, so selectors on a thread without forks keep a stable reference. */
 const NO_FORKS: readonly ForkGroupView[] = [];
@@ -57,7 +83,7 @@ function describe(error: unknown): string {
 }
 
 export function createThreadSync(id: string): ThreadSync {
-  const transcript = new ConversationTranscript(noEntriesEndpoint);
+  const transcript = new ConversationTranscript(entriesEndpoint(id));
   let view: ConversationView | undefined;
   const store = createStore<ThreadState>()(() => ({
     items: [],
@@ -68,12 +94,15 @@ export function createThreadSync(id: string): ThreadSync {
     plans: NO_PLANS,
   }));
 
-  function take(next: ConversationView): void {
-    view = next;
-    const merged = transcript.merge(next);
+  function show(merged: TranscriptView): void {
     const state = store.getState();
     if (state.loaded && state.items === merged.items && state.docs === merged.docs) return;
     store.setState({ items: merged.items, docs: merged.docs, loaded: true, error: undefined });
+  }
+
+  function take(next: ConversationView): void {
+    view = next;
+    show(transcript.merge(next));
   }
 
   return {
@@ -106,6 +135,12 @@ export function createThreadSync(id: string): ThreadSync {
     resumeFrom() {
       const from = transcript.resume?.from;
       return from === undefined ? undefined : String(from);
+    },
+    async loadEarlier() {
+      show(await transcript.loadEarlier(BACKGROUND_CONTEXT));
+    },
+    async fillGap(gap) {
+      show(await transcript.fillGap(gap, BACKGROUND_CONTEXT));
     },
   };
 }

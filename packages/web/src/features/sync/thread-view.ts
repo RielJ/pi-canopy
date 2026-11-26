@@ -1,7 +1,8 @@
 /**
  * The WS boundary for thread topics (spec §5.5). The server relays Durable's `ConversationView`
  * and its Chord ops unchanged (`packages/server/src/features/sync/thread-topic.ts`), so the client
- * checks the envelope a renderer depends on and takes the rest from Durable's types.
+ * checks the envelope a renderer depends on and takes the rest from Durable's types. Older entries
+ * from `GET /threads/:id/entries` (`thread-entries.ts`) cross the same check.
  */
 import { assertValidOp, type Op } from "@earendil-works/chord/delta";
 import type {
@@ -52,6 +53,18 @@ const ConversationViewSchema = z.custom<ConversationView>(isConversationViewShap
 /** A `thread.value` payload as Durable's `ConversationView`. Throws a zod error otherwise. */
 export function parseThreadValue(value: unknown): ConversationView {
   return ConversationViewSchema.parse(value);
+}
+
+const EntriesSchema = z.array(
+  z.custom<EntryRecord>(isEntryShape, { message: "entry is not a Durable EntryRecord" }),
+);
+
+/**
+ * `GET /threads/:id/entries` items as Durable `EntryRecord`s, checked like a view's entries. Throws a
+ * zod error otherwise.
+ */
+export function parseEntries(items: readonly unknown[]): EntryRecord[] {
+  return EntriesSchema.parse(items);
 }
 
 /** A `thread.ops` payload as Chord ops; `assertValidOp` checks each op's shape and paths. */
