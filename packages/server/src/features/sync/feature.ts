@@ -7,6 +7,8 @@
  * - Frames: JSON text validated with `ClientMessageSchema`. A bad frame gets a `bad_message` error
  *   and the socket stays open. A frame over `maxPayloadBytes` closes it with `WS_CLOSE.messageTooBig`
  *   (`ws` does it).
+ * - HTTP: `GET /threads/:id/entries` pages a thread's older entries for the client's transcript
+ *   (`thread-entries.ts`), the history the `thread` topic's window no longer holds.
  * - Topics: `thread` relays the Durable conversation view watch (`thread-topic.ts`), and sends
  *   `thread.forks` (the thread's fork group views, `forkGroupViews`) right after the first
  *   `thread.value`, then after any projection change that alters them (each flush recomputes every
@@ -54,6 +56,7 @@ import type { ProjectsFeature } from "@/features/projects/feature";
 import type { TaskStore } from "@/features/tasks/task-store";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { buildGraph, diffGraph, EMPTY_GRAPH, type Graph, scopeGraph } from "./graph";
+import { registerThreadEntriesRoute } from "./thread-entries";
 import { openThreadRelay, windowFrom } from "./thread-topic";
 import { decideUpgrade, headersOf, type UpgradeDecision } from "./upgrade";
 
@@ -202,6 +205,15 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
   return {
     name: "sync",
     clientCount: () => clients.size,
+
+    routes({ api, harness }) {
+      registerThreadEntriesRoute({
+        api,
+        harness,
+        projection: () => options.threads.projection(),
+        context: BACKGROUND_CONTEXT,
+      });
+    },
 
     listening({ server, harness, auth, network, modelConfig, log }) {
       const projection = options.threads.projection();
