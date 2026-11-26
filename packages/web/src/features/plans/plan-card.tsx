@@ -103,7 +103,7 @@ function SetupRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The node's parent, skills (run-first marked) and extensions (FR-I4). */
+/** The node's parent, owned paths (thread-structure FR-P2), skills (run-first marked) and extensions (FR-I4). */
 function BranchSetup({
   branch,
   branches,
@@ -116,6 +116,7 @@ function BranchSetup({
   const skills = branch.skills ?? [];
   const runFirst = new Set(branch.runFirst ?? []);
   const extensions = branch.extensions ?? [];
+  const owns = branch.owns ?? [];
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs">
       <SetupRow label="Parent">
@@ -123,6 +124,15 @@ function BranchSetup({
           {parentLabel(planBranchParent(branch), branches, threads)}
         </span>
       </SetupRow>
+      {owns.length === 0 ? null : (
+        <SetupRow label="Owns">
+          {owns.map((path) => (
+            <code key={path} className="min-w-0 font-mono break-all">
+              {path}
+            </code>
+          ))}
+        </SetupRow>
+      )}
       {skills.length === 0 ? null : (
         <SetupRow label="Skills">
           {skills.map((skill) => (

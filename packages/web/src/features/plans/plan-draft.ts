@@ -22,6 +22,8 @@ export type BranchDraft = {
   readonly mode: ThreadMode;
   readonly dependsOn: readonly PlanDependency[];
   readonly tagsText: string;
+  /** Build nodes' owned paths (thread-structure FR-P2), one per line or comma-separated. */
+  readonly ownsText: string;
   readonly carried: CarriedFields;
 };
 
@@ -46,8 +48,17 @@ export function draftFromBranches(branches: readonly PlanBranchView[]): BranchDr
         : { kind: "thread", threadId: dep.threadId },
     ),
     tagsText: branch.tags.join(", "),
+    ownsText: (branch.owns ?? []).join("\n"),
     carried: carriedFields(branch),
   }));
+}
+
+/** "a/b, c\nd" → ["a/b", "c", "d"]; commas and line breaks separate owned paths. */
+export function splitOwns(text: string): string[] {
+  return text
+    .split(/[\n,]+/)
+    .map((path) => path.trim())
+    .filter((path) => path.length > 0);
 }
 
 /** "a, b c" → ["a", "b", "c"]; commas and spaces both separate tags. */
@@ -82,6 +93,7 @@ export function newBranch(drafts: readonly BranchDraft[]): BranchDraft {
     mode: "discuss",
     dependsOn: [],
     tagsText: "",
+    ownsText: "",
     carried: {},
   };
 }
@@ -114,12 +126,17 @@ export function removeBranch(drafts: readonly BranchDraft[], key: string): Branc
 }
 
 export function toInput(drafts: readonly BranchDraft[]): PlanBranchInput[] {
-  return drafts.map(({ tagsText, carried, ...branch }) => ({
-    ...branch,
-    ...carried,
-    dependsOn: [...branch.dependsOn],
-    tags: splitTags(tagsText),
-  }));
+  return drafts.map(({ tagsText, ownsText, carried, ...branch }) => {
+    const owns = splitOwns(ownsText);
+    return {
+      ...branch,
+      ...carried,
+      dependsOn: [...branch.dependsOn],
+      tags: splitTags(tagsText),
+      // A discuss node owns nothing; its typed paths are kept in the draft, not sent.
+      ...(branch.mode === "build" && owns.length > 0 ? { owns } : {}),
+    };
+  });
 }
 
 /** Unsaved changes: the draft differs from the plan's branches. */
@@ -162,6 +179,7 @@ const FIELD_NAMES: Record<string, string> = {
   skills: "skills",
   runFirst: "run-first skills",
   extensions: "extensions",
+  owns: "owned paths",
 };
 
 function capitalize(text: string): string {

@@ -95,6 +95,16 @@ describe("driverCatalog", () => {
     expect(section).toContain("the acceptance bar");
   });
 
+  it("tells the driver how to split work into nodes (thread-structure FR-I1)", () => {
+    const section = renderDriverSection({ skills: [], extensions: [] });
+    expect(section).toContain("A node is one reviewable change");
+    expect(section).toContain("lists the repository paths it changes in owns");
+    expect(section).toContain("Order comes from nesting");
+    expect(section).toContain("start when it is done and build on its branch");
+    expect(section).toContain("a discuss node never sits under a build node");
+    expect(section).toContain("group the nodes\n  of each area under a discuss sub-head");
+  });
+
   it("tells the driver to file the bugs and questions it finds as tasks (tracker FR-I3)", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("search_tasks");

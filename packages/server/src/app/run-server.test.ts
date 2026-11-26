@@ -170,7 +170,9 @@ function sectionOf(request: CapturedRequest, name: string): string | undefined {
 const proposal = (extra: Record<string, unknown> = {}) =>
   callTools(
     toolCall("propose_threads", {
-      threads: [{ title: "Node A", brief: "Build node A.", mode: "build", ...extra }],
+      threads: [
+        { title: "Node A", brief: "Build node A.", mode: "build", owns: ["node-a"], ...extra },
+      ],
     }),
   );
 

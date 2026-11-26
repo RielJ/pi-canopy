@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { afterEach, describe, expect, it } from "vitest";
-import { improveContext, renderCanopyContext } from "./canopy-context";
+import { createChangedFiles, improveContext, renderCanopyContext } from "./canopy-context";
 
 function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
   return {
@@ -66,6 +66,46 @@ describe("renderCanopyContext short ids (W12.5)", () => {
   it("is byte-identical for the same input", () => {
     const input = { thread: fork, lineage: [root], siblings: [], shortId };
     expect(renderCanopyContext(input)).toBe(renderCanopyContext(input));
+  });
+
+  it("hands a Done build blocker's branch, changed files and summary to its waiter (FR-W1)", () => {
+    const build = { branch: "canopy/dep", worktree: "/wt", startSha: "s0", headSha: "h1" };
+    const files = Array.from({ length: 42 }, (_, i) => `f${String(i).padStart(2, "0")}.ts`);
+    const text = renderCanopyContext({
+      thread: fork,
+      lineage: [root],
+      dependencies: [
+        {
+          id: "dep-bbbb",
+          doc: doc({ title: "Dep", lifecycle: "completed", build, summary: "Added the API." }),
+          changedFiles: files,
+        },
+        { id: "act-dddd", doc: doc({ title: "Busy", lifecycle: "active", build }) },
+      ],
+      siblings: [],
+      shortId,
+    });
+    expect(text).toContain(
+      [
+        'Handoff from "Dep":',
+        "- Branch: canopy/dep at h1.",
+        `- Changed files: ${files.slice(0, 40).join(", ")}, and 2 more.`,
+        "- Summary: Added the API.",
+      ].join("\n"),
+    );
+    expect(text).not.toContain('Handoff from "Busy"');
+  });
+
+  it("lists changed files with git once per commit pair (FR-W1)", async () => {
+    const calls: string[][] = [];
+    const changed = createChangedFiles(async (_cwd, args) => {
+      calls.push([...args]);
+      return { kind: "ok", stdout: "b.ts\0a.ts\0" };
+    });
+    const input = { repoPath: "/repo", from: "s0", to: "h1" };
+    expect(await changed(input)).toEqual(["a.ts", "b.ts"]);
+    expect(await changed(input)).toEqual(["a.ts", "b.ts"]);
+    expect(calls).toEqual([["diff", "--name-only", "-z", "s0", "h1", "--"]]);
   });
 
   it("has no Depends on line without dependencies, and no Improve line by default", () => {

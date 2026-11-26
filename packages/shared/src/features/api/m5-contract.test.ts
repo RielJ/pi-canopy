@@ -20,7 +20,15 @@ import {
   type NextRow,
 } from "./views";
 
-const branch = { key: "b1", title: "A", brief: "Do A", mode: "build", dependsOn: [], tags: [] };
+const branch = {
+  key: "b1",
+  title: "A",
+  brief: "Do A",
+  mode: "build",
+  dependsOn: [],
+  tags: [],
+  owns: ["a"],
+};
 
 const planBase = {
   id: "p1",

@@ -4,6 +4,7 @@ import {
   MergeFeatureResultSchema,
 } from "../feature-roots/feature-root";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
+import { OwnedPathSchema } from "./plan-structure";
 import {
   PlanBranchKeySchema,
   PlanParentSchema,
@@ -47,13 +48,6 @@ export const ProposedThreadSchema = z.strictObject({
   title: Title.describe("Short title for the branch card."),
   brief: Text.describe("Goal, relevant context, and constraints for the branch agent."),
   mode: ThreadModeSchema.describe("discuss to explore and decide; build to change code."),
-  dependsOnTitles: z
-    .array(Title)
-    .optional()
-    .describe(
-      "Titles of sibling branches that must be Done first: branches in this call or already in " +
-        "your open fork group. Exact titles.",
-    ),
   tags: TagListInputSchema.optional().describe(
     "Tags for the branch: lowercase words joined by -, at most 8.",
   ),
@@ -63,7 +57,8 @@ export const ProposedThreadSchema = z.strictObject({
   ),
   parent: PlanParentSchema.optional().describe(
     "Where the node goes: head (default), an existing thread id, or the key of an earlier node " +
-      "in this call.",
+      "in this call. Order comes from nesting: a discuss node's children start at once; a build " +
+      "node's children are build nodes that start when it is done, on its branch.",
   ),
   skills: z
     .array(SkillNameSchema)
@@ -77,8 +72,30 @@ export const ProposedThreadSchema = z.strictObject({
     .array(ExtensionIdSchema)
     .optional()
     .describe("Enabled extension ids the node needs on top of the project's set."),
+  owns: z
+    .array(OwnedPathSchema)
+    .optional()
+    .describe(
+      "Build nodes only, required for them: the repository paths (files or directories, no " +
+        "globs) the node changes. Parallel build nodes must own disjoint paths.",
+    ),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
+
+/**
+ * A `split_threads` entry (W12.4): a `propose_threads` entry plus `dependsOnTitles`. A split
+ * creates flat sibling drafts with no plan tree, so it orders them by sibling dependency.
+ */
+export const SplitThreadSchema = ProposedThreadSchema.extend({
+  dependsOnTitles: z
+    .array(Title)
+    .optional()
+    .describe(
+      "Titles of sibling branches that must be Done first: branches in this call or already in " +
+        "your open fork group. Exact titles.",
+    ),
+});
+export type SplitThread = z.infer<typeof SplitThreadSchema>;
 
 /** The plan key of the node at `index` (0-based): its own `key`, else `planBranchKey(index)`. */
 export function proposedThreadKey(thread: Pick<ProposedThread, "key">, index: number): string {
@@ -112,22 +129,37 @@ function checkProposedNodes(threads: readonly ProposedThread[], ctx: z.Refinemen
   });
 }
 
+const uniqueTitles = (threads: readonly { readonly title: string }[]) =>
+  new Set(threads.map((t) => t.title)).size === threads.length;
+const UNIQUE_TITLES = { message: "titles must be unique within one call" };
+
 /**
- * `propose_threads` arguments (FR-15): creates DRAFT branches in the caller's open fork group.
- * Titles are unique within one call so `dependsOnTitles` resolves without ambiguity
- * (`resolveDependsOnTitles`).
+ * `propose_threads` arguments (FR-15): a plan tree. Order comes from `parent` alone
+ * (thread-structure FR-P1): there is no sibling dependency field.
  */
 export const ProposeThreadsArgsSchema = z.strictObject({
   threads: z
     .array(ProposedThreadSchema)
     .min(1)
     .max(MAX_PROPOSED_THREADS)
-    .refine((threads) => new Set(threads.map((t) => t.title)).size === threads.length, {
-      message: "titles must be unique within one call",
-    })
+    .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),
 });
 export type ProposeThreadsArgs = z.infer<typeof ProposeThreadsArgsSchema>;
+
+/**
+ * `split_threads` arguments (W12.4). Titles are unique within one call so `dependsOnTitles`
+ * resolves without ambiguity (`resolveDependsOnTitles`).
+ */
+export const SplitThreadsArgsSchema = z.strictObject({
+  threads: z
+    .array(SplitThreadSchema)
+    .min(1)
+    .max(MAX_PROPOSED_THREADS)
+    .refine(uniqueTitles, UNIQUE_TITLES)
+    .superRefine(checkProposedNodes),
+});
+export type SplitThreadsArgs = z.infer<typeof SplitThreadsArgsSchema>;
 
 /**
  * `propose_threads` result `details` while the tool still creates DRAFT branches directly (M2).

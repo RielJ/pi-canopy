@@ -63,12 +63,13 @@ describe("parentLabel", () => {
 });
 
 describe("PlanCard", () => {
-  it("shows each node's parent, skills with run-first marked, and extensions", async () => {
+  it("shows each node's parent, owned paths, skills with run-first marked, and extensions", async () => {
     const plan = pendingPlan({
       branches: [
         planBranch({
           key: "a",
           title: "Schema",
+          mode: "discuss",
           skills: ["tdd", "design"],
           runFirst: ["tdd"],
           extensions: ["web-search"],
@@ -90,8 +91,8 @@ describe("PlanCard", () => {
       "Skills: tdd· run firstdesign",
       "Extensions: web-search",
     ]);
-    expect(setup(items[1]!)).toEqual(["Parent: Schema"]);
-    expect(setup(items[2]!)).toEqual(["Parent: Auth refactor"]);
+    expect(setup(items[1]!)).toEqual(["Parent: Schema", "Owns: packages/b"]);
+    expect(setup(items[2]!)).toEqual(["Parent: Auth refactor", "Owns: packages/c"]);
   });
 
   it("shows each pending branch with its brief, mode, dependencies and tags", async () => {

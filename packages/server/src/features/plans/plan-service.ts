@@ -15,7 +15,7 @@
 import { type Plan, type PlanBranch, planBranchParent } from "@pi-canopy/shared/threads/plan";
 import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
 import type { BranchService } from "@/features/threads/forks/branches";
-import { withParentTitles } from "@/features/threads/forks/propose-threads";
+import { threadParentProblem, withParentTitles } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { PlanStore } from "./plan-store";
 
@@ -69,16 +69,48 @@ function dependenciesFirst(branches: readonly PlanBranch[]): PlanBranch[] {
   return ordered;
 }
 
-/** A feature node's parent thread id; undefined when its parent node was not created. */
+/**
+ * A launched node's `dependsOn` thread ids: its listed dependencies that were created, led by its
+ * parent when the parent is a Build node (thread-structure FR-P1). Order comes from nesting, so a
+ * Build parent's children start when it is Done and build on its branch.
+ */
+function launchDependsOn(input: {
+  readonly branch: PlanBranch;
+  readonly branches: readonly PlanBranch[];
+  readonly parentId: string;
+  readonly threadIds: Readonly<Record<string, string>>;
+  /** A live non-HEAD thread's mode; undefined for the HEAD or an unknown thread. */
+  readonly threadMode: (threadId: string) => "discuss" | "build" | undefined;
+}): string[] {
+  const listed = input.branch.dependsOn.flatMap((dep) => {
+    if (dep.kind === "thread") return [dep.threadId];
+    const id = input.threadIds[dep.key];
+    return id === undefined ? [] : [id];
+  });
+  const parent = planBranchParent(input.branch);
+  let parentMode: "discuss" | "build" | undefined;
+  if (parent.kind === "branch") {
+    parentMode = input.branches.find((other) => other.key === parent.key)?.mode;
+  } else if (parent.kind === "thread") {
+    parentMode = input.threadMode(parent.threadId);
+  }
+  if (parentMode !== "build" || listed.includes(input.parentId)) return listed;
+  return [input.parentId, ...listed];
+}
+
+/**
+ * A node's parent thread id; undefined when its parent node was not created. `headId` is the
+ * feature root for a feature plan, else the thread that proposed the plan.
+ */
 function nodeParentId(
   branch: PlanBranch,
-  rootId: string,
+  headId: string,
   threadIds: Readonly<Record<string, string>>,
 ): string | undefined {
   const parent = planBranchParent(branch);
   switch (parent.kind) {
     case "head":
-      return rootId;
+      return headId;
     case "thread":
       return parent.threadId;
     case "branch":
@@ -179,18 +211,24 @@ export function createPlanService({
       if (problem !== null) return { kind: "conflict", message: problem };
     }
     const threadIds: Record<string, string> = {};
+    const threadMode = (threadId: string) => {
+      const doc = projection.thread(threadId)?.doc;
+      return doc === undefined || doc.kind === "head" ? undefined : doc.mode;
+    };
     for (const branch of dependenciesFirst(plan.branches)) {
-      const dependsOn = branch.dependsOn.flatMap((dep) => {
-        if (dep.kind === "thread") return [dep.threadId];
-        const id = threadIds[dep.key];
-        return id === undefined ? [] : [id];
-      });
-      const parentId =
-        feature === undefined ? plan.threadId : nodeParentId(branch, feature.rootId, threadIds);
+      const parentId = nodeParentId(branch, feature?.rootId ?? plan.threadId, threadIds);
       if (parentId === undefined) {
         return { kind: "conflict", message: `"${branch.title}" has no parent node` };
       }
-      await feature?.launcher.anchorParent(parentId);
+      const dependsOn = launchDependsOn({
+        branch,
+        branches: plan.branches,
+        parentId,
+        threadIds,
+        threadMode,
+      });
+      // A node launched a moment ago has no entry yet; give it one so its children can branch.
+      await features?.anchorParent(parentId);
       const result = await branches.addBranch({
         parentId,
         requestId: launchRequestId(plan.id, branch.key),
@@ -239,7 +277,9 @@ export function createPlanService({
         if (plan.state === "discarded") {
           return { kind: "conflict", message: "Restore the plan before editing it" };
         }
-        const problem = threadDependencyProblem(targetRootId(plan), next);
+        const problem =
+          threadDependencyProblem(targetRootId(plan), next) ??
+          threadParentProblem({ branches: next, projection });
         if (problem !== null) return { kind: "conflict", message: problem };
         // F52: a thread parent's title comes from the thread list, as on create, never the client.
         const branchList = withParentTitles({

@@ -6,6 +6,7 @@ import {
   isDirty,
   newBranch,
   removeBranch,
+  splitOwns,
   splitTags,
   toggleDependency,
   toInput,
@@ -72,8 +73,10 @@ describe("plan draft", () => {
 
   describe("F52: fields Edit plan has no control for", () => {
     const carrying = [
+      // A discuss sub-head: only the HEAD or a discuss node may have children (FR-P1).
       planBranch({
         key: "b1",
+        mode: "discuss",
         parent: { kind: "thread", threadId: "thread-2", title: "Auth refactor" },
         skills: ["tdd"],
         runFirst: ["tdd"],
@@ -116,6 +119,36 @@ describe("plan draft", () => {
       expect(added).not.toHaveProperty("skills");
       expect(added).not.toHaveProperty("runFirst");
       expect(added).not.toHaveProperty("extensions");
+    });
+  });
+
+  describe("owned paths (thread-structure FR-P2)", () => {
+    it("splits on commas and line breaks", () => {
+      expect(splitOwns(" a/b,\nc \n\n")).toEqual(["a/b", "c"]);
+    });
+
+    it("round-trips a build node's paths and drops them when it turns discuss", () => {
+      const drafts = draftFromBranches([planBranch({ key: "b1", owns: ["a", "b/c"] })]);
+      expect(drafts[0]?.ownsText).toBe("a\nb/c");
+      expect(toInput(drafts)[0]?.owns).toEqual(["a", "b/c"]);
+      const discussed = drafts.map((draft) => ({ ...draft, mode: "discuss" as const }));
+      expect(toInput(discussed)[0]).not.toHaveProperty("owns");
+    });
+
+    it("names the field when a build node owns nothing or overlaps a parallel one", () => {
+      const drafts = draftFromBranches([
+        planBranch({ key: "b1", owns: ["web"] }),
+        planBranch({ key: "b2", owns: ["web/graph"] }),
+        planBranch({ key: "b3", mode: "discuss" }),
+      ]);
+      drafts[2] = { ...drafts[2]!, mode: "build" };
+      const check = checkDraft(drafts);
+      expect(check.ok).toBe(false);
+      if (check.ok) return;
+      expect(check.errors).toEqual([
+        'Branch 3 owned paths: build node "Branch b3" must list the paths it owns',
+        'Branch 2 owned paths: "Branch b1" and "Branch b2" run in parallel but both own "web" ~ "web/graph"; nest one under the other or split the paths',
+      ]);
     });
   });
 

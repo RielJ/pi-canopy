@@ -32,6 +32,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadProjection } from "@/features/threads/views/projection";
+import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 
@@ -52,6 +53,15 @@ export type CanopyContextSibling = {
 /** Which tool set the conversation has: the discuss tools or the build coding tools. */
 export type ContextTools = "discuss" | "build";
 
+/**
+ * A `dependsOn` thread (FR-W1). `changedFiles` is set for a Done build blocker: what its branch
+ * changed, so the waiter knows where to look.
+ */
+export type ContextDependency = ContextThread & { readonly changedFiles?: readonly string[] };
+
+/** Most changed files a handoff line lists before "and N more". */
+export const MAX_HANDOFF_FILES = 40;
+
 /** A thread the section names, with its id. */
 export type ContextThread = {
   readonly id: string;
@@ -64,6 +74,15 @@ export type ThreadGraph = {
   siblings(threadId: string, thread: ThreadDoc): readonly CanopyContextSibling[];
   /** The short id of a thread (W12.5); the id itself when it has none. */
   shortId(id: string): string;
+  /**
+   * Thread-structure FR-W1: the files a build changed between two commits, sorted; undefined
+   * when git cannot tell. Absent: dependencies show no changed files.
+   */
+  changedFiles?(input: {
+    readonly repoPath: string;
+    readonly from: string;
+    readonly to: string;
+  }): Promise<readonly string[] | undefined>;
 };
 
 /** No siblings, and every thread's short id is its id. */
@@ -76,7 +95,7 @@ export type CanopyContextInput = {
   /** Root first, the thread's parent last; empty for a root. */
   readonly lineage: readonly ContextThread[];
   /** The thread's `dependsOn`, in its order; unreadable ones left out. */
-  readonly dependencies?: readonly ContextThread[];
+  readonly dependencies?: readonly ContextDependency[];
   readonly siblings: readonly CanopyContextSibling[];
   /** Default: every thread's short id is its id. */
   readonly shortId?: (id: string) => string;
@@ -158,6 +177,10 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       ({ id, doc }) => `"${doc.title}" (${ref(id)}, ${siblingStatus(doc)})`,
     );
     lines.push(`Depends on: ${listed.join(", ")}.`);
+    for (const dependency of dependencies) {
+      const handoff = handoffLines(dependency);
+      if (handoff.length > 0) lines.push(...handoff);
+    }
   }
   if (siblings.length > 0) {
     lines.push("Fork-group siblings:");
@@ -200,6 +223,26 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     );
   }
   return lines.join("\n");
+}
+
+/**
+ * FR-W1: what a Done blocker hands its waiter: its branch, the files it changed and its summary.
+ * Empty for a blocker that is not Done. Stable once the blocker is Done, so the text stays cached.
+ */
+export function handoffLines({ doc, changedFiles }: ContextDependency): string[] {
+  if (doc.deletedAt !== undefined || doc.lifecycle !== "completed") return [];
+  const lines = [`Handoff from "${doc.title}":`];
+  if (doc.build !== undefined) {
+    const head = doc.build.headSha === undefined ? "" : ` at ${doc.build.headSha}`;
+    lines.push(`- Branch: ${doc.build.branch}${head}.`);
+  }
+  if (changedFiles !== undefined && changedFiles.length > 0) {
+    const shown = changedFiles.slice(0, MAX_HANDOFF_FILES);
+    const more = changedFiles.length - shown.length;
+    lines.push(`- Changed files: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`);
+  }
+  if (doc.summary !== null) lines.push(`- Summary: ${doc.summary}`);
+  return lines.length === 1 ? [] : lines;
 }
 
 /** A sibling's status as the section shows it: its lifecycle, so it changes rarely. */
@@ -257,6 +300,30 @@ export function threadGraphFromProjection(projection: () => ThreadProjection): T
   return {
     siblings: (threadId, thread) => siblingsFromProjection(projection(), threadId, thread),
     shortId: (id) => shortIdOf(liveShortIds(projection()), id),
+    changedFiles: createChangedFiles(),
+  };
+}
+
+/**
+ * FR-W1: `git diff --name-only from to` in the repository, memoized: two commits never change,
+ * so each pair runs git once. A failed diff is not memoized, so it is tried again next request.
+ */
+export function createChangedFiles(
+  run: typeof git = git,
+): NonNullable<ThreadGraph["changedFiles"]> {
+  const known = new Map<string, readonly string[]>();
+  return async ({ repoPath, from, to }) => {
+    const key = `${repoPath}\0${from}\0${to}`;
+    const hit = known.get(key);
+    if (hit !== undefined) return hit;
+    const result = await run(repoPath, ["diff", "--name-only", "-z", from, to, "--"]);
+    if (result.kind !== "ok") return undefined;
+    const files = result.stdout
+      .split("\0")
+      .filter((file) => file.length > 0)
+      .sort();
+    known.set(key, files);
+    return files;
   };
 }
 
@@ -291,10 +358,23 @@ export function createCanopyContextSection(
       lineage.unshift({ id: parentId, doc: parent });
       parentId = parent.parentId;
     }
-    const dependencies: ContextThread[] = [];
+    const repoPath = (lineage[0]?.doc ?? doc).repo?.path;
+    const dependencies: ContextDependency[] = [];
     for (const id of doc.dependsOn) {
       const dependency = await readThread(input.read, id, context);
-      if (dependency !== undefined) dependencies.push({ id, doc: dependency });
+      if (dependency === undefined) continue;
+      const build = dependency.build;
+      const changedFiles =
+        dependency.lifecycle === "completed" &&
+        build?.headSha !== undefined &&
+        repoPath !== undefined
+          ? await graph.changedFiles?.({ repoPath, from: build.startSha, to: build.headSha })
+          : undefined;
+      dependencies.push(
+        changedFiles === undefined
+          ? { id, doc: dependency }
+          : { id, doc: dependency, changedFiles },
+      );
     }
     const improve = await improveContext(lineage[0]?.doc ?? doc);
     let driver: CanopyContextInput["driver"];

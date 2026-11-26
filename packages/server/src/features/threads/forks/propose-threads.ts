@@ -22,6 +22,7 @@ import {
   type ProposePlanResult,
   type ProposedThread,
   ProposeThreadsArgsSchema,
+  type SplitThread,
   type ProposeThreadsResult,
 } from "@pi-canopy/shared/threads/agent-tools";
 import {
@@ -32,13 +33,17 @@ import {
   validateDependsOn,
 } from "@pi-canopy/shared/threads/dependencies";
 import {
+  NewPlanBranchesSchema,
   type PlanBranch,
-  PlanBranchesSchema,
   planBranchKey,
-  type PlanDependency,
   type PlanParent,
 } from "@pi-canopy/shared/threads/plan";
+import {
+  planStructureIssues,
+  type StructureThread,
+} from "@pi-canopy/shared/threads/plan-structure";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import type { PlanStore } from "@/features/plans/plan-store";
@@ -78,7 +83,7 @@ function placeholderIndex(id: string): number | undefined {
  * call index to the thread an earlier run of the same call already created.
  */
 export function planProposal(input: {
-  readonly threads: readonly ProposedThread[];
+  readonly threads: readonly SplitThread[];
   readonly siblings: readonly ExistingSibling[];
   readonly created: ReadonlyMap<number, string>;
 }): ProposalPlan {
@@ -162,7 +167,7 @@ export type ProposeOutcome =
 export type ProposeThreads = (input: {
   readonly callerId: string;
   readonly taskId: string;
-  readonly threads: readonly ProposedThread[];
+  readonly threads: readonly SplitThread[];
   /** Written into every created branch's run settings (Split with AI, W10.4). */
   readonly execution?: BuildExecution;
   /** Replaces every proposal's own mode (Split with AI's Default mode, W10.4). */
@@ -241,50 +246,27 @@ export function createProposeThreads({
 
 /**
  * Pure: the plan branches of a `propose_threads` call (W12). Keys are the node's `key`, else
- * `planBranchKey(i)` in call order. A `dependsOnTitles` title names a branch of the call (a `branch`
- * dependency) or a branch of the caller's open fork group (a `thread` dependency). `parent`,
- * `skills`, `runFirst` and `extensions` (FR-I4) are kept as given. A failure names the bad node.
+ * `planBranchKey(i)` in call order. Order comes from `parent` alone (thread-structure FR-P1), so
+ * every branch has no `dependsOn`; launch derives it from a Build parent. `parent`, `skills`,
+ * `runFirst`, `extensions` and `owns` (FR-I4) are kept as given. A failure names the bad node.
  */
 export function proposalBranches(input: {
   readonly threads: readonly ProposedThread[];
-  readonly siblings: readonly ExistingSibling[];
 }): { ok: true; branches: PlanBranch[] } | { ok: false; message: string } {
-  const keyOf = (thread: ProposedThread, index: number) => thread.key ?? planBranchKey(index);
-  const keys = new Set(input.threads.map(keyOf));
-  const titled = [
-    ...input.siblings.map(({ id, title }) => ({ id, title })),
-    ...input.threads.map((thread, index) => ({ id: keyOf(thread, index), title: thread.title })),
-  ];
-  const branches: PlanBranch[] = [];
-  for (const [index, thread] of input.threads.entries()) {
-    const result = resolveDependsOnTitles({
-      titles: thread.dependsOnTitles ?? [],
-      siblings: titled,
-    });
-    if (!result.ok) {
-      const what =
-        result.error.kind === "unknown_title" ? "no sibling has" : "several siblings have";
-      return {
-        ok: false,
-        message: `"${thread.title}": ${what} the title ${result.error.titles.map((t) => `"${t}"`).join(", ")}`,
-      };
-    }
-    branches.push({
-      key: keyOf(thread, index),
-      title: thread.title,
-      brief: thread.brief,
-      mode: thread.mode,
-      dependsOn: result.ids.map((id): PlanDependency =>
-        keys.has(id) ? { kind: "branch", key: id } : { kind: "thread", threadId: id },
-      ),
-      tags: thread.tags ?? [],
-      ...(thread.parent === undefined ? {} : { parent: thread.parent }),
-      ...(thread.skills === undefined ? {} : { skills: thread.skills }),
-      ...(thread.runFirst === undefined ? {} : { runFirst: thread.runFirst }),
-      ...(thread.extensions === undefined ? {} : { extensions: thread.extensions }),
-    });
-  }
-  const checked = PlanBranchesSchema.safeParse(branches);
+  const branches: PlanBranch[] = input.threads.map((thread, index) => ({
+    key: thread.key ?? planBranchKey(index),
+    title: thread.title,
+    brief: thread.brief,
+    mode: thread.mode,
+    dependsOn: [],
+    tags: thread.tags ?? [],
+    ...(thread.parent === undefined ? {} : { parent: thread.parent }),
+    ...(thread.skills === undefined ? {} : { skills: thread.skills }),
+    ...(thread.runFirst === undefined ? {} : { runFirst: thread.runFirst }),
+    ...(thread.extensions === undefined ? {} : { extensions: thread.extensions }),
+    ...(thread.owns === undefined ? {} : { owns: thread.owns }),
+  }));
+  const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {
     const message = checked.error.issues
       .map((issue) => {
@@ -321,6 +303,66 @@ export function withParentTitles({
         : { kind: "thread", threadId, title };
     return { ...branch, parent };
   });
+}
+
+/** The thread fields the structure rules read (FR-P1, FR-S2). */
+export type StructureLookup = {
+  readonly thread: (
+    threadId: string,
+  ) => { readonly doc: Pick<ThreadDoc, "kind" | "mode" | "parentId" | "title"> } | undefined;
+};
+
+/** Longest parent walk `structureThread` takes; far past any legal tree (FR-S2). */
+const MAX_STRUCTURE_WALK = 16;
+
+/** FR-P1, FR-S2: how a live thread stands as a plan parent. Undefined for an unknown thread. */
+export function structureThread(
+  projection: StructureLookup,
+  threadId: string,
+): StructureThread | undefined {
+  const doc = projection.thread(threadId)?.doc;
+  if (doc === undefined) return undefined;
+  let depth = 0;
+  let buildChain = 0;
+  let inChain = true;
+  let at = doc;
+  // Distance from the root HEAD, and the Build threads in a row ending here. Bounded so a corrupt
+  // parent cycle cannot hang.
+  while (at.kind !== "head" && depth <= MAX_STRUCTURE_WALK) {
+    if (inChain && at.mode === "build") buildChain += 1;
+    else inChain = false;
+    if (at.parentId === null) break;
+    const parent = projection.thread(at.parentId)?.doc;
+    if (parent === undefined) break;
+    depth += 1;
+    at = parent;
+  }
+  return { head: doc.kind === "head", mode: doc.mode, depth, buildChain, title: doc.title };
+}
+
+/**
+ * The structure rules that read live threads (a `thread` parent's mode and depth), joined into
+ * one message naming each bad node; null when they all hold. The rest ran in `proposalBranches`.
+ */
+export function threadParentProblem({
+  branches,
+  projection,
+}: {
+  readonly branches: readonly PlanBranch[];
+  readonly projection: StructureLookup;
+}): string | null {
+  if (!branches.some((branch) => branch.parent?.kind === "thread")) return null;
+  const issues = planStructureIssues(branches, (threadId) =>
+    structureThread(projection, threadId),
+  ).filter((issue) => issue.path[1] === "parent" || issue.path.length === 0);
+  if (issues.length === 0) return null;
+  return issues
+    .map((issue) => {
+      const at = issue.path[0];
+      const node = typeof at === "number" ? branches[at] : undefined;
+      return node === undefined ? issue.message : `"${node.title}": ${issue.message}`;
+    })
+    .join("; ");
 }
 
 /**
@@ -361,15 +403,10 @@ export function createProposePlan({
     let plan = plans.get(planId);
     if (plan === undefined) {
       await projection.ready();
-      const group = openGroup({ groups: [...projection.forkGroups(callerId)] });
-      const siblings = (group?.branchIds ?? []).flatMap((id) => {
-        const row = projection.thread(id);
-        return row === undefined || row.doc.deletedAt !== undefined
-          ? []
-          : [{ id, title: row.doc.title, dependsOn: row.doc.dependsOn }];
-      });
-      const built = proposalBranches({ threads, siblings });
+      const built = proposalBranches({ threads });
       if (!built.ok) return built;
+      const structure = threadParentProblem({ branches: built.branches, projection });
+      if (structure !== null) return { ok: false, message: structure };
       const branches = withParentTitles({
         branches: built.branches,
         titleOf: (id) => projection.thread(id)?.doc.title,

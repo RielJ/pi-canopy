@@ -43,36 +43,32 @@ export type DependencyThread = {
 type Option = { readonly dep: PlanDependency; readonly label: string; readonly deleted?: boolean };
 
 /**
- * The options of one branch's dependency picker: the other branches, the live threads of the
- * root, and any thread the plan already names that is no longer live (so it can be unticked).
+ * The options of one branch's dependency list: only the dependencies it already has, so they can
+ * be unticked (FR-P6). New plans order work by nesting, so the editor never adds one. A thread the
+ * plan names that is no longer live is marked so.
  */
 function dependencyOptions(
-  branch: BranchDraft,
+  initial: readonly PlanDependency[],
   drafts: readonly BranchDraft[],
   threads: readonly DependencyThread[],
   saved: readonly PlanDependencyView[],
 ): Option[] {
-  const branches = drafts
-    .filter((other) => other.key !== branch.key)
-    .map((other) => ({
-      dep: { kind: "branch", key: other.key } as const,
-      label: other.title.trim() || `Branch ${drafts.indexOf(other) + 1}`,
-    }));
-  const live = threads.map((thread) => ({
-    dep: { kind: "thread", threadId: thread.id } as const,
-    label: thread.shortId === undefined ? thread.title : `#${thread.shortId} ${thread.title}`,
-  }));
-  const gone = branch.dependsOn
-    .filter((dep) => dep.kind === "thread" && !threads.some((thread) => thread.id === dep.threadId))
-    .map((dep) => {
-      const view = saved.find((other) => other.kind === "thread" && sameDependency(dep, other));
-      return {
-        dep,
-        label: view === undefined ? "Unknown thread" : dependencyLabel(view, []),
-        deleted: true,
-      };
-    });
-  return [...branches, ...live, ...gone];
+  return initial.flatMap((dep): Option[] => {
+    if (dep.kind === "branch") {
+      const other = drafts.find((draft) => draft.key === dep.key);
+      // A removed branch's dependency is gone with it.
+      if (other === undefined) return [];
+      return [{ dep, label: other.title.trim() || `Branch ${drafts.indexOf(other) + 1}` }];
+    }
+    const live = threads.find((thread) => thread.id === dep.threadId);
+    if (live !== undefined) {
+      const label = live.shortId === undefined ? live.title : `#${live.shortId} ${live.title}`;
+      return [{ dep, label }];
+    }
+    const view = saved.find((other) => other.kind === "thread" && sameDependency(dep, other));
+    const label = view === undefined ? "Unknown thread" : dependencyLabel(view, []);
+    return [{ dep, label, deleted: true }];
+  });
 }
 
 function optionId(dep: PlanDependency): string {
@@ -82,6 +78,7 @@ function optionId(dep: PlanDependency): string {
 function BranchEditor({
   index,
   branch,
+  initial,
   drafts,
   threads,
   saved,
@@ -90,6 +87,8 @@ function BranchEditor({
 }: {
   index: number;
   branch: BranchDraft;
+  /** The dependencies the branch had when the editor opened; the list never grows past them. */
+  initial: readonly PlanDependency[];
   drafts: readonly BranchDraft[];
   threads: readonly DependencyThread[];
   saved: readonly PlanDependencyView[];
@@ -97,7 +96,7 @@ function BranchEditor({
   onRemove?: () => void;
 }) {
   const id = useId();
-  const options = dependencyOptions(branch, drafts, threads, saved);
+  const options = dependencyOptions(initial, drafts, threads, saved);
   return (
     <FieldSet
       aria-labelledby={`${id}-legend`}
@@ -158,12 +157,34 @@ function BranchEditor({
             <ToggleGroupItem value="build">Build</ToggleGroupItem>
           </ToggleGroup>
         </Field>
-        {/* A fieldset's min-inline-size is min-content, so long labels would widen the card. */}
-        <FieldSet className="min-w-0">
-          <FieldLegend variant="label">Starts after</FieldLegend>
-          {options.length === 0 ? (
-            <FieldDescription>No other branches or live threads in this root.</FieldDescription>
-          ) : (
+        {branch.mode === "build" ? (
+          <Field>
+            <FieldLabel htmlFor={`${id}-owns`}>Owns</FieldLabel>
+            <Textarea
+              id={`${id}-owns`}
+              value={branch.ownsText}
+              rows={2}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="packages/web/src/features/graph"
+              className="max-h-40 font-mono text-xs"
+              onChange={(event) => onChange({ ...branch, ownsText: event.target.value })}
+            />
+            <FieldDescription>
+              Files or folders this branch changes, one per line. Branches that run in parallel must
+              own different paths.
+            </FieldDescription>
+          </Field>
+        ) : null}
+        {options.length === 0 ? null : (
+          // A fieldset's min-inline-size is min-content, so long labels would widen the card.
+          <FieldSet className="min-w-0">
+            <FieldLegend variant="label">Starts after</FieldLegend>
+            <FieldDescription>
+              Kept from the stored plan. Untick to drop one; to order new work, nest it under the
+              node it waits for.
+            </FieldDescription>
             <div className="flex max-h-48 flex-col gap-2 overflow-y-auto overscroll-contain">
               {options.map((option) => {
                 const checkboxId = `${id}-${optionId(option.dep)}`;
@@ -178,16 +199,14 @@ function BranchEditor({
                     />
                     <FieldLabel htmlFor={checkboxId} className="min-w-0 font-normal">
                       <span className="truncate">{option.label}</span>
-                      {option.deleted ? (
-                        <span className="shrink-0 text-muted-foreground">(not live)</span>
-                      ) : null}
+                      {option.deleted ? <span className="shrink-0">(not live)</span> : null}
                     </FieldLabel>
                   </Field>
                 );
               })}
             </div>
-          )}
-        </FieldSet>
+          </FieldSet>
+        )}
         <Field>
           <FieldLabel htmlFor={`${id}-tags`}>Tags</FieldLabel>
           <Input
@@ -207,8 +226,8 @@ function BranchEditor({
 }
 
 /**
- * Edit plan (W12.2): every branch's title, brief, mode, dependencies and tags, plus add and
- * remove. Save checks the draft with `PlanBranchesInputSchema` first and keeps the plan pending;
+ * Edit plan (W12.2): every branch's title, brief, mode, owned paths and tags, plus add and
+ * remove. Stored dependencies can only be unticked (thread-structure FR-P6). Save checks the draft with `PlanBranchesInputSchema` first and keeps the plan pending;
  * Cancel drops the draft. Launch stays disabled while the draft has unsaved changes.
  */
 export function PlanEditor({
@@ -225,6 +244,9 @@ export function PlanEditor({
   const update = useUpdatePlan(plan.id);
   const dirty = isDirty(drafts, plan.branches);
   const saved = plan.branches.flatMap((branch) => branch.dependsOn);
+  const [initialDeps] = useState(
+    () => new Map(drafts.map((draft) => [draft.key, draft.dependsOn] as const)),
+  );
 
   function save() {
     const check = checkDraft(drafts);
@@ -251,6 +273,7 @@ export function PlanEditor({
           key={branch.key}
           index={index}
           branch={branch}
+          initial={initialDeps.get(branch.key) ?? []}
           drafts={drafts}
           threads={threads}
           saved={saved}

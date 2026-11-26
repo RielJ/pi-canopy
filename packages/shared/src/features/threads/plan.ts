@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { findDependencyCycle } from "./dependencies";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
+import { checkPlanStructure, OwnedPathSchema } from "./plan-structure";
 import { TagListInputSchema, TagListSchema } from "./tags";
 import { ThreadModeSchema } from "./thread-fields";
 
@@ -84,6 +85,12 @@ export const PlanBranchSchema = z.strictObject({
   runFirst: z.array(SkillNameSchema).optional(),
   /** Extensions added to the project's enabled set for the node (FR-E8). Absent: `[]`. */
   extensions: z.array(ExtensionIdSchema).optional(),
+  /**
+   * Repository path prefixes a Build node changes (thread-structure FR-P2). New and edited plans
+   * must set it on Build nodes and leave it off Discuss nodes (`checkPlanStructure`); plans stored
+   * before the rule have none.
+   */
+  owns: z.array(OwnedPathSchema).optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
 
@@ -178,19 +185,26 @@ function checkBranches(branches: readonly BranchShape[], ctx: z.RefinementCtx): 
   }
 }
 
-/** The branches of a stored plan. */
+/**
+ * The branches of a stored plan. The structure rules (`checkPlanStructure`) are not checked here,
+ * so plans written before them still load; `NewPlanBranchesSchema` checks them on write.
+ */
 export const PlanBranchesSchema = z
   .array(PlanBranchSchema)
   .min(1)
   .max(MAX_PLAN_BRANCHES)
   .superRefine(checkBranches);
 
-/** The branches of an Edit plan request (`PUT /plans/:id`). */
+/** The branches of a new plan (`propose_threads`): stored checks plus the structure rules. */
+export const NewPlanBranchesSchema = PlanBranchesSchema.superRefine(checkPlanStructure);
+
+/** The branches of an Edit plan request (`PUT /plans/:id`), structure rules included. */
 export const PlanBranchesInputSchema = z
   .array(PlanBranchInputSchema)
   .min(1)
   .max(MAX_PLAN_BRANCHES)
-  .superRefine(checkBranches);
+  .superRefine(checkBranches)
+  .superRefine(checkPlanStructure);
 
 const PlanBase = z.object({
   id: z.string().min(1),

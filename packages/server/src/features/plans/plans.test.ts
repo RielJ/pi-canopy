@@ -94,13 +94,16 @@ async function root(booted: Booted, title = "Root"): Promise<string> {
 }
 
 function branch(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
+  const mode = extra.mode ?? "build";
   return {
     key,
     title: `Branch ${key}`,
     brief: `Do ${key}`,
-    mode: "build",
+    mode,
     dependsOn: [],
     tags: [],
+    // Thread-structure FR-P2: build nodes own disjoint paths.
+    ...(mode === "build" ? { owns: [`src/${key}`] } : {}),
     ...extra,
   };
 }
@@ -211,7 +214,9 @@ describe("PUT /plans/:id, discard and restore", () => {
       branch("b2"),
     ]);
     const sent: PlanBranch[] = [
+      // A discuss sub-head: only the HEAD or a discuss node may have children (FR-P1).
       branch("b1", {
+        mode: "discuss",
         parent: { kind: "thread", threadId: rootId, title: "Stale name" },
         skills: ["tdd", "design"],
         runFirst: ["tdd"],
@@ -343,6 +348,37 @@ describe("POST /plans/:id/launch (W12.2)", () => {
       ),
     ).toEqual({ status: 409, code: "plan_launched" });
     expect(projection.threads()).toHaveLength(3);
+  });
+
+  it("nests branches under their parent; a build parent becomes the dependency (thread-structure FR-P1)", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    await seedPlan(booted, rootId, [
+      branch("area", { mode: "discuss" }),
+      branch("api", { parent: { kind: "branch", key: "area" } }),
+      branch("ui", { parent: { kind: "branch", key: "api" } }),
+      branch("docs", { mode: "discuss", parent: { kind: "branch", key: "area" } }),
+    ]);
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(res.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(res.json);
+    if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
+    const [area, api, ui, docs] = plan.branches.map((b) => b.thread?.id);
+    if (area === undefined || api === undefined || ui === undefined || docs === undefined) {
+      throw new Error("a branch has no thread");
+    }
+    const doc = (id: string) => booted.threads.projection().thread(id)?.doc;
+    expect(doc(area)).toMatchObject({ parentId: rootId, dependsOn: [] });
+    expect(doc(api)).toMatchObject({ parentId: area, dependsOn: [] });
+    expect(doc(ui)).toMatchObject({ parentId: api, dependsOn: [api] });
+    expect(doc(docs)).toMatchObject({ parentId: area, dependsOn: [] });
+    // The Discuss sub-head waits on its group; the Build parent is Ready, its child waits on it.
+    expect(plan.branches.map((b) => b.thread?.status.kind)).toEqual([
+      "waiting",
+      "ready",
+      "waiting_on_sibling",
+      "ready",
+    ]);
   });
 
   it("finishes a launch that stopped halfway without duplicating the branch it made", async () => {

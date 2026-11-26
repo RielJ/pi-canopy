@@ -30,7 +30,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import type { SplitRequest } from "@pi-canopy/shared/api/endpoints";
-import { ProposeThreadsArgsSchema } from "@pi-canopy/shared/threads/agent-tools";
+import { SplitThreadsArgsSchema } from "@pi-canopy/shared/threads/agent-tools";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { parseEntryId } from "./branches";
@@ -218,7 +218,7 @@ export function createSplitThreadsTool({
   harness: () => Harness;
   context: Context;
 }): ToolRegistration {
-  const { $schema: _dropped, ...parameters } = z.toJSONSchema(ProposeThreadsArgsSchema, {
+  const { $schema: _dropped, ...parameters } = z.toJSONSchema(SplitThreadsArgsSchema, {
     io: "input",
   });
   return defineTool({
@@ -231,7 +231,7 @@ export function createSplitThreadsTool({
     replay: "safe",
     execute: async (rawArgs, api) => {
       const fail = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
-      const args = ProposeThreadsArgsSchema.safeParse(rawArgs);
+      const args = SplitThreadsArgsSchema.safeParse(rawArgs);
       if (!args.success) return fail(z.prettifyError(args.error));
       const link = await harness().snapshot(SplitWriters, api.conversationId, context);
       const job =

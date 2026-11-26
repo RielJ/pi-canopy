@@ -5,6 +5,7 @@ import {
   PROPOSE_THREADS_RESULT_TEXT,
   ProposePlanResultSchema,
   ProposeThreadsArgsSchema,
+  SplitThreadsArgsSchema,
   SuggestTagsArgsSchema,
   SuggestTagsResultSchema,
   ProposeThreadsResultSchema,
@@ -16,13 +17,29 @@ import {
 const args = {
   threads: [
     { title: "Schema", brief: "Design the schema.", mode: "discuss" },
-    { title: "API", brief: "Build the API.", mode: "build", dependsOnTitles: ["Schema"] },
+    { title: "API", brief: "Build the API.", mode: "build", owns: ["server/api"] },
   ],
 } satisfies ProposeThreadsArgs;
 
 describe("ProposeThreadsArgsSchema", () => {
-  it("parses proposals with and without dependsOnTitles", () => {
+  it("parses proposals", () => {
     expect(ProposeThreadsArgsSchema.parse(args)).toEqual(args);
+  });
+
+  it("refuses dependsOnTitles: order comes from nesting (thread-structure FR-P1)", () => {
+    const withDeps = {
+      threads: [
+        { title: "A", brief: "a", mode: "discuss" },
+        { title: "B", brief: "b", mode: "discuss", dependsOnTitles: ["A"] },
+      ],
+    };
+    expect(ProposeThreadsArgsSchema.safeParse(withDeps).success).toBe(false);
+    expect(SplitThreadsArgsSchema.parse(withDeps)).toEqual(withDeps);
+    expect(
+      SplitThreadsArgsSchema.safeParse({
+        threads: [{ title: "a", brief: "b", mode: "discuss", x: 1 }],
+      }).success,
+    ).toBe(false);
   });
 
   it("trims text", () => {
@@ -77,7 +94,7 @@ describe("ProposeThreadsArgsSchema", () => {
             required: ["title", "brief", "mode"],
             properties: {
               mode: { enum: ["discuss", "build"] },
-              dependsOnTitles: { type: "array" },
+              parent: {},
             },
           },
         },

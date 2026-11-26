@@ -118,6 +118,9 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   waiting: ({ id, thread, graph }) => {
     // Drivers are standalone: a group left on the Improve HEAD from before waits on nothing.
     if (thread.kind === "head" && thread.system === "improve") return null;
+    // A Build node does not wait on its children: they wait on it, and start on its branch when it
+    // is Done (thread-structure FR-P1, FR-R5). Only a HEAD or Discuss node shows Waiting n/m.
+    if (thread.kind !== "head" && thread.mode === "build") return null;
     const group = graph.openForkGroup(id);
     // An empty group (a split that failed or has not proposed yet) waits on nothing: no "waiting 0/0".
     if (group === null || group.total === 0) return null;

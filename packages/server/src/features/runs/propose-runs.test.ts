@@ -86,18 +86,19 @@ function canopyContext(messages: readonly Message[]): string {
 }
 
 describe("propose_threads (FR-15)", () => {
-  it("writes one pending plan with dependsOnTitles as branch keys and creates no thread", async () => {
+  it("writes one pending plan with the node tree and creates no thread", async () => {
     const booted = await boot();
     const rootId = await rootProposing(booted, {
       threads: [
+        { title: "Schema", brief: "Define the table", mode: "discuss", key: "schema" },
         {
           title: "Wire API",
           brief: "Add the route",
           mode: "build",
-          dependsOnTitles: ["Schema"],
+          parent: { kind: "branch", key: "schema" },
           tags: ["API Work"],
+          owns: ["server/api"],
         },
-        { title: "Schema", brief: "Define the table", mode: "discuss" },
       ],
     });
 
@@ -110,51 +111,32 @@ describe("propose_threads (FR-15)", () => {
       threadId: rootId,
       state: "pending",
       branches: [
+        { key: "schema", title: "Schema", mode: "discuss", dependsOn: [], tags: [] },
         {
-          key: "b1",
+          key: "b2",
           title: "Wire API",
           brief: "Add the route",
           mode: "build",
-          dependsOn: [{ kind: "branch", key: "b2" }],
+          parent: { kind: "branch", key: "schema" },
+          dependsOn: [],
           tags: ["api-work"],
+          owns: ["server/api"],
         },
-        { key: "b2", title: "Schema", mode: "discuss", dependsOn: [], tags: [] },
       ],
     });
     expect(toolResultTexts(provider.requests[1]!)[0]).toBe(PROPOSE_THREADS_RESULT_TEXT);
   });
 
-  it("maps a title of the open fork group to a thread dependency", async () => {
+  it("refuses dependsOnTitles: order comes from nesting (thread-structure FR-P1)", async () => {
     const booted = await boot();
-    provider.enqueue(answer("root answer"));
-    const res = await callApi(booted, "POST", "/roots", {
-      requestId: "root",
-      title: "Root",
-      repoPath: repo.path,
-      message: "start",
+    await rootProposing(booted, {
+      threads: [
+        { title: "A", brief: "a", mode: "discuss" },
+        { title: "B", brief: "b", mode: "discuss", dependsOnTitles: ["A"] },
+      ],
     });
-    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
-    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
-    await waitIdle(booted, rootId);
-    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
-      requestId: "fork-existing",
-      title: "Existing",
-    });
-    const existingId = CreatedThreadResponseSchema.parse(fork.json).threadId;
-
-    provider.enqueue(
-      callTools(
-        toolCall(PROPOSE_THREADS_TOOL_NAME, {
-          threads: [{ title: "Next", brief: "n", mode: "discuss", dependsOnTitles: ["Existing"] }],
-        }),
-      ),
-      answer("proposed"),
-    );
-    await callApi(booted, "POST", `/threads/${rootId}/messages`, { requestId: "m", text: "go" });
-    await vi.waitFor(() => expect(provider.requests).toHaveLength(3));
-    await waitIdle(booted, rootId);
-    const [plan] = booted.threads.plans().list(rootId);
-    expect(plan?.branches[0]?.dependsOn).toEqual([{ kind: "thread", threadId: existingId }]);
+    expect(toolResultTexts(provider.requests[1]!)[0]).toContain("dependsOnTitles");
+    expect(booted.threads.plans().all()).toEqual([]);
   });
 
   it("stores a thread parent's title in the plan (F48)", async () => {
@@ -182,7 +164,8 @@ describe("propose_threads (FR-15)", () => {
             {
               title: "Under",
               brief: "u",
-              mode: "discuss",
+              mode: "build",
+              owns: ["under"],
               parent: { kind: "thread", threadId: existingId },
             },
           ],
@@ -216,19 +199,6 @@ describe("propose_threads (FR-15)", () => {
     const parsed = ProposePlanResultSchema.parse(details[0]);
     expect(parsed.branches).toEqual([{ key: "b1", title: "Only" }]);
     expect(booted.threads.plans().get(parsed.planId)?.threadId).toBe(rootId);
-  });
-
-  it("an unknown dependsOnTitle is a tool error and writes no plan", async () => {
-    const booted = await boot();
-    const rootId = await rootProposing(booted, {
-      threads: [
-        { title: "A", brief: "a", mode: "discuss" },
-        { title: "B", brief: "b", mode: "discuss", dependsOnTitles: ["Nope"] },
-      ],
-    });
-    expect(toolResultTexts(provider.requests[1]!)[0]).toBe('"B": no sibling has the title "Nope"');
-    expect(booted.threads.projection().forkGroups(rootId)).toEqual([]);
-    expect(booted.threads.plans().all()).toEqual([]);
   });
 });
 

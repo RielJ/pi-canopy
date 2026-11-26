@@ -85,15 +85,27 @@ describe("PlanEditor", () => {
     await userEvent.type(first.getByLabelText("Title"), "Schema only");
     await userEvent.click(first.getByRole("radio", { name: "Build" }));
     await userEvent.type(first.getByLabelText("Tags"), ", Db");
-    await userEvent.click(first.getByRole("checkbox", { name: "#c3d4 Docs pass" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const branch = saved()?.branches[0];
     expect(branch).toMatchObject({ title: "Schema only", mode: "build" });
     expect(branch?.tags).toContain("db");
-    expect(branch?.dependsOn).toContainEqual(
-      expect.objectContaining({ kind: "thread", threadId: "thread-3" }),
-    );
+  });
+
+  it("FR-P6: lists only a branch's stored dependencies, which can be unticked but not added", async () => {
+    const { onClose, saved } = setup();
+    expect(within(branchSet(1)).queryByRole("group", { name: "Starts after" })).toBeNull();
+    const third = within(branchSet(3));
+    expect(third.getAllByRole("checkbox")).toHaveLength(2);
+    expect(third.queryByRole("checkbox", { name: "#c3d4 Docs pass" })).toBeNull();
+    await userEvent.click(third.getByRole("checkbox", { name: "#a1b2 Auth refactor" }));
+    // Unticked, it stays listed so it can be ticked back before saving.
+    expect(third.getByRole("checkbox", { name: "#a1b2 Auth refactor" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved()?.branches[2]?.dependsOn).toEqual([
+      expect.objectContaining({ kind: "branch", key: "b1" }),
+    ]);
   });
 
   it("adds and removes branches, dropping dependencies on a removed one", async () => {
@@ -127,6 +139,8 @@ describe("PlanEditor", () => {
       planBranch({
         key: "b1",
         title: "Under a thread",
+        // A discuss sub-head: only the HEAD or a discuss node may have children (FR-P1).
+        mode: "discuss",
         parent: { kind: "thread", threadId: "thread-2", title: "Auth refactor" },
         skills: ["tdd", "design"],
         runFirst: ["tdd"],

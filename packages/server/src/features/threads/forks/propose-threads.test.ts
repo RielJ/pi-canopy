@@ -1,8 +1,14 @@
-import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
+import type { ProposedThread, SplitThread } from "@pi-canopy/shared/threads/agent-tools";
 import { describe, expect, it } from "vitest";
-import { planProposal, proposalBranches, withParentTitles } from "./propose-threads";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import {
+  planProposal,
+  proposalBranches,
+  threadParentProblem,
+  withParentTitles,
+} from "./propose-threads";
 
-function proposed(title: string, dependsOnTitles?: string[]): ProposedThread {
+function proposed(title: string, dependsOnTitles?: string[]): SplitThread {
   return {
     title,
     brief: `brief ${title}`,
@@ -22,7 +28,6 @@ describe("withParentTitles (F48)", () => {
         proposed("E"),
         { ...proposed("F"), parent: { kind: "thread", threadId: "untitled" } },
       ],
-      siblings: [],
     });
     if (!built.ok) throw new Error(built.message);
     const titles = new Map([
@@ -116,59 +121,46 @@ describe("planProposal (FR-15)", () => {
 });
 
 describe("proposalBranches (FR-15, W12)", () => {
-  it("keys branches in call order and splits dependencies into branch and thread kinds", () => {
-    const result = proposalBranches({
-      threads: [proposed("A", ["Sib"]), proposed("B", ["A", "Sib"])],
-      siblings: [{ id: "7", title: "Sib", dependsOn: [] }],
-    });
+  it("keys branches in call order with no sibling dependencies (thread-structure FR-P1)", () => {
+    const result = proposalBranches({ threads: [proposed("A"), proposed("B")] });
     expect(result).toMatchObject({
       ok: true,
       branches: [
-        { key: "b1", title: "A", dependsOn: [{ kind: "thread", threadId: "7" }], tags: [] },
-        {
-          key: "b2",
-          dependsOn: [
-            { kind: "branch", key: "b1" },
-            { kind: "thread", threadId: "7" },
-          ],
-        },
+        { key: "b1", title: "A", dependsOn: [], tags: [] },
+        { key: "b2", title: "B", dependsOn: [] },
       ],
     });
   });
 
-  it("rejects unknown titles and cycles inside the call", () => {
-    expect(proposalBranches({ threads: [proposed("A", ["Nope"])], siblings: [] })).toEqual({
-      ok: false,
-      message: '"A": no sibling has the title "Nope"',
-    });
-    const cycle = proposalBranches({
-      threads: [proposed("A", ["B"]), proposed("B", ["C"]), proposed("C", ["A"])],
-      siblings: [],
-    });
-    expect(cycle.ok).toBe(false);
-  });
-
-  it("keeps a tree node's key, parent, skills, runFirst and extensions (FR-I4)", () => {
+  it("keeps a tree node's key, parent, skills, runFirst, extensions and owns (FR-I4)", () => {
     const result = proposalBranches({
       threads: [
-        { ...proposed("API"), key: "api", skills: ["tdd"], runFirst: ["tdd"] },
         {
-          ...proposed("UI", ["API"]),
+          ...proposed("API"),
+          mode: "build",
+          owns: ["server/api"],
+          key: "api",
+          skills: ["tdd"],
+          runFirst: ["tdd"],
+        },
+        {
+          ...proposed("UI"),
+          mode: "build",
+          owns: ["web/ui"],
           key: "ui",
           parent: { kind: "branch", key: "api" },
           extensions: ["global:lint"],
         },
       ],
-      siblings: [],
     });
     expect(result).toMatchObject({
       ok: true,
       branches: [
-        { key: "api", skills: ["tdd"], runFirst: ["tdd"] },
+        { key: "api", skills: ["tdd"], runFirst: ["tdd"], owns: ["server/api"] },
         {
           key: "ui",
           parent: { kind: "branch", key: "api" },
-          dependsOn: [{ kind: "branch", key: "api" }],
+          dependsOn: [],
           extensions: ["global:lint"],
         },
       ],
@@ -178,7 +170,6 @@ describe("proposalBranches (FR-15, W12)", () => {
   it("names the node with an unknown parent key or a stray runFirst skill", () => {
     const parent = proposalBranches({
       threads: [{ ...proposed("UI"), parent: { kind: "branch", key: "nope" } }],
-      siblings: [],
     });
     expect(parent).toEqual({
       ok: false,
@@ -186,11 +177,60 @@ describe("proposalBranches (FR-15, W12)", () => {
     });
     const runFirst = proposalBranches({
       threads: [{ ...proposed("API"), runFirst: ["tdd"] }],
-      siblings: [],
     });
     expect(runFirst).toEqual({
       ok: false,
       message: '"API": runFirst skill "tdd" is not in skills',
     });
+  });
+});
+
+describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
+  // HEAD → area (discuss) → job (build) → job2 (build) → job3 (build).
+  const docs: Record<string, Pick<ThreadDoc, "kind" | "mode" | "parentId" | "title">> = {
+    head: { kind: "head", mode: "discuss", parentId: null, title: "Feature" },
+    area: { kind: "side_quest", mode: "discuss", parentId: "head", title: "Area" },
+    job: { kind: "side_quest", mode: "build", parentId: "area", title: "Job" },
+    job2: { kind: "side_quest", mode: "build", parentId: "job", title: "Job 2" },
+    job3: { kind: "side_quest", mode: "build", parentId: "job2", title: "Job 3" },
+  };
+  const projection = {
+    thread: (id: string) => {
+      const doc = docs[id];
+      return doc === undefined ? undefined : { doc };
+    },
+  };
+  const node = (title: string, threadId: string, mode: "build" | "discuss" = "build") => {
+    const thread: ProposedThread = {
+      ...proposed(title),
+      mode,
+      parent: { kind: "thread", threadId },
+    };
+    return mode === "build" ? { ...thread, owns: [title.toLowerCase()] } : thread;
+  };
+  const problem = (threads: ProposedThread[]) => {
+    const built = proposalBranches({ threads });
+    if (!built.ok) throw new Error(built.message);
+    return threadParentProblem({ branches: built.branches, projection });
+  };
+
+  it("accepts the HEAD, a discuss sub-head and a build thread as build parents", () => {
+    expect(problem([node("A", "head"), node("B", "area"), node("C", "job")])).toBeNull();
+  });
+
+  it("rejects a discuss node under a build thread, naming the node and the thread", () => {
+    expect(problem([node("A", "job", "discuss")])).toContain(
+      '"A": discuss node "A" sits under build thread "Job"',
+    );
+  });
+
+  it("rejects a discuss node under a discuss sub-head", () => {
+    expect(problem([node("A", "area", "discuss")])).toContain(
+      'discuss node "A" sits under discuss thread "Area"',
+    );
+  });
+
+  it("rejects a 4th build node in a row", () => {
+    expect(problem([node("A", "job3")])).toContain('"A" is build node 4 in a row');
   });
 });

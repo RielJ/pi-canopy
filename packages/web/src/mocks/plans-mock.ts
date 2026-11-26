@@ -10,12 +10,15 @@ import { type AnyHandler } from "msw";
 import { mockError, mockRoute } from "./mock-route";
 
 export function planBranch(overrides: Partial<PlanBranchView> & { key: string }): PlanBranchView {
+  const mode = overrides.mode ?? "build";
   return {
     title: `Branch ${overrides.key}`,
     brief: "Do the work and report back.",
-    mode: "build",
+    mode,
     dependsOn: [],
     tags: [],
+    // Thread-structure FR-P2: a build node owns paths, disjoint from its parallel siblings.
+    ...(mode === "build" ? { owns: [`packages/${overrides.key}`] } : {}),
     ...overrides,
   };
 }
