@@ -2,6 +2,7 @@
  * Install routes on a real server: with fake installers (target, global check, expiry, queue,
  * errors), then with the real skill installer over a local git repo.
  */
+import type { SkillMode } from "@pi-canopy/shared/projects/settings";
 import { execFileSync } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,7 +32,7 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-type SwitchCall = { scope: string; name: string; enabled: boolean | undefined };
+type SwitchCall = { scope: string; name: string; mode: SkillMode | undefined };
 
 function fakeSkills(overrides: Partial<SkillInstaller> = {}): SkillInstaller & {
   disposed: string[];
@@ -113,8 +114,8 @@ async function boot(
         homeDir: join(dir, "home"),
         projectPath: (id) => projects.get(id),
         switches: {
-          setSkill: ({ target, name, enabled }) =>
-            void switches.push({ scope: target.scope, name, enabled }),
+          setSkill: ({ target, name, mode }) =>
+            void switches.push({ scope: target.scope, name, mode }),
           setExtension: ({ target, id, enabled }) => {
             if (enabled === undefined) extensions.delete(key(target.scope, id));
             else extensions.set(key(target.scope, id), enabled);
@@ -188,7 +189,7 @@ describe("install routes", () => {
       ],
       toolsNeedRestart: false,
     });
-    expect(switches).toEqual([{ scope: "project", name: "alpha", enabled: false }]);
+    expect(switches).toEqual([{ scope: "project", name: "alpha", mode: "manual" }]);
     expect(skills.disposed).toEqual([res.json.previewId]);
     // The preview is used up.
     const again = await post("/installs", {
@@ -302,8 +303,8 @@ describe("install routes", () => {
     expect(res.json.error.outputTail).toHaveLength(40);
     expect(res.json.error.outputTail[39]).toBe("line 59");
     expect(switches).toEqual([
-      { scope: "project", name: "alpha", enabled: false },
-      { scope: "project", name: "alpha", enabled: undefined },
+      { scope: "project", name: "alpha", mode: "manual" },
+      { scope: "project", name: "alpha", mode: undefined },
     ]);
   });
 
@@ -359,7 +360,7 @@ describe("install routes", () => {
       target: project,
     });
     expect(res).toEqual({ status: 200, json: { toolsNeedRestart: false } });
-    expect(switches).toEqual([{ scope: "project", name: "alpha", enabled: undefined }]);
+    expect(switches).toEqual([{ scope: "project", name: "alpha", mode: undefined }]);
     expect(forgotten).toEqual(["alpha"]);
   });
 
@@ -554,8 +555,8 @@ describe("install routes with the skill installer", () => {
     expect(installed.status).toBe(200);
     expect((await readdir(skillsDir)).sort()).toEqual(["alpha", "beta-two"]);
     expect(switches).toEqual([
-      { scope: "project", name: "alpha", enabled: false },
-      { scope: "project", name: "beta-two", enabled: false },
+      { scope: "project", name: "alpha", mode: "manual" },
+      { scope: "project", name: "beta-two", mode: "manual" },
     ]);
     // The staging folder is gone once the install used it.
     expect(await readdir(join(dir, "staging"))).toEqual([]);
@@ -638,7 +639,7 @@ describe("install routes with the skill installer", () => {
     });
     expect(removed).toEqual({ status: 200, json: { toolsNeedRestart: false } });
     expect(await readdir(skillsDir)).toEqual([]);
-    expect(switches.at(-1)).toEqual({ scope: "project", name: "alpha", enabled: undefined });
+    expect(switches.at(-1)).toEqual({ scope: "project", name: "alpha", mode: undefined });
     expect(forgotten).toEqual(["alpha"]);
   });
 

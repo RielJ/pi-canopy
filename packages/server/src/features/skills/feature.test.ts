@@ -57,18 +57,18 @@ describe("listSkills route", () => {
       homeDir: home,
       projectById: (id) => projects.get(id),
       switches: (projectId): SkillSwitches =>
-        projectId === "p1" ? { skills: { tdd: false, gone: true } } : NO_SWITCHES,
+        projectId === "p1" ? { skills: { tdd: "off", gone: "auto" } } : NO_SWITCHES,
     });
     server = await bootTestServer({ dir, features: [modelsFeature, skills] });
 
     const first = ListSkillsResponseSchema.parse((await get("/projects/p1/skills")).json);
     // Order inside one directory is the filesystem's; compare the global rows by name.
-    const rows = first.skills.map((s) => [s.name, s.scope, s.enabled, s.missing]);
+    const rows = first.skills.map((s) => [s.name, s.scope, s.mode, s.missing]);
     expect(rows.slice(0, 2).toSorted()).toEqual([
-      ["gone", "global", true, false],
-      ["tdd", "global", false, false],
+      ["gone", "global", "auto", false],
+      ["tdd", "global", "off", false],
     ]);
-    expect(rows[2]).toEqual(["local", "project", true, false]);
+    expect(rows[2]).toEqual(["local", "project", "manual", false]);
     expect(first.duplicates).toEqual([
       { name: "local", path: dup, scope: "project", keptPath: kept },
     ]);
@@ -80,7 +80,7 @@ describe("listSkills route", () => {
       description: "Leaves",
       path: gone,
       scope: "global",
-      enabled: true,
+      mode: "auto",
       missing: true,
       installedBy: "local",
     });
@@ -94,7 +94,7 @@ describe("listSkills route", () => {
       createSkillsFeature({
         homeDir: home,
         projectById: (id) => projects.get(id),
-        switches: (): SkillSwitches => ({ skills: { gone: true } }),
+        switches: (): SkillSwitches => ({ skills: { gone: "auto" } }),
       });
     server = await bootTestServer({ dir, features: [modelsFeature, feature()] });
     const first = ListSkillsResponseSchema.parse((await get("/projects/p1/skills")).json);
@@ -111,7 +111,7 @@ describe("listSkills route", () => {
         description: "Leaves",
         path: gone,
         scope: "global",
-        enabled: true,
+        mode: "auto",
         missing: true,
         installedBy: "local",
       },

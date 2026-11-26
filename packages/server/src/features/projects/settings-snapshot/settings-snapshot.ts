@@ -15,6 +15,7 @@ import {
   type GlobalSettings,
   GlobalSettingsSchema,
   type ProjectSettings,
+  type SkillMode,
 } from "@pi-canopy/shared/projects/settings";
 import type { Logger } from "pino";
 import type { BuildLimits } from "@/features/build/queue";
@@ -29,8 +30,8 @@ export type SettingsSource = {
   projectSettings(id: string): Promise<ProjectSettings | undefined>;
 };
 
-/** Effective on/off switches for one project, keyed by skill name (the skills feature's shape). */
-export type SkillSwitchMap = { readonly skills: Readonly<Record<string, boolean>> };
+/** Effective skill modes for one project, keyed by skill name (the skills feature's shape). */
+export type SkillSwitchMap = { readonly skills: Readonly<Record<string, SkillMode>> };
 
 /** The synchronous readers. Each returns the last completed load. */
 export type SettingsReader = {
@@ -38,7 +39,7 @@ export type SettingsReader = {
   defaultModel(projectId: string | undefined): ModelRef | undefined;
   /** The global build cap and each project's own `buildLimit`. */
   buildLimits(): BuildLimits;
-  /** The project's skill switches over the global ones. */
+  /** The project's skill modes over the global ones. */
   skillSwitches(projectId: string | undefined): SkillSwitchMap;
 };
 

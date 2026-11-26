@@ -81,7 +81,6 @@ export function ExtensionsSection({
             <SwitchRow
               key={extension.id}
               name={extension.id}
-              kind="extensions"
               path={extension.path}
               badges={
                 <>
@@ -102,7 +101,7 @@ export function ExtensionsSection({
                 </>
               }
               actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
-              state={switchState({ kind: "extensions", name: extension.id, global, project })}
+              state={switchState({ name: extension.id, global, project })}
               onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
               onReset={
                 project === undefined

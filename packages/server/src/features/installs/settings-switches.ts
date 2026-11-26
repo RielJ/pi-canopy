@@ -1,13 +1,13 @@
 /**
  * The installs feature's {@link InstallSwitches} over the projects service: a project target reads
  * and writes that project's `settings.skills` / `settings.extensions`, a global target the global
- * settings. `enabled: undefined` deletes the key, so the item's default applies again.
+ * settings. A value of `undefined` deletes the key, so the item's default applies again.
  */
 import type { InstallTarget } from "@pi-canopy/shared/installs/install";
 import type {
   GlobalSettings,
   ProjectSettings,
-  Switches,
+  SkillMode,
 } from "@pi-canopy/shared/projects/settings";
 import type { ProjectResult } from "@/features/projects/project-service";
 import type { InstallSwitches } from "./feature";
@@ -23,52 +23,63 @@ export type SwitchSettings = {
   putGlobalSettings(settings: GlobalSettings): Promise<unknown>;
 };
 
-type SwitchKind = "skills" | "extensions";
+type Levels = Pick<GlobalSettings, "skills" | "extensions">;
 
-function withSwitch(switches: Switches, key: string, enabled: boolean | undefined): Switches {
-  const { [key]: _old, ...rest } = switches;
-  return enabled === undefined ? rest : { ...rest, [key]: enabled };
+/** `values` with `key` set to `value`, or removed when `value` is undefined. */
+function withValue<V>(
+  values: Readonly<Record<string, V>>,
+  key: string,
+  value: V | undefined,
+): Record<string, V> {
+  const { [key]: _old, ...rest } = values;
+  return value === undefined ? rest : { ...rest, [key]: value };
 }
+
+/** `settings` with one skill mode or extension switch written. */
+function withSwitch<S extends Levels>(settings: S, change: Change): S {
+  return change.kind === "skills"
+    ? { ...settings, skills: withValue(settings.skills, change.key, change.value) }
+    : { ...settings, extensions: withValue(settings.extensions, change.key, change.value) };
+}
+
+type Change =
+  | { readonly kind: "skills"; readonly key: string; readonly value: SkillMode | undefined }
+  | { readonly kind: "extensions"; readonly key: string; readonly value: boolean | undefined };
 
 /** `service` is a thunk: the projects service exists only after the projects feature's `routes`. */
 export function settingsSwitches(service: () => SwitchSettings): InstallSwitches {
-  async function read(target: InstallTarget, kind: SwitchKind): Promise<Switches> {
-    if (target.scope === "global") return (await service().globalSettings())[kind];
+  async function levels(target: InstallTarget): Promise<Levels> {
+    if (target.scope === "global") return service().globalSettings();
     const settings = await service().projectSettings(target.projectId);
     if (settings === undefined) throw new Error(`No such project: ${target.projectId}`);
-    return settings[kind];
+    return settings;
   }
 
-  async function write(input: {
-    target: InstallTarget;
-    kind: SwitchKind;
-    key: string;
-    enabled: boolean | undefined;
-  }): Promise<void> {
-    const { target, kind, key, enabled } = input;
+  async function write(target: InstallTarget, change: Change): Promise<void> {
+    const current = (settings: Levels) => settings[change.kind][change.key];
     if (target.scope === "global") {
       const settings = await service().globalSettings();
-      if (settings[kind][key] === enabled) return;
-      await service().putGlobalSettings({
-        ...settings,
-        [kind]: withSwitch(settings[kind], key, enabled),
-      });
+      if (current(settings) === change.value) return;
+      await service().putGlobalSettings(withSwitch(settings, change));
       return;
     }
     const settings = await service().projectSettings(target.projectId);
     if (settings === undefined) throw new Error(`No such project: ${target.projectId}`);
-    if (settings[kind][key] === enabled) return;
-    const result = await service().putProjectSettings(target.projectId, {
-      ...settings,
-      [kind]: withSwitch(settings[kind], key, enabled),
-    });
+    if (current(settings) === change.value) return;
+    const result = await service().putProjectSettings(
+      target.projectId,
+      withSwitch(settings, change),
+    );
     if (result.kind !== "ok") throw new Error(result.message);
   }
 
   return {
-    setSkill: ({ target, name, enabled }) => write({ target, kind: "skills", key: name, enabled }),
+    setSkill: ({ target, name, mode }) => write(target, { kind: "skills", key: name, value: mode }),
     setExtension: ({ target, id, enabled }) =>
-      write({ target, kind: "extensions", key: id, enabled }),
-    getExtension: async ({ target, id }) => (await read(target, "extensions"))[id],
+      write(target, { kind: "extensions", key: id, value: enabled }),
+    getExtension: async ({ target, id }) => {
+      const settings = await levels(target);
+      return settings.extensions[id];
+    },
   };
 }

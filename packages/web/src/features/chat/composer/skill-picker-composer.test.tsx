@@ -26,7 +26,7 @@ function renderComposer() {
   const settings = createSettingsMockState();
   const shop = settings.projectSettings.get("p-ship");
   if (shop === undefined) throw new Error("no p-ship in the settings mock");
-  settings.projectSettings.set("p-ship", { ...shop, skills: { design: false } });
+  settings.projectSettings.set("p-ship", { ...shop, skills: { design: "off" } });
   const mock = createMockApi({ signedIn: true, settings });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });

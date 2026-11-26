@@ -1,7 +1,7 @@
 /**
  * The skills system prompt sections:
- * - `skills` (loop factory FR-S3): the thread's enabled skills (name, description, absolute
- *   `SKILL.md` path) in pi's own format, `formatSkillsForPrompt` from
+ * - `skills` (loop factory FR-S3): the thread's `auto` skills (name, description, absolute
+ *   `SKILL.md` path); a `manual` skill loads only as a pick or a `/skill:` ref in pi's own format, `formatSkillsForPrompt` from
  *   `@earendil-works/pi-coding-agent` 1.6.0 (`dist/core/skills.js:281`). The agent reads a skill
  *   with its read tool when the task matches.
  * - `thread_skills` (FR-S4): the skills the thread picked, inlined up to the budget
@@ -32,7 +32,7 @@ import {
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-snapshots";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import { type CatalogSkill, loadable, type SkillCatalog } from "./catalog";
+import { autoSkills, type CatalogSkill, loadable, type SkillCatalog } from "./catalog";
 import { expandSkillRefs, skillRefs, userMessageText } from "./skill-refs";
 import {
   type ReadSkillFile,
@@ -112,7 +112,7 @@ export function createSkillsExtension({
         ? undefined
         : renderThreadSkills(doc.skills, catalog.enabled, readSkillFile);
     return {
-      skills: renderSkillsSection(catalog.enabled.skills),
+      skills: renderSkillsSection(autoSkills(catalog.enabled.skills)),
       threadSkills: picked?.text,
       enabled: catalog.enabled,
       refBlocks: new Map(),

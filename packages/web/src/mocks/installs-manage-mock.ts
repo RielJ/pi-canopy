@@ -17,7 +17,7 @@ const AGENT = `${HOME}/.pi/agent`;
 const REPO = `${HOME}/code/pi-canopy`;
 
 /** Canopy-installed skills for the manage rows: project, global, and one bundled in a package. */
-export const MANAGED_SKILLS: Omit<SkillView, "enabled">[] = [
+export const MANAGED_SKILLS: Omit<SkillView, "mode">[] = [
   {
     name: "commit-style",
     description: "Write Conventional Commits with a package scope and a Slice trailer.",

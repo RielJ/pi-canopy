@@ -128,14 +128,14 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
   it("defaults to on, applies a switch, and shows a removed skill as missing", async () => {
     const gone = await writeSkill({ dir: piGlobal(), folder: "gone", description: "Gone soon" });
     await writeSkill({ dir: piGlobal(), folder: "kept", description: "Kept" });
-    const switches = { skills: { gone: true, kept: false, "never-seen": true } };
+    const switches = { skills: { gone: "auto", kept: "off", "never-seen": "auto" } } as const;
 
     const first = detect();
     const lastSeen = new Map(first.skills.map((skill) => [skill.name, skill]));
     const catalog = applySwitches(first, switches);
-    expect(catalog.skills.map((skill) => [skill.name, skill.enabled])).toEqual([
-      ["gone", true],
-      ["kept", false],
+    expect(catalog.skills.map((skill) => [skill.name, skill.mode, skill.enabled])).toEqual([
+      ["gone", "auto", true],
+      ["kept", "off", false],
     ]);
 
     await rm(join(piGlobal(), "gone"), { recursive: true });
@@ -147,7 +147,7 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
         description: "Kept",
         path: join(piGlobal(), "kept", "SKILL.md"),
         scope: "global",
-        enabled: false,
+        mode: "off",
         missing: false,
         installedBy: "local",
       },
@@ -156,17 +156,17 @@ describe("switches and missing skills (FR-S2, FR-S7)", () => {
         description: "Gone soon",
         path: gone,
         scope: "global",
-        enabled: true,
+        mode: "auto",
         missing: true,
         installedBy: "local",
       },
     ]);
   });
 
-  it("turns on a skill with no switch", async () => {
+  it("makes a skill with no mode manual: it can load, but is not auto", async () => {
     await writeSkill({ dir: piGlobal(), folder: "fresh", description: "New" });
     const catalog = applySwitches(detect(), { skills: {} });
-    expect(catalog.skills[0]?.enabled).toBe(true);
+    expect(catalog.skills.map((s) => [s.mode, s.enabled])).toEqual([["manual", true]]);
   });
 });
 
@@ -182,7 +182,7 @@ describe("package skills and install badges (install FR-16, FR-24, FR-34)", () =
   const projectPi = () => join(project, ".pi");
   const agentDir = () => join(home, ".pi", "agent");
 
-  it("lists a package's skill tagged with its package, off until switched on (AC-7)", async () => {
+  it("lists a package's skill tagged with its package, manual until set to Auto (AC-7)", async () => {
     const globalSkill = await writePackage(agentDir(), "pi-tools", "lint-fix");
     const projectSkill = await writePackage(projectPi(), "pi-team", "team-style");
     await writeFile(
@@ -215,7 +215,7 @@ describe("package skills and install badges (install FR-16, FR-24, FR-34)", () =
         description: "lint-fix skill",
         path: globalSkill,
         scope: "global",
-        enabled: false,
+        mode: "manual",
         missing: false,
         installedBy: "local",
         fromPackage: "npm:pi-tools",
@@ -225,16 +225,16 @@ describe("package skills and install badges (install FR-16, FR-24, FR-34)", () =
         description: "team-style skill",
         path: projectSkill,
         scope: "project",
-        enabled: false,
+        mode: "manual",
         missing: false,
         installedBy: "canopy",
         fromPackage: "npm:pi-team",
       },
     ]);
-    const on = applySwitches(detection, { skills: { "lint-fix": true } });
-    expect(on.skills.map((skill) => [skill.name, skill.enabled])).toEqual([
-      ["lint-fix", true],
-      ["team-style", false],
+    const on = applySwitches(detection, { skills: { "lint-fix": "auto" } });
+    expect(on.skills.map((skill) => [skill.name, skill.mode])).toEqual([
+      ["lint-fix", "auto"],
+      ["team-style", "manual"],
     ]);
     // Detection never writes pi's settings.
     expect(await readFile(join(projectPi(), "settings.json"), "utf8")).toBe(projectSettings);

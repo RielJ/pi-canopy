@@ -13,17 +13,37 @@ import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "./proje
 export const DEFAULT_BUILD_CAP = 2;
 /** Waves a driver launches before auto-wake stops (FR-I10). */
 export const DEFAULT_DRIVER_WAVE_CAP = 5;
-/** A skill with no switch at any level is on (FR-S2). */
-export const DEFAULT_SKILL_ENABLED = true;
+/**
+ * How the agent gets a skill (FR-S2):
+ * - `auto`: listed in the thread's skills catalog, so the agent loads it when the task matches.
+ * - `manual`: left out of the catalog; it loads only when picked with `/` or named as
+ *   `/skill:name`. pi's `disable-model-invocation`, chosen per project.
+ * - `off`: never loads.
+ */
+export const SkillModeSchema = z.enum(["off", "manual", "auto"]);
+export type SkillMode = z.infer<typeof SkillModeSchema>;
+
+/** A skill with no mode at any level is manual, so the catalog holds only skills chosen for it. */
+export const DEFAULT_SKILL_MODE: SkillMode = "manual";
 /** An extension with no switch at any level is off (FR-E2). */
 export const DEFAULT_EXTENSION_ENABLED = false;
 
 /**
- * On/off switches keyed by skill name or extension id. A missing key means "not set here": the
- * next level decides, then the default (`DEFAULT_SKILL_ENABLED`, `DEFAULT_EXTENSION_ENABLED`).
+ * On/off switches keyed by extension id. A missing key means "not set here": the next level
+ * decides, then the default (`DEFAULT_EXTENSION_ENABLED`). Skills use `SkillModesSchema`.
  */
 export const SwitchesSchema = z.record(z.string().min(1), z.boolean());
 export type Switches = z.infer<typeof SwitchesSchema>;
+
+/**
+ * Skill modes keyed by skill name. A boolean is a switch written before modes existed: `true`
+ * reads as `auto` (it was in the catalog), `false` as `off`. Writes store modes only.
+ */
+export const SkillModesSchema = z.record(
+  z.string().min(1),
+  z.union([SkillModeSchema, z.boolean().transform((on): SkillMode => (on ? "auto" : "off"))]),
+);
+export type SkillModes = z.output<typeof SkillModesSchema>;
 
 /** Global settings (FR-P9). Parse an empty object to get the defaults. */
 export const GlobalSettingsSchema = z.object({
@@ -33,7 +53,7 @@ export const GlobalSettingsSchema = z.object({
   defaultModel: ModelRefSchema.optional(),
   /** Mode of a new root's HEAD when the request names none. */
   defaultMode: ThreadModeSchema.default("discuss"),
-  skills: SwitchesSchema.default({}),
+  skills: SkillModesSchema.default({}),
   extensions: SwitchesSchema.default({}),
   /** Folders the browser and autocomplete may list (FR-P10). Absent: the user's home directory. */
   browseRoots: z.array(AbsolutePathSchema).optional(),
@@ -51,7 +71,7 @@ export const ProjectSettingsSchema = z.object({
   defaultMode: ThreadModeSchema.optional(),
   /** A lower build limit for this project. Capped by the global `buildCap` (`effectiveBuildLimit`). */
   buildLimit: z.int().min(1).optional(),
-  skills: SwitchesSchema.default({}),
+  skills: SkillModesSchema.default({}),
   extensions: SwitchesSchema.default({}),
   driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
 });
@@ -64,9 +84,21 @@ type SwitchLevels = {
   project?: Pick<ProjectSettings, "skills" | "extensions"> | undefined;
 };
 
-/** Whether skill `name` is on: the project switch, else the global switch, else on (FR-S2). */
-export function isSkillEnabled({ name, global, project }: SwitchLevels): boolean {
-  return project?.skills[name] ?? global.skills[name] ?? DEFAULT_SKILL_ENABLED;
+type SkillLevels = {
+  name: string;
+  global: { readonly skills: Readonly<SkillModes> };
+  /** Absent: no project level (global Settings tab). */
+  project?: { readonly skills: Readonly<SkillModes> } | undefined;
+};
+
+/** Skill `name`'s mode: the project's, else the global one, else manual (FR-S2). */
+export function skillMode({ name, global, project }: SkillLevels): SkillMode {
+  return project?.skills[name] ?? global.skills[name] ?? DEFAULT_SKILL_MODE;
+}
+
+/** Whether skill `name` can load at all: its mode is not `off`. */
+export function isSkillEnabled(levels: SkillLevels): boolean {
+  return skillMode(levels) !== "off";
 }
 
 /** Whether extension `id` is on: the project switch, else the global switch, else off (FR-E2). */

@@ -168,7 +168,7 @@ describe("settings defaults (FR-P8, FR-P9, FR-S2, FR-E2)", () => {
     expect(settings.defaultMode).toBeUndefined();
   });
 
-  it("turns a skill on and an extension off when no level sets it", () => {
+  it("makes a skill loadable (manual) and an extension off when no level sets it", () => {
     expect(isSkillEnabled({ name: "tdd", global: globalSettings, project: settings })).toBe(true);
     expect(isExtensionEnabled({ name: "e1", global: globalSettings, project: settings })).toBe(
       false,
@@ -177,10 +177,10 @@ describe("settings defaults (FR-P8, FR-P9, FR-S2, FR-E2)", () => {
   });
 
   it("lets the project switch override the global one", () => {
-    const global = { skills: { tdd: false }, extensions: { e1: true } };
+    const global = { skills: { tdd: "off" as const }, extensions: { e1: true } };
     expect(isSkillEnabled({ name: "tdd", global })).toBe(false);
     expect(isExtensionEnabled({ name: "e1", global })).toBe(true);
-    const project = { skills: { tdd: true }, extensions: { e1: false } };
+    const project = { skills: { tdd: "manual" as const }, extensions: { e1: false } };
     expect(isSkillEnabled({ name: "tdd", global, project })).toBe(true);
     expect(isExtensionEnabled({ name: "e1", global, project })).toBe(false);
   });

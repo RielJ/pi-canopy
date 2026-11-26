@@ -4,7 +4,7 @@ import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/proj
 import {
   GlobalSettingsSchema,
   isExtensionEnabled,
-  isSkillEnabled,
+  skillMode,
   ProjectSettingsSchema,
   type GlobalSettings,
   type ProjectSettings,
@@ -32,8 +32,8 @@ export interface SettingsMockState {
   folders: Map<string, MockFolder>;
   /** Threads that block Remove, per project id (FR-P6). */
   liveThreads: Map<string, LiveThreadRef[]>;
-  /** Detected skills (FR-S1). `enabled` is worked out per project from the settings. */
-  skills: Omit<SkillView, "enabled">[];
+  /** Detected skills (FR-S1). `mode` is worked out per project from the settings. */
+  skills: Omit<SkillView, "mode">[];
   /** Ignored same-name skills (FR-S1). */
   duplicates: DuplicateSkill[];
   /** Detected extensions (FR-E1). `enabled` is worked out per project from the settings. */
@@ -392,7 +392,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       const settings = state.projectSettings.get(project.id);
       const skills: SkillView[] = state.skills.map((skill) => ({
         ...skill,
-        enabled: isSkillEnabled({ name: skill.name, global: state.global, project: settings }),
+        mode: skillMode({ name: skill.name, global: state.global, project: settings }),
       }));
       return { skills, duplicates: state.duplicates };
     }),

@@ -47,21 +47,47 @@ async function row(listName: string, name: string) {
   return within(item);
 }
 
+/** A skill row, found through its Off | Manual | Auto radio group, which the skill's name labels. */
+async function skillRow(name: string) {
+  const list = await screen.findByRole("list", { name: "Skills" });
+  const item = (await within(list).findByRole("radiogroup", { name })).closest("li");
+  if (item === null) throw new Error(`no row for ${name}`);
+  return within(item);
+}
+
+/** Opens a skill's details sheet from its Preview button: Uninstall and the facts live there. */
+async function openSkill(name: string) {
+  const row = await skillRow(name);
+  await userEvent.click(row.getByRole("button", { name: `Preview ${name}` }));
+  return within(await screen.findByRole("dialog"));
+}
+
+async function closeSheet() {
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
 describe("installed rows (FR-24, FR-33)", () => {
   it("gives Uninstall only to canopy installs, badges local ones and names a skill's package", async () => {
     renderPage("project");
-    const canopy = await row("Skills", "commit-style");
+    // The row keeps only the scope chip; the rest is in the sheet.
+    expect((await skillRow("commit-style")).getByText("Local")).toBeInTheDocument();
+    expect((await skillRow("design")).getByText("Global")).toBeInTheDocument();
+
+    const canopy = await openSkill("commit-style");
     expect(canopy.getByRole("button", { name: "Uninstall commit-style" })).toBeInTheDocument();
-    expect(canopy.getByText("project")).toBeInTheDocument();
-    expect(canopy.queryByText("Local")).toBeNull();
+    expect(canopy.getByText("By pi-canopy")).toBeInTheDocument();
+    await closeSheet();
 
-    const local = await row("Skills", "design");
-    expect(local.getByText("Local")).toBeInTheDocument();
+    const local = await openSkill("design");
+    expect(local.getByText("By hand")).toBeInTheDocument();
     expect(local.queryByRole("button", { name: /Uninstall/ })).toBeNull();
+    await closeSheet();
 
-    const bundled = await row("Skills", "lint-rules");
+    const bundled = await openSkill("lint-rules");
     expect(bundled.getByText("npm:@acme/pi-lint-kit@1.4.0")).toBeInTheDocument();
     expect(bundled.queryByRole("button", { name: /Uninstall/ })).toBeNull();
+    await closeSheet();
 
     const pkg = await row("Extensions", "package:npm:pi-web-search@0.3.2");
     expect(pkg.getByText("global")).toBeInTheDocument();
@@ -88,7 +114,7 @@ describe("installed rows (FR-24, FR-33)", () => {
 describe("uninstall (FR-27, FR-28)", () => {
   it("confirms, uninstalls from the row's own scope and drops the row", async () => {
     const state = renderPage("project");
-    const skill = await row("Skills", "frontend-design");
+    const skill = await openSkill("frontend-design");
     const rowButton = skill.getByRole("button", { name: "Uninstall frontend-design" });
     // The row action is quiet; only the confirm button in the dialog is the destructive one.
     expect(rowButton).toHaveAttribute("data-variant", "outline");
@@ -111,7 +137,7 @@ describe("uninstall (FR-27, FR-28)", () => {
       },
     ]);
     await waitFor(() =>
-      expect(screen.queryByText("frontend-design", { selector: "label" })).toBeNull(),
+      expect(screen.queryByRole("radiogroup", { name: "frontend-design" })).toBeNull(),
     );
   });
 
@@ -127,19 +153,24 @@ describe("uninstall (FR-27, FR-28)", () => {
       ref: { kind: "package", source: "npm:@acme/pi-lint-kit" },
       target: { scope: "project", projectId: "p-canopy" },
     });
-    await waitFor(() => expect(screen.queryByText("lint-rules", { selector: "label" })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("radiogroup", { name: "lint-rules" })).toBeNull(),
+    );
   });
 
   it("shows the install output when uninstall fails, and keeps the dialog open", async () => {
     renderPage("project", (state) => state.failUninstall.add("project:skill:commit-style"));
-    const skill = await row("Skills", "commit-style");
+    const skill = await openSkill("commit-style");
     await userEvent.click(skill.getByRole("button", { name: "Uninstall commit-style" }));
     const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Uninstall" }));
 
     expect(await within(dialog).findByText("Could not remove commit-style.")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Install output")).toHaveTextContent("npm ERR! errno -13");
-    expect(screen.getByText("commit-style", { selector: "label" })).toBeInTheDocument();
+    // The row stays, behind the still-open sheet (which hides it from the accessibility tree).
+    expect(
+      screen.getByRole("radiogroup", { name: "commit-style", hidden: true }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -147,7 +178,7 @@ describe("updates (FR-25, FR-26)", () => {
   it("checks only when asked, in every scope the section lists", async () => {
     const state = renderPage("project");
     const skills = await screen.findByRole("region", { name: "Skills" });
-    await row("Skills", "commit-style");
+    await skillRow("commit-style");
     expect(state.requests).toEqual([]);
     expect(within(skills).queryByRole("button", { name: /^Update/ })).toBeNull();
 
@@ -162,11 +193,11 @@ describe("updates (FR-25, FR-26)", () => {
         expect.objectContaining({ kind: "skill", target: { scope: "global" } }),
       ]),
     );
-    const canopy = await row("Skills", "commit-style");
+    const canopy = await skillRow("commit-style");
     expect(
       canopy.getByRole("button", { name: "Update commit-style to a1b2c3d" }),
     ).toBeInTheDocument();
-    const other = await row("Skills", "frontend-design");
+    const other = await skillRow("frontend-design");
     expect(other.queryByRole("button", { name: /^Update/ })).toBeNull();
   });
 
@@ -175,7 +206,7 @@ describe("updates (FR-25, FR-26)", () => {
       state.failCheck.set("global:skill:frontend-design", "Repository not found."),
     );
     const skills = await screen.findByRole("region", { name: "Skills" });
-    await row("Skills", "commit-style");
+    await skillRow("commit-style");
     await userEvent.click(within(skills).getByRole("button", { name: "Check for updates" }));
     const failed = await within(skills).findByRole("list", { name: "Checks that failed" });
     expect(failed).toHaveTextContent("frontend-design: Repository not found.");
@@ -184,7 +215,7 @@ describe("updates (FR-25, FR-26)", () => {
   it("shows the SKILL.md diff and applies the staged update", async () => {
     const state = renderPage("project");
     const skills = await screen.findByRole("region", { name: "Skills" });
-    await row("Skills", "commit-style");
+    await skillRow("commit-style");
     await userEvent.click(within(skills).getByRole("button", { name: "Check for updates" }));
     await userEvent.click(
       await within(skills).findByRole("button", { name: "Update commit-style to a1b2c3d" }),

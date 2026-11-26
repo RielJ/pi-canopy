@@ -75,7 +75,7 @@ async function boot(): Promise<Booted> {
   });
   const skills = createSkillsFeature({
     homeDir: home,
-    switches: () => ({ skills: { "switched-off": false } }),
+    switches: () => ({ skills: { "switched-off": "off" } }),
   });
   const threads = createThreadsFeature({ needsYouMode: () => "ask_user" });
   const runs = createRunsFeature({

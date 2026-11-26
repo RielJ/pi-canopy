@@ -8,7 +8,7 @@ function skill(name: string, extra: Partial<SkillView> = {}): SkillView {
     description: `${name} skill`,
     path: `/home/u/.pi/agent/skills/${name}/SKILL.md`,
     scope: "global",
-    enabled: true,
+    mode: "auto",
     missing: false,
     installedBy: "local",
     ...extra,
@@ -56,27 +56,33 @@ describe("insertSkillRef (F54)", () => {
 });
 
 describe("matchSkills", () => {
-  it("keeps only enabled, present skills, name prefix matches first", () => {
+  it("keeps present Auto and Manual skills, name prefix matches first", () => {
     const skills = [
       skill("design", { description: "UI polish and tdd-friendly layout" }),
       skill("pi-tdd"),
       skill("tdd"),
-      skill("off-tdd", { enabled: false }),
+      skill("off-tdd", { mode: "off" }),
+      skill("hand-tdd", { mode: "manual" }),
       skill("gone-tdd", { missing: true }),
     ];
-    expect(matchSkills(skills, "TDD").map((s) => s.name)).toEqual(["tdd", "pi-tdd", "design"]);
-    expect(matchSkills(skills, "").map((s) => s.name)).toEqual(["design", "pi-tdd", "tdd"]);
+    expect(matchSkills(skills, "TDD").map((s) => s.name)).toEqual([
+      "tdd",
+      "pi-tdd",
+      "hand-tdd",
+      "design",
+    ]);
+    expect(matchSkills(skills, "").map((s) => s.name)).toEqual([
+      "design",
+      "pi-tdd",
+      "tdd",
+      "hand-tdd",
+    ]);
   });
 
   it("lists every skill while the word is still being typed toward pi's /skill: prefix", () => {
     const plain = (name: string, extra: Partial<SkillView> = {}) =>
       skill(name, { description: `About ${name}`, ...extra });
-    const skills = [
-      plain("design"),
-      plain("shadcn"),
-      plain("tdd"),
-      plain("off", { enabled: false }),
-    ];
+    const skills = [plain("design"), plain("shadcn"), plain("tdd"), plain("off", { mode: "off" })];
     // `/skil` matches no name or description, yet the user is typing `/skill:`.
     expect(matchSkills(skills, "skil").map((s) => s.name)).toEqual(["design", "shadcn", "tdd"]);
     expect(matchSkills(skills, "skill").map((s) => s.name)).toEqual(["design", "shadcn", "tdd"]);

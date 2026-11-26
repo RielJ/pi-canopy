@@ -98,17 +98,17 @@ describe("createSettingsSnapshot", () => {
     expect(snapshot.buildLimits().projectLimit("b")).toBe(2);
   });
 
-  it("puts a project's skill switches over the global ones", async () => {
+  it("puts a project's skill modes over the global ones", async () => {
     const snapshot = createSettingsSnapshot({
       source: () =>
         fakeSource({
-          global: { skills: { x: false, y: true } },
-          projects: { a: { skills: { y: false } } },
+          global: { skills: { x: "off", y: "auto" } },
+          projects: { a: { skills: { y: "manual" } } },
         }),
     });
     await snapshot.refresh();
-    expect(snapshot.skillSwitches("a")).toEqual({ skills: { x: false, y: false } });
-    expect(snapshot.skillSwitches(undefined)).toEqual({ skills: { x: false, y: true } });
+    expect(snapshot.skillSwitches("a")).toEqual({ skills: { x: "off", y: "manual" } });
+    expect(snapshot.skillSwitches(undefined)).toEqual({ skills: { x: "off", y: "auto" } });
   });
 
   it("never lets a slower, older load overwrite a newer one", async () => {

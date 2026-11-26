@@ -10,7 +10,7 @@
  *
  * Injected by the composer:
  * - `projectPath(projectId)`: the project's folder. Unknown id: 404.
- * - `switches.setSkill`: writes or clears (`enabled: undefined`) one skill switch in the target's
+ * - `switches.setSkill`: writes or clears (`mode: undefined`) one skill mode in the target's
  *   settings (the projects service's `putProjectSettings` / `putGlobalSettings`).
  *   `switches.setExtension` is the same for an extension id; the package installer uses it.
  * - `forgetLastSeen`: drops an uninstalled skill from the skills feature's last-seen store, so
@@ -33,6 +33,7 @@ import {
   type UninstallResponse,
   type UpdatePreview,
 } from "@pi-canopy/shared/installs/install";
+import type { SkillMode } from "@pi-canopy/shared/projects/settings";
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import type { z } from "zod";
@@ -55,11 +56,11 @@ import { resolveGlobalTarget, resolveProjectTarget } from "./targets";
 type MaybePromise<T> = T | Promise<T>;
 
 export type InstallSwitches = {
-  /** `enabled: undefined` clears the switch (the skill's default applies). */
+  /** `mode: undefined` clears the skill's mode (the default, manual, applies). */
   setSkill(input: {
     target: InstallTarget;
     name: string;
-    enabled: boolean | undefined;
+    mode: SkillMode | undefined;
   }): MaybePromise<void>;
   setExtension(input: {
     target: InstallTarget;
@@ -174,17 +175,20 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
     }
   }
 
-  /** FR-15: a new skill is switched off; on failure the switches are cleared again. */
+  /**
+   * FR-15: a new skill starts manual, so it never joins the catalog until the user picks Auto; on
+   * failure its mode is cleared again.
+   */
   async function installSkills(
     entry: Extract<PreviewEntry, { type: "skill" }>,
     picks: readonly { name: string; rename?: string | undefined }[],
   ): Promise<InstallOutcome> {
     const names = picks.map((pick) => pick.rename ?? pick.name);
-    const set = (enabled: boolean | undefined) =>
+    const set = (mode: SkillMode | undefined) =>
       Promise.all(
-        names.map((name) => options.switches.setSkill({ target: entry.target, name, enabled })),
+        names.map((name) => options.switches.setSkill({ target: entry.target, name, mode })),
       );
-    await set(false);
+    await set("manual");
     try {
       return await skills().install({
         staged: entry.staged,
@@ -315,7 +319,7 @@ export function createInstallsFeature(options: InstallsFeatureOptions): ServerFe
         await options.switches.setSkill({
           target: body.target,
           name: ref.name,
-          enabled: undefined,
+          mode: undefined,
         });
         await options.forgetLastSeen({ target: body.target, name: ref.name });
       }

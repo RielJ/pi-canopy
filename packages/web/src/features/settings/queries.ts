@@ -6,7 +6,7 @@ import type {
 import type { GlobalSettings, ProjectSettings } from "@pi-canopy/shared/projects/settings";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { projectSkillsQueryKey } from "@/features/skills/queries";
-import { withSwitch, type SwitchKind } from "./switches/switches";
+import { withChange, type SwitchChange } from "./switches/switches";
 
 /** Every project query lives under this key, so one invalidation refreshes the switcher too. */
 export const projectsKey = ["projects"] as const;
@@ -24,13 +24,7 @@ export function useProjectExtensions(projectId: string) {
   });
 }
 
-/** One switch flip: the setting kind, the skill name or extension id, and the new value. */
-export interface SwitchChange {
-  kind: SwitchKind;
-  name: string;
-  /** `undefined` removes the key, so the level above decides again. */
-  value: boolean | undefined;
-}
+export type { SwitchChange } from "./switches/switches";
 
 /** Refetches the lists whose `enabled` field the switches decide, for one project or all. */
 function invalidateSwitchLists(queryClient: QueryClient, projectId?: string) {
@@ -68,13 +62,10 @@ export function useSetProjectSwitch(projectId: string) {
       ]);
     },
   });
-  const set = ({ kind, name, value }: SwitchChange) => {
+  const set = (change: SwitchChange) => {
     const current = queryClient.getQueryData<ProjectSettingsResponse>(key);
     if (current === undefined) return;
-    const settings = {
-      ...current.settings,
-      [kind]: withSwitch(current.settings[kind], name, value),
-    };
+    const settings = withChange(current.settings, change);
     queryClient.setQueryData<ProjectSettingsResponse>(key, { settings });
     mutation.mutate(settings);
   };
@@ -97,13 +88,10 @@ export function useSetGlobalSwitch() {
       ]);
     },
   });
-  const set = ({ kind, name, value }: SwitchChange) => {
+  const set = (change: SwitchChange) => {
     const current = queryClient.getQueryData<GlobalSettingsResponse>(globalSettingsKey);
     if (current === undefined) return;
-    const settings = {
-      ...current.settings,
-      [kind]: withSwitch(current.settings[kind], name, value),
-    };
+    const settings = withChange(current.settings, change);
     queryClient.setQueryData<GlobalSettingsResponse>(globalSettingsKey, { settings });
     mutation.mutate(settings);
   };

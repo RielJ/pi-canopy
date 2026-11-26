@@ -127,7 +127,7 @@ describe("project settings snapshot write-through (F53)", { timeout: 30_000 }, (
     expect(booted.buildLimits().projectLimit(project.id)).toBe(1);
   });
 
-  it("saved skill switches reach the next run's skills section", async () => {
+  it("saved skill modes reach the next run's skills section", async () => {
     for (const folder of ["keep-me", "drop-me"]) {
       await writeSkill({
         dir: join(dir, "home", ".pi", "agent", "skills"),
@@ -138,7 +138,9 @@ describe("project settings snapshot write-through (F53)", { timeout: 30_000 }, (
     }
     const booted = await boot();
     const project = await addProject(booted, dir);
-    await putProjectSettings(booted, project.id, { skills: { "drop-me": false } });
+    await putProjectSettings(booted, project.id, {
+      skills: { "keep-me": "auto", "drop-me": "off" },
+    });
     const rootId = await createRoot(booted, project);
 
     provider.enqueue(answer("ok"));

@@ -34,57 +34,104 @@ function row(listName: string, name: string) {
   return within(item);
 }
 
+/** A skill row, found through its Off | Manual | Auto radio group, which the skill's name labels. */
+function skillRow(name: string) {
+  const list = screen.getByRole("list", { name: "Skills" });
+  const item = within(list).getByRole("radiogroup", { name }).closest("li");
+  if (item === null) throw new Error(`no row for ${name}`);
+  return within(item);
+}
+
+async function modeOf(name: string) {
+  const group = await screen.findByRole("radiogroup", { name });
+  return within(group)
+    .getAllByRole("radio")
+    .find((radio) => radio.getAttribute("aria-checked") === "true")?.textContent;
+}
+
 describe("Skills section", () => {
-  it("writes the project's skills switch and shows that the project decides", async () => {
+  it("starts every skill on Manual, writes the project's mode, and Reset hands it back", async () => {
     const { state } = renderPage("project");
-    const design = await screen.findByRole("switch", { name: "design" });
-    expect(design).toBeChecked();
-    expect(row("Skills", "design").getByText("On by default.")).toBeInTheDocument();
+    expect(await modeOf("design")).toBe("Manual");
+    expect(skillRow("design").queryByRole("button", { name: /global setting/ })).toBeNull();
 
-    await userEvent.click(design);
+    await userEvent.click(skillRow("design").getByRole("radio", { name: "Auto" }));
     await waitFor(() =>
-      expect(state.projectSettings.get("p-ship")?.skills).toEqual({ design: false }),
+      expect(state.projectSettings.get("p-ship")?.skills).toEqual({ design: "auto" }),
     );
-    expect(screen.getByRole("switch", { name: "design" })).not.toBeChecked();
-    expect(row("Skills", "design").getByText("Set off for this project.")).toBeInTheDocument();
+    expect(await modeOf("design")).toBe("Auto");
 
-    await userEvent.click(row("Skills", "design").getByRole("button", { name: /global/ }));
+    await userEvent.click(
+      skillRow("design").getByRole("button", { name: "Use the global setting for design" }),
+    );
     await waitFor(() => expect(state.projectSettings.get("p-ship")?.skills).toEqual({}));
-    expect(screen.getByRole("switch", { name: "design" })).toBeChecked();
+    expect(await modeOf("design")).toBe("Manual");
   });
 
-  it("keeps every flip when two switches change before the first write lands", async () => {
+  it("keeps every change when two modes change before the first write lands", async () => {
     const { state } = renderPage("project");
-    await userEvent.click(await screen.findByRole("switch", { name: "design" }));
-    await userEvent.click(screen.getByRole("switch", { name: "tdd" }));
+    await screen.findByRole("radiogroup", { name: "design" });
+    await userEvent.click(skillRow("design").getByRole("radio", { name: "Off" }));
+    await userEvent.click(skillRow("tdd").getByRole("radio", { name: "Auto" }));
     await waitFor(() =>
       expect(state.projectSettings.get("p-ship")?.skills).toEqual({
-        design: false,
-        tdd: false,
+        design: "off",
+        tdd: "auto",
       }),
     );
   });
 
-  it("shows a global switch as the one that applies until the project overrides it", async () => {
+  it("shows the global mode until the project overrides it", async () => {
     renderPage("project", (state) => {
-      state.global = { ...state.global, skills: { tdd: false } };
+      state.global = { ...state.global, skills: { tdd: "off" } };
     });
-    expect(await screen.findByRole("switch", { name: "tdd" })).not.toBeChecked();
-    expect(row("Skills", "tdd").getByText("Global setting: off.")).toBeInTheDocument();
+    expect(await modeOf("tdd")).toBe("Off");
+    expect(skillRow("tdd").queryByRole("button", { name: /global setting/ })).toBeNull();
   });
 
-  it("writes the global file from the Global tab", async () => {
+  it("writes the global file from the Global tab, with no Reset there", async () => {
     const { state } = renderPage("global");
-    await userEvent.click(await screen.findByRole("switch", { name: "tdd" }));
-    await waitFor(() => expect(state.global.skills).toEqual({ tdd: false }));
+    await screen.findByRole("radiogroup", { name: "tdd" });
+    await userEvent.click(skillRow("tdd").getByRole("radio", { name: "Auto" }));
+    await waitFor(() => expect(state.global.skills).toEqual({ tdd: "auto" }));
     expect(state.projectSettings.get("p-ship")?.skills).toEqual({});
+    expect(skillRow("tdd").queryByRole("button", { name: /global setting/ })).toBeNull();
+  });
+
+  it("shows one scope chip per row and filters global and local skills", async () => {
+    renderPage("project");
+    await screen.findByRole("radiogroup", { name: "design" });
+    expect(skillRow("design").getByText("Global")).toBeInTheDocument();
+    expect(skillRow("pi-durable").getByText("Local")).toBeInTheDocument();
+    expect(skillRow("design").queryByText(/Fix a bug|Design engineering/)).toBeNull();
+
+    const filter = screen.getByRole("radiogroup", { name: "Show skills" });
+    await userEvent.click(within(filter).getByRole("radio", { name: /Local/ }));
+    expect(screen.queryByRole("radiogroup", { name: "design" })).toBeNull();
+    expect(screen.getByRole("radiogroup", { name: "pi-durable" })).toBeInTheDocument();
+
+    await userEvent.click(within(filter).getByRole("radio", { name: /Global/ }));
+    expect(screen.queryByRole("radiogroup", { name: "pi-durable" })).toBeNull();
+    expect(screen.getByRole("radiogroup", { name: "design" })).toBeInTheDocument();
+  });
+
+  it("opens the skill's details from Preview", async () => {
+    renderPage("project");
+    await screen.findByRole("radiogroup", { name: "design" });
+    await userEvent.click(screen.getByRole("button", { name: "Preview design" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/Design engineering for web UI/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/\.pi\/agent\/skills\/design\/SKILL\.md/)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "Preview design" })).toHaveFocus();
   });
 
   it("badges a missing skill and lists the ignored duplicates", async () => {
     renderPage("project");
-    await screen.findByRole("switch", { name: "release-notes" });
-    expect(row("Skills", "release-notes").getByText("Missing")).toBeInTheDocument();
-    expect(row("Skills", "tdd").queryByText("Missing")).not.toBeInTheDocument();
+    await screen.findByRole("radiogroup", { name: "release-notes" });
+    expect(skillRow("release-notes").getByText("Missing")).toBeInTheDocument();
+    expect(skillRow("tdd").queryByText("Missing")).not.toBeInTheDocument();
     const duplicates = screen.getByRole("list", { name: "Ignored duplicates" });
     expect(within(duplicates).getByText(/\.agents\/skills\/tdd/)).toBeInTheDocument();
   });

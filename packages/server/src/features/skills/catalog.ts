@@ -1,50 +1,53 @@
 /**
- * Switches and Settings views over a detection (loop factory FR-S2, FR-S7).
+ * Skill modes and Settings views over a detection (loop factory FR-S2, FR-S7).
  *
- * Switches live only in canopy config. The injected `switches(projectId)` returns the effective map
- * for one project (its project switches over the global ones); a name with no switch is on
- * (`DEFAULT_SKILL_ENABLED`), except a skill bundled in a pi package, which is off (install FR-16).
+ * Modes live only in canopy config. The injected `switches(projectId)` returns the effective map for
+ * one project (its project modes over the global ones); a name with no mode is `manual`
+ * (`DEFAULT_SKILL_MODE`), a package's skill included (install FR-16: it never joins the catalog
+ * until the user picks Auto).
  */
-import { DEFAULT_SKILL_ENABLED } from "@pi-canopy/shared/projects/settings";
+import { DEFAULT_SKILL_MODE, type SkillMode } from "@pi-canopy/shared/projects/settings";
 import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
 import type { DetectedSkill, Detection } from "./detect";
 import type { SeenSkill } from "./last-seen";
 
-/** Effective on/off switches for one project, keyed by skill name. */
-export type SkillSwitches = { readonly skills: Readonly<Record<string, boolean>> };
+/** Effective skill modes for one project, keyed by skill name. */
+export type SkillSwitches = { readonly skills: Readonly<Record<string, SkillMode>> };
 
 export const NO_SWITCHES: SkillSwitches = { skills: {} };
 
-export type CatalogSkill = DetectedSkill & { readonly enabled: boolean };
+/**
+ * A detected skill with its mode applied. `enabled` is `mode !== "off"`: the skill can load (a
+ * pick or a `/skill:` ref); only an `auto` skill is listed in the skills section.
+ */
+export type CatalogSkill = DetectedSkill & { readonly mode: SkillMode; readonly enabled: boolean };
 
-/** Every detected skill of a project with its switch applied, in detection order. */
+/** Every detected skill of a project with its mode applied, in detection order. */
 export type SkillCatalog = {
   readonly skills: readonly CatalogSkill[];
   readonly duplicates: readonly DuplicateSkill[];
 };
 
-export function isEnabled(switches: SkillSwitches, name: string): boolean {
-  return switches.skills[name] ?? DEFAULT_SKILL_ENABLED;
-}
-
-/** A package's skill is off until the user turns it on (install FR-16). */
-function isSkillOn(switches: SkillSwitches, skill: DetectedSkill): boolean {
-  return skill.fromPackage === undefined
-    ? isEnabled(switches, skill.name)
-    : (switches.skills[skill.name] ?? false);
+export function modeOf(switches: SkillSwitches, name: string): SkillMode {
+  return switches.skills[name] ?? DEFAULT_SKILL_MODE;
 }
 
 export function applySwitches(detection: Detection, switches: SkillSwitches): SkillCatalog {
   return {
-    skills: detection.skills.map((skill) => ({
-      ...skill,
-      enabled: isSkillOn(switches, skill),
-    })),
+    skills: detection.skills.map((skill) => {
+      const mode = modeOf(switches, skill.name);
+      return { ...skill, mode, enabled: mode !== "off" };
+    }),
     duplicates: detection.duplicates,
   };
 }
 
-/** The enabled skills only, in catalog order. */
+/** The skills the agent picks for itself (`auto`), in catalog order: the skills section lists these. */
+export function autoSkills(skills: readonly CatalogSkill[]): readonly CatalogSkill[] {
+  return skills.filter((skill) => skill.mode === "auto");
+}
+
+/** The skills that can load (`manual` or `auto`), in catalog order. */
 export function enabledSkills(catalog: SkillCatalog): readonly CatalogSkill[] {
   return catalog.skills.filter((skill) => skill.enabled);
 }
@@ -67,7 +70,7 @@ export function loadable(catalog: SkillCatalog): {
 
 /**
  * Settings rows: every detected skill, then the missing ones (FR-S7). A skill is missing when a
- * switch still names it and it was detected earlier (`lastSeen`) but is gone now; its row keeps
+ * mode still names it and it was detected earlier (`lastSeen`) but is gone now; its row keeps
  * the last known path, description and scope.
  */
 export function skillViews({
@@ -85,7 +88,7 @@ export function skillViews({
       description: skill.description,
       path: skill.path,
       scope: skill.scope,
-      enabled: skill.enabled,
+      mode: skill.mode,
       missing: false,
       installedBy: skill.installedBy,
     };
@@ -101,7 +104,7 @@ export function skillViews({
         description: seen.description,
         path: seen.path,
         scope: seen.scope,
-        enabled: isEnabled(switches, name),
+        mode: modeOf(switches, name),
         missing: true,
         installedBy: "local",
       },

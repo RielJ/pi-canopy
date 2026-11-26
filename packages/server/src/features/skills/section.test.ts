@@ -71,7 +71,9 @@ async function boot(): Promise<Booted> {
   });
   const skills = createSkillsFeature({
     homeDir: home,
-    switches: () => ({ skills: { "turned-off": false } }),
+    switches: () => ({
+      skills: { "turned-off": "off", "turned-on": "auto", local: "auto", late: "auto" },
+    }),
   });
   const threads = createThreadsFeature({ needsYouMode: () => "ask_user" });
   const runs = createRunsFeature({
@@ -135,10 +137,12 @@ describe("skills section (FR-S3)", () => {
     expect(renderSkillsSection([])).toBeUndefined();
   });
 
-  it("lists enabled skills, omits a disabled one, and stays fixed for the whole run", async () => {
+  it("lists auto skills, omits manual and off ones, and stays fixed for the whole run", async () => {
     const globalDir = join(home, ".pi", "agent", "skills");
     const on = await writeSkill({ dir: globalDir, folder: "turned-on", description: "On" });
     await writeSkill({ dir: globalDir, folder: "turned-off", description: "Off" });
+    // No mode: manual, so it loads as a pick or a `/skill:` ref but is not listed.
+    await writeSkill({ dir: globalDir, folder: "by-hand", description: "Manual" });
     const local = await writeSkill({
       dir: join(repo.path, ".agents", "skills"),
       folder: "local",

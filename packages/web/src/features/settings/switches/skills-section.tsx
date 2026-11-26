@@ -1,28 +1,38 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { usePanelState } from "@/components/ui/responsive-panel";
 import { useSectionUpdates } from "@/features/settings/installs/manage/check-updates";
 import { rowTarget, skillRef } from "@/features/settings/installs/manage/install-ref";
-import {
-  FromPackage,
-  InstalledByBadge,
-  RowActions,
-} from "@/features/settings/installs/manage/row-actions";
+import { RowActions } from "@/features/settings/installs/manage/row-actions";
 import { useProjectSkills } from "@/features/skills/queries";
 import { errorMessage } from "@/lib/api/errors";
-import type { Switches } from "@pi-canopy/shared/projects/settings";
-import type { DuplicateSkill } from "@pi-canopy/shared/skills/skill-view";
-import type { SwitchChange } from "../queries";
+import type { SkillModes } from "@pi-canopy/shared/projects/settings";
+import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-view";
+import { useState } from "react";
 import { SettingsSection } from "../settings-section";
 import { SectionToolbar, tabTarget } from "./section-toolbar";
-import { SwitchList, SwitchRow } from "./switch-row";
-import { switchState } from "./switches";
+import { SkillRow } from "./skill-row";
+import { SkillSheet } from "./skill-sheet";
+import { SwitchList } from "./switch-row";
+import { skillState, type SwitchChange } from "./switches";
+
+type ScopeFilter = "all" | SkillView["scope"];
+
+const FILTERS: readonly { readonly value: ScopeFilter; readonly label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "global", label: "Global" },
+  { value: "project", label: "Local" },
+];
+
+const rowKey = (skill: SkillView) => `${skill.scope}:${skill.name}`;
 
 /**
- * Skills (FR-S1, FR-S2): each detected skill with its switch. On the Project tab (`project` set)
- * a switch writes the project file and overrides the global one; on the Global tab it writes the
- * global file.
+ * Skills (FR-S1, FR-S2): each detected skill with its mode. Auto lists it for the agent; Manual
+ * loads it only when the user picks it; Off never loads it. On the Project tab (`project` set) a
+ * mode writes the project file and overrides the global one; on the Global tab it writes the
+ * global file. Preview opens the skill's details.
  */
 export function SkillsSection({
   projectId,
@@ -32,13 +42,17 @@ export function SkillsSection({
   error,
 }: {
   projectId: string;
-  global: Switches;
-  project?: Switches;
+  global: SkillModes;
+  project?: SkillModes;
   onSet: (change: SwitchChange) => void;
   error: unknown;
 }) {
   const skills = useProjectSkills(projectId);
-  const rows = (skills.data?.skills ?? []).map((skill) => ({
+  const [filter, setFilter] = useState<ScopeFilter>("all");
+  const [openKey, setOpenKey] = useState<string | undefined>(undefined);
+  const panel = usePanelState();
+  const all = skills.data?.skills ?? [];
+  const rows = all.map((skill) => ({
     skill,
     managed: { item: skillRef(skill), target: rowTarget(skill.scope, projectId) },
   }));
@@ -46,14 +60,23 @@ export function SkillsSection({
     "skill",
     rows.map(({ managed }) => managed),
   );
+  const shown = rows.filter(({ skill }) => filter === "all" || skill.scope === filter);
+  const counts: Readonly<Record<ScopeFilter, number>> = {
+    all: all.length,
+    global: all.filter((skill) => skill.scope === "global").length,
+    project: all.filter((skill) => skill.scope === "project").length,
+  };
+  // Derived, so an uninstalled skill closes its sheet.
+  const open = rows.find(({ skill }) => rowKey(skill) === openKey);
+  const stateOf = (skill: SkillView) => skillState({ name: skill.name, global, project });
   return (
     <SettingsSection
       id="skills"
       title="Skills"
       description={
         project === undefined
-          ? "On or off for every project. A project can override each switch."
-          : "Skills the agent can load in this project. A switch here overrides the global one."
+          ? "Auto: the agent loads it when a task matches. Manual: only when you pick it with /. Off: never. A project can override each one."
+          : "Auto: the agent loads it when a task matches. Manual: only when you pick it with /. Off: never. A mode here overrides the global one."
       }
     >
       <SectionToolbar kind="skill" target={tabTarget(projectId, project)}>
@@ -65,40 +88,67 @@ export function SkillsSection({
           error={skills.isError ? skills.error : null}
           onRetry={() => void skills.refetch()}
         />
-      ) : skills.data.skills.length === 0 ? (
+      ) : all.length === 0 ? (
         <NoneFound title="No skills found" where="~/.pi/agent/skills or .agents/skills" />
       ) : (
-        <SwitchList label="Skills">
-          {rows.map(({ skill, managed }) => {
-            const state = switchState({ kind: "skills", name: skill.name, global, project });
-            return (
-              <SwitchRow
-                key={`${skill.scope}:${skill.name}`}
-                name={skill.name}
-                kind="skills"
-                description={skill.description}
-                path={skill.path}
-                badges={
-                  <>
-                    <Badge variant="outline">{skill.scope}</Badge>
-                    <InstalledByBadge installedBy={skill.installedBy} />
-                    {skill.missing ? <Badge variant="destructive">Missing</Badge> : null}
-                  </>
-                }
-                details={<FromPackage source={skill.fromPackage} />}
-                actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
-                state={state}
-                onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}
-                onReset={
-                  project === undefined
-                    ? undefined
-                    : () => onSet({ kind: "skills", name: skill.name, value: undefined })
-                }
-              />
-            );
-          })}
-        </SwitchList>
+        <>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            spacing={0}
+            value={filter}
+            aria-label="Show skills"
+            onValueChange={(value) => {
+              const next = FILTERS.find((option) => option.value === value);
+              if (next) setFilter(next.value);
+            }}
+          >
+            {FILTERS.map(({ value, label }) => (
+              <ToggleGroupItem key={value} value={value} className="h-11 px-3 md:h-8">
+                {label} <span className="tabular-nums">{counts[value]}</span>
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          {shown.length === 0 ? (
+            <p className="text-sm text-foreground/80">
+              No {filter === "global" ? "global" : "local"} skills.
+            </p>
+          ) : (
+            <SwitchList label="Skills">
+              {shown.map(({ skill, managed }) => (
+                <SkillRow
+                  key={rowKey(skill)}
+                  skill={skill}
+                  state={stateOf(skill)}
+                  update={updates.updateFor(managed)}
+                  onPreview={(opener) => {
+                    setOpenKey(rowKey(skill));
+                    panel.openFrom(opener);
+                  }}
+                  onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}
+                  onReset={
+                    project === undefined
+                      ? undefined
+                      : () => onSet({ kind: "skills", name: skill.name, value: undefined })
+                  }
+                />
+              ))}
+            </SwitchList>
+          )}
+        </>
       )}
+      <SkillSheet
+        skill={open?.skill}
+        state={open === undefined ? undefined : stateOf(open.skill)}
+        actions={
+          open === undefined ? null : (
+            <RowActions {...open.managed} update={updates.updateFor(open.managed)} />
+          )
+        }
+        returnTo={panel.returnTo}
+        onClose={() => setOpenKey(undefined)}
+      />
       {skills.data && skills.data.duplicates.length > 0 ? (
         <Duplicates duplicates={skills.data.duplicates} />
       ) : null}
