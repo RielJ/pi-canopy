@@ -13,7 +13,13 @@ import {
  * (individual blocks). `?activity=running` adds a run in flight with five more calls, so the
  * running count shows under its activity row.
  */
-type Call = { name: string; args: Record<string, unknown>; result?: string };
+type Call = {
+  name: string;
+  args: Record<string, unknown>;
+  result?: string;
+  isError?: boolean;
+  details?: Record<string, unknown>;
+};
 
 const SEARCH: readonly Call[] = [
   { name: "find", args: { pattern: "packages/server/src/**/routes.ts" }, result: "9 files" },
@@ -36,9 +42,40 @@ const SEARCH: readonly Call[] = [
   },
 ];
 
+const EXAMPLE_PATCH = `--- docs/api.md
++++ docs/api.md
+@@ -41,4 +41,6 @@
+ ### POST /api/threads
+-Body: { "title": string }
++Body:
++
++    { "title": string, "projectId": string }
+ Returns the new thread.`;
+
 const CHECK: readonly Call[] = [
   { name: "bash", args: { command: "pnpm --filter docs build" }, result: "built in 2.1s" },
   { name: "read", args: { path: "docs/api.md" }, result: "# API reference…" },
+  {
+    name: "bash",
+    args: { command: "node scripts/check-examples.mjs" },
+    result: "docs/api.md:42  POST /api/threads: body is missing projectId\n1 of 14 examples failed",
+    isError: true,
+    details: { exitCode: 1 },
+  },
+  {
+    name: "edit",
+    args: { path: "docs/api.md", edits: [{ oldText: "Body:", newText: "Body:" }] },
+    result: "Edited docs/api.md",
+    details: { patch: EXAMPLE_PATCH },
+  },
+  {
+    name: "write",
+    args: {
+      path: "docs/examples/threads.json",
+      content: '{\n  "title": "Docs",\n  "projectId": "p1"\n}\n',
+    },
+    result: "Wrote docs/examples/threads.json",
+  },
   { name: "bash", args: { command: "node scripts/check-examples.mjs" }, result: "14 examples ok" },
 ];
 
@@ -73,7 +110,13 @@ function calls(first: number, list: readonly Call[], prefix: string): unknown[] 
     const entries: unknown[] = [assistantEntry(id++, assistantMessage({ content: [part] }))];
     if (call.result !== undefined) {
       entries.push(
-        toolResultEntry(id++, { toolCallId: callId, toolName: call.name, text: call.result }),
+        toolResultEntry(id++, {
+          toolCallId: callId,
+          toolName: call.name,
+          text: call.result,
+          isError: call.isError,
+          details: call.details,
+        }),
       );
     }
     return entries;
@@ -105,10 +148,21 @@ export function activityTranscripts(search: string): Record<string, unknown> {
     assistantEntry(20, assistantMessage({ content: [{ type: "text", text: ANSWER }] })),
     userEntry(21, "Check that the examples still parse."),
     ...calls(22, CHECK, "c"),
-    assistantEntry(30, assistantMessage({ content: [{ type: "text", text: "All 14 parse." }] })),
+    assistantEntry(40, {
+      ...assistantMessage({
+        content: [
+          {
+            type: "text",
+            text: "All 14 parse. One was missing `projectId`; I fixed it and added its JSON file.",
+          },
+        ],
+      }),
+      // 52 s after the question (entry 21), so the "Worked for" line has a time.
+      timestamp: 1_700_000_052_021,
+    }),
   ];
   if (running) {
-    entries.push(userEntry(31, "Now add the error codes."), ...calls(32, RUNNING, "r"));
+    entries.push(userEntry(41, "Now add the error codes."), ...calls(42, RUNNING, "r"));
   }
   return {
     "t-old": threadView({

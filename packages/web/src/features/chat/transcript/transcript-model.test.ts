@@ -288,7 +288,6 @@ describe("outlineOf", () => {
   const answer = assistantMessage({
     content: [
       { type: "text", text: "Intro line\n\n## Setup\n\ntext" },
-      { type: "toolCall", id: "c1", name: "read", arguments: {} },
       { type: "text", text: "## Result" },
     ],
   });
@@ -299,13 +298,13 @@ describe("outlineOf", () => {
     assistantEntry(4, call),
   ];
 
-  it("lists user and assistant messages with their row index and headings", () => {
+  it("lists user messages and final replies with their row index and headings", () => {
     const outline = outlineOf(toRows(itemsOf(entries)));
+    // Row 3 only calls a tool: a step, not a final reply.
     expect(outline.map(({ role, row, label }) => [role, row, label])).toEqual([
       ["user", 0, "How do I set this up?"],
       ["assistant", 1, "Intro line"],
       ["user", 2, "Image"],
-      ["assistant", 3, "Ran read"],
     ]);
     expect(outline[1]?.headings.map((heading) => heading.text)).toEqual(["Setup", "Result"]);
   });
@@ -375,6 +374,22 @@ describe("outlineOf", () => {
       [2, "Behaviour"],
       [2, "Checks"],
     ]);
+  });
+
+  it("leaves out a step that calls tools whatever its stop reason says", () => {
+    // Some providers and the dev mock report "stop" on a reply that ends in tool calls.
+    const step = assistantMessage({
+      content: [
+        { type: "text", text: "Reading the config." },
+        { type: "toolCall", id: "c1", name: "read", arguments: { path: "a.ts" } },
+      ],
+      stopReason: "stop",
+    });
+    const final = assistantMessage({ content: [{ type: "text", text: "Done." }] });
+    const rows = toRows(
+      itemsOf([userEntry(1, "go"), assistantEntry(2, step), assistantEntry(3, final)]),
+    );
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual(["go", "Done."]);
   });
 
   it("keeps a step that asks the user or proposes threads, labelled by what it asks", () => {

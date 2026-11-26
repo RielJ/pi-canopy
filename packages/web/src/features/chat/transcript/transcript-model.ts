@@ -550,17 +550,19 @@ function userLabel(text: string): string {
 const NO_HEADINGS: readonly Heading[] = [];
 
 /**
- * Whether a reply gets an outline line: a turn's final reply (any stop but `toolUse`), or a step
- * that waits on the user (an `ask_user` question or a `propose_threads` plan). The steps between,
- * progress notes and tool calls, are left out: the outline lists what each turn ended with, so
- * the user navigates by question and by the final reply's headings.
+ * Whether a reply gets an outline line: a turn's final reply (no tool calls, or a failed or
+ * stopped request), or a step that waits on the user (an `ask_user` question or a
+ * `propose_threads` plan). The steps between, progress notes and tool calls, are left out: the
+ * outline lists what each turn ended with, so the user navigates by question and by the final
+ * reply's headings. Tool calls decide it, not `stopReason`: some providers report "stop" on a
+ * reply that ends in tool calls.
  */
 function inOutline(message: AssistantMessage): boolean {
-  if (message.stopReason !== "toolUse") return true;
-  return message.content.some(
-    (part) =>
-      part.type === "toolCall" &&
-      (isAskUserToolName(part.name) || part.name === PROPOSE_THREADS_TOOL_NAME),
+  if (message.stopReason === "error" || message.stopReason === "aborted") return true;
+  const calls = message.content.filter((part) => part.type === "toolCall");
+  if (calls.length === 0) return true;
+  return calls.some(
+    (part) => isAskUserToolName(part.name) || part.name === PROPOSE_THREADS_TOOL_NAME,
   );
 }
 
