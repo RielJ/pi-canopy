@@ -147,7 +147,8 @@ function discussWhere(thread: ContextThread, root: ContextThread): string {
 /** Discuss threads verify work themselves instead of proposing a thread to run the checks. */
 const RUN_CHECKS_LINE =
   "run also runs the repository's own check scripts (for example pnpm test, pnpm test <file>, pnpm typecheck, " +
-  "pnpm lint, just ci): use them to check that work is complete before proposing a thread for it. ";
+  "pnpm lint, just ci): use them to check that work is complete before proposing a thread for it. " +
+  "Tools from enabled pi extensions (such as ffgrep and fffind) run in that same scratch checkout. ";
 
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, driver } = input;

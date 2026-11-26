@@ -81,6 +81,11 @@ export type ExtensionsFeature = ServerFeature & {
     readonly log: Logger;
     /** Tool names canopy and pi-durable provide; no extension tool may take one (`runs/feature.ts`). */
     readonly reservedToolNames?: ReadonlySet<string>;
+    /**
+     * The folder a thread without a build worktree runs its extensions in: its scratch worktree at
+     * the commit its read tools see (`runs/feature.ts`). Undefined, or absent: the project folder.
+     */
+    readonly discussCwd?: (threadId: string) => Promise<string | undefined>;
   }): Promise<RunExtensions>;
 };
 
@@ -95,6 +100,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     provide = resolve;
   });
   let log: Logger | undefined;
+  let discussCwd: ((threadId: string) => Promise<string | undefined>) | undefined;
   // The dispatcher's tool names from server start; Settings flags newer tools (F19).
   let loadedTools: ReadonlySet<string> | undefined;
 
@@ -138,10 +144,14 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     }
     // A row stamped before install FR-32 may name a package as `package:<source>`.
     const wanted = new Set(ids.map(migrateExtensionId));
-    return {
-      cwd: thread.doc.build?.worktree ?? project.path,
-      extensions: enabledRefs(detected, (id) => wanted.has(id)),
-    };
+    const extensions = enabledRefs(detected, (id) => wanted.has(id));
+    // A discuss thread's extensions (fff's index, a linter) must see the commit its read tools see,
+    // not the user's checkout. The scratch worktree is created only when some extension is on.
+    const cwd =
+      thread.doc.build?.worktree ??
+      (extensions.length === 0 ? undefined : await discussCwd?.(threadId)) ??
+      project.path;
+    return { cwd, extensions };
   }
 
   /** FR-E10: a `canopy.notice` in the thread. Not awaited: hooks and tools cannot commit. */
@@ -170,6 +180,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     name: "extensions",
     async dispatcher(input) {
       log = input.log;
+      discussCwd = input.discussCwd;
       const startup = await readStartupState({ harnessDb: input.paths.harnessDb, context });
       const global = await readGlobalSettings({ paths: input.paths });
       const projectSwitches = await readProjectSwitches({

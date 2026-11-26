@@ -370,11 +370,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         paths.dataDir,
         defaultModelsPaths().authJson,
       ];
-      const discussTools = createDiscussTools({
-        resolveTarget,
-        resolveOutside,
-        worktrees: createScratchWorktrees({ dataDir: paths.dataDir }),
-      });
+      const worktrees = createScratchWorktrees({ dataDir: paths.dataDir });
+      const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees });
       const graph = threadGraphFromProjection(() => options.threads.projection());
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
@@ -397,7 +394,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           CodingTools,
         ].flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)),
       );
-      piExtensions = await options.piExtensions?.dispatcher({ paths, log, reservedToolNames });
+      piExtensions = await options.piExtensions?.dispatcher({
+        paths,
+        log,
+        reservedToolNames,
+        discussCwd: async (threadId) => {
+          const target = await resolveTarget({ conversationId: Number(threadId) });
+          if (target === undefined) return undefined;
+          const worktree = await worktrees.ensure(target, context);
+          if (worktree.ok) return worktree.path;
+          log.warn({ threadId, reason: worktree.reason }, "extensions run in the project folder");
+          return undefined;
+        },
+      });
       return {
         extensions: [
           economy.extension,

@@ -302,6 +302,23 @@ describe("runs with pi extensions", () => {
     );
   });
 
+  it("runs a discuss thread's extensions in its scratch worktree, the commit its read tools see", async () => {
+    await installGlobal("cwd.js");
+    const first = await boot();
+    const project = await addProject(first, "repo-cwd", { "global:cwd": true });
+    const booted = await restart(first);
+
+    const root = await createRoot(booted, project);
+    provider.enqueue(callTools(toolCall("fixture_cwd", {}, "c-1")), answer("done"));
+    await booted.runs.send(root, { mode: "discuss", requestId: nextRequestId(), text: "where" });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
+    await waitIdle(booted, root);
+    const [cwd] = toolResultTexts(provider.requests[1]!);
+    // Not the user's checkout, which may be on another branch or hold uncommitted work.
+    expect(cwd).not.toBe(project.path);
+    expect(cwd).toBe(join(dir, "data", "scratch", root, root));
+  });
+
   it("sends no tool of a disabled extension, and keeps canopy's own tools (read once)", async () => {
     for (const fixture of ["supported.js", "partial.js", "shadow.js"]) {
       await installGlobal(fixture);
