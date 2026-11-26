@@ -204,6 +204,8 @@ export const GraphNodeSchema = z.object({
   /** FR-3 card label: HEAD for heads, DRAFT with no user or assistant messages, else THREAD. */
   label: z.enum(["HEAD", "DRAFT", "THREAD"]),
   title: z.string(),
+  /** Thread-structure FR-G4: the first non-blank line of the brief. Absent without a brief. */
+  goal: z.string().min(1).optional(),
   mode: ThreadModeSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),

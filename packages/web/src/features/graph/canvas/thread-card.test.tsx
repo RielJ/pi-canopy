@@ -75,9 +75,90 @@ describe("ThreadCard: a Needs-you card", () => {
     expect(card).not.toHaveClass("border-status-attention/40");
   });
 
-  it("dims its border with the card: no glow, the orange border at 40%", () => {
+  it("dims only its border: no glow, the orange border at 40%, text stays opaque (FR-G11)", () => {
     const card = needsYouCard("dim");
-    expect(card).toHaveClass("opacity-35", "border-status-attention/40");
-    expect(card).not.toHaveClass("border-status-attention", GLOW, "border-border");
+    expect(card).toHaveClass("border-status-attention/40");
+    expect(card).not.toHaveClass("border-status-attention", GLOW, "border-border", "opacity-35");
+    expect(screen.getByText("Cookie sessions")).toHaveClass("text-muted-foreground");
+  });
+});
+
+function contentCard({
+  node,
+  waitingOn = "",
+  needsYou = 0,
+}: {
+  node: ReturnType<typeof graphNode>;
+  waitingOn?: string;
+  needsYou?: number;
+}): HTMLElement {
+  render(
+    <ThreadCard
+      node={node}
+      waitingOn={waitingOn}
+      needsYou={needsYou}
+      emphasis="normal"
+      tabbable
+      onOpen={() => {}}
+      onActions={() => {}}
+      onKeyDown={() => {}}
+      onHighlight={() => {}}
+    />,
+  );
+  return screen.getByRole("button");
+}
+
+describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G10)", () => {
+  it("shows the goal on one line under a one-line title", () => {
+    contentCard({ node: graphNode("n", { title: "Parser", goal: "Add the parser." }) });
+    expect(screen.getByText("Add the parser.")).toHaveClass("truncate");
+    expect(screen.getByText("Parser")).toHaveClass("line-clamp-1");
+  });
+
+  it("gives the title two lines when there is no goal", () => {
+    contentCard({ node: graphNode("n", { title: "Parser" }) });
+    expect(screen.getByText("Parser")).toHaveClass("line-clamp-2");
+  });
+
+  it("shows the mode in the footer", () => {
+    const card = contentCard({ node: graphNode("n", { mode: "build", modelShortName: null }) });
+    expect(card).toHaveTextContent("build");
+  });
+
+  it("names what a waiting thread waits on, in the pill and the accessible name", () => {
+    const card = contentCard({
+      node: graphNode("n", { title: "Wire-up", status: { kind: "waiting_on_sibling" } }),
+      waitingOn: "Parser, Lexer",
+    });
+    expect(card).toHaveTextContent("Waiting on Parser, Lexer");
+    expect(card).toHaveAccessibleName(/, waiting on Parser, Lexer/);
+  });
+
+  it("keeps the plain label when the names are not known", () => {
+    const card = contentCard({ node: graphNode("n", { status: { kind: "waiting_on_sibling" } }) });
+    expect(card).toHaveTextContent("Waiting on sibling");
+  });
+
+  it("shows a parent's done count in the pill and how many children need you", () => {
+    const card = contentCard({
+      node: graphNode("h", { status: { kind: "waiting", settled: 2, total: 4 } }),
+      needsYou: 3,
+    });
+    expect(card).toHaveTextContent("Waiting 2/4");
+    expect(screen.getByText(/3 need you/)).toHaveClass("text-foreground");
+    expect(card).toHaveAccessibleName(/, 3 need you/);
+  });
+
+  it("puts a pulsing dot beside Building that stops under reduced motion", () => {
+    contentCard({ node: graphNode("n", { status: { kind: "building" } }) });
+    expect(screen.getByTestId("building-dot")).toHaveClass(
+      "animate-pulse",
+      "motion-reduce:animate-none",
+    );
+  });
+
+  it("has no Building dot for any other status", () => {
+    contentCard({ node: graphNode("n", { status: { kind: "ready" } }) });
+    expect(screen.queryByTestId("building-dot")).toBeNull();
   });
 });

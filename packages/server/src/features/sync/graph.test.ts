@@ -185,6 +185,20 @@ describe("buildGraph", () => {
     ]);
   });
 
+  it("puts the brief's first line on the card as its goal (thread-structure FR-G4)", () => {
+    const goals = buildGraph(
+      projectionOf([
+        thread("1", { kind: "head", parentId: null }),
+        thread("2", { brief: "\n  Add the parser.  \nThen wire it in." }),
+        thread("3", { brief: "   " }),
+      ]),
+      options,
+    );
+    expect(goals.nodes.get("1")?.goal).toBeUndefined();
+    expect(goals.nodes.get("2")?.goal).toBe("Add the parser.");
+    expect(goals.nodes.get("3")?.goal).toBeUndefined();
+  });
+
   it("scopes to one root and diffs to a patch", () => {
     const scoped = scopeGraph(graph, "7");
     expect([...scoped.nodes.keys()]).toEqual(["7"]);

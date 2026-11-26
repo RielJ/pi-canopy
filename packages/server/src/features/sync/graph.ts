@@ -69,6 +69,14 @@ function unblocksOf(live: readonly ProjectedThread[]): Map<string, number> {
   return counts;
 }
 
+/** Thread-structure FR-G4: the brief's first non-blank line, trimmed; undefined without one. */
+function goalOf(brief: string | null): string | undefined {
+  return brief
+    ?.split("\n")
+    .map((part) => part.trim())
+    .find((part) => part !== "");
+}
+
 /** Every live thread as a node, with its parent and dependency edges (both ends live). */
 export function buildGraph(projection: ThreadProjection, options: GraphOptions): Graph {
   const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
@@ -81,6 +89,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     const status = projection.status(thread.id);
     if (status === undefined) continue;
     const { doc } = thread;
+    const goal = goalOf(doc.brief);
     nodes.set(thread.id, {
       id: thread.id,
       shortId: shortIdOf(shortIds, thread.id),
@@ -90,6 +99,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       kind: doc.kind,
       label: labelOf(thread),
       title: doc.title,
+      ...(goal === undefined ? {} : { goal }),
       mode: doc.mode,
       lifecycle: doc.lifecycle,
       archived: doc.archived,

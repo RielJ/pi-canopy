@@ -1,8 +1,9 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
-import { useGraphNode } from "@/features/sync/sync-provider";
+import { useGraphNode, useGraphState } from "@/features/sync/sync-provider";
 import { matchesFilter } from "../filter/filter";
+import { cardFacts } from "./card-facts";
 import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
@@ -23,6 +24,9 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const focused = useStore(view, (s) => s.focusId === id);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const task = useCardTask(node?.taskId);
+  // Primitive selections, so a patch that leaves them equal does not re-render the card.
+  const waitingOn = useGraphState(graph, (s) => cardFacts(s, id).waitingOn.join(", "));
+  const needsYou = useGraphState(graph, (s) => cardFacts(s, id).needsYou);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
   // An arrow key made this card active: focus it as soon as it is on screen (it may mount late
@@ -54,6 +58,8 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
       <ThreadCard
         node={node}
         task={task}
+        waitingOn={waitingOn}
+        needsYou={needsYou}
         emphasis={emphasis}
         tabbable={active}
         focused={focused}
