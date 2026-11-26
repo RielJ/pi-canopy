@@ -913,7 +913,7 @@ export const ListModelsResponseSchema = z.object({
 });
 export type ListModelsResponse = z.infer<typeof ListModelsResponseSchema>;
 
-// ---- tasks (tracker spec `.plans/tracker-tasks-spec.md` FR-T*, FR-R*) ----
+// ---- tasks (tracker spec `.pi/plans/tracker-tasks-spec.md` FR-T*, FR-R*) ----
 
 /** `:id` path parameter of `/tasks/:id`. */
 export const TaskParamsSchema = z.object({ id: TaskIdSchema });
@@ -1357,7 +1357,7 @@ export const apiRoutes = {
     params: ProjectParamsSchema,
     response: ListExtensionsResponseSchema,
   },
-  // ---- installs: skills and pi packages (.plans/skills-packages-install-spec.md) ----
+  // ---- installs: skills and pi packages (.pi/plans/skills-packages-install-spec.md) ----
   searchSkillCatalog: {
     milestone: "later",
     method: "GET",

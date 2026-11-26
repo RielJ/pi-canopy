@@ -2,7 +2,7 @@ import { z } from "zod";
 import { TagListInputSchema, TagListSchema } from "../threads/tags";
 
 /**
- * Tasks (tracker spec `.plans/tracker-tasks-spec.md` §4 FR-T1–T8): bugs, design questions and
+ * Tasks (tracker spec `.pi/plans/tracker-tasks-spec.md` §4 FR-T1–T8): bugs, design questions and
  * features filed per project by agents or the user. A task exists without a thread; at most one
  * live thread takes it. Its state is derived (`deriveTaskState` in `./task-graph`), never stored.
  */

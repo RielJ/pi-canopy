@@ -23,7 +23,7 @@ survives a crash or a restart, and every open browser tab sees the same live sta
 credentials and default model of your existing `pi` CLI login.
 
 pi-canopy is a personal, single-user project. Its design is modelled on teej_dv's Ship studio
-(`.plans/research/reference-app.md`).
+(`.pi/plans/research/reference-app.md`).
 
 ## What you can do
 
@@ -168,7 +168,7 @@ Common tasks:
 
 ## Specs
 
-- `.plans/pi-canopy-spec.md`: the main spec, with the workflows, the data model, and the API.
-- `.plans/tracker-tasks-spec.md`: tasks, the Tracker, and how Improve uses them.
-- `.plans/loop-factory-spec.md`: feature roots and Improve drivers.
-- `.plans/libraries.md`: the libraries picked for each area, and why.
+- `.pi/plans/pi-canopy-spec.md`: the main spec, with the workflows, the data model, and the API.
+- `.pi/plans/tracker-tasks-spec.md`: tasks, the Tracker, and how Improve uses them.
+- `.pi/plans/loop-factory-spec.md`: feature roots and Improve drivers.
+- `.pi/plans/libraries.md`: the libraries picked for each area, and why.

@@ -1,6 +1,6 @@
 /**
  * WebSocket sync on `/ws` (spec §5.5, FR-27..FR-29, AC-8, AC-9). `ws` in `noServer` mode on the
- * HTTP server's `upgrade` event (`.plans/libraries.md`):
+ * HTTP server's `upgrade` event (`.pi/plans/libraries.md`):
  *
  * - Upgrade: Host, then `Origin`, then the session (`upgrade.ts`). A refusal is a plain HTTP 401,
  *   403 or 404 response on the upgrade; no socket opens.

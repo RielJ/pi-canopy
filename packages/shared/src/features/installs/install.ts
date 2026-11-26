@@ -5,7 +5,7 @@ import { SkillNameSchema } from "../threads/picks";
 
 /**
  * Install, update and uninstall of skills and pi packages from Settings
- * (`.plans/skills-packages-install-spec.md`, FR-1–FR-34).
+ * (`.pi/plans/skills-packages-install-spec.md`, FR-1–FR-34).
  */
 
 /** Where an install lands: the project's `.pi` (default) or the user's `~/.pi/agent` (W4). */
