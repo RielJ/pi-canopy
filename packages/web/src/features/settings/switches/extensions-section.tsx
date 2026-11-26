@@ -4,10 +4,12 @@ import { extensionRef, rowTarget } from "@/features/settings/installs/manage/ins
 import { InstalledByBadge, RowActions } from "@/features/settings/installs/manage/row-actions";
 import type { ExtensionLevel, ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { Switches } from "@pi-canopy/shared/projects/settings";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { useProjectExtensions, type SwitchChange } from "../queries";
 import { SettingsSection } from "../settings-section";
 import { SectionToolbar, tabTarget } from "./section-toolbar";
+import { ListPager, PAGE_SIZE } from "./list-pager";
+import { pageOf } from "./paging";
 import { ListStatus, NoneFound, WriteError } from "./skills-section";
 import { SwitchList, SwitchRow } from "./switch-row";
 import { switchState } from "./switches";
@@ -49,6 +51,8 @@ export function ExtensionsSection({
     "package",
     rows.map(({ managed }) => managed),
   );
+  const [pageIndex, setPageIndex] = useState(0);
+  const page = pageOf({ items: rows, page: pageIndex, size: PAGE_SIZE });
   return (
     <SettingsSection
       id="extensions"
@@ -76,41 +80,48 @@ export function ExtensionsSection({
           where="~/.pi/agent/extensions, .pi/extensions or pi packages"
         />
       ) : (
-        <SwitchList label="Extensions">
-          {rows.map(({ extension, managed }) => (
-            <SwitchRow
-              key={extension.id}
-              name={extension.id}
-              path={extension.path}
-              badges={
-                <>
-                  <Badge variant="outline">{extension.scope}</Badge>
-                  {extension.source === "package" ? <Badge variant="outline">package</Badge> : null}
-                  <InstalledByBadge installedBy={extension.installedBy} />
-                  <Badge variant={LEVELS[extension.level].variant}>
-                    {LEVELS[extension.level].label}
-                  </Badge>
-                </>
-              }
-              details={
-                <>
-                  <Skipped extension={extension} />
-                  {extension.toolsNeedRestart ? (
-                    <p className="text-xs text-foreground">Restart the server to load its tools.</p>
-                  ) : null}
-                </>
-              }
-              actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
-              state={switchState({ name: extension.id, global, project })}
-              onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
-              onReset={
-                project === undefined
-                  ? undefined
-                  : () => onSet({ kind: "extensions", name: extension.id, value: undefined })
-              }
-            />
-          ))}
-        </SwitchList>
+        <>
+          <SwitchList label="Extensions">
+            {page.items.map(({ extension, managed }) => (
+              <SwitchRow
+                key={extension.id}
+                name={extension.id}
+                path={extension.path}
+                badges={
+                  <>
+                    <Badge variant="outline">{extension.scope}</Badge>
+                    {extension.source === "package" ? (
+                      <Badge variant="outline">package</Badge>
+                    ) : null}
+                    <InstalledByBadge installedBy={extension.installedBy} />
+                    <Badge variant={LEVELS[extension.level].variant}>
+                      {LEVELS[extension.level].label}
+                    </Badge>
+                  </>
+                }
+                details={
+                  <>
+                    <Skipped extension={extension} />
+                    {extension.toolsNeedRestart ? (
+                      <p className="text-xs text-foreground">
+                        Restart the server to load its tools.
+                      </p>
+                    ) : null}
+                  </>
+                }
+                actions={<RowActions {...managed} update={updates.updateFor(managed)} />}
+                state={switchState({ name: extension.id, global, project })}
+                onChange={(value) => onSet({ kind: "extensions", name: extension.id, value })}
+                onReset={
+                  project === undefined
+                    ? undefined
+                    : () => onSet({ kind: "extensions", name: extension.id, value: undefined })
+                }
+              />
+            ))}
+          </SwitchList>
+          <ListPager label="Extensions" page={page} onPage={setPageIndex} />
+        </>
       )}
       <WriteError error={error} />
     </SettingsSection>

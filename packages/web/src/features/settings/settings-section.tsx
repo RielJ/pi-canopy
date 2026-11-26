@@ -1,7 +1,11 @@
 import { cn } from "@/lib/utils";
 import { useId, type ReactNode } from "react";
 
-/** One titled section of a settings tab. Sections stack with a rule between them, not in cards. */
+/**
+ * One titled section of a settings tab. Sections stack with a rule between them, not in cards. The
+ * scroll margin clears the sticky app header (h-14 plus the safe area), so a section scrolled into
+ * view, by an anchor link or a page turn, keeps its heading visible.
+ */
 export function SettingsSection({
   title,
   description,
@@ -21,7 +25,7 @@ export function SettingsSection({
     <section
       id={id}
       aria-labelledby={headingId}
-      className="flex scroll-mt-4 flex-col gap-4 border-t py-6 first-of-type:border-t-0 first-of-type:pt-2"
+      className="flex scroll-mt-[calc(3.5rem+env(safe-area-inset-top)+1rem)] flex-col gap-4 border-t py-6 first-of-type:border-t-0 first-of-type:pt-2"
     >
       <div className="flex flex-col gap-1">
         <h2

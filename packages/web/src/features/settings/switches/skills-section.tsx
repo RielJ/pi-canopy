@@ -13,6 +13,8 @@ import type { DuplicateSkill, SkillView } from "@pi-canopy/shared/skills/skill-v
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
 import { SectionToolbar, tabTarget } from "./section-toolbar";
+import { ListPager, PAGE_SIZE } from "./list-pager";
+import { pageOf } from "./paging";
 import { SkillRow } from "./skill-row";
 import { SkillSheet } from "./skill-sheet";
 import { SwitchList } from "./switch-row";
@@ -61,6 +63,8 @@ export function SkillsSection({
     rows.map(({ managed }) => managed),
   );
   const shown = rows.filter(({ skill }) => filter === "all" || skill.scope === filter);
+  const [pageIndex, setPageIndex] = useState(0);
+  const page = pageOf({ items: shown, page: pageIndex, size: PAGE_SIZE });
   const counts: Readonly<Record<ScopeFilter, number>> = {
     all: all.length,
     global: all.filter((skill) => skill.scope === "global").length,
@@ -101,7 +105,9 @@ export function SkillsSection({
             aria-label="Show skills"
             onValueChange={(value) => {
               const next = FILTERS.find((option) => option.value === value);
-              if (next) setFilter(next.value);
+              if (next === undefined) return;
+              setFilter(next.value);
+              setPageIndex(0);
             }}
           >
             {FILTERS.map(({ value, label }) => (
@@ -115,26 +121,29 @@ export function SkillsSection({
               No {filter === "global" ? "global" : "local"} skills.
             </p>
           ) : (
-            <SwitchList label="Skills">
-              {shown.map(({ skill, managed }) => (
-                <SkillRow
-                  key={rowKey(skill)}
-                  skill={skill}
-                  state={stateOf(skill)}
-                  update={updates.updateFor(managed)}
-                  onPreview={(opener) => {
-                    setOpenKey(rowKey(skill));
-                    panel.openFrom(opener);
-                  }}
-                  onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}
-                  onReset={
-                    project === undefined
-                      ? undefined
-                      : () => onSet({ kind: "skills", name: skill.name, value: undefined })
-                  }
-                />
-              ))}
-            </SwitchList>
+            <>
+              <SwitchList label="Skills">
+                {page.items.map(({ skill, managed }) => (
+                  <SkillRow
+                    key={rowKey(skill)}
+                    skill={skill}
+                    state={stateOf(skill)}
+                    update={updates.updateFor(managed)}
+                    onPreview={(opener) => {
+                      setOpenKey(rowKey(skill));
+                      panel.openFrom(opener);
+                    }}
+                    onChange={(value) => onSet({ kind: "skills", name: skill.name, value })}
+                    onReset={
+                      project === undefined
+                        ? undefined
+                        : () => onSet({ kind: "skills", name: skill.name, value: undefined })
+                    }
+                  />
+                ))}
+              </SwitchList>
+              <ListPager label="Skills" page={page} onPage={setPageIndex} />
+            </>
           )}
         </>
       )}

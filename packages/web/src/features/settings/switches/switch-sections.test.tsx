@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsPage } from "../settings-page";
 
 let server: SetupServer | undefined;
@@ -115,6 +115,46 @@ describe("Skills section", () => {
     expect(screen.getByRole("radiogroup", { name: "design" })).toBeInTheDocument();
   });
 
+  it("pages a long list 20 at a time, and the scope filter starts over at page one", async () => {
+    renderPage("project", (state) => {
+      const [template] = state.skills;
+      if (template === undefined) throw new Error("the mock has no skills");
+      const extra = Array.from({ length: 20 }, (_, i) => ({
+        ...template,
+        name: `extra-${String(i + 1).padStart(2, "0")}`,
+        path: `/skills/extra-${i + 1}/SKILL.md`,
+      }));
+      state.skills = [...state.skills, ...extra];
+    });
+    await screen.findByRole("radiogroup", { name: "tdd" });
+    const pages = screen.getByRole("navigation", { name: "Skills pages" });
+    expect(within(pages).getByText("1–20 of 25")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Skills" })).getAllByRole("listitem"),
+    ).toHaveLength(20);
+    expect(screen.getByRole("button", { name: "Previous page of skills" })).toBeDisabled();
+
+    const scrolled: Element[] = [];
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+    ) {
+      scrolled.push(this);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Next page of skills" }));
+    expect(within(pages).getByText("21–25 of 25")).toBeInTheDocument();
+    // The short last page would leave the reader below the list, so the section's top comes back.
+    await waitFor(() => expect(scrolled).toContain(screen.getByRole("region", { name: "Skills" })));
+    scroll.mockRestore();
+    expect(screen.queryByRole("radiogroup", { name: "tdd" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next page of skills" })).toBeDisabled();
+
+    const filter = screen.getByRole("radiogroup", { name: "Show skills" });
+    await userEvent.click(within(filter).getByRole("radio", { name: /Global/ }));
+    expect(within(pages).getByText("1–20 of 24")).toBeInTheDocument();
+    await userEvent.click(within(filter).getByRole("radio", { name: /Local/ }));
+    expect(screen.queryByRole("navigation", { name: "Skills pages" })).toBeNull();
+  });
+
   it("opens the skill's details from Preview", async () => {
     renderPage("project");
     await screen.findByRole("radiogroup", { name: "design" });
@@ -164,6 +204,31 @@ describe("Extensions section", () => {
       row("Extensions", "todo").getByText("Restart the server to load its tools."),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Restart the server to load its tools.")).toHaveLength(1);
+  });
+
+  it("pages more than 20 extensions and shows no pager when they fit", async () => {
+    renderPage("project", (state) => {
+      const [template] = state.extensions;
+      if (template === undefined) throw new Error("the mock has no extensions");
+      const extra = Array.from({ length: 20 }, (_, i) => ({
+        ...template,
+        id: `extra-${String(i + 1).padStart(2, "0")}`,
+        path: `/extensions/extra-${i + 1}.ts`,
+      }));
+      state.extensions = [...state.extensions, ...extra];
+    });
+    await screen.findByRole("switch", { name: "guard" });
+    const pages = screen.getByRole("navigation", { name: "Extensions pages" });
+    expect(within(pages).getByText(/^1–20 of \d+$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Next page of extensions" }));
+    expect(screen.queryByRole("switch", { name: "guard" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "extra-20" })).toBeInTheDocument();
+  });
+
+  it("shows no pager when every extension fits on one page", async () => {
+    renderPage("project");
+    await screen.findByRole("switch", { name: "guard" });
+    expect(screen.queryByRole("navigation", { name: "Extensions pages" })).toBeNull();
   });
 
   it("writes the project's extensions switch", async () => {
