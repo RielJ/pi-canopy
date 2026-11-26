@@ -57,6 +57,17 @@ export const QueuedMessageSchema = z.object({
 });
 export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
 
+/** FR-I12: a driver's feature root nodes (HEAD excluded) by derived status. */
+export const DriverProgressSchema = z.object({
+  /** Live nodes whose status is `done`. */
+  done: z.int().min(0),
+  /** Live nodes. */
+  total: z.int().min(0),
+  /** Live nodes whose status is `needs_you`. */
+  needsYou: z.int().min(0),
+});
+export type DriverProgress = z.infer<typeof DriverProgressSchema>;
+
 /** A feature root's feature (loop factory FR-I6, FR-M3, FR-M4), on its `RootSummary`. */
 export const FeatureRootViewSchema = z.object({
   /** The driver thread whose first Launch created the root. */
@@ -76,19 +87,13 @@ export const FeatureRootViewSchema = z.object({
    * waits for you. Absent: not done, or the HEAD got feedback since.
    */
   doneSummary: z.string().min(1).optional(),
+  /**
+   * The feature's nodes (HEAD excluded) by status. Merge into base waits until every one is
+   * completed and none needs you (`featureMergeBlocker`).
+   */
+  progress: DriverProgressSchema,
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
-
-/** FR-I12: a driver's feature root nodes (HEAD excluded) by derived status. */
-export const DriverProgressSchema = z.object({
-  /** Live nodes whose status is `done`. */
-  done: z.int().min(0),
-  /** Live nodes. */
-  total: z.int().min(0),
-  /** Live nodes whose status is `needs_you`. */
-  needsYou: z.int().min(0),
-});
-export type DriverProgress = z.infer<typeof DriverProgressSchema>;
 
 /** A driver's fields (loop factory FR-I2, FR-I7, FR-I8, FR-I12), on its `ChatListItem`. */
 export const DriverViewSchema = z.object({

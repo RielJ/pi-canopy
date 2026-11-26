@@ -17,15 +17,17 @@
  */
 import { join } from "node:path";
 import type { CanopyNoticeData } from "@pi-canopy/shared/threads/transcript-entries";
-import type {
-  CleanupFeatureResult,
-  MergeFeatureResult,
+import {
+  type CleanupFeatureResult,
+  featureMergeBlocker,
+  type MergeFeatureResult,
 } from "@pi-canopy/shared/feature-roots/feature-root";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { featureProgress } from "@/features/threads/views/views";
 import { isFeatureRoot } from "../is-feature-root";
 import {
   cleanupFeature,
@@ -53,11 +55,6 @@ export type FeatureMergeOptions = {
   readonly log?: Pick<Logger, "warn">;
 };
 
-/** FR-L4: why `merge_feature` refuses on a HEAD-led feature. */
-export const USER_MERGES =
-  "The user merges this feature into base. Call mark_feature_done with the feature summary; " +
-  "Merge into base waits for their click.";
-
 /** A refusal or failure: the route answers 409 (refused) or 500, the tool fails with `message`. */
 export type FeatureMergeFailure =
   | { readonly kind: "not_found"; readonly message: string }
@@ -77,13 +74,10 @@ export type FeatureMerge = {
   /** "I resolved it" against the integration worktree. */
   resolveIntegration(nodeId: string): Promise<{ readonly sha: string } | FeatureMergeFailure>;
   /**
-   * `by: "agent"` is the `merge_feature` tool: a HEAD-led feature refuses it, because its merge
-   * waits for the user's click (thread-structure FR-L4).
+   * Merge into base, from the user's click or the HEAD's `merge_feature`. Refused until every
+   * node of the feature is completed and none needs the user (`featureMergeBlocker`).
    */
-  mergeFeature(
-    rootId: string,
-    options?: { readonly by?: "user" | "agent" },
-  ): Promise<MergeFeatureResult | FeatureMergeFailure>;
+  mergeFeature(rootId: string): Promise<MergeFeatureResult | FeatureMergeFailure>;
   /**
    * FR-L4: the HEAD of a HEAD-led feature marks it done with its summary. Nothing merges. A second
    * call replaces the summary.
@@ -249,11 +243,12 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       projection.runtimeChanged(nodeId);
       return { sha: result.sha };
     },
-    async mergeFeature(rootId, { by = "user" } = {}) {
+    async mergeFeature(rootId) {
       await projection.ready();
       const root = featureRoot(rootId);
       if (root === undefined) return { kind: "not_found", message: "Not a feature root." };
-      if (by === "agent" && isHeadLed(root.doc)) return { kind: "refused", message: USER_MERGES };
+      const blocker = featureMergeBlocker(featureProgress(projection, rootId));
+      if (blocker !== undefined) return { kind: "refused", message: blocker };
       const result = await mergeIntoBase({
         repoPath: root.repoPath,
         baseBranch: root.baseBranch,

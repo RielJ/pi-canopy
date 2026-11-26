@@ -135,16 +135,16 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
       defineTool({
         name: MERGE_FEATURE_TOOL_NAME,
         description:
-          "Merge this feature's branch into the project's base branch. Never pushes. " +
-          "Refuses a dirty main checkout or a base checked out in another worktree.",
+          "Merge this feature's branch into the project's base branch. Never pushes. Call it " +
+          "only when the user asks for the merge. Refuses until every node of the feature is " +
+          "completed and none needs the user, and refuses a dirty main checkout or a base " +
+          "checked out in another worktree.",
         parameters: toolParameters(MergeFeatureArgsSchema),
         replay: "safe",
         execute: async (rawArgs, api) => {
           const args = MergeFeatureArgsSchema.safeParse(rawArgs);
           if (!args.success) return { output: text(z.prettifyError(args.error)), isError: true };
-          const result = await service().mergeFeature(String(api.conversationId), {
-            by: "agent",
-          });
+          const result = await service().mergeFeature(String(api.conversationId));
           if (isFailure(result)) return { output: text(failureText(result)), isError: true };
           return { output: text(mergeSummary(result)), details: result };
         },
@@ -153,8 +153,8 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
         name: MARK_FEATURE_DONE_TOOL_NAME,
         description:
           "HEAD-led features: mark the feature done once it meets its acceptance bar, with the " +
-          "feature summary. Nothing merges: Merge into base waits for the user's click, and their " +
-          "feedback starts another round.",
+          "feature summary. Nothing merges: the user clicks Merge into base or asks you to call " +
+          "merge_feature, and their feedback starts another round.",
         parameters: toolParameters(MarkFeatureDoneArgsSchema),
         replay: "safe",
         execute: async (rawArgs, api) => {

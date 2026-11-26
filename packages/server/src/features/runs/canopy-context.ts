@@ -300,8 +300,10 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
   if (depth === 0) {
     lines.push(
       "You decide when the feature is done. When its results meet the acceptance bar, call " +
-        "mark_feature_done with the feature summary. Nothing merges: the user clicks Merge into " +
-        "base, or sends you feedback, which starts another round.",
+        "mark_feature_done with the feature summary. Nothing merges on its own: the user clicks " +
+        "Merge into base, or asks you to merge and you call merge_feature. Both wait until " +
+        "every node is completed and none needs the user. Any other message is feedback, " +
+        "which starts another round.",
     );
   }
   return lines;

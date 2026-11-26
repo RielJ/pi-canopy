@@ -98,7 +98,7 @@ function activityOf(thread: ProjectedThread) {
   return { id: thread.id, createdAt: thread.doc.createdAt, lastActivityAt: thread.lastActivityAt };
 }
 
-export function statusOf(projection: ThreadProjection, id: string): ThreadStatus {
+export function statusOf(projection: Pick<ThreadProjection, "status">, id: string): ThreadStatus {
   const status = projection.status(id);
   if (status === undefined) throw new Error(`thread ${id} left the projection`);
   return status;
@@ -135,6 +135,25 @@ export type RowIndex = {
   /** A feature root's progress; the per-root index is built on the first call. */
   readonly progressOf: (rootId: string) => DriverProgress;
 };
+
+/**
+ * FR-I12: one feature root's live nodes (HEAD excluded) by derived status. Merge into base reads it
+ * (`featureMergeBlocker`); a list of rows shares `rowIndex` instead.
+ */
+export function featureProgress(
+  projection: Pick<ThreadProjection, "threads" | "status">,
+  rootId: string,
+): DriverProgress {
+  const progress = { done: 0, total: 0, needsYou: 0 };
+  for (const thread of projection.threads()) {
+    if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
+    progress.total += 1;
+    const kind = statusOf(projection, thread.id).kind;
+    if (kind === "done") progress.done += 1;
+    else if (kind === "needs_you") progress.needsYou += 1;
+  }
+  return progress;
+}
 
 export function rowIndex(projection: ThreadProjection): RowIndex {
   let byRoot: Map<string, DriverProgress> | undefined;
@@ -183,7 +202,7 @@ function featureStatus(
 }
 
 /** A feature root's fields (FR-I6, FR-M3, FR-M4); undefined on every other root. */
-function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
+function featureRootView(doc: ThreadDoc, progress: DriverProgress): FeatureRootView | undefined {
   if (!isFeatureRoot(doc)) return undefined;
   const { featureOf, featureBranch, mergeState = "none", mergeConflictFiles, cleanup } = doc;
   return {
@@ -194,6 +213,7 @@ function featureRootView(doc: ThreadDoc): FeatureRootView | undefined {
     ...(cleanup === undefined ? {} : { cleanup }),
     ...(doc.lead === undefined ? {} : { lead: doc.lead }),
     ...(doc.featureDone === undefined ? {} : { doneSummary: doc.featureDone.summary }),
+    progress,
   };
 }
 
@@ -265,8 +285,12 @@ export function listThreads(
     .map((thread) => chatListItem(projection, thread, defaults, index));
 }
 
-function withFeature(doc: ThreadDoc): { feature?: FeatureRootView } {
-  const feature = featureRootView(doc);
+function withFeature(
+  projection: ThreadProjection,
+  root: ProjectedThread,
+): { feature?: FeatureRootView } {
+  if (!isFeatureRoot(root.doc)) return {};
+  const feature = featureRootView(root.doc, featureProgress(projection, root.id));
   return feature === undefined ? {} : { feature };
 }
 
@@ -297,7 +321,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     statusCounts,
     ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
     ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
-    ...withFeature(root.doc),
+    ...withFeature(projection, root),
     ...(root.doc.archived === true ? { archived: true } : {}),
   };
 }

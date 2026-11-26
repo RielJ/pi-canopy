@@ -58,7 +58,8 @@ export const HEAD_LEADS_FEATURE =
   "This feature's HEAD leads it now. New work for it comes from the HEAD's plan cards; start " +
   "a new driver for separate work.";
 /** FR-L4: the HEAD, not the driver, marks a HEAD-led feature done. */
-export const HEAD_MARKS_DONE = "This feature's HEAD marks it done; the user merges it from there.";
+export const HEAD_MARKS_DONE =
+  "This feature's HEAD marks it done; the user or the HEAD merges it from there.";
 /** The feature brief of a handoff doc: its title, the rendered doc, and the bar the root keeps. */
 function handoffBrief(handoff: HandoffDoc, plan: Plan): FeatureBrief {
   return {

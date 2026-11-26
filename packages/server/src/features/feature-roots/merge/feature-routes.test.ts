@@ -32,6 +32,7 @@ import {
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
 import {
+  addBranch,
   addProject,
   bootComposed,
   type ComposedServer,
@@ -41,7 +42,6 @@ import {
   waitIdle,
   writeThread,
 } from "@/features/threads/views/testing/composed-server";
-import { USER_MERGES } from "./feature-merge";
 
 const FEATURE = "canopy/feat-login";
 
@@ -65,13 +65,18 @@ function git(cwd: string, args: readonly string[]): string {
 
 type Setup = { booted: ComposedServer; repoPath: string; rootId: string };
 
-/** A booted server, a project, and a root; `feature` makes it a feature root on {@link FEATURE}. */
+/**
+ * A booted server, a project, and a root; `feature` makes it a feature root on {@link FEATURE}
+ * with one completed node (`node: "open"` leaves it running, so Merge into base waits).
+ */
 async function setup({
   feature,
   branch = true,
+  node = "completed",
 }: {
   feature: boolean;
   branch?: boolean;
+  node?: "completed" | "open";
 }): Promise<Setup> {
   const booted = await bootComposed({ dir, provider });
   open.push(booted);
@@ -101,6 +106,12 @@ async function setup({
       row.featureOf = "driver";
       row.featureBranch = FEATURE;
     });
+    const nodeId = await addBranch(booted, rootId, { title: "Login", mode: "build" });
+    if (node === "completed") {
+      await writeThread(booted, nodeId, (row) => {
+        row.lifecycle = "completed";
+      });
+    }
   }
   return { booted, repoPath, rootId };
 }
@@ -285,10 +296,9 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
       ?.feature;
   }
 
-  /** The HEAD's turn: it tries merge_feature (refused), then marks the feature done. */
+  /** The HEAD's turn: it marks the feature done. */
   async function markDone(s: Setup): Promise<void> {
     provider.enqueue(
-      callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})),
       callTools(toolCall(MARK_FEATURE_DONE_TOOL_NAME, { summary: SUMMARY })),
       answer("done"),
     );
@@ -296,12 +306,38 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     await waitIdle(s.booted, provider, s.rootId);
   }
 
+  it("the HEAD's merge_feature merges a HEAD-led feature whose nodes are all completed", async () => {
+    const s = await headLed();
+    provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("merged"));
+    expect((await send(s, "Merge it.")).status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)[0]).toMatch(/^Merged/);
+    expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+  });
+
+  it("merge waits while a node is not completed, for the HEAD and for the click", async () => {
+    const s = await setup({ feature: true, node: "open" });
+    await writeThread(s.booted, s.rootId, (row) => {
+      row.lead = "head";
+    });
+    provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("waiting"));
+    expect((await send(s, "Merge it.")).status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual(["0 of 1 node completed."]);
+    const clicked = await merge(s);
+    expect(clicked.status).toBe(409);
+    expect(errorOf(clicked.json).message).toBe("0 of 1 node completed.");
+    expect(await featureView(s)).toMatchObject({ progress: { done: 0, total: 1, needsYou: 0 } });
+    expect(git(s.repoPath, ["log", "--format=%s"])).not.toContain(`Merge ${FEATURE}`);
+  });
+
   it("marking done does not merge; the user's Merge into base does", async () => {
     const s = await headLed();
     await markDone(s);
 
     expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
-      USER_MERGES,
       "The feature is marked done. The user confirms the merge or sends feedback.",
     ]);
     expect(git(s.repoPath, ["log", "--format=%s"])).not.toContain(`Merge ${FEATURE}`);

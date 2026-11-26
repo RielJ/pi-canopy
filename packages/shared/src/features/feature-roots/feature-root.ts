@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DriverProgress } from "../api/views";
 
 /**
  * Feature roots (loop factory FR-I6, FR-I11, FR-M3–M5): the merge and cleanup results shared by
@@ -36,3 +37,20 @@ export const CleanupFeatureResultSchema = z.object({
   unmergedBranches: z.array(z.string()),
 });
 export type CleanupFeatureResult = z.infer<typeof CleanupFeatureResultSchema>;
+
+/**
+ * Merge into base waits until every node of the feature (HEAD excluded) is completed and none
+ * needs you. Returns why it waits, or undefined when the feature can merge. The chat's Merge into
+ * base button and the HEAD's `merge_feature` tool both follow it.
+ */
+export function featureMergeBlocker(progress: DriverProgress): string | undefined {
+  const { done, total, needsYou } = progress;
+  if (total === 0) return "The feature has no nodes yet.";
+  if (needsYou > 0) return `${nodeCount(needsYou)} ${needsYou === 1 ? "needs" : "need"} you.`;
+  if (done < total) return `${done} of ${nodeCount(total)} completed.`;
+  return undefined;
+}
+
+function nodeCount(count: number): string {
+  return `${count} ${count === 1 ? "node" : "nodes"}`;
+}

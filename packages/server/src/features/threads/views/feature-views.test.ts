@@ -90,6 +90,7 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
         of: "42",
         branch: "canopy/feat-login",
         mergeState: "none",
+        progress: { done: 0, total: 0, needsYou: 0 },
       }),
     );
     expect((await roots()).find((r) => r.id === plain)).not.toHaveProperty("feature");
@@ -107,10 +108,43 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
         mergeState: "conflict",
         conflictFiles: ["a.txt"],
         cleanup: "offered",
+        progress: { done: 0, total: 0, needsYou: 0 },
       }),
     );
   });
 });
+
+describe(
+  "progress on a feature root's feature (Merge into base readiness)",
+  { timeout: 30_000 },
+  () => {
+    it("counts live nodes, HEAD excluded, and done goes up when a node completes", async () => {
+      const booted = await boot();
+      const project = await addProject(booted, dir);
+      const rootId = await createRoot(booted, project);
+      await writeThread(booted, rootId, (doc) => {
+        doc.featureOf = "42";
+        doc.featureBranch = "canopy/feat-login";
+      });
+      const first = await addBranch(booted, rootId, { title: "Node A", mode: "discuss" });
+      await addBranch(booted, rootId, { title: "Node B", mode: "discuss" });
+      const progress = async () =>
+        ListRootsResponseSchema.parse((await callApi(booted, "GET", "/roots")).json).roots.find(
+          (r) => r.id === rootId,
+        )?.feature?.progress;
+      await vi.waitFor(async () =>
+        expect(await progress()).toEqual({ done: 0, total: 2, needsYou: 0 }),
+      );
+
+      await writeThread(booted, first, (doc) => {
+        doc.lifecycle = "completed";
+      });
+      await vi.waitFor(async () =>
+        expect(await progress()).toEqual({ done: 1, total: 2, needsYou: 0 }),
+      );
+    });
+  },
+);
 
 describe("driver on a driver row (FR-I2, FR-I12)", { timeout: 30_000 }, () => {
   it("counts the feature root's nodes, and done goes up when a node goes Done", async () => {

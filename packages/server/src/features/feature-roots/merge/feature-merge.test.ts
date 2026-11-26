@@ -140,6 +140,12 @@ describe("feature merge (AC-M1, AC-M2)", () => {
     fake.set("3", nodeDoc("pi-canopy/b-000003", wtB), { kind: "building" });
 
     expect(await service.cleanupFeature("1")).toMatchObject({ kind: "refused" });
+    // Merge into base waits for every live node; the user deletes the unfinished one.
+    expect(await service.mergeFeature("1")).toEqual({
+      kind: "refused",
+      message: "1 of 2 nodes completed.",
+    });
+    fake.set("3", { ...nodeDoc("pi-canopy/b-000003", wtB), deletedAt: 1 });
     expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
     expect(fake.docs.get("1")).toMatchObject({ mergeState: "merged", cleanup: "offered" });
     expect(await service.mergeFeature("1")).toEqual({ result: "already_merged" });
@@ -203,6 +209,7 @@ describe("feature merge (AC-M1, AC-M2)", () => {
     repo.git("switch", "--quiet", "main");
     await repo.write("shared.txt", "one\nMAIN\nthree\n");
     const mainSha = repo.commit("main work");
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
 
     expect(await service.mergeFeature("1")).toEqual({ result: "conflict", files: ["shared.txt"] });
     expect(fake.docs.get("1")).toMatchObject({
