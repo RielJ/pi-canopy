@@ -9,9 +9,10 @@ import {
 } from "@/components/ui/sheet";
 import type { ThreadState } from "@/features/sync/thread-store";
 import { cn } from "@/lib/utils";
-import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownIcon, ChevronRightIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStore, type StoreApi } from "zustand";
+import { openTurns, outlineTurns, turnOf, type OutlineTurn } from "./outline-turns";
 import { rowsSelectorFor } from "./rows-selector";
 import { activeOutlineItem, outlineItems, outlineOf, type OutlineItem } from "./transcript-model";
 import { useRequiredNav, type TranscriptNav } from "./scroll/transcript-nav";
@@ -52,10 +53,100 @@ function moveOf(nav: TranscriptNav, item: OutlineItem): () => void {
   return () => nav.scrollToRow(item.row);
 }
 
+function OutlineLine({
+  item,
+  active,
+  indent,
+  onClick,
+}: {
+  item: OutlineItem;
+  active: boolean;
+  indent: string;
+  onClick: () => void;
+}) {
+  const user = item.kind === "user";
+  return (
+    <button
+      type="button"
+      data-outline-key={item.id}
+      aria-current={active ? "location" : undefined}
+      title={item.label}
+      className={cn(
+        ITEM_CLASS,
+        indent,
+        user
+          ? "text-[0.8125rem] leading-snug text-foreground/90"
+          : "min-h-6 text-xs text-muted-foreground",
+        active && "text-primary",
+      )}
+      onClick={onClick}
+    >
+      <span className={cn("min-w-0", user ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate")}>
+        {item.label}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * One turn: a chevron and the user's line, then the reply and its headings while the turn is open.
+ * Children sit two indent steps further in than their depth, past the chevron's gutter.
+ */
+function OutlineTurnItem({
+  turn,
+  open,
+  activeId,
+  onToggle,
+  line,
+}: {
+  turn: OutlineTurn;
+  open: boolean;
+  activeId: string | undefined;
+  onToggle: () => void;
+  line: (item: OutlineItem, active: boolean, indent: string) => ReactNode;
+}) {
+  const { head, children } = turn;
+  return (
+    <li className={head.kind === "user" ? "mt-2.5 first:mt-0" : undefined}>
+      <div className="flex items-start">
+        {children.length === 0 ? (
+          <span aria-hidden className="size-7 shrink-0" />
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${open ? "Collapse" : "Expand"}: ${head.label}`}
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={onToggle}
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                open && "rotate-90",
+              )}
+            />
+          </button>
+        )}
+        {line(head, head.id === activeId, "pl-1")}
+      </div>
+      {open && children.length > 0 ? (
+        <ol className="flex flex-col">
+          {children.map((item) => (
+            <li key={item.id}>{line(item, item.id === activeId, indentOf(item.depth + 2))}</li>
+          ))}
+        </ol>
+      ) : null}
+    </li>
+  );
+}
+
 /**
  * The thread's outline (FR-31), a tree with no role labels: each user message is a top-level line
  * (two lines at most), the reply's first line sits one step in, and the reply's markdown headings
- * nest one step per heading level, numbering kept as written. The one line whose section is at the
+ * nest one step per heading level, numbering kept as written. Each turn folds to its user's line except the one the reader is in,
+ * which opens as they scroll to it; a chevron opens or closes any turn by hand, and that choice
+ * holds until the outline unmounts. The one line whose section is at the
  * top of the transcript (a heading, a reply or a message) is marked in the accent, and
  * "↓ Latest" ends the list. Each turn lists only its final reply (and any question or plan on the
  * way), never the progress notes and tool calls between. It reads the same cached rows as the transcript, so a streamed token
@@ -81,14 +172,30 @@ export function Outline({
   const topRow = useStore(nav.store, (state) => state.topRow);
   const headingsAbove = useStore(nav.store, (state) => state.headingsAbove);
   const activeKey = activeOutlineItem(items, { topRow, headingsAbove });
+  const turns = useMemo(() => outlineTurns(items), [items]);
+  // The reader's own opens and closes, by turn head id. Head ids are entry keys, unique per thread.
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const open = openTurns(turns, activeKey, overrides);
+  const activeTurn = turnOf(turns, activeKey);
+  // A line hidden in a closed turn marks its turn's head instead.
+  const shownActive = activeTurn !== undefined && !open.has(activeTurn) ? activeTurn : activeKey;
   const list = useRef<HTMLOListElement>(null);
 
   // Keep the marked entry visible as the transcript scrolls.
   useEffect(() => {
-    if (activeKey === undefined) return;
-    const item = list.current?.querySelector(`[data-outline-key="${CSS.escape(activeKey)}"]`);
+    if (shownActive === undefined) return;
+    const item = list.current?.querySelector(`[data-outline-key="${CSS.escape(shownActive)}"]`);
     item?.scrollIntoView({ block: "nearest" });
-  }, [activeKey]);
+  }, [shownActive]);
+
+  const line = (item: OutlineItem, active: boolean, indent: string) => (
+    <OutlineLine
+      item={item}
+      active={active}
+      indent={indent}
+      onClick={() => onNavigate(moveOf(nav, item))}
+    />
+  );
 
   return (
     <nav aria-label="Outline" className="flex max-h-full min-h-0 flex-col gap-3 text-sm">
@@ -114,39 +221,17 @@ export function Outline({
           <p className="px-2 text-muted-foreground">No messages yet.</p>
         ) : (
           <ol ref={list} className="flex flex-col">
-            {items.map((item) => {
-              const active = item.id === activeKey;
-              const user = item.kind === "user";
+            {turns.map((turn) => {
+              const id = turn.head.id;
               return (
-                <li
-                  key={item.id}
-                  data-outline-key={item.id}
-                  className={user ? "mt-2.5 first:mt-0" : undefined}
-                >
-                  <button
-                    type="button"
-                    aria-current={active ? "location" : undefined}
-                    title={item.label}
-                    className={cn(
-                      ITEM_CLASS,
-                      indentOf(item.depth),
-                      user
-                        ? "text-[0.8125rem] leading-snug text-foreground/90"
-                        : "min-h-6 text-xs text-muted-foreground",
-                      active && "text-primary",
-                    )}
-                    onClick={() => onNavigate(moveOf(nav, item))}
-                  >
-                    <span
-                      className={cn(
-                        "min-w-0",
-                        user ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate",
-                      )}
-                    >
-                      {item.label}
-                    </span>
-                  </button>
-                </li>
+                <OutlineTurnItem
+                  key={id}
+                  turn={turn}
+                  open={open.has(id)}
+                  activeId={shownActive}
+                  line={line}
+                  onToggle={() => setOverrides((prev) => new Map(prev).set(id, !open.has(id)))}
+                />
               );
             })}
           </ol>
