@@ -25,12 +25,19 @@ let repo: TempRepo;
 let first: string;
 let server: CanopyServer | undefined;
 
-/** The stub's exit code comes from `<repo>/exit-code` once it exists, so a test controls when. */
+/**
+ * The stub's exit code comes from `<repo>/exit-code` once it exists, so a test controls when. It
+ * also exits once its repo is gone: `afterEach` can remove the temp dir between two polls, and a
+ * stub that missed `exit-code` would otherwise spin forever after the run.
+ */
 const STUB = `#!/usr/bin/env bash
 echo "release: building $1"
 echo "data=$PI_CANOPY_DATA_DIR" >"$PI_CANOPY_DATA_DIR/stub-env"
 echo "secret=\${CANOPY_TEST_SECRET:-none}" >>"$PI_CANOPY_DATA_DIR/stub-env"
-while [ ! -f exit-code ]; do sleep 0.05; done
+while [ ! -f exit-code ]; do
+  [ -d "$PWD" ] || exit 1
+  sleep 0.05
+done
 code="$(cat exit-code)"
 if [ "$code" != 0 ]; then echo "release: typecheck failed" >&2; fi
 exit "$code"
