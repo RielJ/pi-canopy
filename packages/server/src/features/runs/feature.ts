@@ -84,7 +84,7 @@ import { type ApprovalTracker, createApprovalTracker } from "./approvals/approva
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
 import { readRepoScripts } from "./tools/repo-scripts";
-import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
+import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
 import type { OutsideAccess } from "./tools/outside-paths";
@@ -398,6 +398,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
                 ),
               ]),
         ],
+        hooks: createDiscussHooks(resolveTarget),
       });
       const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
