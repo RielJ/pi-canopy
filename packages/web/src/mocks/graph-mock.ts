@@ -17,6 +17,7 @@ export function graphNode(id: string, overrides: Partial<GraphNode> = {}): Graph
     mode: "discuss",
     lifecycle: "active",
     archived: false,
+    archivedInTree: false,
     status: { kind: "idle" },
     modelShortName: "opus",
     unblocks: 0,

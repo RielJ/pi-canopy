@@ -107,7 +107,7 @@ describe("driver auto-wake at boot (F44)", () => {
 
 describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1, AC-B8)", () => {
   /** A driver, its feature root with one node, and the auto-wake running over them. */
-  async function featureNode(headLed: boolean) {
+  async function featureNode(headLed: boolean, closed = false) {
     const { booted, built, driverId } = await idleFeatureDriver({ pending: false });
     const projection = booted.threads.projection();
     const driver = await conversationOf(booted, driverId);
@@ -141,6 +141,16 @@ describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1, A
       root.featureOf = driverId;
       root.featureBranch = "canopy/feat-tokens";
       if (headLed) root.lead = "head";
+      if (closed) {
+        root.archived = true;
+        root.closed = {
+          outcome: "abandoned",
+          reason: null,
+          at: 1,
+          requestId: "close-1",
+          prior: { rootArchived: false, driver: null, tasks: [], autoStart: [] },
+        };
+      }
     });
     await built.start();
     await built.idle();
@@ -170,6 +180,18 @@ describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1, A
       node.summary = "Tokens shipped.";
     }, "done");
     expect(await run.entries()).toBeGreaterThan(before);
+  }, 30_000);
+
+  it("posts nothing and wakes nothing for a closed feature", async () => {
+    const run = await featureNode(false, true);
+    const before = await run.entries();
+    const requests = provider.requests.length;
+    await run.step((node) => {
+      node.lifecycle = "completed";
+      node.summary = "Tokens shipped.";
+    }, "done");
+    expect(await run.entries()).toBe(before);
+    expect(provider.requests.length).toBe(requests);
   }, 30_000);
 
   it("gives the driver no entries and no turns across a HEAD-led run to merge", async () => {

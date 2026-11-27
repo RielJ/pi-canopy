@@ -230,3 +230,35 @@ describe("buildGraph", () => {
     expect(removed?.upsertNodes).toEqual([]);
   });
 });
+
+describe("archivedInTree", () => {
+  // 1 is the head; 2 is its branch and 3 is a branch of 2. 4 heads another tree.
+  const tree = (rootArchived: boolean) => [
+    thread("1", { kind: "head", parentId: null, archived: rootArchived }),
+    thread("2", {}),
+    thread("3", { parentId: "2" }),
+    thread("4", { rootId: "4", kind: "head", parentId: null }),
+  ];
+
+  it("marks every node under an archived ancestor, and patches them all when it changes", () => {
+    const before = buildGraph(projectionOf(tree(false)), options);
+    const after = buildGraph(projectionOf(tree(true)), options);
+    const inTree = (graph: typeof after) =>
+      Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.archivedInTree]));
+    expect(inTree(before)).toEqual({ "1": false, "2": false, "3": false, "4": false });
+    expect(inTree(after)).toEqual({ "1": true, "2": true, "3": true, "4": false });
+
+    const patch = diffGraph({ before, after, rootId: undefined, reset: false });
+    expect(patch?.upsertNodes.map((n) => [n.id, n.archived, n.archivedInTree])).toEqual([
+      ["1", true, true],
+      ["2", false, true],
+      ["3", false, true],
+    ]);
+    const back = diffGraph({ before: after, after: before, rootId: undefined, reset: false });
+    expect(back?.upsertNodes.map((n) => [n.id, n.archivedInTree])).toEqual([
+      ["1", false],
+      ["2", false],
+      ["3", false],
+    ]);
+  });
+});

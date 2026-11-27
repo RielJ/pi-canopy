@@ -117,6 +117,7 @@ describe("ChatListItem and GraphNode M5 fields", () => {
       mode: "discuss",
       lifecycle: "active",
       archived: false,
+      archivedInTree: false,
       status: { kind: "idle" },
       modelShortName: null,
       unblocks: 0,

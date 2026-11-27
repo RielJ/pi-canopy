@@ -44,6 +44,7 @@ import { createUpdateFeature } from "@/features/update/feature";
 import { updateAvailability } from "@/features/update/update-service";
 import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
+import { createTreeCloseFeature } from "@/features/tree-close/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
@@ -304,6 +305,8 @@ export function composeFeatures({
       }),
       [projects.name],
     ),
+    // Close reads run state through the runtime source the runs feature installs.
+    requiring(createTreeCloseFeature({ threads }), [runs.name]),
     next,
     createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
     createFilesFeature({ threads }),

@@ -23,6 +23,7 @@ import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { acceptTag, dismissTag, editTags, type TagChange } from "../tags/tag-edits";
 import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
+import { closedTreeMessage, closedTreeOf } from "../views/views";
 
 type NotFound = { readonly kind: "not_found"; readonly message: string };
 
@@ -35,7 +36,9 @@ export type ThreadUpdateResult =
   /** `dependsOn` would close a cycle (FR-11). */
   | { readonly kind: "cycle"; readonly message: string }
   /** `dependsOn` is refused for another reason: self, unknown, another root, an ancestor. */
-  | { readonly kind: "invalid_dependencies"; readonly message: string };
+  | { readonly kind: "invalid_dependencies"; readonly message: string }
+  /** `archived: false` on a closed tree's root or driver: Reopen restores it, not PATCH. */
+  | { readonly kind: "closed"; readonly message: string };
 
 /** Accept or Dismiss of one suggested tag (FR-11a). */
 export type TagAction = "accept" | "dismiss";
@@ -128,6 +131,10 @@ export function createThreadUpdates({
 
   /** Why `patch` is refused for `thread`, or undefined when it may commit. */
   function refusal(thread: ProjectedThread, patch: PatchThreadRequest): Refusal | undefined {
+    if (patch.archived === false && thread.doc.archived) {
+      const tree = closedTreeOf(projection, thread);
+      if (tree !== undefined) return { kind: "closed", message: closedTreeMessage(tree) };
+    }
     const model = patch.settings?.model;
     if (model != null && models.getModel(model.provider, model.id) === undefined) {
       return {
