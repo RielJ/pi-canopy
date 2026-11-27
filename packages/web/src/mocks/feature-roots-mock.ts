@@ -67,7 +67,13 @@ export function seedFeatureRoots(state: MockData, now: number): void {
     [
       MOCK_FEATURE_ROOT_IDS.ready,
       "Token counts in the graph tooltip",
-      { of: DRIVER_ID, branch: "canopy/feat-tooltips", mergeState: "none", progress: ALL_DONE },
+      {
+        of: DRIVER_ID,
+        branch: "canopy/feat-tooltips",
+        base: "main",
+        mergeState: "none",
+        progress: ALL_DONE,
+      },
     ],
     [
       MOCK_FEATURE_ROOT_IDS.merged,
@@ -75,6 +81,7 @@ export function seedFeatureRoots(state: MockData, now: number): void {
       {
         of: DRIVER_ID,
         branch: "canopy/feat-dark-mode",
+        base: "main",
         mergeState: "merged",
         cleanup: "offered",
         progress: ALL_DONE,
@@ -86,6 +93,7 @@ export function seedFeatureRoots(state: MockData, now: number): void {
       {
         of: DRIVER_ID,
         branch: "canopy/feat-search",
+        // No `base`: its strip says "base".
         mergeState: "conflict",
         conflictFiles: ["packages/web/src/features/graph/search.ts", "packages/server/src/app.ts"],
         progress: ALL_DONE,
@@ -108,7 +116,14 @@ export function seedFeatureRoots(state: MockData, now: number): void {
     });
     state.threads.push(
       featureThread(
-        { id, rootId: id, kind: "head", title, status: { kind: "idle" }, parentId: null },
+        {
+          id,
+          rootId: id,
+          kind: "head",
+          title,
+          status: { kind: feature.mergeState === "merged" ? "merged" : "idle" },
+          parentId: null,
+        },
         at,
       ),
     );

@@ -1,7 +1,7 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
 import { featureMergeBlocker } from "@pi-canopy/shared/feature-roots/feature-root";
 import { Link } from "@tanstack/react-router";
-import { GitBranchIcon } from "lucide-react";
+import { CircleCheckIcon, GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,12 +18,17 @@ export function mergeStateLabel(feature: FeatureRootView): string {
     case "conflict":
       return "Merge conflict";
     case "merged":
-      return "Merged";
+      return feature.base === undefined ? "Merged" : `Merged into ${feature.base}`;
     default: {
       const exhaustive: never = feature.mergeState;
       return exhaustive;
     }
   }
+}
+
+/** The branch Merge into base targets, e.g. `main`; "base" when the server doesn't know it. */
+function baseName(feature: FeatureRootView): string {
+  return feature.base ?? "base";
 }
 
 /**
@@ -110,7 +115,8 @@ function MergeStateBody({
       if (blocker !== undefined) {
         return (
           <p data-feature-waiting className="text-muted-foreground">
-            Not merged into base. Merge waits until every node is completed: {blocker}
+            Not merged into {baseName(feature)}. Merge waits until every node is completed:{" "}
+            {blocker}
           </p>
         );
       }
@@ -120,7 +126,7 @@ function MergeStateBody({
             <HeadLedReady summary={feature.doneSummary} />
           ) : (
             <p className="text-muted-foreground">
-              Every node is completed. Not merged into base yet.
+              Every node is completed. Not merged into {baseName(feature)} yet.
             </p>
           )}
           <Actions>{mergeButton("Merge into base")}</Actions>
@@ -136,7 +142,7 @@ function MergeStateBody({
       return (
         <>
           <p>
-            Merge into base stopped on a conflict
+            Merging into {baseName(feature)} stopped on a conflict
             {files.length === 0 ? "." : ` in ${fileCount(files.length)}:`}
           </p>
           <FileList label="Conflicting files" files={files} />
@@ -187,17 +193,20 @@ function MergedBody({
   actions: FeatureRootActions;
 }) {
   const error = cleanup.isError ? <ErrorNote error={cleanup.error} /> : null;
+  const merged = `Merged into ${baseName(feature)}`;
   // The result names the branches cleanup kept; the root only says it is done.
   const result = cleanup.data;
   if (result !== undefined) {
-    if (result.cleanup === "kept") return <p>Merged into base. Worktrees and branches kept.</p>;
+    if (result.cleanup === "kept") {
+      return <MergedLine>{merged}. Worktrees and branches kept.</MergedLine>;
+    }
     const kept = result.unmergedBranches;
     return (
       <>
-        <p role="status">
-          Merged into base and cleaned up: removed {worktreeCount(result.removedWorktrees.length)},
-          deleted {branchCount(result.deletedBranches.length)}.
-        </p>
+        <MergedLine role="status">
+          {merged} and cleaned up: removed {worktreeCount(result.removedWorktrees.length)}, deleted{" "}
+          {branchCount(result.deletedBranches.length)}.
+        </MergedLine>
         {kept.length === 0 ? null : (
           <>
             <p>Kept {branchCount(kept.length)} not merged into base:</p>
@@ -212,7 +221,9 @@ function MergedBody({
     case "offered":
       return (
         <>
-          <p>Merged into base. Clean up removes the feature's worktrees and merged branches.</p>
+          <MergedLine>
+            {merged}. Clean up removes the feature's worktrees and merged branches.
+          </MergedLine>
           <Actions>
             <ActionButton
               label="Clean up"
@@ -232,16 +243,26 @@ function MergedBody({
         </>
       );
     case "done":
-      return <p>Merged into base and cleaned up.</p>;
+      return <MergedLine>{merged} and cleaned up.</MergedLine>;
     case "kept":
-      return <p>Merged into base. Worktrees and branches kept.</p>;
+      return <MergedLine>{merged}. Worktrees and branches kept.</MergedLine>;
     case undefined:
-      return <p>Merged into base.</p>;
+      return <MergedLine>{merged}.</MergedLine>;
     default: {
       const exhaustive: never = feature.cleanup;
       return exhaustive;
     }
   }
+}
+
+/** A merged state's sentence behind a check in the Done colour, so a merged feature reads at a glance. */
+function MergedLine({ role, children }: { role?: "status"; children: ReactNode }) {
+  return (
+    <p role={role} data-feature-merged className="flex min-w-0 items-start gap-1.5">
+      <CircleCheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-status-done" />
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
 }
 
 /** The buttons; in the `row` layout they sit at the line's end. */

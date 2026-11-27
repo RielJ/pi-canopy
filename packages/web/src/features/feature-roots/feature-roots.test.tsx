@@ -72,13 +72,26 @@ describe("feature root bar on the HEAD chat", () => {
     expect(bar.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("says the feature is merged into main and offers Clean up and Keep", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
+    const bar = await strip();
+    expect(
+      await bar.findByText(
+        "Merged into main. Clean up removes the feature's worktrees and merged branches.",
+      ),
+    ).toBeVisible();
+    expect(bar.getByRole("button", { name: "Clean up" })).toBeEnabled();
+    expect(bar.getByRole("button", { name: "Keep" })).toBeEnabled();
+    expect(bar.queryByRole("button", { name: "Merge into base" })).not.toBeInTheDocument();
+  });
+
   it("cleans up and lists the branches it kept", async () => {
     open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
     const bar = await strip();
     await userEvent.click(await bar.findByRole("button", { name: "Clean up" }));
     expect(
       await bar.findByText(
-        "Merged into base and cleaned up: removed 1 worktree, deleted 1 branch.",
+        "Merged into main and cleaned up: removed 1 worktree, deleted 1 branch.",
       ),
     ).toBeVisible();
     expect(
@@ -90,7 +103,7 @@ describe("feature root bar on the HEAD chat", () => {
     open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
     const bar = await strip();
     await userEvent.click(await bar.findByRole("button", { name: "Keep" }));
-    expect(await bar.findByText("Merged into base. Worktrees and branches kept.")).toBeVisible();
+    expect(await bar.findByText("Merged into main. Worktrees and branches kept.")).toBeVisible();
     expect(bar.queryByRole("button", { name: "Clean up" })).not.toBeInTheDocument();
   });
 
@@ -179,7 +192,7 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     const bar = await strip();
     expect(
       await bar.findByText(
-        `Not merged into base. Merge waits until every node is completed: ${blocker}`,
+        `Not merged into main. Merge waits until every node is completed: ${blocker}`,
       ),
     ).toBeInTheDocument();
     expect(bar.queryByRole("button", { name: "Merge into base" })).not.toBeInTheDocument();

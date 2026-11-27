@@ -296,7 +296,7 @@ shot 04-judge
 # 5. Confirm the merge: Merge into base, and the Improve row reads Merged.
 if need judge merge; then
   if click_el 'return all("button", featureBar()).find((b) => txt(b) === "Merge into base");' &&
-    wait_jsf 'return txt(featureBar()).includes("Merged into base");' 30 &&
+    wait_jsf 'return txt(featureBar()).includes("Merged into ");' 30 &&
     open_improve && wait_jsf 'return txt(driverRow()).includes("Feature: Merged");' 30; then
     record merge PASS "Improve row: $(jsf 'return flat(driverRow());')"
   else
