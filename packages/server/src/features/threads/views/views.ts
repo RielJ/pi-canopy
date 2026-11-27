@@ -19,6 +19,7 @@ import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings, type RunSettingsDefaults } from "../run-settings";
 import { isDriver } from "@/features/improve/start";
+import { featureBaseOf } from "@/features/feature-roots/feature-base";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 
 export function isLive(thread: ProjectedThread): boolean {
@@ -202,12 +203,17 @@ function featureStatus(
 }
 
 /** A feature root's fields (FR-I6, FR-M3, FR-M4); undefined on every other root. */
-function featureRootView(doc: ThreadDoc, progress: DriverProgress): FeatureRootView | undefined {
+function featureRootView(
+  doc: ThreadDoc,
+  progress: DriverProgress,
+  base: string | undefined,
+): FeatureRootView | undefined {
   if (!isFeatureRoot(doc)) return undefined;
   const { featureOf, featureBranch, mergeState = "none", mergeConflictFiles, cleanup } = doc;
   return {
     of: featureOf,
     branch: featureBranch,
+    ...(base === undefined ? {} : { base }),
     mergeState,
     ...(mergeConflictFiles === undefined ? {} : { conflictFiles: mergeConflictFiles }),
     ...(cleanup === undefined ? {} : { cleanup }),
@@ -290,7 +296,8 @@ function withFeature(
   root: ProjectedThread,
 ): { feature?: FeatureRootView } {
   if (!isFeatureRoot(root.doc)) return {};
-  const feature = featureRootView(root.doc, featureProgress(projection, root.id));
+  const base = featureBaseOf(root.doc, (id) => projection.thread(id)?.doc);
+  const feature = featureRootView(root.doc, featureProgress(projection, root.id), base);
   return feature === undefined ? {} : { feature };
 }
 

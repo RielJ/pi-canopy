@@ -74,6 +74,8 @@ export const FeatureRootViewSchema = z.object({
   of: z.string().min(1),
   /** `canopy/feat-<slug>`. */
   branch: z.string().min(1),
+  /** The branch Merge into base targets, e.g. `main`. Absent: none other than `branch` is known. */
+  base: z.string().min(1).optional(),
   /** Merge into the base branch (FR-M3). */
   mergeState: FeatureMergeStateSchema,
   /** `mergeState: conflict` only: the conflicting repo-relative files. */

@@ -82,6 +82,7 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
     await writeThread(booted, featureRoot, (doc) => {
       doc.featureOf = "42";
       doc.featureBranch = "canopy/feat-login";
+      doc.featureBase = "main";
     });
     const roots = async () =>
       ListRootsResponseSchema.parse((await callApi(booted, "GET", "/roots")).json).roots;
@@ -89,6 +90,7 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
       expect((await roots()).find((r) => r.id === featureRoot)?.feature).toEqual({
         of: "42",
         branch: "canopy/feat-login",
+        base: "main",
         mergeState: "none",
         progress: { done: 0, total: 0, needsYou: 0 },
       }),
@@ -105,6 +107,7 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
       expect((await roots()).find((r) => r.id === featureRoot)?.feature).toEqual({
         of: "42",
         branch: "canopy/feat-login",
+        base: "main",
         mergeState: "conflict",
         conflictFiles: ["a.txt"],
         cleanup: "offered",

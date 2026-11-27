@@ -28,6 +28,7 @@ import type { Logger } from "pino";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { featureProgress } from "@/features/threads/views/views";
+import { featureBaseOf } from "../feature-base";
 import { isFeatureRoot } from "../is-feature-root";
 import {
   cleanupFeature,
@@ -128,21 +129,9 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       id: rootId,
       doc,
       repoPath: doc.repo.path,
-      baseBranch: baseOf(doc, doc.featureBranch),
+      baseBranch: featureBaseOf(doc, (id) => projection.thread(id)?.doc),
       featureBranch: doc.featureBranch,
     };
-  }
-
-  /**
-   * `featureBase`, else (roots from before it) the base of the driver's Improve root, which is what
-   * launch cut the feature branch from, else `repo.baseBranch`. Launch sets that to the feature
-   * branch so nodes fork from it, and a feature never merges into itself.
-   */
-  function baseOf(doc: ThreadDoc, featureBranch: string): string | undefined {
-    const driver = doc.featureOf === undefined ? undefined : projection.thread(doc.featureOf);
-    const improve = driver === undefined ? undefined : projection.thread(driver.doc.rootId);
-    const base = doc.featureBase ?? improve?.doc.repo?.baseBranch ?? doc.repo?.baseBranch;
-    return base === featureBranch ? undefined : base;
   }
 
   /**
