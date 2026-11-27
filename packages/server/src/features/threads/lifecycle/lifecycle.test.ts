@@ -375,6 +375,7 @@ describe("fork groups in a feature root (FR-I9)", () => {
     const deps = {
       known: (id: string) => booted.threads.projection().thread(id),
       writeSummaryTool: createWriteSummaryTool(() => async () => ({ ok: true }) as const),
+      treeOf: () => [],
       now: 50,
     };
     const head = await harness.conversation(rootConversation, ctx);
@@ -429,6 +430,7 @@ describe("fork groups in a feature root (FR-I9)", () => {
     const deps = {
       known: (id: string) => booted.threads.projection().thread(id),
       writeSummaryTool: createWriteSummaryTool(() => async () => ({ ok: true }) as const),
+      treeOf: () => [],
       now: 50,
     };
     const head = await harness.conversation(rootConversation, ctx);

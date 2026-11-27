@@ -24,6 +24,7 @@ import {
   doneWaiters,
   reopenInTx,
   completeInTx,
+  treeDoneInTx,
   dropInTx,
   failCompletionInTx,
   type Known,
@@ -107,8 +108,12 @@ export function createLifecycleService({
   now?: () => number;
 }): LifecycleService {
   const known: Known = (id) => projection.thread(id);
-  const deps = (): LifecycleDeps => ({ known, writeSummaryTool, rollUpTool, now: now() });
+  const treeOf = (rootId: string) =>
+    projection.threads().filter(({ id, doc }) => doc.rootId === rootId && id !== rootId);
+  const deps = (): LifecycleDeps => ({ known, writeSummaryTool, rollUpTool, treeOf, now: now() });
   const fromHarness: HandleSource = (id) => harness.conversation(id, context);
+  const harnessCommit = (change: Parameters<Harness["commit"]>[0]) =>
+    harness.commit(change, context);
 
   function liveThread(threadId: string) {
     const thread = projection.thread(threadId);
@@ -125,6 +130,27 @@ export function createLifecycleService({
     const located = projection.forkGroup(groupId);
     const parent = located === undefined ? undefined : projection.thread(located.parentId);
     return parent === undefined ? undefined : handles(parent.conversationId);
+  }
+
+  /** The conversation of `threadId`'s root, which hears when its tree finished (FR-L6). */
+  async function rootOf(
+    threadId: string,
+    handles: HandleSource,
+  ): Promise<ParentHandle | undefined> {
+    const rootId = projection.thread(threadId)?.doc.rootId;
+    const root = rootId === undefined || rootId === threadId ? undefined : liveThread(rootId);
+    return root === undefined ? undefined : handles(root.conversationId);
+  }
+
+  /** FR-L6: after `threadId` finished, tell its HEAD once the whole tree is finished. */
+  async function tellRootIfTreeDone(
+    threadId: string,
+    commit: (change: Parameters<Harness["commit"]>[0]) => Promise<unknown>,
+    handles: HandleSource,
+  ): Promise<void> {
+    const root = await rootOf(threadId, handles);
+    if (root === undefined) return;
+    await commit((tx) => treeDoneInTx(tx, { threadId, root, deps: deps() }));
   }
 
   async function abortConversation(id: number): Promise<void> {
@@ -148,9 +174,10 @@ export function createLifecycleService({
   ): Promise<LifecycleResult> {
     if (liveThread(threadId) === undefined) return NO_THREAD;
     const parent = await parentOf(threadId, handles);
-    let outcome: LifecycleOutcome = { kind: "unchanged" };
+    // A box, not a `let`: TS cannot see the callback assign it, so it would narrow to "unchanged".
+    const result: { outcome: LifecycleOutcome } = { outcome: { kind: "unchanged" } };
     await commit(async (tx) => {
-      outcome = await completeInTx(tx, {
+      result.outcome = await completeInTx(tx, {
         threadId,
         parent,
         deps: deps(),
@@ -158,7 +185,8 @@ export function createLifecycleService({
         requireCompletion,
       });
     });
-    return outcome;
+    if (result.outcome.kind === "changed") await tellRootIfTreeDone(threadId, commit, handles);
+    return result.outcome;
   }
 
   return {
@@ -190,6 +218,8 @@ export function createLifecycleService({
         context,
       );
       if (outcome.kind !== "conflict") await abortRun(threadId);
+      if (outcome.kind === "changed")
+        await tellRootIfTreeDone(threadId, harnessCommit, fromHarness);
       return outcome;
     },
 
@@ -204,6 +234,8 @@ export function createLifecycleService({
       if (outcome.kind === "conflict") return outcome;
       for (const writer of outcome.writers) await abortConversation(Number(writer));
       for (const id of outcome.dropped) await abortRun(id);
+      if (outcome.dropped.length > 0)
+        await tellRootIfTreeDone(threadId, harnessCommit, fromHarness);
       return { kind: "changed", dropped: outcome.dropped };
     },
 
@@ -299,6 +331,9 @@ export function createLifecycleService({
           rollUpInTx(tx, { threadId, parent, deps: deps(), summary }),
         context,
       );
+      if (outcome.kind === "changed") {
+        await tellRootIfTreeDone(threadId, (change) => api.commit(change, context), handles);
+      }
       return outcome.kind === "conflict" ? { ok: false, message: outcome.message } : { ok: true };
     },
 

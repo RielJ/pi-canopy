@@ -39,6 +39,7 @@ import {
   ROLL_UP_ENTRY_KIND,
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
+  TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
@@ -50,6 +51,7 @@ import {
   SplitJobs,
   ThreadDocs,
 } from "../thread-docs";
+import { type FinishedNode, TREE_DONE_NOTE, treeDoneRequestId, treeDoneText } from "./tree-done";
 
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {
@@ -68,6 +70,8 @@ export type LifecycleDeps = {
   readonly writeSummaryTool: ToolRegistration;
   /** The `roll_up` tool, offered to a HEAD-led sub-head when its children settle (FR-L2). */
   readonly rollUpTool?: ToolRegistration;
+  /** Every thread below root `rootId`, without the root (thread-structure FR-L6). */
+  readonly treeOf: (rootId: string) => readonly KnownThread[];
   readonly now: number;
 };
 
@@ -289,6 +293,8 @@ export async function settleInTx(
     readonly known: Known;
     readonly now: number;
     readonly rollUpTool?: ToolRegistration;
+    /** A paragraph after the synthesis, for the HEAD when its tree finished (FR-L6). */
+    readonly note?: string;
   },
 ): Promise<boolean> {
   const forks = await tx.doc(ForksDocs, input.parent.id);
@@ -316,9 +322,12 @@ export async function settleInTx(
   const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []), {
     withIds: headLed,
   });
+  const tail = [subHead ? ROLL_UP_HINT : undefined, input.note].filter(
+    (part) => part !== undefined,
+  );
   await input.parent.submit(tx, {
     type: "input",
-    content: subHead ? `${synthesis}\n\n${ROLL_UP_HINT}` : synthesis,
+    content: [synthesis, ...tail].join("\n\n"),
     requestId: synthesisRequestId(group.id, group.round),
     entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
@@ -540,16 +549,79 @@ export type BranchWrite = {
   readonly deps: LifecycleDeps;
 };
 
-/** Settle the branch's group after `row` changed in this commit. */
+/**
+ * Thread-structure FR-L6: every node below HEAD-led root `rootId`, read in the commit, once all of
+ * them have settled. Undefined while one is still open, and outside a HEAD-led feature.
+ */
+async function finishedTree(
+  tx: Tx,
+  deps: LifecycleDeps,
+  rootId: string,
+): Promise<FinishedNode[] | undefined> {
+  const root = await readRow(tx, deps.known, rootId);
+  if (root === undefined || root.deletedAt !== undefined || !isHeadLed(root)) return undefined;
+  const nodes: FinishedNode[] = [];
+  for (const { id } of deps.treeOf(rootId)) {
+    const row = await readRow(tx, deps.known, id);
+    if (row === undefined || row.deletedAt !== undefined) continue;
+    if (!isSettledLifecycle(row.lifecycle)) return undefined;
+    nodes.push({ id, row });
+  }
+  return nodes.length === 0 ? undefined : nodes;
+}
+
+/** The HEAD's own fork group settles with `row`: its synthesis carries the tree-done note. */
+function settlesIntoRoot(row: ThreadDoc): boolean {
+  return row.forkGroupId !== null && row.parentId === row.rootId;
+}
+
+/**
+ * Settle the branch's group after `row` changed in this commit. When `row` was the last open node
+ * of a HEAD-led tree and its group is the HEAD's own, the HEAD's synthesis says so (FR-L6).
+ * Otherwise `treeDoneInTx` tells the HEAD in a commit of its own: Durable refuses a second
+ * submit after this commit's table writes.
+ */
 async function settleAfter(tx: Tx, input: BranchWrite, row: ThreadDoc): Promise<boolean> {
   if (row.forkGroupId === null || input.parent === undefined) return false;
+  const treeDone = settlesIntoRoot(row) && (await finishedTree(tx, input.deps, row.rootId));
   return settleInTx(tx, {
     parent: input.parent,
     groupId: row.forkGroupId,
     known: input.deps.known,
     now: input.deps.now,
     rollUpTool: input.deps.rollUpTool,
+    ...(treeDone ? { note: TREE_DONE_NOTE } : {}),
   });
+}
+
+/**
+ * Thread-structure FR-L6: after `threadId` finished in an earlier commit, tell `root` (its HEAD)
+ * that every node of the tree is finished, unless `settleAfter` already said so in the HEAD's
+ * synthesis. Sends nothing while a node is open. Idempotent per finish (`treeDoneRequestId`).
+ */
+export async function treeDoneInTx(
+  tx: Tx,
+  input: { readonly threadId: string; readonly root: ParentHandle; readonly deps: LifecycleDeps },
+): Promise<boolean> {
+  const row = await readRow(tx, input.deps.known, input.threadId);
+  if (row === undefined || settlesIntoRoot(row)) return false;
+  const tree = await finishedTree(tx, input.deps, row.rootId);
+  const last = tree?.find(({ id }) => id === input.threadId);
+  if (tree === undefined || last === undefined) return false;
+  await input.root.submit(tx, {
+    type: "input",
+    content: treeDoneText(tree, last),
+    requestId: treeDoneRequestId(last),
+    entry: {
+      kind: TREE_DONE_ENTRY_KIND,
+      data: {
+        fromThreadId: last.id,
+        title: last.row.title,
+        summary: last.row.summary ?? "",
+      } satisfies PulledSummaryEntryData,
+    },
+  } satisfies SubmissionDraft);
+  return true;
 }
 
 /**
