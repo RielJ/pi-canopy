@@ -765,6 +765,54 @@ describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
     expect(await exists(build.worktree)).toBe(false);
     expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
   });
+
+  it("Done removes a clean worktree; after a reopen the next build recreates it", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("root answer"));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: nextRequestId(),
+      title: "Root",
+      repoPath: repo.path,
+      message: "start",
+    });
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    await (await conversationOf(booted, rootId)).waitForIdle(ctx);
+    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: nextRequestId(),
+      title: "Try it",
+    });
+    expect(fork.status).toBe(201);
+    const id = CreatedThreadResponseSchema.parse(fork.json).threadId;
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, id, "build it")).status).toBe(202);
+    const build = await waitBuildDone(booted, id);
+    await vi.waitFor(() => expect(thread(booted, id).doc.build?.headSha).toBeDefined());
+
+    // The root's turn on the summary.
+    provider.enqueue(answer("noted"));
+    const done = { requestId: nextRequestId(), summary: "Built it." };
+    expect((await callApi(booted, "POST", `/threads/${id}/complete`, done)).status).toBe(200);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await vi.waitFor(() => expect(worktreeCount()).toBe(1), { timeout: 10_000 });
+    expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
+    expect(thread(booted, id).doc.build?.worktree).toBe(build.worktree);
+
+    const reopen = { requestId: nextRequestId() };
+    expect((await callApi(booted, "POST", `/threads/${id}/reopen`, reopen)).status).toBe(200);
+    provider.enqueue(
+      callTools(toolCall("write", { path: "again.txt", content: "again\n" })),
+      answer("rebuilt"),
+    );
+    expect((await sendBuild(booted, id, "one more")).status).toBe(202);
+    await vi.waitFor(
+      async () => expect(await exists(join(build.worktree, "again.txt"))).toBe(true),
+      {
+        timeout: 10_000,
+      },
+    );
+    expect(thread(booted, id).doc.build?.startSha).toBe(build.startSha);
+  }, 30_000);
 });
 
 describe("GET /threads/:id/diff and Behind dep (§12.4)", () => {

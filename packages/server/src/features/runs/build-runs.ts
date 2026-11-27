@@ -547,21 +547,34 @@ export function createBuildRuns({
     }, context);
   }
 
-  /** FR-26: a retired build thread loses its worktree once its run is idle; the branch stays. */
+  /**
+   * FR-26: a retired or Done build thread loses its worktree once its run is idle; the branch
+   * stays. A Done thread keeps a worktree with uncommitted work, so nothing the agent wrote is
+   * lost. A reopened thread's next build recreates the worktree at the same start point
+   * (`ensureWorktree` resumes the existing branch).
+   */
   async function cleanUp(threadId: string): Promise<void> {
     const thread = projection.thread(threadId);
-    if (thread === undefined || !isRetired(thread.doc) || cleaned.has(threadId)) return;
+    if (thread === undefined || !isFinished(thread.doc) || cleaned.has(threadId)) return;
     const location = thread.doc.build?.worktree ?? conflicts.get(threadId)?.location.path;
     const repo = projection.thread(thread.doc.rootId)?.doc.repo;
     if (location === undefined || repo === undefined || isRunActive(threadId)) return;
     cleaned.add(threadId);
-    const removed = await removeWorktree({ repoPath: repo.path, path: location, context });
+    const keepIfDirty = !isRetired(thread.doc);
+    const removed = await removeWorktree({
+      repoPath: repo.path,
+      path: location,
+      keepIfDirty,
+      context,
+    });
     if (removed.kind === "failed") {
       cleaned.delete(threadId);
       log.warn({ threadId, message: removed.message }, "could not remove a build worktree");
       return;
     }
     if (removed.removed) log.info({ threadId, path: location }, "build worktree removed");
+    else if (removed.dirty === true)
+      log.info({ threadId, path: location }, "build worktree kept: it has uncommitted changes");
   }
 
   function background(task: Promise<void>, what: string, threadId: string): void {
@@ -634,7 +647,10 @@ export function createBuildRuns({
         log.error({ err, threadId: change.threadId }, "could not unqueue a build");
       });
     }
-    if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
+    // A reopened thread can be cleaned up again when it is next Done.
+    if (thread !== undefined && !isFinished(thread.doc)) cleaned.delete(change.threadId);
+    if (gone || (thread !== undefined && isFinished(thread.doc)))
+      background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
     if (gone) stopWaiting(change.threadId);
     else handOverIfDelivered(change.threadId);
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
@@ -785,8 +801,8 @@ export function createBuildRuns({
       await scheduler.pump();
       for (const thread of projection.threads()) {
         if (thread.doc.mode !== "build" || isRunActive(thread.id)) continue;
-        if (isRetired(thread.doc)) await cleanUp(thread.id);
-        else await recordResult(thread.id);
+        if (!isRetired(thread.doc)) await recordResult(thread.id);
+        if (isFinished(thread.doc)) await cleanUp(thread.id);
       }
     },
     runEnded(threadId) {
@@ -853,6 +869,11 @@ export function createBuildRuns({
 
 /** The discuss turn cap a build thread goes back to (spec §6.9; `DISCUSS_MAX_TURNS`). */
 const DISCUSS_TURNS_AFTER_BUILD = 30;
+
+/** A build thread whose worktree is no longer needed: Done, dropped, or deleted. */
+function isFinished(doc: ThreadDoc): boolean {
+  return isRetired(doc) || doc.lifecycle === "completed";
+}
 
 function conflictText(conflict: BuildConflict): string {
   return `The build could not start: merging ${conflict.dependency} into ${conflict.branch} conflicted in ${conflict.files.join(", ")}. The worktree is back at its start point. Resolve the conflict on the dependency, or remove the dependency, then build again.`;
