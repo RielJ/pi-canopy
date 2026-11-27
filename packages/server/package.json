@@ -27,6 +27,7 @@
     "diff": "9.0.0",
     "hono": "^4.13.21",
     "jiti": "2.7.0",
+    "p-queue": "10.0.0",
     "pino": "^10.4.0",
     "proper-lockfile": "^4.1.2",
     "shell-quote": "1.12.0",
