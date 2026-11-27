@@ -79,6 +79,8 @@ export type ThreadFilter = {
   readonly hideSettled?: boolean;
   /** Tags (FR-11a); a thread matches when it has any of them. */
   readonly tag?: readonly string[];
+  /** Show merged feature trees on All roots and in the root picker; they are put away by default. */
+  readonly showMerged?: boolean;
 };
 
 /** What the filter reads from a thread; `tags` is optional on graph nodes. */
@@ -86,9 +88,9 @@ export type FilterableThread = Pick<GraphNode, "title" | "status" | "mode"> & {
   readonly tags?: readonly string[];
 };
 
-/** Done, dropped and archived threads: what "Hide settled" removes. */
+/** Done (merged included), dropped and archived threads: what "Hide settled" removes. */
 export function isSettled(status: ThreadStatus): boolean {
-  return status.kind === "done" || status.kind === "dropped" || status.kind === "archived";
+  return statusGroup(status) === "done" || status.kind === "dropped" || status.kind === "archived";
 }
 
 function searchWords(q: string | undefined): string[] {
@@ -102,7 +104,8 @@ export function activeFilterCount(filter: ThreadFilter): number {
     (filter.status?.length ?? 0) +
     (filter.mode?.length ?? 0) +
     (filter.tag?.length ?? 0) +
-    (filter.hideSettled === true ? 1 : 0)
+    (filter.hideSettled === true ? 1 : 0) +
+    (filter.showMerged === true ? 1 : 0)
   );
 }
 

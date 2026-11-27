@@ -1,31 +1,44 @@
-import type { RootSummary } from "@pi-canopy/shared/api/views";
+import type { FeatureRootView, RootSummary } from "@pi-canopy/shared/api/views";
+
+/** What the put-away rule reads from a root. */
+type PutAwayFields = Pick<RootSummary, "system" | "archived"> & {
+  readonly feature?: Pick<FeatureRootView, "mergeState">;
+};
+
+/** The graph filter's "Show merged features" switch. */
+export type PutAwayOptions = { readonly showMerged?: boolean };
+
+const DEFAULTS: PutAwayOptions = {};
 
 /**
- * The Improve root (FR-I2) and archived trees are put away: neither is an entry in the root
- * picker or a tree on All roots.
+ * The Improve root (FR-I2), archived trees and merged features are put away: none is an entry in
+ * the root picker or a tree on All roots. "Show merged features" brings merged features back.
  */
-function isPutAway(root: Pick<RootSummary, "system" | "archived">): boolean {
-  return root.system === "improve" || root.archived === true;
+function isPutAway(root: PutAwayFields, { showMerged = false }: PutAwayOptions): boolean {
+  if (root.system === "improve" || root.archived === true) return true;
+  return !showMerged && root.feature?.mergeState === "merged";
 }
 
 /** The root picker's entries. */
-export function pickerRoots<T extends Pick<RootSummary, "system" | "archived">>(
+export function pickerRoots<T extends PutAwayFields>(
   roots: readonly T[] | undefined,
+  options: PutAwayOptions = DEFAULTS,
 ): T[] | undefined {
-  return roots?.filter((root) => !isPutAway(root));
+  return roots?.filter((root) => !isPutAway(root, options));
 }
 
 /**
  * The roots whose threads the graph leaves out. The open root is never one of them, so an
- * archived tree's own link still shows it.
+ * archived tree's or a merged feature's own link still shows it.
  */
 export function hiddenRootIds(
-  roots: readonly Pick<RootSummary, "id" | "system" | "archived">[] | undefined,
+  roots: readonly (PutAwayFields & Pick<RootSummary, "id">)[] | undefined,
   openRootId: string | undefined,
+  options: PutAwayOptions = DEFAULTS,
 ): Set<string> {
   return new Set(
     (roots ?? [])
-      .filter((root) => isPutAway(root) && root.id !== openRootId)
+      .filter((root) => isPutAway(root, options) && root.id !== openRootId)
       .map((root) => root.id),
   );
 }

@@ -21,6 +21,7 @@ export function compactSearch(search: GraphSearch): GraphSearch {
     ...(search.mode === undefined || search.mode.length === 0 ? {} : { mode: search.mode }),
     ...(search.tag === undefined || search.tag.length === 0 ? {} : { tag: search.tag }),
     ...(search.hideSettled === true ? { hideSettled: true } : {}),
+    ...(search.showMerged === true ? { showMerged: true } : {}),
     ...(search.view === undefined ? {} : { view: search.view }),
     ...(search.focus === undefined ? {} : { focus: search.focus }),
   };

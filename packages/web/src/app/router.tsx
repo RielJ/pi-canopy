@@ -92,6 +92,7 @@ const GraphSearchSchema = z.object({
     .optional()
     .catch(undefined),
   hideSettled: z.literal(true).optional().catch(undefined),
+  showMerged: z.literal(true).optional().catch(undefined),
   tag: oneOrMany(z.string().min(1)).optional().catch(undefined),
   view: z.enum(["graph", "list"]).optional().catch(undefined),
   focus: z.string().min(1).optional().catch(undefined),
@@ -99,10 +100,11 @@ const GraphSearchSchema = z.object({
 
 function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   void everyStatusGroupListed;
-  const { q, status, mode, hideSettled, tag, view, focus } = GraphSearchSchema.parse(search);
+  const { q, status, mode, hideSettled, showMerged, tag, view, focus } =
+    GraphSearchSchema.parse(search);
   // Every key, even when undefined: the router spreads this over the raw params, so a key left
   // out here would keep its unvalidated value. The URL drops undefined keys when it serializes.
-  return { q, status, mode, hideSettled, tag, view, focus };
+  return { q, status, mode, hideSettled, showMerged, tag, view, focus };
 }
 
 /**

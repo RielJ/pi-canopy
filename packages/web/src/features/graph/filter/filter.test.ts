@@ -166,6 +166,11 @@ describe("keptThreadIds", () => {
     expect([...(kept ?? [])].toSorted()).toEqual(["a", "b", "e", "head"]);
   });
 
+  it("Hide settled removes a merged HEAD like a Done one", () => {
+    const merged = new Map([["head", node("head", { status: { kind: "merged" } })]]);
+    expect(keptThreadIds(merged, { hideSettled: true })?.size).toBe(0);
+  });
+
   it("keeps nothing when every thread is settled", () => {
     const settled = new Map([...nodes].filter(([id]) => id === "head" || id === "c"));
     expect(keptThreadIds(settled, { hideSettled: true })?.size).toBe(0);

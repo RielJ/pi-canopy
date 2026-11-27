@@ -87,10 +87,18 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   const nodes = useGraphState(graph, (s) => s.nodes);
   // FR-11a: the tag filter offers every tag on this graph's threads.
   const tags = useMemo(() => tagOptions([...nodes.values()]), [nodes]);
-  // FR-I2: the Improve root is a chat space, never a graph, and an archived tree is put away:
-  // neither is a picker entry or a tree on All roots. The open root always shows.
-  const graphRoots = useMemo(() => pickerRoots(roots.data), [roots.data]);
-  const hiddenRoots = useMemo(() => hiddenRootIds(roots.data, rootId), [roots.data, rootId]);
+  // FR-I2: the Improve root is a chat space, never a graph, and archived trees and merged features
+  // are put away: none is a picker entry or a tree on All roots. "Show merged features" brings
+  // merged features back. The open root always shows.
+  const showMerged = search.showMerged === true;
+  const graphRoots = useMemo(
+    () => pickerRoots(roots.data, { showMerged }),
+    [roots.data, showMerged],
+  );
+  const hiddenRoots = useMemo(
+    () => hiddenRootIds(roots.data, rootId, { showMerged }),
+    [roots.data, rootId, showMerged],
+  );
   const rootMissing =
     rootId !== undefined &&
     graphLoaded &&

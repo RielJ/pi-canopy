@@ -163,6 +163,19 @@ function FilterForm({
           onCheckedChange={(checked) => change({ hideSettled: checked })}
         />
       </div>
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor={`${ids}-merged`} className="flex-col items-start gap-0.5">
+          Show merged features
+          <span className="text-xs font-normal text-muted-foreground">
+            Feature trees already merged into base
+          </span>
+        </Label>
+        <Switch
+          id={`${ids}-merged`}
+          checked={filter.showMerged === true}
+          onCheckedChange={(checked) => change({ showMerged: checked })}
+        />
+      </div>
       <Button
         type="button"
         variant="outline"
