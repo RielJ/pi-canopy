@@ -31,7 +31,7 @@ import {
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
+import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
@@ -533,7 +533,7 @@ export type LifecycleOutcome =
   | { readonly kind: "unchanged" }
   | { readonly kind: "conflict"; readonly message: string };
 
-type BranchWrite = {
+export type BranchWrite = {
   readonly threadId: string;
   /** The parent of the branch's fork group; undefined when the branch has no group. */
   readonly parent: ParentHandle | undefined;
@@ -758,4 +758,60 @@ export async function cancelGroupInTx(
   group.state = "cancelled";
   const splitWriterId = await stopSplit(tx, { parentThreadId: input.parentThreadId, group });
   return { kind: "changed", dropped, splitWriterId };
+}
+
+/**
+ * Tree edits' `remove_node`: drop `threadId` and every node below it that has not settled, in one
+ * commit. The target keeps `reason`; the nodes below it get `Removed with "<title>": <reason>`.
+ * Every removed node's open fork group is cancelled with no synthesis, so no removed node gets a
+ * turn; only the target's own group settles, as a drop does. Returns the dropped ids and the
+ * stopped splits' writers, whose runs the caller aborts. Done nodes below it stay Done.
+ */
+export async function removeSubtreeInTx(
+  tx: Tx,
+  input: BranchWrite & {
+    readonly reason: string;
+    /** The unsettled nodes below the target, parents first. */
+    readonly below: readonly string[];
+  },
+): Promise<
+  | { readonly kind: "changed"; readonly dropped: readonly string[]; readonly writers: string[] }
+  | { readonly kind: "conflict"; readonly message: string }
+> {
+  const known = input.deps.known;
+  const target = await readRow(tx, known, input.threadId);
+  if (target === undefined || target.deletedAt !== undefined) {
+    return { kind: "conflict", message: "No such thread" };
+  }
+  if (target.lifecycle === "completed") {
+    return { kind: "conflict", message: "A completed branch cannot be dropped" };
+  }
+  const inherited = `Removed with "${target.title}": ${input.reason}`;
+  const dropped: string[] = [];
+  const writers: string[] = [];
+  for (const id of [input.threadId, ...input.below]) {
+    const thread = known(id);
+    const row = await readRow(tx, known, id);
+    if (thread === undefined || row === undefined || row.deletedAt !== undefined) continue;
+    const forks = await tx.doc(ForksDocs, thread.conversationId);
+    for (const group of forks.groups) {
+      if (group.state !== "open") continue;
+      group.state = "cancelled";
+      const writer = await stopSplit(tx, { parentThreadId: id, group });
+      if (writer !== null) writers.push(writer);
+    }
+    if (isSettledLifecycle(row.lifecycle)) continue;
+    row.lifecycle = "dropped";
+    row.dropReason = id === input.threadId ? input.reason : inherited;
+    await taskFollowsThreadInTx(tx, {
+      threadId: id,
+      taskId: row.taskId,
+      event: "dropped",
+      now: input.deps.now,
+    });
+    await endCompletion(tx, thread);
+    dropped.push(id);
+  }
+  await settleAfter(tx, input, target);
+  return { kind: "changed", dropped, writers };
 }

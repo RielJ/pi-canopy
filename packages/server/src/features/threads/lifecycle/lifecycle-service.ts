@@ -20,6 +20,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import {
   cancelGroupInTx,
+  removeSubtreeInTx,
   doneWaiters,
   reopenInTx,
   completeInTx,
@@ -49,6 +50,18 @@ export type LifecycleService = {
   }): Promise<LifecycleResult>;
   drop(input: { threadId: string; reason: string | null }): Promise<LifecycleResult>;
   cancelFork(input: { groupId: string }): Promise<LifecycleResult>;
+  /**
+   * Tree edits' `remove_node`: drop `threadId` and `below` (its unsettled descendants, parents
+   * first) in one commit, then abort their runs. See `removeSubtreeInTx`.
+   */
+  removeSubtree(input: {
+    threadId: string;
+    reason: string;
+    below: readonly string[];
+  }): Promise<
+    | { readonly kind: "changed"; readonly dropped: readonly string[] }
+    | Exclude<LifecycleResult, { readonly kind: "changed" | "unchanged" }>
+  >;
   /** Reopen a Done branch (W10.5); see `reopenInTx`. */
   reopen(input: { threadId: string; requestId: string }): Promise<LifecycleResult>;
   /**
@@ -178,6 +191,20 @@ export function createLifecycleService({
       );
       if (outcome.kind !== "conflict") await abortRun(threadId);
       return outcome;
+    },
+
+    async removeSubtree({ threadId, reason, below }) {
+      if (liveThread(threadId) === undefined)
+        return { kind: "not_found", message: "No such thread" };
+      const parent = await parentOf(threadId, fromHarness);
+      const outcome = await harness.commit(
+        (tx) => removeSubtreeInTx(tx, { threadId, parent, deps: deps(), reason, below }),
+        context,
+      );
+      if (outcome.kind === "conflict") return outcome;
+      for (const writer of outcome.writers) await abortConversation(Number(writer));
+      for (const id of outcome.dropped) await abortRun(id);
+      return { kind: "changed", dropped: outcome.dropped };
     },
 
     async cancelFork({ groupId }) {
