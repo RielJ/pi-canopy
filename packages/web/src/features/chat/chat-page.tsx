@@ -33,6 +33,7 @@ import type { ChatBack } from "./header/back-target";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
 import { ChatDropzone } from "./composer/composer";
+import { ClosedTreeBanner } from "@/features/tree-close/closed-tree-banner";
 import { LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
 import {
   BuildButton,
@@ -186,6 +187,13 @@ function ChatBody({
     <ForkGroupCardWithActions group={group} rootId={rootId} />
   );
   const openGroup = groups.find((group) => group.state === "open");
+  const menu = (
+    <ComposerThreadActionsMenu
+      thread={thread}
+      onOpenLineage={lineage.openFrom}
+      onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
+    />
+  );
   const fork: ForkContext = {
     thread,
     nextBranchNumber: (openGroup?.total ?? 0) + 1,
@@ -222,6 +230,11 @@ function ChatBody({
               projectId={params.projectId}
               above={<JumpBar />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
+              closed={
+                thread?.closed === undefined ? undefined : (
+                  <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />
+                )
+              }
               startable={canStartBranch(thread)}
               // `position` is set only while the status is `queued`.
               queued={queued?.position !== undefined}
@@ -270,13 +283,7 @@ function ChatBody({
                     <CompleteBranchButton thread={thread} className="hidden sm:inline-flex" />
                   </>
                 ),
-                menu: (
-                  <ComposerThreadActionsMenu
-                    thread={thread}
-                    onOpenLineage={lineage.openFrom}
-                    onOpenRunSettings={thread === undefined ? undefined : runSettings.openFrom}
-                  />
-                ),
+                menu,
               }}
             >
               <ChatTopBar

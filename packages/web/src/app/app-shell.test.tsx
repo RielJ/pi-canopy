@@ -123,7 +123,7 @@ describe("the ⋯ menu (FR-U1)", () => {
       [...actions.querySelectorAll("a, button")].map(
         (row) => row.querySelector(".font-medium")?.textContent,
       ),
-    ).toEqual(["Switch project", "Project settings", "Archived chats"]);
+    ).toEqual(["Switch project", "Project settings", "Closed & archived"]);
     expect(within(actions).queryByText("Project config")).toBeNull();
   });
 

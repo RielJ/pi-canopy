@@ -161,7 +161,10 @@ export function AppMenu({
                   onClick={() => setMenuOpen(false)}
                 >
                   <ArchiveIcon aria-hidden />
-                  <MenuRowText title="Archived chats" subtitle="Chats you put away" />
+                  <MenuRowText
+                    title="Closed & archived"
+                    subtitle="Closed trees and chats you put away"
+                  />
                 </Link>
               ) : null}
             </nav>

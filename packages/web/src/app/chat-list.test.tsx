@@ -218,7 +218,7 @@ describe("Chats", () => {
     await screen.findByRole("list", { name: "Chats" });
     expect(screen.queryByText("Old API reference draft")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Archived" }));
+    await user.click(screen.getByRole("button", { name: "Closed & archived" }));
     expect(await screen.findByText("Old API reference draft")).toBeInTheDocument();
     expect(app.router.state.location.search).toEqual({ archived: true });
     const archivedTitles = data.threads.filter((t) => t.archived).map((t) => t.title);
@@ -235,7 +235,7 @@ describe("Chats", () => {
     await waitFor(() => expect(rowTitles(list)).not.toContain("Pick a router"));
     expect(app.mock.state.threads.find((t) => t.id === "t-router")?.archived).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Archived" }));
+    await user.click(screen.getByRole("button", { name: "Closed & archived" }));
     await user.click(await screen.findByRole("button", { name: "Unarchive Pick a router" }));
     await waitFor(() =>
       expect(app.mock.state.threads.find((t) => t.id === "t-router")?.archived).toBe(false),

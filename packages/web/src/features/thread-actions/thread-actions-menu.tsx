@@ -14,6 +14,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArchiveXIcon,
   CheckIcon,
   CompassIcon,
   EllipsisIcon,
@@ -21,10 +22,18 @@ import {
   LinkIcon,
   NetworkIcon,
   PlayIcon,
+  RotateCcwIcon,
   SlidersHorizontalIcon,
   XIcon,
 } from "lucide-react";
 import { useRef } from "react";
+import {
+  closeTreeLabel,
+  closeTreeTarget,
+  reopenTreeTarget,
+} from "@/features/tree-close/close-tree";
+import { useReopenTreeAction } from "@/features/tree-close/queries";
+import { useRoots } from "@/features/threads/queries";
 import { useThreadActions } from "./actions-context";
 import { useArchiveThread } from "./archive";
 import { useCompleteBranch, useCompletingIds } from "./queries";
@@ -32,7 +41,7 @@ import { useCompleteBranch, useCompletingIds } from "./queries";
 /** The fields of a thread that decide which actions apply. */
 export type ThreadActionTarget = Pick<
   ChatListItem,
-  "id" | "rootId" | "kind" | "title" | "status" | "archived"
+  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed" | "driver"
 >;
 
 const SETTLED = new Set(["done", "dropped", "completing", "archived"]);
@@ -43,7 +52,8 @@ export function isOpenBranch(thread: Pick<ThreadActionTarget, "kind" | "status">
 }
 
 /**
- * ⋯ Thread actions (spec §2, W3, W4, W6): the actions of the open thread that M2 supports.
+ * ⋯ Thread actions (spec §2, W3, W4, W6): the actions of the open thread that M2 supports, and
+ * Close or Reopen of its tree on a root HEAD or a feature's driver (`POST /threads/:id/close-tree`).
  * `thread` is undefined until the thread list loads; the branch actions wait for it. On a phone
  * the composer has no room for Build and Done, so this menu carries them (Done is Complete
  * branch).
@@ -70,9 +80,13 @@ export function ThreadActionsMenu({
   const complete = useCompleteBranch();
   const archive = useArchiveThread();
   const navigate = useNavigate();
+  const { data: roots } = useRoots();
+  const { reopen } = useReopenTreeAction();
   if (actions === null) return null;
   const { openDialog, rootId } = actions;
   const branch = thread !== undefined && isOpenBranch(thread) ? thread : undefined;
+  const closeTarget = thread === undefined ? null : closeTreeTarget(thread, roots);
+  const reopenTarget = thread === undefined ? null : reopenTreeTarget(thread, roots);
 
   return (
     <DropdownMenu>
@@ -160,10 +174,25 @@ export function ThreadActionsMenu({
           <LinkIcon />
           Copy link
         </DropdownMenuItem>
-        {thread === undefined ? null : (
+        {/* A closed root or driver unarchives only through Reopen. */}
+        {thread === undefined || reopenTarget !== null ? null : (
           <DropdownMenuItem onSelect={() => archive(thread, !thread.archived)}>
             {thread.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
             {thread.archived ? "Unarchive" : "Archive"}
+          </DropdownMenuItem>
+        )}
+        {closeTarget === null ? null : (
+          <DropdownMenuItem
+            onSelect={() => openDialog({ kind: "closeTree", target: closeTarget }, trigger.current)}
+          >
+            <ArchiveXIcon />
+            {closeTreeLabel(closeTarget.kind)}
+          </DropdownMenuItem>
+        )}
+        {reopenTarget === null ? null : (
+          <DropdownMenuItem onSelect={() => reopen(reopenTarget)}>
+            <RotateCcwIcon />
+            {reopenTarget.kind === "feature" ? "Reopen feature" : "Reopen chat tree"}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

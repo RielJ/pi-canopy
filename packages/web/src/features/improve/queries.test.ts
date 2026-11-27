@@ -29,10 +29,17 @@ describe("improveBadgeCount", () => {
       archived: true,
       status: { kind: "building" },
     }),
+    // Under an archived or closed driver: put away with it.
+    graphNode("in-archived-tree", {
+      rootId: ROOT,
+      kind: "side_quest",
+      archivedInTree: true,
+      status: { kind: "needs_you", cause: "ask_user" },
+    }),
     graphNode("other-root", { rootId: "r1", kind: "side_quest", status: { kind: "building" } }),
   );
 
-  it("counts the Improve root's running, queued and needs-you threads, not its HEAD", () => {
+  it("counts the Improve root's running, queued and needs-you threads, not its HEAD nor a put-away tree's", () => {
     expect(improveBadgeCount(nodes, ROOT)).toBe(3);
   });
 

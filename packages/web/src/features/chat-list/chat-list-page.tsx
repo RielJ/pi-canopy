@@ -1,4 +1,4 @@
-import type { TrackerRow } from "@pi-canopy/shared/api/views";
+import type { ClosedTreeView, TrackerRow } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -7,6 +7,7 @@ import {
   MessagesSquareIcon,
   NetworkIcon,
   PlusIcon,
+  RotateCcwIcon,
   SearchXIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -26,6 +27,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useImproveRoot } from "@/features/improve/queries";
 import { useArchiveThread } from "@/features/thread-actions/archive";
 import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
+import { OUTCOME_LABEL } from "@/features/tree-close/close-tree";
+import { OutcomeChip } from "@/features/tree-close/outcome-chip";
+import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";
@@ -50,12 +54,24 @@ function compactChatsSearch(search: ChatsSearch): ChatsSearch {
 
 /** The row's accessible name: the full title, then the status and the meta line. */
 function rowLabel(row: TrackerRow, meta: readonly string[]): string {
-  return [row.title, formatThreadStatus(row.status), ...meta].join(", ");
+  const closed = closedRoot(row);
+  return [
+    row.title,
+    ...(closed === undefined ? [] : [`Closed: ${OUTCOME_LABEL[closed.outcome]}`]),
+    formatThreadStatus(row.status),
+    ...meta,
+  ].join(", ");
+}
+
+/** The row's `closed` when it is the closed tree's root HEAD, the row Closed & archived lists. */
+function closedRoot(row: TrackerRow): ClosedTreeView | undefined {
+  return row.closed?.rootId === row.id ? row.closed : undefined;
 }
 
 /**
  * Chats (tracker spec FR-C1–C4): the project's graph threads as one list, newest activity first.
- * The top row is the title search and + New chat; archived threads sit behind the Archived toggle.
+ * The top row is the title search and + New chat; archived threads and closed trees sit behind the
+ * Closed & archived toggle, a closed root with its outcome chip and Reopen.
  * Improve drivers live on the Improve page, not here.
  */
 export function ChatListPage({ search }: { search: ChatsSearch }) {
@@ -126,7 +142,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
           className="pointer-coarse:h-9"
         >
           <ArchiveIcon />
-          Archived
+          Closed & archived
         </Toggle>
       </div>
       {/* The page scrolls, not this box: an inner scroller with no height cap only swallows the wheel. */}
@@ -166,6 +182,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                 now,
                 folded: folded.get(row.id),
               });
+              const closed = closedRoot(row);
               return (
                 <ThreadRowLayout
                   key={row.id}
@@ -174,16 +191,26 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
                   rootId={row.rootId}
                   threadId={row.id}
                   label={rowLabel(row, meta)}
-                  badge={row.kind === "head" ? undefined : <BranchChip />}
+                  badge={
+                    row.kind !== "head" ? (
+                      <BranchChip />
+                    ) : closed === undefined ? undefined : (
+                      <OutcomeChip closed={closed} />
+                    )
+                  }
                   meta={<MetaLine parts={metaParts(meta)} />}
                   status={<ThreadStatusChip status={row.status} className="whitespace-nowrap" />}
                   actions={
                     <>
-                      <RowArchiveButton
-                        title={row.title}
-                        archived={row.archived === true}
-                        onToggle={() => archive(row, row.archived !== true)}
-                      />
+                      {closed === undefined ? (
+                        <RowArchiveButton
+                          title={row.title}
+                          archived={row.archived === true}
+                          onToggle={() => archive(row, row.archived !== true)}
+                        />
+                      ) : (
+                        <RowReopenButton threadId={row.id} title={row.title} />
+                      )}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -212,7 +239,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
   );
 }
 
-/** A row's Archive, or Unarchive in the Archived view: one click, with Undo in the toast. */
+/** A row's Archive, or Unarchive in the Closed & archived view: one click, with Undo in the toast. */
 function RowArchiveButton({
   title,
   archived,
@@ -238,6 +265,29 @@ function RowArchiveButton({
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** A closed root's Reopen (`POST /threads/:id/reopen-tree`): it unarchives only that way. */
+function RowReopenButton({ threadId, title }: { threadId: string; title: string }) {
+  const { reopen, pending } = useReopenTreeAction();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-lg"
+          aria-label={`Reopen ${title}`}
+          className="size-11 text-muted-foreground"
+          disabled={pending}
+          onClick={() => reopen({ threadId, title })}
+        >
+          <RotateCcwIcon />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Reopen</TooltipContent>
     </Tooltip>
   );
 }
@@ -314,8 +364,8 @@ function NoArchivedChats() {
         <EmptyMedia variant="icon">
           <ArchiveIcon />
         </EmptyMedia>
-        <EmptyTitle>No archived chats</EmptyTitle>
-        <EmptyDescription>Chats you archive show up here.</EmptyDescription>
+        <EmptyTitle>Nothing closed or archived</EmptyTitle>
+        <EmptyDescription>Chats you archive and trees you close show up here.</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

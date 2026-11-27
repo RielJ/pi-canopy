@@ -3,6 +3,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
+import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,12 @@ export function ChatTopBar({
   const chip = useModeChip(live, thread, executionInSubline);
   const baseShortSha = useBaseShortSha(live, thread);
   const tagPanel = usePanelState();
+  // The closed tree's outcome, on its root HEAD and its feature's driver.
+  const closedRoot =
+    thread?.closed !== undefined &&
+    (thread.id === thread.closed.rootId || thread.driver?.featureRootId === thread.closed.rootId)
+      ? thread.closed
+      : undefined;
   const tags = {
     threadId,
     rootId,
@@ -119,6 +126,10 @@ export function ChatTopBar({
             {thread === undefined ? null : (
               <>
                 <TagPanel {...tags} panel={tagPanel} />
+                {/* On a phone the composer's closed banner already names the outcome. */}
+                {closedRoot === undefined ? null : (
+                  <OutcomeChip closed={closedRoot} className="max-sm:hidden" />
+                )}
                 <StatusJump status={live?.status ?? thread.status} />
               </>
             )}
@@ -130,7 +141,9 @@ export function ChatTopBar({
           </div>
         </div>
       </div>
-      {thread?.archivedAncestor === undefined ? (
+      {thread?.archivedAncestor === undefined ||
+      // A closed tree's root unarchives only through Reopen, on the composer's banner.
+      thread.archivedAncestor.id === thread.closed?.rootId ? (
         <WaitingBar status={live?.status ?? thread?.status} />
       ) : (
         <ArchivedTreeBar ancestor={thread.archivedAncestor} />

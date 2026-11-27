@@ -2,6 +2,7 @@ import type { ChatListItem, GraphEdge, GraphNode } from "@pi-canopy/shared/api/v
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
 import { shortIds } from "@pi-canopy/shared/threads/short-id";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { isArchivedInTree } from "./archive-tree";
 import { sampleData } from "./fixtures";
 
 /** A graph node with defaults; override what the test or mock cares about. */
@@ -362,6 +363,8 @@ function mockGraphs(threads: readonly ChatListItem[]): Map<string, MockGraph> {
       mode: thread.mode,
       lifecycle: thread.lifecycle,
       archived: thread.archived,
+      archivedInTree: isArchivedInTree(threads, thread),
+      ...(thread.closed === undefined ? {} : { closed: thread.closed }),
       status: thread.status,
       lastActivityAt: thread.lastActivityAt,
       ...(thread.tags === undefined ? {} : { tags: thread.tags }),
