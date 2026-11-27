@@ -3,6 +3,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { HeaderTagRow, TagPanel } from "@/features/tags/header-tags";
 import { useGraphNode, useGraphSubscription } from "@/features/sync/sync-provider";
 import { useRoots } from "@/features/threads/queries";
+import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,6 @@ import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
-import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
 import { ThreadTitle } from "./thread-title";
@@ -126,7 +126,10 @@ export function ChatTopBar({
             {thread === undefined ? null : (
               <>
                 <TagPanel {...tags} panel={tagPanel} />
-                {closedRoot === undefined ? null : <OutcomeChip closed={closedRoot} />}
+                {/* On a phone the composer's closed banner already names the outcome. */}
+                {closedRoot === undefined ? null : (
+                  <OutcomeChip closed={closedRoot} className="max-sm:hidden" />
+                )}
                 <StatusJump status={live?.status ?? thread.status} />
               </>
             )}
