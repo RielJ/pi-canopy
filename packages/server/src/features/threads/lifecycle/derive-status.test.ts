@@ -184,6 +184,19 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
       cause: "merge_conflict",
     });
   });
+  it("Needs you: a run parked on an approval is not Building or Discussing", () => {
+    const parked = {
+      run: "active" as const,
+      approvals: [{ taskId: 9, callId: "c", tool: "bash", reason: "r", detail: "git remote add" }],
+    };
+    for (const mode of ["build", "discuss"] as const) {
+      expect(status({ mode }, parked)).toEqual({ kind: "needs_you", cause: "approval" });
+    }
+    expect(status({ mode: "build" }, { ...parked, needsYou: "ask_user" })).toEqual({
+      kind: "needs_you",
+      cause: "approval",
+    });
+  });
   it("Idle: active, idle, and not needs you (§12.3)", () => {
     expect(status({})).toEqual({ kind: "idle" });
   });

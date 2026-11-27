@@ -79,6 +79,8 @@ import {
   type SendResult,
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
+import { registerApprovalRoute } from "./approvals/approval-route";
+import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
 import { readRepoScripts } from "./tools/repo-scripts";
@@ -266,6 +268,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     provideProjection = resolve;
   });
   let tracker: RunTracker | undefined;
+  let approvalTracker: ApprovalTracker | undefined;
   let builds: BuildRuns | undefined;
   let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
@@ -463,9 +466,16 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
       });
       tracker = runTracker;
+      const approvals = createApprovalTracker({
+        harness,
+        changed: (threadId) => projection.runtimeChanged(threadId),
+        log,
+        context,
+      });
+      approvalTracker = approvals;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
-        const run = runTracker.runtime(threadId);
+        const run = { ...runTracker.runtime(threadId), approvals: approvals.approvals(threadId) };
         const build = builds?.runtime(threadId);
         if (build === undefined) return run;
         return {
@@ -539,6 +549,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
       };
+      registerApprovalRoute({
+        api,
+        harness,
+        projection,
+        approvals,
+        invalid: badRequest,
+        context,
+      });
       registerOutsideReadRoute({
         api,
         harness,
@@ -723,6 +741,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       unsubscribe?.();
       builds?.stop();
       tracker?.stop();
+      approvalTracker?.stop();
       await piExtensions?.dispose();
     },
   };

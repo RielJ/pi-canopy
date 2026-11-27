@@ -577,8 +577,8 @@ describe("apiRoutes", () => {
     );
   });
 
-  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 2 server update, 1 skill-file and 1 entries endpoints (W13's 3 removed, F6)", () => {
-    expect(Object.keys(apiRoutes)).toHaveLength(79);
+  it("covers the 17 §5.4, 5 W10, 10 M5, 13 LF.1a, 5 LF.1b 2 merge, 10 install, 1 DR.2 retry, 1 New chat branches, 1 outside-reads, 1 approvals, 2 server update, 1 skill-file and 1 entries endpoints (W13's 3 removed, F6)", () => {
+    expect(Object.keys(apiRoutes)).toHaveLength(80);
   });
 
   it("routes the M5 endpoints (W11, W12, FR-11a)", () => {

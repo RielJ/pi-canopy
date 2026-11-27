@@ -267,19 +267,84 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(results).toMatch(/refused|blocked|not allowed/i);
   });
 
-  it("refuses a write outside the worktree", async () => {
+  /** Waits until the build's call is parked on an approval, and returns it. */
+  async function parkedCall(booted: RunsServer, threadId: string) {
+    await vi.waitFor(
+      () => expect(booted.threads.projection().runtime(threadId).approvals).toHaveLength(1),
+      { timeout: 10_000 },
+    );
+    return booted.threads.projection().runtime(threadId).approvals[0]!;
+  }
+
+  it("parks a write outside the worktree until the user approves it, then writes", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
-    const outside = join(repo.path, "escaped.txt");
+    const outside = join(repo.path, "approved.txt");
     provider.enqueue(
-      callTools(toolCall("write", { path: outside, content: "nope\n" })),
+      callTools(toolCall("write", { path: outside, content: "yes\n" })),
       answer("ok"),
     );
-    expect((await sendBuild(booted, threadId, "escape")).status).toBe(202);
-    await waitBuildDone(booted, threadId);
+    expect((await sendBuild(booted, threadId, "write outside")).status).toBe(202);
+    const parked = await parkedCall(booted, threadId);
+    expect(parked).toMatchObject({ tool: "write", detail: outside });
+    expect(parked.reason).toContain("outside the worktree");
+    expect(booted.threads.projection().status(threadId)).toEqual({
+      kind: "needs_you",
+      cause: "approval",
+    });
     expect(await exists(outside)).toBe(false);
+
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: true,
+    });
+    expect(res).toEqual({ status: 202, json: { ok: true } });
+    await waitBuildDone(booted, threadId);
+    expect(await readFile(outside, "utf8")).toBe("yes\n");
+    expect(booted.threads.projection().runtime(threadId).approvals).toEqual([]);
+
+    // The call ran, so it no longer waits: answering again is a 409.
+    const again = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: true,
+    });
+    expect(again.status).toBe(409);
+  });
+
+  it("a denied call is blocked and the model is told not to retry it", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      callTools(toolCall("bash", { command: "git remote add up https://example.com/x.git" })),
+      answer("ok"),
+    );
+    expect((await sendBuild(booted, threadId, "add a remote")).status).toBe(202);
+    const parked = await parkedCall(booted, threadId);
+    expect(parked.tool).toBe("bash");
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: false,
+    });
+    expect(res.status).toBe(202);
+    await waitBuildDone(booted, threadId);
+    // Worktrees share the repository's config, so the main checkout lists the worktree's remotes.
+    expect(repo.git("remote")).not.toContain("up");
     const results = toolResultTexts(provider.requests[1]!).join("\n");
-    expect(results).toMatch(/may only write inside the worktree/);
+    expect(results).toMatch(/denied this call/);
+  });
+
+  it("refuses an approval for a task the thread does not park", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: 1,
+      approve: true,
+    });
+    expect(res.status).toBe(409);
   });
 });
 

@@ -91,6 +91,7 @@ function eventOf(status: ThreadStatus | undefined): NodeEvent | undefined {
 
 const NEEDS_YOU_REASONS: Record<string, string> = {
   ask_user: "it asked a question and waits for an answer",
+  approval: "a tool call waits for the user to approve it",
   turn_finished: "it finished a turn and waits for the next message",
   merge_conflict: "merging its branch into the feature branch conflicts",
 };

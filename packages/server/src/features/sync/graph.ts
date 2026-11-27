@@ -92,6 +92,16 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     const { doc } = thread;
     const goal = goalOf(doc.brief);
     const reopens = reopenCount(doc.verdicts);
+    // Only the view's fields: the runtime's entries also carry the server's task handle.
+    const approvals = projection
+      .runtime(thread.id)
+      .approvals.map(({ taskId, callId, tool, reason, detail }) => ({
+        taskId,
+        callId,
+        tool,
+        reason,
+        detail,
+      }));
     nodes.set(thread.id, {
       id: thread.id,
       shortId: shortIdOf(shortIds, thread.id),
@@ -113,6 +123,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       autoStart: threadAutoStart(doc),
       lastActivityAt: thread.lastActivityAt,
       ...(doc.taskId === undefined ? {} : { taskId: doc.taskId }),
+      ...(approvals.length === 0 ? {} : { approvals }),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

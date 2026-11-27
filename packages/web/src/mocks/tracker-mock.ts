@@ -103,6 +103,7 @@ export function mockTrackerRows({
 
 const NEEDS_YOU_META = {
   ask_user: "Asked you a question",
+  approval: "Waits for your approval",
   turn_finished: "Finished a turn",
   merge_conflict: "Merge conflict with a dependency",
   looping: "Looping: the same failure twice",

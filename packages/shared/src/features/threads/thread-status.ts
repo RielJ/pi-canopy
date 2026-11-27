@@ -44,6 +44,7 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   /**
    * The user must act. `cause`:
    * - `ask_user`: the agent called `ask_user` (§12.3 default mode).
+   * - `approval`: a tool call waits for the user to approve it (`threads/approval.ts`).
    * - `turn_finished`: a turn finished and the thread uses the `text` Needs-you mode (§12.3).
    * - `looping`: two of its parent's verdicts share a failure tag (thread-structure FR-R2).
    * - `reopen_cap`: its parent judged it failed after the last allowed reopen (FR-R1).
@@ -51,7 +52,14 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
    */
   z.object({
     kind: z.literal("needs_you"),
-    cause: z.enum(["ask_user", "turn_finished", "merge_conflict", "looping", "reopen_cap"]),
+    cause: z.enum([
+      "ask_user",
+      "approval",
+      "turn_finished",
+      "merge_conflict",
+      "looping",
+      "reopen_cap",
+    ]),
   }),
   /** §12.3: active and idle, and not `needs_you`. */
   z.object({ kind: z.literal("idle") }),

@@ -17,6 +17,7 @@
     "@earendil-works/pi-ai": "1.6.0",
     "@earendil-works/pi-coding-agent": "1.6.0",
     "@earendil-works/pi-durable": "1.6.0",
+    "@earendil-works/pi-schema": "1.6.0",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "0.9.1",
     "@pi-canopy/shared": "workspace:*",

@@ -1,4 +1,5 @@
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
+import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
@@ -29,6 +30,8 @@ export type ThreadRuntime = {
   readonly behindDep: boolean;
   /** The build message waiting in the queue (W7.2); null when no build waits. */
   readonly queuedMessage: QueuedMessage | null;
+  /** Tool calls parked until the user approves them; the run waits on them. */
+  readonly approvals: readonly PendingApproval[];
 };
 
 /** Runtime of a thread with no run history: what every thread reports until M1.6 fills the seam in. */
@@ -41,6 +44,7 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   needsYou: null,
   behindDep: false,
   queuedMessage: null,
+  approvals: [],
 };
 
 /** Settled and total branches of a fork group (FR-6, FR-8); `splitting`: a split runs on it (W10.4). */
@@ -105,10 +109,15 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
       ? { kind: "done" }
       : null,
   completing: ({ runtime }) => (runtime.completing ? { kind: "completing" } : null),
+  // A run parked on an approval is not working: it falls through to Needs you.
   building: ({ thread, runtime }) =>
-    runtime.run === "active" && thread.mode === "build" ? { kind: "building" } : null,
+    runtime.run === "active" && thread.mode === "build" && runtime.approvals.length === 0
+      ? { kind: "building" }
+      : null,
   discussing: ({ thread, runtime }) =>
-    runtime.run === "active" && thread.mode === "discuss" ? { kind: "discussing" } : null,
+    runtime.run === "active" && thread.mode === "discuss" && runtime.approvals.length === 0
+      ? { kind: "discussing" }
+      : null,
   splitting: ({ id, graph }) =>
     graph.openForkGroup(id)?.splitting === true ? { kind: "splitting" } : null,
   queued: ({ runtime }) =>
@@ -138,7 +147,8 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   behind_dep: ({ runtime }) => (runtime.behindDep ? { kind: "behind_dep" } : null),
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
   needs_you: ({ thread, runtime }) => {
-    const cause = runtime.needsYou ?? reopenStop(thread.verdicts);
+    const cause =
+      runtime.approvals.length > 0 ? "approval" : (runtime.needsYou ?? reopenStop(thread.verdicts));
     return cause === null ? null : { kind: "needs_you", cause };
   },
   idle: () => ({ kind: "idle" }),
