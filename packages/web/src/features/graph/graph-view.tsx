@@ -41,6 +41,7 @@ import { NoThreadsMatch, NoThreadsYet, RootNotFound } from "./graph-empty";
 import { tagOptions } from "./filter/filter";
 import { GraphFilter } from "./filter/graph-filter";
 import { GraphViewToggle } from "./toolbar/graph-view-toggle";
+import { HeaderSlot } from "@/lib/header-slot";
 import { GraphToolbar } from "./toolbar/graph-toolbar";
 import { useRoots } from "@/features/threads/queries";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
@@ -149,25 +150,28 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
       <h1 className="sr-only">Graph</h1>
-      <GraphToolbar
-        rootId={rootId}
-        roots={graphRoots}
-        currentRootTitle={headTitle}
-        rootMissing={rootMissing}
-        onSelectRoot={showRoot}
-        onRootCreated={(id) =>
-          void navigate({
-            from: "/p/$projectId",
-            to: "/p/$projectId/r/$rootId",
-            params: { rootId: id },
-          })
-        }
-        creating={creating}
-        onCreatingChange={setCreating}
-      >
-        <GraphViewToggle view={view} onChange={setView} />
-        <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
-      </GraphToolbar>
+      {/* The toolbar shares the app header's row (wraps to its own header row below `lg`). */}
+      <HeaderSlot>
+        <GraphToolbar
+          rootId={rootId}
+          roots={graphRoots}
+          currentRootTitle={headTitle}
+          rootMissing={rootMissing}
+          onSelectRoot={showRoot}
+          onRootCreated={(id) =>
+            void navigate({
+              from: "/p/$projectId",
+              to: "/p/$projectId/r/$rootId",
+              params: { rootId: id },
+            })
+          }
+          creating={creating}
+          onCreatingChange={setCreating}
+        >
+          <GraphViewToggle view={view} onChange={setView} />
+          <GraphFilter filter={filter} tags={tags} onChange={setFilter} />
+        </GraphToolbar>
+      </HeaderSlot>
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
         {rootMissing ? (
           <RootNotFound onShowAll={() => showRoot(undefined)} />

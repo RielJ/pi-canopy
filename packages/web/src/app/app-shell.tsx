@@ -5,6 +5,7 @@ import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount } from "@/features/improve/queries";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
+import { HeaderSlotProvider, HeaderSlotTarget } from "@/lib/header-slot";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
@@ -104,10 +105,6 @@ function NavItem({
   );
 }
 
-/**
- * Top bar plus content: the section title on the left, the nav and ⋯ on the right. One layout for
- * phone and desktop; on a phone the nav keeps its icons and badges and drops the labels.
- */
 /** The Tracker nav item with its badge: the Ready count, hidden at 0. */
 function TrackerNavItem({ projectId, active }: { projectId: string; active: boolean }) {
   const ready = useTrackerBadgeCount(projectId);
@@ -124,6 +121,12 @@ function TrackerNavItem({ projectId, active }: { projectId: string; active: bool
   );
 }
 
+/**
+ * Top bar plus content: the section title on the left, the nav and ⋯ on the right. One layout for
+ * phone and desktop; on a phone the nav keeps its icons and badges and drops the labels. A page's
+ * own controls (`HeaderSlot`) take a second header row in the same frame, so they line up under the
+ * title on the left and under the nav on the right.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const section = sectionOf(pathname);
@@ -134,67 +137,76 @@ export function AppShell({ children }: { children: ReactNode }) {
   const improveCount = useImproveBadgeCount();
   const titleId = useId();
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header
-        aria-labelledby={titleId}
-        className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
-      >
-        {/* The page frame, so the title and the last control line up with the chat page's outer
-            columns; the bottom rule stays full width. */}
-        <div
-          className={cn(
-            PAGE_FRAME,
-            "flex h-14 items-center gap-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:gap-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
-          )}
+    <HeaderSlotProvider>
+      <div className="flex min-h-dvh flex-col">
+        <header
+          aria-labelledby={titleId}
+          className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
         >
-          <span id={titleId} className="min-w-0 truncate text-lg font-semibold tracking-tight">
-            {SECTION_TITLE[section]}
-          </span>
-          {projectId === undefined ? (
-            <div className="ml-auto" />
-          ) : (
-            <nav aria-label="Main" className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId/next"
-                label="Next"
-                icon={InboxIcon}
-                active={section === "next"}
-                badge={nextCount}
-                badgeLabel={`${nextCount} to do`}
-              />
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId/chats"
-                label="Chats"
-                icon={MessagesSquareIcon}
-                active={section === "chats"}
-                badge={needsYou}
-                badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
-              />
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId"
-                label="Graph"
-                icon={NetworkIcon}
-                active={section === "graph"}
-              />
-              <TrackerNavItem projectId={projectId} active={section === "tracker"} />
-              <NavItem
-                projectId={projectId}
-                to="/p/$projectId/improve"
-                label="Improve"
-                icon={WrenchIcon}
-                active={section === "improve"}
-                badge={improveCount}
-                badgeLabel={`${improveCount} active`}
-              />
-            </nav>
-          )}
-          <AppMenu projectId={projectId} />
-        </div>
-      </header>
-      <main className="flex flex-1 flex-col pb-[env(safe-area-inset-bottom)]">{children}</main>
-    </div>
+          {/* The page frame, so the title and the last control line up with the chat page's outer
+            columns; the bottom rule stays full width. */}
+          <div
+            className={cn(
+              PAGE_FRAME,
+              "flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] has-[[data-header-slot]:not(:empty)]:pb-2 sm:gap-x-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
+            )}
+          >
+            <span
+              id={titleId}
+              className="flex h-14 shrink-0 items-center text-lg font-semibold tracking-tight"
+            >
+              {SECTION_TITLE[section]}
+            </span>
+            <HeaderSlotTarget className="order-last min-w-0 basis-full empty:hidden" />
+            {projectId === undefined ? (
+              <div className="ml-auto" />
+            ) : (
+              <nav
+                aria-label="Main"
+                className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1"
+              >
+                <NavItem
+                  projectId={projectId}
+                  to="/p/$projectId/next"
+                  label="Next"
+                  icon={InboxIcon}
+                  active={section === "next"}
+                  badge={nextCount}
+                  badgeLabel={`${nextCount} to do`}
+                />
+                <NavItem
+                  projectId={projectId}
+                  to="/p/$projectId/chats"
+                  label="Chats"
+                  icon={MessagesSquareIcon}
+                  active={section === "chats"}
+                  badge={needsYou}
+                  badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
+                />
+                <NavItem
+                  projectId={projectId}
+                  to="/p/$projectId"
+                  label="Graph"
+                  icon={NetworkIcon}
+                  active={section === "graph"}
+                />
+                <TrackerNavItem projectId={projectId} active={section === "tracker"} />
+                <NavItem
+                  projectId={projectId}
+                  to="/p/$projectId/improve"
+                  label="Improve"
+                  icon={WrenchIcon}
+                  active={section === "improve"}
+                  badge={improveCount}
+                  badgeLabel={`${improveCount} active`}
+                />
+              </nav>
+            )}
+            <AppMenu projectId={projectId} />
+          </div>
+        </header>
+        <main className="flex flex-1 flex-col pb-[env(safe-area-inset-bottom)]">{children}</main>
+      </div>
+    </HeaderSlotProvider>
   );
 }
