@@ -78,6 +78,7 @@ const GALLERY: {
   },
   discussing: { id: "9f2c1d84", title: "Outline the tutorial", status: { kind: "discussing" } },
   splitting: { id: "5e8b3a17", title: "Plan the API reference", status: { kind: "splitting" } },
+  merged: { id: "1c4d8e2a", title: "Ship the docs site", status: { kind: "merged" } },
   queued: {
     id: "4a7d90c5",
     title: "Add a changelog page",

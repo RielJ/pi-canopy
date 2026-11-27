@@ -24,6 +24,7 @@ export function statusTone(status: ThreadStatus): StatusTone {
     case "needs_you":
       return "attention";
     case "done":
+    case "merged":
       return "done";
     case "failed":
       return "failed";

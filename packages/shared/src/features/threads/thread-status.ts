@@ -22,6 +22,11 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("discussing") }),
   /** W10.4: a Split with AI task for this thread is running. A failed split is not a status. */
   z.object({ kind: z.literal("splitting") }),
+  /**
+   * A feature root's HEAD whose feature branch is merged into base (FR-M3). The feature is
+   * finished, so a finished turn on the HEAD no longer needs you.
+   */
+  z.object({ kind: z.literal("merged") }),
   /** In the build queue. `position` is 1-based (`Queued #n`). */
   z.object({ kind: z.literal("queued"), position: z.int().min(1) }),
   /** The last run ended with `runFailure`, or a completion summary failed. */
@@ -67,6 +72,8 @@ export type ThreadStatusKind = ThreadStatus["kind"];
  *   is splitting usually has no run of its own, so `discussing` only wins while one also runs.
  * - `behind_dep` sits above `waiting_on_sibling`: the thread can act now (re-sync), so it is the
  *   more useful label.
+ * - `merged` sits after the running statuses and above `failed`, `waiting` and `needs_you`: a
+ *   merged feature is finished, and its HEAD only shows Discussing while you chat with it again.
  * - `idle` is last (it replaces "not needs you").
  */
 export const THREAD_STATUS_PRECEDENCE = [
@@ -78,6 +85,7 @@ export const THREAD_STATUS_PRECEDENCE = [
   "discussing",
   "splitting",
   "queued",
+  "merged",
   "failed",
   "waiting",
   "needs_you",
@@ -111,6 +119,8 @@ export function formatThreadStatus(status: ThreadStatus): string {
       return "Splitting";
     case "queued":
       return `Queued #${status.position}`;
+    case "merged":
+      return "Merged";
     case "failed":
       return "Failed";
     case "waiting":

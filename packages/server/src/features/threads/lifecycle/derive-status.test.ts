@@ -187,6 +187,12 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
   it("Idle: active, idle, and not needs you (§12.3)", () => {
     expect(status({})).toEqual({ kind: "idle" });
   });
+  it("Merged: a feature root's HEAD whose feature branch is merged into base (FR-M3)", () => {
+    const head = { kind: "head", featureBranch: "canopy/feat-x", featureOf: "9" } as const;
+    expect(status({ ...head, mergeState: "merged" })).toEqual({ kind: "merged" });
+    expect(status({ ...head, mergeState: "none" })).toEqual({ kind: "idle" });
+    expect(status({ ...head, mergeState: "conflict" })).toEqual({ kind: "idle" });
+  });
 });
 
 describe("deriveStatus: precedence conflicts, first match wins", () => {
@@ -224,6 +230,15 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
         cause: "looping",
       });
     });
+  });
+  it("merged beats a finished turn's Needs you and a failed run", () => {
+    const merged = { kind: "head", featureBranch: "canopy/feat-x", mergeState: "merged" } as const;
+    expect(status(merged, { needsYou: "turn_finished" })).toEqual({ kind: "merged" });
+    expect(status(merged, { lastRunFailure: "boom" })).toEqual({ kind: "merged" });
+  });
+  it("discussing beats merged: chatting with a merged HEAD shows its run", () => {
+    const merged = { kind: "head", featureBranch: "canopy/feat-x", mergeState: "merged" } as const;
+    expect(status(merged, { run: "active" })).toEqual({ kind: "discussing" });
   });
   it("done beats completing (a stale completing flag after Done)", () => {
     expect(status({ lifecycle: "completed" }, { completing: true })).toEqual({ kind: "done" });

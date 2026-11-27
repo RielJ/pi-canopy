@@ -17,6 +17,7 @@ const samples = [
   { kind: "discussing" },
   { kind: "splitting" },
   { kind: "queued", position: 2 },
+  { kind: "merged" },
   { kind: "failed", reason: "rate limited" },
   { kind: "waiting", settled: 1, total: 3 },
   { kind: "waiting_on_sibling" },
@@ -37,6 +38,7 @@ function kindOf(status: ThreadStatus): ThreadStatusKind {
     case "discussing":
     case "splitting":
     case "queued":
+    case "merged":
     case "failed":
     case "waiting":
     case "waiting_on_sibling":
@@ -86,6 +88,13 @@ describe("THREAD_STATUS_PRECEDENCE", () => {
     expect(THREAD_STATUS_PRECEDENCE[at - 1]).toBe("discussing");
     expect(THREAD_STATUS_PRECEDENCE[at + 1]).toBe("queued");
   });
+
+  it("ranks merged after the running statuses and above needs_you", () => {
+    const at = (kind: ThreadStatusKind) => THREAD_STATUS_PRECEDENCE.indexOf(kind);
+    expect(at("merged")).toBeGreaterThan(at("discussing"));
+    expect(at("merged")).toBeLessThan(at("failed"));
+    expect(at("merged")).toBeLessThan(at("needs_you"));
+  });
 });
 
 describe("formatThreadStatus", () => {
@@ -98,6 +107,10 @@ describe("formatThreadStatus", () => {
 
   it("formats splitting", () => {
     expect(formatThreadStatus({ kind: "splitting" })).toBe("Splitting");
+  });
+
+  it("formats merged", () => {
+    expect(formatThreadStatus({ kind: "merged" })).toBe("Merged");
   });
 
   it("throws from assertNever on an impossible value at runtime", () => {

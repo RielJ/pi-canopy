@@ -56,7 +56,9 @@ export function statusGroup(status: ThreadStatus): StatusGroup {
       return "ready";
     case "idle":
       return "idle";
+    // A merged feature is finished; the Done filter finds its HEAD.
     case "done":
+    case "merged":
       return "done";
     case "dropped":
       return "dropped";

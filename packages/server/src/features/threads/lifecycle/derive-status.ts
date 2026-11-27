@@ -113,6 +113,8 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     graph.openForkGroup(id)?.splitting === true ? { kind: "splitting" } : null,
   queued: ({ runtime }) =>
     runtime.queuePosition === null ? null : { kind: "queued", position: runtime.queuePosition },
+  // Only feature-merge sets `mergeState`, and only on a feature root's HEAD (FR-M3).
+  merged: ({ thread }) => (thread.mergeState === "merged" ? { kind: "merged" } : null),
   // A failed completion is the actionable failure (Retry), so it wins over the run's own failure.
   failed: ({ runtime }) => {
     const reason = runtime.completionFailure ?? runtime.lastRunFailure;
