@@ -2,7 +2,7 @@
  * Slice M4.2 B: build-mode runs through a real server and Harness on temp SQLite, the scripted faux
  * provider, and a temp git repository (spec §11.2, FR-18 to FR-21).
  */
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -157,6 +157,44 @@ describe("POST /threads/:id/messages mode build", () => {
     );
     expect(context.join("\n")).toContain("Never push");
     expect(provider.pending()).toBe(0);
+  });
+
+  it("installs dependencies in a new build worktree and tells the agent the outcome", async () => {
+    await writeFile(join(repo.path, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    await writeFile(join(repo.path, "package.json"), "{}\n");
+    repo.git("add", "pnpm-lock.yaml", "package.json");
+    repo.git("commit", "-q", "-m", "lockfile");
+    const installs: string[] = [];
+    const booted = await boot({
+      runs: {
+        runInstall: async ({ cwd }) => {
+          installs.push(cwd);
+          await mkdir(join(cwd, "node_modules"), { recursive: true });
+          return { ok: true, output: "" };
+        },
+      },
+    });
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("done"));
+
+    expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+
+    const build = thread(booted, threadId).doc.build!;
+    expect(installs).toEqual([build.worktree]);
+    expect(await exists(join(build.worktree, "node_modules"))).toBe(true);
+    const users = provider.requests[0]!.messages.filter((m) => m.role === "user").map((m) =>
+      JSON.stringify(m.content),
+    );
+    expect(users.join("\n")).toContain("dependencies installed offline with pnpm");
+    expect(users.join("\n")).toContain("build it");
+
+    // A second send reuses the worktree: no second install, no second note.
+    provider.enqueue(answer("again"));
+    expect((await sendBuild(booted, threadId, "more")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    expect(installs).toHaveLength(1);
   });
 
   it("a discuss send after a build puts back the discuss turn cap and tools, which read the branch", async () => {

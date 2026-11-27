@@ -74,6 +74,7 @@ import {
   type Extension,
   type Harness,
   type Tx,
+  type UserInput,
 } from "@earendil-works/pi-durable";
 import type { ImageMimeType } from "@pi-canopy/shared/api/image-attachment";
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
@@ -103,10 +104,12 @@ import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/deri
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { prefixUserInput } from "@/features/skills/send-skills";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { createAncestryCache } from "./ancestry-cache";
 import { sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
+import { dependencyNotice, prepareDependencies, type RunInstall } from "./tools/scratch-deps";
 
 /** A queued build's message, keyed by thread id. */
 export type PendingBuildDoc = {
@@ -240,6 +243,7 @@ export function createBuildRuns({
   settings,
   log,
   context,
+  runInstall,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -259,6 +263,8 @@ export function createBuildRuns({
   settings: (threadId: string) => RunSettingsView | undefined;
   log: Logger;
   context: Context;
+  /** Replaces the dependency install in new worktrees; tests use it to avoid a package manager. */
+  runInstall?: RunInstall;
 }): BuildRuns {
   const failures = new Map<string, string>();
   const conflicts = new Map<string, BuildConflict>();
@@ -448,15 +454,28 @@ export function createBuildRuns({
       return { kind: "removed" };
     }
 
+    // Step 2b: a new worktree gets the lockfile's dependencies.
+    const depsNote = ready.created
+      ? await buildDependencyNote({
+          checkout: repo.path,
+          worktree: ready.path,
+          runInstall,
+          context,
+        })
+      : undefined;
+
     // Step 3: record, configure, submit, dequeue: one commit.
     const retrying = pending.continue === true;
     const content = retrying
       ? undefined
-      : await messages.content(conversation, {
-          requestId: pending.requestId,
-          text: pending.text,
-          ...(pending.images === undefined ? {} : { images: pending.images }),
-        });
+      : withNote(
+          depsNote,
+          await messages.content(conversation, {
+            requestId: pending.requestId,
+            text: pending.text,
+            ...(pending.images === undefined ? {} : { images: pending.images }),
+          }),
+        );
     // The run settings (W10.3) except `maxTurns`: a build has no turn cap (spec §6.9). `null`
     // clears the discuss cap; a discuss send afterwards puts it back (`discussGate`).
     const { maxTurns: _discussCap, ...runSettings } =
@@ -869,6 +888,30 @@ export function createBuildRuns({
 
 /** The discuss turn cap a build thread goes back to (spec §6.9; `DISCUSS_MAX_TURNS`). */
 const DISCUSS_TURNS_AFTER_BUILD = 30;
+
+/**
+ * Install a new build worktree's dependencies from its lockfile, so the agent does not spend a
+ * turn on `pnpm install`. Never a link to the user's node_modules: a build writes there. The
+ * line for the first user message, or `undefined` when the repo has no lockfile.
+ */
+async function buildDependencyNote(input: {
+  readonly checkout: string;
+  readonly worktree: string;
+  readonly runInstall: RunInstall | undefined;
+  readonly context: Context;
+}): Promise<string | undefined> {
+  const { runInstall, ...rest } = input;
+  const outcome = await prepareDependencies({
+    ...rest,
+    link: false,
+    ...(runInstall === undefined ? {} : { run: runInstall }),
+  });
+  return dependencyNotice(outcome, "build worktree created");
+}
+
+function withNote(note: string | undefined, content: UserInput): UserInput {
+  return note === undefined ? content : prefixUserInput(`${note}\n\n`, content);
+}
 
 /** A build thread whose worktree is no longer needed: Done, dropped, or deleted. */
 function isFinished(doc: ThreadDoc): boolean {
