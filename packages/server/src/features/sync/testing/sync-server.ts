@@ -96,7 +96,12 @@ export async function bootSyncServer({
       modelsFeature,
       threads,
       ...(projects === undefined ? [] : [projects]),
-      createRunsFeature({ threads, cavemanMode: "off", participants: NO_RUN_PARTICIPANTS }),
+      createRunsFeature({
+        threads,
+        cavemanMode: "off",
+        projectContextAgentDir: false,
+        participants: NO_RUN_PARTICIPANTS,
+      }),
       sync,
     ],
     log: pino({ level: "silent" }),

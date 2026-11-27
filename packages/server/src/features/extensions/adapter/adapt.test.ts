@@ -213,6 +213,16 @@ describe("adaptExtension", () => {
     ]);
   });
 
+  it("lists its tools' prompt guidelines in its section, once each, like pi's rules", async () => {
+    const s = await setup(["guidelines.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(answer("one"));
+    await run(conversation, "first");
+
+    const serialized = JSON.stringify(s.provider.requests[0]?.messages);
+    expect(serialized.match(/- Prefer fixture_search over grep\./g)).toHaveLength(1);
+  });
+
   it("fires session_start and session_shutdown without a session (FR-E5)", async () => {
     const loaded = await loadExtensionAt(join(fixtures, "supported.js"));
     const [extension] = loaded.extensions;

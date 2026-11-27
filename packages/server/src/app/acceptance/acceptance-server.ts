@@ -99,6 +99,7 @@ export async function bootAcceptanceServer({
   const runs = createRunsFeature({
     threads,
     cavemanMode: "off",
+    projectContextAgentDir: false,
     participants: NO_RUN_PARTICIPANTS,
   });
   const next = createNextFeature({ threads });

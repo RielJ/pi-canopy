@@ -68,6 +68,7 @@ export async function bootRunsServer({
       ...runs,
       threads,
       cavemanMode: "off",
+      projectContextAgentDir: false,
     });
     features.push(runsFeature, ...(after?.(runsFeature) ?? []));
   }

@@ -92,6 +92,7 @@ export async function bootDriverServer({
   const runs = createRunsFeature({
     threads,
     cavemanMode: "off",
+    projectContextAgentDir: false,
     participants: { skills: undefined, features: [driver] },
   });
   const plans = createPlansFeature({ threads, projects });

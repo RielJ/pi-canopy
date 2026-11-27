@@ -329,9 +329,23 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     return changed ? { messages: convertToLlm(event.messages) } : undefined;
   }
 
+  // pi lists each active tool's `promptGuidelines` in its system prompt's rules, deduplicated.
+  // Constant for the extension's life, so the cache prefix holds.
+  const guidelines = [
+    ...new Set(
+      [...pi.tools.values()]
+        .flatMap(({ definition }) => definition.promptGuidelines ?? [])
+        .map((rule) => rule.trim())
+        .filter((rule) => rule !== ""),
+    ),
+  ];
+  const guidelinesText =
+    guidelines.length === 0 ? undefined : guidelines.map((rule) => `- ${rule}`).join("\n");
+
   async function renderSection(conversationId: ConversationId): Promise<string | undefined> {
     if (disabledIn.has(conversationId)) return undefined;
     if (sectionCache.has(conversationId)) return sectionCache.get(conversationId);
+    if (handlersOf("before_agent_start").length === 0) return guidelinesText;
     const event = {
       type: "before_agent_start",
       messageType: "user",
@@ -351,7 +365,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
         skills: [],
       },
     } satisfies BeforeAgentStartUserEvent;
-    const parts: string[] = [];
+    const parts: string[] = guidelinesText === undefined ? [] : [guidelinesText];
     for (const handler of handlersOf("before_agent_start")) {
       const outcome = await invoke({ handler, event, conversationId });
       if (!outcome.ok) return undefined;
@@ -433,7 +447,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   ];
 
   const sections: PromptSection[] =
-    handlersOf("before_agent_start").length === 0
+    handlersOf("before_agent_start").length === 0 && guidelinesText === undefined
       ? []
       : [
           {

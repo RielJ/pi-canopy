@@ -71,6 +71,7 @@ import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, threadGraphFromProjection } from "./canopy-context";
+import { createProjectContextSection } from "./project-context";
 import {
   createMessageService,
   type MessageService,
@@ -135,6 +136,11 @@ export type RunsFeatureOptions = {
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
   readonly cavemanConfigPath?: string;
+  /**
+   * The pi agent dir whose AGENTS.md leads the `project_context` section. `false`: no section, so
+   * tests never read the user's files. Default: pi's agent dir.
+   */
+  readonly projectContextAgentDir?: string | false;
   /** The skills and feature participants (see {@link RunParticipants}). */
   readonly participants: RunParticipants;
   /**
@@ -377,7 +383,18 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         name: CANOPY_EXTENSION,
         tools: [...discussTools, ...createAskUserTools(() => options.threads.routeQuestion)],
         // The projection exists once `routes` ran; sections render only after that.
-        sections: [createCanopyContextSection(graph)],
+        sections: [
+          createCanopyContextSection(graph),
+          ...(options.projectContextAgentDir === false
+            ? []
+            : [
+                createProjectContextSection(
+                  options.projectContextAgentDir === undefined
+                    ? {}
+                    : { agentDir: options.projectContextAgentDir },
+                ),
+              ]),
+        ],
       });
       const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
