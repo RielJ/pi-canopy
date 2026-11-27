@@ -86,7 +86,7 @@ export function createBuildExtension({
       // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
       execution.inheritEnv = false;
       // PI_CANOPY_BUILD tells the repo's own tooling that an agent runs this shell (pi-canopy's
-      // vitest scope guard limits test runs on it).
+      // vitest scope guard lets it run the full suite, as it has no test coordinator).
       execution.env = {
         ...scrubbedEnv(),
         ...execution.env,
