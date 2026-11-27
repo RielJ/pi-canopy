@@ -20,7 +20,7 @@ import {
 
 /**
  * Tracker rank. Active statuses come first in FR-12 order, then idle, then the settled ones (Done,
- * Dropped, Archived). This is not `THREAD_STATUS_PRECEDENCE`: that list puts the settled statuses
+ * Merged, Dropped, Archived). This is not `THREAD_STATUS_PRECEDENCE`: that list puts the settled statuses
  * first, because they win when status is derived. `completing` is a running state, so it sits with
  * `building`.
  */
@@ -38,6 +38,7 @@ export const TRACKER_STATUS_ORDER = [
   "ready",
   "idle",
   "done",
+  "merged",
   "dropped",
   "archived",
 ] as const satisfies readonly ThreadStatusKind[];
