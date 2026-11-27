@@ -20,6 +20,7 @@ import { ProjectsDocs } from "@/features/projects/project-docs";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scanSessionFamily } from "@/lib/durable/scan-session-family";
 import { migrateExtensionId, migrateExtensionSwitches } from "./package-id";
+import { builtInReplacement } from "./built-in";
 import { type DetectedExtension, detectExtensions } from "./detect";
 import type { ExtensionRef } from "./instances/instances";
 import { type ExtensionRecording, recordExtension } from "./recorder/record";
@@ -45,6 +46,7 @@ export async function buildCatalog(input: {
   const byPath = new Map<string, ExtensionRef>();
   for (const detected of found.flat()) {
     if (input.isEnabled?.(detected.id) === false) continue;
+    if (builtInReplacement(detected.id) !== undefined) continue;
     if (!byPath.has(detected.path))
       byPath.set(detected.path, { id: detected.id, path: detected.path });
   }
@@ -177,12 +179,17 @@ export async function readProjectSwitches(input: {
   );
 }
 
-/** The extensions of a project, as their refs for a thread, enabled ones only, in detection order. */
+/**
+ * The extensions of a project, as their refs for a thread, enabled ones only, in detection order.
+ * A package pi-canopy runs its own version of (`./built-in`) is never one.
+ */
 export function enabledRefs(
   detected: readonly DetectedExtension[],
   isEnabled: (id: string) => boolean,
 ): ExtensionRef[] {
-  return detected.filter((d) => isEnabled(d.id)).map((d) => ({ id: d.id, path: d.path }));
+  return detected
+    .filter((d) => isEnabled(d.id) && builtInReplacement(d.id) === undefined)
+    .map((d) => ({ id: d.id, path: d.path }));
 }
 
 /**
@@ -216,6 +223,8 @@ export async function listExtensionViews(input: {
         installedBy: d.installedBy,
         enabled,
       } as const;
+      const builtIn = builtInReplacement(d.id);
+      if (builtIn !== undefined) return { ...base, level: "unknown", skipped: [], builtIn };
       if (!enabled) return { ...base, level: "unknown", skipped: [] };
       try {
         const recording = await record(d.path);

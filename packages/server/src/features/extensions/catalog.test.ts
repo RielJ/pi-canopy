@@ -6,7 +6,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
-import { buildCatalog, enabledAnywhere } from "./catalog";
+import { buildCatalog, enabledAnywhere, enabledRefs } from "./catalog";
+import type { DetectedExtension } from "./detect";
 import { createExtensionInstances } from "./instances/instances";
 
 let home: string;
@@ -69,6 +70,23 @@ describe("enabledAnywhere", () => {
       threadExtensions: [],
     });
     expect(enabled("global:a")).toBe(true);
+  });
+});
+
+describe("enabledRefs", () => {
+  it("never loads a package pi-canopy runs its own version of, even when switched on", () => {
+    const detected = ["npm:@tomooshi/caveman-milk-pi", "npm:@ff-labs/pi-fff"].map(
+      (source): DetectedExtension => ({
+        id: `package:user:${source}`,
+        path: `/home/.pi/agent/npm/node_modules/${source.slice(4)}`,
+        source: "package",
+        scope: "global",
+        installedBy: "local",
+      }),
+    );
+    expect(enabledRefs(detected, () => true).map((ref) => ref.id)).toEqual([
+      "package:user:npm:@ff-labs/pi-fff",
+    ]);
   });
 });
 

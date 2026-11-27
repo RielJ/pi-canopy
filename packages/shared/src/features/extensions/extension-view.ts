@@ -27,6 +27,8 @@ export type ExtensionLevel = z.infer<typeof ExtensionLevelSchema>;
  * - `scope`: which settings own it. A package listed in `<project>/.pi/settings.json` is `project`;
  *   one in `~/.pi/agent/settings.json` is `global` (install spec FR-32, FR-33).
  * - `installedBy`: `canopy` when pi-canopy installed the package; `local` otherwise (FR-24).
+ * - `builtIn`: what pi-canopy runs in its place. The extension itself never loads in a thread, so
+ *   its switch has no effect. Absent for every other extension.
  */
 export const ExtensionViewSchema = z.object({
   id: ExtensionIdSchema,
@@ -38,5 +40,6 @@ export const ExtensionViewSchema = z.object({
   level: ExtensionLevelSchema,
   skipped: z.array(z.string()),
   toolsNeedRestart: z.literal(true).optional(),
+  builtIn: z.string().optional(),
 });
 export type ExtensionView = z.infer<typeof ExtensionViewSchema>;

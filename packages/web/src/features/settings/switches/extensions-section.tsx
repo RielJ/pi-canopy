@@ -101,6 +101,11 @@ export function ExtensionsSection({
                 }
                 details={
                   <>
+                    {extension.builtIn === undefined ? null : (
+                      <p className="text-xs text-muted-foreground">
+                        Built in: threads run {extension.builtIn} instead.
+                      </p>
+                    )}
                     <Skipped extension={extension} />
                     {extension.toolsNeedRestart ? (
                       <p className="text-xs text-foreground">
