@@ -2,7 +2,8 @@ import { renderApp } from "@/app/render-app";
 import { threadView } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -35,12 +36,12 @@ function thread(id: string, overrides: Partial<ChatListItem> = {}): ChatListItem
   };
 }
 
-function openBranch(branch: ChatListItem) {
+function openBranch(branch: ChatListItem, root: ChatListItem = thread(ROOT)) {
   const app = renderApp({
     path: `/r/${ROOT}/t/${branch.id}`,
     api: {
       signedIn: true,
-      threads: [thread(ROOT), branch],
+      threads: [root, branch],
       threadViews: { [branch.id]: threadView({ entries: [] }) },
     },
   });
@@ -67,5 +68,29 @@ describe("a branch's chat header (design review finding 6)", () => {
     expect(within(line).getByRole("link", { name: "Web shell" })).toBeInTheDocument();
     // Only the icon is decorative; the old notice drew a rule on each side as well.
     expect(line.querySelectorAll("[aria-hidden]")).toHaveLength(1);
+  });
+});
+
+describe("a thread in an archived tree (spec §3)", () => {
+  it("says the tree is archived, and Unarchive tree brings the root back", async () => {
+    const app = openBranch(thread(QUEST), thread(ROOT, { archived: true }));
+    const bar = await screen.findByRole("status", { name: "This tree is archived" });
+    expect(within(bar).getByText("Web shell")).toBeInTheDocument();
+    await userEvent.click(within(bar).getByRole("button", { name: "Unarchive tree" }));
+    await waitFor(() =>
+      expect(app.mock.state.patches).toContainEqual(
+        expect.objectContaining({ threadId: ROOT, archived: false }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "This tree is archived" })).toBeNull(),
+    );
+  });
+
+  it("finds an archived thread's row, so its title menu offers Unarchive", async () => {
+    openBranch(thread(QUEST, { archived: true }));
+    await userEvent.click(await screen.findByRole("button", { name: /Audit deps/ }));
+    expect(await screen.findByRole("menuitem", { name: "Unarchive" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "This tree is archived" })).toBeNull();
   });
 });

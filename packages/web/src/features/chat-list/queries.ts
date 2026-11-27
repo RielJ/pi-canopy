@@ -39,11 +39,15 @@ function byLastActivity(threads: ChatListItem[]): ChatListItem[] {
  */
 export function useThreads(
   archived: boolean,
-  { pollWhile }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean } = {},
+  {
+    pollWhile,
+    enabled = true,
+  }: { pollWhile?: (threads: readonly ChatListItem[]) => boolean; enabled?: boolean } = {},
 ) {
   const projectId = useActiveProjectId();
   return useQuery({
     queryKey: threadsQueryKey(projectId, archived),
+    enabled,
     queryFn: ({ signal }) =>
       apiRequest("listThreads", {
         query: {

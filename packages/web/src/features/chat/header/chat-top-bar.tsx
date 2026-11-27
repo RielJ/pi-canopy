@@ -12,6 +12,7 @@ import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
+import { ArchivedTreeBar } from "./archived-tree-bar";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
 import { ThreadTitle } from "./thread-title";
@@ -19,10 +20,16 @@ import { TOP_BAR_ATTRIBUTE } from "./top-bars";
 
 const TOP_BAR = { [TOP_BAR_ATTRIBUTE]: "" };
 
-/** The open thread's list item (title, kind, status), or undefined until the list loads. */
+/**
+ * The open thread's list item (title, kind, status), or undefined until the list loads. A thread
+ * the open list leaves out is archived, or sits in an archived tree (spec §3); the archived list,
+ * fetched only then, has its row with `archivedAncestor`.
+ */
 export function useThreadItem(threadId: string): ChatListItem | undefined {
-  const { data: threads } = useThreads(false);
-  return threads?.find((item) => item.id === threadId);
+  const open = useThreads(false);
+  const fromOpen = open.data?.find((item) => item.id === threadId);
+  const putAway = useThreads(true, { enabled: open.data !== undefined && fromOpen === undefined });
+  return fromOpen ?? putAway.data?.find((item) => item.id === threadId);
 }
 
 /**
@@ -123,7 +130,11 @@ export function ChatTopBar({
           </div>
         </div>
       </div>
-      <WaitingBar status={live?.status ?? thread?.status} />
+      {thread?.archivedAncestor === undefined ? (
+        <WaitingBar status={live?.status ?? thread?.status} />
+      ) : (
+        <ArchivedTreeBar ancestor={thread.archivedAncestor} />
+      )}
       {notice}
     </div>
   );
