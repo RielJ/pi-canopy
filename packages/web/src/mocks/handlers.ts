@@ -99,6 +99,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   oneTimeTokens?: string[];
   roots?: RootSummary[];
   threads?: ChatListItem[];
+  /** Tool calls waiting for approval, by thread id; each thread's graph node lists them. */
+  approvals?: Record<string, PendingApproval[]>;
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
   /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
@@ -294,7 +296,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     retries: [],
     outsideReads: [],
     approvalCalls: [],
-    approvals: new Map(),
+    approvals: new Map(Object.entries(options.approvals ?? {})),
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
