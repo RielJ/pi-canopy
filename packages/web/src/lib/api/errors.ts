@@ -81,11 +81,24 @@ export function apiErrorOutputTail(error: unknown): readonly string[] {
   return error.failure.outputTail ?? [];
 }
 
+/** The live threads of a 409 with `code`, or null for any other failure. */
+function liveThreadsOf(error: unknown, code: ApiErrorCode): ApiLiveThreads | null {
+  if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return null;
+  if (error.failure.code !== code) return null;
+  return error.failure.liveThreads ?? [];
+}
+
 /** The live threads of a 409 `project_busy`, or null for any other failure. */
 export function busyLiveThreads(error: unknown): ApiLiveThreads | null {
-  if (!(error instanceof ApiRequestError) || error.failure.kind !== "api") return null;
-  if (error.failure.code !== "project_busy") return null;
-  return error.failure.liveThreads ?? [];
+  return liveThreadsOf(error, "project_busy");
+}
+
+/**
+ * The running or queued threads of a 409 `tree_busy` (`POST /threads/:id/close-tree`), or null for
+ * any other failure.
+ */
+export function treeBusyLiveThreads(error: unknown): ApiLiveThreads | null {
+  return liveThreadsOf(error, "tree_busy");
 }
 
 /** The files a typed API error names in `details.files` (a refused merge or resolve), else `[]`. */

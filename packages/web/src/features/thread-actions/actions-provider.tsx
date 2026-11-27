@@ -9,6 +9,7 @@ import {
 import { CancelForkDialog, DropDialog } from "./confirm-dialogs";
 import { AddBranchDialog } from "./create-branch-dialogs";
 import { ForkConversationDialog } from "./fork-dialog";
+import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
 
 type DialogState = {
   readonly dialog: ActionDialog | null;
@@ -104,6 +105,8 @@ function ActiveDialog({
       return <DropDialog {...open} branch={dialog.branch} />;
     case "cancelFork":
       return <CancelForkDialog {...open} group={dialog.group} />;
+    case "closeTree":
+      return <CloseTreeDialog {...open} target={dialog.target} />;
     default: {
       const exhaustive: never = dialog;
       return exhaustive;

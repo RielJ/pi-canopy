@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
+import { OutcomeChip } from "@/features/tree-close/outcome-chip";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
 import { ThreadTitle } from "./thread-title";
@@ -75,6 +76,12 @@ export function ChatTopBar({
   const chip = useModeChip(live, thread, executionInSubline);
   const baseShortSha = useBaseShortSha(live, thread);
   const tagPanel = usePanelState();
+  // The closed tree's outcome, on its root HEAD and its feature's driver.
+  const closedRoot =
+    thread?.closed !== undefined &&
+    (thread.id === thread.closed.rootId || thread.driver?.featureRootId === thread.closed.rootId)
+      ? thread.closed
+      : undefined;
   const tags = {
     threadId,
     rootId,
@@ -119,6 +126,7 @@ export function ChatTopBar({
             {thread === undefined ? null : (
               <>
                 <TagPanel {...tags} panel={tagPanel} />
+                {closedRoot === undefined ? null : <OutcomeChip closed={closedRoot} />}
                 <StatusJump status={live?.status ?? thread.status} />
               </>
             )}
@@ -130,7 +138,9 @@ export function ChatTopBar({
           </div>
         </div>
       </div>
-      {thread?.archivedAncestor === undefined ? (
+      {thread?.archivedAncestor === undefined ||
+      // A closed tree's root unarchives only through Reopen, on the composer's banner.
+      thread.archivedAncestor.id === thread.closed?.rootId ? (
         <WaitingBar status={live?.status ?? thread?.status} />
       ) : (
         <ArchivedTreeBar ancestor={thread.archivedAncestor} />

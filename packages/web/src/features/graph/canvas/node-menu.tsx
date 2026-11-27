@@ -9,14 +9,25 @@ import { useArchiveThread } from "@/features/thread-actions/archive";
 import { DropDialog } from "@/features/thread-actions/confirm-dialogs";
 import { useCompleteBranch } from "@/features/thread-actions/queries";
 import { isOpenBranch } from "@/features/thread-actions/thread-actions-menu";
+import { useRoots } from "@/features/threads/queries";
+import {
+  closeTreeLabel,
+  closeTreeTarget,
+  reopenTreeTarget,
+} from "@/features/tree-close/close-tree";
+import type { TreeTarget } from "@/features/tree-close/close-tree";
+import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
+import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { copyUrl } from "@/lib/copy-link";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArchiveXIcon,
   CheckIcon,
   LinkIcon,
   MessageSquareIcon,
+  RotateCcwIcon,
   XIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -24,12 +35,13 @@ import { useState, type ReactNode } from "react";
 /** The card fields the menu reads. */
 export type NodeMenuTarget = Pick<
   GraphNode,
-  "id" | "rootId" | "kind" | "title" | "status" | "archived"
+  "id" | "rootId" | "kind" | "title" | "status" | "archived" | "closed"
 >;
 
 /**
  * A card's menu: right-click, the context-menu key (or Shift+F10) on a focused card, or a long
- * press on a touch screen. Open chat, Copy link, Complete or Drop an open branch, and Archive.
+ * press on a touch screen. Open chat, Copy link, Complete or Drop an open branch, and Archive; on a
+ * root HEAD, Close or Reopen its tree (`POST /threads/:id/close-tree`) in place of Archive.
  * The items mount only while the menu is open, so a closed card holds no mutation.
  */
 export function NodeMenu({
@@ -45,6 +57,7 @@ export function NodeMenu({
   children: ReactNode;
 }) {
   const [dropping, setDropping] = useState(false);
+  const [closing, setClosing] = useState<TreeTarget | null>(null);
   return (
     <>
       <ContextMenu>
@@ -53,12 +66,25 @@ export function NodeMenu({
           <div className="contents">{children}</div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-52">
-          <NodeMenuItems node={node} onOpen={onOpen} href={href} onDrop={() => setDropping(true)} />
+          <NodeMenuItems
+            node={node}
+            onOpen={onOpen}
+            href={href}
+            onDrop={() => setDropping(true)}
+            onClose={setClosing}
+          />
         </ContextMenuContent>
       </ContextMenu>
       {dropping ? (
         <DropDialog open onOpenChange={setDropping} branch={{ id: node.id, title: node.title }} />
       ) : null}
+      {closing === null ? null : (
+        <CloseTreeDialog
+          open
+          onOpenChange={(open) => setClosing(open ? closing : null)}
+          target={closing}
+        />
+      )}
     </>
   );
 }
@@ -68,15 +94,21 @@ function NodeMenuItems({
   onOpen,
   href,
   onDrop,
+  onClose,
 }: {
   node: NodeMenuTarget;
   onOpen: () => void;
   href: () => string | undefined;
   onDrop: () => void;
+  onClose: (target: TreeTarget) => void;
 }) {
   const complete = useCompleteBranch();
   const archive = useArchiveThread();
+  const { data: roots } = useRoots();
+  const { reopen } = useReopenTreeAction();
   const link = href();
+  const closeTarget = closeTreeTarget(node, roots);
+  const reopenTarget = reopenTreeTarget(node, roots);
   return (
     <>
       <ContextMenuItem onSelect={onOpen}>
@@ -107,10 +139,24 @@ function NodeMenuItems({
         </>
       ) : null}
       <ContextMenuSeparator />
-      <ContextMenuItem onSelect={() => archive(node, !node.archived)}>
-        {node.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
-        {node.archived ? "Unarchive" : "Archive"}
-      </ContextMenuItem>
+      {/* A closed root unarchives only through Reopen. */}
+      {reopenTarget === null ? (
+        <ContextMenuItem onSelect={() => archive(node, !node.archived)}>
+          {node.archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+          {node.archived ? "Unarchive" : "Archive"}
+        </ContextMenuItem>
+      ) : (
+        <ContextMenuItem onSelect={() => reopen(reopenTarget)}>
+          <RotateCcwIcon />
+          {reopenTarget.kind === "feature" ? "Reopen feature" : "Reopen chat tree"}
+        </ContextMenuItem>
+      )}
+      {closeTarget === null ? null : (
+        <ContextMenuItem onSelect={() => onClose(closeTarget)}>
+          <ArchiveXIcon />
+          {closeTreeLabel(closeTarget.kind)}
+        </ContextMenuItem>
+      )}
     </>
   );
 }

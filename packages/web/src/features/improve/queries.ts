@@ -101,7 +101,11 @@ export function countsForImproveBadge(thread: Pick<ChatListItem, "status">): boo
   }
 }
 
-/** The badge count over graph nodes: the Improve root's live, unarchived non-HEAD threads that count. */
+/**
+ * The badge count over graph nodes: the Improve root's live non-HEAD threads that count, the rows
+ * the Improve page lists. A thread archived itself or under an archived or closed driver
+ * (`archivedInTree`, spec §3) is put away and does not count.
+ */
 export function improveBadgeCount(
   nodes: ReadonlyMap<string, GraphNode>,
   rootId: string | null | undefined,
@@ -109,7 +113,8 @@ export function improveBadgeCount(
   if (rootId == null) return 0;
   let count = 0;
   for (const node of nodes.values()) {
-    if (node.rootId !== rootId || node.kind === "head" || node.archived) continue;
+    if (node.rootId !== rootId || node.kind === "head" || node.archived || node.archivedInTree)
+      continue;
     if (countsForImproveBadge(node)) count += 1;
   }
   return count;

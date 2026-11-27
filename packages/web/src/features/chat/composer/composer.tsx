@@ -108,10 +108,16 @@ export function ChatDropzone({
   placeholder = composerPlaceholder("discuss", "queued"),
   projectId,
   mode = "discuss",
+  closed,
 }: {
   threadId: string;
   store: StoreApi<ThreadState>;
   children: ReactNode;
+  /**
+   * In place of the composer, and no image drop: the thread's tree is closed
+   * (`POST /threads/:id/close-tree`) and takes no messages until Reopen.
+   */
+  closed?: ReactNode;
   /**
    * The thread's mode. A message sent with no mode runs in it, so on a build thread the primary
    * button reads Build: the thread keeps building.
@@ -141,6 +147,7 @@ export function ChatDropzone({
     accept: ACCEPTED_IMAGE_TYPES,
     noClick: true,
     noKeyboard: true,
+    noDrag: closed !== undefined,
   });
 
   return (
@@ -157,20 +164,27 @@ export function ChatDropzone({
           </span>
         </div>
       ) : null}
-      <Composer
-        threadId={threadId}
-        store={store}
-        draft={draft}
-        onPickImages={open}
-        above={above}
-        banner={banner}
-        slots={slots ?? {}}
-        startable={startable}
-        queued={queued}
-        placeholder={placeholder}
-        projectId={projectId}
-        mode={mode}
-      />
+      {closed !== undefined ? (
+        <div className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {above}
+          <div className="mx-auto w-full max-w-3xl px-4">{closed}</div>
+        </div>
+      ) : (
+        <Composer
+          threadId={threadId}
+          store={store}
+          draft={draft}
+          onPickImages={open}
+          above={above}
+          banner={banner}
+          slots={slots ?? {}}
+          startable={startable}
+          queued={queued}
+          placeholder={placeholder}
+          projectId={projectId}
+          mode={mode}
+        />
+      )}
     </div>
   );
 }
