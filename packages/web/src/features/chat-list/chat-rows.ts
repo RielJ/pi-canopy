@@ -32,7 +32,8 @@ export function validateChatsSearch(search: Record<string, unknown>): ChatsSearc
 /**
  * The rows Chats lists (FR-C1, C3, C4): the project's graph threads, never the Improve root's
  * drivers; archived threads only behind the Archived toggle; the title search; newest activity
- * first.
+ * first. A put-away tree (spec §3) shows as its top archived row; the rows under it fold into that
+ * row's `foldedCounts`.
  */
 export function chatListRows(
   rows: readonly TrackerRow[],
@@ -45,9 +46,39 @@ export function chatListRows(
   return rows
     .filter(
       (row) =>
-        row.rootId !== improveRootId && row.archived === archived && matchesFilter(row, { q }),
+        row.rootId !== improveRootId &&
+        row.archived === archived &&
+        row.archivedAncestor === undefined &&
+        matchesFilter(row, { q }),
     )
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+}
+
+/**
+ * For each top archived row (archived, nothing archived above it), how many rows sit under it in
+ * its put-away tree. A row's `archivedAncestor` is the nearest one, so the walk follows it up to
+ * the top.
+ */
+export function foldedCounts(rows: readonly TrackerRow[]): ReadonlyMap<string, number> {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const topOf = (row: TrackerRow): string => {
+    const seen = new Set<string>();
+    let current = row;
+    while (current.archivedAncestor !== undefined && !seen.has(current.id)) {
+      seen.add(current.id);
+      const above = byId.get(current.archivedAncestor.id);
+      if (above === undefined) return current.archivedAncestor.id;
+      current = above;
+    }
+    return current.id;
+  };
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.archivedAncestor === undefined) continue;
+    const top = topOf(row);
+    counts.set(top, (counts.get(top) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export interface BranchProgress {
@@ -77,12 +108,17 @@ export function branchProgress(rows: readonly TrackerRow[]): ReadonlyMap<string,
 /** The meta line's parts, dot-separated on screen (FR-C3). */
 export function chatMeta(
   row: Pick<TrackerRow, "messageCount" | "lastActivityAt">,
-  { branches, now }: { branches: BranchProgress | undefined; now: number },
+  {
+    branches,
+    now,
+    folded = 0,
+  }: { branches: BranchProgress | undefined; now: number; folded?: number },
 ): string[] {
   const count = row.messageCount;
   return [
     `${count} ${count === 1 ? "message" : "messages"}`,
     ...(branches === undefined ? [] : [`${branches.settled}/${branches.total} branches`]),
+    ...(folded === 0 ? [] : [`+${folded} ${folded === 1 ? "thread" : "threads"}`]),
     formatRelativeTime(row.lastActivityAt, now),
   ];
 }

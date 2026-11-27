@@ -1,6 +1,12 @@
 import type { TrackerRow } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
-import { branchProgress, chatListRows, chatMeta, validateChatsSearch } from "./chat-rows";
+import {
+  branchProgress,
+  chatListRows,
+  chatMeta,
+  foldedCounts,
+  validateChatsSearch,
+} from "./chat-rows";
 
 const row = (id: string, overrides: Partial<TrackerRow> = {}): TrackerRow => ({
   id,
@@ -41,6 +47,22 @@ describe("chatListRows", () => {
     expect(ids("ROUTER", false)).toEqual(["a"]);
     expect(ids(undefined, true)).toEqual(["c"]);
   });
+
+  it("folds a put-away tree into its top archived row in the Archived view", () => {
+    const root = { id: "t", title: "Top" };
+    const tree = [
+      row("t", { kind: "head", rootId: "t", parentId: null, archived: true, lastActivityAt: 5 }),
+      row("t1", { rootId: "t", parentId: "t", archivedAncestor: root, lastActivityAt: 90 }),
+      // Archived itself, but under the archived top: it folds too.
+      row("t2", { rootId: "t", parentId: "t1", archived: true, archivedAncestor: root }),
+      row("t3", { rootId: "t", parentId: "t2", archivedAncestor: { id: "t2", title: "" } }),
+      row("solo", { archived: true, lastActivityAt: 1 }),
+    ];
+    const listed = chatListRows(tree, { q: undefined, archived: true, improveRootId: null });
+    expect(listed.map((r) => r.id)).toEqual(["t", "solo"]);
+    expect(Object.fromEntries(foldedCounts(tree))).toEqual({ t: 3 });
+    expect(chatListRows(tree, { q: undefined, archived: false, improveRootId: null })).toEqual([]);
+  });
 });
 
 describe("branchProgress", () => {
@@ -60,6 +82,14 @@ describe("branchProgress", () => {
 });
 
 describe("chatMeta", () => {
+  it("counts the threads folded under an archived tree's row", () => {
+    const meta = (folded: number) =>
+      chatMeta({ messageCount: 1, lastActivityAt: 0 }, { branches: undefined, now: 0, folded });
+    expect(meta(1)).toContain("+1 thread");
+    expect(meta(4)).toContain("+4 threads");
+    expect(meta(0).some((part) => part.startsWith("+"))).toBe(false);
+  });
+
   it("shows the message count, n/m branches for a HEAD, and the last activity", () => {
     const now = 10 * 60_000;
     const r = row("a", { messageCount: 12, lastActivityAt: now - 5 * 60_000 });

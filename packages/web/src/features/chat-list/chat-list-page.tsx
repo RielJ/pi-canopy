@@ -29,7 +29,13 @@ import { NewChatDialog } from "@/features/threads/new-thread/new-chat-dialog";
 import { SearchField } from "@/features/threads/search-field";
 import { BranchChip, ThreadStatusChip } from "@/features/threads/status-chip";
 import { MetaLine, ThreadRowLayout, type MetaPart } from "@/features/threads/thread-row";
-import { branchProgress, chatListRows, chatMeta, type ChatsSearch } from "./chat-rows";
+import {
+  branchProgress,
+  chatListRows,
+  chatMeta,
+  type ChatsSearch,
+  foldedCounts,
+} from "./chat-rows";
 import { useChatRows } from "./queries";
 import { useNow } from "./use-now";
 
@@ -67,6 +73,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
     [allRows, search.q, archived, improveRoot.data],
   );
   const branches = useMemo(() => branchProgress(allRows ?? []), [allRows]);
+  const folded = useMemo(() => foldedCounts(allRows ?? []), [allRows]);
   const [creating, setCreating] = useState(false);
 
   const setSearch = (next: ChatsSearch) =>
@@ -157,6 +164,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
               const meta = chatMeta(row, {
                 branches: row.kind === "head" ? branches.get(row.id) : undefined,
                 now,
+                folded: folded.get(row.id),
               });
               return (
                 <ThreadRowLayout
