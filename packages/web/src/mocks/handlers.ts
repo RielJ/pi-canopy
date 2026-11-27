@@ -334,10 +334,19 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     const edges = (patch.upsertEdges ?? []).filter((e) => ids.has(e.source));
     return { ...patch, upsertNodes: nodes, upsertEdges: edges };
   };
-  /** The server pushes a node's new mode or lifecycle to its graph; the mock resends the root. */
+  /**
+   * The server pushes a node's new mode or lifecycle to its graph; the mock resends the root, and
+   * resets each all-roots or project topic, which hold the same node (the Improve badge reads it).
+   */
   const pushRootGraph = (rootId: string) => {
     const patch = mockGraphPatch(rootId, Date.now(), state.threads);
-    state.sockets.forEach((socket) => socket.send(patch));
+    state.sockets.forEach((socket) => {
+      socket.send(patch);
+      socket.graphTopics.forEach((topic) => {
+        if (topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC))
+          socket.send(graphPatchFor(topic));
+      });
+    });
     pushNextRows();
     pushProjectsNeedsYou();
   };
@@ -430,15 +439,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     wait,
     archive: (thread, archived) => withArchiveStatus(thread, { ...thread, archived }),
     setTaskClosed: tasks.setClosed,
-    // A close changes rows in two roots (a feature's driver sits under Improve) and the all-roots
-    // graph's `archivedInTree`, so every subscribed graph topic gets a fresh reset.
-    pushRoots: () => {
-      state.sockets.forEach((socket) =>
-        socket.graphTopics.forEach((topic) => socket.send(graphPatchFor(topic))),
-      );
-      pushNextRows();
-      pushProjectsNeedsYou();
-    },
+    // A feature's close changes rows in two roots: its own and the Improve root (the driver).
+    pushRoots: (rootIds) => rootIds.forEach(pushRootGraph),
   });
 
   const handlers: AnyHandler[] = [

@@ -1,0 +1,66 @@
+import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
+import { MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
+import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
+import { describe, expect, it } from "vitest";
+import { closeTreeSummary, closeTreeTarget, reopenTreeTarget } from "./close-tree";
+
+const IDS = TREE_CLOSE_IDS;
+const { roots, threads } = treeCloseData(0);
+const byId = (id: string) => {
+  const found = threads.find((t) => t.id === id);
+  if (found === undefined) throw new Error(`no fixture ${id}`);
+  return found;
+};
+const CLOSED: ClosedTreeView = { rootId: IDS.feature, outcome: "done", reason: null, at: 0 };
+
+describe("closeTreeTarget", () => {
+  it("closes a feature from its root HEAD and from its driver, a chat tree from a plain root", () => {
+    expect(closeTreeTarget(byId(IDS.feature), roots)).toEqual({
+      threadId: IDS.feature,
+      title: "Paste screenshots",
+      kind: "feature",
+    });
+    expect(closeTreeTarget(byId(IDS.driver), roots)).toEqual({
+      threadId: IDS.driver,
+      title: "Paste screenshots",
+      kind: "feature",
+    });
+    expect(closeTreeTarget(byId(IDS.plain), roots)?.kind).toBe("chat");
+  });
+
+  it("offers nothing on a node, an unlaunched driver, the Improve root, a closed tree, or while roots load", () => {
+    expect(closeTreeTarget(byId(IDS.featureAsk), roots)).toBeNull();
+    expect(closeTreeTarget(byId(IDS.otherDriver), roots)).toBeNull();
+    expect(closeTreeTarget(byId(MOCK_IMPROVE_ROOT_ID), roots)).toBeNull();
+    expect(closeTreeTarget({ ...byId(IDS.feature), closed: CLOSED }, roots)).toBeNull();
+    expect(closeTreeTarget(byId(IDS.feature), undefined)).toBeNull();
+  });
+});
+
+describe("reopenTreeTarget", () => {
+  it("reopens from the closed root HEAD and the closed feature's driver only", () => {
+    expect(reopenTreeTarget({ ...byId(IDS.feature), closed: CLOSED }, roots)?.kind).toBe("feature");
+    expect(reopenTreeTarget({ ...byId(IDS.driver), closed: CLOSED }, roots)).toEqual({
+      threadId: IDS.driver,
+      title: "Paste screenshots",
+      kind: "feature",
+    });
+    expect(reopenTreeTarget({ ...byId(IDS.featureAsk), closed: CLOSED }, roots)).toBeNull();
+    expect(reopenTreeTarget(byId(IDS.feature), roots)).toBeNull();
+  });
+});
+
+describe("closeTreeSummary", () => {
+  it("counts the WIP commits and the worktrees left behind", () => {
+    expect(closeTreeSummary({ wipCommits: [], worktreeFailures: [] })).toBe(
+      "No uncommitted work to save.",
+    );
+    const wip = { threadId: "t", branch: "b", sha: "s" };
+    expect(
+      closeTreeSummary({
+        wipCommits: [wip, wip],
+        worktreeFailures: [{ threadId: "t", message: "dirty" }],
+      }),
+    ).toBe("2 WIP commits saved uncommitted work. 1 worktree could not be removed.");
+  });
+});
