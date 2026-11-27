@@ -9,7 +9,6 @@ import { useArchiveThread } from "@/features/thread-actions/archive";
 import { DropDialog } from "@/features/thread-actions/confirm-dialogs";
 import { useCompleteBranch } from "@/features/thread-actions/queries";
 import { isOpenBranch } from "@/features/thread-actions/thread-actions-menu";
-import { useRoots } from "@/features/threads/queries";
 import {
   closeTreeLabel,
   closeTreeTarget,
@@ -19,7 +18,7 @@ import type { TreeTarget } from "@/features/tree-close/close-tree";
 import { CloseTreeDialog } from "@/features/tree-close/close-tree-dialog";
 import { useReopenTreeAction } from "@/features/tree-close/queries";
 import { copyUrl } from "@/lib/copy-link";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
+import type { GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -30,7 +29,15 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { createContext, use, useState, type ReactNode } from "react";
+
+/**
+ * The project's roots (`GET /roots`) for a card menu's Close and Reopen: they name the Improve root,
+ * which never closes, and tell a feature from a plain chat tree. The graph page provides them;
+ * without them (or while they load) a root HEAD offers neither. Only the open menu reads this, so a
+ * roots refetch re-renders no card.
+ */
+export const TreeRootsContext = createContext<readonly RootSummary[] | undefined>(undefined);
 
 /** The card fields the menu reads. */
 export type NodeMenuTarget = Pick<
@@ -104,7 +111,7 @@ function NodeMenuItems({
 }) {
   const complete = useCompleteBranch();
   const archive = useArchiveThread();
-  const { data: roots } = useRoots();
+  const roots = use(TreeRootsContext);
   const { reopen } = useReopenTreeAction();
   const link = href();
   const closeTarget = closeTreeTarget(node, roots);
