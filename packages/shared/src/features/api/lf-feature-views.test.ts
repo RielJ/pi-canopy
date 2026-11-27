@@ -40,7 +40,12 @@ describe("row fields without the LF additions", () => {
 
 describe("feature, driver and pendingCompletion (FR-I6, FR-I12, FR-I11)", () => {
   it("parses a feature root's feature, with and without the optional parts", () => {
-    const feature = { of: "7", branch: "canopy/feat-login", mergeState: "none" };
+    const feature = {
+      of: "7",
+      branch: "canopy/feat-login",
+      mergeState: "none",
+      progress: { done: 0, total: 0, needsYou: 0 },
+    };
     expect(RootSummarySchema.parse({ ...root, feature }).feature).toEqual(feature);
     const conflict = {
       ...feature,
