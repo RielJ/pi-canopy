@@ -279,6 +279,10 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
       "When a Build child under you finishes, judge it against the acceptance bar; if it falls " +
         "short, call reopen_child with a tag and the feedback it needs.",
     );
+    lines.push(
+      "When the plan below you changes, edit it: list_nodes, then remove_node, move_node or " +
+        "update_node. Remove drops a node's whole subtree; move a child out first to keep it.",
+    );
   }
   if (depth === 0) {
     lines.push(

@@ -272,6 +272,7 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(text).toContain("Ask the user (for: user) about: the brand palette.");
     expect(text).not.toContain("answer_child");
     expect(text).not.toContain("reopen_child");
+    expect(text).not.toContain("list_nodes");
   });
 
   it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
@@ -279,6 +280,7 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     const head = render(ledRoot, []);
     expect(head).toContain("answer it with answer_child");
     expect(head).toContain("call reopen_child with a tag");
+    expect(head).toContain("list_nodes, then remove_node, move_node or update_node");
     expect(head).toContain("ask the user with ask_user");
     expect(head).not.toContain("for: parent");
   });
