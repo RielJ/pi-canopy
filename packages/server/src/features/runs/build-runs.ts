@@ -21,6 +21,8 @@
  *   gets what a second build send got before FR-22a (the same request is accepted, another one is
  *   refused with "A build is already queued").
  * - An idle thread queues a build whatever `whenBusy` says.
+ * - A queued build under an archived ancestor keeps its place and does not launch. A change to any
+ *   thread pumps the queue, so unarchiving the ancestor launches it.
  *
  * Launch (the scheduler dequeues the thread):
  * 1. Commit the worktree location to the pending build (`location`) unless the thread already has
@@ -99,6 +101,7 @@ import {
 import { buildDiff, isAncestor } from "@/features/build/history";
 import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { createAncestryCache } from "./ancestry-cache";
@@ -603,6 +606,12 @@ export function createBuildRuns({
     });
   }
 
+  /** Nothing in an archived tree starts; the item waits until the ancestor is unarchived. */
+  function heldByArchive(threadId: string): boolean {
+    const thread = projection.thread(threadId);
+    return thread !== undefined && isArchivedInTree(projection, thread);
+  }
+
   const scheduler = createBuildScheduler({
     harness,
     context,
@@ -610,7 +619,7 @@ export function createBuildRuns({
     ...(limits === undefined ? {} : { limits }),
     ...(projectOf === undefined ? {} : { projectOf }),
     runningBuilds,
-    canStart: (threadId) => !isRunActive(threadId),
+    canStart: (threadId) => !isRunActive(threadId) && !heldByArchive(threadId),
     launch,
     positionsChanged: (threadIds) => {
       for (const threadId of threadIds) changed(threadId);
@@ -629,6 +638,8 @@ export function createBuildRuns({
     if (gone) stopWaiting(change.threadId);
     else handOverIfDelivered(change.threadId);
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
+    // An unarchive can free held items; the pump is serialized and cheap when nothing fits.
+    if (!gone && scheduler.queued().length > 0) scheduler.kick();
   });
 
   /** Queue `pending` as the thread's next build; switches the thread to build mode. */

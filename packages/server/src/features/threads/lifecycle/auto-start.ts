@@ -12,6 +12,8 @@
  * - `autoStart` is cleared in a commit after the send is accepted. A crash between the two leaves an
  *   active thread with `autoStart`; the next pass clears it, because only a draft can start.
  *   Archiving clears it in the PATCH commit; a thread the user started by hand loses it here too.
+ * - A thread under an archived ancestor is held: it keeps `autoStart` and does not start, so
+ *   unarchiving the ancestor brings the tree back as it was and the watcher starts it then.
  * - The same pass sends a reopened node its parent's feedback (thread-structure FR-R1,
  *   `judge.ts`): the newest verdict, with its request id, through the same send. The verdict is
  *   marked delivered after the send is accepted; a resend after a crash adds nothing.
@@ -29,6 +31,10 @@ import { nearestJudge } from "./judge";
 import type { BranchService } from "../forks/branches";
 import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
+import { isArchivedInTree } from "../views/views";
+
+/** Why Start, auto-start and a draft's first send refuse a thread under an archived ancestor. */
+export const TREE_ARCHIVED = "The thread's tree is archived";
 
 /** The idempotency key shared by Start and auto-start. */
 export function autoStartRequestId(threadId: string): string {
@@ -130,6 +136,9 @@ export function createAutoStart({
     if (projection.status(threadId)?.kind !== "ready") {
       return { kind: "conflict", message: "The thread is not Ready" };
     }
+    if (isArchivedInTree(projection, thread)) {
+      return { kind: "conflict", message: TREE_ARCHIVED };
+    }
     const brief = thread.doc.brief?.trim() ?? "";
     if (brief === "") return { kind: "conflict", message: "The thread has no brief" };
     const sent = await send({
@@ -202,7 +211,11 @@ export function createAutoStart({
       try {
         if (staleAutoStart(thread)) {
           await clearAutoStart(thread.id);
-        } else if (projection.status(thread.id)?.kind === "ready" && thread.doc.brief !== null) {
+        } else if (
+          projection.status(thread.id)?.kind === "ready" &&
+          thread.doc.brief !== null &&
+          !isArchivedInTree(projection, thread)
+        ) {
           const result = await start(thread.id);
           if (result.kind !== "accepted") {
             log.warn({ threadId: thread.id, result }, "auto-start did not send");

@@ -221,4 +221,24 @@ describe("queued build message (W7.2)", { timeout: 20_000 }, () => {
     );
     again.release();
   });
+
+  it("an archived thread's queued build keeps its place and launches once unarchived", async () => {
+    const booted = await boot();
+    const { b, gate } = await queueBehindRunning(booted);
+    const patch = (archived: boolean) =>
+      callApi(booted, "PATCH", `/threads/${b}`, { requestId: rid(), archived });
+    expect((await patch(true)).status).toBe(200);
+
+    // A's slot frees; B is held, not launched.
+    gate.release();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(provider.requests).toHaveLength(1);
+    const queue = await booted.server.harness.snapshot(BuildQueue, ctx);
+    expect(queue?.items.map((item) => item.threadId)).toEqual([b]);
+
+    provider.enqueue(answer("beta done"));
+    expect((await patch(false)).status).toBe(200);
+    await vi.waitFor(() => expect(provider.requests.length).toBe(2), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await userTexts(booted, b)).toEqual(["build beta"]));
+  });
 });

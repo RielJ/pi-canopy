@@ -121,6 +121,10 @@ async function setAutoStart(booted: RunsServer, threadId: string): Promise<void>
   }, ctx);
 }
 
+function archive(booted: RunsServer, threadId: string, archived: boolean) {
+  return callApi(booted, "PATCH", `/threads/${threadId}`, { requestId: rid(), archived });
+}
+
 function start(booted: RunsServer, threadId: string) {
   return callApi(booted, "POST", `/threads/${threadId}/start`, { requestId: rid() });
 }
@@ -194,6 +198,26 @@ describe("auto-start (FR-12a)", () => {
     expect(res.status).toBe(200);
     expect(booted.threads.projection().thread(apiId)?.doc.autoStart).toBeUndefined();
     expect(requestsFor("Build the API.")).toHaveLength(0);
+  });
+
+  it("holds a thread under an archived root, keeping autoStart, and starts it on unarchive", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const branchId = await addBranch(booted, rootId, { title: "Cache", brief: "Pick a cache." });
+    expect((await archive(booted, rootId, true)).status).toBe(200);
+    await setAutoStart(booted, branchId);
+    // Long enough for the watcher's pass after the change.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(requestsFor("Pick a cache.")).toHaveLength(0);
+    expect(booted.threads.projection().thread(branchId)?.doc.autoStart).toBe(true);
+    const refused = await start(booted, branchId);
+    expect(refused.status).toBe(409);
+    expect(ApiErrorSchema.parse(refused.json).error.message).toBe("The thread's tree is archived");
+
+    provider.enqueue(answer("on it"));
+    expect((await archive(booted, rootId, false)).status).toBe(200);
+    await vi.waitFor(() => expect(requestsFor("Pick a cache.")).toHaveLength(1));
   });
 });
 

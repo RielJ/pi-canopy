@@ -3,7 +3,8 @@
  *
  * - `sendBlocker` decides, from the projection, whether a send may go to the thread: an active
  *   thread takes it; a draft takes it and is activated by it, unless it is archived or a dependency
- *   is not Done and the send has no `startAnyway` (W5.2); any other lifecycle is refused.
+ *   is not Done and the send has no `startAnyway` (W5.2); any other lifecycle is refused. A draft
+ *   under an archived ancestor is refused too: nothing in an archived tree starts.
  * - `activateInTx` flips the row `draft` → `active` in the submitting commit, so the activation and
  *   the input are one atomic write. A retried send with the same `requestId` finds the thread active
  *   and Durable returns the existing submission, so it activates once and runs once.
@@ -12,7 +13,9 @@
  */
 import type { Tx } from "@earendil-works/pi-durable";
 import { isBlockingDependency } from "@/features/threads/lifecycle/derive-status";
+import { TREE_ARCHIVED } from "@/features/threads/lifecycle/auto-start";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 
 export type SendBlocker =
@@ -35,6 +38,7 @@ export function sendBlocker(
   if (lifecycle === "active") return null;
   if (lifecycle !== "draft") return { kind: "conflict", message: `The thread is ${lifecycle}` };
   if (thread.doc.archived) return { kind: "conflict", message: "The thread is archived" };
+  if (isArchivedInTree(projection, thread)) return { kind: "conflict", message: TREE_ARCHIVED };
   const open = openDependencies(projection, thread).length;
   if (open > 0 && !startAnyway) {
     const noun = open === 1 ? "dependency isn't" : "dependencies aren't";
