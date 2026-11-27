@@ -74,9 +74,29 @@ export type LifecycleDeps = {
 export const CANCELLED_DROP_REASON = "Fork cancelled";
 
 export const COMPLETION_PROMPT =
-  "[Complete branch] Write this branch's result with the write_summary tool: the decisions, the " +
-  "open questions, and for build threads the branch name, commits, and changed files. Call " +
-  "write_summary once, then stop.";
+  "[Complete branch] Write this branch's result with write_summary. Call it once, then stop.";
+
+/**
+ * F2: a feature driver's completion input. The user confirmed Feature complete, so the summary
+ * covers the whole feature rather than one branch.
+ */
+export const DRIVER_COMPLETION_PROMPT = [
+  "[Complete branch] The user confirmed Feature complete. Write the feature's summary with",
+  "write_summary in three parts, in order:",
+  "1. What shipped: each part of the feature that is done, one line each.",
+  "2. Commits per branch: each node's branch name, then its commits (short sha and subject),",
+  "   from the node results you received.",
+  '3. Open questions: what is unresolved, dropped, or left for later, or "None".',
+  "Call write_summary once, then stop.",
+].join("\n");
+
+/** The completion input for `row`: a driver (FR-I3) summarises its feature, any other branch itself. */
+function completionPrompt(known: Known, row: ThreadDoc): string {
+  if (row.kind === "head") return COMPLETION_PROMPT;
+  const root = known(row.rootId)?.doc;
+  const driver = root?.system === "improve" && root.projectId !== undefined;
+  return driver ? DRIVER_COMPLETION_PROMPT : COMPLETION_PROMPT;
+}
 
 /**
  * The request id of `groupId`'s synthesis in settle `round`: round 0 is the first settle, round
@@ -161,8 +181,11 @@ export async function startCompletionInTx(
     readonly deps: LifecycleDeps;
   },
 ): Promise<LifecycleOutcome> {
-  const blocker = completionBlocker(await readRow(tx, input.deps.known, input.threadId));
-  if (blocker !== null) return { kind: "conflict", message: blocker };
+  const row = await readRow(tx, input.deps.known, input.threadId);
+  const blocker = completionBlocker(row);
+  if (blocker !== null || row === undefined) {
+    return { kind: "conflict", message: blocker ?? "No such thread" };
+  }
   const completions = await tx.doc(Completions);
   if (completions.active[input.threadId] === input.requestId) return { kind: "unchanged" };
   // A failed turn's own request again is a replay of that request: Retry sends a new one.
@@ -174,7 +197,7 @@ export async function startCompletionInTx(
   await configure(tx, input.branch.id, { modelTools: { add: [input.deps.writeSummaryTool] } });
   await input.branch.submit(tx, {
     type: "input",
-    content: COMPLETION_PROMPT,
+    content: completionPrompt(input.deps.known, row),
     requestId: input.requestId,
   });
   return { kind: "changed" };

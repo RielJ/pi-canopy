@@ -101,6 +101,14 @@ describe("ProposeThreadsArgsSchema", () => {
       },
     });
   });
+
+  it("does not offer the parent title the server sets (F48)", () => {
+    const json = JSON.stringify(z.toJSONSchema(ProposeThreadsArgsSchema, { io: "input" }));
+    expect(json).not.toContain("Set by the server");
+    const parent = { kind: "thread", threadId: "t", title: "x" };
+    const withTitle = { threads: [{ title: "A", brief: "a", mode: "discuss", parent }] };
+    expect(ProposeThreadsArgsSchema.safeParse(withTitle).success).toBe(false);
+  });
 });
 
 describe("ProposeThreadsArgsSchema tags", () => {

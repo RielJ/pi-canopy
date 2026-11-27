@@ -18,7 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FEATURE_BRIEF_ENTRY } from "@/features/feature-roots/launch/feature-launch";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
-import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
+import {
+  COMPLETION_PROMPT,
+  DRIVER_COMPLETION_PROMPT,
+} from "@/features/threads/lifecycle/lifecycle";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import {
   answer,
@@ -29,7 +32,7 @@ import {
   toolCall,
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
-import { DRIVER_COMPLETION_PROMPT, DRIVER_SECTION_KEY } from "./driver";
+import { DRIVER_SECTION_KEY } from "./driver";
 import { completeInProcess } from "./driver-feature";
 import { HEAD_LEADS_FEATURE, HEAD_MARKS_DONE, NO_APPROVAL } from "./driver-tools";
 import {
@@ -95,10 +98,11 @@ async function launchResults(booted: DriverServer, threadId: string) {
   });
 }
 
-/** Whether a request belongs to a completion turn: its context holds the completion prompt. */
+/** Whether a request belongs to a driver's completion turn: its context holds that prompt. */
 function isCompletionTurn(request: CapturedRequest): boolean {
   return request.messages.some(
-    (m) => m.role === "user" && typeof m.content === "string" && m.content === COMPLETION_PROMPT,
+    (m) =>
+      m.role === "user" && typeof m.content === "string" && m.content === DRIVER_COMPLETION_PROMPT,
   );
 }
 
@@ -306,12 +310,9 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     const res = await confirm("c-1");
     expect(res.status).toBe(200);
     await idle(booted, started.threadId);
-    // F2: the driver's completion turn carries the driver's own completion prompt.
+    // F2: the driver's completion turn is sent the driver's own completion prompt.
     const completion = provider.requests.slice(before).filter(isCompletionTurn);
     expect(completion.length).toBeGreaterThan(0);
-    for (const request of completion) {
-      expect(sectionOf(request, DRIVER_SECTION_KEY)).toContain(DRIVER_COMPLETION_PROMPT);
-    }
     await vi.waitFor(() =>
       expect(booted.threads.projection().thread(started.threadId)?.doc).toMatchObject({
         lifecycle: "completed",
@@ -321,8 +322,8 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     // A retried confirm after Done is a no-op.
     expect((await confirm("c-1")).status).toBe(200);
 
-    // F2: a plain thread's completion turn has no driver prompt. The driver is standalone, so the
-    // root runs no fork-settled turn first.
+    // F2: a plain thread's completion turn gets the plain prompt and no driver section. The
+    // driver is standalone, so the root runs no fork-settled turn first.
     await idle(booted, started.rootId);
     const plain = provider.requests.length;
     // One step: the root's completion turn takes no answer after write_summary here.
@@ -332,8 +333,13 @@ describe("propose_complete and POST /threads/:id/feature-complete (FR-I11)", () 
     });
     expect(rootDone.status).toBeLessThan(300);
     await idle(booted, started.rootId);
-    const rootRequests = provider.requests.slice(plain).filter(isCompletionTurn);
+    const rootRequests = provider.requests
+      .slice(plain)
+      .filter((request) =>
+        request.messages.some((m) => m.role === "user" && m.content === COMPLETION_PROMPT),
+      );
     expect(rootRequests.length).toBeGreaterThan(0);
+    expect(provider.requests.slice(plain).filter(isCompletionTurn)).toEqual([]);
     for (const request of rootRequests) {
       expect(sectionOf(request, DRIVER_SECTION_KEY)).toBeUndefined();
     }

@@ -92,15 +92,13 @@ describe("driverCatalog", () => {
   it("tells the driver to write the feature brief on launch_plan (F3)", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("pass launch_plan a brief");
-    expect(section).toContain("the acceptance bar");
+    expect(section).toContain("the handoff doc");
   });
 
   it("tells the driver how to split work into nodes (thread-structure FR-I1)", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("A node is one reviewable change");
-    expect(section).toContain("lists the repository paths it changes in owns");
-    expect(section).toContain("Order comes from nesting");
-    expect(section).toContain("start when it is done and build on its branch");
+    expect(section).toContain("own different paths");
     expect(section).toContain("a discuss node never sits under a build node");
     expect(section).toContain("group the nodes\n  of each area under a discuss sub-head");
   });

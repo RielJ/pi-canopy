@@ -18,12 +18,12 @@ function proposed(title: string, dependsOnTitles?: string[]): SplitThread {
 }
 
 describe("withParentTitles (F48)", () => {
-  it("stores a known thread parent's title, replaces a sent one and drops an unknown one", () => {
+  it("stores a known thread parent's title and none for an unknown one", () => {
     const built = proposalBranches({
       threads: [
         { ...proposed("A"), parent: { kind: "thread", threadId: "t1" } },
-        { ...proposed("B"), parent: { kind: "thread", threadId: "t1", title: "Spoofed" } },
-        { ...proposed("C"), parent: { kind: "thread", threadId: "gone", title: "Spoofed" } },
+        { ...proposed("B"), parent: { kind: "thread", threadId: "t1" } },
+        { ...proposed("C"), parent: { kind: "thread", threadId: "gone" } },
         { ...proposed("D"), parent: { kind: "head" } },
         proposed("E"),
         { ...proposed("F"), parent: { kind: "thread", threadId: "untitled" } },

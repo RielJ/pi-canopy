@@ -9,7 +9,6 @@ import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { OwnedPathSchema } from "./plan-structure";
 import {
   PlanBranchKeySchema,
-  PlanParentSchema,
   planBranchKey,
   planBranchParent,
   runFirstOutsideSkills,
@@ -61,9 +60,22 @@ export function proposeThreadsResultText(planId: string): string {
 /** Most branches one `propose_threads` call may create. */
 export const MAX_PROPOSED_THREADS = 20;
 
+/**
+ * `PlanParentSchema` as the model writes it: without the `thread` parent's `title`, which the
+ * server fills in from its thread list (F48).
+ */
+const ProposedParentSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("head") }),
+  z.strictObject({ kind: z.literal("thread"), threadId: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("branch"), key: PlanBranchKeySchema }),
+]);
+
 export const ProposedThreadSchema = z.strictObject({
   title: Title.describe("Short title for the branch card."),
-  brief: Text.describe("Goal, relevant context, and constraints for the branch agent."),
+  brief: Text.describe(
+    "The node's first message: the goal, the acceptance bar, what is out of scope, and the " +
+      "context it needs.",
+  ),
   mode: ThreadModeSchema.describe("discuss to explore and decide; build to change code."),
   tags: TagListInputSchema.optional().describe(
     "Tags for the branch: lowercase words joined by -, at most 8.",
@@ -72,7 +84,7 @@ export const ProposedThreadSchema = z.strictObject({
   key: PlanBranchKeySchema.optional().describe(
     "Key other nodes of this call use in parent. Default: b1, b2, … in call order.",
   ),
-  parent: PlanParentSchema.optional().describe(
+  parent: ProposedParentSchema.optional().describe(
     "Where the node goes: head (default), an existing thread id, or the key of an earlier node " +
       "in this call. Order comes from nesting: a discuss node's children start at once; a build " +
       "node's children are build nodes that start when it is done, on its branch.",

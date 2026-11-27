@@ -445,9 +445,9 @@ export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistr
   return defineTool({
     name: PROPOSE_THREADS_TOOL_NAME,
     description:
-      "Propose branches of this thread as a plan the user reviews. No thread is created until " +
-      "the user presses Launch. Use it to split work into parallel or dependent parts, then end " +
-      "your turn.",
+      "Propose child threads as a plan card the user reviews. Nothing is created until the " +
+      "plan is launched. Use it to split work into parallel or dependent parts, then end your " +
+      "turn.",
     parameters: parameters(),
     // A rerun finds the plan it already wrote by `api.taskId`.
     replay: "safe",

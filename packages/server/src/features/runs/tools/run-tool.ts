@@ -158,13 +158,12 @@ export function createRunTool(input: {
   return defineTool({
     name: "run",
     description:
-      "Run an allowlisted command in this thread's scratch worktree (a detached checkout of the thread's commit; " +
-      "your edits there are not saved; dependencies are installed offline, or linked from the user's checkout). Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and " +
-      "the repository's own check scripts at that commit: root package.json scripts and justfile recipes named " +
-      "test, typecheck, lint, check, ci, build or *:check (e.g. `pnpm test`, `pnpm test path/to/a.test.ts`, `pnpm typecheck`, `just ci`). " +
-      "Package scripts take extra arguments; just recipes do not. Use them to check that the work is complete. " +
-      "argv is passed without a shell. " +
-      "rg may also search absolute or ~/ folders outside the repo once the user allows them; secrets are refused. " +
+      "Run an allowlisted command in a scratch checkout of this thread's commit; edits there are " +
+      "not kept. Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and the " +
+      "repository's root package.json scripts and justfile recipes named test, typecheck, lint, " +
+      "check, ci, build or *:check (e.g. `pnpm test path/to/a.test.ts`, `just ci`). Package " +
+      "scripts take extra arguments; just recipes do not. argv runs without a shell. rg may also " +
+      "search absolute or ~/ folders the user allowed. " +
       `Output keeps the last ${limits.maxLines} lines; timeout ${limits.timeoutSeconds} s.`,
     parameters: toolParameters(RunArgs),
     // Not replayed: configured test and typecheck commands may be slow or touch state outside the
