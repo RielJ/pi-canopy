@@ -21,6 +21,7 @@ import { http, HttpResponse, delay, ws, type AnyHandler } from "msw";
 import { z } from "zod";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { tagHandlers, withTags, type TagAction } from "./tags-mock";
+import { createTreeCloseMock } from "./tree-close-mock";
 import {
   createTasksMock,
   Refusal,
@@ -424,6 +425,22 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     return { ...after, status };
   };
 
+  const treeClose = createTreeCloseMock({
+    state,
+    wait,
+    archive: (thread, archived) => withArchiveStatus(thread, { ...thread, archived }),
+    setTaskClosed: tasks.setClosed,
+    // A close changes rows in two roots (a feature's driver sits under Improve) and the all-roots
+    // graph's `archivedInTree`, so every subscribed graph topic gets a fresh reset.
+    pushRoots: () => {
+      state.sockets.forEach((socket) =>
+        socket.graphTopics.forEach((topic) => socket.send(graphPatchFor(topic))),
+      );
+      pushNextRows();
+      pushProjectsNeedsYou();
+    },
+  });
+
   const handlers: AnyHandler[] = [
     // The sync socket (spec §5.5): a subscribe to a thread gets its `thread.value`.
     sync.addEventListener("connection", ({ client }) => {
@@ -551,6 +568,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
             ...rest,
             projectId: root.projectId ?? projectOfRoot(root.id),
             ...(head?.archived === true ? { archived: true as const } : {}),
+            ...(head?.closed === undefined ? {} : { closed: head.closed }),
           };
         })
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
@@ -782,6 +800,19 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
         const rejected = dependsOnRejection(state.threads, threadId, body.dependsOn);
         if (rejected !== null) return mockError({ status: 400, ...rejected });
       }
+      // A closed tree's root and driver unarchive only through Reopen, as on the server.
+      if (
+        body.archived === false &&
+        current.closed !== undefined &&
+        (current.id === current.closed.rootId ||
+          current.driver?.featureRootId === current.closed.rootId)
+      ) {
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `"${current.title}" is closed. Reopen it first.`,
+        });
+      }
       state.patches.push({ ...body, threadId });
       const updated = withArchiveStatus(current, patchThread(current, body));
       state.threads = state.threads.map((t) => (t.id === threadId ? updated : t));
@@ -875,6 +906,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...installsManageHandlers(createInstallsManageMockState(state.settings)),
     // Tracker tasks (tracker spec FR-T*, FR-A5, FR-R10).
     ...tasks.handlers,
+    ...treeClose.handlers,
   ];
 
   return {
