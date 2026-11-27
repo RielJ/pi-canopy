@@ -19,6 +19,7 @@ import { createRunsFeature, NO_RUN_PARTICIPANTS } from "@/features/runs/feature"
 import { createProjectsFeature, type ProjectsFeature } from "@/features/projects/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createSyncFeature, type SyncFeature, type SyncFeatureOptions } from "../feature";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
 export type SyncServer = {
   readonly server: CanopyServer;
@@ -32,15 +33,7 @@ export type SyncServer = {
   readonly repoPath: string;
 };
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "test",
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-};
+const GIT_ENV = TEST_GIT_ENV;
 
 /** A git repository with one commit, for `POST /roots`. */
 export async function createRepo(dir: string): Promise<string> {

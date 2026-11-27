@@ -10,16 +10,9 @@ import { FILE_AMBIGUOUS_CANDIDATES_MAX } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFileLister } from "./file-list";
 import { FILE_CONTENT_MAX_BYTES, IMAGE_PREVIEW_MAX_BYTES, readThreadFile } from "./read-file";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.com",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.com",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
+const GIT_ENV = TEST_GIT_ENV;
 
 let dir: string;
 let repo: string;

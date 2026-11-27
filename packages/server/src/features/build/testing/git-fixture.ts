@@ -3,16 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
-export const FIXTURE_GIT_ENV: Readonly<Record<string, string | undefined>> = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "test",
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-};
+export const FIXTURE_GIT_ENV = TEST_GIT_ENV;
 
 export type Fixture = {
   readonly path: string;

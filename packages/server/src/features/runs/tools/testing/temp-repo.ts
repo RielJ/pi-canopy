@@ -4,16 +4,9 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isCommitSha, type CommitSha } from "../git-tree";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_AUTHOR_NAME: "test",
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-};
+const GIT_ENV = TEST_GIT_ENV;
 
 export type TempRepo = {
   /** Real path of the checkout. */
