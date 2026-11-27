@@ -7,6 +7,7 @@ import {
 } from "@pi-canopy/shared/api/views";
 import type { NextRowsMessage } from "@pi-canopy/shared/sync/messages";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 
 /** FNV-1a over `text`, as 8 hex digits. */
 function fnv1a(text: string): string {
@@ -66,29 +67,38 @@ export function mockTrackerRows({
   const byId = new Map(threads.map((t) => [t.id, t]));
   const titles = new Map(roots.map((r) => [r.id, r.title]));
   return threads
-    .filter((t) => (rootId === undefined || t.rootId === rootId) && (archived || !t.archived))
-    .map((t) => ({
-      id: t.id,
-      shortId: shortIdOf(ids, t),
-      rootId: t.rootId,
-      rootTitle: titles.get(t.rootId) ?? "",
-      parentId: t.parentId,
-      kind: t.kind,
-      title: t.title,
-      mode: t.mode,
-      lifecycle: t.lifecycle,
-      archived: t.archived,
-      status: t.status,
-      tags: t.tags ?? [],
-      waitsOn: t.dependsOn.flatMap((dep) => {
-        const other = byId.get(dep);
-        return other === undefined || other.status.kind === "done" ? [] : [shortIdOf(ids, other)];
-      }),
-      autoStart: t.autoStart ?? false,
-      messageCount: t.messageCount,
-      createdAt: t.lastActivityAt,
-      lastActivityAt: t.lastActivityAt,
-    }));
+    .filter(
+      (t) =>
+        (rootId === undefined || t.rootId === rootId) &&
+        (archived || !isArchivedInTree(threads, t)),
+    )
+    .map(
+      (t) =>
+        withArchivedAncestor(threads, {
+          id: t.id,
+          shortId: shortIdOf(ids, t),
+          rootId: t.rootId,
+          rootTitle: titles.get(t.rootId) ?? "",
+          parentId: t.parentId,
+          kind: t.kind,
+          title: t.title,
+          mode: t.mode,
+          lifecycle: t.lifecycle,
+          archived: t.archived,
+          status: t.status,
+          tags: t.tags ?? [],
+          waitsOn: t.dependsOn.flatMap((dep) => {
+            const other = byId.get(dep);
+            return other === undefined || other.status.kind === "done"
+              ? []
+              : [shortIdOf(ids, other)];
+          }),
+          autoStart: t.autoStart ?? false,
+          messageCount: t.messageCount,
+          createdAt: t.lastActivityAt,
+          lastActivityAt: t.lastActivityAt,
+        }) satisfies TrackerRow,
+    );
 }
 
 const NEEDS_YOU_META = {
@@ -115,7 +125,7 @@ export function mockNextRows({
   const ids = shortIdsOf(threads);
   const byId = new Map(threads.map((t) => [t.id, t]));
   const rows = threads
-    .filter((t) => !t.archived && (rootId === undefined || t.rootId === rootId))
+    .filter((t) => !isArchivedInTree(threads, t) && (rootId === undefined || t.rootId === rootId))
     .flatMap((t): NextRow[] => {
       const base = {
         threadId: t.id,

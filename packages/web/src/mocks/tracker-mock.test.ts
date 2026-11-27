@@ -26,6 +26,26 @@ describe("tracker mock", () => {
     for (const shortId of waits) expect(rows.some((row) => row.shortId === shortId)).toBe(true);
   });
 
+  it("hides a whole subtree under an archived root, as the server does", () => {
+    const root = threads.find(
+      (t) => t.parentId === null && threads.some((c) => c.parentId === t.id),
+    );
+    if (root === undefined) throw new Error("fixture needs a root with branches");
+    const put = threads.map((t) => (t.id === root.id ? { ...t, archived: true } : t));
+    const inTree = <Row extends { rootId: string }>(rows: readonly Row[]) =>
+      rows.filter((r) => r.rootId === root.id);
+    expect(inTree(mockTrackerRows({ threads: put, roots }))).toEqual([]);
+    expect(inTree(mockNextRows({ threads: put }))).toEqual([]);
+
+    const archived = inTree(mockTrackerRows({ threads: put, roots, archived: true }));
+    const branches = archived.filter((r) => r.id !== root.id);
+    expect(branches.length).toBeGreaterThan(0);
+    for (const row of branches) {
+      expect(row.archivedAncestor).toEqual({ id: root.id, title: root.title });
+    }
+    expect(archived.find((r) => r.id === root.id)?.archivedAncestor).toBeUndefined();
+  });
+
   it("sorts next rows by group order and scopes them to a root", () => {
     const rows = mockNextRows({ threads });
     const order = ["needs-you", "failed", "behind-dep", "plan", "ready"];

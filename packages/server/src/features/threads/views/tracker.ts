@@ -10,6 +10,7 @@ import { isBlockingDependency } from "../lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import {
+  archivedAncestorOf,
   byLastActivity,
   inScope,
   isArchivedInTree,
@@ -79,6 +80,7 @@ function trackerRow(
     mode: doc.mode,
     lifecycle: doc.lifecycle,
     archived: doc.archived,
+    ...archivedAncestorOf(projection, thread),
     status: statusOf(projection, thread.id),
     tags: [...threadTags(doc)],
     waitsOn: waitsOn(projection, doc, shortIds),

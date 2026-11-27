@@ -51,6 +51,7 @@ import {
 } from "./projects-mock";
 import { forkHandlers, forksMessage, type ForkMockState, type MockForkGroup } from "./fork-mock";
 import { mockGraphPatch } from "./graph-mock";
+import { isArchivedInTree, withArchivedAncestor } from "./archive-tree";
 import { mockNextRowsMessage, mockTrackerRows } from "./tracker-mock";
 import { improveHandlers, type ImproveMockOptions } from "./improve-mock";
 import { featureRootsHandlers } from "./feature-roots-mock";
@@ -312,7 +313,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     projectId === undefined || projectOfRoot(rootId) === projectId;
   const projectThreads = (projectId: string | undefined) =>
     state.threads.filter(
-      (t) => !t.archived && (projectId === undefined || projectOfRoot(t.rootId) === projectId),
+      (t) =>
+        !isArchivedInTree(state.threads, t) &&
+        (projectId === undefined || projectOfRoot(t.rootId) === projectId),
     );
   const latency = options.latencyMs ?? 0;
   const wait = () => (latency > 0 ? delay(latency) : Promise.resolve());
@@ -557,9 +560,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     mockRoute("listThreads", async ({ query }) => {
       await wait();
       const threads = state.threads
-        .filter((t) => (query.archived ?? false) || !t.archived)
+        .filter((t) => (query.archived ?? false) || !isArchivedInTree(state.threads, t))
         .filter((t) => query.rootId === undefined || t.rootId === query.rootId)
         .filter((t) => inProject(query.projectId, t.rootId))
+        .map((t) => withArchivedAncestor(state.threads, t))
         .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
       return { threads };
     }),

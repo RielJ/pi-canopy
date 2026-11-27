@@ -1,4 +1,5 @@
 import type {
+  ArchivedAncestor,
   ChatListItem,
   DriverProgress,
   DriverView,
@@ -37,6 +38,25 @@ export function isArchivedInTree(projection: ThreadProjection, thread: Projected
     current = parentId === null ? undefined : projection.thread(parentId);
   }
   return false;
+}
+
+/** The nearest archived thread strictly above `thread`, as a row's `archivedAncestor` (spec §3). */
+export function archivedAncestorOf(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+): { archivedAncestor?: ArchivedAncestor } {
+  const seen = new Set<string>([thread.id]);
+  let parentId = thread.doc.parentId;
+  while (parentId !== null && !seen.has(parentId)) {
+    const parent = projection.thread(parentId);
+    if (parent === undefined) return {};
+    if (parent.doc.archived) {
+      return { archivedAncestor: { id: parent.id, title: parent.doc.title } };
+    }
+    seen.add(parentId);
+    parentId = parent.doc.parentId;
+  }
+  return {};
 }
 
 /** The `projectId` on a thread's root row; undefined for a pre-LF root (loop factory FR-P3). */
@@ -251,6 +271,7 @@ export function chatListItem(
     mode: doc.mode,
     lifecycle: doc.lifecycle,
     archived: doc.archived,
+    ...archivedAncestorOf(projection, thread),
     messageCount: thread.messageCount,
     status: statusOf(projection, thread.id),
     ...withCompletion(projection.runtime(thread.id)),

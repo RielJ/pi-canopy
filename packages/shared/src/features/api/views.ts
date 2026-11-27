@@ -144,6 +144,14 @@ export const RootSummarySchema = z.object({
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 
+/**
+ * Spec §3: the nearest archived thread strictly above a row. Archive hides a subtree, so a row with
+ * one is put away even when its own `archived` is false. Present only on such rows, which the lists
+ * return only with `archived=true`.
+ */
+export const ArchivedAncestorSchema = z.object({ id: z.string().min(1), title: z.string() });
+export type ArchivedAncestor = z.infer<typeof ArchivedAncestorSchema>;
+
 /** One row of the chat list, `GET /threads` (FR-33). Sorted by `lastActivityAt`, newest first. */
 export const ChatListItemSchema = z.object({
   id: z.string(),
@@ -154,6 +162,7 @@ export const ChatListItemSchema = z.object({
   mode: ThreadModeSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),
+  archivedAncestor: ArchivedAncestorSchema.optional(),
   /** User and assistant messages. */
   messageCount: z.int().min(0),
   status: ThreadStatusSchema,
@@ -355,6 +364,7 @@ export const TrackerRowSchema = z.object({
   mode: ThreadModeSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),
+  archivedAncestor: ArchivedAncestorSchema.optional(),
   status: ThreadStatusSchema,
   tags: z.array(TagSchema),
   /** Short ids of this thread's dependencies that are not Done, in `dependsOn` order. */
