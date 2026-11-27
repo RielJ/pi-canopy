@@ -139,9 +139,9 @@ const AskUserInputSchema = z.strictObject({
     .optional()
     .describe(`1-${ASK_USER_MAX_QUESTIONS} questions, each with answer options.`),
   for: AskUserForSchema.optional().describe(
-    "Who answers (thread-structure FR-E1). parent: anything the handoff doc or the acceptance " +
-      "bar covers. user (default): scope changes, acceptance-bar changes, credentials, actions " +
-      "outside the repository, and every topic in your escalation notes.",
+    "Who answers. parent: anything the feature plan covers; your parent holds it. user " +
+      "(default): scope or acceptance-bar changes, credentials, actions outside the repository, " +
+      "and every topic your context lists under Ask the user.",
   ),
 });
 

@@ -20,14 +20,12 @@
  * changes the text; that is rare and expected.
  *
  * Improve (W13.7): when the root has `system: "improve"`, the section says the repository is
- * pi-canopy's own source and, when the repository has an `AGENTS.md`, names its path.
+ * pi-canopy's own source. Its AGENTS.md reaches the model through `project_context`.
  *
  * Improve drivers (FR-I2) are standalone discussions: the section names neither the Improve HEAD
  * as their root nor a lineage or siblings. It says this is an Improve discussion on the project's
  * repository and, once launched, names the feature root ({@link CanopyContextInput.driver}).
  */
-import { access } from "node:fs/promises";
-import { join } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
@@ -103,7 +101,7 @@ export type CanopyContextInput = {
   /** Default: every thread's short id is its id. */
   readonly shortId?: (id: string) => string;
   /** W13.7: set when the root is the Improve root. */
-  readonly improve?: { readonly agentsPath: string | null };
+  readonly improve?: true;
   /**
    * FR-I2: set when the thread is an Improve driver. The lineage's root only supplies the
    * repository; the root, lineage and sibling lines are left out.
@@ -113,80 +111,100 @@ export type CanopyContextInput = {
 
 const MAX_LINEAGE = 32;
 
-/** Pure: the section text for one thread. */
-/** Discuss mode's rule for paths outside the repository (outside-reads). */
+/** Discuss tools reach outside the repository only through folders the user approved. */
 const OUTSIDE_READS_LINE =
-  "To read outside the repository, pass a path starting with / or ~/ to read, ls, grep, or rg in run. " +
-  "The user approves each folder once; until then the tool asks them and you stop and wait. " +
-  "Secret paths (keys, .env files, credentials, ~/.ssh, session logs) are always refused. ";
-
-/** How to ask the user, in every mode: options as buttons, the recommended one first. */
-const ASK_USER_LINE =
-  "Call ask_user when you need the user's decision. When the answer is a choice, " +
-  'give 2-4 options, the recommended one first with " (Recommended)" at the end of its label; ' +
-  "the user can always type their own answer.";
+  "A path starting with / or ~/ reaches outside the repository (read, ls, grep, rg in run) once " +
+  "the user approves its folder; until then the call asks them and you wait. Secret paths (keys, " +
+  ".env files, credentials, ~/.ssh, session logs) are always refused.";
 
 /**
- * How to shape the reply that ends a turn. The chat's outline lists only that reply and its
- * markdown headings (FR-31), so its first line and headings are what the user navigates by.
+ * How to shape a turn. The chat's outline lists only the reply that ends a turn and its markdown
+ * headings (FR-31), so its first line and headings are what the user navigates by.
  */
-const FINAL_REPLY_LINE =
-  "While working, keep text between tool calls to a short note or none; the user reads the reply that ends the turn. " +
-  "Start that final reply with one line that answers the question or states the outcome. " +
-  "When it covers more than one topic, give each topic its own ## heading named for the topic " +
-  '("Auth token expiry", not "Details"), so the outline lists one line per topic.';
+const REPLY_LINE =
+  "Link a thread as [title](thread:<short id>). End each turn with a reply whose first line " +
+  "answers the question or states the outcome; give each topic its own ## heading named for it " +
+  '("Auth token expiry", not "Details"). Between tool calls, write a short note or nothing.';
 
-/** What a non-build thread's discuss tools see, in the words of the mode line. */
+/** What the discuss `run` tool runs, and that checks are for verifying work in place. */
+const RUN_LINE =
+  "run executes git, rg and the repository's check scripts (test, typecheck, lint, ci) in a " +
+  "scratch checkout of that commit; verify work with them yourself instead of proposing a thread " +
+  "to do it. Tools from enabled pi extensions run in the same checkout.";
+
+/** What a non-build thread's discuss tools see. */
 function discussWhere(thread: ContextThread, root: ContextThread): string {
   const source = discussSource({ thread: thread.doc, root: root.doc });
   return source.kind === "feature"
-    ? `the feature branch ${source.branch} at its latest commit, which includes the nodes merged into it so far`
+    ? `the feature branch ${source.branch} at its latest commit, with every node merged into it so far`
     : "the repository at the base commit";
 }
 
-/** Discuss threads verify work themselves instead of proposing a thread to run the checks. */
-const RUN_CHECKS_LINE =
-  "run also runs the repository's own check scripts (for example pnpm test, pnpm test <file>, pnpm typecheck, " +
-  "pnpm lint, just ci): use them to check that work is complete before proposing a thread for it. " +
-  "Tools from enabled pi extensions (such as ffgrep and fffind) run in that same scratch checkout. ";
+/** The mode line: what this run's tools may do, and where. */
+function modeLine(input: {
+  readonly thread: ContextThread;
+  readonly root: ContextThread;
+  readonly tools: ContextTools;
+}): string {
+  const { thread, root, tools } = input;
+  const build = thread.doc.build;
+  if (tools === "build") {
+    const where =
+      build === undefined
+        ? "the build worktree"
+        : `the build worktree ${build.worktree} (branch ${build.branch}, started from ${build.startSha})`;
+    return (
+      `Mode: build. read, write, edit and bash work in ${where}, the working directory. ` +
+      "Commit on the build branch as you go, with descriptive messages. Never push, never add or " +
+      "change remotes, and never check out, reset or move another branch; writes outside the " +
+      "worktree are refused. Run the tests that cover your change, plus typecheck and lint for " +
+      "the files you touched. Never rerun passing tests to look for flakiness; run the whole " +
+      "suite only when asked."
+    );
+  }
+  if (build !== undefined) {
+    return (
+      `Mode: discuss. Your tools change nothing. read, ls and grep see branch ${build.branch} at ` +
+      `its latest commit; uncommitted changes in the build worktree are not visible. ${RUN_LINE} ` +
+      "To continue the build, the user sends their message with Build, not Send. " +
+      OUTSIDE_READS_LINE
+    );
+  }
+  return (
+    `Mode: discuss. Your tools change nothing. read, ls and grep see ${discussWhere(thread, root)}. ` +
+    `${RUN_LINE} ${OUTSIDE_READS_LINE}`
+  );
+}
 
+/** Pure: the section text for one thread. */
 export function renderCanopyContext(input: CanopyContextInput): string {
   const { thread, lineage, driver } = input;
   const siblings = driver === undefined ? input.siblings : [];
-  const tools = input.tools ?? "discuss";
   const shortId = input.shortId ?? ((id: string) => id);
   const ref = (id: string): string => `thread:${shortId(id)}`;
   const named = ({ id, doc }: ContextThread): string => `"${doc.title}" (${ref(id)})`;
   const root = lineage[0] ?? thread;
-  const lines = [`You are working in a pi-canopy thread: ${named(thread)}.`];
-  lines.push(`Thread kind: ${thread.doc.kind}. Mode: ${thread.doc.mode}.`);
   const repo = root.doc.repo;
+  const where =
+    repo === undefined
+      ? ""
+      : `repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}`;
+  const lines: string[] = [];
   if (driver !== undefined) {
-    const where =
-      repo === undefined
-        ? ""
-        : ` on repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}`;
-    lines.push(`This is an Improve discussion${where}. It is not part of a thread graph.`);
+    lines.push(
+      `Thread ${named(thread)}: an Improve discussion${where === "" ? "" : ` on ${where}`}.`,
+    );
     lines.push(
       driver.featureRoot === undefined
         ? "Not launched yet: no feature root exists."
         : `Feature root: ${named(driver.featureRoot)}.`,
     );
-  } else if (repo !== undefined) {
-    lines.push(
-      `Root: ${named(root)}, repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}.`,
-    );
+  } else {
+    const role = lineage.length === 0 && isHeadLed(root.doc) ? ", the HEAD of this feature" : "";
+    lines.push(`Thread ${named(thread)}${role}.${where === "" ? "" : ` ${upper(where)}.`}`);
+    if (lineage.length > 0) lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
   }
-  if (input.improve !== undefined) {
-    const rules =
-      input.improve.agentsPath === null
-        ? ""
-        : ` Follow the project's rules in ${input.improve.agentsPath}.`;
-    lines.push(`Improve: this repository is pi-canopy's own source code.${rules}`);
-  }
-  if (driver === undefined && lineage.length > 0) {
-    lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
-  }
+  if (input.improve !== undefined) lines.push("This repository is pi-canopy's own source code.");
   if (thread.doc.brief !== null) lines.push(`Brief: ${thread.doc.brief}`);
   const bar = featureBar(root, thread, lineage.length);
   if (bar !== undefined) {
@@ -200,10 +218,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       ({ id, doc }) => `"${doc.title}" (${ref(id)}, ${siblingStatus(doc)})`,
     );
     lines.push(`Depends on: ${listed.join(", ")}.`);
-    for (const dependency of dependencies) {
-      const handoff = handoffLines(dependency);
-      if (handoff.length > 0) lines.push(...handoff);
-    }
+    for (const dependency of dependencies) lines.push(...handoffLines(dependency));
   }
   if (siblings.length > 0) {
     lines.push("Fork-group siblings:");
@@ -212,44 +227,13 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       lines.push(`- "${sibling.title}" (${ref(sibling.id)}, ${sibling.status})${summary}`);
     }
   }
-  lines.push("To link a thread in a reply, use a Markdown link to its thread:<short id>.");
-  lines.push(FINAL_REPLY_LINE);
-  const build = thread.doc.build;
-  if (build !== undefined) {
-    lines.push(
-      `Build worktree: ${build.worktree}, branch ${build.branch}, started from ${build.startSha}.`,
-    );
-  }
-  if (tools === "build") {
-    lines.push(
-      "Build mode: read, write, edit and bash work in the build worktree, which is the working directory. " +
-        "Commit your work on the build branch as you go, with descriptive commit messages. " +
-        "Never push, never add or change remotes, and never check out, reset or move the base branch " +
-        "or another branch; write and edit outside the worktree are refused. " +
-        "Run only the tests that cover what you changed, plus the typecheck and lint for the files you touched. " +
-        "Never rerun passing tests to look for flakiness, and run the whole suite only when the user asks. " +
-        ASK_USER_LINE,
-    );
-  } else if (build !== undefined) {
-    lines.push(
-      "Discuss mode: tools are read-only. read, ls and grep see the build branch at its latest commit; " +
-        "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the branch moves. " +
-        RUN_CHECKS_LINE +
-        "Uncommitted changes in the build worktree are not visible. You cannot switch modes: when the " +
-        "user wants the build continued, tell them to send their message with Build, not Send. " +
-        OUTSIDE_READS_LINE +
-        ASK_USER_LINE,
-    );
-  } else {
-    lines.push(
-      `Discuss mode: tools are read-only. read, ls and grep see ${discussWhere(thread, root)}; ` +
-        "run executes allowlisted commands in a scratch checkout of that commit, moved forward when the commit changes. " +
-        RUN_CHECKS_LINE +
-        OUTSIDE_READS_LINE +
-        ASK_USER_LINE,
-    );
-  }
+  lines.push(modeLine({ thread, root, tools: input.tools ?? "discuss" }));
+  lines.push(REPLY_LINE);
   return lines.join("\n");
+}
+
+function upper(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 /**
@@ -268,16 +252,17 @@ function featureBar(
 
 /**
  * Thread-structure FR-E1, FR-E2: how a node of a HEAD-led feature routes its questions, and the
- * topics its plan sends to the user. The HEAD has no parent; it asks the user.
+ * topics its plan sends to the user. The HEAD has no parent; it asks the user. The tools' own
+ * descriptions carry the details (reopen limits, merge preconditions).
  */
 function escalationLines(root: ContextThread, thread: ContextThread, depth: number): string[] {
   if (!isHeadLed(root.doc)) return [];
   const lines: string[] = [];
   if (depth > 0) {
     lines.push(
-      "Questions: call ask_user with for: parent when the handoff doc or the acceptance bar " +
-        "covers the answer; your parent answers. Use for: user for scope changes, " +
-        "acceptance-bar changes, credentials, and actions outside the repository.",
+      "Questions: call ask_user with for: parent to ask your parent, which holds the feature plan. " +
+        "Use for: user for scope or acceptance-bar changes, credentials, and actions outside the " +
+        "repository.",
     );
     const notes = thread.doc.askUser ?? [];
     if (notes.length > 0) lines.push(`Ask the user (for: user) about: ${notes.join("; ")}.`);
@@ -286,24 +271,18 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
     const up =
       depth === 0 ? "ask the user with ask_user" : "ask your parent with ask_user (for: parent)";
     lines.push(
-      "When a child asks you a question, answer it with answer_child. When the handoff doc does " +
-        `not cover it, ${up}, quoting the child's question and naming the child, then answer the ` +
-        "child once you know.",
+      "When a child asks you a question, answer it with answer_child. When the feature plan does " +
+        `not cover it, ${up} first, quoting the question and naming the child.`,
     );
     lines.push(
-      "When a Build child under you finishes, judge it against the acceptance bar. If it fails, " +
-        "call reopen_child with a tag (tests, acceptance, scope or build) and the feedback it " +
-        "needs; it reopens and gets your feedback as its next message. After two reopens, or " +
-        "the same tag twice, the user decides instead.",
+      "When a Build child under you finishes, judge it against the acceptance bar; if it falls " +
+        "short, call reopen_child with a tag and the feedback it needs.",
     );
   }
   if (depth === 0) {
     lines.push(
-      "You decide when the feature is done. When its results meet the acceptance bar, call " +
-        "mark_feature_done with the feature summary. Nothing merges on its own: the user clicks " +
-        "Merge into base, or asks you to merge and you call merge_feature. Both wait until " +
-        "every node is completed and none needs the user. Any other message is feedback, " +
-        "which starts another round.",
+      "You decide when the feature is done: once its results meet the acceptance bar, call " +
+        "mark_feature_done with the feature summary. Merge only when the user asks (merge_feature).",
     );
   }
   return lines;
@@ -411,20 +390,6 @@ export function createChangedFiles(
   };
 }
 
-/** W13.7: the Improve line's input for `root`, or `undefined` when it is not the Improve root. */
-export async function improveContext(
-  root: ThreadDoc,
-): Promise<CanopyContextInput["improve"] | undefined> {
-  if (root.system !== "improve") return undefined;
-  if (root.repo === undefined) return { agentsPath: null };
-  const agentsPath = join(root.repo.path, "AGENTS.md");
-  const exists = await access(agentsPath).then(
-    () => true,
-    () => false,
-  );
-  return { agentsPath: exists ? agentsPath : null };
-}
-
 /** The section. Renders nothing for a conversation without a `canopy.threads` row. */
 export function createCanopyContextSection(
   graph: ThreadGraph = EMPTY_THREAD_GRAPH,
@@ -460,9 +425,9 @@ export function createCanopyContextSection(
           : { id, doc: dependency, changedFiles },
       );
     }
-    const improve = await improveContext(lineage[0]?.doc ?? doc);
+    const improve = (lineage[0]?.doc ?? doc).system === "improve";
     let driver: CanopyContextInput["driver"];
-    if (improve !== undefined && doc.kind !== "head") {
+    if (improve && doc.kind !== "head") {
       const rootId = doc.featureRootId;
       const featureRoot =
         rootId === undefined ? undefined : await readThread(input.read, rootId, context);
@@ -481,7 +446,7 @@ export function createCanopyContextSection(
       siblings: graph.siblings(threadId, doc),
       shortId: graph.shortId,
       tools,
-      ...(improve === undefined ? {} : { improve }),
+      ...(improve ? { improve } : {}),
     });
   });
 }

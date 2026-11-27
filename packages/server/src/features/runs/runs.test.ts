@@ -451,8 +451,8 @@ describe("canopy.context (FR-19)", () => {
     const first = sectionPatches(provider.requests[0]!.messages);
     expect(first).toHaveLength(1);
     const context = first[0]?.[CANOPY_CONTEXT_SECTION_KEY];
-    expect(context).toContain('Root: "Canopy root"');
-    expect(context).toContain(`repository ${repo.path}`);
+    expect(context).toContain('Thread "Canopy root"');
+    expect(context).toContain(`Repository ${repo.path}`);
     expect(sectionPatches(provider.requests[1]!.messages)).toEqual(first);
     // The second request starts with the first request's messages, unchanged.
     expect(provider.requests[1]!.messages.slice(0, provider.requests[0]!.messages.length)).toEqual(

@@ -2,12 +2,9 @@
  * `canopy_context` text (FR-19): short ids on every named thread (W12.5), dependencies, and the
  * Improve line (W13.7). The section wiring is covered by `runs.test.ts` and `propose-runs.test.ts`.
  */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { afterEach, describe, expect, it } from "vitest";
-import { createChangedFiles, improveContext, renderCanopyContext } from "./canopy-context";
+import { describe, expect, it } from "vitest";
+import { createChangedFiles, renderCanopyContext } from "./canopy-context";
 
 function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
   return {
@@ -53,9 +50,8 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       siblings: [{ id: "sib-cccc", title: "Sib", status: "Active", summary: null }],
       shortId,
     });
-    expect(text).toContain('You are working in a pi-canopy thread: "Fork" (thread:fork-a).');
     expect(text).toContain(
-      'Root: "Root" (thread:root), repository /repo, base branch main at abc123.',
+      'Thread "Fork" (thread:fork-a). Repository /repo, base branch main at abc123.',
     );
     expect(text).toContain('Lineage: "Root" (thread:root) > "Fork" (thread:fork-a).');
     expect(text).toContain('Depends on: "Dep" (thread:dep-, Done).');
@@ -122,9 +118,9 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       siblings: [],
       shortId,
     });
-    expect(text).toContain("see the build branch at its latest commit");
-    expect(text).toContain("Uncommitted changes in the build worktree are not visible.");
-    expect(text).toContain("send their message with Build, not Send");
+    expect(text).toContain("see branch pi-canopy/x at its latest commit");
+    expect(text).toContain("uncommitted changes in the build worktree are not visible.");
+    expect(text).toContain("sends their message with Build, not Send");
   });
 
   it("tells a launched feature's HEAD and children that they read and run the feature branch", () => {
@@ -138,7 +134,7 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       expect(text).toContain("see the feature branch canopy/stale at its latest commit");
       expect(text).not.toContain("the repository at the base commit");
       // HEAD verifies the merged work itself instead of proposing a verification thread.
-      expect(text).toContain("run also runs the repository's own check scripts");
+      expect(text).toContain("run executes git, rg and the repository's check scripts");
     }
     const unlaunched = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(unlaunched).toContain("see the repository at the base commit");
@@ -146,8 +142,8 @@ describe("renderCanopyContext short ids (W12.5)", () => {
 
   it("tells discuss threads how outside reads work, and build threads nothing about them", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
-    expect(discuss).toContain("pass a path starting with / or ~/");
-    expect(discuss).toContain("approves each folder once");
+    expect(discuss).toContain("A path starting with / or ~/");
+    expect(discuss).toContain("the user approves its folder");
     expect(discuss).toContain("Secret paths");
     const build = renderCanopyContext({
       thread: root,
@@ -162,8 +158,8 @@ describe("renderCanopyContext short ids (W12.5)", () => {
   it("tells every mode to end a turn with an answer line and one heading per topic (FR-31)", () => {
     for (const tools of ["discuss", "build"] as const) {
       const text = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId, tools });
-      expect(text).toContain("Start that final reply with one line that answers the question");
-      expect(text).toContain("give each topic its own ## heading named for the topic");
+      expect(text).toContain("whose first line answers the question or states the outcome");
+      expect(text).toContain("give each topic its own ## heading named for it");
     }
   });
 
@@ -175,7 +171,7 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       shortId,
       tools: "build",
     });
-    expect(build).toContain("Run only the tests that cover what you changed");
+    expect(build).toContain("Run the tests that cover your change");
     expect(build).toContain("Never rerun passing tests to look for flakiness");
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).not.toContain("flakiness");
@@ -195,14 +191,14 @@ describe("Improve driver context (FR-I2)", () => {
       lineage: [improveRoot],
       siblings: [{ id: "sib-cccc", title: "Sib", status: "Active", summary: null }],
       shortId,
-      improve: { agentsPath: null },
+      improve: true,
       driver: { featureRoot: undefined },
     });
     expect(text).not.toContain("Lineage:");
     expect(text).not.toContain('"Improve"');
     expect(text).not.toContain("Fork-group siblings");
     expect(text).toContain(
-      "This is an Improve discussion on repository /repo, base branch main at abc123.",
+      'Thread "Dark mode" (thread:fork-a): an Improve discussion on repository /repo, base branch main at abc123.',
     );
     expect(text).toContain("Not launched yet");
   });
@@ -301,42 +297,42 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
 });
 
 describe("Improve root context (W13.7)", () => {
-  let dir: string | undefined;
-  afterEach(async () => {
-    if (dir !== undefined) await rm(dir, { recursive: true, force: true });
-    dir = undefined;
+  it("says the repository is pi-canopy's own source, and nothing by default", () => {
+    const improve = renderCanopyContext({ thread: root, lineage: [], siblings: [], improve: true });
+    expect(improve).toContain("This repository is pi-canopy's own source code.");
+    const plain = renderCanopyContext({ thread: root, lineage: [], siblings: [] });
+    expect(plain).not.toContain("pi-canopy's own source");
+  });
+});
+
+describe("prompt review fixes", () => {
+  it("names no internal thread kind and no extension tool by name", () => {
+    for (const tools of ["discuss", "build"] as const) {
+      const text = renderCanopyContext({ thread: fork, lineage: [root], siblings: [], tools });
+      expect(text).not.toContain("Thread kind");
+      expect(text).not.toMatch(/ffgrep|fffind/);
+    }
   });
 
-  it("is undefined for a root that is not the Improve root", async () => {
-    expect(await improveContext(doc({ repo }))).toBeUndefined();
-  });
-
-  it("names AGENTS.md when the repository has one", async () => {
-    dir = await mkdtemp(join(tmpdir(), "canopy-improve-"));
-    await writeFile(join(dir, "AGENTS.md"), "# rules\n");
-    const improve = await improveContext(doc({ system: "improve", repo: { ...repo, path: dir } }));
-    expect(improve).toEqual({ agentsPath: join(dir, "AGENTS.md") });
-    const text = renderCanopyContext({
-      thread: root,
-      lineage: [],
-      siblings: [],
-      ...(improve === undefined ? {} : { improve }),
-    });
-    expect(text).toContain(
-      `Improve: this repository is pi-canopy's own source code. Follow the project's rules in ${join(dir, "AGENTS.md")}.`,
+  it("calls the root of a head-led feature its HEAD, and a plain chat nothing", () => {
+    const ledRoot = { id: "root-0001", doc: doc({ repo, lead: "head" }) };
+    expect(renderCanopyContext({ thread: ledRoot, lineage: [], siblings: [], shortId })).toContain(
+      'Thread "Root" (thread:root), the HEAD of this feature.',
+    );
+    expect(renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId })).toContain(
+      'Thread "Root" (thread:root). Repository',
     );
   });
 
-  it("omits the rules path when the repository has no AGENTS.md", async () => {
-    dir = await mkdtemp(join(tmpdir(), "canopy-improve-"));
-    const improve = await improveContext(doc({ system: "improve", repo: { ...repo, path: dir } }));
-    expect(improve).toEqual({ agentsPath: null });
-    const text = renderCanopyContext({
-      thread: root,
-      lineage: [],
-      siblings: [],
-      ...(improve === undefined ? {} : { improve }),
-    });
-    expect(text).toContain("Improve: this repository is pi-canopy's own source code.\n");
+  it("never points a build node at a handoff doc it cannot see", () => {
+    const ledRoot = { id: "root-0001", doc: doc({ repo, lead: "head" }) };
+    const leaf = {
+      id: "fork-bbbb",
+      doc: doc({ kind: "fork", parentId: "root-0001", mode: "build" }),
+    };
+    for (const tools of ["discuss", "build"] as const) {
+      const text = renderCanopyContext({ thread: leaf, lineage: [ledRoot], siblings: [], tools });
+      expect(text).not.toContain("handoff doc");
+    }
   });
 });

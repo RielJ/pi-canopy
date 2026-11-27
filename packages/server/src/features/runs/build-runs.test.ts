@@ -153,7 +153,7 @@ describe("POST /threads/:id/messages mode build", () => {
       m.role === "system" && m.sections !== undefined ? [m.sections["canopy_context"]] : [],
     );
     expect(context.join("\n")).toContain(
-      `Build worktree: ${build.worktree}, branch ${build.branch}`,
+      `the build worktree ${build.worktree} (branch ${build.branch},`,
     );
     expect(context.join("\n")).toContain("Never push");
     expect(provider.pending()).toBe(0);
