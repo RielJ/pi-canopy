@@ -1,7 +1,8 @@
 /**
  * The graph the canvas draws (spec §5.4 `GraphResponse`, §5.5 `graph.patch`), built from the thread
  * projection, and the patch between two builds. Deleted threads are left out; archived ones stay,
- * flagged, so the client decides whether to show them.
+ * flagged, so the client decides whether to show them. `archivedInTree` and `closed` derive from
+ * ancestors, so archiving or closing a tree changes, and patches, every node below it.
  */
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
@@ -11,6 +12,7 @@ import { reopenCount } from "@pi-canopy/shared/threads/thread-doc";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
+import { closedViewOf, isArchivedInTree } from "@/features/threads/views/views";
 
 export type Graph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -106,6 +108,8 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       mode: doc.mode,
       lifecycle: doc.lifecycle,
       archived: doc.archived,
+      archivedInTree: isArchivedInTree(projection, thread),
+      ...closedViewOf(projection, thread),
       status,
       modelShortName: options.modelShortName(thread.model),
       unblocks: unblocks.get(thread.id) ?? 0,

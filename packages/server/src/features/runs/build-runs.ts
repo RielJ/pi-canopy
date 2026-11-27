@@ -105,7 +105,7 @@ import { isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { createAncestryCache } from "./ancestry-cache";
-import { sendBlocker } from "./activation";
+import { closedBlocker, sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
 
 /** A queued build's message, keyed by thread id. */
@@ -363,6 +363,13 @@ export function createBuildRuns({
       pending.requestId !== item.requestId
     ) {
       await drop(item, removeInTx, pending);
+      return { kind: "removed" };
+    }
+    // Close refuses while a build is queued; a launch that raced it stops here.
+    const closed = closedBlocker(projection, thread);
+    if (closed !== null) {
+      await drop(item, removeInTx, pending);
+      fail(item.threadId, closed.message);
       return { kind: "removed" };
     }
     const rootDoc = projection.thread(thread.doc.rootId)?.doc;
@@ -702,6 +709,8 @@ export function createBuildRuns({
       await projection.ready();
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const closed = closedBlocker(projection, thread);
+      if (closed !== null) return closed;
       const seen = await seenRequest(threadId, requestId);
       if (seen !== undefined) return seen;
       if (

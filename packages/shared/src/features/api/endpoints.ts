@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ThreadModeSchema } from "../threads/thread-fields";
+import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
 import {
@@ -59,6 +60,7 @@ import {
 } from "../tasks/task";
 import {
   ChatListItemSchema,
+  ClosedTreeViewSchema,
   GraphEdgeSchema,
   GraphNodeSchema,
   ModelInfoSchema,
@@ -148,6 +150,11 @@ export const ApiErrorSchema = z.object({
       "install_failed",
       /** 502: skills.sh or the npm registry failed or sent a response that does not parse (FR-2). */
       "catalog_unavailable",
+      /**
+       * 409: `POST /threads/:id/close-tree` while a thread of the tree, or a feature's driver, runs or
+       * waits in the build queue; see `liveThreads`. Nothing changed.
+       */
+      "tree_busy",
       /** 409: another live thread has taken the task (tracker spec FR-T3); the message names it. */
       "task_taken",
       /** 409: delete refused, the task was taken or another task waits on it (FR-R8, FR-A5). */
@@ -161,7 +168,7 @@ export const ApiErrorSchema = z.object({
     message: z.string(),
     /** `ambiguous` only: the matching repo-relative paths, at most `FILE_AMBIGUOUS_CANDIDATES_MAX`. */
     candidates: z.array(z.string()).max(FILE_AMBIGUOUS_CANDIDATES_MAX).optional(),
-    /** `project_busy` only: the threads that block the removal. */
+    /** `project_busy` and `tree_busy` only: the threads that block the removal or the close. */
     liveThreads: z.array(LiveThreadRefSchema).optional(),
     /** `install_failed` only: the last lines of install output (FR-31). */
     outputTail: z.array(z.string()).max(INSTALL_OUTPUT_TAIL_MAX).optional(),
@@ -366,6 +373,68 @@ export type ListBranchesResponse = z.infer<typeof ListBranchesResponseSchema>;
 /** GET /projects/:id/extensions: every detected extension, by id. Detection runs no code. */
 export const ListExtensionsResponseSchema = z.object({ extensions: z.array(ExtensionViewSchema) });
 export type ListExtensionsResponse = z.infer<typeof ListExtensionsResponseSchema>;
+
+// ---- close and reopen a tree ----
+
+/**
+ * POST /threads/:id/close-tree: close a whole tree. `:id` is a root HEAD, or a feature's driver
+ * (which closes its feature root). The tree is the HEAD and its subtree, plus a feature's driver
+ * and the driver's subtree. Close freezes it: lifecycles, fork groups and plans stay as they are, the
+ * root HEAD and the driver are archived, auto-start and the driver's auto-wake are switched off,
+ * and the task the driver or the root took is closed (`done` → `done`, `abandoned` → `dropped`).
+ * Then every build worktree in the tree is removed, its uncommitted work kept as a WIP commit
+ * (`wip: feature closed`, trailer `Canopy-WIP: close`) on its branch; branches stay.
+ *
+ * 404 `not_found` for an unknown thread or one that is neither a root HEAD nor a driver with a
+ * feature root; 409 `conflict` for the Improve root or an already closed tree with another
+ * `requestId`; 409 `tree_busy` with `liveThreads` while anything in the tree runs or is queued.
+ * The same `requestId` again returns the same close (and retries any worktree left behind).
+ */
+export const CloseTreeRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  outcome: CloseOutcomeSchema,
+  reason: z.string().trim().max(MAX_CLOSE_REASON_LENGTH).optional(),
+});
+export type CloseTreeRequest = z.infer<typeof CloseTreeRequestSchema>;
+
+/** A WIP commit Close made on a build branch to keep a dirty worktree's work. */
+export const WipCommitSchema = z.object({
+  threadId: z.string().min(1),
+  branch: z.string().min(1),
+  sha: z.string().min(1),
+});
+export type WipCommit = z.infer<typeof WipCommitSchema>;
+
+/** A worktree Close could not remove; the same `requestId` again retries it. */
+export const WorktreeFailureSchema = z.object({
+  threadId: z.string().min(1),
+  message: z.string(),
+});
+export type WorktreeFailure = z.infer<typeof WorktreeFailureSchema>;
+
+export const CloseTreeResponseSchema = z.object({
+  /** The closed root HEAD (the feature root when `:id` was its driver). */
+  rootId: z.string().min(1),
+  closed: ClosedTreeViewSchema,
+  /** Every WIP commit this close made, across retries. */
+  wipCommits: z.array(WipCommitSchema),
+  /** Worktrees still in place. Empty when every one is gone. */
+  worktreeFailures: z.array(WorktreeFailureSchema),
+});
+export type CloseTreeResponse = z.infer<typeof CloseTreeResponseSchema>;
+
+/**
+ * POST /threads/:id/reopen-tree: undo Close (W10.5's `POST /threads/:id/reopen` reopens one
+ * branch). `:id` is the closed root HEAD or its driver. Restores `archived`, the task, `autoStart`
+ * and the driver's `autoWake` as they were before Close, and clears `closed`. WIP commits stay;
+ * the next build recreates its worktree from the kept branch. 409 `conflict` when the tree is not
+ * closed, unless this `requestId` already reopened it.
+ */
+export const ReopenTreeRequestSchema = z.object({ requestId: RequestIdSchema });
+export type ReopenTreeRequest = z.infer<typeof ReopenTreeRequestSchema>;
+
+export const ReopenTreeResponseSchema = z.object({ rootId: z.string().min(1) });
+export type ReopenTreeResponse = z.infer<typeof ReopenTreeResponseSchema>;
 
 // ---- feature roots (FR-I11, FR-M3, FR-M4) ----
 
@@ -1526,6 +1595,22 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: ConfirmFeatureCompleteRequestSchema,
     response: AckResponseSchema,
+  },
+  closeTree: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/close-tree",
+    params: ThreadParamsSchema,
+    body: CloseTreeRequestSchema,
+    response: CloseTreeResponseSchema,
+  },
+  reopenTree: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/reopen-tree",
+    params: ThreadParamsSchema,
+    body: ReopenTreeRequestSchema,
+    response: ReopenTreeResponseSchema,
   },
   mergeFeature: {
     milestone: "later",

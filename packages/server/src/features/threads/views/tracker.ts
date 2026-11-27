@@ -12,6 +12,7 @@ import { liveShortIds, shortIdOf } from "./short-ids";
 import {
   archivedAncestorOf,
   byLastActivity,
+  closedViewOf,
   inScope,
   isArchivedInTree,
   isLive,
@@ -81,6 +82,7 @@ function trackerRow(
     lifecycle: doc.lifecycle,
     archived: doc.archived,
     ...archivedAncestorOf(projection, thread),
+    ...closedViewOf(projection, thread),
     status: statusOf(projection, thread.id),
     tags: [...threadTags(doc)],
     waitsOn: waitsOn(projection, doc, shortIds),

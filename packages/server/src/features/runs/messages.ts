@@ -60,7 +60,7 @@ import {
 } from "@/features/skills/send-skills";
 import { PendingFirstMessages } from "@/features/threads/thread-docs";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { activateInTx, type SendBlocker, sendBlocker } from "./activation";
+import { activateInTx, closedBlocker, type SendBlocker, sendBlocker } from "./activation";
 
 export type SendInput = {
   readonly requestId: string;
@@ -250,7 +250,8 @@ export function createMessageService({
     const pending = await harness.snapshot(PendingFirstMessages, threadId, context);
     if (pending === undefined) return;
     const thread = projection.thread(threadId);
-    if (thread === undefined) return;
+    // A closed tree keeps its first message pending; the boot scan after Reopen sends it.
+    if (thread === undefined || closedBlocker(projection, thread) !== null) return;
     const conversation = await harness.conversation(thread.conversationId, context);
     if (conversation === undefined) return;
     const draft = await content(conversation, {
@@ -329,6 +330,8 @@ export function createMessageService({
       await projection.ready();
       const thread = projection.thread(threadId);
       if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+      const closed = closedBlocker(projection, thread);
+      if (closed !== null) return closed;
       const conversation = await harness.conversation(thread.conversationId, context);
       if (conversation === undefined) return { kind: "not_found" };
       const seen = await harness.commit(
