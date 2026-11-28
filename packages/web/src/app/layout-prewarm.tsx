@@ -22,16 +22,18 @@ export function whenIdle(task: () => void): () => void {
  * rejects.
  */
 export function LayoutPrewarm(): null {
-  useEffect(
-    () =>
-      whenIdle(() => {
-        void import("@/features/graph/layout/prewarm")
-          .then(({ prewarmLayoutEngine }) => prewarmLayoutEngine())
-          .catch(() => {
-            // A failed chunk load only means the first graph layout pays the cold start.
-          });
-      }),
-    [],
-  );
+  useEffect(() => whenIdle(prewarmGraphLayout), []);
   return null;
+}
+
+/**
+ * Load the graph layout chunk and start its ELK worker. Module-level so the React Compiler,
+ * which does not support a dynamic `import()` inside a component, still compiles `LayoutPrewarm`.
+ */
+function prewarmGraphLayout(): void {
+  void import("@/features/graph/layout/prewarm")
+    .then(({ prewarmLayoutEngine }) => prewarmLayoutEngine())
+    .catch(() => {
+      // A failed chunk load only means the first graph layout pays the cold start.
+    });
 }

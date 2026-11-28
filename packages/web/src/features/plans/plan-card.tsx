@@ -265,7 +265,8 @@ export function PlanCard({
   threads?: readonly NamedThread[];
 }) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
-  const { rootId = plan.threadId } = useParams({ strict: false });
+  const params = useParams({ strict: false });
+  const rootId = params.rootId ?? plan.threadId;
   const count = branchCount(plan.branches.length);
   switch (plan.state) {
     case "pending":

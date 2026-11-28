@@ -1,5 +1,8 @@
 import { formatDistanceStrict } from "date-fns";
 
+/** Built once: constructing an `Intl.DateTimeFormat` is costly and the options never change. */
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
 /** "just now", "5m", "3h", "2d", then a short date. Compact for a phone-width row. */
 export function formatRelativeTime(at: number, now: number): string {
   const seconds = Math.round((now - at) / 1000);
@@ -11,5 +14,5 @@ export function formatRelativeTime(at: number, now: number): string {
       .replace(/ days?/, "d")
       .replace(/ seconds?/, "s");
   }
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(at);
+  return SHORT_DATE.format(at);
 }

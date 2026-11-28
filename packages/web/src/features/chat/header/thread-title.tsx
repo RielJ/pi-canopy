@@ -77,7 +77,8 @@ export function ThreadTitle({
   const send = (change: TitleEdit) => edit.mutate({ edit: change, requestId: requestId(change) });
   const archive = useArchiveThread();
 
-  if (title === undefined) return <h1 className="min-w-0 text-sm font-medium" />;
+  // Hold the slot until the title loads, without an empty heading for screen readers to land on.
+  if (title === undefined) return <div aria-hidden className="min-w-0 text-sm font-medium" />;
   if (renaming) {
     return (
       <h1 className="min-w-0 flex-1 text-sm font-medium">

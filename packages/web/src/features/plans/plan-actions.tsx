@@ -72,7 +72,8 @@ function useLiveThreads(rootId: string, planThreadId: string): readonly Dependen
 
 function PlanEditorCard({ plan, onClose }: { plan: PendingPlanView; onClose: () => void }) {
   // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
-  const { rootId = plan.threadId } = useParams({ strict: false });
+  const params = useParams({ strict: false });
+  const rootId = params.rootId ?? plan.threadId;
   const threads = useLiveThreads(rootId, plan.threadId);
   return (
     <PlanCard plan={plan} editor={<PlanEditor plan={plan} threads={threads} onClose={onClose} />} />
@@ -95,7 +96,8 @@ function untitledThreadParent(branch: PendingPlanView["branches"][number]): stri
  * thread's own, so without the list every such parent read "another thread" (F48).
  */
 function useParentThreads(plan: PendingPlanView): readonly NamedThread[] {
-  const { rootId = plan.threadId } = useParams({ strict: false });
+  const params = useParams({ strict: false });
+  const rootId = params.rootId ?? plan.threadId;
   const live = useLiveThreads(rootId, plan.threadId);
   const { data: listed } = useThreads(false);
   return useMemo(() => {
