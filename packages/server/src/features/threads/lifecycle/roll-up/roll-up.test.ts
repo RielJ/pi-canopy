@@ -3,6 +3,8 @@ import type { Note } from "@pi-canopy/shared/journal/journal";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { describe, expect, it } from "vitest";
 import { needsParent } from "./needs-parent";
+import { treeFacts } from "../tree-done";
+import { headWake } from "./head-wake";
 import { firstSentence, serverRollUpText } from "./roll-up-writer";
 
 function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
@@ -101,5 +103,44 @@ describe("serverRollUpText (K6)", () => {
   it("firstSentence stops at the first sentence end and caps length", () => {
     expect(firstSentence("Version 1.2 shipped. Then more.")).toBe("Version 1.2 shipped.");
     expect(firstSentence("x".repeat(300))).toHaveLength(240);
+  });
+});
+
+describe("headWake (K7)", () => {
+  it("wakes the HEAD for questions, unresolved nodes, edits, you and tree done; queues the rest", () => {
+    expect(headWake("question")).toBe("now");
+    expect(headWake("unresolved_node")).toBe("now");
+    expect(headWake("tree_edit")).toBe("now");
+    expect(headWake("user_message")).toBe("now");
+    expect(headWake("tree_done")).toBe("now");
+    expect(headWake("roll_up")).toBe("queue");
+    expect(headWake("passed_settle")).toBe("queue");
+  });
+});
+
+describe("treeFacts (K7)", () => {
+  it("lists each node's gate, the open gaps, and the roll-ups an area lead wrote", () => {
+    const text = treeFacts([
+      {
+        id: "2",
+        row: doc({
+          title: "Parser",
+          gate: { ...pass, filesOutsideOwns: ["README.md"] },
+          summary: "Added the parser. More.\n\nGaps:\n- No e2e test\n\nVerify: pnpm test",
+        }),
+      },
+      {
+        id: "3",
+        row: doc({ title: "Area", mode: "discuss", rolledUp: "agent", summary: "Area ok." }),
+      },
+      { id: "4", row: doc({ title: "Old", lifecycle: "dropped", dropReason: "not needed" }) },
+    ]);
+    expect(text).toContain(
+      "- Parser (id 2): done, gate passed, 1 changed outside its paths. Added the parser.",
+    );
+    expect(text).toContain("- Area (id 3): done, no code gate, rolled up. Area ok.");
+    expect(text).toContain("- Old (id 4): dropped (not needed)");
+    expect(text).toContain("Open gaps from the nodes' notes:\n- Parser: No e2e test");
+    expect(text).toContain("### Roll-up: Area\n\nArea ok.");
   });
 });

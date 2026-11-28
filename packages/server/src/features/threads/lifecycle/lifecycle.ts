@@ -52,7 +52,8 @@ import {
   ThreadDocs,
 } from "../thread-docs";
 import { needsParent } from "./roll-up/needs-parent";
-import { type FinishedNode, TREE_DONE_NOTE, treeDoneRequestId, treeDoneText } from "./tree-done";
+import { headWake } from "./roll-up/head-wake";
+import { type FinishedNode, treeDoneNote, treeDoneRequestId, treeDoneText } from "./tree-done";
 
 /** Request-id prefix of a settled fork group's synthesis input (tree metrics read it). */
 export const SYNTHESIS_REQUEST_PREFIX = "synth:";
@@ -632,14 +633,14 @@ function settlesIntoRoot(row: ThreadDoc): boolean {
  */
 async function settleAfter(tx: Tx, input: BranchWrite, row: ThreadDoc): Promise<boolean> {
   if (row.forkGroupId === null || input.parent === undefined) return false;
-  const treeDone = settlesIntoRoot(row) && (await finishedTree(tx, input.deps, row.rootId));
+  const tree = settlesIntoRoot(row) ? await finishedTree(tx, input.deps, row.rootId) : undefined;
   return settleInTx(tx, {
     parent: input.parent,
     groupId: row.forkGroupId,
     known: input.deps.known,
     now: input.deps.now,
     rollUpTool: input.deps.rollUpTool,
-    ...(treeDone ? { note: TREE_DONE_NOTE } : {}),
+    ...(tree === undefined ? {} : { note: treeDoneNote(tree) }),
   });
 }
 
@@ -757,6 +758,8 @@ export async function rollUpInTx(
   await endCompletion(tx, thread);
   await configure(tx, thread.conversationId, { modelTools: null });
   if (await settleAfter(tx, input, row)) return { kind: "changed" };
+  // K7: a roll-up to the HEAD waits for the tree-done input, which lists it.
+  if (row.parentId === row.rootId && headWake("roll_up") === "queue") return { kind: "changed" };
   await input.parent.submit(tx, {
     type: "input",
     content: `[Roll-up] ${row.title} is done. Its summary:\n\n${input.summary}`,

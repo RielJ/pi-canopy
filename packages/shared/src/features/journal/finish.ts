@@ -77,6 +77,22 @@ export function noteFrom(input: {
 }
 
 /** The note as the node's summary text, which handoffs and roll-ups already read. */
+/**
+ * The gaps listed in a summary that `noteSummaryText` wrote, for the tree-done facts (K7). A
+ * summary written any other way has none.
+ */
+export function noteGaps(summary: string): string[] {
+  const lines = summary.split("\n");
+  const start = lines.indexOf("Gaps:");
+  if (start === -1) return [];
+  const gaps: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.startsWith("- ")) break;
+    gaps.push(line.slice(2));
+  }
+  return gaps;
+}
+
 export function noteSummaryText(note: Note): string {
   const lines = [note.summary];
   const section = (title: string, items: readonly string[]) => {

@@ -355,7 +355,7 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect(inputs[0]).toContain(`### B (id ${b}): done`);
   });
 
-  it("a head-led sub-head gets one settle turn, then roll_up sends one roll-up to the HEAD (AC-B3)", async () => {
+  it("a head-led sub-head gets one settle turn; its roll-up waits for the HEAD's tree-done turn (AC-B3, K7)", async () => {
     const booted = await boot();
     const { harness } = booted.server;
     const { rootId, rootConversation, branchIds } = await groupOf(booted, ["Area", "Build"]);
@@ -415,11 +415,20 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect(await rollUp("Area result")).toEqual({ kind: "changed" });
     expect(await rollUp("Area result")).toEqual({ kind: "unchanged" });
     expect(booted.threads.projection().thread(areaThread.id)?.doc.lifecycle).toBe("completed");
-    // Build is still running, so the HEAD's group is open: one roll-up entry, no synthesis.
+    // K7: Build is still running, so the roll-up is queued: no HEAD input yet.
     const headEntries = await settledEntries(harness, rootConversation);
-    expect(headEntries.filter((entry) => entry.kind === ROLL_UP_ENTRY_KIND)).toHaveLength(1);
-    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toHaveLength(1);
+    expect(headEntries.filter((entry) => entry.kind === ROLL_UP_ENTRY_KIND)).toEqual([]);
+    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toEqual([]);
     expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
+
+    // Build finishes the tree: the HEAD's one synthesis carries the queued roll-up.
+    const built = { requestId: rid(), summary: "Build done" };
+    expect((await call(booted, `/threads/${build}/complete`, built)).status).toBe(200);
+    const synth = await inputsStartingWith(harness, rootConversation, SYNTH);
+    expect(synth).toHaveLength(1);
+    expect(synth[0]).toContain("Every node of your tree is finished");
+    expect(synth[0]).toContain("### Roll-up: Area");
+    expect(synth[0]).toContain("Area result");
   });
 
   it("refuses roll_up outside a head-led feature", async () => {
@@ -707,9 +716,9 @@ describe("tree workflow K5 and K6: the parent runs only for nodes that need it",
     expect(row?.rolledUp).toBe("server");
     expect(row?.summary).toContain("2 of 2 nodes done, every code gate passed");
     expect(row?.summary).toContain(`- One: ${childIds[0]} done.`);
-    // No settle turn for the sub-head; the HEAD hears the roll-up.
+    // No settle turn for the sub-head; the roll-up waits for tree done (K7).
     expect(await inputsStartingWith(harness, areaConversation, SYNTH)).toEqual([]);
-    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toHaveLength(1);
+    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toEqual([]);
   });
 
   it("K6: a sub-head with a child that needs it keeps its settle turn and is not rolled up", async () => {

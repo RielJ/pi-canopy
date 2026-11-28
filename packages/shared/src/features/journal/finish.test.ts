@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FinishArgsSchema, noteFrom, noteSummaryText, outsideOwns } from "./finish";
+import { FinishArgsSchema, noteFrom, noteGaps, noteSummaryText, outsideOwns } from "./finish";
 
 const args = FinishArgsSchema.parse({
   summary: "Added the parser",
@@ -45,5 +45,14 @@ describe("noteSummaryText", () => {
     expect(text).toBe(
       "Added the parser\n\nDecisions:\n- Use zod (the repo already does)\n\nVerify: pnpm test parser",
     );
+  });
+});
+
+describe("noteGaps", () => {
+  it("reads back the gaps noteSummaryText wrote, and nothing from other summaries", () => {
+    const withGaps = FinishArgsSchema.parse({ ...args, gaps: ["No e2e test", "Docs"] });
+    const text = noteSummaryText(noteFrom({ args: withGaps, filesChanged: [], owns: [] }));
+    expect(noteGaps(text)).toEqual(["No e2e test", "Docs"]);
+    expect(noteGaps("Done by hand.")).toEqual([]);
   });
 });
