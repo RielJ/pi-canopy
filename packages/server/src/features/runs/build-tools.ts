@@ -2,7 +2,8 @@
  * The build extension (FR-18, FR-19, §11.2): what a build run can use.
  *
  * - Tools: pi-durable's coding tools (`read`, `write`, `edit`, `bash`; the `CodingTools` set, built
- *   here from its parts so `bash` gets a `prepare`), plus `ask_user`. They act in the conversation's
+ *   here from its parts so `bash` gets a `prepare`), plus `ask_user` and `finish` (the node's
+ *   structured note, tree workflow K1a). They act in the conversation's
  *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
  * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
  * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a `git push` never executes,
@@ -35,6 +36,7 @@ import {
 import { ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
+import { createFinishTool } from "@/features/journal/finish-tool";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
@@ -100,7 +102,14 @@ export function createBuildExtension({
   });
   return defineExtension({
     name: BUILD_EXTENSION,
-    tools: [createReadTool(), createWriteTool(), createEditTool(), bash, ...createAskUserTools()],
+    tools: [
+      createReadTool(),
+      createWriteTool(),
+      createEditTool(),
+      bash,
+      ...createAskUserTools(),
+      createFinishTool(),
+    ],
     sections: [createCanopyContextSection(graph, "build")],
     hooks: [
       hook(ToolTask, {
