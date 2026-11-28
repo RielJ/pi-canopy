@@ -22,6 +22,7 @@
  */
 import type { WriteSummaryHandler } from "@/features/threads/write-summary";
 import { type LandingLocks } from "@/features/feature-roots/merge/landing";
+import { createTreeSyncTool } from "@/features/feature-roots/merge/tree-sync-tool";
 import type { Context } from "@earendil-works/chord/context";
 import {
   defineExtension,
@@ -170,6 +171,8 @@ export function createBuildExtension({
         ...(landing === undefined ? {} : { landing: { locks: landing, journal } }),
         ...(done === undefined ? {} : { done }),
       }),
+      // U4b: only a feature tree's node has a tree branch to sync from.
+      ...(landing === undefined ? [] : [createTreeSyncTool()]),
       createRunCheckTool(checks),
       createRecordDecisionTool(),
       createTreeRecallTool(journal),

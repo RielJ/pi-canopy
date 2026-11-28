@@ -226,6 +226,7 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       tools: "build",
     });
     expect(inTree).toContain("finish first merges the tree branch's latest commit");
+    expect(inTree).toContain("call tree_sync");
     const plain = renderCanopyContext({
       thread: root,
       lineage: [],
