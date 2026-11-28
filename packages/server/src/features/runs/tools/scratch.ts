@@ -160,7 +160,9 @@ export function createScratchWorktrees(input: {
     const checkedOut = await git(path, ["checkout", "--detach", "--force", target.commit], context);
     if (!checkedOut.ok)
       return { ok: false, reason: `moving the scratch worktree failed: ${checkedOut.out.trim()}` };
-    const cleaned = await git(path, ["clean", "-fd"], context);
+    // `-e node_modules`: `scratch-deps` may have linked node_modules in, and git sees a symlink as
+    // a file, so a directory-only `node_modules/` ignore pattern does not protect it from clean.
+    const cleaned = await git(path, ["clean", "-fd", "-e", "node_modules"], context);
     if (!cleaned.ok)
       return { ok: false, reason: `cleaning the scratch worktree failed: ${cleaned.out.trim()}` };
     const lead = `scratch worktree moved to ${target.commit.slice(0, 7)}`;

@@ -1,6 +1,6 @@
 /** The scratch worktree follows the commit its thread's read tools see (feature branch, build branch). */
 import { execFileSync } from "node:child_process";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -85,6 +85,33 @@ describe("scratch worktree start point", () => {
     ).toBe("");
     await expect(access(join(moved.path, "generated.txt"))).rejects.toThrow(/ENOENT/);
     await access(join(moved.path, "node_modules", "dep.js"));
+  });
+
+  it("keeps a linked node_modules on a move when .gitignore names only directories", async () => {
+    // `node_modules/` matches directories, and git sees a symlink as a file, so `git clean -fd`
+    // deleted the link `scratch-deps` made (tree 841's check lost its dependencies this way).
+    const app = await createTempRepo(join(dir, "link"));
+    await app.write(".gitignore", "node_modules/\n");
+    await app.write("pkg/a.txt", "one\n");
+    const one = app.commit("one");
+    await app.write("pkg/a.txt", "two\n");
+    const two = app.commit("two");
+    const worktrees = createScratchWorktrees({ dataDir: join(dir, "data-link") });
+    const target = { repoPath: app.path, rootId: "r1", threadId: "t5" };
+    const created = await worktrees.ensure({ ...target, commit: one }, ctx);
+    if (!created.ok) throw new Error(created.reason);
+    const shared = join(dir, "link-deps");
+    await mkdir(shared);
+    await writeFile(join(shared, "dep.js"), "\n");
+    await symlink(shared, join(created.path, "node_modules"), "dir");
+    await symlink(shared, join(created.path, "pkg", "node_modules"), "dir");
+    await writeFile(join(created.path, "generated.txt"), "left by a run\n");
+
+    const moved = await worktrees.ensure({ ...target, commit: two }, ctx);
+    if (!moved.ok) throw new Error(moved.reason);
+    await access(join(moved.path, "node_modules", "dep.js"));
+    await access(join(moved.path, "pkg", "node_modules", "dep.js"));
+    await expect(access(join(moved.path, "generated.txt"))).rejects.toThrow(/ENOENT/);
   });
 });
 
