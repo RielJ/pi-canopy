@@ -2,7 +2,8 @@ import { AppMenu } from "@/features/app-menu/app-menu";
 import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
-import { useImproveBadgeCount } from "@/features/improve/queries";
+import { useImproveBadgeCount, useImproveRoot } from "@/features/improve/queries";
+import { chatsNeedsYouCount } from "@/features/chat-list/chat-rows";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
 import { HeaderSlotProvider, HeaderSlotTarget } from "@/lib/header-slot";
@@ -36,10 +37,15 @@ export function sectionOf(fullPath: string): Section {
   return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
 }
 
-/** Threads that wait on the user (FR-12 `needs_you`), from the chat list the app already loads. */
+/**
+ * Threads that wait on the user (FR-12 `needs_you`), from the chat list the app already loads,
+ * counted over the rows Chats shows (`chatsNeedsYouCount`): never the Improve root's threads, nor
+ * an archived or closed tree's.
+ */
 function useNeedsYouCount(): number {
   const { data: threads } = useThreads(false);
-  return threads?.filter((thread) => thread.status.kind === "needs_you").length ?? 0;
+  const improveRootId = useImproveRoot().data;
+  return threads === undefined ? 0 : chatsNeedsYouCount(threads, improveRootId);
 }
 
 const BADGE_CLASS =

@@ -1,3 +1,4 @@
+import type { TreeTarget } from "@/features/tree-close/close-tree";
 import type { ChatListItem, ForkGroupView } from "@pi-canopy/shared/api/views";
 import { createContext, use } from "react";
 
@@ -17,7 +18,9 @@ export type ActionDialog =
     }
   | { readonly kind: "addBranch"; readonly group: ForkGroupView }
   | { readonly kind: "drop"; readonly branch: BranchRef }
-  | { readonly kind: "cancelFork"; readonly group: ForkGroupView };
+  | { readonly kind: "cancelFork"; readonly group: ForkGroupView }
+  /** Close feature… / Close chat tree… (`POST /threads/:id/close-tree`). */
+  | { readonly kind: "closeTree"; readonly target: TreeTarget };
 
 export type ForkTab = "multiBranch" | "sideQuest";
 

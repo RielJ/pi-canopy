@@ -4,6 +4,7 @@ import {
   branchProgress,
   chatListRows,
   chatMeta,
+  chatsNeedsYouCount,
   foldedCounts,
   validateChatsSearch,
 } from "./chat-rows";
@@ -112,5 +113,26 @@ describe("validateChatsSearch", () => {
       q: undefined,
       archived: undefined,
     });
+  });
+});
+
+describe("chatsNeedsYouCount", () => {
+  const NEEDS = { kind: "needs_you", cause: "ask_user" } as const;
+  it("counts only the needs-you rows Chats lists: not Improve's, archived, or under an archived or closed root", () => {
+    const rows = [
+      row("a", { status: NEEDS }),
+      row("b"),
+      row("drv", { rootId: "improve", parentId: "improve", status: NEEDS }),
+      row("archived", { archived: true, status: NEEDS }),
+      row("closed-node", {
+        status: NEEDS,
+        archivedAncestor: { id: "r1", title: "Root one" },
+        closed: { rootId: "r1", outcome: "done", reason: null, at: 0 },
+      }),
+    ];
+    expect(chatsNeedsYouCount(rows, "improve")).toBe(1);
+    // The same filter as the page's rows.
+    const listed = chatListRows(rows, { q: undefined, archived: false, improveRootId: "improve" });
+    expect(listed.filter((r) => r.status.kind === "needs_you").map((r) => r.id)).toEqual(["a"]);
   });
 });

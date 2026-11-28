@@ -85,6 +85,7 @@ export function mockTrackerRows({
           mode: t.mode,
           lifecycle: t.lifecycle,
           archived: t.archived,
+          ...(t.closed === undefined ? {} : { closed: t.closed }),
           status: t.status,
           tags: t.tags ?? [],
           waitsOn: t.dependsOn.flatMap((dep) => {

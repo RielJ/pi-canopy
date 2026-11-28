@@ -5,6 +5,7 @@ import {
   type Task,
   type TaskFiledBy,
   type TaskKind,
+  type TaskClosed,
   type TaskRow,
 } from "@pi-canopy/shared/tasks/task";
 import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
@@ -375,5 +376,16 @@ export function createTasksMock({
     ),
   ];
 
-  return { handlers, take, file };
+  /**
+   * Close a tree (`POST /threads/:id/close-tree`) closes the task it took, or Reopen puts back
+   * what it was; `takenBy` stays. Returns the task's `closed` before, or undefined for no task.
+   */
+  function setClosed(taskId: string, closed: TaskClosed | null): TaskClosed | null | undefined {
+    const task = find(taskId);
+    if (task === undefined) return undefined;
+    if (task.closed !== closed) update(task, { closed });
+    return task.closed;
+  }
+
+  return { handlers, take, file, setClosed };
 }

@@ -36,6 +36,8 @@ export function registerUpdateRoutes(input: UpdateRoutesInput): void {
           return apiErrorResponse({ status: 400, code: "bad_request", message: result.message });
         case "cycle":
           return apiErrorResponse({ status: 400, code: "cycle", message: result.message });
+        case "closed":
+          return apiErrorResponse({ status: 409, code: "conflict", message: result.message });
         default: {
           const exhaustive: never = result;
           return exhaustive;

@@ -31,7 +31,7 @@ import { nearestJudge } from "./judge";
 import type { BranchService } from "../forks/branches";
 import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
-import { isArchivedInTree } from "../views/views";
+import { closedTreeMessage, closedTreeOf, isArchivedInTree } from "../views/views";
 
 /** Request-id prefix of a node's auto-start input (tree metrics read it). */
 export const AUTO_START_REQUEST_PREFIX = "autostart:";
@@ -139,6 +139,8 @@ export function createAutoStart({
     if (projection.status(threadId)?.kind !== "ready") {
       return { kind: "conflict", message: "The thread is not Ready" };
     }
+    const closed = closedTreeOf(projection, thread);
+    if (closed !== undefined) return { kind: "conflict", message: closedTreeMessage(closed) };
     if (isArchivedInTree(projection, thread)) {
       return { kind: "conflict", message: TREE_ARCHIVED };
     }
@@ -195,6 +197,8 @@ export function createAutoStart({
   async function check(): Promise<void> {
     for (const thread of projection.threads()) {
       if (stopped) return;
+      // A closed tree is frozen: no feedback, cascade or auto-start until Reopen.
+      if (closedTreeOf(projection, thread) !== undefined) continue;
       const feedback = pendingFeedback(thread.doc);
       if (feedback !== undefined) {
         try {

@@ -16,6 +16,7 @@
  *   set and wakes the driver then; it never posts the entry twice.
  * - FR-I10: at `waves >= driverWaveCap` the wake sets `autoWake: false` instead of waking. Entries
  *   still post. {@link DriverWake.userMessaged} (the send hook) resets `waves` and `autoWake`.
+ * - A closed feature (`POST /threads/:id/close-tree`) posts nothing and never wakes its driver.
  */
 import type { Context } from "@earendil-works/chord/context";
 import { defineDocFamily, type Harness, type Tx } from "@earendil-works/pi-durable";
@@ -30,7 +31,7 @@ import type { Logger } from "pino";
 import type { IsDriverAwake } from "@/features/projects/live-work";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { isLive, projectIdOf } from "@/features/threads/views/views";
+import { closedTreeOf, isLive, projectIdOf } from "@/features/threads/views/views";
 import { isDriver } from "../start";
 
 /** Request-id prefix of the continue that wakes a driver (tree metrics read it). */
@@ -156,8 +157,11 @@ export function createDriverWake({
   function driverOf(node: ProjectedThread): ProjectedThread | undefined {
     if (node.doc.kind === "head" || !isLive(node)) return undefined;
     const root = projection.thread(node.doc.rootId);
-    // Thread-structure FR-D1: a HEAD-led feature sends its driver nothing after launch.
-    if (root === undefined || isHeadLed(root.doc)) return undefined;
+    // Thread-structure FR-D1: a HEAD-led feature sends its driver nothing after launch. A closed
+    // feature posts nothing either.
+    if (root === undefined || isHeadLed(root.doc) || root.doc.closed !== undefined) {
+      return undefined;
+    }
     const driverId = root.doc.featureOf;
     const driver = driverId === undefined ? undefined : projection.thread(driverId);
     return driver !== undefined && isLive(driver) ? driver : undefined;
@@ -229,7 +233,8 @@ export function createDriverWake({
       awake.delete(driverId);
       return;
     }
-    if (driver.doc.autoWake === false) {
+    // A closed feature never wakes its driver; Close also sets `autoWake: false`.
+    if (driver.doc.autoWake === false || closedTreeOf(projection, driver) !== undefined) {
       awake.delete(driverId);
       return;
     }
@@ -295,6 +300,8 @@ export function createDriverWake({
     async userMessaged(threadId) {
       const driver = projection.thread(threadId);
       if (driver === undefined || !isDriver(projection, threadId)) return;
+      // Sends to a closed feature are refused; its `autoWake` belongs to Reopen.
+      if (closedTreeOf(projection, driver) !== undefined) return;
       if ((driver.doc.waves ?? 0) === 0 && driver.doc.autoWake !== false) return;
       await harness.commit(async (tx) => {
         const row = await tx.doc(ThreadDocs, threadId, driver.doc);

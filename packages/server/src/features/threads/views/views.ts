@@ -1,13 +1,14 @@
 import type {
   ArchivedAncestor,
   ChatListItem,
+  ClosedTreeView,
   DriverProgress,
   DriverView,
   FeatureRootView,
   FeatureStatus,
   RootSummary,
 } from "@pi-canopy/shared/api/views";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadDoc, TreeClosed } from "@pi-canopy/shared/threads/thread-doc";
 import {
   isHeadLed,
   threadAutoStart,
@@ -38,6 +39,56 @@ export function isArchivedInTree(projection: ThreadProjection, thread: Projected
     current = parentId === null ? undefined : projection.thread(parentId);
   }
   return false;
+}
+
+/** A closed tree's root HEAD and its `closed` record (`POST /threads/:id/close-tree`). */
+export type ClosedTree = { readonly root: ProjectedThread; readonly closed: TreeClosed };
+
+/**
+ * The closed tree `thread` is in, or undefined. A tree is a root HEAD and its subtree; a feature's
+ * tree also holds its driver (the feature root's `featureOf`) and the driver's subtree. Walks up
+ * from `thread`: the first ancestor that is a closed HEAD, or a driver whose feature root is
+ * closed, names the tree.
+ */
+export function closedTreeOf(
+  projection: Pick<ThreadProjection, "thread">,
+  thread: ProjectedThread,
+): ClosedTree | undefined {
+  const seen = new Set<string>();
+  let current: ProjectedThread | undefined = thread;
+  while (current !== undefined && !seen.has(current.id)) {
+    seen.add(current.id);
+    const doc: ThreadDoc = current.doc;
+    if (doc.kind === "head" && doc.closed !== undefined) {
+      return { root: current, closed: doc.closed };
+    }
+    if (doc.featureRootId !== undefined) {
+      const root = projection.thread(doc.featureRootId);
+      if (root?.doc.closed !== undefined && root.doc.featureOf === current.id) {
+        return { root, closed: root.doc.closed };
+      }
+    }
+    const parentId: string | null = doc.parentId;
+    current = parentId === null ? undefined : projection.thread(parentId);
+  }
+  return undefined;
+}
+
+/** Why nothing in a closed tree runs, starts, wakes or takes a message: names the tree. */
+export function closedTreeMessage({ root }: ClosedTree): string {
+  const noun = isFeatureRoot(root.doc) ? "feature" : "tree";
+  return `The ${noun} "${root.doc.title}" is closed. Reopen it first.`;
+}
+
+/** A row's `closed`: present only on rows in a closed tree. */
+export function closedViewOf(
+  projection: Pick<ThreadProjection, "thread">,
+  thread: ProjectedThread,
+): { closed?: ClosedTreeView } {
+  const tree = closedTreeOf(projection, thread);
+  if (tree === undefined) return {};
+  const { outcome, reason, at } = tree.closed;
+  return { closed: { rootId: tree.root.id, outcome, reason, at } };
 }
 
 /** The nearest archived thread strictly above `thread`, as a row's `archivedAncestor` (spec §3). */
@@ -272,6 +323,7 @@ export function chatListItem(
     lifecycle: doc.lifecycle,
     archived: doc.archived,
     ...archivedAncestorOf(projection, thread),
+    ...closedViewOf(projection, thread),
     messageCount: thread.messageCount,
     status: statusOf(projection, thread.id),
     ...withCompletion(projection.runtime(thread.id)),
@@ -351,6 +403,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
     ...withFeature(projection, root),
     ...(root.doc.archived === true ? { archived: true } : {}),
+    ...closedViewOf(projection, root),
   };
 }
 

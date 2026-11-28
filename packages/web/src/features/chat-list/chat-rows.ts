@@ -5,8 +5,8 @@ import { matchesFilter } from "@/features/graph/filter/filter";
 import { formatRelativeTime } from "./relative-time";
 
 /**
- * The Chats page's search params (tracker spec FR-C2, C4): the title search and the Archived
- * toggle. Old links that carry the former root, sort and filter params still load; those are
+ * The Chats page's search params (tracker spec FR-C2, C4): the title search and the Closed &
+ * archived toggle. Old links that carry the former root, sort and filter params still load; those are
  * ignored.
  */
 export interface ChatsSearch {
@@ -31,7 +31,7 @@ export function validateChatsSearch(search: Record<string, unknown>): ChatsSearc
 
 /**
  * The rows Chats lists (FR-C1, C3, C4): the project's graph threads, never the Improve root's
- * drivers; archived threads only behind the Archived toggle; the title search; newest activity
+ * drivers; archived and closed threads only behind the Closed & archived toggle; the title search; newest activity
  * first. A put-away tree (spec §3) shows as its top archived row; the rows under it fold into that
  * row's `foldedCounts`.
  */
@@ -44,14 +44,39 @@ export function chatListRows(
   }: { q: string | undefined; archived: boolean; improveRootId: string | null | undefined },
 ): TrackerRow[] {
   return rows
-    .filter(
-      (row) =>
-        row.rootId !== improveRootId &&
-        row.archived === archived &&
-        row.archivedAncestor === undefined &&
-        matchesFilter(row, { q }),
-    )
+    .filter((row) => isChatsRow(row, { archived, improveRootId }) && matchesFilter(row, { q }))
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
+}
+
+/** The fields {@link isChatsRow} reads, on a Chats row or a thread list item. */
+type ChatsRowFields = Pick<TrackerRow, "rootId" | "archived" | "archivedAncestor">;
+
+/**
+ * Whether Chats lists `row` before the title search (FR-C1, C4): not under the Improve root, and
+ * either open (`archived` false) or the top of a put-away tree in Closed & archived. A closed tree
+ * (`POST /threads/:id/close-tree`) archives its root, so it shows only in Closed & archived. The
+ * page and the Chats nav badge share it, so the badge counts rows the page shows.
+ */
+export function isChatsRow(
+  row: ChatsRowFields,
+  { archived, improveRootId }: { archived: boolean; improveRootId: string | null | undefined },
+): boolean {
+  return (
+    row.rootId !== improveRootId && row.archived === archived && row.archivedAncestor === undefined
+  );
+}
+
+/**
+ * The Chats nav badge (FR-12): the open Chats rows that need the user, the same rows the page lists
+ * with no search.
+ */
+export function chatsNeedsYouCount(
+  rows: readonly (ChatsRowFields & Pick<TrackerRow, "status">)[],
+  improveRootId: string | null | undefined,
+): number {
+  return rows.filter(
+    (row) => row.status.kind === "needs_you" && isChatsRow(row, { archived: false, improveRootId }),
+  ).length;
 }
 
 /**

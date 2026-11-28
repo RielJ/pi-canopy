@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TaskClosedSchema } from "../tasks/task";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { RunSettingsOverridesSchema } from "./run-settings";
 import { TagListSchema, TagSchema } from "./tags";
@@ -66,6 +67,53 @@ export function reopenCount(verdicts: readonly Verdict[] | undefined): number {
   if (verdicts === undefined) return 0;
   return reopenStop(verdicts) === null ? verdicts.length : verdicts.length - 1;
 }
+
+/** How a closed tree ended (`POST /threads/:id/close-tree`): its work finished, or it was given up. */
+export const CLOSE_OUTCOMES = ["done", "abandoned"] as const;
+export const CloseOutcomeSchema = z.enum(CLOSE_OUTCOMES);
+export type CloseOutcome = z.infer<typeof CloseOutcomeSchema>;
+
+/** The most characters a Close reason keeps. */
+export const MAX_CLOSE_REASON_LENGTH = 2000;
+
+/**
+ * What Close changed, so Reopen puts it back exactly. Close freezes a tree: it changes no
+ * lifecycle, fork group or plan, so only these fields need restoring.
+ */
+export const TreeClosedPriorSchema = z.strictObject({
+  /** The root HEAD's `archived` before Close. */
+  rootArchived: z.boolean(),
+  /** A feature's driver before Close; null for a plain root. `autoWake` null: it was absent. */
+  driver: z
+    .strictObject({
+      id: z.string().min(1),
+      archived: z.boolean(),
+      autoWake: z.boolean().nullable(),
+    })
+    .nullable(),
+  /** The tasks the driver or the root had taken, as they were. Empty when Close moved none. */
+  tasks: z.array(
+    z.strictObject({
+      id: z.string().min(1),
+      closed: TaskClosedSchema.nullable(),
+      takenBy: z.string().min(1).nullable(),
+    }),
+  ),
+  /** Threads of the tree (the driver's subtree included) that had `autoStart`. */
+  autoStart: z.array(z.string().min(1)),
+});
+export type TreeClosedPrior = z.infer<typeof TreeClosedPriorSchema>;
+
+/** A closed tree's record on its root HEAD (`POST /threads/:id/close-tree`). */
+export const TreeClosedSchema = z.strictObject({
+  outcome: CloseOutcomeSchema,
+  reason: z.string().trim().min(1).max(MAX_CLOSE_REASON_LENGTH).nullable(),
+  at: z.number(),
+  /** The Close request's `requestId`: its replay returns this close, not a second one. */
+  requestId: z.string().min(1),
+  prior: TreeClosedPriorSchema,
+});
+export type TreeClosed = z.infer<typeof TreeClosedSchema>;
 
 export const ThreadDocSchema = z.object({
   kind: z.enum(["head", "fork", "side_quest"]),
@@ -205,6 +253,11 @@ export const ThreadDocSchema = z.object({
    * starts another round.
    */
   featureDone: z.strictObject({ summary: z.string().min(1), at: z.number() }).optional(),
+  /**
+   * Root HEADs only: the tree is closed (`POST /threads/:id/close-tree`). Nothing in it, nor in a
+   * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
+   */
+  closed: TreeClosedSchema.optional(),
   /** Drivers: the feature root created by their first Launch (FR-I6). Absent before it. */
   featureRootId: z.string().min(1).optional(),
   /** Drivers: Launches since your last message (FR-I7, FR-I10). Absent reads as `0`. */

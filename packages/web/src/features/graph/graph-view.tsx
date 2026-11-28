@@ -47,6 +47,7 @@ import { useRoots } from "@/features/threads/queries";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
+import { TreeRootsContext } from "./canvas/node-menu";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -185,25 +186,27 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
           />
         ) : (
           <CardTasksContext value={cardTasks}>
-            <GraphCanvas
-              // A new root gets a fresh canvas, so it fits the view again.
-              key={graph.key}
-              graph={graph}
-              filter={filter}
-              hiddenRoots={hiddenRoots}
-              onClearFilter={() => setFilter({})}
-              onCreateRoot={createRoot}
-              focus={focus}
-              onClearFocus={() => setSearch({ ...search, focus: undefined })}
-              onOpenThread={(node) =>
-                void navigate({
-                  from: "/p/$projectId",
-                  to: "/p/$projectId/r/$rootId/t/$threadId",
-                  params: { rootId: node.rootId, threadId: node.id },
-                })
-              }
-              threadHref={threadHref}
-            />
+            <TreeRootsContext value={roots.data}>
+              <GraphCanvas
+                // A new root gets a fresh canvas, so it fits the view again.
+                key={graph.key}
+                graph={graph}
+                filter={filter}
+                hiddenRoots={hiddenRoots}
+                onClearFilter={() => setFilter({})}
+                onCreateRoot={createRoot}
+                focus={focus}
+                onClearFocus={() => setSearch({ ...search, focus: undefined })}
+                onOpenThread={(node) =>
+                  void navigate({
+                    from: "/p/$projectId",
+                    to: "/p/$projectId/r/$rootId/t/$threadId",
+                    params: { rootId: node.rootId, threadId: node.id },
+                  })
+                }
+                threadHref={threadHref}
+              />
+            </TreeRootsContext>
           </CardTasksContext>
         )}
       </div>

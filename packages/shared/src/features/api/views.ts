@@ -15,7 +15,11 @@ import {
 import { RunSettingsViewSchema } from "../threads/run-settings";
 import { PlanBranchKeySchema, PlanBranchSchema } from "../threads/plan";
 import { ShortIdSchema } from "../threads/short-id";
-import { FeatureCleanupStateSchema, FeatureMergeStateSchema } from "../threads/thread-doc";
+import {
+  CloseOutcomeSchema,
+  FeatureCleanupStateSchema,
+  FeatureMergeStateSchema,
+} from "../threads/thread-doc";
 import { TagSchema } from "../threads/tags";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
@@ -121,6 +125,19 @@ export type DriverView = z.infer<typeof DriverViewSchema>;
 export const PendingCompletionViewSchema = z.object({ summary: z.string().min(1) });
 export type PendingCompletionView = z.infer<typeof PendingCompletionViewSchema>;
 
+/**
+ * A closed tree (`POST /threads/:id/close-tree`), on every row in it: the root HEAD, its nodes, and a
+ * feature's driver with the driver's subtree. Absent while the tree is open.
+ */
+export const ClosedTreeViewSchema = z.object({
+  /** The closed root HEAD; on a driver's row, its feature root. */
+  rootId: z.string().min(1),
+  outcome: CloseOutcomeSchema,
+  reason: z.string().nullable(),
+  at: z.number(),
+});
+export type ClosedTreeView = z.infer<typeof ClosedTreeViewSchema>;
+
 /** One root in `GET /roots` (W1, FR-1), with summary counts. */
 export const RootSummarySchema = z.object({
   id: z.string(),
@@ -142,6 +159,8 @@ export const RootSummarySchema = z.object({
   feature: FeatureRootViewSchema.optional(),
   /** Present only when the root's HEAD is archived: the tree is put away, off All roots. */
   archived: z.literal(true).optional(),
+  /** Present only when the tree is closed. */
+  closed: ClosedTreeViewSchema.optional(),
 });
 export type RootSummary = z.infer<typeof RootSummarySchema>;
 
@@ -164,6 +183,8 @@ export const ChatListItemSchema = z.object({
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),
   archivedAncestor: ArchivedAncestorSchema.optional(),
+  /** Present only in a closed tree. */
+  closed: ClosedTreeViewSchema.optional(),
   /** User and assistant messages. */
   messageCount: z.int().min(0),
   status: ThreadStatusSchema,
@@ -243,6 +264,13 @@ export const GraphNodeSchema = z.object({
   mode: ThreadModeSchema,
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),
+  /**
+   * Archived itself or under an archived ancestor (spec §3): the subtree is put away. Badges and
+   * counts skip such nodes.
+   */
+  archivedInTree: z.boolean(),
+  /** Present only in a closed tree. */
+  closed: ClosedTreeViewSchema.optional(),
   status: ThreadStatusSchema,
   /** Short model name for the card footer; null when none is configured yet. */
   modelShortName: z.string().nullable(),
@@ -368,6 +396,8 @@ export const TrackerRowSchema = z.object({
   lifecycle: ThreadLifecycleSchema,
   archived: z.boolean(),
   archivedAncestor: ArchivedAncestorSchema.optional(),
+  /** Present only in a closed tree. */
+  closed: ClosedTreeViewSchema.optional(),
   status: ThreadStatusSchema,
   tags: z.array(TagSchema),
   /** Short ids of this thread's dependencies that are not Done, in `dependsOn` order. */

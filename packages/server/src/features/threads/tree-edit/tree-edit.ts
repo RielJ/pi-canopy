@@ -28,6 +28,7 @@ import { settleInTx } from "../lifecycle/lifecycle";
 import type { LifecycleService } from "../lifecycle/lifecycle-service";
 import { ForksDocs, ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
+import { closedTreeMessage, closedTreeOf } from "../views/views";
 import {
   descendantsOf,
   editableNode,
@@ -155,9 +156,12 @@ export function createTreeEdits({
 }): TreeEdits {
   const known = (id: string) => projection.thread(id);
 
+  /** The editor and the node it edits; nothing in a closed tree changes (remove, move, update). */
   function target(editorId: string, ref: string) {
     const editor = treeEditor(projection, editorId);
     if (!editor.ok) return editor;
+    const closed = closedTreeOf(projection, editor.value);
+    if (closed !== undefined) return failed(closedTreeMessage(closed));
     const node = editableNode(projection, editor.value, ref);
     if (!node.ok) return node;
     return { ok: true as const, value: { editor: editor.value, node: node.value } };

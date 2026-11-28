@@ -4,7 +4,8 @@
  * - `sendBlocker` decides, from the projection, whether a send may go to the thread: an active
  *   thread takes it; a draft takes it and is activated by it, unless it is archived or a dependency
  *   is not Done and the send has no `startAnyway` (W5.2); any other lifecycle is refused. A draft
- *   under an archived ancestor is refused too: nothing in an archived tree starts.
+ *   under an archived ancestor is refused too: nothing in an archived tree starts. Nothing in a
+ *   closed tree (`POST /threads/:id/close-tree`) takes a send at all, active threads included.
  * - `activateInTx` flips the row `draft` → `active` in the submitting commit, so the activation and
  *   the input are one atomic write. A retried send with the same `requestId` finds the thread active
  *   and Durable returns the existing submission, so it activates once and runs once.
@@ -15,7 +16,7 @@ import type { Tx } from "@earendil-works/pi-durable";
 import { isBlockingDependency } from "@/features/threads/lifecycle/derive-status";
 import { TREE_ARCHIVED } from "@/features/threads/lifecycle/auto-start";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { isArchivedInTree } from "@/features/threads/views/views";
+import { closedTreeMessage, closedTreeOf, isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 
 export type SendBlocker =
@@ -28,12 +29,23 @@ export function openDependencies(projection: ThreadProjection, thread: Projected
   return thread.doc.dependsOn.filter((id) => isBlockingDependency(projection.thread(id)?.doc));
 }
 
+/** Why nothing may run in `thread` (it is in a closed tree), or null. */
+export function closedBlocker(
+  projection: Pick<ThreadProjection, "thread">,
+  thread: ProjectedThread,
+): { readonly kind: "conflict"; readonly message: string } | null {
+  const closed = closedTreeOf(projection, thread);
+  return closed === undefined ? null : { kind: "conflict", message: closedTreeMessage(closed) };
+}
+
 /** Why a send cannot go to `thread` now, or null when it can (and activates a draft). */
 export function sendBlocker(
   projection: ThreadProjection,
   thread: ProjectedThread,
   startAnyway: boolean,
 ): SendBlocker | null {
+  const closed = closedBlocker(projection, thread);
+  if (closed !== null) return closed;
   const { lifecycle } = thread.doc;
   if (lifecycle === "active") return null;
   if (lifecycle !== "draft") return { kind: "conflict", message: `The thread is ${lifecycle}` };
