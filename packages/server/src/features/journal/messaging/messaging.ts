@@ -151,7 +151,19 @@ export type Messaging = {
   }): Promise<ToolText>;
   /** The user wrote to `threadId`: its open ask, if any, ends now. */
   cancel(threadId: string): Promise<void>;
+  /**
+   * C5b: the user answers `threadId`'s open ask `askId` in the recipient's place. False when that
+   * ask is no longer open (answered, cancelled, or another ask by now).
+   */
+  answerAsUser(input: {
+    readonly threadId: string;
+    readonly askId: string;
+    readonly answer: string;
+  }): Promise<boolean>;
 };
+
+/** The `from` of a signal the user sent: their cancel or their answer. */
+export const FROM_USER = "you";
 
 const USER_RESULT =
   "The user sees your question. Stop here and do not answer it yourself; their reply arrives as the next message.";
@@ -602,7 +614,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         const digest = (await deps.digest?.(key.from)) ?? "";
         return {
           kind: "answered",
-          text: withDigest(`[Answer from ${ref(value.from)}]\n\n${value.text}`, digest),
+          text: withDigest(
+            `[Answer from ${value.from === FROM_USER ? "the user" : ref(value.from)}]\n\n${value.text}`,
+            digest,
+          ),
         };
       }
       // Woken early, or a parent-stage ask (no deadline): only an answer or a cancel ends it.
@@ -691,7 +706,19 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     async cancel(threadId) {
       const open = asks.open(threadId);
       if (open === undefined) return;
-      await deps.signal(open.task, open.key, { kind: "cancelled", from: "you", text: "" });
+      await deps.signal(open.task, open.key, { kind: "cancelled", from: FROM_USER, text: "" });
+    },
+
+    async answerAsUser({ threadId, askId, answer }) {
+      const open = asks.open(threadId);
+      if (open?.askId !== askId) return false;
+      const result = await deps.signal(open.task, open.key, {
+        kind: "answer",
+        from: FROM_USER,
+        text: answer,
+      });
+      // `duplicate`: answered already (a double click), which is what the user wanted.
+      return result === "delivered" || result === "duplicate";
     },
   };
 }

@@ -7,7 +7,11 @@
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
-import { isBlockingDependency, isRetired } from "@/features/threads/lifecycle/derive-status";
+import {
+  isBlockingDependency,
+  isRetired,
+  type OpenAsk,
+} from "@/features/threads/lifecycle/derive-status";
 import { reopenCount } from "@pi-canopy/shared/threads/thread-doc";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
@@ -81,6 +85,11 @@ function goalOf(brief: string | null): string | undefined {
 }
 
 /** Every live thread as a node, with its parent and dependency edges (both ends live). */
+/** The node's open ask between nodes, for the graph (C5b); nothing when none is open. */
+function askOf(open: OpenAsk | null): Pick<GraphNode, "ask"> {
+  return open === null ? {} : { ask: open.view };
+}
+
 export function buildGraph(projection: ThreadProjection, options: GraphOptions): Graph {
   const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
   const ids = new Set(live.map((thread) => thread.id));
@@ -128,6 +137,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       lastActivityAt: thread.lastActivityAt,
       ...(doc.taskId === undefined ? {} : { taskId: doc.taskId }),
       ...(approvals.length === 0 ? {} : { approvals }),
+      ...askOf(projection.runtime(thread.id).openAsk),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

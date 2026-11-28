@@ -3,6 +3,7 @@ import { ThreadModeSchema } from "../threads/thread-fields";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
+import { MESSAGE_TEXT_MAX } from "../journal/messaging";
 import {
   BuildExecutionSchema,
   ModelRefSchema,
@@ -962,6 +963,18 @@ export const DecideApprovalRequestSchema = z.object({
 });
 export type DecideApprovalRequest = z.infer<typeof DecideApprovalRequestSchema>;
 
+/**
+ * POST /threads/:id/ask-answer: the user answers the ask the thread is parked on, in the
+ * recipient's place (C5b). `askId` comes from the graph node's `ask`. An ask that is no longer
+ * open (answered, cancelled, or replaced) is a 409.
+ */
+export const AnswerAskRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  askId: z.string().min(1),
+  answer: z.string().trim().min(1).max(MESSAGE_TEXT_MAX),
+});
+export type AnswerAskRequest = z.infer<typeof AnswerAskRequestSchema>;
+
 /** DELETE /threads/:id. `confirm` must equal the thread title. Hides the subtree (§12.1). */
 export const DeleteThreadRequestSchema = z.object({
   requestId: RequestIdSchema,
@@ -1286,6 +1299,14 @@ export const apiRoutes = {
     path: "/threads/:id/approvals",
     params: ThreadParamsSchema,
     body: DecideApprovalRequestSchema,
+    response: AckResponseSchema,
+  },
+  answerAsk: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/ask-answer",
+    params: ThreadParamsSchema,
+    body: AnswerAskRequestSchema,
     response: AckResponseSchema,
   },
   deleteThread: {

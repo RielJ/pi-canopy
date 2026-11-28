@@ -1,4 +1,5 @@
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
+import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
@@ -14,13 +15,17 @@ export type NeedsYouCause = Extract<ThreadStatus, { kind: "needs_you" }>["cause"
  * The node's one open `ask` to another node (tree workflow C5, C5a); null when none is open. An
  * ask to you ends the turn instead and shows as `needsYou: "ask_user"`.
  */
-export type OpenAsk =
+export type OpenAsk = (
   | {
       readonly to: "parent";
       /** The node the ask went to first, when the timeout handed it to the parent. */
       readonly handedOverFrom: string | null;
     }
-  | { readonly to: "node"; readonly nodeId: string; readonly title: string };
+  | { readonly to: "node"; readonly nodeId: string; readonly title: string }
+) & {
+  /** What the graph node shows, so the user can answer in the recipient's place (C5b). */
+  readonly view: OpenAskView;
+};
 
 /** Where the node's gate is (tree workflow K4, U3); null when no gate runs or waits. */
 export type GateState =

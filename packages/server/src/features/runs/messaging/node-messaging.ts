@@ -22,6 +22,8 @@ import {
   type NodeState,
 } from "@/features/journal/messaging/messaging";
 import type { RouteView } from "@/features/journal/messaging/routing";
+import type { OpenAskKey } from "@/features/journal/messaging/ask-signal";
+import type { OpenAsk as RuntimeOpenAsk } from "@/features/threads/lifecycle/derive-status";
 import type { TakeDigest } from "@/features/journal/digest";
 import type { JournalStore } from "@/features/journal/journal-store";
 import type { PlanStore } from "@/features/plans/plan-store";
@@ -161,4 +163,30 @@ export function rosterOf(view: RouteView, threadId: string): RosterEntry[] {
     .filter((node) => node.id !== threadId)
     .sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id))
     .map((node) => ({ id: node.id, title: node.title, owns: view.ownsOf(node.id) }));
+}
+
+/**
+ * C5b: the open ask as the thread's runtime carries it, for Waiting on B and Waiting on parent.
+ * A parent-stage ask counts as waiting on the parent even when the asker's parent is not `to`
+ * (the guards can route it one level higher).
+ */
+export function runtimeOpenAsk(
+  open: OpenAskKey | undefined,
+  titleOf: (id: string) => string | undefined,
+): RuntimeOpenAsk | null {
+  if (open === undefined) return null;
+  const title = (id: string) => titleOf(id) ?? id;
+  const view = {
+    askId: open.askId,
+    question: open.question,
+    kind: open.kind,
+    toId: open.to,
+    toTitle: title(open.to),
+  };
+  if (open.stage === "node") return { to: "node", nodeId: open.to, title: view.toTitle, view };
+  return {
+    to: "parent",
+    handedOverFrom: open.via === undefined ? null : title(open.via),
+    view,
+  };
 }

@@ -104,8 +104,15 @@ describe("deriveStatus: tree workflow U1", () => {
       since: 42,
     });
   });
+  const askView = {
+    askId: "n1:a",
+    question: "Which names?",
+    kind: "code",
+    toId: "n2",
+    toTitle: "Auth API",
+  } as const;
   it("Waiting on node: a parked ask to another node names it, above Building", () => {
-    const openAsk = { to: "node", nodeId: "n2", title: "Auth API" } as const;
+    const openAsk = { to: "node", nodeId: "n2", title: "Auth API", view: askView } as const;
     expect(status({ mode: "build" }, { run: "active", openAsk })).toEqual({
       kind: "waiting_on_node",
       nodeId: "n2",
@@ -113,11 +120,11 @@ describe("deriveStatus: tree workflow U1", () => {
     });
   });
   it("Waiting on parent: a parked ask to the parent", () => {
-    const openAsk = { to: "parent", handedOverFrom: null } as const;
+    const openAsk = { to: "parent", handedOverFrom: null, view: askView } as const;
     expect(status({}, { run: "active", openAsk })).toEqual({ kind: "waiting_on_parent" });
   });
   it("Waiting on parent: names the node a timed-out ask was handed over from", () => {
-    const openAsk = { to: "parent", handedOverFrom: "Auth API" } as const;
+    const openAsk = { to: "parent", handedOverFrom: "Auth API", view: askView } as const;
     expect(status({}, { openAsk })).toEqual({
       kind: "waiting_on_parent",
       handedOverFrom: "Auth API",

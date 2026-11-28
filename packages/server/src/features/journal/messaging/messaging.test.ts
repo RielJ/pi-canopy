@@ -256,6 +256,34 @@ describe("ask and reply between two nodes", () => {
     ]);
   }, 20_000);
 
+  it("lets the user answer an open ask in the node's place (C5b)", async () => {
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role === "user" && text === "start") {
+        return callTools(
+          toolCall("ask", { to: "parent", kind: "code", question: "Which token names?" }, "ask-1"),
+        );
+      }
+      // The parent is busy and does not reply.
+      return answer("later");
+    });
+    tree = t;
+    const childId = String(t.child.id);
+    const askId = `${childId}:ask-1`;
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await t.asks.waitFor(askId, 5000))?.from).toBe(childId);
+    expect(await t.messaging.answerAsUser({ threadId: childId, askId: "other", answer: "x" })).toBe(
+      false,
+    );
+    expect(
+      await t.messaging.answerAsUser({ threadId: childId, askId, answer: "Use --color-*." }),
+    ).toBe(true);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual(["[Answer from the user]\n\nUse --color-*."]);
+    expect(t.asks.all()).toEqual([]);
+  }, 20_000);
+
   it("hands a timed-out ask to the parent, and the late answer arrives as a message", async () => {
     let docs = "";
     const t = await openTree((request) => {

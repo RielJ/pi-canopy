@@ -97,6 +97,7 @@ import {
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
 import { registerApprovalRoute } from "./approvals/approval-route";
+import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
@@ -114,13 +115,14 @@ import {
   createNodeMessaging,
   rosterOf,
   routeViewOf,
+  runtimeOpenAsk,
   slotHoldingRuns,
 } from "./messaging/node-messaging";
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
 /** C5b: the only extension a Done node's reply fork selects. */
-export const REPLY_EXTENSION = "canopy-reply";
+const REPLY_EXTENSION = "canopy-reply";
 
 /** Spend cap for a discuss run (spec §6.9). */
 export const DISCUSS_MAX_TURNS = 30;
@@ -586,7 +588,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       askTracker = asks;
       // Waiting on B: a parked asker's runtime changes with its ask.
       asks.subscribe((threadId) => projection.runtimeChanged(threadId));
-      messaging = createNodeMessaging({
+      const nodeMessaging = createNodeMessaging({
         harness,
         projection,
         plans: () => options.threads.plans?.(),
@@ -606,12 +608,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         ),
         context,
       });
+      messaging = nodeMessaging;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
         const run = {
           ...runTracker.runtime(threadId),
           approvals: approvals.approvals(threadId),
           gate: gateProgress.get(threadId),
+          openAsk: runtimeOpenAsk(asks.open(threadId), (id) => projection.thread(id)?.doc.title),
         };
         const build = builds?.runtime(threadId);
         if (build === undefined) return run;
@@ -697,6 +701,15 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (result.kind === "accepted") await messaging?.cancel(threadId);
         return result;
       };
+      registerAskAnswerRoute({
+        api,
+        isLive: (id) => {
+          const thread = projection.thread(id);
+          return thread !== undefined && thread.doc.deletedAt === undefined;
+        },
+        messaging: () => nodeMessaging,
+        invalid: badRequest,
+      });
       registerApprovalRoute({
         api,
         harness,

@@ -88,3 +88,17 @@ export function askerOf(askId: string): string | undefined {
   const at = askId.indexOf(":");
   return at <= 0 ? undefined : askId.slice(0, at);
 }
+
+/**
+ * C5b: the ask a node is parked on, as its graph node carries it. The user can answer it in the
+ * recipient's place (`POST /threads/:id/ask-answer`).
+ */
+export const OpenAskViewSchema = z.object({
+  askId: z.string().min(1),
+  question: z.string(),
+  kind: AskKindSchema,
+  /** The node that answers now. */
+  toId: z.string().min(1),
+  toTitle: z.string(),
+});
+export type OpenAskView = z.infer<typeof OpenAskViewSchema>;

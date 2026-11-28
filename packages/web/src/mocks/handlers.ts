@@ -42,6 +42,8 @@ import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
+import { askHandlers, withAsks, type AskAnswerCall } from "./ask-mock";
+import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
@@ -102,6 +104,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   threads?: ChatListItem[];
   /** Tool calls waiting for approval, by thread id; each thread's graph node lists them. */
   approvals?: Record<string, PendingApproval[]>;
+  /** The open ask between nodes of each parked thread, by thread id (C5b). */
+  asks?: Record<string, OpenAskView>;
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
   /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
@@ -219,6 +223,10 @@ export interface MockApi {
       approvalCalls: ApprovalCall[];
       /** Tool calls waiting for approval, by thread id; the graph carries them on each node. */
       approvals: Map<string, PendingApproval[]>;
+      /** Every valid `POST /api/threads/:id/ask-answer`, in order. */
+      askCalls: AskAnswerCall[];
+      /** Open asks between nodes, by asking thread id; the graph carries them on each node. */
+      asks: Map<string, OpenAskView>;
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -298,6 +306,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     outsideReads: [],
     approvalCalls: [],
     approvals: new Map(Object.entries(options.approvals ?? {})),
+    askCalls: [],
+    asks: new Map(Object.entries(options.asks ?? {})),
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -336,7 +346,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   /** The `reset` patch for one graph topic key; a project topic keeps only its roots' nodes. */
   const graphPatchFor = (topic: string): GraphPatchMessage => {
     const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
-    const patch = withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals);
+    const patch = withAsks(
+      withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+      state.asks,
+    );
     const projectId = projectOfTopic(topic);
     if (projectId === undefined) return patch;
     const nodes = (patch.upsertNodes ?? []).filter((n) => inProject(projectId, n.rootId));
@@ -349,7 +362,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
    * resets each all-roots or project topic, which hold the same node (the Improve badge reads it).
    */
   const pushRootGraph = (rootId: string) => {
-    const patch = withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals);
+    const patch = withAsks(
+      withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals),
+      state.asks,
+    );
     state.sockets.forEach((socket) => {
       socket.send(patch);
       socket.graphTopics.forEach((topic) => {
@@ -898,6 +914,16 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       approvals: state.approvals,
       wait,
       onDecided: (threadId) => {
+        const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
+        if (rootId !== undefined) pushRootGraph(rootId);
+      },
+    }),
+    // An answer box on an open ask between nodes (C5b).
+    ...askHandlers({
+      calls: state.askCalls,
+      asks: state.asks,
+      wait,
+      onAnswered: (threadId) => {
         const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
         if (rootId !== undefined) pushRootGraph(rootId);
       },

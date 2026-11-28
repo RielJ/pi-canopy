@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RouteView } from "@/features/journal/messaging/routing";
-import { rosterOf, slotHoldingRuns } from "./node-messaging";
+import { rosterOf, runtimeOpenAsk, slotHoldingRuns } from "./node-messaging";
 
 describe("slotHoldingRuns (tree workflow C5a)", () => {
   it("leaves runs parked on an ask out of the build-slot count", () => {
@@ -28,5 +28,51 @@ describe("rosterOf (tree workflow C5a)", () => {
       { id: "9", title: "Docs", owns: ["docs/"] },
     ]);
     expect(rosterOf(view, "missing")).toEqual([]);
+  });
+});
+
+describe("runtimeOpenAsk (tree workflow C5b)", () => {
+  const titles = new Map([
+    ["3", "Theme"],
+    ["9", "Docs"],
+  ]);
+  const titleOf = (id: string) => titles.get(id);
+  const key = { askId: "12:a", from: "12", kind: "code", question: "Which names?" } as const;
+  const view = (toId: string, toTitle: string) => ({
+    askId: "12:a",
+    question: "Which names?",
+    kind: "code",
+    toId,
+    toTitle,
+  });
+
+  it("names the node a node-stage ask waits on", () => {
+    expect(runtimeOpenAsk({ ...key, to: "9", stage: "node" }, titleOf)).toEqual({
+      to: "node",
+      nodeId: "9",
+      title: "Docs",
+      view: view("9", "Docs"),
+    });
+  });
+  it("reads a parent-stage ask as waiting on the parent, naming who it was handed over from", () => {
+    expect(runtimeOpenAsk({ ...key, to: "3", stage: "parent" }, titleOf)).toEqual({
+      to: "parent",
+      handedOverFrom: null,
+      view: view("3", "Theme"),
+    });
+    expect(runtimeOpenAsk({ ...key, to: "3", stage: "parent", via: "9" }, titleOf)).toEqual({
+      to: "parent",
+      handedOverFrom: "Docs",
+      view: view("3", "Theme"),
+    });
+  });
+  it("is null with no open ask, and falls back to the id for an unknown node", () => {
+    expect(runtimeOpenAsk(undefined, titleOf)).toBeNull();
+    expect(runtimeOpenAsk({ ...key, to: "77", stage: "node" }, titleOf)).toEqual({
+      to: "node",
+      nodeId: "77",
+      title: "77",
+      view: view("77", "77"),
+    });
   });
 });
