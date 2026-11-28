@@ -11,8 +11,8 @@
  * Callers (environment set by the pi subagents extension):
  * - `PI_TEST_RUNNER=1`: a `request_test` run by the coordinator. Never limited.
  * - `PI_SUBAGENT_DEPTH` above 0: a subagent. Limited.
- * - `PI_CANOPY_BUILD=1`: a pi-canopy build thread's bash (`runs/build-tools.ts`). Limited, and
- *   told nothing about `request_test`, which build threads don't have.
+ * - `PI_CANOPY_BUILD=1`: a pi-canopy build thread's bash (`runs/build-tools.ts`). It has no
+ *   coordinator, so it is the only one that can check its branch: it runs like a person.
  * - Neither: a person or the top-level agent. Runs, with a one-line note on a full run.
  */
 import type { Reporter, TestSpecification, Vitest } from "vitest/node";
@@ -36,29 +36,22 @@ export function callerOf(env: NodeJS.ProcessEnv): Caller {
 
 export function scopeVerdict({ caller, files }: { caller: Caller; files: number }): ScopeVerdict {
   if (caller === "coordinator" || files <= SUBAGENT_FILE_LIMIT) return { kind: "run" };
-  if (caller === "person") {
+  if (caller === "person" || caller === "build") {
     return {
       kind: "note",
       message: `note: full run of ${files} test files. Subagents are stopped above ${SUBAGENT_FILE_LIMIT} (scripts/vitest-scope-guard.ts).`,
     };
   }
-  const who = caller === "build" ? "a pi-canopy build thread" : "a subagent";
-  const fullSuite =
-    caller === "build"
-      ? ["The full suite runs when the user merges your build; do not run it yourself."]
-      : [
-          "The full suite runs once per merge batch, through the coordinator:",
-          '  request_test({"test": "just ci"})',
-        ];
   return {
     kind: "block",
     message: [
-      `Stopped: this run collects ${files} test files; ${who} may run at most ${SUBAGENT_FILE_LIMIT}.`,
+      `Stopped: this run collects ${files} test files; a subagent may run at most ${SUBAGENT_FILE_LIMIT}.`,
       "Run the tests for what you changed:",
       "  pnpm exec vitest run <path/to/changed.test.ts> ...",
       "  pnpm exec vitest run <your feature folder>",
       "  pnpm exec vitest related --run <changed source files>   (if it picks few files)",
-      ...fullSuite,
+      "The full suite runs once per merge batch, through the coordinator:",
+      '  request_test({"test": "just ci"})',
     ].join("\n"),
   };
 }

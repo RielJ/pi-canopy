@@ -5,13 +5,15 @@
  *   here from its parts so `bash` gets a `prepare`), plus `ask_user`. They act in the conversation's
  *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
  * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
- * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a refused `git push`, a write
- *   outside the worktree, or another §11.2 command never executes. Hooks of an extension apply only
- *   where it is selected (`agentHooks`, pi-durable `dist/harness/agent.js:188-197`).
+ * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a `git push` never executes,
+ *   and a write outside the worktree or another §11.2 command waits for the user's approval
+ *   (`approvals/approval-gate.ts`). Hooks of an extension apply only where it is selected
+ *   (`agentHooks`, pi-durable `dist/harness/agent.js:188-197`).
  * - `bash` `prepare` gives the shell the scrubbed environment (`inheritEnv: false`, so no server
  *   secret leaks) and puts `noPushGitEnv` last in the command's environment, with the worktree's
  *   remotes read at each call, so git itself refuses any push that gets past the text check. It runs
- *   the command check again first; a throw there fails the call before the shell starts.
+ *   the command check again first; a block there fails the call before the shell starts (an ask
+ *   passed the gate already).
  *
  * The extension is installed but not selected by default (`HarnessContribution.optionalExtensions`);
  * a build launch selects it on the thread's conversation in place of the `canopy` extension.
@@ -36,6 +38,7 @@ import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
+import { approvalGate } from "./approvals/approval-gate";
 import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
@@ -86,7 +89,7 @@ export function createBuildExtension({
       // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
       execution.inheritEnv = false;
       // PI_CANOPY_BUILD tells the repo's own tooling that an agent runs this shell (pi-canopy's
-      // vitest scope guard limits test runs on it).
+      // vitest scope guard lets it run the full suite, as it has no test coordinator).
       execution.env = {
         ...scrubbedEnv(),
         ...execution.env,
@@ -107,7 +110,19 @@ export function createBuildExtension({
             args: call.arguments,
             target: await buildGuardTarget(api, api.conversationId, context),
           });
-          return decision.kind === "blocked" ? { block: decision.reason } : undefined;
+          if (decision.kind === "allowed") return undefined;
+          if (decision.kind === "blocked") return { block: decision.reason };
+          const subject = call.name === "bash" ? call.arguments.command : call.arguments.path;
+          return approvalGate(
+            api,
+            {
+              callId: call.id,
+              tool: call.name,
+              reason: decision.reason,
+              detail: typeof subject === "string" ? subject : "",
+            },
+            context,
+          );
         },
       }),
     ],

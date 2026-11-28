@@ -78,6 +78,22 @@ const GALLERY: {
   },
   discussing: { id: "9f2c1d84", title: "Outline the tutorial", status: { kind: "discussing" } },
   splitting: { id: "5e8b3a17", title: "Plan the API reference", status: { kind: "splitting" } },
+  checking: { id: "ab31c7e0", title: "Add the API examples", status: { kind: "checking" } },
+  checks_queued: {
+    id: "ce5f0b28",
+    title: "Lint the snippets",
+    status: { kind: "checks_queued", since: Date.now() - 95_000 },
+  },
+  waiting_on_node: {
+    id: "fa0d6e13",
+    title: "Document the auth flow",
+    status: { kind: "waiting_on_node", nodeId: "b6a07e39", title: "Port the examples" },
+  },
+  waiting_on_parent: {
+    id: "da82e4c1",
+    title: "Write the quickstart",
+    status: { kind: "waiting_on_parent", handedOverFrom: "Port the examples" },
+  },
   merged: { id: "1c4d8e2a", title: "Ship the docs site", status: { kind: "merged" } },
   queued: {
     id: "4a7d90c5",

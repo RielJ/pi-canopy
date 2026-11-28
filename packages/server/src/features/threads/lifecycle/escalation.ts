@@ -22,6 +22,12 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 
+/** Request-id prefix of a child's question reaching its parent (tree metrics read it). */
+export const CHILD_QUESTION_REQUEST_PREFIX = "child-question:";
+
+/** Request-id prefix of a parent's answer reaching the child (tree metrics read it). */
+export const PARENT_ANSWER_REQUEST_PREFIX = "parent-answer:";
+
 type ToolApi = Pick<ToolExecutionApi, "commit" | "conversation">;
 
 /** Posts a `for: "parent"` question on the asking node's parent; does nothing otherwise. */
@@ -84,7 +90,7 @@ export function createEscalation({
         await conversation.submit(tx, {
           type: "input",
           content,
-          requestId: `child-question:${node.id}:${callId}`,
+          requestId: `${CHILD_QUESTION_REQUEST_PREFIX}${node.id}:${callId}`,
           entry: {
             kind: CHILD_QUESTION_ENTRY_KIND,
             data: {
@@ -113,7 +119,7 @@ export function createEscalation({
         await conversation.submit(tx, {
           type: "input",
           content: `[Answer from your parent "${parent.doc.title}"]\n\n${answer}`,
-          requestId: `parent-answer:${childId}:${callId}`,
+          requestId: `${PARENT_ANSWER_REQUEST_PREFIX}${childId}:${callId}`,
           entry: {
             kind: PARENT_ANSWER_ENTRY_KIND,
             data: {

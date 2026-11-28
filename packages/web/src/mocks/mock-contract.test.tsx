@@ -39,6 +39,7 @@ describe("the mock's handler list", () => {
     const keys = new Set(handlers.filter(isMockRouteHandler).map(keyOf));
     const missing = routes.filter((route) => !keys.has(route.key)).map((route) => route.name);
     // listEntries: mock threads send whole transcripts as their view, so nothing pages older entries.
+    // treeMetrics: no web page reads it yet.
     expect(missing).toEqual([
       "graph",
       "compact",
@@ -47,6 +48,7 @@ describe("the mock's handler list", () => {
       "listEntries",
       "next",
       "listPlans",
+      "treeMetrics",
     ]);
   });
 });

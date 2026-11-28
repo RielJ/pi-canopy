@@ -40,6 +40,8 @@ import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
+import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import { approvalHandlers, withApprovals, type ApprovalCall } from "./approval-mock";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
@@ -98,6 +100,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   oneTimeTokens?: string[];
   roots?: RootSummary[];
   threads?: ChatListItem[];
+  /** Tool calls waiting for approval, by thread id; each thread's graph node lists them. */
+  approvals?: Record<string, PendingApproval[]>;
   /** Artificial latency in ms, so dev shows loading states. */
   latencyMs?: number;
   /** Wire `thread.value` per thread id, sent on subscribe (see `@/mocks/thread-fixtures`). */
@@ -211,6 +215,10 @@ export interface MockApi {
       retries: { threadId: string; requestId: string }[];
       /** Every valid `POST /api/threads/:id/outside-reads`, in order. */
       outsideReads: OutsideReadCall[];
+      /** Every valid `POST /api/threads/:id/approvals`, in order. */
+      approvalCalls: ApprovalCall[];
+      /** Tool calls waiting for approval, by thread id; the graph carries them on each node. */
+      approvals: Map<string, PendingApproval[]>;
       /** Build sends waiting in the queue, by thread id (see `./build-queue-mock`). */
       queuedBuilds: Map<string, QueuedSend>;
       /** When true, `POST /api/threads/:id/messages` answers 500 (after recording the request). */
@@ -288,6 +296,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     starts: [],
     retries: [],
     outsideReads: [],
+    approvalCalls: [],
+    approvals: new Map(Object.entries(options.approvals ?? {})),
     queuedBuilds: new Map(),
     failSends: false,
     patches: [],
@@ -326,7 +336,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
   /** The `reset` patch for one graph topic key; a project topic keeps only its roots' nodes. */
   const graphPatchFor = (topic: string): GraphPatchMessage => {
     const rootId = topic === ALL_ROOTS || topic.startsWith(PROJECT_TOPIC) ? undefined : topic;
-    const patch = mockGraphPatch(rootId, Date.now(), state.threads);
+    const patch = withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals);
     const projectId = projectOfTopic(topic);
     if (projectId === undefined) return patch;
     const nodes = (patch.upsertNodes ?? []).filter((n) => inProject(projectId, n.rootId));
@@ -339,7 +349,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
    * resets each all-roots or project topic, which hold the same node (the Improve badge reads it).
    */
   const pushRootGraph = (rootId: string) => {
-    const patch = mockGraphPatch(rootId, Date.now(), state.threads);
+    const patch = withApprovals(mockGraphPatch(rootId, Date.now(), state.threads), state.approvals);
     state.sockets.forEach((socket) => {
       socket.send(patch);
       socket.graphTopics.forEach((topic) => {
@@ -881,6 +891,16 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       wait,
       broadcast: (threadId, frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+    }),
+    // Approve or Deny on a tool call waiting for approval.
+    ...approvalHandlers({
+      calls: state.approvalCalls,
+      approvals: state.approvals,
+      wait,
+      onDecided: (threadId) => {
+        const rootId = state.threads.find((t) => t.id === threadId)?.rootId;
+        if (rootId !== undefined) pushRootGraph(rootId);
+      },
     }),
     // One project list: `projectsHandlers` lists and patches it, `settingsHandlers` adds and removes.
     ...projectsHandlers({

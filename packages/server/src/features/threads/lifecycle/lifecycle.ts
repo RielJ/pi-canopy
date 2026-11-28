@@ -31,7 +31,7 @@ import {
   type ToolRegistration,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
+import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
@@ -39,6 +39,7 @@ import {
   ROLL_UP_ENTRY_KIND,
   SYNTHESIS_ENTRY_KIND,
   type SynthesisEntryData,
+  TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
@@ -50,6 +51,13 @@ import {
   SplitJobs,
   ThreadDocs,
 } from "../thread-docs";
+import { type FinishedNode, TREE_DONE_NOTE, treeDoneRequestId, treeDoneText } from "./tree-done";
+
+/** Request-id prefix of a settled fork group's synthesis input (tree metrics read it). */
+export const SYNTHESIS_REQUEST_PREFIX = "synth:";
+
+/** Request-id prefix of a sub-head's roll-up reaching its parent (tree metrics read it). */
+export const ROLL_UP_REQUEST_PREFIX = "roll-up:";
 
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {
@@ -68,6 +76,8 @@ export type LifecycleDeps = {
   readonly writeSummaryTool: ToolRegistration;
   /** The `roll_up` tool, offered to a HEAD-led sub-head when its children settle (FR-L2). */
   readonly rollUpTool?: ToolRegistration;
+  /** Every thread below root `rootId`, without the root (thread-structure FR-L6). */
+  readonly treeOf: (rootId: string) => readonly KnownThread[];
   readonly now: number;
 };
 
@@ -103,7 +113,9 @@ function completionPrompt(known: Known, row: ThreadDoc): string {
  * `n > 0` the settle after the n-th Reopen (W10.5). One id per round keeps each settle to one input.
  */
 export function synthesisRequestId(groupId: string, round = 0): string {
-  return round === 0 ? `synth:${groupId}` : `synth:${groupId}:${round}`;
+  return round === 0
+    ? `${SYNTHESIS_REQUEST_PREFIX}${groupId}`
+    : `${SYNTHESIS_REQUEST_PREFIX}${groupId}:${round}`;
 }
 
 /**
@@ -289,6 +301,8 @@ export async function settleInTx(
     readonly known: Known;
     readonly now: number;
     readonly rollUpTool?: ToolRegistration;
+    /** A paragraph after the synthesis, for the HEAD when its tree finished (FR-L6). */
+    readonly note?: string;
   },
 ): Promise<boolean> {
   const forks = await tx.doc(ForksDocs, input.parent.id);
@@ -316,9 +330,12 @@ export async function settleInTx(
   const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []), {
     withIds: headLed,
   });
+  const tail = [subHead ? ROLL_UP_HINT : undefined, input.note].filter(
+    (part) => part !== undefined,
+  );
   await input.parent.submit(tx, {
     type: "input",
-    content: subHead ? `${synthesis}\n\n${ROLL_UP_HINT}` : synthesis,
+    content: [synthesis, ...tail].join("\n\n"),
     requestId: synthesisRequestId(group.id, group.round),
     entry: { kind: SYNTHESIS_ENTRY_KIND, data: { groupId: group.id } satisfies SynthesisEntryData },
   } satisfies SubmissionDraft);
@@ -533,23 +550,86 @@ export type LifecycleOutcome =
   | { readonly kind: "unchanged" }
   | { readonly kind: "conflict"; readonly message: string };
 
-type BranchWrite = {
+export type BranchWrite = {
   readonly threadId: string;
   /** The parent of the branch's fork group; undefined when the branch has no group. */
   readonly parent: ParentHandle | undefined;
   readonly deps: LifecycleDeps;
 };
 
-/** Settle the branch's group after `row` changed in this commit. */
+/**
+ * Thread-structure FR-L6: every node below HEAD-led root `rootId`, read in the commit, once all of
+ * them have settled. Undefined while one is still open, and outside a HEAD-led feature.
+ */
+async function finishedTree(
+  tx: Tx,
+  deps: LifecycleDeps,
+  rootId: string,
+): Promise<FinishedNode[] | undefined> {
+  const root = await readRow(tx, deps.known, rootId);
+  if (root === undefined || root.deletedAt !== undefined || !isHeadLed(root)) return undefined;
+  const nodes: FinishedNode[] = [];
+  for (const { id } of deps.treeOf(rootId)) {
+    const row = await readRow(tx, deps.known, id);
+    if (row === undefined || row.deletedAt !== undefined) continue;
+    if (!isSettledLifecycle(row.lifecycle)) return undefined;
+    nodes.push({ id, row });
+  }
+  return nodes.length === 0 ? undefined : nodes;
+}
+
+/** The HEAD's own fork group settles with `row`: its synthesis carries the tree-done note. */
+function settlesIntoRoot(row: ThreadDoc): boolean {
+  return row.forkGroupId !== null && row.parentId === row.rootId;
+}
+
+/**
+ * Settle the branch's group after `row` changed in this commit. When `row` was the last open node
+ * of a HEAD-led tree and its group is the HEAD's own, the HEAD's synthesis says so (FR-L6).
+ * Otherwise `treeDoneInTx` tells the HEAD in a commit of its own: Durable refuses a second
+ * submit after this commit's table writes.
+ */
 async function settleAfter(tx: Tx, input: BranchWrite, row: ThreadDoc): Promise<boolean> {
   if (row.forkGroupId === null || input.parent === undefined) return false;
+  const treeDone = settlesIntoRoot(row) && (await finishedTree(tx, input.deps, row.rootId));
   return settleInTx(tx, {
     parent: input.parent,
     groupId: row.forkGroupId,
     known: input.deps.known,
     now: input.deps.now,
     rollUpTool: input.deps.rollUpTool,
+    ...(treeDone ? { note: TREE_DONE_NOTE } : {}),
   });
+}
+
+/**
+ * Thread-structure FR-L6: after `threadId` finished in an earlier commit, tell `root` (its HEAD)
+ * that every node of the tree is finished, unless `settleAfter` already said so in the HEAD's
+ * synthesis. Sends nothing while a node is open. Idempotent per finish (`treeDoneRequestId`).
+ */
+export async function treeDoneInTx(
+  tx: Tx,
+  input: { readonly threadId: string; readonly root: ParentHandle; readonly deps: LifecycleDeps },
+): Promise<boolean> {
+  const row = await readRow(tx, input.deps.known, input.threadId);
+  if (row === undefined || settlesIntoRoot(row)) return false;
+  const tree = await finishedTree(tx, input.deps, row.rootId);
+  const last = tree?.find(({ id }) => id === input.threadId);
+  if (tree === undefined || last === undefined) return false;
+  await input.root.submit(tx, {
+    type: "input",
+    content: treeDoneText(tree, last),
+    requestId: treeDoneRequestId(last),
+    entry: {
+      kind: TREE_DONE_ENTRY_KIND,
+      data: {
+        fromThreadId: last.id,
+        title: last.row.title,
+        summary: last.row.summary ?? "",
+      } satisfies PulledSummaryEntryData,
+    },
+  } satisfies SubmissionDraft);
+  return true;
 }
 
 /**
@@ -634,7 +714,7 @@ export async function rollUpInTx(
   await input.parent.submit(tx, {
     type: "input",
     content: `[Roll-up] ${row.title} is done. Its summary:\n\n${input.summary}`,
-    requestId: `roll-up:${input.threadId}:${input.deps.now}`,
+    requestId: `${ROLL_UP_REQUEST_PREFIX}${input.threadId}:${input.deps.now}`,
     entry: {
       kind: ROLL_UP_ENTRY_KIND,
       data: {
@@ -758,4 +838,60 @@ export async function cancelGroupInTx(
   group.state = "cancelled";
   const splitWriterId = await stopSplit(tx, { parentThreadId: input.parentThreadId, group });
   return { kind: "changed", dropped, splitWriterId };
+}
+
+/**
+ * Tree edits' `remove_node`: drop `threadId` and every node below it that has not settled, in one
+ * commit. The target keeps `reason`; the nodes below it get `Removed with "<title>": <reason>`.
+ * Every removed node's open fork group is cancelled with no synthesis, so no removed node gets a
+ * turn; only the target's own group settles, as a drop does. Returns the dropped ids and the
+ * stopped splits' writers, whose runs the caller aborts. Done nodes below it stay Done.
+ */
+export async function removeSubtreeInTx(
+  tx: Tx,
+  input: BranchWrite & {
+    readonly reason: string;
+    /** The unsettled nodes below the target, parents first. */
+    readonly below: readonly string[];
+  },
+): Promise<
+  | { readonly kind: "changed"; readonly dropped: readonly string[]; readonly writers: string[] }
+  | { readonly kind: "conflict"; readonly message: string }
+> {
+  const known = input.deps.known;
+  const target = await readRow(tx, known, input.threadId);
+  if (target === undefined || target.deletedAt !== undefined) {
+    return { kind: "conflict", message: "No such thread" };
+  }
+  if (target.lifecycle === "completed") {
+    return { kind: "conflict", message: "A completed branch cannot be dropped" };
+  }
+  const inherited = `Removed with "${target.title}": ${input.reason}`;
+  const dropped: string[] = [];
+  const writers: string[] = [];
+  for (const id of [input.threadId, ...input.below]) {
+    const thread = known(id);
+    const row = await readRow(tx, known, id);
+    if (thread === undefined || row === undefined || row.deletedAt !== undefined) continue;
+    const forks = await tx.doc(ForksDocs, thread.conversationId);
+    for (const group of forks.groups) {
+      if (group.state !== "open") continue;
+      group.state = "cancelled";
+      const writer = await stopSplit(tx, { parentThreadId: id, group });
+      if (writer !== null) writers.push(writer);
+    }
+    if (isSettledLifecycle(row.lifecycle)) continue;
+    row.lifecycle = "dropped";
+    row.dropReason = id === input.threadId ? input.reason : inherited;
+    await taskFollowsThreadInTx(tx, {
+      threadId: id,
+      taskId: row.taskId,
+      event: "dropped",
+      now: input.deps.now,
+    });
+    await endCompletion(tx, thread);
+    dropped.push(id);
+  }
+  await settleAfter(tx, input, target);
+  return { kind: "changed", dropped, writers };
 }

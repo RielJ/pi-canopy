@@ -1,4 +1,5 @@
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
+import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
   THREAD_STATUS_PRECEDENCE,
@@ -8,6 +9,23 @@ import {
 
 /** Why a thread needs the user (§12.3, §12.4), taken from the status schema so it cannot drift. */
 export type NeedsYouCause = Extract<ThreadStatus, { kind: "needs_you" }>["cause"];
+
+/**
+ * The node's one open `ask` to another node (tree workflow C5, C5a); null when none is open. An
+ * ask to you ends the turn instead and shows as `needsYou: "ask_user"`.
+ */
+export type OpenAsk =
+  | {
+      readonly to: "parent";
+      /** The node the ask went to first, when the timeout handed it to the parent. */
+      readonly handedOverFrom: string | null;
+    }
+  | { readonly to: "node"; readonly nodeId: string; readonly title: string };
+
+/** Where the node's gate is (tree workflow K4, U3); null when no gate runs or waits. */
+export type GateState =
+  | { readonly state: "queued"; readonly since: number }
+  | { readonly state: "checking" };
 
 /** Run state the graph documents do not hold. M1.6 (runs) and M4 (build queue) supply it. */
 export type ThreadRuntime = {
@@ -29,6 +47,10 @@ export type ThreadRuntime = {
   readonly behindDep: boolean;
   /** The build message waiting in the queue (W7.2); null when no build waits. */
   readonly queuedMessage: QueuedMessage | null;
+  /** Tool calls parked until the user approves them; the run waits on them. */
+  readonly approvals: readonly PendingApproval[];
+  readonly openAsk: OpenAsk | null;
+  readonly gate: GateState | null;
 };
 
 /** Runtime of a thread with no run history: what every thread reports until M1.6 fills the seam in. */
@@ -41,6 +63,9 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   needsYou: null,
   behindDep: false,
   queuedMessage: null,
+  approvals: [],
+  openAsk: null,
+  gate: null,
 };
 
 /** Settled and total branches of a fork group (FR-6, FR-8); `splitting`: a split runs on it (W10.4). */
@@ -55,6 +80,11 @@ export type ThreadGraph = {
   thread(id: string): ThreadDoc | undefined;
   /** The thread's open fork group (FR-7: at most one), or null. M1 has no fork groups. */
   openForkGroup(threadId: string): ForkGroupProgress | null;
+  /**
+   * Settled and total of every descendant (children of all its groups, recursively), so a Done
+   * sub-head whose Build child is Done but has live children still waits (tree workflow U1).
+   */
+  descendantProgress(threadId: string): { readonly settled: number; readonly total: number };
 };
 
 /** A thread as the projection holds it: `ThreadDoc` carries no id, and fork groups are looked up by id. */
@@ -88,6 +118,17 @@ export function isBlockingDependency(dep: ThreadDoc | undefined): boolean {
 }
 
 /**
+ * Tree workflow U1: a Done discuss sub-head with a live descendant is not finished, so it shows
+ * `waiting` with every descendant counted. Null for any other thread.
+ */
+function liveSubtree({ id, thread, graph }: StatusInput): StatusOf<"waiting"> | null {
+  if (thread.lifecycle !== "completed" || thread.kind === "head" || thread.mode !== "discuss")
+    return null;
+  const { settled, total } = graph.descendantProgress(id);
+  return settled < total ? { kind: "waiting", settled, total } : null;
+}
+
+/**
  * One condition per status. The mapped type makes the compiler demand a rule for every status kind;
  * `deriveStatus` walks them in `THREAD_STATUS_PRECEDENCE` order, so this object's key order does not
  * matter and the precedence has one source.
@@ -97,18 +138,39 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   dropped: ({ thread }) => (thread.lifecycle === "dropped" ? { kind: "dropped" } : null),
   // A Done feature node whose integration into the feature branch conflicts is not finished for the
   // user: it falls through to Needs you (FR-M2). Only feature-merge sets this cause on a Done node.
-  // So does one whose parent stopped reopening it (thread-structure FR-R1, FR-R2).
-  done: ({ thread, runtime }) =>
-    thread.lifecycle === "completed" &&
-    runtime.needsYou !== "merge_conflict" &&
-    reopenStop(thread.verdicts) === null
+  // So does one whose parent stopped reopening it (thread-structure FR-R1, FR-R2). A Done sub-head
+  // with a live descendant falls through to Waiting (tree workflow U1).
+  done: (input) =>
+    input.thread.lifecycle === "completed" &&
+    input.runtime.needsYou !== "merge_conflict" &&
+    reopenStop(input.thread.verdicts) === null &&
+    liveSubtree(input) === null
       ? { kind: "done" }
       : null,
   completing: ({ runtime }) => (runtime.completing ? { kind: "completing" } : null),
+  checking: ({ runtime }) => (runtime.gate?.state === "checking" ? { kind: "checking" } : null),
+  checks_queued: ({ runtime }) =>
+    runtime.gate?.state === "queued" ? { kind: "checks_queued", since: runtime.gate.since } : null,
+  waiting_on_node: ({ runtime }) =>
+    runtime.openAsk?.to === "node"
+      ? { kind: "waiting_on_node", nodeId: runtime.openAsk.nodeId, title: runtime.openAsk.title }
+      : null,
+  waiting_on_parent: ({ runtime }) => {
+    if (runtime.openAsk?.to !== "parent") return null;
+    const from = runtime.openAsk.handedOverFrom;
+    return from === null
+      ? { kind: "waiting_on_parent" }
+      : { kind: "waiting_on_parent", handedOverFrom: from };
+  },
+  // A run parked on an approval is not working: it falls through to Needs you.
   building: ({ thread, runtime }) =>
-    runtime.run === "active" && thread.mode === "build" ? { kind: "building" } : null,
+    runtime.run === "active" && thread.mode === "build" && runtime.approvals.length === 0
+      ? { kind: "building" }
+      : null,
   discussing: ({ thread, runtime }) =>
-    runtime.run === "active" && thread.mode === "discuss" ? { kind: "discussing" } : null,
+    runtime.run === "active" && thread.mode === "discuss" && runtime.approvals.length === 0
+      ? { kind: "discussing" }
+      : null,
   splitting: ({ id, graph }) =>
     graph.openForkGroup(id)?.splitting === true ? { kind: "splitting" } : null,
   queued: ({ runtime }) =>
@@ -120,7 +182,10 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     const reason = runtime.completionFailure ?? runtime.lastRunFailure;
     return reason === null ? null : { kind: "failed", reason };
   },
-  waiting: ({ id, thread, graph }) => {
+  waiting: (input) => {
+    const { id, thread, graph } = input;
+    const subtree = liveSubtree(input);
+    if (subtree !== null) return subtree;
     // Drivers are standalone: a group left on the Improve HEAD from before waits on nothing.
     if (thread.kind === "head" && thread.system === "improve") return null;
     // A Build node does not wait on its children: they wait on it, and start on its branch when it
@@ -138,7 +203,8 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   behind_dep: ({ runtime }) => (runtime.behindDep ? { kind: "behind_dep" } : null),
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
   needs_you: ({ thread, runtime }) => {
-    const cause = runtime.needsYou ?? reopenStop(thread.verdicts);
+    const cause =
+      runtime.approvals.length > 0 ? "approval" : (runtime.needsYou ?? reopenStop(thread.verdicts));
     return cause === null ? null : { kind: "needs_you", cause };
   },
   idle: () => ({ kind: "idle" }),

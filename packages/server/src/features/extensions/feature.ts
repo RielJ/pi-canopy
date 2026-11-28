@@ -27,6 +27,7 @@ import type { EffectiveSettings } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { projectIdOf } from "@/features/threads/views/views";
+import { isDirectory } from "@/lib/is-directory";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import {
   buildCatalog,
@@ -147,8 +148,10 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     const extensions = enabledRefs(detected, (id) => wanted.has(id));
     // A discuss thread's extensions (fff's index, a linter) must see the commit its read tools see,
     // not the user's checkout. The scratch worktree is created only when some extension is on.
+    // A Done build's worktree is removed (its branch stays), so it counts only while on disk.
+    const worktree = thread.doc.build?.worktree;
     const cwd =
-      thread.doc.build?.worktree ??
+      (worktree !== undefined && (await isDirectory(worktree)) ? worktree : undefined) ??
       (extensions.length === 0 ? undefined : await discussCwd?.(threadId)) ??
       project.path;
     return { cwd, extensions };

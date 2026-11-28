@@ -76,6 +76,14 @@ export type PulledSummaryEntryData = z.infer<typeof PulledSummaryEntryDataSchema
 export const ROLL_UP_ENTRY_KIND = "canopy.roll_up";
 
 /**
+ * Thread-structure FR-L6: every node below a HEAD-led root has finished, placed on the HEAD as a
+ * user message that runs a turn. Same data as a pulled summary: `fromThreadId` and `title` name
+ * the node that finished last, and `summary` holds the text the HEAD reads. When that node is the
+ * HEAD's own child, its synthesis carries the text instead and no tree-done entry is written.
+ */
+export const TREE_DONE_ENTRY_KIND = "canopy.tree_done";
+
+/**
  * Thread-structure FR-E1: a node's `ask_user` question for its parent, placed on the parent as a
  * user message that runs a turn. Same data as a pulled summary; `summary` holds the question.
  */

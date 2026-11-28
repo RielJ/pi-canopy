@@ -37,13 +37,16 @@ function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
 function graph({
   threads = {},
   openGroup = null,
+  descendants = { settled: 0, total: 0 },
 }: {
   threads?: Record<string, ThreadDoc>;
   openGroup?: ForkGroupProgress | null;
+  descendants?: { settled: number; total: number };
 } = {}): ThreadGraph {
   return {
     thread: (id) => threads[id],
     openForkGroup: () => openGroup,
+    descendantProgress: () => descendants,
   };
 }
 
@@ -63,6 +66,67 @@ describe("deriveStatus precedence source", () => {
     const kinds = ThreadStatusSchema.options.map((option) => option.shape.kind.value);
     expect([...THREAD_STATUS_PRECEDENCE].toSorted()).toEqual(kinds.toSorted());
     expect(new Set(THREAD_STATUS_PRECEDENCE).size).toBe(THREAD_STATUS_PRECEDENCE.length);
+  });
+});
+
+describe("deriveStatus: tree workflow U1", () => {
+  const liveBelow = graph({ descendants: { settled: 1, total: 3 } });
+
+  it("a Done discuss sub-head with a live descendant waits, counting every descendant", () => {
+    expect(status({ lifecycle: "completed" }, {}, liveBelow)).toEqual({
+      kind: "waiting",
+      settled: 1,
+      total: 3,
+    });
+  });
+  it("a Done discuss sub-head whose descendants all settled is Done", () => {
+    const settled = graph({ descendants: { settled: 3, total: 3 } });
+    expect(status({ lifecycle: "completed" }, {}, settled)).toEqual({ kind: "done" });
+  });
+  it("a Done Build node stays Done whatever runs below it", () => {
+    expect(status({ lifecycle: "completed", mode: "build" }, {}, liveBelow)).toEqual({
+      kind: "done",
+    });
+  });
+  it("a Done HEAD is not a sub-head and stays Done", () => {
+    expect(status({ lifecycle: "completed", kind: "head", parentId: null }, {}, liveBelow)).toEqual(
+      { kind: "done" },
+    );
+  });
+  it("Checking: the gate runs, above Building", () => {
+    expect(status({ mode: "build" }, { run: "active", gate: { state: "checking" } })).toEqual({
+      kind: "checking",
+    });
+  });
+  it("Checks queued: the gate waits, carrying when it queued", () => {
+    expect(status({ mode: "build" }, { gate: { state: "queued", since: 42 } })).toEqual({
+      kind: "checks_queued",
+      since: 42,
+    });
+  });
+  it("Waiting on node: a parked ask to another node names it, above Building", () => {
+    const openAsk = { to: "node", nodeId: "n2", title: "Auth API" } as const;
+    expect(status({ mode: "build" }, { run: "active", openAsk })).toEqual({
+      kind: "waiting_on_node",
+      nodeId: "n2",
+      title: "Auth API",
+    });
+  });
+  it("Waiting on parent: a parked ask to the parent", () => {
+    const openAsk = { to: "parent", handedOverFrom: null } as const;
+    expect(status({}, { run: "active", openAsk })).toEqual({ kind: "waiting_on_parent" });
+  });
+  it("Waiting on parent: names the node a timed-out ask was handed over from", () => {
+    const openAsk = { to: "parent", handedOverFrom: "Auth API" } as const;
+    expect(status({}, { openAsk })).toEqual({
+      kind: "waiting_on_parent",
+      handedOverFrom: "Auth API",
+    });
+  });
+  it("Done wins over a stale gate or ask", () => {
+    expect(
+      status({ lifecycle: "completed" }, { gate: { state: "checking" }, openAsk: null }),
+    ).toEqual({ kind: "done" });
   });
 });
 
@@ -182,6 +246,19 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
     expect(status({}, { needsYou: "merge_conflict" })).toEqual({
       kind: "needs_you",
       cause: "merge_conflict",
+    });
+  });
+  it("Needs you: a run parked on an approval is not Building or Discussing", () => {
+    const parked = {
+      run: "active" as const,
+      approvals: [{ taskId: 9, callId: "c", tool: "bash", reason: "r", detail: "git remote add" }],
+    };
+    for (const mode of ["build", "discuss"] as const) {
+      expect(status({ mode }, parked)).toEqual({ kind: "needs_you", cause: "approval" });
+    }
+    expect(status({ mode: "build" }, { ...parked, needsYou: "ask_user" })).toEqual({
+      kind: "needs_you",
+      cause: "approval",
     });
   });
   it("Idle: active, idle, and not needs you (§12.3)", () => {

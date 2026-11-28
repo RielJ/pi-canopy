@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { findDependencyCycle } from "./dependencies";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
-import { checkPlanStructure, OwnedPathSchema } from "./plan-structure";
+import { checkNewPlanRules, checkPlanStructure, OwnedPathSchema } from "./plan-structure";
 import { TagListInputSchema, TagListSchema } from "./tags";
 import { ThreadModeSchema } from "./thread-fields";
 
@@ -96,6 +97,16 @@ export const PlanBranchSchema = z.strictObject({
    * parent. Absent: `[]`.
    */
   askUser: z.array(z.string().trim().min(1)).optional(),
+  /**
+   * Tree workflow K3: commands the gate runs before a Build node is Done. New and edited plans need
+   * `accept` or `acceptManual` on every Build node (`checkNewPlanRules`); stored and edited plans may
+   * have neither.
+   */
+  accept: AcceptListSchema.optional(),
+  /** K3: bars no command can check, judged by a reviewer (or by you, when `needsYou`). */
+  acceptManual: AcceptManualListSchema.optional(),
+  /** K3, Discuss nodes only: a cheap reviewer checks the outcome before it is Done. */
+  review: z.boolean().optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
 
@@ -200,8 +211,12 @@ export const PlanBranchesSchema = z
   .max(MAX_PLAN_BRANCHES)
   .superRefine(checkBranches);
 
-/** The branches of a new plan (`propose_threads`): stored checks plus the structure rules. */
-export const NewPlanBranchesSchema = PlanBranchesSchema.superRefine(checkPlanStructure);
+/**
+ * The branches of a new plan (`propose_threads`): stored checks, the structure rules, and an
+ * acceptance bar on every Build node (K3).
+ */
+export const NewPlanBranchesSchema =
+  PlanBranchesSchema.superRefine(checkPlanStructure).superRefine(checkNewPlanRules);
 
 /** The branches of an Edit plan request (`PUT /plans/:id`), structure rules included. */
 export const PlanBranchesInputSchema = z

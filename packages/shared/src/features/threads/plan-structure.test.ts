@@ -3,13 +3,16 @@ import { NewPlanBranchesSchema, PlanBranchesInputSchema, PlanBranchesSchema } fr
 import {
   normalizeOwnedPath,
   OwnedPathSchema,
+  childCountIssues,
+  missingAcceptBarIssues,
   ownedPathsOverlap,
+  planChains,
   planStructureIssues,
   type StructureBranch,
 } from "./plan-structure";
 
 function build(key: string, owns: string[], extra: Partial<StructureBranch> = {}): StructureBranch {
-  return { key, mode: "build", dependsOn: [], owns, ...extra };
+  return { key, mode: "build", dependsOn: [], owns, accept: ["pnpm test"], ...extra };
 }
 
 function discuss(key: string, extra: Partial<StructureBranch> = {}): StructureBranch {
@@ -199,6 +202,100 @@ describe("sub-head count rule (FR-S1, AC-A4)", () => {
   });
 });
 
+describe("acceptance bar (tree workflow K3)", () => {
+  const under = (key: string) => ({ parent: { kind: "branch" as const, key } });
+
+  it("refuses a new plan's build node with neither accept nor acceptManual", () => {
+    const bare = (extra: Partial<StructureBranch>) =>
+      missingAcceptBarIssues([build("a", ["a"], { accept: undefined, ...extra })]).map(
+        (issue) => issue.message,
+      );
+    expect(bare({})).toEqual([expect.stringContaining('"a" needs accept commands')]);
+    expect(bare({ acceptManual: [{ bar: "looks right" }] })).toEqual([]);
+    expect(bare({ accept: ["pnpm test"] })).toEqual([]);
+  });
+
+  it("lets an edited plan keep a build node with no bar (Edit plan has no control for it)", () => {
+    const node = {
+      key: "a",
+      title: "A",
+      brief: "B",
+      tags: [],
+      mode: "build",
+      dependsOn: [],
+      owns: ["a"],
+    };
+    expect(PlanBranchesInputSchema.safeParse([node]).success).toBe(true);
+    expect(NewPlanBranchesSchema.safeParse([node]).success).toBe(false);
+    expect(NewPlanBranchesSchema.safeParse([{ ...node, accept: ["pnpm test"] }]).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses an acceptance bar on a discuss node and review on a build node", () => {
+    expect(messages([discuss("d", { accept: ["pnpm test"] })])).toEqual([
+      expect.stringContaining("only build nodes are gated"),
+    ]);
+    expect(messages([build("a", ["a"], { review: true })])).toEqual([
+      expect.stringContaining("review is for discuss nodes"),
+    ]);
+  });
+
+  const childMessages = (branches: StructureBranch[]) =>
+    childCountIssues(branches).map((issue) => issue.message);
+
+  it("refuses a node with 5 children and accepts 4", () => {
+    const children = (n: number) =>
+      Array.from({ length: n }, (_, i) => build(`c${i}`, [`p${i}`], under("s")));
+    expect(childMessages([discuss("s"), ...children(4)])).toEqual([]);
+    expect(childMessages([discuss("s"), ...children(5)])).toEqual([
+      expect.stringContaining("has 5 children"),
+    ]);
+  });
+
+  it("refuses a discuss sub-head that groups one node", () => {
+    expect(childMessages([discuss("s"), build("a", ["a"], under("s"))])).toEqual([
+      expect.stringContaining('"s" groups 1 node'),
+    ]);
+  });
+
+  it("lets an edited plan keep a one-node sub-head (deleting a node must still save)", () => {
+    const plan = [
+      { key: "s", title: "S", brief: "B", tags: [], mode: "discuss", dependsOn: [] },
+      {
+        key: "a",
+        title: "A",
+        brief: "B",
+        tags: [],
+        mode: "build",
+        dependsOn: [],
+        owns: ["a"],
+        accept: ["pnpm test"],
+        parent: { kind: "branch", key: "s" },
+      },
+    ];
+    expect(PlanBranchesInputSchema.safeParse(plan).success).toBe(true);
+    expect(NewPlanBranchesSchema.safeParse(plan).success).toBe(false);
+  });
+
+  it("finds strict linear chains for U6", () => {
+    const plan = [
+      build("a", ["x"]),
+      build("b", ["x/b"], under("a")),
+      build("c", ["x/b/c"], under("b")),
+      build("solo", ["y"]),
+      discuss("s"),
+      build("s1", ["z1"], under("s")),
+      build("s2", ["z2"], under("s")),
+      build("s2a", ["z2/a"], under("s2")),
+    ];
+    expect(planChains(plan)).toEqual([
+      ["a", "b", "c"],
+      ["s2", "s2a"],
+    ]);
+  });
+});
+
 describe("plan schemas", () => {
   const base = {
     title: "T",
@@ -214,8 +311,8 @@ describe("plan schemas", () => {
 
   it("reports every broken rule at once on an edited plan", () => {
     const edited = [
-      { ...base, key: "b0", mode: "build", dependsOn: [], owns: ["a"] },
-      { ...base, key: "b1", mode: "build", dependsOn: [], owns: ["a"] },
+      { ...base, key: "b0", mode: "build", dependsOn: [], owns: ["a"], accept: ["pnpm test"] },
+      { ...base, key: "b1", mode: "build", dependsOn: [], owns: ["a"], accept: ["pnpm test"] },
       {
         ...base,
         key: "b2",

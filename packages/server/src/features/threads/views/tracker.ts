@@ -23,17 +23,22 @@ import {
 /**
  * Tracker rank. Active statuses come first in FR-12 order, then idle, then the settled ones (Done,
  * Merged, Dropped, Archived). This is not `THREAD_STATUS_PRECEDENCE`: that list puts the settled statuses
- * first, because they win when status is derived. `completing` is a running state, so it sits with
- * `building`.
+ * first, because they win when status is derived. `completing` and `checking` are running states,
+ * so they sit with `building`; `checks_queued` sits with `queued`, and the two parked asks with
+ * `waiting`.
  */
 export const TRACKER_STATUS_ORDER = [
   "completing",
+  "checking",
   "building",
   "discussing",
   "splitting",
   "queued",
+  "checks_queued",
   "failed",
   "waiting",
+  "waiting_on_node",
+  "waiting_on_parent",
   "needs_you",
   "behind_dep",
   "waiting_on_sibling",

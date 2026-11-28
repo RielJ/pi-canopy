@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { VerdictTagSchema } from "./thread-doc";
 import { HandoffDocSchema } from "./handoff";
 import {
@@ -41,6 +42,11 @@ export const PROPOSE_COMPLETE_TOOL_NAME = "propose_complete";
 export const MERGE_FEATURE_TOOL_NAME = "merge_feature";
 export const MARK_FEATURE_DONE_TOOL_NAME = "mark_feature_done";
 export const CLEANUP_FEATURE_TOOL_NAME = "cleanup_feature";
+/** Tree edits: the HEAD and sub-heads restructure the nodes below them. */
+export const LIST_NODES_TOOL_NAME = "list_nodes";
+export const REMOVE_NODE_TOOL_NAME = "remove_node";
+export const MOVE_NODE_TOOL_NAME = "move_node";
+export const UPDATE_NODE_TOOL_NAME = "update_node";
 
 /**
  * The `propose_threads` tool-result text once the call has written a pending plan (W12.1). The
@@ -115,6 +121,20 @@ export const ProposedThreadSchema = z.strictObject({
       "Escalation notes: topics this node must ask the user about instead of its parent, such " +
         'as "the public API names". Add one only when the user said they want to decide it.',
     ),
+  accept: AcceptListSchema.optional().describe(
+    "Build nodes: 1-5 commands that must exit 0 before the node is Done, run in its worktree. " +
+      "One command each, scoped to the node's owned paths (pnpm test -- src/feature), with no " +
+      "; && | $( backticks, cd or absolute paths.",
+  ),
+  acceptManual: AcceptManualListSchema.optional().describe(
+    "Build nodes: bars no command can check (UI look, copy, docs), judged by a reviewer. Set " +
+      "needsYou only for a bar the user must sign off. A build node needs accept, acceptManual " +
+      "or both.",
+  ),
+  review: z
+    .boolean()
+    .optional()
+    .describe("Discuss nodes: a reviewer checks the outcome before it is Done."),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
 
@@ -284,6 +304,52 @@ export const ReopenChildArgsSchema = z.strictObject({
   ),
 });
 export type ReopenChildArgs = z.infer<typeof ReopenChildArgsSchema>;
+
+const NodeRef = z
+  .string()
+  .trim()
+  .min(1)
+  .describe("A node in your subtree: its thread:<id> from list_nodes, or the bare id.");
+
+/** `list_nodes` arguments (tree edits): none; it lists the caller's subtree. */
+export const ListNodesArgsSchema = z.strictObject({});
+export type ListNodesArgs = z.infer<typeof ListNodesArgsSchema>;
+
+/** `remove_node` arguments (tree edits). */
+export const RemoveNodeArgsSchema = z.strictObject({
+  threadId: NodeRef,
+  reason: Text.describe("Why the node is no longer needed. The user sees it on the dropped node."),
+});
+export type RemoveNodeArgs = z.infer<typeof RemoveNodeArgsSchema>;
+
+/** `move_node` arguments (tree edits). */
+export const MoveNodeArgsSchema = z.strictObject({
+  threadId: NodeRef,
+  parentId: NodeRef.describe(
+    "The new parent: yourself or a node in your subtree, not the moved node or one below it.",
+  ),
+});
+export type MoveNodeArgs = z.infer<typeof MoveNodeArgsSchema>;
+
+/** `update_node` arguments (tree edits): at least one of title, brief, dependsOn. */
+export const UpdateNodeArgsSchema = z
+  .strictObject({
+    threadId: NodeRef,
+    title: Title.optional(),
+    brief: Text.optional().describe(
+      "The whole new brief. A node that has not started starts from it; a started one gets it as " +
+        "its next message.",
+    ),
+    dependsOn: z
+      .array(NodeRef)
+      .optional()
+      .describe("Every node it waits for, replacing the old list. [] waits for none."),
+  })
+  .refine(
+    (args) => args.title !== undefined || args.brief !== undefined || args.dependsOn !== undefined,
+    { message: "Give at least one of title, brief, dependsOn" },
+  );
+export type UpdateNodeArgs = z.infer<typeof UpdateNodeArgsSchema>;
 
 /** `write_summary` result `details`: the summary as stored in `ThreadDoc.summary`. */
 export const WriteSummaryResultSchema = z.object({ summary: z.string().min(1) });

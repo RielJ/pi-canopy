@@ -38,10 +38,10 @@ describe("checkRunArgv", () => {
   });
 
   it.each([
-    [["rm", "-rf", "x"], "is not allowed"],
-    [["bash", "-c", "ls"], "is not allowed"],
-    [["/usr/bin/git", "log"], "is not allowed"],
-    [["npx", "vitest"], "is not allowed"],
+    [["rm", "-rf", "x"], "is not on the allowlist"],
+    [["bash", "-c", "ls"], "is not on the allowlist"],
+    [["/usr/bin/git", "log"], "is not on the allowlist"],
+    [["npx", "vitest"], "is not on the allowlist"],
     [["git", "push"], "git push is not allowed"],
     [["git", "commit", "-m", "x"], "git commit is not allowed"],
     [["git", "checkout", "main"], "git checkout is not allowed"],
@@ -76,12 +76,19 @@ describe("checkRunArgv", () => {
     [["rg", "x", "~other/file"], "absolute path"],
     [["git", "grep", "x", "--", "~/notes"], "absolute path"],
     [["npm", "test", "--", "~/notes"], "absolute path"],
-    [["npm", "run", "typecheck", "--", "--watch"], "is not allowed"],
+    [["npm", "run", "typecheck", "--", "--watch"], "is not on the allowlist"],
     [["npm", "test", "--", "../../etc/passwd"], "leaves the worktree"],
-    [["npm", "install"], "is not allowed"],
+    [["npm", "install"], "is not on the allowlist"],
     [[], "empty"],
   ])("rejects %j", (argv, message) => {
     expect(reason(argv)).toContain(message);
+  });
+
+  it("marks only an empty argv and a NUL byte as never runnable; the rest may be approved", () => {
+    expect(checkRunArgv([], allowlist)).toMatchObject({ ok: false, hard: true });
+    expect(checkRunArgv(["rg", "a\0b"], allowlist)).toMatchObject({ ok: false, hard: true });
+    expect(checkRunArgv(["npm", "install"], allowlist)).not.toHaveProperty("hard");
+    expect(checkRunArgv(["git", "push"], allowlist)).not.toHaveProperty("hard");
   });
 
   it("returns rg's outside paths with their exec index and where server options go", () => {

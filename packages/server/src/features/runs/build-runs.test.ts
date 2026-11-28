@@ -2,7 +2,7 @@
  * Slice M4.2 B: build-mode runs through a real server and Harness on temp SQLite, the scripted faux
  * provider, and a temp git repository (spec §11.2, FR-18 to FR-21).
  */
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -159,6 +159,44 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(provider.pending()).toBe(0);
   });
 
+  it("installs dependencies in a new build worktree and tells the agent the outcome", async () => {
+    await writeFile(join(repo.path, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    await writeFile(join(repo.path, "package.json"), "{}\n");
+    repo.git("add", "pnpm-lock.yaml", "package.json");
+    repo.git("commit", "-q", "-m", "lockfile");
+    const installs: string[] = [];
+    const booted = await boot({
+      runs: {
+        runInstall: async ({ cwd }) => {
+          installs.push(cwd);
+          await mkdir(join(cwd, "node_modules"), { recursive: true });
+          return { ok: true, output: "" };
+        },
+      },
+    });
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("done"));
+
+    expect((await sendBuild(booted, threadId, "build it")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await (await conversationOf(booted, threadId)).waitForIdle(ctx);
+
+    const build = thread(booted, threadId).doc.build!;
+    expect(installs).toEqual([build.worktree]);
+    expect(await exists(join(build.worktree, "node_modules"))).toBe(true);
+    const users = provider.requests[0]!.messages.filter((m) => m.role === "user").map((m) =>
+      JSON.stringify(m.content),
+    );
+    expect(users.join("\n")).toContain("dependencies installed offline with pnpm");
+    expect(users.join("\n")).toContain("build it");
+
+    // A second send reuses the worktree: no second install, no second note.
+    provider.enqueue(answer("again"));
+    expect((await sendBuild(booted, threadId, "more")).status).toBe(202);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    expect(installs).toHaveLength(1);
+  });
+
   it("a discuss send after a build puts back the discuss turn cap and tools, which read the branch", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
@@ -267,19 +305,84 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(results).toMatch(/refused|blocked|not allowed/i);
   });
 
-  it("refuses a write outside the worktree", async () => {
+  /** Waits until the build's call is parked on an approval, and returns it. */
+  async function parkedCall(booted: RunsServer, threadId: string) {
+    await vi.waitFor(
+      () => expect(booted.threads.projection().runtime(threadId).approvals).toHaveLength(1),
+      { timeout: 10_000 },
+    );
+    return booted.threads.projection().runtime(threadId).approvals[0]!;
+  }
+
+  it("parks a write outside the worktree until the user approves it, then writes", async () => {
     const booted = await boot();
     const threadId = await createRoot(booted);
-    const outside = join(repo.path, "escaped.txt");
+    const outside = join(repo.path, "approved.txt");
     provider.enqueue(
-      callTools(toolCall("write", { path: outside, content: "nope\n" })),
+      callTools(toolCall("write", { path: outside, content: "yes\n" })),
       answer("ok"),
     );
-    expect((await sendBuild(booted, threadId, "escape")).status).toBe(202);
-    await waitBuildDone(booted, threadId);
+    expect((await sendBuild(booted, threadId, "write outside")).status).toBe(202);
+    const parked = await parkedCall(booted, threadId);
+    expect(parked).toMatchObject({ tool: "write", detail: outside });
+    expect(parked.reason).toContain("outside the worktree");
+    expect(booted.threads.projection().status(threadId)).toEqual({
+      kind: "needs_you",
+      cause: "approval",
+    });
     expect(await exists(outside)).toBe(false);
+
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: true,
+    });
+    expect(res).toEqual({ status: 202, json: { ok: true } });
+    await waitBuildDone(booted, threadId);
+    expect(await readFile(outside, "utf8")).toBe("yes\n");
+    expect(booted.threads.projection().runtime(threadId).approvals).toEqual([]);
+
+    // The call ran, so it no longer waits: answering again is a 409.
+    const again = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: true,
+    });
+    expect(again.status).toBe(409);
+  });
+
+  it("a denied call is blocked and the model is told not to retry it", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    provider.enqueue(
+      callTools(toolCall("bash", { command: "git remote add up https://example.com/x.git" })),
+      answer("ok"),
+    );
+    expect((await sendBuild(booted, threadId, "add a remote")).status).toBe(202);
+    const parked = await parkedCall(booted, threadId);
+    expect(parked.tool).toBe("bash");
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: false,
+    });
+    expect(res.status).toBe(202);
+    await waitBuildDone(booted, threadId);
+    // Worktrees share the repository's config, so the main checkout lists the worktree's remotes.
+    expect(repo.git("remote")).not.toContain("up");
     const results = toolResultTexts(provider.requests[1]!).join("\n");
-    expect(results).toMatch(/may only write inside the worktree/);
+    expect(results).toMatch(/denied this call/);
+  });
+
+  it("refuses an approval for a task the thread does not park", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    const res = await callApi(booted, "POST", `/threads/${threadId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: 1,
+      approve: true,
+    });
+    expect(res.status).toBe(409);
   });
 });
 
@@ -700,6 +803,54 @@ describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
     expect(await exists(build.worktree)).toBe(false);
     expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
   });
+
+  it("Done removes a clean worktree; after a reopen the next build recreates it", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("root answer"));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: nextRequestId(),
+      title: "Root",
+      repoPath: repo.path,
+      message: "start",
+    });
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+    await (await conversationOf(booted, rootId)).waitForIdle(ctx);
+    const fork = await callApi(booted, "POST", `/threads/${rootId}/fork`, {
+      requestId: nextRequestId(),
+      title: "Try it",
+    });
+    expect(fork.status).toBe(201);
+    const id = CreatedThreadResponseSchema.parse(fork.json).threadId;
+    provider.enqueue(answer("built"));
+    expect((await sendBuild(booted, id, "build it")).status).toBe(202);
+    const build = await waitBuildDone(booted, id);
+    await vi.waitFor(() => expect(thread(booted, id).doc.build?.headSha).toBeDefined());
+
+    // The root's turn on the summary.
+    provider.enqueue(answer("noted"));
+    const done = { requestId: nextRequestId(), summary: "Built it." };
+    expect((await callApi(booted, "POST", `/threads/${id}/complete`, done)).status).toBe(200);
+    await vi.waitFor(() => expect(provider.pending()).toBe(0), { timeout: 10_000 });
+    await vi.waitFor(() => expect(worktreeCount()).toBe(1), { timeout: 10_000 });
+    expect(gitOk("rev-parse", "--verify", `refs/heads/${build.branch}`)).toBe(true);
+    expect(thread(booted, id).doc.build?.worktree).toBe(build.worktree);
+
+    const reopen = { requestId: nextRequestId() };
+    expect((await callApi(booted, "POST", `/threads/${id}/reopen`, reopen)).status).toBe(200);
+    provider.enqueue(
+      callTools(toolCall("write", { path: "again.txt", content: "again\n" })),
+      answer("rebuilt"),
+    );
+    expect((await sendBuild(booted, id, "one more")).status).toBe(202);
+    await vi.waitFor(
+      async () => expect(await exists(join(build.worktree, "again.txt"))).toBe(true),
+      {
+        timeout: 10_000,
+      },
+    );
+    expect(thread(booted, id).doc.build?.startSha).toBe(build.startSha);
+  }, 30_000);
 });
 
 describe("GET /threads/:id/diff and Behind dep (§12.4)", () => {

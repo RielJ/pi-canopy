@@ -14,6 +14,7 @@ import {
   CanopyNoticeDataSchema,
   PULLED_SUMMARY_ENTRY_KIND,
   ROLL_UP_ENTRY_KIND,
+  TREE_DONE_ENTRY_KIND,
   CHILD_QUESTION_ENTRY_KIND,
   PARENT_ANSWER_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
@@ -135,9 +136,10 @@ const NOTICE_KINDS: Readonly<Record<string, (entry: EntryRecord) => Notice | und
 
 /**
  * How a quiet row of another thread's text reached this chat: a pulled summary (W10.2), a
- * sub-head's roll-up, a child's question, or a parent's answer (thread-structure FR-L2, FR-E1).
+ * sub-head's roll-up, a child's question, a parent's answer, or the HEAD's note that its whole
+ * tree finished (thread-structure FR-L2, FR-E1, FR-L6).
  */
-export type PulledVia = "pull" | "roll_up" | "question" | "answer";
+export type PulledVia = "pull" | "roll_up" | "question" | "answer" | "tree_done";
 
 /** Entry kinds that carry `PulledSummaryEntryData`, each drawn as one quiet row. */
 const PULLED_VIA: Readonly<Record<string, PulledVia>> = {
@@ -145,6 +147,7 @@ const PULLED_VIA: Readonly<Record<string, PulledVia>> = {
   [ROLL_UP_ENTRY_KIND]: "roll_up",
   [CHILD_QUESTION_ENTRY_KIND]: "question",
   [PARENT_ANSWER_ENTRY_KIND]: "answer",
+  [TREE_DONE_ENTRY_KIND]: "tree_done",
 };
 
 function firstMessage(entry: EntryRecord): ModelMessage | undefined {

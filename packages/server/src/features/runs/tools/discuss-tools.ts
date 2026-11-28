@@ -7,7 +7,11 @@
  * the calling conversation (`ToolExecutionApi.conversationId`, :233) to its discuss target.
  */
 import type { Context } from "@earendil-works/chord/context";
-import type { ConversationId, ToolRegistration } from "@earendil-works/pi-durable";
+import type {
+  ConversationId,
+  HookRegistration,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
 import type { RunAllowlist } from "./argv-policy";
 import type { CommitSha } from "./git-tree";
 import {
@@ -16,7 +20,13 @@ import {
   type ReadLimits,
   type ResolveOutsideAccess,
 } from "./read-tools";
-import { createRunTool, DEFAULT_RUN_LIMITS, type RunLimits } from "./run-tool";
+import {
+  createRunApprovalHook,
+  createRunTool,
+  DEFAULT_RUN_LIMITS,
+  type ResolveRunTarget,
+  type RunLimits,
+} from "./run-tool";
 import type { ScratchWorktrees } from "./scratch";
 
 export type DiscussTarget = {
@@ -33,6 +43,28 @@ export type ResolveDiscussTarget = (input: {
   readonly conversationId: ConversationId;
   readonly context: Context;
 }) => Promise<DiscussTarget | undefined>;
+
+/** The `run` tool's view of a discuss target. */
+function runTarget(resolveTarget: ResolveDiscussTarget): ResolveRunTarget {
+  return async (request) => {
+    const target = await resolveTarget(request);
+    if (target === undefined) return undefined;
+    return {
+      scratch: {
+        repoPath: target.repoPath,
+        rootId: target.rootId,
+        threadId: target.threadId,
+        commit: target.commit,
+      },
+      allowlist: target.allowlist,
+    };
+  };
+}
+
+/** The hooks the discuss tools need: `run` off the allowlist waits for the user's approval. */
+export function createDiscussHooks(resolveTarget: ResolveDiscussTarget): HookRegistration[] {
+  return [createRunApprovalHook(runTarget(resolveTarget))];
+}
 
 export function createDiscussTools(input: {
   readonly resolveTarget: ResolveDiscussTarget;
@@ -53,19 +85,7 @@ export function createDiscussTools(input: {
     limits: input.readLimits ?? DEFAULT_READ_LIMITS,
   });
   const run = createRunTool({
-    resolveTarget: async (request) => {
-      const target = await input.resolveTarget(request);
-      if (target === undefined) return undefined;
-      return {
-        scratch: {
-          repoPath: target.repoPath,
-          rootId: target.rootId,
-          threadId: target.threadId,
-          commit: target.commit,
-        },
-        allowlist: target.allowlist,
-      };
-    },
+    resolveTarget: runTarget(input.resolveTarget),
     ...(input.resolveOutside === undefined ? {} : { resolveOutside: input.resolveOutside }),
     worktrees: input.worktrees,
     limits: input.runLimits ?? DEFAULT_RUN_LIMITS,

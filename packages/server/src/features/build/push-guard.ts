@@ -23,17 +23,22 @@
  *
  * It errs toward rejecting: `echo git push` and `grep -c "x" ; git push --help` are rejected.
  *
- * The other §11.2 build guardrails use the same reading of git invocations: `git remote` (any),
- * `git worktree` (any), `git branch` with a delete flag (`-d`, `-D`, `--delete`), and, when the
- * caller names the base branch, `checkout`, `switch`, `reset`, `branch`, `update-ref`, `rebase`
- * and `merge` invocations that name it (`main`, `refs/heads/main`, or `main` as `-B main`). That
- * last rule errs toward rejecting too: `git checkout main -- file` is rejected.
+ * The other §11.2 build guardrails use the same reading of git invocations, and ask the user
+ * (`ask`) instead of refusing, since each has a legitimate use: `git remote` and `git worktree`
+ * (except the read-only `remote -v`, `remote show`, `remote get-url` and `worktree list`),
+ * `git branch` with a delete flag (`-d`, `-D`, `--delete`), and, when the caller names the base
+ * branch, `checkout`, `switch`, `reset`, `branch`, `update-ref`, `rebase` and `merge` invocations
+ * that name it (`main`, `refs/heads/main`, or `main` as `-B main`). Bringing the base into the
+ * branch is allowed: `git merge main`, `git rebase main`, and `git checkout main -- <file>`.
+ * A push in any part of a command rejects the whole command, even when another part asks.
  */
 import { basename } from "node:path";
 import { parse, type ParseEntry } from "shell-quote";
 
 export type CommandCheck =
   | { readonly kind: "allowed" }
+  /** Runs only after the user approves it. */
+  | { readonly kind: "ask"; readonly reason: string }
   | { readonly kind: "rejected"; readonly reason: string };
 
 const MAX_DEPTH = 8;
@@ -67,11 +72,18 @@ export type BuildCommandRules = {
   readonly baseBranch?: string;
 };
 
-/** Subcommands that are refused outright in build runs (§11.2). */
-const REFUSED_SUBCOMMANDS: ReadonlyMap<string, string> = new Map([
-  ["remote", "Changing or reading remotes is not allowed in build runs"],
-  ["worktree", "Managing worktrees is not allowed in build runs"],
-]);
+/** Subcommands that need the user's approval in build runs (§11.2), with their read-only verbs. */
+const ASKED_SUBCOMMANDS: ReadonlyMap<string, { reason: string; readOnly: ReadonlySet<string> }> =
+  new Map([
+    [
+      "remote",
+      {
+        reason: "It changes the repository's remotes",
+        readOnly: new Set(["-v", "--verbose", "show", "get-url"]),
+      },
+    ],
+    ["worktree", { reason: "It manages worktrees", readOnly: new Set(["list"]) }],
+  ]);
 
 const BRANCH_DELETE_FLAGS = new Set(["-d", "-D", "--delete"]);
 
@@ -90,8 +102,20 @@ function rejected(reason: string): CommandCheck {
   return { kind: "rejected", reason: `Pushing is not allowed in build runs: ${reason}` };
 }
 
-function refused(reason: string): CommandCheck {
-  return { kind: "rejected", reason };
+function ask(reason: string): CommandCheck {
+  return { kind: "ask", reason };
+}
+
+/** True when the invocation only brings `base` into the current branch. */
+function bringsBaseIn(subcommand: string, rest: readonly string[], base: string): boolean {
+  const positional = rest.filter((word) => !word.startsWith("-"));
+  if (subcommand === "merge" || subcommand === "rebase")
+    return positional.length === 1 && namesBranch(positional[0] ?? "", base);
+  if (subcommand === "checkout") {
+    const separator = rest.indexOf("--");
+    return separator > 0 && separator < rest.length - 1;
+  }
+  return false;
 }
 
 /** True when `word` names `base`: `main`, `refs/heads/main`, or a short option glued to it. */
@@ -145,18 +169,23 @@ function checkGitArgs(args: readonly string[], rules: BuildCommandRules): Comman
   const rest = args.slice(index + 1);
   if (PUSH_VERB_SUBCOMMANDS.has(subcommand) && rest.includes("push"))
     return rejected(`"git ${subcommand} push".`);
-  const refusal = REFUSED_SUBCOMMANDS.get(subcommand);
-  if (refusal !== undefined) return refused(`${refusal}: "git ${subcommand}".`);
+  const asked = ASKED_SUBCOMMANDS.get(subcommand);
+  if (asked !== undefined) {
+    const verb = rest[0];
+    if (verb === undefined || asked.readOnly.has(verb)) return ALLOWED;
+    return ask(`${asked.reason}: "git ${subcommand} ${verb}".`);
+  }
   if (subcommand === "branch" && rest.some((word) => BRANCH_DELETE_FLAGS.has(word)))
-    return refused('Deleting branches is not allowed in build runs: "git branch -d/-D".');
+    return ask('It deletes a branch: "git branch -d/-D".');
   const base = rules.baseBranch;
   if (
     base !== undefined &&
     BASE_MOVING_SUBCOMMANDS.has(subcommand) &&
-    rest.some((word) => namesBranch(word, base))
+    rest.some((word) => namesBranch(word, base)) &&
+    !bringsBaseIn(subcommand, rest, base)
   )
-    return refused(
-      `Build runs work on their own branch; "git ${subcommand}" may not name the base branch "${base}".`,
+    return ask(
+      `Build runs work on their own branch, and "git ${subcommand}" names the base branch "${base}".`,
     );
   return ALLOWED;
 }
@@ -171,6 +200,13 @@ function shellScript(args: readonly string[]): string | undefined {
   return undefined;
 }
 
+/** A rejection beats an ask, and an ask beats allowed; the first of each kind is kept. */
+function worse(current: CommandCheck, next: CommandCheck): CommandCheck {
+  if (current.kind === "rejected" || next.kind === "allowed") return current;
+  if (next.kind === "rejected" || current.kind === "allowed") return next;
+  return current;
+}
+
 function checkWords(
   words: readonly string[],
   depth: number,
@@ -178,25 +214,22 @@ function checkWords(
 ): CommandCheck {
   if ((words[0] ?? "").startsWith("$") && words.includes("push"))
     return rejected(`"${words.join(" ")}" may run git push through a variable.`);
+  let verdict = ALLOWED;
   for (let index = 0; index < words.length; index += 1) {
     const name = programName(words[index] ?? "");
     const rest = words.slice(index + 1);
     if (DASHED_PROGRAMS.has(name)) return rejected(`"${name}".`);
     if (name === "git") {
-      const result = checkGitArgs(rest, rules);
-      if (result.kind === "rejected") return result;
+      verdict = worse(verdict, checkGitArgs(rest, rules));
     } else if (SHELLS.has(name)) {
       const script = shellScript(rest);
-      if (script !== undefined) {
-        const result = checkScript(script, depth + 1, rules);
-        if (result.kind === "rejected") return result;
-      }
+      if (script !== undefined) verdict = worse(verdict, checkScript(script, depth + 1, rules));
     } else if (name === "eval") {
-      const result = checkScript(rest.join(" "), depth + 1, rules);
-      if (result.kind === "rejected") return result;
+      verdict = worse(verdict, checkScript(rest.join(" "), depth + 1, rules));
     }
+    if (verdict.kind === "rejected") return verdict;
   }
-  return ALLOWED;
+  return verdict;
 }
 
 function checkScript(script: string, depth: number, rules: BuildCommandRules): CommandCheck {
@@ -207,18 +240,19 @@ function checkScript(script: string, depth: number, rules: BuildCommandRules): C
     );
   // shell-quote reads a newline as a space and a backtick as a word character, so split on both
   // first. A quoted newline or backtick splits too, which can only add rejections.
+  let verdict = ALLOWED;
   for (const line of script.split(/[\n\r`]/)) {
     for (const words of simpleCommands(parse(line, keepVariable))) {
-      const result = checkWords(words, depth, rules);
-      if (result.kind === "rejected") return result;
+      verdict = worse(verdict, checkWords(words, depth, rules));
+      if (verdict.kind === "rejected") return verdict;
     }
   }
-  return ALLOWED;
+  return verdict;
 }
 
 /**
- * Reject a bash command that would push or break another §11.2 guardrail (see the module comment
- * for what it cannot see).
+ * Reject a bash command that would push, or ask about one that breaks another §11.2 guardrail (see
+ * the module comment for what it cannot see).
  */
 export function checkBuildCommand(command: string, rules: BuildCommandRules = {}): CommandCheck {
   return checkScript(command, 0, rules);

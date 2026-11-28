@@ -79,12 +79,15 @@ import {
   type SendResult,
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
+import { registerApprovalRoute } from "./approvals/approval-route";
+import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
 import { readRepoScripts } from "./tools/repo-scripts";
-import { createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
+import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
+import type { RunInstall } from "./tools/scratch-deps";
 import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
 import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
@@ -174,6 +177,8 @@ export type RunsFeatureOptions = {
   readonly buildLimits?: () => BuildLimits;
   /** The project of a thread, for its project's build limit. Default: none (one bucket). */
   readonly projectOf?: ProjectOf;
+  /** Replaces the dependency install in new build worktrees; tests use it to avoid a package manager. */
+  readonly runInstall?: RunInstall;
   /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
   readonly integration?: () => AgentResolveIntegration;
   /**
@@ -266,6 +271,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     provideProjection = resolve;
   });
   let tracker: RunTracker | undefined;
+  let approvalTracker: ApprovalTracker | undefined;
   let builds: BuildRuns | undefined;
   let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
@@ -395,6 +401,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
                 ),
               ]),
         ],
+        hooks: createDiscussHooks(resolveTarget),
       });
       const build = createBuildExtension({ graph, log });
       extensionsFor = { canopy, build };
@@ -463,9 +470,16 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
       });
       tracker = runTracker;
+      const approvals = createApprovalTracker({
+        harness,
+        changed: (threadId) => projection.runtimeChanged(threadId),
+        log,
+        context,
+      });
+      approvalTracker = approvals;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
-        const run = runTracker.runtime(threadId);
+        const run = { ...runTracker.runtime(threadId), approvals: approvals.approvals(threadId) };
         const build = builds?.runtime(threadId);
         if (build === undefined) return run;
         return {
@@ -506,6 +520,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
             projectLimit: () => undefined,
           })),
         ...(options.projectOf === undefined ? {} : { projectOf: options.projectOf }),
+        ...(options.runInstall === undefined ? {} : { runInstall: options.runInstall }),
         activeRuns: () => runTracker.activeRuns(),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
         settings: (threadId) => options.threads.settings(threadId),
@@ -539,6 +554,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
       };
+      registerApprovalRoute({
+        api,
+        harness,
+        projection,
+        approvals,
+        invalid: badRequest,
+        context,
+      });
       registerOutsideReadRoute({
         api,
         harness,
@@ -723,6 +746,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       unsubscribe?.();
       builds?.stop();
       tracker?.stop();
+      approvalTracker?.stop();
       await piExtensions?.dispose();
     },
   };

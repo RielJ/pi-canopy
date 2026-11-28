@@ -31,6 +31,9 @@ import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { doneWaiters, reopenInTx } from "./lifecycle";
 
+/** Request-id prefix of a failed verdict; its reopen feedback reuses the id (tree metrics read it). */
+export const VERDICT_REQUEST_PREFIX = "verdict:";
+
 type ToolApi = Pick<ToolExecutionApi, "commit" | "conversation">;
 
 export type ReopenChildResult =
@@ -117,7 +120,7 @@ export function createJudge({
     if (groupParent === undefined) return { ok: false, message: "No such thread" };
     const conversation = await api.conversation(node.conversationId, context);
     if (conversation === undefined) return { ok: false, message: "No such thread" };
-    const requestId = `verdict:${node.id}:${callId}`;
+    const requestId = `${VERDICT_REQUEST_PREFIX}${node.id}:${callId}`;
     const known = (id: string) => projection.thread(id);
 
     return api.commit(async (tx): Promise<ReopenChildResult> => {

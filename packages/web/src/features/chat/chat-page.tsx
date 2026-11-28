@@ -1,5 +1,6 @@
 import type { SyncStatus } from "@/features/sync/sync-client";
 import {
+  useGraphNode,
   useGraphSubscription,
   useSyncStatus,
   useThreadForks,
@@ -45,6 +46,7 @@ import { canStartBranch, useOriginNotice } from "./header/origin-notice";
 import { JumpBar, Outline, OutlineSheet } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
+import { ApprovalCards } from "./approvals/approval-card";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
 import { ScrollerContext } from "./transcript/scroll/scroller";
@@ -179,7 +181,9 @@ function ChatBody({
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
   const thread = useThreadItem(threadId);
-  const path = useThreadPath(useGraphSubscription(rootId), threadId);
+  const graph = useGraphSubscription(rootId);
+  const path = useThreadPath(graph, threadId);
+  const approvals = useGraphNode(graph, threadId)?.approvals;
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();
@@ -345,8 +349,13 @@ function ChatBody({
                   ) : undefined
                 }
                 queued={
-                  queued === undefined ? undefined : (
-                    <QueuedBubble threadId={threadId} view={queued} />
+                  queued === undefined && approvals === undefined ? undefined : (
+                    <>
+                      <ApprovalCards threadId={threadId} approvals={approvals} />
+                      {queued === undefined ? null : (
+                        <QueuedBubble threadId={threadId} view={queued} />
+                      )}
+                    </>
                   )
                 }
               />

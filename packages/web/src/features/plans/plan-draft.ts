@@ -12,7 +12,10 @@ import {
  * Branch fields Edit plan has no control for (F52). Save sends them back as they came; only
  * removing a branch changes them (`removeBranch`). A field the branch did not have stays absent.
  */
-type CarriedFields = Pick<PlanBranchInput, "parent" | "skills" | "runFirst" | "extensions">;
+type CarriedFields = Pick<
+  PlanBranchInput,
+  "parent" | "skills" | "runFirst" | "extensions" | "accept" | "acceptManual" | "review"
+>;
 
 /** One branch in Edit plan (W12.2). Tags stay as typed until Save. */
 export type BranchDraft = {
@@ -27,12 +30,16 @@ export type BranchDraft = {
   readonly carried: CarriedFields;
 };
 
-function carriedFields({ parent, skills, runFirst, extensions }: PlanBranchView): CarriedFields {
+function carriedFields(branch: PlanBranchView): CarriedFields {
+  const { parent, skills, runFirst, extensions, accept, acceptManual, review } = branch;
   return {
     ...(parent === undefined ? {} : { parent }),
     ...(skills === undefined ? {} : { skills }),
     ...(runFirst === undefined ? {} : { runFirst }),
     ...(extensions === undefined ? {} : { extensions }),
+    ...(accept === undefined ? {} : { accept }),
+    ...(acceptManual === undefined ? {} : { acceptManual }),
+    ...(review === undefined ? {} : { review }),
   };
 }
 

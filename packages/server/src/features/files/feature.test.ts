@@ -21,16 +21,9 @@ import { createThreadsFeature } from "@/features/threads/feature";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { createFilesFeature } from "./feature";
 import { FILE_CONTENT_MAX_BYTES } from "./read-file";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
-const GIT_ENV = {
-  ...process.env,
-  GIT_AUTHOR_NAME: "t",
-  GIT_AUTHOR_EMAIL: "t@example.com",
-  GIT_COMMITTER_NAME: "t",
-  GIT_COMMITTER_EMAIL: "t@example.com",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-};
+const GIT_ENV = TEST_GIT_ENV;
 
 let dir: string;
 let repo: string;

@@ -12,6 +12,16 @@ const PASSTHROUGH_ENV: ReadonlySet<string> = new Set([
   "LC_CTYPE",
   "TMPDIR",
   "TZ",
+  // Where pnpm keeps its store and global config. Without them a worktree's `pnpm install`
+  // fills a second store at pnpm's default path, and an offline install misses packages that
+  // the user's store has. From `XDG_CONFIG_HOME` git reads only `git/ignore` and
+  // `git/attributes`, which it already read under `$HOME/.config` when it was unset;
+  // `GIT_CONFIG_GLOBAL` below still keeps its `git/config` out.
+  "XDG_DATA_HOME",
+  "XDG_CONFIG_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
+  "PNPM_HOME",
 ]);
 
 /** Names that look like credentials. Checked even for passthrough names, as a second guard. */

@@ -35,8 +35,10 @@ import {
 } from "@/features/threads/views/testing/composed-server";
 import {
   answer,
+  callTools,
   createScriptedProvider,
   type ScriptedProvider,
+  toolCall,
 } from "@/lib/durable/testing/scripted-provider";
 import { WIP_SUBJECT, WIP_TRAILER } from "./close-git";
 import { IMPROVE_ROOT_REFUSED } from "./tree-members";
@@ -379,6 +381,47 @@ describe("Close refusals", { timeout: 60_000 }, () => {
 
     release();
     await waitIdle(booted, provider, f.active);
+  });
+
+  it("refuses while a build waits for the user's approval: the parked run stays running", async () => {
+    const booted = await boot();
+    const project = await addProject(booted, dir);
+    const rootId = await createRoot(booted, project);
+    const outside = join(project.repo.path, "outside.txt");
+    provider.enqueue(
+      callTools(toolCall("write", { path: outside, content: "no\n" })),
+      answer("ok"),
+    );
+    const sent = await callApi(booted, "POST", `/threads/${rootId}/messages`, {
+      requestId: nextRequestId(),
+      text: "write outside",
+      mode: "build",
+    });
+    expect(sent.status).toBe(202);
+    const projection = booted.threads.projection();
+    await vi.waitFor(() => expect(projection.runtime(rootId).approvals).toHaveLength(1), {
+      timeout: 10_000,
+    });
+    expect(projection.status(rootId)).toEqual({ kind: "needs_you", cause: "approval" });
+    // pi.live keeps `run` while a tool call sleeps, so busyMembers counts it as running.
+    expect(projection.runtime(rootId).run).toBe("active");
+
+    const res = await close(booted, rootId, { outcome: "abandoned" });
+    expect(res.status).toBe(409);
+    expect(res.json).toMatchObject({
+      error: { code: "tree_busy", liveThreads: [{ id: rootId, reason: "running" }] },
+    });
+    expect(threadOf(booted, rootId).doc).not.toHaveProperty("closed");
+
+    const parked = projection.runtime(rootId).approvals[0]!;
+    const denied = await callApi(booted, "POST", `/threads/${rootId}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked.taskId,
+      approve: false,
+    });
+    expect(denied.status).toBe(202);
+    await waitIdle(booted, provider, rootId);
+    expect(existsSync(outside)).toBe(false);
   });
 
   it("refuses the Improve root, a non-root node and an unknown id", async () => {

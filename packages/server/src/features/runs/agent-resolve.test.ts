@@ -129,7 +129,8 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
     const nodeWorktree = threadOf(booted, second).doc.build?.worktree;
     expect(nodeWorktree).toBeDefined();
     provider.enqueue(
-      // The guard: outside the integration worktree (here the node's own worktree) is refused.
+      // The guard: outside the integration worktree (here the node's own worktree) waits for
+      // approval, and the user denies it.
       callTools(toolCall("write", { path: join(nodeWorktree ?? "", "x.txt"), content: "x" })),
       // Inside it (a relative path resolves against the run's cwd, the integration worktree).
       callTools(toolCall("write", { path: "shared.txt", content: "one\ntwo\n" })),
@@ -145,6 +146,19 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
     const again = await agentResolve(booted, second, requestId);
     expect(again.status).toBe(200);
     expect(again.json).toEqual({ threadId: second });
+
+    await vi.waitFor(
+      () => expect(booted.threads.projection().runtime(second).approvals).toHaveLength(1),
+      { timeout: 10_000 },
+    );
+    const parked = booted.threads.projection().runtime(second).approvals[0];
+    expect(parked?.reason).toContain(`outside the worktree ${path}`);
+    const denied = await callApi(booted, "POST", `/threads/${second}/approvals`, {
+      requestId: nextRequestId(),
+      taskId: parked?.taskId,
+      approve: false,
+    });
+    expect(denied.status).toBe(202);
 
     await vi.waitFor(
       () => expect(booted.threads.projection().status(second)).toEqual({ kind: "done" }),
@@ -168,7 +182,7 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
     expect(userTexts).toContain(prompt);
     // The resolve run's two write results (`git add` prints nothing); the build run's came before.
     const [outside, inside] = toolResults().slice(-2);
-    expect(outside).toContain(`may only write inside the worktree ${path}`);
+    expect(outside).toContain("denied this call");
     expect(inside).toBe("Successfully wrote to shared.txt");
     expect(project.repo.git("show", `${FEATURE}:shared.txt`)).toBe("one\ntwo");
     expect(project.repo.git("log", "-1", "--format=%P", FEATURE).split(" ")).toHaveLength(2);

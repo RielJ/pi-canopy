@@ -15,6 +15,7 @@ import { loadProjectContextFiles } from "@earendil-works/pi-coding-agent";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { resolveAgentDir } from "@/features/models/paths";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { isDirectory } from "@/lib/is-directory";
 
 export const PROJECT_CONTEXT_SECTION_KEY = "project_context";
 
@@ -35,15 +36,18 @@ export function renderProjectContext(files: readonly ContextFile[]): string | un
 const MAX_DEPTH = 64;
 
 /**
- * The folder a thread's context files are read from: its own build worktree, else the repository
- * of the nearest ancestor that has one (the root). `undefined` for a thread with neither.
+ * The folder a thread's context files are read from: its own build worktree while it is on disk
+ * (a Done build's is removed), else the repository of the nearest ancestor that has one (the
+ * root). `undefined` for a thread with neither.
  */
 export async function threadCwd(
   threadId: string,
   lookup: (id: string) => Promise<ThreadDoc | undefined>,
+  exists: (path: string) => Promise<boolean> = isDirectory,
 ): Promise<string | undefined> {
   const own = await lookup(threadId);
-  if (own?.build?.worktree !== undefined) return own.build.worktree;
+  const worktree = own?.build?.worktree;
+  if (worktree !== undefined && (await exists(worktree))) return worktree;
   let doc = own;
   for (let depth = 0; doc !== undefined && depth < MAX_DEPTH; depth += 1) {
     if (doc.repo !== undefined) return doc.repo.path;

@@ -13,6 +13,7 @@ import {
   CHILD_QUESTION_ENTRY_KIND,
   PARENT_ANSWER_ENTRY_KIND,
   ROLL_UP_ENTRY_KIND,
+  TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
@@ -77,6 +78,12 @@ describe("toRows", () => {
     const data = { fromThreadId: "t-area", title: "UI area", summary: "All views themed." };
     const rows = toRows(itemsOf([{ ...pulledSummaryEntry(1, data), kind: ROLL_UP_ENTRY_KIND }]));
     expect(rows).toEqual([{ kind: "pulled", key: "1", via: "roll_up", ...data }]);
+  });
+
+  it("reads the HEAD's tree-done note as a pulled row marked tree_done (thread-structure FR-L6)", () => {
+    const data = { fromThreadId: "t-b", title: "B", summary: "B shipped." };
+    const rows = toRows(itemsOf([{ ...pulledSummaryEntry(1, data), kind: TREE_DONE_ENTRY_KIND }]));
+    expect(rows).toEqual([{ kind: "pulled", key: "1", via: "tree_done", ...data }]);
   });
 
   it("reads a child's question and a parent's answer as quiet rows (thread-structure FR-E1)", () => {

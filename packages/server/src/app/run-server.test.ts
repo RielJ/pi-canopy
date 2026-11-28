@@ -172,7 +172,14 @@ const proposal = (extra: Record<string, unknown> = {}) =>
   callTools(
     toolCall("propose_threads", {
       threads: [
-        { title: "Node A", brief: "Build node A.", mode: "build", owns: ["node-a"], ...extra },
+        {
+          title: "Node A",
+          brief: "Build node A.",
+          mode: "build",
+          owns: ["node-a"],
+          accept: ["pnpm test"],
+          ...extra,
+        },
       ],
     }),
   );
