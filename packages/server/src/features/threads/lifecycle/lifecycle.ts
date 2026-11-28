@@ -51,6 +51,7 @@ import {
   SplitJobs,
   ThreadDocs,
 } from "../thread-docs";
+import { needsParent } from "./roll-up/needs-parent";
 import { type FinishedNode, TREE_DONE_NOTE, treeDoneRequestId, treeDoneText } from "./tree-done";
 
 /** Request-id prefix of a settled fork group's synthesis input (tree metrics read it). */
@@ -129,14 +130,19 @@ export function synthesisText(
   group: ForkGroup,
   rowOf: (id: string) => ThreadDoc | undefined,
   pulled: ReadonlySet<string> = new Set(),
-  { withIds = false }: { readonly withIds?: boolean } = {},
+  {
+    withIds = false,
+    only,
+  }: {
+    readonly withIds?: boolean;
+    /** K5: list only these branches; the rest passed and need nothing from the parent. */
+    readonly only?: ReadonlySet<string>;
+  } = {},
 ): string {
-  const reopened = group.reopened;
-  const ids =
-    reopened === undefined
-      ? group.branchIds
-      : group.branchIds.filter((id) => reopened.includes(id));
-  const sections = ids.map((id) => {
+  const ids = settleIds(group);
+  const listed = only === undefined ? ids : ids.filter((id) => only.has(id));
+  const skipped = ids.length - listed.length;
+  const sections = listed.map((id) => {
     const row = rowOf(id);
     if (row === undefined || row.deletedAt !== undefined) return `### Branch ${id}: deleted`;
     const title = withIds ? `${row.title} (id ${id})` : row.title;
@@ -148,15 +154,30 @@ export function synthesisText(
     return `### ${title}: done\n\n${row.summary ?? "(no summary)"}`;
   });
   const heading =
-    reopened === undefined
+    group.reopened === undefined
       ? "[Fork settled] Every branch of this fork has finished. Their results:"
       : "[Fork settled] Reopened branches of this fork have finished again. Their new results:";
+  const passedLine =
+    skipped === 0
+      ? []
+      : [
+          `${skipped} other ${skipped === 1 ? "branch" : "branches"} passed ${skipped === 1 ? "its" : "their"} code gate and ${skipped === 1 ? "needs" : "need"} nothing from you.`,
+        ];
   return [
     heading,
     ...sections,
+    ...passedLine,
     "Synthesize these results for the user: what was decided, where branches disagree, " +
       "and what to do next.",
   ].join("\n\n");
+}
+
+/** The branches a settle reports: every branch, or after a Reopen only the reopened ones. */
+function settleIds(group: ForkGroup): readonly string[] {
+  const reopened = group.reopened;
+  return reopened === undefined
+    ? group.branchIds
+    : group.branchIds.filter((id) => reopened.includes(id));
 }
 
 async function readRow(tx: Tx, known: Known, id: string) {
@@ -323,12 +344,28 @@ export async function settleInTx(
     return true;
   }
   const subHead = parent !== undefined && isHeadLedSubHead(parent, input.known);
+  const headLed = parent !== undefined && isHeadLed(input.known(parent.rootId)?.doc ?? parent);
+  // K5: in a HEAD-led tree the parent hears only about children that need it. With none and no
+  // tree-done note, no parent turn runs: a sub-head is rolled up by the server (K6), and the
+  // HEAD reads passed nodes in its tree-done summary.
+  const only = headLed
+    ? new Set(
+        settleIds(group).filter((id) => {
+          const row = rows.get(id);
+          return row !== undefined && needsParent(row);
+        }),
+      )
+    : undefined;
+  if (only !== undefined && only.size === 0 && input.note === undefined) {
+    delete group.reopened;
+    return true;
+  }
   if (subHead && input.rollUpTool !== undefined) {
     await configure(tx, input.parent.id, { modelTools: { add: [input.rollUpTool] } });
   }
-  const headLed = parent !== undefined && isHeadLed(input.known(parent.rootId)?.doc ?? parent);
   const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []), {
     withIds: headLed,
+    ...(only === undefined ? {} : { only }),
   });
   const tail = [subHead ? ROLL_UP_HINT : undefined, input.note].filter(
     (part) => part !== undefined,
@@ -430,6 +467,10 @@ export async function reopenInTx(
   }
   row.lifecycle = "active";
   row.reopenRequestId = input.requestId;
+  // K4: the reopened work is gated again; the old result no longer describes it. K6: a reopened
+  // sub-head rolls up again.
+  delete row.gate;
+  delete row.rolledUp;
   // FR-T4: the task this branch took opens again with it.
   await taskFollowsThreadInTx(tx, {
     threadId: input.threadId,
@@ -682,7 +723,11 @@ export async function completeInTx(
  */
 export async function rollUpInTx(
   tx: Tx,
-  input: BranchWrite & { readonly summary: string },
+  input: BranchWrite & {
+    readonly summary: string;
+    /** K6: `server` when every child passed and the server wrote the summary. */
+    readonly by?: "agent" | "server";
+  },
 ): Promise<LifecycleOutcome> {
   const thread = input.deps.known(input.threadId);
   const row = await readRow(tx, input.deps.known, input.threadId);
@@ -702,6 +747,7 @@ export async function rollUpInTx(
   }
   row.lifecycle = "completed";
   row.summary = input.summary;
+  row.rolledUp = input.by ?? "agent";
   await taskFollowsThreadInTx(tx, {
     threadId: input.threadId,
     taskId: row.taskId,

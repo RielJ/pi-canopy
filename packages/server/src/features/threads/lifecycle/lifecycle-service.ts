@@ -34,7 +34,13 @@ import {
   rollUpInTx,
   startCompletionInTx,
 } from "./lifecycle";
+import { JournalEntrySchema } from "@pi-canopy/shared/journal/journal";
+import type { Note } from "@pi-canopy/shared/journal/journal";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { JournalEntries, journalKey } from "@/features/journal/journal-store";
 import type { RollUpHandler } from "./roll-up-tool";
+import { rollUpChildren, rollUpReady } from "./roll-up/server-roll-up";
+import { serverRollUpText } from "./roll-up/roll-up-writer";
 import type { ThreadProjection } from "../views/projection";
 import { ThreadDocs } from "../thread-docs";
 import type { WriteSummaryHandler } from "../write-summary";
@@ -83,6 +89,11 @@ export type LifecycleService = {
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
   rollUp: RollUpHandler;
+  /**
+   * Tree workflow K6: roll up a HEAD-led sub-head whose children all passed, with a summary the
+   * server writes from their notes. Does nothing unless `rollUpReady` holds.
+   */
+  serverRollUp(input: { threadId: string }): Promise<LifecycleResult>;
 };
 
 /** Durable conversation ids are positive safe integers. */
@@ -338,6 +349,31 @@ export function createLifecycleService({
         await tellRootIfTreeDone(threadId, (change) => api.commit(change, context), handles);
       }
       return outcome.kind === "conflict" ? { ok: false, message: outcome.message } : { ok: true };
+    },
+
+    async serverRollUp({ threadId }) {
+      const thread = liveThread(threadId);
+      if (thread === undefined) return NO_THREAD;
+      if (!rollUpReady(projection, threadId)) return { kind: "unchanged" };
+      const noteOf = async (row: ThreadDoc): Promise<Note | undefined> => {
+        if (row.noteId === undefined) return undefined;
+        const key = journalKey(row.rootId, row.noteId);
+        const entry = JournalEntrySchema.safeParse(
+          await harness.snapshot(JournalEntries, key, context),
+        );
+        return entry.success && entry.data.type === "note" ? entry.data.note : undefined;
+      };
+      const children = await rollUpChildren(projection, threadId, noteOf);
+      const summary = serverRollUpText({ title: thread.doc.title, children });
+      const parent = await parentOf(threadId, fromHarness);
+      const outcome = await harness.commit(
+        (tx) => rollUpInTx(tx, { threadId, parent, deps: deps(), summary, by: "server" }),
+        context,
+      );
+      if (outcome.kind === "changed") {
+        await tellRootIfTreeDone(threadId, harnessCommit, fromHarness);
+      }
+      return outcome;
     },
 
     async writeSummary({ threadId, summary, api }) {

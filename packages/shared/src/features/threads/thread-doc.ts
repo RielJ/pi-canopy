@@ -223,6 +223,13 @@ export const ThreadDocSchema = z.object({
   verdicts: z.array(VerdictSchema).optional(),
   /** Tree workflow K4: the latest code gate on `finish()`. Absent: no gate ran. */
   gate: GateRecordSchema.optional(),
+  /** Tree workflow K1a: the journal id of the note `finish` stored. Absent: no note. */
+  noteId: z.string().min(1).optional(),
+  /**
+   * Tree workflow K6: who wrote this sub-head's roll-up. `server`: every child passed and the
+   * server wrote it from their notes, with no sub-head turn. Absent: not rolled up.
+   */
+  rolledUp: z.enum(["agent", "server"]).optional(),
   /**
    * Thread-structure FR-R3: a Done waiter whose blockers were reopened. It is reopened to merge
    * their fix once every one is Done again. Absent: nothing to merge.

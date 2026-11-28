@@ -18,6 +18,7 @@ import {
   ROLL_UP_ENTRY_KIND,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
+import type { GateRecord } from "@pi-canopy/shared/gate/gate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
@@ -580,5 +581,161 @@ describe("POST /threads/:id/drop and /complete (W6.1, W6.2)", () => {
 
     await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" });
     expect((await call(booted, `/threads/${b}/complete`, { requestId: rid() })).status).toBe(409);
+  });
+});
+
+/** A gate record for tree workflow K4: `pass`, or a `fail` handed to the parent. */
+function gateOf(result: "pass" | "fail"): GateRecord {
+  return {
+    result,
+    requestId: "launch-1",
+    failures: result === "pass" ? 0 : 3,
+    toParent: result !== "pass",
+    failed:
+      result === "pass"
+        ? []
+        : [{ command: "pnpm test", outcome: "fail", exitCode: 1, head: "boom", logPath: "x.log" }],
+    filesOutsideOwns: [],
+    manual: 0,
+    at: 1,
+  };
+}
+
+/** Marks `rootId` a head-led feature root and stores `gates` on the given threads. */
+async function headLed(
+  booted: Booted,
+  rootId: string,
+  gates: Record<string, GateRecord> = {},
+  discuss: readonly string[] = [],
+) {
+  const { harness } = booted.server;
+  const projection = booted.threads.projection();
+  await harness.commit(async (tx) => {
+    const root = projection.thread(rootId);
+    if (root === undefined) throw new Error("no root");
+    const row = await tx.doc(ThreadDocs, rootId, root.doc);
+    row.featureOf = "driver";
+    row.featureBranch = "canopy/feat-x";
+    row.lead = "head";
+    for (const id of discuss) {
+      const thread = projection.thread(id);
+      if (thread !== undefined) (await tx.doc(ThreadDocs, id, thread.doc)).mode = "discuss";
+    }
+    for (const [id, gate] of Object.entries(gates)) {
+      const thread = projection.thread(id);
+      if (thread !== undefined) (await tx.doc(ThreadDocs, id, thread.doc)).gate = gate;
+    }
+  }, ctx);
+}
+
+describe("tree workflow K5 and K6: the parent runs only for nodes that need it", () => {
+  it("K5: when every gate passed, the settle lists no node; tree done still wakes the HEAD", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds, groupId } = await groupOf(booted, ["A", "B"]);
+    const [a, b] = branchIds;
+    if (a === undefined || b === undefined) throw new Error("no branches");
+    await headLed(booted, rootId, { [a]: gateOf("pass"), [b]: gateOf("pass") });
+
+    for (const id of [a, b]) {
+      expect(
+        (await call(booted, `/threads/${id}/complete`, { requestId: rid(), summary: id })).status,
+      ).toBe(200);
+    }
+    expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
+    // The tree finished, so the HEAD gets its one tree-done input, with no node listed.
+    const inputs = await inputsStartingWith(harness, rootConversation, SYNTH);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).not.toContain("###");
+    expect(inputs[0]).toContain("2 other branches passed their code gate");
+  });
+
+  it("K5: with mixed results the settle lists only the nodes that need the parent", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds } = await groupOf(booted, ["A", "B", "C"]);
+    const [a, b, c] = branchIds;
+    if (a === undefined || b === undefined || c === undefined) throw new Error("no branches");
+    // C has no gate (a hand-made thread): it needs the parent too.
+    await headLed(booted, rootId, { [a]: gateOf("pass"), [b]: gateOf("fail") });
+
+    for (const id of [a, b, c]) {
+      expect(
+        (await call(booted, `/threads/${id}/complete`, { requestId: rid(), summary: id })).status,
+      ).toBe(200);
+    }
+    const inputs = await inputsStartingWith(harness, rootConversation, SYNTH);
+    expect(inputs).toHaveLength(1);
+    expect(inputs[0]).not.toContain(`### A (id ${a})`);
+    expect(inputs[0]).toContain(`### B (id ${b}): done`);
+    expect(inputs[0]).toContain(`### C (id ${c}): done`);
+    expect(inputs[0]).toContain("1 other branch passed its code gate and needs nothing from you.");
+  });
+
+  it("K6: a sub-head whose children all passed is rolled up by the server, with no sub-head turn", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds } = await groupOf(booted, ["Area", "Build"]);
+    const [area] = branchIds;
+    if (area === undefined) throw new Error("no area");
+    await headLed(booted, rootId, {}, [area]);
+    const areaConversation = await conversationIdOf(harness, area);
+    await appendUserMessage({
+      harness,
+      conversationId: areaConversation,
+      text: "a0",
+      timestamp: 2,
+    });
+    const childIds: string[] = [];
+    for (const title of ["One", "Two"]) {
+      const created = await call(booted, `/threads/${area}/fork`, { requestId: rid(), title });
+      expect(created.status).toBe(201);
+      childIds.push(CreatedThreadResponseSchema.parse(created.json).threadId);
+    }
+    await headLed(booted, rootId, Object.fromEntries(childIds.map((id) => [id, gateOf("pass")])));
+
+    for (const id of childIds) {
+      const summary = `${id} done. More words.`;
+      expect(
+        (await call(booted, `/threads/${id}/complete`, { requestId: rid(), summary })).status,
+      ).toBe(200);
+    }
+    await vi.waitFor(() => {
+      expect(booted.threads.projection().thread(area)?.doc.lifecycle).toBe("completed");
+    });
+    const row = booted.threads.projection().thread(area)?.doc;
+    expect(row?.rolledUp).toBe("server");
+    expect(row?.summary).toContain("2 of 2 nodes done, every code gate passed");
+    expect(row?.summary).toContain(`- One: ${childIds[0]} done.`);
+    // No settle turn for the sub-head; the HEAD hears the roll-up.
+    expect(await inputsStartingWith(harness, areaConversation, SYNTH)).toEqual([]);
+    expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toHaveLength(1);
+  });
+
+  it("K6: a sub-head with a child that needs it keeps its settle turn and is not rolled up", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, branchIds } = await groupOf(booted, ["Area", "Build"]);
+    const [area] = branchIds;
+    if (area === undefined) throw new Error("no area");
+    await headLed(booted, rootId, {}, [area]);
+    const areaConversation = await conversationIdOf(harness, area);
+    await appendUserMessage({
+      harness,
+      conversationId: areaConversation,
+      text: "a0",
+      timestamp: 2,
+    });
+    const created = await call(booted, `/threads/${area}/fork`, { requestId: rid(), title: "One" });
+    const child = CreatedThreadResponseSchema.parse(created.json).threadId;
+    await headLed(booted, rootId, { [child]: gateOf("fail") });
+
+    expect(
+      (await call(booted, `/threads/${child}/complete`, { requestId: rid(), summary: "x" })).status,
+    ).toBe(200);
+    const settle = await inputsStartingWith(harness, areaConversation, SYNTH);
+    expect(settle).toHaveLength(1);
+    expect(settle[0]).toContain(ROLL_UP_HINT);
+    expect(booted.threads.projection().thread(area)?.doc.lifecycle).toBe("active");
   });
 });

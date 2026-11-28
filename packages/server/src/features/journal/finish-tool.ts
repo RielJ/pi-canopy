@@ -214,6 +214,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         const row = await tx.doc(ThreadDocs, threadId, thread);
         if (entry.type === "note" && row.lifecycle === "active") {
           row.summary = noteSummaryText(entry.note);
+          row.noteId = entry.id;
           if (gate !== undefined) row.gate = gate;
         }
         return entry.type === "note" ? entry.note : note;
