@@ -41,7 +41,11 @@ async function openParent() {
   await waitFor(() =>
     expect(app.mock.state.sockets.some((socket) => socket.subscribed.has(THREAD))).toBe(true),
   );
-  await screen.findByText("Two options.", { selector: "[data-row-key] *" });
+  const reply = await screen.findByText("Two options.", { selector: "[data-row-key] *" });
+  // Virtuoso keeps its item list `visibility: hidden` from mount until its scroll to the last row
+  // lands, which role queries treat as absent. Open cards draw in the footer, outside that list,
+  // so nothing below waits for it by accident: wait here.
+  await waitFor(() => expect(reply).toBeVisible());
   const pushForks = (groups: ForkGroupView[]) => {
     const message: ThreadForksMessage = { type: "thread.forks", id: THREAD, groups };
     act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
@@ -108,7 +112,7 @@ describe("fork groups in the parent chat", () => {
       }),
     ]);
     await waitFor(() => expect(within(form).queryByText(/Waiting on/)).toBeNull());
-    const settled = await screen.findByRole("region", { name: "Fork · 2/2 settled" });
+    const settled = screen.getByRole("region", { name: "Fork · 2/2 settled" });
     expect(settled).toBeVisible();
     expect(settled.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
   });
