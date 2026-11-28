@@ -123,6 +123,15 @@ function structuredEntries(id: number, callId: string, questions: readonly objec
   ];
 }
 
+/** The option list of `question` inside `block`: a toggle group labelled by the question. */
+function groupOf(block: HTMLElement, question: string): HTMLElement {
+  const group = [...block.querySelectorAll<HTMLElement>("[data-slot=toggle-group]")].find(
+    (each) => each.getAttribute("aria-label") === question,
+  );
+  if (group === undefined) throw new Error(`no option list for ${question}`);
+  return group;
+}
+
 /** The option button whose label is `label`, inside `block`. */
 function optionButton(block: HTMLElement, label: string): HTMLElement {
   const button = within(block).getByText(label).closest("button");
@@ -190,11 +199,192 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     expect(block.querySelector("nav")).toBeNull();
   });
 
-  it("moves focus to the composer from Type my own answer", async () => {
+  it("opens the own-answer row's textarea in place, focused, and closes it empty with Escape", async () => {
     openThread([userEntry(1, "Pick a library."), ...structuredEntries(2, "c1", [LIBRARY])]);
     const block = await cardOf(LIBRARY.question);
-    await userEvent.click(within(block).getByText("Type my own answer"));
-    expect(document.activeElement).toBe(await screen.findByLabelText("Message text"));
+    // The footer has no own-answer button: the row sits last in the option list.
+    const group = groupOf(block, LIBRARY.question);
+    const row = buttonNamed(group, "Type my own answer");
+    expect(group.lastElementChild).toBe(row);
+    await userEvent.click(row);
+    const own = within(block).getByLabelText("Your own answer");
+    expect(row.nextElementSibling).toBe(own);
+    expect(document.activeElement).toBe(own);
+    expect(own).toHaveAttribute("dir", "auto");
+    // Enter adds a line; it does not send.
+    await userEvent.type(own, "a{Enter}b");
+    expect(own).toHaveValue("a\nb");
+    await userEvent.keyboard("{Escape}");
+    expect(within(block).getByLabelText("Your own answer")).toBeInTheDocument();
+    await userEvent.clear(own);
+    await userEvent.keyboard("{Escape}");
+    expect(within(block).queryByLabelText("Your own answer")).toBeNull();
+    expect(row).toHaveAttribute("data-state", "off");
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("treats the own-answer row as a radio button with the options in single-select", async () => {
+    openThread([userEntry(1, "Pick a library."), ...structuredEntries(2, "c1", [LIBRARY])]);
+    const block = await cardOf(LIBRARY.question);
+    await userEvent.click(optionButton(block, "dayjs"));
+    const row = buttonNamed(block, "Type my own answer");
+    await userEvent.click(row);
+    expect(optionButton(block, "dayjs")).toHaveAttribute("data-state", "off");
+    expect(row).toHaveAttribute("data-state", "on");
+    expect(buttonNamed(block, "Send answers")).toBeDisabled();
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Temporal");
+    await userEvent.click(optionButton(block, "dayjs"));
+    expect(within(block).queryByLabelText("Your own answer")).toBeNull();
+    expect(row).toHaveAttribute("data-state", "off");
+    expect(block).not.toHaveTextContent("Temporal");
+    // Reopened, the dropped text does not come back.
+    await userEvent.click(row);
+    expect(within(block).getByLabelText("Your own answer")).toHaveValue("");
+  });
+
+  it('sends an own answer as "(no option)" with the text as notes', async () => {
+    const { mock } = openThread([
+      userEntry(1, "Pick a library."),
+      ...structuredEntries(2, "c1", [LIBRARY]),
+    ]);
+    const block = await cardOf(LIBRARY.question);
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Use Temporal");
+    await userEvent.click(buttonNamed(block, "Send answers"));
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]?.text).toBe(
+      `"${LIBRARY.question}"="(no option)". user notes: Use Temporal.`,
+    );
+  });
+
+  it("shows Add a note only once an option is picked, and not while the own answer is open", async () => {
+    openThread([userEntry(1, "Pick a library."), ...structuredEntries(2, "c1", [LIBRARY])]);
+    const block = await cardOf(LIBRARY.question);
+    expect(within(block).queryByText("Add a note")).toBeNull();
+    await userEvent.click(optionButton(block, "dayjs"));
+    expect(within(block).getByText("Add a note")).toBeInTheDocument();
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    expect(within(block).queryByText("Add a note")).toBeNull();
+  });
+
+  it("restores a draft with no option and a note as an open own answer", async () => {
+    sessionStorage.setItem(
+      "canopy.askUser.draft:c1",
+      JSON.stringify({ answers: [{ labels: [], note: "Use Temporal" }], step: 0 }),
+    );
+    openThread([userEntry(1, "Pick a library."), ...structuredEntries(2, "c1", [LIBRARY])]);
+    const block = await cardOf(LIBRARY.question);
+    expect(buttonNamed(block, "Type my own answer")).toHaveAttribute("data-state", "on");
+    expect(within(block).getByLabelText("Your own answer")).toHaveValue("Use Temporal");
+    expect(within(block).queryByText("Add a note")).toBeNull();
+    expect(buttonNamed(block, "Send answers")).toBeEnabled();
+  });
+
+  it("shows Add a note in multi-select once an option is picked, hidden while the own answer is open", async () => {
+    openThread([userEntry(1, "Pick features."), ...structuredEntries(2, "c1", [FEATURES])]);
+    const block = await cardOf(FEATURES.question);
+    expect(within(block).queryByText("Add a note")).toBeNull();
+    await userEvent.click(optionButton(block, "Parse"));
+    await userEvent.click(optionButton(block, "Zones"));
+    expect(within(block).getByText("Add a note")).toBeInTheDocument();
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    expect(within(block).queryByText("Add a note")).toBeNull();
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    expect(within(block).getByText("Add a note")).toBeInTheDocument();
+  });
+
+  it("keeps the text when switching between a note and the own answer in multi-select", async () => {
+    const { mock } = openThread([
+      userEntry(1, "Pick features."),
+      ...structuredEntries(2, "c1", [FEATURES]),
+    ]);
+    const block = await cardOf(FEATURES.question);
+    await userEvent.click(optionButton(block, "Parse"));
+    await userEvent.click(within(block).getByText("Add a note"));
+    await userEvent.type(within(block).getByLabelText("Note for the agent"), "ISO weeks");
+    // Opening the own answer takes the note as its text.
+    const row = buttonNamed(block, "Type my own answer");
+    await userEvent.click(row);
+    expect(within(block).getByLabelText("Your own answer")).toHaveValue("ISO weeks");
+    await userEvent.type(within(block).getByLabelText("Your own answer"), " too");
+    // Closing it while a pick remains keeps the text as the note.
+    await userEvent.click(row);
+    expect(within(block).queryByLabelText("Your own answer")).toBeNull();
+    expect(buttonNamed(block, "ISO weeks too")).toBeInTheDocument();
+    await userEvent.click(buttonNamed(block, "Send answers"));
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]?.text).toBe(
+      `"${FEATURES.question}"="Parse". user notes: ISO weeks too.`,
+    );
+  });
+
+  it("keeps a note as the own answer when the last pick is unchecked in multi-select", async () => {
+    const { mock } = openThread([
+      userEntry(1, "Pick features."),
+      ...structuredEntries(2, "c1", [FEATURES]),
+    ]);
+    const block = await cardOf(FEATURES.question);
+    await userEvent.click(optionButton(block, "Parse"));
+    await userEvent.click(within(block).getByText("Add a note"));
+    await userEvent.type(within(block).getByLabelText("Note for the agent"), "ISO weeks");
+    const parse = optionButton(block, "Parse");
+    await userEvent.click(parse);
+    expect(within(block).queryByText("Add a note")).toBeNull();
+    expect(within(block).queryByLabelText("Note for the agent")).toBeNull();
+    expect(buttonNamed(block, "Type my own answer")).toHaveAttribute("data-state", "on");
+    expect(within(block).getByLabelText("Your own answer")).toHaveValue("ISO weeks");
+    // The user clicked an option, so focus stays there.
+    expect(document.activeElement).toBe(parse);
+    await userEvent.click(buttonNamed(block, "Send answers"));
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]?.text).toBe(
+      `"${FEATURES.question}"="(no option)". user notes: ISO weeks.`,
+    );
+  });
+
+  it("drops the own answer's text when it closes with no pick in multi-select", async () => {
+    openThread([userEntry(1, "Pick features."), ...structuredEntries(2, "c1", [FEATURES])]);
+    const block = await cardOf(FEATURES.question);
+    const row = buttonNamed(block, "Type my own answer");
+    await userEvent.click(row);
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Something else");
+    await userEvent.click(row);
+    expect(within(block).queryByLabelText("Your own answer")).toBeNull();
+    expect(block).not.toHaveTextContent("Something else");
+    expect(buttonNamed(block, "Send answers")).toBeDisabled();
+  });
+
+  it("reads a stored multi-select answer with picks and a note back as picks and a note", async () => {
+    sessionStorage.setItem(
+      "canopy.askUser.draft:c1",
+      JSON.stringify({ answers: [{ labels: ["Format"], note: "ISO weeks" }], step: 0 }),
+    );
+    openThread([userEntry(1, "Pick features."), ...structuredEntries(2, "c1", [FEATURES])]);
+    const block = await cardOf(FEATURES.question);
+    expect(optionButton(block, "Format")).toHaveAttribute("data-state", "on");
+    expect(buttonNamed(block, "Type my own answer")).toHaveAttribute("data-state", "off");
+    expect(within(block).queryByLabelText("Your own answer")).toBeNull();
+    await userEvent.click(buttonNamed(block, "ISO weeks"));
+    expect(within(block).getByLabelText("Note for the agent")).toHaveValue("ISO weeks");
+  });
+
+  it("toggles the own answer alongside the picks in multi-select and sends it as the note", async () => {
+    localStorage.setItem("canopy.askUser.view", "list");
+    const { block, mock } = await openThreeQuestions();
+    const features = groupOf(block, FEATURES.question);
+    await userEvent.click(optionButton(features, "Parse"));
+    await userEvent.click(buttonNamed(features, "Type my own answer"));
+    expect(optionButton(features, "Parse")).toHaveAttribute("data-state", "on");
+    await userEvent.type(within(features).getByLabelText("Your own answer"), "And ISO weeks");
+    await userEvent.click(optionButton(features, "Zones"));
+    const own = within(features).getByLabelText("Your own answer");
+    expect(own).toHaveValue("And ISO weeks");
+    await userEvent.click(own);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]?.text).toBe(
+      `"${FEATURES.question}"="Parse, Zones". user notes: And ISO weeks.\nunanswered: "${LIBRARY.question}", "${RUNTIME.question}".`,
+    );
   });
 
   it("does not send a single single-select question on tap: Send answers sends it", async () => {
@@ -237,8 +427,8 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     const block = await cardOf(LIBRARY.question);
     const send = buttonNamed(block, "Send answers");
     expect(send).toBeDisabled();
-    await userEvent.click(within(block).getByText("Add a note"));
-    await userEvent.type(within(block).getByLabelText("Note for the agent"), "Neither");
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Neither");
     expect(send).toBeEnabled();
     await userEvent.click(send);
     await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
@@ -277,19 +467,20 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     expect(buttonNamed(block, /^Library$/)).toBeInTheDocument();
   });
 
-  it("moves on after a single-select tap, except on the last question or in multi-select", async () => {
+  it("stays on the question after a single-select tap: only Next moves on", async () => {
     const { block, mock } = await openThreeQuestions();
     await userEvent.click(optionButton(block, "dayjs"));
-    await waitFor(() => expect(block).toHaveTextContent("2 of 3"));
-    // Multi-select stays put.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(block).toHaveTextContent("1 of 3");
+    expect(optionButton(block, "dayjs")).toHaveAttribute("data-state", "on");
+    await userEvent.click(buttonNamed(block, "Next"));
+    expect(block).toHaveTextContent("2 of 3");
     await userEvent.click(optionButton(block, "Parse"));
     await userEvent.click(optionButton(block, "Format"));
-    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(block).toHaveTextContent("2 of 3");
     await userEvent.click(buttonNamed(block, "Next"));
     expect(block).toHaveTextContent("3 of 3");
     await userEvent.click(optionButton(block, "Node"));
-    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(block).toHaveTextContent("3 of 3");
     expect(mock.state.sentMessages).toHaveLength(0);
     await userEvent.click(buttonNamed(block, "Send answers"));
@@ -301,6 +492,17 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
         `"${RUNTIME.question}"="Node"`,
       ].join("\n"),
     );
+  });
+
+  it("moves to the next question with Ctrl+Enter in the own answer", async () => {
+    const { block } = await openThreeQuestions();
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Temporal");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(block).toHaveTextContent("2 of 3");
+    expect(document.activeElement).toBe(within(block).getByText(FEATURES.question));
+    await userEvent.click(buttonNamed(block, /^Library/));
+    expect(within(block).getByLabelText("Your own answer")).toHaveValue("Temporal");
   });
 
   it("lists the questions the user left blank on an unanswered line", async () => {
@@ -336,9 +538,9 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
   it("restores selections, notes and the step from sessionStorage, and clears it once sent", async () => {
     const { block, unmount, server: first } = await openThreeQuestions();
     await userEvent.click(optionButton(block, "dayjs"));
-    await waitFor(() => expect(block).toHaveTextContent("2 of 3"));
-    await userEvent.click(within(block).getByText("Add a note"));
-    await userEvent.type(within(block).getByLabelText("Note for the agent"), "Keep it small");
+    await userEvent.click(buttonNamed(block, "Next"));
+    await userEvent.click(buttonNamed(block, "Type my own answer"));
+    await userEvent.type(within(block).getByLabelText("Your own answer"), "Keep it small");
     unmount();
     first.close();
     const { mock } = openThread([
@@ -347,7 +549,7 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     ]);
     const again = await cardOf(FEATURES.question);
     expect(again).toHaveTextContent("2 of 3");
-    expect(within(again).getByText("Keep it small")).toBeInTheDocument();
+    expect(within(again).getByLabelText("Your own answer")).toHaveValue("Keep it small");
     await userEvent.click(buttonNamed(again, "Previous"));
     expect(optionButton(again, "dayjs")).toHaveAttribute("data-state", "on");
     await userEvent.click(buttonNamed(again, /^Runtime/));

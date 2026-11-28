@@ -1,8 +1,9 @@
 /**
- * The open question card: the answer buttons, a note per question, "Type my own answer" and Send
- * answers. With two or more questions it shows them one at a time (steps, the default) or as a
- * stacked list; the choice is remembered in `localStorage`. The draft is kept in `sessionStorage`
- * until the answer is sent.
+ * The open question card: per question, the answer buttons, a "Type my own answer" row that opens
+ * a textarea in place, and a note once an option is picked; then Send answers. With two or more
+ * questions it shows them one at a time (steps, the default) or as a stacked list; the choice is
+ * remembered in `localStorage`. A pick never moves on: only Next, Previous and the question chips
+ * change the step. The draft is kept in `sessionStorage` until the answer is sent.
  */
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -10,9 +11,8 @@ import { errorMessage } from "@/lib/api/errors";
 import type { AskUserQuestion as Question } from "@pi-canopy/shared/threads/ask-user";
 import { CheckIcon, ListIcon, SquareIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { focusComposer } from "../composer/composer-textbox";
 import { useSendMessage } from "../composer/queries";
-import { canSend, formatAnswers, isAnswered, type Answer } from "./ask-user-answers";
+import { canSend, formatAnswers, isAnswered, NO_ANSWER, type Answer } from "./ask-user-answers";
 import {
   clearDraft,
   readDraft,
@@ -22,11 +22,7 @@ import {
   type AskUserView,
 } from "./ask-user-draft";
 import { OptionButtons } from "./option-buttons";
-import { QuestionNote } from "./question-note";
 import { QuestionCard, QuestionHead } from "./question-parts";
-
-/** Long enough to see the tapped option selected before the next question slides in. */
-const ADVANCE_MS = 150;
 
 export function AnswerForm({
   threadId,
@@ -44,7 +40,6 @@ export function AnswerForm({
   const [view, setView] = useState<AskUserView>(readView);
   const headingRef = useRef<HTMLParagraphElement>(null);
   const focusHeading = useRef(false);
-  const advance = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { answers, step } = draft;
   const stepped = questions.length > 1 && view === "steps";
   const last = questions.length - 1;
@@ -56,7 +51,6 @@ export function AnswerForm({
   useEffect(() => {
     if (send.isSuccess) clearDraft(callId);
   }, [callId, send.isSuccess]);
-  useEffect(() => () => clearTimeout(advance.current), []);
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
@@ -64,25 +58,15 @@ export function AnswerForm({
   }, [step]);
 
   function goTo(next: number, { focus }: { focus: boolean }) {
-    clearTimeout(advance.current);
     focusHeading.current = focus;
     setDraft((each) => ({ ...each, step: Math.min(Math.max(next, 0), last) }));
   }
 
-  function update(index: number, change: Partial<Answer>) {
+  function update(index: number, next: Answer) {
     setDraft((each) => ({
       ...each,
-      answers: each.answers.map((answer, at) => (at === index ? { ...answer, ...change } : answer)),
+      answers: each.answers.map((answer, at) => (at === index ? next : answer)),
     }));
-  }
-
-  function choose(index: number, question: Question, labels: string[]) {
-    update(index, { labels });
-    // A single-select tap moves on, except on the last question; multi-select never does.
-    if (stepped && !question.multiSelect && index < last) {
-      clearTimeout(advance.current);
-      advance.current = setTimeout(() => goTo(index + 1, { focus: false }), ADVANCE_MS);
-    }
   }
 
   function toggleView() {
@@ -98,6 +82,12 @@ export function AnswerForm({
       images: [],
       requestId: `ask-user:${callId}`.slice(0, 200),
     });
+  }
+
+  /** ⌘/Ctrl+Enter in an own answer: Next, or Send answers on the last step and in a list. */
+  function submit() {
+    if (stepped && step < last) goTo(step + 1, { focus: true });
+    else if (!busy && canSend(answers)) deliver();
   }
 
   function block(index: number, question: Question, isStep: boolean) {
@@ -116,14 +106,10 @@ export function AnswerForm({
         ) : null}
         <OptionButtons
           question={question}
-          value={answers[index]?.labels ?? []}
+          answer={answers[index] ?? NO_ANSWER}
           disabled={busy}
-          onChange={(labels) => choose(index, question, labels)}
-        />
-        <QuestionNote
-          value={answers[index]?.note ?? ""}
-          disabled={busy}
-          onChange={(note) => update(index, { note })}
+          onChange={(answer) => update(index, answer)}
+          onSubmit={submit}
         />
       </div>
     );
@@ -201,15 +187,6 @@ export function AnswerForm({
           ? block(step, current, true)
           : questions.map((question, index) => block(index, question, false))}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            className="pointer-coarse:min-h-11"
-            disabled={busy}
-            onClick={focusComposer}
-          >
-            Type my own answer
-          </Button>
           {stepped ? (
             <div className="flex items-center gap-2">
               <Button
