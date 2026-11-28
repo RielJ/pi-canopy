@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBuildCommand } from "@/features/build/push-guard";
+import { git } from "@/features/threads/repo";
 import { findHeavyCommand, type HeavyCommandPattern } from "@/features/checks/heavy-command";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
@@ -92,7 +93,27 @@ export async function checkWritePath(input: {
 export type BuildGuardTarget = {
   readonly worktree: string;
   readonly baseBranch: string;
+  /** The node's own branch; undefined while an agent resolve works in the integration worktree. */
+  readonly nodeBranch?: string;
 };
+
+/**
+ * The warning for a bash call that left the node's branch (a `git checkout <branch>` the text
+ * check could not tell from a file restore), or undefined when HEAD is still on `nodeBranch`.
+ */
+export async function offBranchWarning(
+  input: { readonly worktree: string; readonly nodeBranch: string },
+  run: typeof git = git,
+): Promise<string | undefined> {
+  const head = await run(input.worktree, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  const current = head.kind === "ok" ? head.stdout.trim() : "";
+  if (current === input.nodeBranch) return undefined;
+  const where = current === "" ? "a detached HEAD" : `branch ${current}`;
+  return (
+    `[canopy] This worktree is now on ${where}, not your branch ${input.nodeBranch}. ` +
+    `Run "git switch ${input.nodeBranch}" before anything else: your work lands from that branch.`
+  );
+}
 
 /**
  * The decision for one tool call of a build conversation. `target` is undefined when the thread has
@@ -112,7 +133,10 @@ export async function checkBuildToolCall(input: {
   }
   if (name === "bash") {
     const command = typeof args.command === "string" ? args.command : "";
-    const check = checkBuildCommand(command, { baseBranch: target.baseBranch });
+    const check = checkBuildCommand(command, {
+      baseBranch: target.baseBranch,
+      ...(target.nodeBranch === undefined ? {} : { nodeBranch: target.nodeBranch }),
+    });
     if (check.kind === "rejected") return { kind: "blocked", reason: check.reason };
     const heavy = findHeavyCommand(command, input.heavyCommands);
     if (heavy !== undefined) {

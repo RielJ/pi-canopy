@@ -136,3 +136,53 @@ describe("checkBuildCommand", () => {
     }
   });
 });
+
+describe("checkBuildCommand with a node branch", () => {
+  const rules = { baseBranch: "main", nodeBranch: "canopy/parser" };
+
+  it.each([
+    "git switch other",
+    "git switch -c fresh",
+    "git switch --detach HEAD~1",
+    "git switch -",
+    "git checkout -b fresh",
+    "git checkout -Bfresh",
+    "git checkout --orphan x",
+    "git checkout --detach",
+    "git checkout -",
+    "git checkout main",
+    "git branch -D old",
+    "git worktree add ../x",
+    "sh -c 'git worktree remove ../x'",
+  ])("rejects %j", (command) => {
+    const check = checkBuildCommand(command, rules);
+    expect(check.kind).toBe("rejected");
+    expect(check.kind === "rejected" ? check.reason : "").toContain("stays on its branch");
+  });
+
+  it.each([
+    "git switch canopy/parser",
+    "git checkout canopy/parser",
+    "git checkout -- src/a.ts",
+    "git checkout main -- src/a.ts",
+    "git checkout src/a.ts",
+    "git branch fresh",
+    "git worktree list",
+    "git stash",
+    "git reset --soft HEAD~1",
+    "git commit -am wip",
+    "git merge main",
+  ])("allows %j", (command) => {
+    expect(checkBuildCommand(command, rules)).toEqual({ kind: "allowed" });
+  });
+
+  it("still rejects a push as a push", () => {
+    const check = checkBuildCommand("git push", rules);
+    expect(check.kind === "rejected" ? check.reason : "").toContain("Pushing");
+  });
+
+  it("asks instead of rejecting without a node branch", () => {
+    expect(checkBuildCommand("git worktree add ../x", { baseBranch: "main" }).kind).toBe("ask");
+    expect(checkBuildCommand("git branch -D old").kind).toBe("ask");
+  });
+});

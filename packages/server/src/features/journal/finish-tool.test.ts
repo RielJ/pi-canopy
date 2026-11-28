@@ -13,7 +13,8 @@ import {
   type ToolHarness,
 } from "@/features/runs/tools/testing/tool-harness";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import { createFinishTool } from "./finish-tool";
+import { git } from "@/features/threads/repo";
+import { commitLeftovers, createFinishTool } from "./finish-tool";
 import { JournalEntries, journalKey } from "./journal-store";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -112,6 +113,7 @@ describe("finish", () => {
     expect(note.filesOutsideOwns).toEqual(["README.md", "src/b.ts"]);
     expect(note.contracts).toEqual([{ ...ARGS.contracts[0], version: 1 }]);
     expect(resultText(result)).toContain("outside the paths you own: README.md, src/b.ts");
+    expect(resultText(result)).toContain("Your uncommitted changes were committed.");
 
     const entry = await h.harness.snapshot(
       JournalEntries,
@@ -123,6 +125,10 @@ describe("finish", () => {
     expect(row.lifecycle).toBe("active");
     expect(row.summary).toContain("Added the parser");
     expect(row.summary).toContain("Verify: pnpm test parser");
+    const worktree = row.build?.worktree ?? "";
+    expect(await git(worktree, ["status", "--porcelain"])).toEqual({ kind: "ok", stdout: "" });
+    const subject = await git(worktree, ["log", "-1", "--format=%s"]);
+    expect(subject).toEqual({ kind: "ok", stdout: "Uncommitted changes at finish" });
   });
 
   it("counts nothing as outside for a thread no plan created", async () => {
@@ -138,5 +144,25 @@ describe("finish", () => {
     expect(resultText(result)).toBe("finish works only in a Build node.");
     const row = ThreadDocSchema.parse(await h.harness.snapshot(ThreadDocs, threadId, ctx));
     expect(row.summary).toBeNull();
+  });
+});
+
+describe("commitLeftovers", () => {
+  it("refuses while a merge has unresolved files", async () => {
+    const calls: string[][] = [];
+    const result = await commitLeftovers({ worktree: "/w", summary: "s" }, async (_cwd, args) => {
+      calls.push([...args]);
+      return { kind: "ok", stdout: "UU src/a.ts\n M src/b.ts" };
+    });
+    expect(result.kind).toBe("failed");
+    expect(calls).toEqual([["status", "--porcelain"]]);
+  });
+
+  it("does nothing in a clean worktree", async () => {
+    const result = await commitLeftovers({ worktree: "/w", summary: "s" }, async () => ({
+      kind: "ok",
+      stdout: "",
+    }));
+    expect(result).toEqual({ kind: "clean" });
   });
 });

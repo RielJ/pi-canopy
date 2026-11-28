@@ -31,6 +31,10 @@
  * that name it (`main`, `refs/heads/main`, or `main` as `-B main`). Bringing the base into the
  * branch is allowed: `git merge main`, `git rebase main`, and `git checkout main -- <file>`.
  * A push in any part of a command rejects the whole command, even when another part asks.
+ *
+ * With `nodeBranch` (tree workflow section 5), a build node stays on its branch: `git switch` to
+ * another branch, `checkout`/`switch` with a create, detach or orphan flag, `git checkout <base>`,
+ * branch deletion and `git worktree` (except `list`) are rejected instead of asked.
  */
 import { basename } from "node:path";
 import { parse, type ParseEntry } from "shell-quote";
@@ -70,6 +74,12 @@ const ALLOWED: CommandCheck = { kind: "allowed" };
 export type BuildCommandRules = {
   /** The root's base branch: commands that would check it out, reset or move it are rejected. */
   readonly baseBranch?: string;
+  /**
+   * The node's own branch (tree workflow section 5). When set, a node stays on it: switching or
+   * checking out another branch, deleting a branch and `git worktree` are rejected instead of
+   * asked. Commit, add, stash, reset and diff stay allowed.
+   */
+  readonly nodeBranch?: string;
 };
 
 /** Subcommands that need the user's approval in build runs (§11.2), with their read-only verbs. */
@@ -100,6 +110,44 @@ const BASE_MOVING_SUBCOMMANDS = new Set([
 
 function rejected(reason: string): CommandCheck {
   return { kind: "rejected", reason: `Pushing is not allowed in build runs: ${reason}` };
+}
+
+/** A rejection that is not about pushing: a node leaving its branch or worktree. */
+function refused(reason: string, nodeBranch: string): CommandCheck {
+  return {
+    kind: "rejected",
+    reason:
+      `${reason} A build node stays on its branch ${nodeBranch} in this worktree; ` +
+      "the server lands it when you call finish.",
+  };
+}
+
+/** Flags that make `checkout`/`switch` create, detach or orphan a branch. */
+const LEAVING_FLAGS = /^(-[bBcCd]|--(create|force-create|detach|orphan)(=|$))/;
+
+/**
+ * Why `git checkout`/`git switch` with `rest` would leave `own`, or undefined when it does not or
+ * cannot tell from the text. `git checkout x` with no `--` may restore a file named `x`, so it
+ * passes here; the build guard checks HEAD after each bash call instead.
+ */
+function leavesBranch(
+  subcommand: string,
+  rest: readonly string[],
+  own: string,
+  base: string | undefined,
+): string | undefined {
+  if (subcommand !== "checkout" && subcommand !== "switch") return undefined;
+  if (subcommand === "checkout" && rest.includes("--")) return undefined;
+  const leaving = rest.find((word) => LEAVING_FLAGS.test(word) || word === "-");
+  if (leaving !== undefined) return `"git ${subcommand} ${leaving}" leaves your branch.`;
+  const positional = rest.filter((word) => !word.startsWith("-"));
+  const [target] = positional;
+  if (target === undefined || namesBranch(target, own)) return undefined;
+  if (subcommand === "switch") return `"git switch ${target}" leaves your branch.`;
+  if (base !== undefined && positional.length === 1 && namesBranch(target, base)) {
+    return `"git checkout ${target}" checks out the base branch.`;
+  }
+  return undefined;
 }
 
 function ask(reason: string): CommandCheck {
@@ -169,15 +217,25 @@ function checkGitArgs(args: readonly string[], rules: BuildCommandRules): Comman
   const rest = args.slice(index + 1);
   if (PUSH_VERB_SUBCOMMANDS.has(subcommand) && rest.includes("push"))
     return rejected(`"git ${subcommand} push".`);
+  const own = rules.nodeBranch;
   const asked = ASKED_SUBCOMMANDS.get(subcommand);
   if (asked !== undefined) {
     const verb = rest[0];
     if (verb === undefined || asked.readOnly.has(verb)) return ALLOWED;
+    if (own !== undefined && subcommand === "worktree")
+      return refused(`"git worktree ${verb}" manages worktrees.`, own);
     return ask(`${asked.reason}: "git ${subcommand} ${verb}".`);
   }
-  if (subcommand === "branch" && rest.some((word) => BRANCH_DELETE_FLAGS.has(word)))
-    return ask('It deletes a branch: "git branch -d/-D".');
+  if (subcommand === "branch" && rest.some((word) => BRANCH_DELETE_FLAGS.has(word))) {
+    return own === undefined
+      ? ask('It deletes a branch: "git branch -d/-D".')
+      : refused('"git branch -d/-D" deletes a branch.', own);
+  }
   const base = rules.baseBranch;
+  if (own !== undefined) {
+    const leaving = leavesBranch(subcommand, rest, own, base);
+    if (leaving !== undefined) return refused(leaving, own);
+  }
   if (
     base !== undefined &&
     BASE_MOVING_SUBCOMMANDS.has(subcommand) &&

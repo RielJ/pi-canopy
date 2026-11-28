@@ -6,6 +6,7 @@
  *   structured note, tree workflow K1a) and `run_check` (the check queue, U3). They act in the conversation's
  *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
  * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
+ * - Hook: `ToolTask.afterTool` warns when a bash call left the node's branch (section 5).
  * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a `git push` never executes,
  *   and a write outside the worktree or another §11.2 command waits for the user's approval
  *   (`approvals/approval-gate.ts`). Hooks of an extension apply only where it is selected
@@ -44,7 +45,7 @@ import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
 import { approvalGate } from "./approvals/approval-gate";
 import { createAskUserTools } from "./ask-user";
-import { type BuildGuardTarget, checkBuildToolCall } from "./build-guard";
+import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 
 export const BUILD_EXTENSION = "canopy-build";
@@ -68,7 +69,9 @@ export async function buildGuardTarget(
   const baseBranch = root.success ? root.data.repo?.baseBranch : undefined;
   if (baseBranch === undefined) return undefined;
   const resolving = await read.snapshot(AgentResolves, String(conversationId), context);
-  return { worktree: resolving?.path ?? thread.data.build.worktree, baseBranch };
+  if (resolving !== undefined) return { worktree: resolving.path, baseBranch };
+  const { worktree, branch } = thread.data.build;
+  return { worktree, baseBranch, nodeBranch: branch };
 }
 
 export function createBuildExtension({
@@ -138,6 +141,20 @@ export function createBuildExtension({
             },
             context,
           );
+        },
+        // Section 5: a node stays on its branch. `git checkout x` may restore a file or switch
+        // branches, so the text check lets it through and this check of HEAD catches a switch.
+        // The warning goes first, so an output filter that trims the tail keeps it.
+        afterTool: async (call, result, api, context) => {
+          if (call.name !== "bash") return undefined;
+          const target = await buildGuardTarget(api, api.conversationId, context);
+          if (target?.nodeBranch === undefined) return undefined;
+          const warning = await offBranchWarning({
+            worktree: target.worktree,
+            nodeBranch: target.nodeBranch,
+          });
+          if (warning === undefined) return undefined;
+          return { ...result, output: [{ type: "text", text: warning }, ...(result.output ?? [])] };
         },
       }),
     ],

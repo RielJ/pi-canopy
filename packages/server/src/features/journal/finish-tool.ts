@@ -5,6 +5,10 @@
  * note in one commit: as a journal `note` entry and as the thread's summary, which handoffs and
  * roll-ups already read. It does not set Done; the completion turn still does (K1b changes that).
  *
+ * Nodes have no `commit` tool (section 5): `finish` commits whatever the node left uncommitted, with
+ * `--no-verify` as a WIP commit does (the gate checks the code, not a hook). It refuses while a
+ * merge has unresolved files.
+ *
  * Replay-safe: the entry id is the call id, so a rerun finds the stored entry and keeps it.
  */
 import type { Context } from "@earendil-works/chord/context";
@@ -57,6 +61,50 @@ export async function filesChangedSince(
   return [...new Set([...nulSeparated(tracked.stdout), ...nulSeparated(untracked.stdout)])];
 }
 
+const UNMERGED = /^(DD|AU|UD|UA|DU|AA|UU) /;
+
+export type LeftoverCommit =
+  | { readonly kind: "clean" }
+  | { readonly kind: "committed" }
+  | { readonly kind: "failed"; readonly message: string };
+
+/** Commit every uncommitted change in `worktree`, if there is one. */
+export async function commitLeftovers(
+  input: { readonly worktree: string; readonly summary: string },
+  run: GitRun = git,
+): Promise<LeftoverCommit> {
+  const status = await run(input.worktree, ["status", "--porcelain"]);
+  if (status.kind !== "ok") return { kind: "failed", message: "git status failed." };
+  const lines = status.stdout.split("\n").filter((line) => line.length > 0);
+  if (lines.length === 0) return { kind: "clean" };
+  if (lines.some((line) => UNMERGED.test(line))) {
+    return {
+      kind: "failed",
+      message: "The worktree has unresolved merge conflicts. Resolve them first.",
+    };
+  }
+  const added = await run(input.worktree, ["add", "--all"]);
+  if (added.kind !== "ok") return { kind: "failed", message: "git add failed." };
+  const subject = "Uncommitted changes at finish";
+  const committed = await run(input.worktree, [
+    "commit",
+    "--no-verify",
+    "--no-gpg-sign",
+    "--quiet",
+    "-m",
+    subject,
+    "-m",
+    input.summary,
+  ]);
+  if (committed.kind !== "ok") {
+    return {
+      kind: "failed",
+      message: "git commit failed. Commit your changes, then call finish again.",
+    };
+  }
+  return { kind: "committed" };
+}
+
 /** The `owns` of the plan branch that created `threadId`; undefined for a hand-made thread. */
 async function ownsOf(
   read: DocumentReader,
@@ -93,6 +141,11 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
       if (thread.lifecycle !== "active") {
         return failed(`This node is ${thread.lifecycle}; finish works only while it is active.`);
       }
+      const leftovers = await commitLeftovers(
+        { worktree: build.worktree, summary: args.data.summary },
+        run,
+      );
+      if (leftovers.kind === "failed") return failed(leftovers.message);
       const filesChanged = await filesChangedSince(
         { worktree: build.worktree, startSha: build.startSha },
         run,
@@ -125,7 +178,10 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
         output: [
           {
             type: "text",
-            text: `Note stored with ${stored.filesChanged.length} changed files.${outside}`,
+            text:
+              `Note stored with ${stored.filesChanged.length} changed files.` +
+              (leftovers.kind === "committed" ? " Your uncommitted changes were committed." : "") +
+              outside,
           },
         ],
         details: { note: stored } satisfies FinishResult,

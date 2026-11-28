@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkBuildToolCall } from "./build-guard";
+import { checkBuildToolCall, offBranchWarning } from "./build-guard";
 
 const target = { worktree: "/tmp/wt", baseBranch: "main" };
 
@@ -34,5 +34,26 @@ describe("checkBuildToolCall heavy test commands", () => {
       heavyCommands: [["just", "ci"]],
     });
     expect(custom.kind).toBe("blocked");
+  });
+});
+
+describe("offBranchWarning", () => {
+  const input = { worktree: "/tmp/wt", nodeBranch: "canopy/parser" };
+
+  it("is silent while HEAD is on the node's branch", async () => {
+    expect(
+      await offBranchWarning(input, async () => ({ kind: "ok", stdout: "canopy/parser" })),
+    ).toBeUndefined();
+  });
+
+  it("names the branch the worktree moved to", async () => {
+    const warning = await offBranchWarning(input, async () => ({ kind: "ok", stdout: "main" }));
+    expect(warning).toContain("now on branch main");
+    expect(warning).toContain("git switch canopy/parser");
+  });
+
+  it("reports a detached HEAD", async () => {
+    const warning = await offBranchWarning(input, async () => ({ kind: "failed" }));
+    expect(warning).toContain("a detached HEAD");
   });
 });

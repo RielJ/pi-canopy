@@ -156,7 +156,9 @@ function modeLine(input: {
         : `the build worktree ${build.worktree} (branch ${build.branch}, started from ${build.startSha})`;
     return (
       `Mode: build. read, write, edit and bash work in ${where}, the working directory. ` +
-      "Commit on the build branch as you go, with descriptive messages. Never push. Changing " +
+      "Commit on the build branch as you go, with descriptive messages; finish commits anything " +
+      "left. Never push. Stay on your branch: switching or deleting branches and git worktree are " +
+      "refused. Changing " +
       "remotes, moving another branch and writing outside the worktree wait for the user's " +
       "approval; if they deny it, continue another way. Run the tests that cover your change, plus typecheck and lint for " +
       "the files you touched. Run tests with run_check, one command per call; bash refuses " +
