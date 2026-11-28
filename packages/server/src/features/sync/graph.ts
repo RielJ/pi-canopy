@@ -16,6 +16,7 @@ import {
 import { reopenCount } from "@pi-canopy/shared/threads/thread-doc";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import { chainMembers } from "@/features/runs/chain/chain";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { closedViewOf, isArchivedInTree } from "@/features/threads/views/views";
 
@@ -99,6 +100,26 @@ export function gateOf(doc: { readonly gate?: GateRecord | undefined }): Pick<Gr
   };
 }
 
+/** Tree workflow U6: the node's chain step, and the earlier node it waits for. */
+export function chainOf(
+  projection: Pick<ThreadProjection, "thread" | "threads">,
+  thread: Pick<ProjectedThread, "doc">,
+): Pick<GraphNode, "chain"> {
+  const chain = thread.doc.chain;
+  if (chain === undefined) return {};
+  const before = chainMembers(projection, thread).find(
+    (member) =>
+      (member.doc.chain?.index ?? 0) < chain.index && member.doc.lifecycle !== "completed",
+  );
+  return {
+    chain: {
+      step: chain.index + 1,
+      of: chain.length,
+      ...(before === undefined ? {} : { after: { id: before.id, title: before.doc.title } }),
+    },
+  };
+}
+
 function askOf(open: OpenAsk | null): Pick<GraphNode, "ask"> {
   return open === null ? {} : { ask: open.view };
 }
@@ -152,6 +173,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       ...(approvals.length === 0 ? {} : { approvals }),
       ...askOf(projection.runtime(thread.id).openAsk),
       ...gateOf(doc),
+      ...chainOf(projection, thread),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

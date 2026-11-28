@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
+import { ChainLine } from "./chain-line";
 import { GateLine } from "./gate-line";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
@@ -138,9 +139,7 @@ export function ChatTopBar({
           </div>
           <div className="col-start-2 col-end-4 flex min-w-0 flex-col empty:hidden">
             {titleNote}
-            {live?.mode === "build" && live.gate !== undefined ? (
-              <GateLine threadId={threadId} gate={live.gate} />
-            ) : null}
+            <BuildLines threadId={threadId} live={live} />
             <HeaderTagRow {...tags} panel={tagPanel} />
           </div>
         </div>
@@ -177,6 +176,17 @@ function ModeChipView({ chip, build }: { chip: ModeChip; build: boolean }) {
  * the title and subline together, 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with
  * the messages' left edge.
  */
+/** A Build node's lines under its title: the latest gate (U1) and its chain step (U6). */
+function BuildLines({ threadId, live }: { threadId: string; live: GraphNode | undefined }) {
+  if (live?.mode !== "build") return null;
+  return (
+    <>
+      {live.gate === undefined ? null : <GateLine threadId={threadId} gate={live.gate} />}
+      {live.chain === undefined ? null : <ChainLine chain={live.chain} />}
+    </>
+  );
+}
+
 function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack | undefined }) {
   const target = backTarget(path, back);
   const icon = <ChevronLeftIcon className="size-5" />;

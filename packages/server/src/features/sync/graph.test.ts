@@ -5,7 +5,7 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { buildGraph, diffGraph, EMPTY_GRAPH, gateOf, scopeGraph } from "./graph";
+import { buildGraph, chainOf, diffGraph, EMPTY_GRAPH, gateOf, scopeGraph } from "./graph";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
   return {
@@ -294,5 +294,38 @@ describe("gateOf", () => {
     expect(gateOf({ gate: { ...gate, result: "pass", failed: [] } })).toEqual({
       gate: { result: "pass" },
     });
+  });
+});
+
+describe("chainOf", () => {
+  const chain = (index: number) => ({
+    chain: { firstId: "2", index, length: 3 },
+    mode: "build" as const,
+  });
+
+  it("gives each node its step and the first earlier node that is not Done", () => {
+    const one = thread("2", { ...chain(0), title: "One", lifecycle: "completed" });
+    const two = thread("3", { ...chain(1), title: "Two" });
+    const three = thread("4", { ...chain(2), title: "Three" });
+    const projection = projectionOf([three, one, two]);
+    expect(chainOf(projection, one)).toEqual({ chain: { step: 1, of: 3 } });
+    expect(chainOf(projection, two)).toEqual({ chain: { step: 2, of: 3 } });
+    expect(chainOf(projection, three)).toEqual({
+      chain: { step: 3, of: 3, after: { id: "3", title: "Two" } },
+    });
+  });
+
+  it("is empty outside a chain, and buildGraph carries it on the node", () => {
+    const plain = thread("5", {});
+    expect(chainOf(projectionOf([plain]), plain)).toEqual({});
+    const one = thread("2", {
+      ...chain(0),
+      title: "One",
+      kind: "head",
+      parentId: null,
+      rootId: "2",
+    });
+    const graph = buildGraph(projectionOf([one]), options);
+    expect(graph.nodes.get("2")?.chain).toEqual({ step: 1, of: 3 });
   });
 });

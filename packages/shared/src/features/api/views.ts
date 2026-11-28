@@ -302,6 +302,17 @@ export const GraphNodeSchema = z.object({
   ask: OpenAskViewSchema.optional(),
   /** Tree workflow U1: the latest code gate on `finish()`. Absent: none ran. */
   gate: GateViewSchema.optional(),
+  /**
+   * Tree workflow U6: the node's place in a chain of Build nodes sharing one worktree, counted
+   * from 1. `after`: the first earlier node that is not Done yet. Absent: not in a chain.
+   */
+  chain: z
+    .object({
+      step: z.int().positive(),
+      of: z.int().min(2),
+      after: z.object({ id: z.string().min(1), title: z.string() }).optional(),
+    })
+    .optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 
