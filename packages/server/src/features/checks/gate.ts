@@ -127,6 +127,14 @@ export function gateFailureText(record: GateRecord, reopens: number): string {
   if (record.result === "none") {
     return "This node has no accept commands or manual bars in the plan, so the server cannot check it. Your parent judges the work. Stop here.";
   }
+  if (record.review?.verdict === "fix") {
+    const said = `A reviewer checked your manual bars: ${record.review.feedback}`;
+    if (record.toParent) {
+      return `${said}\nYour retries are used up, so your parent decides. Stop here.`;
+    }
+    const left = retriesLeft(record, reopens);
+    return `${said}\nFix it, commit, and call finish again (${left} ${left === 1 ? "retry" : "retries"} left).`;
+  }
   if (first === undefined) return "The gate did not pass.";
   const what =
     first.exitCode === null

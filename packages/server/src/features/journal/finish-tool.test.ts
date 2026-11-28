@@ -5,6 +5,7 @@ import { FinishResultSchema } from "@pi-canopy/shared/journal/finish";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { CheckJob, CheckResult } from "@/features/checks/check-queue";
+import type { ReviewInput, ReviewVerdict } from "@/features/checks/manual-review";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFixture, tempDir } from "@/features/build/testing/git-fixture";
@@ -259,6 +260,101 @@ describe("finish with the code gate (K4)", () => {
     });
     expect(resultText(await h.call("finish", ARGS))).toContain("environment problem");
     expect((await row(threadId)).gate).toMatchObject({ result: "env", toParent: true });
+  });
+
+  describe("with acceptManual bars (K8)", () => {
+    function fakeReviewer(verdicts: (ReviewVerdict | Error)[]) {
+      const inputs: ReviewInput[] = [];
+      return {
+        inputs,
+        review: async (input: ReviewInput): Promise<ReviewVerdict> => {
+          inputs.push(input);
+          const next = verdicts.shift() ?? { verdict: "approve" };
+          if (next instanceof Error) throw next;
+          return next;
+        },
+      };
+    }
+    const bars = { accept: ["pnpm test src/a"], acceptManual: [{ bar: "Errors name the file" }] };
+
+    it("reviews the bars after the commands pass, with the brief, note and diff", async () => {
+      const reviewer = fakeReviewer([{ verdict: "approve" }]);
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([0]), review: () => reviewer.review }),
+        branch: bars,
+      });
+      const result = await h.call("finish", ARGS);
+      expect(resultText(result)).toContain("A reviewer approved your manual bars.");
+      expect(reviewer.inputs).toHaveLength(1);
+      expect(reviewer.inputs[0]?.bars).toEqual(["Errors name the file"]);
+      expect(reviewer.inputs[0]?.note).toContain("Added the parser");
+      expect(reviewer.inputs[0]?.diff).toContain("diff --git a/src/a/x.ts");
+      expect((await row(threadId)).gate).toMatchObject({
+        result: "pass",
+        review: { verdict: "approve" },
+      });
+    });
+
+    it("returns the reviewer's fix to the node as a gate failure", async () => {
+      const reviewer = fakeReviewer([{ verdict: "fix", feedback: "Errors omit the file." }]);
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([0]), review: () => reviewer.review }),
+        branch: bars,
+      });
+      const result = await h.call("finish", ARGS);
+      expect(result.isError).toBe(true);
+      expect(resultText(result)).toContain(
+        "A reviewer checked your manual bars: Errors omit the file.",
+      );
+      expect(resultText(result)).toContain("2 retries left");
+      const doc = await row(threadId);
+      expect(doc.gate).toMatchObject({ result: "fail", failures: 1, review: { verdict: "fix" } });
+      expect(doc.summary).toBeNull();
+    });
+
+    it("skips the review when the commands fail, and records an error when it throws", async () => {
+      const reviewer = fakeReviewer([new Error("model down")]);
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([1, 0]), review: () => reviewer.review }),
+        branch: bars,
+      });
+      await h.call("finish", ARGS);
+      expect(reviewer.inputs).toEqual([]);
+      const second = await h.call("finish", ARGS);
+      expect(resultText(second)).toContain("The reviewer could not run");
+      expect((await row(threadId)).gate).toMatchObject({
+        result: "pass",
+        review: { verdict: "error", feedback: "model down" },
+      });
+    });
+
+    it("never sends a needsYou bar to the reviewer, and pings you about it", async () => {
+      const reviewer = fakeReviewer([]);
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([0]), review: () => reviewer.review }),
+        branch: {
+          accept: ["pnpm test src/a"],
+          acceptManual: [{ bar: "Looks right", needsYou: true }],
+        },
+      });
+      await h.call("finish", ARGS);
+      expect(reviewer.inputs).toEqual([]);
+      expect((await row(threadId)).gate?.review).toEqual({
+        verdict: "approve",
+        feedback: "",
+        needsYou: ["Looks right"],
+      });
+      const conversation = await h.harness.conversation(h.conversation.id, ctx);
+      const page = await conversation?.entries({ order: "ascending" }, 100, undefined, ctx);
+      const notices = (page?.items ?? []).filter((entry) => entry.kind === "canopy.notice");
+      expect(notices.map((entry) => entry.data)).toEqual([
+        {
+          cause: "sign_off",
+          text: "This node finished, and one bar needs your sign-off.",
+          bars: ["Looks right"],
+        },
+      ]);
+    });
   });
 
   it("records none for an old plan's node with no bar", async () => {

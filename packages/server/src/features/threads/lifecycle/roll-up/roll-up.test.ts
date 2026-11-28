@@ -46,6 +46,14 @@ describe("needsParent (K5)", () => {
     ).toBe(true);
     expect(needsParent(doc({ gate: { ...pass, result: "env", toParent: true } }))).toBe(true);
     expect(needsParent(doc({ gate: { ...pass, manual: 1 } }))).toBe(true);
+    // K8: approved manual bars need no parent; an errored review still does.
+    const review = { feedback: "", needsYou: [] };
+    expect(
+      needsParent(doc({ gate: { ...pass, manual: 1, review: { ...review, verdict: "approve" } } })),
+    ).toBe(false);
+    expect(
+      needsParent(doc({ gate: { ...pass, manual: 1, review: { ...review, verdict: "error" } } })),
+    ).toBe(true);
     expect(needsParent(doc())).toBe(true);
   });
 

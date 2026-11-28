@@ -41,6 +41,12 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     text: z.string(),
     verdicts: z.array(z.object({ tag: z.string(), feedback: z.string() })).min(1),
   }),
+  /** Tree workflow K8: a Build node finished with `acceptManual` bars only you can judge. */
+  z.object({
+    cause: z.literal("sign_off"),
+    text: z.string(),
+    bars: z.array(z.string()).min(1),
+  }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;
 

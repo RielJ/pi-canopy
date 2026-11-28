@@ -8,7 +8,7 @@ import { z } from "zod";
 
 /**
  * - `pass`: every `accept` command exited 0 (or the node has only `acceptManual` bars).
- * - `fail`: a command ran and failed.
+ * - `fail`: a command ran and failed, or the reviewer found an `acceptManual` bar unmet (K8).
  * - `env`: a command could not run as written (missing program or module, failed install, or an
  *   `accept` entry that is not one command). The parent decides, not the node.
  * - `none`: an old plan's node with no bar at all. The parent judges it.
@@ -29,6 +29,21 @@ export const GateFailureSchema = z.strictObject({
 });
 export type GateFailure = z.infer<typeof GateFailureSchema>;
 
+/**
+ * Tree workflow K8: a fresh-context reviewer's verdict on the node's `acceptManual` bars, run by
+ * `finish` once the commands pass.
+ * - `approve`: every bar the reviewer judges is met (or every bar needs you).
+ * - `fix`: a bar is unmet; `feedback` says what. It counts as a gate failure.
+ * - `error`: the review could not run or its reply was unreadable. The parent judges.
+ */
+export const ReviewRecordSchema = z.strictObject({
+  verdict: z.enum(["approve", "fix", "error"]),
+  feedback: z.string(),
+  /** Bars only you can judge (`needsYou`); the node pings you about them. */
+  needsYou: z.array(z.string()),
+});
+export type ReviewRecord = z.infer<typeof ReviewRecordSchema>;
+
 export const GateRecordSchema = z.strictObject({
   result: GateResultSchema,
   /** The build launch (`ThreadDoc.build.requestId`) this gate belongs to; failures count per launch. */
@@ -43,6 +58,8 @@ export const GateRecordSchema = z.strictObject({
   filesOutsideOwns: z.array(z.string()),
   /** `acceptManual` bars left for a reviewer (K8) or you. */
   manual: z.int().min(0),
+  /** K8: the review of the manual bars. Absent: no reviewer ran. */
+  review: ReviewRecordSchema.optional(),
   at: z.number(),
 });
 export type GateRecord = z.infer<typeof GateRecordSchema>;

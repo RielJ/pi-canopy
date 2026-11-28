@@ -3,8 +3,10 @@
  * `canopy.planIndex`, a session singleton listing every plan id in creation order. Durable has no
  * scan on `Harness` (`scanDocuments` is on `Storage` only), so the index is how boot finds them.
  */
-import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable";
-import type { Plan } from "@pi-canopy/shared/threads/plan";
+import type { Context } from "@earendil-works/chord/context";
+import { defineDoc, defineDocFamily, type DocumentReader } from "@earendil-works/pi-durable";
+import { type Plan, type PlanBranch, PlanSchema } from "@pi-canopy/shared/threads/plan";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 
 const alwaysCheckpoint = (): boolean => true;
 
@@ -29,3 +31,17 @@ export const PlanIndex = defineDoc<PlanIndexDoc>({
   initial: () => ({ planIds: [] }),
   checkpointWhen: alwaysCheckpoint,
 });
+
+/** The launched plan branch that created `threadId`; undefined for a hand-made thread. */
+export async function planBranchOf(
+  read: DocumentReader,
+  input: { readonly threadId: string; readonly thread: ThreadDoc },
+  context: Context,
+): Promise<PlanBranch | undefined> {
+  if (input.thread.planId === undefined) return undefined;
+  const stored = await read.snapshot(PlanDocs, input.thread.planId, context);
+  const plan = PlanSchema.safeParse(stored?.plan);
+  if (!plan.success || plan.data.state !== "launched") return undefined;
+  const { threadIds } = plan.data.launched;
+  return plan.data.branches.find((branch) => threadIds[branch.key] === input.threadId);
+}

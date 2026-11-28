@@ -56,6 +56,7 @@ import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
 import { createCheckQueue } from "@/features/checks/check-queue";
 import { createGateProgressTracker } from "@/features/checks/gate-progress";
+import { createModelReviewer, type ReviewManual } from "@/features/checks/manual-review";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
 import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
@@ -294,6 +295,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let dataDir = "";
   /** The tree journal (tree workflow C1); set in `routes`, which runs before any tool call. */
   let journal: JournalStore | undefined;
+  // K8: reviews `acceptManual` bars on the node's own model until K9 adds a review role.
+  let reviewer: ReviewManual | undefined;
   // Set by `harness` from the server paths.
   let protectedPaths: readonly string[] = [];
 
@@ -426,6 +429,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         log,
         checks,
         gateProgress,
+        review: () => reviewer,
         journal: () => journal,
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
@@ -480,6 +484,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     },
     routes({ api, harness, storage, models, modelConfig, log }) {
       journal = createJournalStore({ harness, storage, context });
+      reviewer = createModelReviewer(
+        models,
+        (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,
+      );
       const projection = options.threads.projection();
       provideProjection(projection);
       const runTracker = createRunTracker({

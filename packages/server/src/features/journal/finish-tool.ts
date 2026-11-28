@@ -16,8 +16,7 @@
  *
  * Replay-safe: the entry id is the call id, so a rerun finds the stored entry and keeps it.
  */
-import type { Context } from "@earendil-works/chord/context";
-import { defineTool, type DocumentReader, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
   FINISH_TOOL_NAME,
   FinishArgsSchema,
@@ -25,13 +24,19 @@ import {
   noteFrom,
   noteSummaryText,
 } from "@pi-canopy/shared/journal/finish";
-import { type PlanBranch, PlanSchema } from "@pi-canopy/shared/threads/plan";
+import type { GateRecord, ReviewRecord } from "@pi-canopy/shared/gate/gate";
+import type { AcceptManual } from "@pi-canopy/shared/threads/accept";
 import { reopenCount, type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import {
+  CANOPY_NOTICE_KIND,
+  type CanopyNoticeData,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
 import type { CheckQueue } from "@/features/checks/check-queue";
 import { gateFailureText, gateRecord, runGate } from "@/features/checks/gate";
+import { cutDiff, type ReviewManual, splitBars, withReview } from "@/features/checks/manual-review";
 import type { GateProgressTracker } from "@/features/checks/gate-progress";
-import { PlanDocs } from "@/features/plans/plan-docs";
+import { planBranchOf } from "@/features/plans/plan-docs";
 import { git } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { appendJournalEntry } from "./journal-store";
@@ -113,18 +118,64 @@ export async function commitLeftovers(
   return { kind: "committed" };
 }
 
-/** The plan branch that created `threadId`; undefined for a hand-made thread. */
-async function planBranchOf(
-  read: DocumentReader,
-  input: { readonly threadId: string; readonly thread: ThreadDoc },
-  context: Context,
-): Promise<PlanBranch | undefined> {
-  if (input.thread.planId === undefined) return undefined;
-  const stored = await read.snapshot(PlanDocs, input.thread.planId, context);
-  const plan = PlanSchema.safeParse(stored?.plan);
-  if (!plan.success || plan.data.state !== "launched") return undefined;
-  const { threadIds } = plan.data.launched;
-  return plan.data.branches.find((branch) => threadIds[branch.key] === input.threadId);
+/**
+ * K8: the review of `bars` once the commands passed. No reviewer: no record, so the parent
+ * judges. Only bars that need you: approved without a call. A failed call: `error`.
+ */
+async function reviewBars(input: {
+  readonly bars: readonly AcceptManual[];
+  readonly reviewer: ReviewManual | undefined;
+  readonly threadId: string;
+  readonly thread: ThreadDoc;
+  readonly note: string;
+  readonly worktree: string;
+  readonly startSha: string;
+  readonly run: GitRun;
+}): Promise<ReviewRecord | undefined> {
+  const { reviewable, needsYou } = splitBars(input.bars);
+  if (reviewable.length === 0) return { verdict: "approve", feedback: "", needsYou };
+  if (input.reviewer === undefined) return undefined;
+  const diff = await input.run(input.worktree, ["diff", "--no-color", input.startSha, "--"]);
+  try {
+    const verdict = await input.reviewer({
+      threadId: input.threadId,
+      brief: input.thread.brief ?? "",
+      note: input.note,
+      bars: reviewable,
+      diff: diff.kind === "ok" ? cutDiff(diff.stdout) : "(the diff could not be read)",
+    });
+    return verdict.verdict === "fix"
+      ? { verdict: "fix", feedback: verdict.feedback, needsYou }
+      : { verdict: "approve", feedback: "", needsYou };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return { verdict: "error", feedback: message, needsYou };
+  }
+}
+
+/** What `finish` says about a passed gate's review (K8). */
+function reviewText(review: ReviewRecord | undefined): string {
+  if (review === undefined) return "";
+  const needsYou =
+    review.needsYou.length === 0 ? "" : " The user signs off the bars marked needsYou.";
+  switch (review.verdict) {
+    case "approve":
+      return ` A reviewer approved your manual bars.${needsYou}`;
+    case "error":
+      return ` The reviewer could not run, so your parent judges your manual bars.${needsYou}`;
+    case "fix":
+      return "";
+  }
+}
+
+function signOffNotice(gate: GateRecord | undefined): CanopyNoticeData | undefined {
+  const bars = gate?.review?.needsYou ?? [];
+  if (gate?.result !== "pass" || bars.length === 0) return undefined;
+  return {
+    cause: "sign_off",
+    text: `This node finished, and ${bars.length === 1 ? "one bar needs" : `${bars.length} bars need`} your sign-off.`,
+    bars,
+  };
 }
 
 export type FinishToolOptions = {
@@ -132,6 +183,8 @@ export type FinishToolOptions = {
   /** The check queue the gate runs `accept` through (K4). Without it, no gate runs. */
   readonly checks?: Pick<CheckQueue, "run">;
   readonly gateProgress?: Pick<GateProgressTracker, "reporter">;
+  /** K8: the reviewer of `acceptManual` bars, read per call (it exists once models do). */
+  readonly review?: () => ReviewManual | undefined;
   readonly now?: () => number;
 };
 
@@ -173,7 +226,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
       const branch = await planBranchOf(api, { threadId, thread }, context);
       const note = noteFrom({ args: args.data, filesChanged, owns: branch?.owns });
       const reopens = reopenCount(thread.verdicts);
-      const gate =
+      const commands =
         options.checks === undefined || branch === undefined
           ? undefined
           : gateRecord({
@@ -195,6 +248,23 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
               manual: branch.acceptManual?.length ?? 0,
               at: now(),
             });
+      const review =
+        commands?.result === "pass" && branch?.acceptManual !== undefined
+          ? await reviewBars({
+              bars: branch.acceptManual,
+              reviewer: options.review?.(),
+              threadId,
+              thread,
+              note: noteSummaryText(note),
+              worktree: build.worktree,
+              startSha: build.startSha,
+              run,
+            })
+          : undefined;
+      const gate =
+        commands === undefined || review === undefined
+          ? commands
+          : withReview(commands, review, reopens);
       if (gate !== undefined && gate.result !== "pass" && !gate.toParent) {
         await api.commit(async (tx) => {
           const row = await tx.doc(ThreadDocs, threadId, thread);
@@ -219,6 +289,16 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         }
         return entry.type === "note" ? entry.note : note;
       }, context);
+      const signOff = signOffNotice(gate);
+      if (signOff !== undefined) {
+        const conversation = await api.conversation(api.conversationId, context);
+        await api.commit(async (tx) => {
+          await conversation?.submit(tx, {
+            type: "write",
+            entry: { kind: CANOPY_NOTICE_KIND, data: signOff },
+          });
+        }, context);
+      }
       const outside =
         stored.filesOutsideOwns.length === 0
           ? ""
@@ -227,7 +307,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         gate === undefined
           ? ""
           : gate.result === "pass"
-            ? " The gate passed."
+            ? ` The gate passed.${reviewText(gate.review)}`
             : `\n${gateFailureText(gate, reopens)}`;
       return {
         output: [
