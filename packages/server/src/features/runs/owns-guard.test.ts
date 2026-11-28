@@ -125,6 +125,28 @@ describe("ownsHits", () => {
     ]);
   });
 
+  it("U7: a path handed to a node this node spawned warns; a planned child's path does not", () => {
+    // `k` was spawned by `a` (its plan's proposer is `a`) and owns src/k, inside a's src.
+    const spawned = { ...launched("p3", [branch("b1", ["src/k"])], { b1: "k" }), threadId: "a" };
+    const k = node("k", "a", "p3");
+    const withSpawn: OwnsView = {
+      thread: (id) => (id === "k" ? k : view.thread(id)),
+      members: (rootId) => [...view.members(rootId), k],
+      plan: (id) => (id === "p3" ? spawned : view.plan(id)),
+    };
+    const owns = nodeOwns(withSpawn, "a");
+    expect(owns?.handed).toEqual([{ ownerId: "k", path: "src/k" }]);
+    expect(
+      ownsHits(owns ?? { own: [], others: [] }, ["src/k/x.ts", "src/c/x.ts", "src/a.ts"]),
+    ).toEqual([{ path: "src/k/x.ts", ownerId: "k" }]);
+
+    const done: OwnsView = {
+      ...withSpawn,
+      members: (rootId) => [...view.members(rootId), { ...k, lifecycle: "completed" }],
+    };
+    expect(nodeOwns(done, "a")?.handed).toBeUndefined();
+  });
+
   it("names the owner in the warning", () => {
     const text = ownsWarning([{ path: "src/s/b.ts", ownerId: "s" }], (id) => `#${id}`);
     expect(text).toContain("src/s/b.ts: node #s owns it");

@@ -10,6 +10,7 @@
  * - An owner is a live node in the same tree whose plan branch lists `owns`: not this node, and
  *   not one of its ancestors, whose area contains its children's work by design.
  * - A path inside this node's own `owns`, or one no node owns, gets no warning.
+ * - U7: a path a live node this node spawned owns was handed over: it warns, even inside `owns`.
  */
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { JournalEntry } from "@pi-canopy/shared/journal/journal";
@@ -27,6 +28,11 @@ export type NodeOwns = {
   readonly rootId: string;
   readonly own: readonly string[];
   readonly others: readonly TreeOwner[];
+  /**
+   * Tree workflow U7: paths this node handed to live nodes it spawned. They leave its `own`, so a
+   * write there warns. A planned child's paths stay shared with its parent (FR-P3 nesting).
+   */
+  readonly handed?: readonly TreeOwner[];
 };
 
 /** The thread fields {@link nodeOwns} reads; `id` is the thread id. */
@@ -90,11 +96,19 @@ export function nodeOwns(view: OwnsView, threadId: string): NodeOwns | undefined
     ancestors.add(id);
     id = view.thread(id)?.parentId ?? null;
   }
-  const others = view
+  const owners = view
     .members(self.rootId)
-    .filter((member) => member.id !== threadId && !ancestors.has(member.id) && isLiveOwner(member))
-    .flatMap((member) => ownsOf(view, member).map((path) => ({ ownerId: member.id, path })));
-  return { rootId: self.rootId, own: ownsOf(view, self), others };
+    .filter((member) => member.id !== threadId && !ancestors.has(member.id) && isLiveOwner(member));
+  const pathsOf = (member: OwnsNode) =>
+    ownsOf(view, member).map((path) => ({ ownerId: member.id, path }));
+  const others = owners.flatMap(pathsOf);
+  const handed = owners
+    .filter(
+      (member) => member.planId !== undefined && view.plan(member.planId)?.threadId === threadId,
+    )
+    .flatMap(pathsOf);
+  const own = ownsOf(view, self);
+  return { rootId: self.rootId, own, others, ...(handed.length === 0 ? {} : { handed }) };
 }
 
 /**
@@ -124,11 +138,16 @@ export type OwnsHit = { readonly path: string; readonly ownerId: string };
 
 /** The paths among `paths` that land in another node's `owns`, one hit per path. */
 export function ownsHits(
-  owns: Pick<NodeOwns, "own" | "others">,
+  owns: Pick<NodeOwns, "own" | "others" | "handed">,
   paths: Iterable<string>,
 ): OwnsHit[] {
   const hits: OwnsHit[] = [];
   for (const path of new Set(paths)) {
+    const taker = owns.handed?.find((given) => inside(path, given.path));
+    if (taker !== undefined) {
+      hits.push({ path, ownerId: taker.ownerId });
+      continue;
+    }
     if (owns.own.some((owned) => inside(path, owned))) continue;
     const owner = owns.others.find((other) => inside(path, other.path));
     if (owner !== undefined) hits.push({ path, ownerId: owner.ownerId });
