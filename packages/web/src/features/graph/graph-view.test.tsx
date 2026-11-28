@@ -8,7 +8,10 @@ import { SyncProvider } from "@/features/sync/sync-provider";
 import { createMockApi } from "@/mocks/handlers";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
+import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
+import type { GraphNode, RootSummary } from "@pi-canopy/shared/api/views";
 import type { ThreadFilter } from "./filter/filter";
+import { TreeRootsContext } from "./canvas/node-menu";
 import { GraphCanvas } from "./graph-view";
 
 // Reduced motion on: jsdom can't run d3-zoom's animated pan (it yields NaN transforms).
@@ -55,8 +58,15 @@ afterEach(() => {
   server = undefined;
 });
 
-/** `api`: the mock API and sync socket, which the card menu's items need (Complete, Archive). */
-function setup(filter: ThreadFilter = {}, focus?: string, { api = false } = {}) {
+/**
+ * `api`: the mock API and sync socket, which the card menu's items need (Complete, Archive).
+ * `roots`: what the graph page gives the card menu for Close and Reopen; none by default.
+ */
+function setup(
+  filter: ThreadFilter = {},
+  focus?: string,
+  { api = false, roots }: { api?: boolean; roots?: readonly RootSummary[] } = {},
+) {
   const graph = createGraphSync("r1");
   //       head
   //     a      b      (b depends on a)
@@ -123,7 +133,9 @@ function setup(filter: ThreadFilter = {}, focus?: string, { api = false } = {}) 
   const { rerender } = render(ui(filter, focus), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>
-        {api ? <SyncProvider>{children}</SyncProvider> : children}
+        <TreeRootsContext value={roots}>
+          {api ? <SyncProvider>{children}</SyncProvider> : children}
+        </TreeRootsContext>
       </QueryClientProvider>
     ),
   });
@@ -208,6 +220,84 @@ describe("GraphCanvas", () => {
       fireEvent.keyDown(menu, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     }
+  });
+
+  describe("Close and Reopen on a root HEAD", () => {
+    const fixtures = treeCloseData(0).roots;
+    /** The HEAD's root as the graph page's roots list it: a plain chat tree unless overridden. */
+    function headRoot(overrides: Partial<RootSummary> = {}): RootSummary {
+      const plain = fixtures.find((root) => root.id === TREE_CLOSE_IDS.plain);
+      if (plain === undefined) throw new Error("no plain root fixture");
+      return { ...plain, id: "head", title: "Root", ...overrides };
+    }
+    const feature = fixtures.find((root) => root.id === TREE_CLOSE_IDS.feature)?.feature;
+
+    /** The setup graph's HEAD made a root HEAD (its id is its root's), with `fields` on top. */
+    function setupRoot(roots: readonly RootSummary[], fields: Partial<GraphNode> = {}) {
+      const { graph } = setup({}, undefined, { api: true, roots });
+      act(() =>
+        graph.applyPatch(
+          graphPatch({
+            upsertNodes: [
+              graphNode("head", {
+                rootId: "head",
+                title: "Root",
+                status: { kind: "waiting", settled: 0, total: 2 },
+                ...fields,
+              }),
+            ],
+          }),
+        ),
+      );
+    }
+
+    async function menuItems(name: RegExp): Promise<(string | null)[]> {
+      await waitFor(() => expect(card(name)).toBeInTheDocument());
+      fireEvent.contextMenu(card(name));
+      const menu = await screen.findByRole("menu");
+      const items = within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent);
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      return items;
+    }
+
+    it("offers Close chat tree on a plain root's HEAD and not on its branches", async () => {
+      setupRoot([headRoot()]);
+      expect(await menuItems(/^Head Root/)).toEqual([
+        "Open chat",
+        "Copy link",
+        "Archive",
+        "Close chat tree…",
+      ]);
+      expect(await menuItems(/^Thread Gamma, Done/)).toEqual(["Open chat", "Copy link", "Archive"]);
+    });
+
+    it("offers Close feature on a feature root's HEAD", async () => {
+      setupRoot([headRoot({ feature })]);
+      expect(await menuItems(/^Head Root/)).toContain("Close feature…");
+    });
+
+    it("offers no Close on the Improve root", async () => {
+      setupRoot([headRoot({ system: "improve" })]);
+      expect(await menuItems(/^Head Root/)).toEqual(["Open chat", "Copy link", "Archive"]);
+    });
+
+    it("offers no Close on a root the roots do not list", async () => {
+      setupRoot([]);
+      expect(await menuItems(/^Head Root/)).toEqual(["Open chat", "Copy link", "Archive"]);
+    });
+
+    it("offers Reopen, not Archive or Close, on a closed root's HEAD", async () => {
+      const closed = { rootId: "head", outcome: "done", reason: null, at: 0 } as const;
+      setupRoot([headRoot({ archived: true, closed })], {
+        archived: true,
+        archivedInTree: true,
+        closed,
+      });
+      expect(await menuItems(/^Head Root/)).toEqual(["Open chat", "Copy link", "Reopen chat tree"]);
+    });
   });
 
   it("moves focus with the arrow keys and opens with Enter, one tab stop at a time", async () => {
