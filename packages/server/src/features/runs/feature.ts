@@ -101,7 +101,12 @@ import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
 import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
 import { nodeOwns, ownsViewOf } from "./owns-guard";
-import { createNodeMessaging, rosterOf, routeViewOf, slotHoldingRuns } from "./node-messaging";
+import {
+  createNodeMessaging,
+  rosterOf,
+  routeViewOf,
+  slotHoldingRuns,
+} from "./messaging/node-messaging";
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";

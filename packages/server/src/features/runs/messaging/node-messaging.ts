@@ -18,8 +18,8 @@ import type { JournalStore } from "@/features/journal/journal-store";
 import type { PlanStore } from "@/features/plans/plan-store";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
-import type { RosterEntry } from "./canopy-context";
-import { ownsOf, ownsViewOf } from "./owns-guard";
+import type { RosterEntry } from "../canopy-context";
+import { ownsOf, ownsViewOf } from "../owns-guard";
 
 function inside(path: string, owned: string): boolean {
   return path === owned || path.startsWith(`${owned}/`);
