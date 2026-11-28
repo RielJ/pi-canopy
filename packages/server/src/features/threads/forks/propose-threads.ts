@@ -51,6 +51,7 @@ import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
+import type { RoleModels } from "../role-model";
 import type { ThreadProjection } from "../views/projection";
 import { BranchRequests } from "../thread-docs";
 
@@ -477,7 +478,29 @@ function parameters(): Record<string, unknown> {
   return rest;
 }
 
-export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistration {
+/**
+ * K9: a node's `model` size picks a model only through `config.json` `roleModels`. A size with no
+ * entry silently runs the default model, so the tool result says which asked sizes have none.
+ */
+export function unsetTierNote(
+  threads: readonly Pick<ProposedThread, "model">[],
+  roleModels: RoleModels | undefined,
+): string | undefined {
+  const unset = [
+    ...new Set(threads.flatMap(({ model }) => (model === undefined ? [] : [model]))),
+  ].filter((tier) => roleModels?.[tier] === undefined);
+  if (unset.length === 0) return undefined;
+  const sizes = unset.map((tier) => `"${tier}"`).join(", ");
+  return (
+    `No model is set for size ${sizes} (config.json roleModels), so those nodes run on the ` +
+    "default model."
+  );
+}
+
+export function createProposeThreadsTool(
+  handle: () => ProposePlan,
+  roleModels: () => RoleModels | undefined = () => undefined,
+): ToolRegistration {
   return defineTool({
     name: PROPOSE_THREADS_TOOL_NAME,
     description:
@@ -504,8 +527,10 @@ export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistr
       if (!outcome.ok) {
         return { output: [{ type: "text", text: outcome.message }], isError: true };
       }
+      const note = unsetTierNote(args.data.threads, roleModels());
+      const text = proposeThreadsResultText(outcome.result.planId);
       return {
-        output: [{ type: "text", text: proposeThreadsResultText(outcome.result.planId) }],
+        output: [{ type: "text", text: note === undefined ? text : `${text}\n${note}` }],
         details: outcome.result,
       };
     },

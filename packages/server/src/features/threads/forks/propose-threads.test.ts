@@ -5,6 +5,7 @@ import {
   planProposal,
   proposalBranches,
   threadParentProblem,
+  unsetTierNote,
   withParentTitles,
 } from "./propose-threads";
 
@@ -272,5 +273,31 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
     expect(check([node("A", "area"), node("B", "area"), node("C", "area")])).toBe(
       '"A": its parent would have 5 children; a node has at most 4, so put the work under a sub-head or another node',
     );
+  });
+});
+
+describe("unsetTierNote (K9)", () => {
+  const ref = { provider: "anthropic", id: "claude-haiku" };
+  const node = (model?: "small" | "mid" | "large"): ProposedThread => ({
+    title: "t",
+    brief: "b",
+    mode: "build",
+    ...(model === undefined ? {} : { model }),
+  });
+
+  it("names each size a node asks for that config.json does not map", () => {
+    expect(unsetTierNote([node("small"), node("small"), node("large"), node()], undefined)).toBe(
+      'No model is set for size "small", "large" (config.json roleModels), so those nodes run ' +
+        "on the default model.",
+    );
+    expect(unsetTierNote([node("small"), node("large")], { small: ref })).toBe(
+      'No model is set for size "large" (config.json roleModels), so those nodes run on the ' +
+        "default model.",
+    );
+  });
+
+  it("says nothing when every asked size is mapped or no size is asked", () => {
+    expect(unsetTierNote([node("small")], { small: ref })).toBeUndefined();
+    expect(unsetTierNote([node()], undefined)).toBeUndefined();
   });
 });

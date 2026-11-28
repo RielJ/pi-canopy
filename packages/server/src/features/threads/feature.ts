@@ -173,7 +173,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const digest = late<TakeDigest>("threads digest");
   const branchService = late<BranchService>("threads branches");
   const proposePlan = late<ProposePlan>("threads propose plan");
-  const proposeThreadsTool = createProposeThreadsTool(proposePlan.get);
+  const proposeThreadsTool = createProposeThreadsTool(proposePlan.get, () => roleModels);
   const splitThreadsTool = createSplitThreadsTool({
     propose: propose.get,
     harness: openHarness.get,
