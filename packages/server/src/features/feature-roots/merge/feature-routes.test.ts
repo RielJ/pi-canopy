@@ -125,6 +125,12 @@ function errorOf(json: unknown) {
   return ApiErrorSchema.parse(json).error;
 }
 
+/** U8: Merge lands the feature as one squashed commit, never a merge commit. */
+function expectSquashed(repoPath: string): void {
+  expect(git(repoPath, ["log", "--merges", "--format=%s"])).toBe("");
+  expect(git(repoPath, ["log", "--format=%s"]).split("\n")).toHaveLength(2);
+}
+
 describe(
   "POST /roots/:id/merge-feature and /roots/:id/cleanup (FR-M3, FR-M4)",
   {
@@ -210,7 +216,7 @@ describe(
       const merged = await merge(s);
       expect(merged.status).toBe(200);
       expect(MergeFeatureResultSchema.parse(merged.json)).toMatchObject({ result: "merged" });
-      expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+      expectSquashed(s.repoPath);
 
       const cleaned = await cleanup(s);
       expect(cleaned.status).toBe(200);
@@ -261,7 +267,7 @@ describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30
       expect.stringMatching(/^Merged into base at [0-9a-f]{40}\.$/),
       expect.stringMatching(/^Removed \d+ worktrees, deleted [1-9]\d* branches\.$/),
     ]);
-    expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+    expectSquashed(s.repoPath);
     expect(git(s.repoPath, ["branch", "--list", FEATURE])).toBe("");
     await vi.waitFor(() =>
       expect(threadOf(s.booted, s.rootId).doc).toMatchObject({
@@ -313,7 +319,7 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     await waitIdle(s.booted, provider, s.rootId);
 
     expect(toolResultTexts(provider.requests.at(-1)!)[0]).toMatch(/^Merged/);
-    expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+    expectSquashed(s.repoPath);
   });
 
   it("merge waits while a node is not completed, for the HEAD and for the click", async () => {
@@ -352,7 +358,9 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     const merged = await merge(s);
     expect(merged.status).toBe(200);
     expect(MergeFeatureResultSchema.parse(merged.json)).toMatchObject({ result: "merged" });
-    expect(git(s.repoPath, ["log", "--format=%s"])).toContain(`Merge ${FEATURE}`);
+    expectSquashed(s.repoPath);
+    // U8: the squash commit's message is the tree-done summary.
+    expect(git(s.repoPath, ["log", "-1", "--format=%B"])).toBe(SUMMARY);
   });
 
   it("feedback starts a HEAD turn and leaves the feature open", async () => {

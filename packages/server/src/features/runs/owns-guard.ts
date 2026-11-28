@@ -97,6 +97,17 @@ export function nodeOwns(view: OwnsView, threadId: string): NodeOwns | undefined
   return { rootId: self.rootId, own: ownsOf(view, self), others };
 }
 
+/**
+ * U8: every `owns` path in `rootId`'s tree, Done nodes included, for routing a conflict with base.
+ * Skips deleted and archived nodes.
+ */
+export function treeOwners(view: OwnsView, rootId: string): readonly TreeOwner[] {
+  return view
+    .members(rootId)
+    .filter((member) => member.deletedAt === undefined && !member.archived)
+    .flatMap((member) => ownsOf(view, member).map((path) => ({ ownerId: member.id, path })));
+}
+
 function inside(path: string, owned: string): boolean {
   return path === owned || path.startsWith(`${owned}/`);
 }

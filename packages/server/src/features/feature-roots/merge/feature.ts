@@ -38,7 +38,11 @@ import {
 import { z } from "zod";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { ownsViewOf, treeOwners } from "@/features/runs/owns-guard";
 import { toolParameters } from "@/features/runs/tools/schema";
+import type { PlanStore } from "@/features/plans/plan-store";
+import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
+import type { ThreadProjection } from "@/features/threads/views/projection";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { late } from "@/lib/late";
 import {
@@ -211,9 +215,12 @@ export type FeatureMergeFeature = ServerFeature & {
 
 export function createFeatureMergeFeature({
   projection,
+  plans,
 }: {
   /** Read in `routes`. */
-  projection: () => FeatureMergeProjection;
+  projection: () => FeatureMergeProjection & Pick<ThreadProjection, "forkGroup">;
+  /** U8: the launched plans, for which node owns a file that conflicts with base. */
+  plans?: () => Pick<PlanStore, "get">;
 }): FeatureMergeFeature {
   const built = late<FeatureMerge>("feature merge");
   const service = built.get;
@@ -234,6 +241,13 @@ export function createFeatureMergeFeature({
         updateThread: harnessThreadWriter(harness, live),
         notice: (threadId, data) => appendNotice({ harness, projection: live, threadId, data }),
         log,
+        owners: (rootId) => treeOwners(ownsViewOf(live, plans?.()), rootId),
+        wake: createWakeWithMessage({
+          harness,
+          projection: live,
+          log,
+          context: BACKGROUND_CONTEXT,
+        }),
       });
       built.set(merger);
       merger.start().catch((err: unknown) => log.error({ err }, "feature merge did not start"));

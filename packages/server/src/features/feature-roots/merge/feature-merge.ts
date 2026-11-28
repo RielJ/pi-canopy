@@ -13,6 +13,10 @@
  * - FR-M3: {@link FeatureMerge.mergeFeature} records `mergeState` (and `mergeConflictFiles`) and
  *   offers Clean up after a merge.
  * - FR-M4: {@link FeatureMerge.cleanupFeature}; `keep: true` only hides the offer.
+ * - Tree workflow U8: Merge lands the tree as one squashed commit (`squashIntoBase`) with the
+ *   tree-done summary as its message, and records the squash for cleanup. At tree done
+ *   (`markDone`) a `merge-tree` pre-check records a conflict early. A conflict is routed to the
+ *   node that owns the files (`routeConflict`); you are pinged only when no node owns any.
  * Nothing here pushes.
  */
 import { join } from "node:path";
@@ -25,6 +29,8 @@ import {
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
+import type { TreeOwner } from "@/features/runs/owns-guard";
+import type { WakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { featureProgress } from "@/features/threads/views/views";
@@ -37,9 +43,16 @@ import {
   type Git,
   integrateNode,
   integrationPath,
-  mergeIntoBase,
   type StepFailure,
 } from "./feature-git";
+import { ownerNoticeText, resolverText, routeConflict } from "./merge-conflict-route";
+import {
+  checkSquash,
+  commitInBase,
+  deleteSquashedBranches,
+  type SquashConflict,
+  squashIntoBase,
+} from "./squash-merge";
 
 export type FeatureMergeProjection = Pick<
   ThreadProjection,
@@ -55,6 +68,10 @@ export type FeatureMergeOptions = {
   readonly notice?: (threadId: string, data: CanopyNoticeData) => Promise<void>;
   readonly git?: Git;
   readonly log?: Pick<Logger, "warn">;
+  /** U8: every `owns` path of the tree's nodes, for routing a conflict with base. */
+  readonly owners?: (rootId: string) => readonly TreeOwner[];
+  /** U8: reopens the conflict's resolver with its message. Absent: the conflict stays with you. */
+  readonly wake?: WakeWithMessage;
 };
 
 /** A refusal or failure: the route answers 409 (refused) or 500, the tool fails with `message`. */
@@ -109,6 +126,11 @@ const UNKNOWN_BASE =
   "This feature doesn't know which branch to merge into: its base is its own feature branch. " +
   "Merge it by hand with `git merge --no-ff <feature branch>` on your base branch.";
 
+/** U8: the squash commit's message, the head's tree-done summary when there is one. */
+function squashMessage(doc: ThreadDoc): string {
+  return doc.featureDone?.summary ?? doc.handoff?.goal ?? (doc.title.trim() || "Feature");
+}
+
 function slugOf(featureBranch: string): string {
   return featureBranch.replace(/^canopy\/feat-/, "").replace(/[^A-Za-z0-9._-]/g, "-");
 }
@@ -140,6 +162,15 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
    */
   async function repairMergedMark(root: FeatureRoot): Promise<void> {
     if (root.doc.mergeState !== "merged" || root.doc.cleanup === "done") return;
+    const { squash } = root.doc;
+    if (squash !== undefined && root.baseBranch !== undefined) {
+      const repoPath = root.repoPath;
+      const git = options.git === undefined ? {} : { git: options.git };
+      if (
+        await commitInBase({ repoPath, baseBranch: root.baseBranch, commit: squash.commit, ...git })
+      )
+        return;
+    }
     const merged =
       root.baseBranch === undefined
         ? { kind: "not_in_base" as const }
@@ -164,6 +195,69 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     return projection
       .threads()
       .filter((t) => t.id !== root.id && t.doc.rootId === root.id && t.doc.build !== undefined);
+  }
+
+  /** Conflicts already routed, by base and tip, so a repeat check does not route again. */
+  const routed = new Set<string>();
+
+  async function routeBaseConflict(root: FeatureRoot, base: string, conflict: SquashConflict) {
+    const requestId = `merge-base:${root.id}:${conflict.base.slice(0, 12)}:${conflict.tip.slice(0, 12)}`;
+    if (routed.has(requestId)) return;
+    routed.add(requestId);
+    const route = routeConflict(conflict.files, options.owners?.(root.id) ?? []);
+    if (route.kind === "user" || options.wake === undefined) return;
+    const name = (id: string) => `"${projection.thread(id)?.doc.title ?? id}"`;
+    await options.wake({
+      threadId: route.resolver,
+      requestId,
+      text: resolverText({ baseBranch: base, route, name }),
+    });
+    for (const [ownerId, files] of route.owners) {
+      if (ownerId === route.resolver) continue;
+      await options.notice?.(ownerId, {
+        cause: "merge_conflict",
+        text: ownerNoticeText({ baseBranch: base, files, resolver: name(route.resolver) }),
+        dependency: root.featureBranch,
+        branch: base,
+        files: [...files],
+      });
+    }
+  }
+
+  async function recordConflict(root: FeatureRoot, base: string, conflict: SquashConflict) {
+    await options.updateThread(root.id, (row) => {
+      row.mergeState = "conflict";
+      row.mergeConflictFiles = [...conflict.files];
+    });
+    await routeBaseConflict(root, base, conflict);
+  }
+
+  /** U8's tree-done pre-check: records a conflict with base before you click Merge. */
+  async function precheck(root: FeatureRoot): Promise<void> {
+    const base = root.baseBranch;
+    if (base === undefined) return;
+    const result = await checkSquash({
+      repoPath: root.repoPath,
+      baseBranch: base,
+      featureBranch: root.featureBranch,
+      ...(options.git === undefined ? {} : { git: options.git }),
+    });
+    switch (result.kind) {
+      case "conflict":
+        await recordConflict(root, base, result);
+        return;
+      case "clean":
+        if (root.doc.mergeState === "conflict")
+          await options.updateThread(root.id, (row) => {
+            delete row.mergeState;
+            delete row.mergeConflictFiles;
+          });
+        return;
+      case "already_merged":
+        return;
+      default:
+        options.log?.warn({ rootId: root.id, message: result.message }, "merge pre-check stopped");
+    }
   }
 
   function serial(rootId: string, step: () => Promise<void>): Promise<void> {
@@ -284,30 +378,54 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       const blocker = featureMergeBlocker(featureProgress(projection, rootId));
       if (blocker !== undefined) return { kind: "refused", message: blocker };
       if (root.baseBranch === undefined) return { kind: "refused", message: UNKNOWN_BASE };
-      const result = await mergeIntoBase({
+      const base = root.baseBranch;
+      const git = options.git === undefined ? {} : { git: options.git };
+      const markMerged = async (squash?: { commit: string; branches: Record<string, string> }) => {
+        if (
+          squash === undefined &&
+          root.doc.mergeState === "merged" &&
+          root.doc.mergeConflictFiles === undefined
+        )
+          return;
+        await options.updateThread(rootId, (row) => {
+          row.mergeState = "merged";
+          delete row.mergeConflictFiles;
+          row.cleanup ??= "offered";
+          if (squash !== undefined) row.squash = squash;
+        });
+      };
+      const { squash } = root.doc;
+      if (
+        squash !== undefined &&
+        (await commitInBase({
+          repoPath: root.repoPath,
+          baseBranch: base,
+          commit: squash.commit,
+          ...git,
+        }))
+      ) {
+        await markMerged();
+        return { result: "already_merged" };
+      }
+      const result = await squashIntoBase({
         repoPath: root.repoPath,
-        baseBranch: root.baseBranch,
+        baseBranch: base,
         featureBranch: root.featureBranch,
-        tempPath: join(dataDir, "worktrees", rootId, `feat-${slugOf(root.featureBranch)}-merge`),
-        ...(options.git === undefined ? {} : { git: options.git }),
+        branches: nodesOf(root).flatMap((node) =>
+          node.doc.build === undefined ? [] : [node.doc.build.branch],
+        ),
+        message: squashMessage(root.doc),
+        ...git,
       });
       switch (result.kind) {
-        case "merged":
+        case "squashed":
+          await markMerged({ commit: result.commit, branches: { ...result.branches } });
+          return { result: "merged", sha: result.commit };
         case "already_merged":
-          if (root.doc.mergeState !== "merged" || root.doc.mergeConflictFiles !== undefined)
-            await options.updateThread(rootId, (row) => {
-              row.mergeState = "merged";
-              delete row.mergeConflictFiles;
-              row.cleanup ??= "offered";
-            });
-          return result.kind === "merged"
-            ? { result: "merged", sha: result.sha }
-            : { result: "already_merged" };
+          await markMerged();
+          return { result: "already_merged" };
         case "conflict":
-          await options.updateThread(rootId, (row) => {
-            row.mergeState = "conflict";
-            row.mergeConflictFiles = [...result.files];
-          });
+          await recordConflict(root, base, result);
           return { result: "conflict", files: [...result.files] };
         default:
           return result;
@@ -324,6 +442,14 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
         await options.updateThread(rootId, (row) => {
           row.featureDone = { summary, at: Date.now() };
         });
+      // U8: check the merge with base now, so a conflict is routed before you click Merge.
+      await serial(rootId, async () => {
+        try {
+          await precheck(root);
+        } catch (error) {
+          options.log?.warn({ rootId, error }, "merge pre-check failed");
+        }
+      });
       return { ok: true };
     },
     async clearDone(rootId, markedBefore) {
@@ -364,6 +490,21 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
         ...(options.git === undefined ? {} : { git: options.git }),
       });
       if ("kind" in result) return result;
+      // U8: after a squash, base has no ancestry link to the tree's branches, so `branch -d`
+      // above kept them. Delete each one still at the sha recorded before the squash.
+      let deletedBranches = [...result.deletedBranches];
+      let unmergedBranches = [...result.unmergedBranches];
+      if (root.doc.squash !== undefined) {
+        const squashed = await deleteSquashedBranches({
+          repoPath: root.repoPath,
+          baseBranch: root.baseBranch,
+          squash: root.doc.squash,
+          ...(options.git === undefined ? {} : { git: options.git }),
+        });
+        if ("kind" in squashed) return squashed;
+        deletedBranches = [...deletedBranches, ...squashed.deleted];
+        unmergedBranches = unmergedBranches.filter((branch) => !squashed.deleted.includes(branch));
+      }
       if (root.doc.cleanup !== "done")
         await options.updateThread(rootId, (row) => {
           row.cleanup = "done";
@@ -371,8 +512,8 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       return {
         cleanup: "done",
         removedWorktrees: [...result.removedWorktrees],
-        deletedBranches: [...result.deletedBranches],
-        unmergedBranches: [...result.unmergedBranches],
+        deletedBranches,
+        unmergedBranches,
       };
     },
   };

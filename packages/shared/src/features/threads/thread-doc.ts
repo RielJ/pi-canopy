@@ -291,6 +291,16 @@ export const ThreadDocSchema = z.object({
   /** Feature-root heads: the Clean up offer (FR-M4). Absent: not offered yet (no merge). */
   cleanup: FeatureCleanupStateSchema.optional(),
   /**
+   * Feature-root heads, after a squash Merge (tree workflow U8): the squash commit on base, and each
+   * tree branch's sha recorded before it. Clean up deletes only branches still at their sha.
+   */
+  squash: z
+    .strictObject({
+      commit: z.string().min(1),
+      branches: z.record(z.string(), z.string().min(1)),
+    })
+    .optional(),
+  /**
    * HEAD-led feature roots (thread-structure FR-L4): the HEAD marked the feature done with this
    * summary. Merge into base waits for the user's click; a user message to the HEAD clears it and
    * starts another round.

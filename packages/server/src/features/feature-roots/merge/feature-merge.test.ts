@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFixture, tempDir, type Fixture } from "@/features/build/testing/git-fixture";
 import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ProjectionListener } from "@/features/threads/views/projection";
-import { createFeatureMerge, type FeatureMergeProjection } from "./feature-merge";
+import type { WakeTarget } from "@/features/threads/lifecycle/wake-with-message";
+import {
+  createFeatureMerge,
+  type FeatureMergeOptions,
+  type FeatureMergeProjection,
+} from "./feature-merge";
 
 const FEATURE = "canopy/feat-oauth";
 
@@ -127,7 +132,7 @@ async function node(name: string, file: string, content: string): Promise<string
   return worktree;
 }
 
-function setup() {
+function setup(extra: Pick<FeatureMergeOptions, "owners" | "wake"> = {}) {
   const fake = fakeProjection();
   const notices: { threadId: string; data: CanopyNoticeData }[] = [];
   const service = createFeatureMerge({
@@ -137,6 +142,7 @@ function setup() {
     notice: async (threadId, data) => {
       notices.push({ threadId, data });
     },
+    ...extra,
   });
   fake.set("1", rootDoc());
   return { fake, service, notices };
@@ -267,7 +273,9 @@ describe("feature merge base", () => {
     fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
 
     expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
-    expect(repo.git("merge-base", "--is-ancestor", FEATURE, "main")).toBe("");
+    // U8: one squashed commit on main, holding the feature's tree.
+    expect(repo.git("rev-list", "--parents", "-n", "1", "main").trim().split(" ")).toHaveLength(2);
+    expect(repo.git("rev-parse", "main^{tree}")).toBe(repo.git("rev-parse", `${FEATURE}^{tree}`));
   });
 
   it("refuses to merge when it can't tell the base from the feature branch", async () => {
@@ -305,5 +313,86 @@ describe("feature merge base", () => {
 
     expect(fake.docs.get("1")?.mergeState).toBe("merged");
     service.stop();
+  });
+});
+
+describe("conflicts with base go to the owning node (U8)", () => {
+  /** main and the feature branch both change shared.txt and owned.txt. */
+  async function conflicting(): Promise<string> {
+    repo.git("switch", "--quiet", FEATURE);
+    await repo.write("shared.txt", "one\nFEATURE\nthree\n");
+    repo.commit("feature work");
+    repo.git("switch", "--quiet", "main");
+    await repo.write("shared.txt", "one\nMAIN\nthree\n");
+    return repo.commit("main work");
+  }
+
+  function routed() {
+    const wakes: WakeTarget[] = [];
+    const harness = setup({
+      owners: () => [
+        { ownerId: "2", path: "shared.txt" },
+        { ownerId: "3", path: "docs" },
+      ],
+      wake: async (target) => {
+        wakes.push(target);
+      },
+    });
+    harness.fake.set("1", { ...rootDoc(), lead: "head" } as ThreadDoc);
+    harness.fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+    return { ...harness, wakes };
+  }
+
+  it("tree done records the conflict and wakes the owner once", async () => {
+    const mainSha = await conflicting();
+    const { fake, service, wakes, notices } = routed();
+
+    expect(await service.markDone("1", "OAuth shipped.")).toEqual({ ok: true });
+    expect(fake.docs.get("1")).toMatchObject({
+      mergeState: "conflict",
+      mergeConflictFiles: ["shared.txt"],
+    });
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ threadId: "2" });
+    expect(wakes[0]?.text).toContain("run `git merge main`");
+    expect(wakes[0]?.text).toContain("- shared.txt (yours)");
+    expect(notices).toEqual([]);
+    expect(tip("main")).toBe(mainSha);
+
+    // The same conflict again (a second done mark, then the Merge click) is not routed again.
+    await service.markDone("1", "OAuth shipped, again.");
+    expect(await service.mergeFeature("1")).toEqual({ result: "conflict", files: ["shared.txt"] });
+    expect(wakes).toHaveLength(1);
+  });
+
+  it("clears a recorded conflict once the tree merges cleanly", async () => {
+    await conflicting();
+    const { fake, service } = routed();
+    await service.markDone("1", "OAuth shipped.");
+    expect(fake.docs.get("1")?.mergeState).toBe("conflict");
+
+    // The resolver merged main into the tree.
+    repo.git("switch", "--quiet", FEATURE);
+    repo.git("merge", "--quiet", "main", "-X", "ours", "-m", "merge main");
+    repo.git("switch", "--quiet", "main");
+    await service.markDone("1", "OAuth shipped, resolved.");
+    expect(fake.docs.get("1")?.mergeState).toBeUndefined();
+    expect(fake.docs.get("1")?.mergeConflictFiles).toBeUndefined();
+    expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
+    expect(repo.git("log", "-1", "--format=%B", "main").trim()).toBe("OAuth shipped, resolved.");
+  });
+
+  it("stays with you when no node owns the file", async () => {
+    await conflicting();
+    const wakes: WakeTarget[] = [];
+    const { fake, service } = setup({
+      owners: () => [{ ownerId: "3", path: "docs" }],
+      wake: async (target) => {
+        wakes.push(target);
+      },
+    });
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+    expect(await service.mergeFeature("1")).toEqual({ result: "conflict", files: ["shared.txt"] });
+    expect(wakes).toEqual([]);
   });
 });

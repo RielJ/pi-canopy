@@ -16,6 +16,7 @@ import {
   parseStatus,
   repoPath,
   statusRecords,
+  treeOwners,
 } from "./owns-guard";
 
 function branch(key: string, owns: string[]): PlanBranch {
@@ -85,6 +86,24 @@ describe("nodeOwns", () => {
 
   it("is undefined for an unknown thread", () => {
     expect(nodeOwns(view, "zz")).toBeUndefined();
+  });
+});
+
+describe("treeOwners", () => {
+  it("lists every owner in the tree, Done nodes included, and skips archived ones", () => {
+    expect(treeOwners(view, "r")).toEqual([
+      { ownerId: "a", path: "src" },
+      { ownerId: "c", path: "src/c" },
+      { ownerId: "s", path: "src/s" },
+      { ownerId: "s", path: "docs/s.md" },
+      { ownerId: "d", path: "src/d" },
+    ]);
+    const archived: OwnsView = {
+      ...view,
+      members: (rootId) =>
+        view.members(rootId).map((n) => (n.id === "d" ? { ...n, archived: true } : n)),
+    };
+    expect(treeOwners(archived, "r").map((owner) => owner.ownerId)).not.toContain("d");
   });
 });
 

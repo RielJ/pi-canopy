@@ -23,7 +23,7 @@ import { isCommitSha } from "@/lib/git/commit-sha";
 import { ThreadDocs } from "../../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../../views/projection";
 import { closedTreeOf } from "../../views/views";
-import { doneWaiters, reopenInTx } from "../lifecycle";
+import { createWakeWithMessage } from "../wake-with-message";
 import {
   type RegressionScope,
   type ScopeThread,
@@ -115,7 +115,6 @@ export function watchRegressions(input: {
   const { harness, projection, treeCheck, log, context } = input;
   const tipOf = input.tipOf ?? ((target: LandingTarget) => branchTip(target));
   const now = input.now ?? Date.now;
-  const known = (id: string) => projection.thread(id);
   /** Trees tree upkeep asked to check again, with the tip it merged base into. */
   const forced = new Set<string>();
   let stopped = false;
@@ -139,36 +138,7 @@ export function watchRegressions(input: {
     }, context);
   }
 
-  async function wake(target: { threadId: string; requestId: string; text: string }) {
-    const thread = projection.thread(target.threadId);
-    if (thread === undefined) return;
-    const { forkGroupId } = thread.doc;
-    const located = forkGroupId === null ? undefined : projection.forkGroup(forkGroupId);
-    const parent = located === undefined ? undefined : projection.thread(located.parentId);
-    await harness.commit(async (tx) => {
-      const row = await tx.doc(ThreadDocs, target.threadId, thread.doc);
-      if (row.rebaseMessage?.requestId === target.requestId) return;
-      if (row.lifecycle === "completed") {
-        if (parent === undefined) return;
-        const outcome = await reopenInTx(tx, {
-          threadId: target.threadId,
-          requestId: target.requestId,
-          parentId: parent.conversationId,
-          parentThreadId: parent.id,
-          known,
-          waiters: doneWaiters(projection.threads(), target.threadId),
-        });
-        if (outcome.kind === "conflict") {
-          log.warn(
-            { threadId: target.threadId, message: outcome.message },
-            "regression reopen refused",
-          );
-          return;
-        }
-      }
-      row.rebaseMessage = { requestId: target.requestId, text: target.text };
-    }, context);
-  }
+  const wake = createWakeWithMessage({ harness, projection, log, context });
 
   async function checkTree(root: ProjectedThread): Promise<void> {
     const doc = root.doc;

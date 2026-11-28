@@ -238,7 +238,10 @@ export function composeFeatures({
   });
   const driverCheck = createDriverProposeCheck({ projection: () => threads.projection(), catalog });
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
-  const featureMerge = createFeatureMergeFeature({ projection: () => threads.projection() });
+  const featureMerge = createFeatureMergeFeature({
+    projection: () => threads.projection(),
+    plans: () => threads.plans(),
+  });
   // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
   const buildLimits = (): BuildLimits => projects.settings.buildLimits();
   const projectOf = (threadId: string): string | undefined => {
