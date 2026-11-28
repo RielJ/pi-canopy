@@ -419,12 +419,15 @@ export function createProposePlan({
   projection,
   plans,
   check,
+  inUserTurn,
   now = Date.now,
 }: {
   projection: ThreadProjection;
   plans: PlanStore;
   /** Read per call, so it may name a feature built later (the Improve driver check). */
   check?: () => ProposeCheck | undefined;
+  /** U7: true when the user's own message started `threadId`'s current run (`user-turn.ts`). */
+  inUserTurn?: (threadId: string) => Promise<boolean>;
   now?: () => number;
 }): ProposePlan {
   return async ({ callerId, taskId, toolCallId, threads }) => {
@@ -435,9 +438,8 @@ export function createProposePlan({
       await projection.ready();
       const built = proposalBranches({ threads });
       if (!built.ok) return built;
-      const placed = isTreeNode(projection, callerId)
-        ? underCaller(built.branches, callerId)
-        : built.branches;
+      const spawn = isTreeNode(projection, callerId);
+      const placed = spawn ? underCaller(built.branches, callerId) : built.branches;
       const structure = threadParentProblem({ branches: placed, projection });
       if (structure !== null) return { ok: false, message: structure };
       const branches = withParentTitles({
@@ -454,6 +456,8 @@ export function createProposePlan({
         taskId,
         branches,
         state: "pending",
+        // U7: a spawn the user asked for launches when the spawner's turn ends.
+        ...(spawn && (await inUserTurn?.(callerId)) === true ? { autoLaunch: true as const } : {}),
         createdAt: created,
         updatedAt: created,
       });
@@ -480,7 +484,9 @@ export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistr
       "Propose child threads as a plan card the user reviews. Nothing is created until the " +
       "plan is launched. Use it to split work into parallel or dependent parts, then end your " +
       "turn. Inside a feature tree, new nodes go under you; for work in another area, set " +
-      "parent to that area's sub-head. A node has at most 4 children.",
+      "parent to that area's sub-head. A node has at most 4 children. When the user asked for " +
+      "the split in this turn, the nodes launch when your turn ends; otherwise the card waits " +
+      "for the user.",
     parameters: parameters(),
     // A rerun finds the plan it already wrote by `api.taskId`.
     replay: "safe",

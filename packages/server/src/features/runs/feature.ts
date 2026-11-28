@@ -92,6 +92,7 @@ import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
 import { CHECK_LOG_DIR, readGateLog } from "@/features/checks/gate-log";
 import type { GateLogResponse } from "@pi-canopy/shared/gate/gate";
 import { createRippleRerun, rippleReads } from "@/features/threads/lifecycle/ripple-rerun";
+import { recordUserSend } from "@/features/threads/forks/user-turn";
 import {
   type RegressionWatch,
   watchRegressions,
@@ -234,6 +235,8 @@ export type RunsFeatureOptions = {
   readonly buildLimits?: () => BuildLimits;
   /** The project of a thread, for its project's build limit. Default: none (one bucket). */
   readonly projectOf?: ProjectOf;
+  /** Hears every run end, failed and aborted ones too, after the participants (U7 spawns). */
+  readonly runEnded?: (threadId: string) => void;
   /** Replaces the dependency install in new build worktrees; tests use it to avoid a package manager. */
   readonly runInstall?: RunInstall;
   /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
@@ -623,6 +626,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           piExtensions?.runEnded(threadId);
           agentResolve?.runEnded(threadId);
           for (const participant of participants) participant.runEnded(threadId);
+          options.runEnded?.(threadId);
         },
         log,
         context,
@@ -839,6 +843,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
             // FR-22a: a client that sends no `whenBusy` steers.
             whenBusy: body.whenBusy ?? "steer",
           };
+          // U7: a spawn proposed in the run this message starts launches without a click.
+          await recordUserSend({ harness, threadId: id, requestId: body.requestId, context });
           if ((await modeOf(id, body.mode)) === "build") {
             const result = await buildRuns.send(id, input);
             if (result.kind !== "accepted") return failure(result);

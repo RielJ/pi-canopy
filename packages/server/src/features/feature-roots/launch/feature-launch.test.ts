@@ -284,6 +284,42 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     expect(featureRoots(s)).toHaveLength(1);
   }, 30_000);
 
+  it("U7: a spawn is marked autoLaunch only when the user is in the spawner's turn", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [node("b1")]);
+    const first = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    if (first.kind !== "ok" || first.plan.state !== "launched") throw new Error("not launched");
+    const spawner = first.plan.launched.threadIds.b1 ?? "";
+    const child = (title: string) => ({
+      title,
+      brief: `Do ${title}`,
+      mode: "build" as const,
+      owns: [`src/${title}`],
+      accept: ["pnpm test"],
+    });
+
+    async function propose(callerId: string, inTurn: boolean, title: string, n: number) {
+      const asked: string[] = [];
+      const proposed = await createProposePlan({
+        projection: s.threads.projection(),
+        plans: s.threads.plans(),
+        inUserTurn: async (threadId) => {
+          asked.push(threadId);
+          return inTurn;
+        },
+      })({ callerId, taskId: `t${n}`, toolCallId: `call-${n}`, threads: [child(title)] });
+      if (!proposed.ok) throw new Error(proposed.message);
+      return { plan: s.threads.plans().get(proposed.result.planId), asked };
+    }
+
+    const asked = await propose(spawner, true, "a", 1);
+    expect(asked.plan?.autoLaunch).toBe(true);
+    expect(asked.asked).toEqual([spawner]);
+    expect((await propose(spawner, false, "b", 2)).plan?.autoLaunch).toBeUndefined();
+    // The driver's own plans are not spawns: they wait on the card even mid-turn.
+    expect((await propose(s.driverId, true, "c", 3)).plan?.autoLaunch).toBeUndefined();
+  }, 30_000);
+
   it("a launch retried after a crash creates nothing new", async () => {
     const s = await setup();
     await proposePlan(s, "p1", [node("b1"), node("b2", { parent: { kind: "branch", key: "b1" } })]);

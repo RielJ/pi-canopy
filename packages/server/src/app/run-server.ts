@@ -260,6 +260,8 @@ export function composeFeatures({
     projects,
     buildLimits,
     projectOf,
+    // U7: a spawn the user asked for launches when the spawner's turn ends.
+    runEnded: (threadId) => plans.runEnded(threadId),
   });
   // `detectedEnabledExtensions` reads the projects service per call; it exists after `routes`.
   const lazyProjects: Pick<ProjectService, "get" | "settings"> = {

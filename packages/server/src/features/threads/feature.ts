@@ -44,6 +44,7 @@ import { createPullService } from "./lifecycle/pull";
 import { type ProjectPaths, refuseSendsWhilePathMissing } from "./lifecycle/project-path";
 import { createRootService, type RootProjects, type RootTasks } from "./roots";
 import { createSplitService, createSplitterExtension, createSplitThreadsTool } from "./forks/split";
+import { userInRun } from "./forks/user-turn";
 import {
   type DefaultModels,
   effectiveSettings,
@@ -338,6 +339,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         createProposePlan({
           projection: built,
           plans,
+          inUserTurn: (threadId) => userInRun({ harness, projection: built, threadId, context }),
           ...(options.proposeCheck === undefined ? {} : { check: options.proposeCheck }),
         }),
       );

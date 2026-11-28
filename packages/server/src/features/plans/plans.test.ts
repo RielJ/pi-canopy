@@ -14,7 +14,7 @@ import {
   PlanResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
@@ -26,7 +26,7 @@ import {
   type TestRepo,
 } from "@/features/threads/testing";
 import { ForksDocs } from "@/features/threads/thread-docs";
-import { createPlansFeature } from "./feature";
+import { createPlansFeature, type PlansFeature } from "./feature";
 import { launchRequestId } from "./plan-service";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -44,17 +44,23 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-type Booted = { server: CanopyServer; threads: ThreadsFeature; token: string };
+type Booted = {
+  server: CanopyServer;
+  threads: ThreadsFeature;
+  plans: PlansFeature;
+  token: string;
+};
 
 async function boot(): Promise<Booted> {
   const threads = createThreadsFeature();
+  const plans = createPlansFeature({ threads });
   const server = await bootTestServer({
     dir,
-    features: [modelsFeature, threads, createPlansFeature({ threads })],
+    features: [modelsFeature, threads, plans],
   });
   open.push(server);
   const { token } = await pair(server);
-  return { server, threads, token };
+  return { server, threads, plans, token };
 }
 
 async function call(
@@ -426,4 +432,40 @@ describe("POST /plans/:id/launch (W12.2)", () => {
       code: "not_found",
     });
   });
+});
+
+describe("runEnded (tree workflow U7)", () => {
+  it("launches the thread's pending plans marked autoLaunch, once, and leaves the rest", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const plans = booted.threads.plans();
+    await plans.create({
+      id: "plan-auto",
+      threadId: rootId,
+      toolCallId: "call-plan-auto",
+      taskId: "task-plan-auto",
+      branches: [branch("b1")],
+      autoLaunch: true,
+      createdAt: 1,
+      updatedAt: 1,
+      state: "pending",
+    });
+    await seedPlan(booted, rootId, [branch("b2")], "plan-card");
+
+    booted.plans.runEnded(rootId);
+    await vi.waitFor(() => expect(plans.get("plan-auto")?.state).toBe("launched"), {
+      timeout: 10_000,
+    });
+    expect(plans.get("plan-card")?.state).toBe("pending");
+
+    const count = () =>
+      booted.threads
+        .projection()
+        .threads()
+        .filter((t) => t.doc.planId === "plan-auto").length;
+    expect(count()).toBe(1);
+    booted.plans.runEnded(rootId);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(count()).toBe(1);
+  }, 30_000);
 });

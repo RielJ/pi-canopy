@@ -20,6 +20,7 @@ import {
   toolCall,
   toolResultTexts,
 } from "@/lib/durable/testing/scripted-provider";
+import { UserSends } from "@/features/threads/forks/user-turn";
 import { PendingFirstMessages } from "@/features/threads/thread-docs";
 import { CANOPY_CONTEXT_SECTION_KEY } from "./canopy-context";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
@@ -159,6 +160,10 @@ describe("POST /threads/:id/messages", () => {
     expect(answers(list)).toEqual(["first answer"]);
     expect(provider.requests).toHaveLength(1);
     expect(status(booted, threadId)).toEqual({ kind: "idle" });
+    // U7: the route records the user's newest message, so a spawn in this run can launch.
+    expect(await booted.server.harness.snapshot(UserSends, threadId, ctx)).toEqual({
+      requestId: "same-request",
+    });
   });
 
   it("rejects unknown threads and empty messages", async () => {

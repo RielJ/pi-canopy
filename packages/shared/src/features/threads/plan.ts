@@ -238,6 +238,11 @@ const PlanBase = z.object({
   /** Replay key: `api.taskId` of the `propose_threads` call, so a rerun finds this plan. */
   taskId: z.string().min(1),
   branches: PlanBranchesSchema,
+  /**
+   * Tree workflow U7: a spawn the user asked for in the spawner's current turn. It launches when
+   * that turn ends, without a click. Absent: it waits on the card.
+   */
+  autoLaunch: z.literal(true).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
