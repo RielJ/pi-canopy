@@ -212,6 +212,29 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).not.toContain("flakiness");
   });
+  it("tells a feature tree's Build node that finish merges the tree branch first (U4a)", () => {
+    const head = {
+      id: "root-0001",
+      doc: doc({ repo, featureOf: "driver", featureBranch: "canopy/feat" }),
+    };
+    const node = { ...fork, doc: { ...fork.doc, kind: "fork" as const } };
+    const inTree = renderCanopyContext({
+      thread: node,
+      lineage: [head],
+      siblings: [],
+      shortId,
+      tools: "build",
+    });
+    expect(inTree).toContain("finish first merges the tree branch's latest commit");
+    const plain = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      shortId,
+      tools: "build",
+    });
+    expect(plain).not.toContain("merges the tree branch");
+  });
 });
 
 describe("Improve driver context (FR-I2)", () => {

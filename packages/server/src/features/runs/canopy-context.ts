@@ -26,6 +26,7 @@
  * as their root nor a lineage or siblings. It says this is an Improve discussion on the project's
  * repository and, once launched, names the feature root ({@link CanopyContextInput.driver}).
  */
+import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import type { Note } from "@pi-canopy/shared/journal/journal";
 import { noteText } from "@pi-canopy/shared/journal/recall";
 import { readNote } from "@/features/journal/journal-store";
@@ -185,7 +186,11 @@ function modeLine(input: {
       "suite only when asked. When the work is committed and checked, call finish once with your " +
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
       "left, and how to verify it. finish runs your plan's accept commands; if one fails, fix " +
-      "it, commit, and call finish again."
+      "it, commit, and call finish again." +
+      (isFeatureRoot(root.doc)
+        ? " In this feature tree, finish first merges the tree branch's latest commit into " +
+          "your branch. If that conflicts, resolve the files it names, commit, and call finish again."
+        : "")
     );
   }
   if (build !== undefined) {
