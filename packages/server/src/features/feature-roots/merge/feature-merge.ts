@@ -273,7 +273,8 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     if (thread === undefined || build === undefined || thread.doc.deletedAt !== undefined) return;
     if (projection.status(threadId)?.kind !== "done") return;
     const root = featureRoot(thread.doc.rootId);
-    if (root === undefined) return;
+    // Cleanup deleted the feature branch and every node branch: there is nothing to merge into.
+    if (root === undefined || root.doc.cleanup === "done") return;
     integrated.add(threadId);
     void serial(root.id, async () => {
       try {

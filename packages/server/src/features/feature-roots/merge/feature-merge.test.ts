@@ -316,6 +316,31 @@ describe("feature merge base", () => {
   });
 });
 
+describe("a cleaned-up tree", () => {
+  it("does not integrate its Done nodes on start: their branches were deleted", async () => {
+    const warnings: unknown[] = [];
+    const fake = fakeProjection();
+    const service = createFeatureMerge({
+      projection: fake.projection,
+      dataDir: join(root, "data"),
+      updateThread: (id, patch) => fake.update(id, patch),
+      log: { warn: (obj: unknown) => warnings.push(obj) },
+    });
+    const cleaned = { ...rootDoc(), mergeState: "merged" as const, cleanup: "done" as const };
+    const node2 = nodeDoc("pi-canopy/gone-000002", "");
+    repo.git("branch", "-D", FEATURE);
+    fake.set("1", cleaned);
+    fake.set("2", node2, { kind: "done" });
+
+    await service.start();
+    await service.idle();
+
+    expect(warnings).toEqual([]);
+    expect(existsSync(join(root, "data", "worktrees", "1"))).toBe(false);
+    service.stop();
+  });
+});
+
 describe("conflicts with base go to the owning node (U8)", () => {
   /** main and the feature branch both change shared.txt and owned.txt. */
   async function conflicting(): Promise<string> {
