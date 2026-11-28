@@ -317,6 +317,20 @@ export const ThreadDocSchema = z.object({
   /** Tree workflow K9: the plan node's model size, stamped at launch. Absent: the role's. */
   modelTier: ModelTierSchema.optional(),
   /**
+   * Tree workflow U6, feature Build nodes: the node's place in a strict linear chain of Build
+   * nodes. The chain shares the first node's worktree and branch; node `index` starts only after
+   * the node before it is Done. Stamped at launch. Absent: not in a chain.
+   */
+  chain: z
+    .strictObject({
+      /** The chain's first node, whose worktree and branch the chain uses. */
+      firstId: z.string().min(1),
+      /** 0 for the first node. */
+      index: z.number().int().min(0),
+      length: z.number().int().min(2),
+    })
+    .optional(),
+  /**
    * Tree workflow U5, area sub-heads and feature roots: the latest regression check of the scope.
    * `key` names the landings it covered, so a restart does not rerun it and a new landing does.
    */

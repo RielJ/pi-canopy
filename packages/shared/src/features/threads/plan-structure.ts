@@ -298,6 +298,29 @@ export function planChains(branches: readonly StructureBranch[]): string[][] {
   return chains;
 }
 
+/**
+ * Tree workflow U6: the plan's chains of Build nodes that run as one chain, each as its keys from
+ * the top. A {@link planChains} chain is split at its Discuss nodes; runs of 2 or more Build nodes
+ * are kept.
+ */
+export function buildChains(branches: readonly StructureBranch[]): string[][] {
+  const modeOf = new Map(branches.map((branch) => [branch.key, branch.mode]));
+  const runs: string[][] = [];
+  for (const chain of planChains(branches)) {
+    let run: string[] = [];
+    for (const key of chain) {
+      if (modeOf.get(key) === "build") {
+        run.push(key);
+        continue;
+      }
+      if (run.length > 1) runs.push(run);
+      run = [];
+    }
+    if (run.length > 1) runs.push(run);
+  }
+  return runs;
+}
+
 /** The overlapping pairs of two `owns` lists, as `a ~ b` (or one path when equal). */
 function overlaps(a: readonly string[], b: readonly string[]): string[] {
   const found: string[] = [];

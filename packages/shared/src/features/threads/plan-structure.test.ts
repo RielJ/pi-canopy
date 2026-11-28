@@ -6,6 +6,7 @@ import {
   childCountIssues,
   missingAcceptBarIssues,
   ownedPathsOverlap,
+  buildChains,
   planChains,
   planStructureIssues,
   type StructureBranch,
@@ -292,6 +293,22 @@ describe("acceptance bar (tree workflow K3)", () => {
     expect(planChains(plan)).toEqual([
       ["a", "b", "c"],
       ["s2", "s2a"],
+    ]);
+  });
+
+  it("keeps only runs of 2 or more Build nodes as chain agents (U6)", () => {
+    const plan = [
+      build("a", ["x"]),
+      build("b", ["x/b"], under("a")),
+      discuss("d", under("b")),
+      build("e", ["x/e"], under("d")),
+      build("f", ["x/f"], under("e")),
+      build("g", ["x/g"], under("f")),
+    ];
+    expect(planChains(plan)).toEqual([["a", "b", "d", "e", "f", "g"]]);
+    expect(buildChains(plan)).toEqual([
+      ["a", "b"],
+      ["e", "f", "g"],
     ]);
   });
 });

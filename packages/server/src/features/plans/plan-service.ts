@@ -13,6 +13,7 @@
  * without them. The commit that marks the plan launched also counts the driver's wave.
  */
 import { type Plan, type PlanBranch, planBranchParent } from "@pi-canopy/shared/threads/plan";
+import { buildChains } from "@pi-canopy/shared/threads/plan-structure";
 import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { threadParentProblem, withParentTitles } from "@/features/threads/forks/propose-threads";
@@ -214,6 +215,14 @@ export function createPlanService({
       if (problem !== null) return { kind: "conflict", message: problem };
     }
     const threadIds: Record<string, string> = {};
+    // U6: launch is parents first, so a chain's first node has its id before the rest are stamped.
+    const chains = feature === undefined ? [] : buildChains(plan.branches);
+    const chainOf = (key: string) => {
+      const chain = chains.find((keys) => keys.includes(key));
+      const first = chain?.[0] === undefined ? undefined : threadIds[chain[0]];
+      if (chain === undefined || first === undefined) return undefined;
+      return { firstId: first, index: chain.indexOf(key), length: chain.length };
+    };
     const threadMode = (threadId: string) => {
       const doc = projection.thread(threadId)?.doc;
       return doc === undefined || doc.kind === "head" ? undefined : doc.mode;
@@ -252,6 +261,7 @@ export function createPlanService({
             nodeId: result.threadId,
             projectId: feature.projectId,
             branch,
+            chain: chainOf(branch.key),
           });
           break;
         case "not_found":

@@ -65,6 +65,7 @@
  */
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
 import { fastForwardToTree } from "@/features/feature-roots/merge/reopen-forward";
+import { chainHold, chainKeepsWorktree, chainLocation } from "./chain";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -390,9 +391,12 @@ export function createBuildRuns({
     }
 
     // Step 1: the location, from the thread, the pending build, or the title (first launch).
+    // U6: a later chain node takes the chain's worktree and branch.
+    const shared =
+      thread.doc.build === undefined ? chainLocation(projection, thread.doc) : undefined;
     let location = thread.doc.build
       ? { path: thread.doc.build.worktree, branch: thread.doc.build.branch }
-      : (pending.location ?? conflicts.get(item.threadId)?.location);
+      : (shared ?? pending.location ?? conflicts.get(item.threadId)?.location);
     if (location === undefined) {
       const named = buildLocation({
         dataDir,
@@ -480,6 +484,10 @@ export function createBuildRuns({
         log.info({ threadId: item.threadId }, "fast-forwarded to the tree tip");
     }
 
+    // U6: a later chain node starts where the node before it stopped, so its diff is its own.
+    const startSha =
+      shared === undefined ? ready.startSha : await headOf(ready.path, ready.startSha, context);
+
     // Step 2b: a new worktree gets the lockfile's dependencies.
     const depsNote = ready.created
       ? await buildDependencyNote({
@@ -521,7 +529,7 @@ export function createBuildRuns({
       );
       if (!still) return false;
       const row = await tx.doc(ThreadDocs, item.threadId, thread.doc);
-      row.build ??= { branch: ready.branch, worktree: ready.path, startSha: ready.startSha };
+      row.build ??= { branch: ready.branch, worktree: ready.path, startSha };
       row.build.requestId = pending.requestId;
       if (item.offQueue === true) row.build.offQueue = true;
       else delete row.build.offQueue;
@@ -604,6 +612,8 @@ export function createBuildRuns({
     const location = thread.doc.build?.worktree ?? conflicts.get(threadId)?.location.path;
     const repo = projection.thread(thread.doc.rootId)?.doc.repo;
     if (location === undefined || repo === undefined || isRunActive(threadId)) return;
+    // U6: a chain's worktree stays until its last node is finished.
+    if (chainKeepsWorktree(projection, thread)) return;
     cleaned.add(threadId);
     const keepIfDirty = !isRetired(thread.doc);
     const removed = await removeWorktree({
@@ -689,7 +699,10 @@ export function createBuildRuns({
     ...(projectOf === undefined ? {} : { projectOf }),
     runningBuilds,
     canStart: (item) =>
-      !isRunActive(item.threadId) && !heldByArchive(item.threadId) && !heldByBudget(item),
+      !isRunActive(item.threadId) &&
+      !heldByArchive(item.threadId) &&
+      !heldByBudget(item) &&
+      chainHold(projection, item.threadId, isRunActive) === undefined,
     launch,
     positionsChanged: (threadIds) => {
       for (const threadId of threadIds) changed(threadId);
@@ -954,6 +967,13 @@ function withNote(note: string | undefined, content: UserInput): UserInput {
 }
 
 /** A build thread whose worktree is no longer needed: Done, dropped, or deleted. */
+/** The worktree's HEAD, or `fallback` when git cannot say. */
+async function headOf(worktree: string, fallback: string, context: Context): Promise<string> {
+  const head = await defaultGit(context)(worktree, ["rev-parse", "HEAD"]);
+  const sha = head.kind === "ok" ? head.stdout.trim() : "";
+  return isCommitSha(sha) ? sha : fallback;
+}
+
 function isFinished(doc: ThreadDoc): boolean {
   return isRetired(doc) || doc.lifecycle === "completed";
 }

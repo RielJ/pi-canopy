@@ -200,6 +200,9 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       modelTier: "large",
     });
     expect(n2.modelTier).toBeUndefined();
+    // U6: b1 → b2 is a Build chain, so both carry their place in it.
+    expect(n1.chain).toEqual({ firstId: b1, index: 0, length: 2 });
+    expect(n2.chain).toEqual({ firstId: b1, index: 1, length: 2 });
     expect(n2).toMatchObject({
       rootId,
       parentId: b1,

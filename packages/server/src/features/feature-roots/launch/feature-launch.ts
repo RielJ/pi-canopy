@@ -94,6 +94,8 @@ export type FeatureLauncher = {
     nodeId: string;
     projectId: string | undefined;
     branch: PlanBranch;
+    /** Tree workflow U6: the node's place in its chain. Absent: not in a chain. */
+    chain?: ThreadDoc["chain"];
   }): Promise<void>;
   /**
    * Give `parentId` an entry to branch from when it has none yet (a node that has not run), so a
@@ -267,7 +269,7 @@ export function createFeatureLauncher({
         return createRoot({ driver, improve, plan, brief });
       }),
 
-    async stampNode({ nodeId, projectId, branch }) {
+    async stampNode({ nodeId, projectId, branch, chain }) {
       const node = projection.thread(nodeId);
       if (node === undefined || node.doc.skills !== undefined) return;
       const picked = branch.skills ?? [];
@@ -283,6 +285,7 @@ export function createFeatureLauncher({
           row.askUser = [...branch.askUser];
         }
         if (branch.model !== undefined) row.modelTier = branch.model;
+        if (chain !== undefined) row.chain = { ...chain };
         row.autoStart = true;
       }, context);
     },
