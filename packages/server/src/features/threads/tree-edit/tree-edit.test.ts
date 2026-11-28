@@ -286,4 +286,45 @@ describe("tree edits", () => {
     const page = await conversation?.entries({ order: "descending" }, 5, undefined, ctx);
     expect(JSON.stringify(page?.items)).toContain('[Brief updated by \\"Root\\"]');
   });
+
+  it("refuses remove, move and update in a closed tree, naming the feature; list still reads", async () => {
+    const booted = await testing.boot();
+    const { rootId, area } = await testing.feature(booted);
+    const draft = await node(booted, rootId, "Draft");
+    const started = await node(booted, rootId, "Started", { lifecycle: "active" });
+    await write(booted, rootId, {
+      closed: {
+        outcome: "abandoned",
+        reason: null,
+        at: 1,
+        requestId: "close-1",
+        prior: { rootArchived: false, driver: null, tasks: [], autoStart: [] },
+      },
+    });
+    const edits = editsOf(booted);
+    const api = apiOf(booted.server.harness);
+    const refusal = 'refused: The feature "Root" is closed. Reopen it first.';
+
+    expect(edits.removeStopsWork(rootId, started)).toBe(false);
+    expect(text(await edits.remove({ editorId: rootId, ref: draft, reason: "x" }))).toBe(refusal);
+    expect(text(await edits.move({ editorId: rootId, ref: draft, parentRef: area, api }))).toBe(
+      refusal,
+    );
+    expect(text(await edits.move({ editorId: area, ref: "x", parentRef: area, api }))).toBe(
+      refusal,
+    );
+    expect(
+      text(
+        await edits.update({
+          editorId: rootId,
+          args: { threadId: started, title: "Renamed", brief: "Do Z" },
+          callId: "c1",
+          api,
+        }),
+      ),
+    ).toBe(refusal);
+    expect(docOf(booted, draft)).toMatchObject({ lifecycle: "draft", parentId: rootId });
+    expect(docOf(booted, started)).toMatchObject({ title: "Started", brief: "Build Started" });
+    expect(text(edits.list(rootId))).toContain('"Draft"');
+  });
 });
