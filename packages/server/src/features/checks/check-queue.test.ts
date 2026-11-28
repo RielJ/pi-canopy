@@ -109,6 +109,16 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     expect(missingModule.outcome).toBe("env");
   });
 
+  it("classifies pnpm refusing a symlinked node_modules as env", async () => {
+    await worktrees("a");
+    const queue = createCheckQueue({ logDir: join(dir, "logs") });
+    // pnpm's real output in a scratch worktree whose node_modules was a symlink (thread 850).
+    const refusal = queue.run(
+      job("a", "console.error('Error: ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH'); process.exit(1)"),
+    );
+    expect((await refusal).outcome).toBe("env");
+  });
+
   it("waits while the load is high, then runs anyway after the maximum wait", async () => {
     await worktrees("a");
     let clock = 0;

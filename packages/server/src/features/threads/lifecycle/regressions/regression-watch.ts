@@ -25,6 +25,7 @@ import type { ProjectedThread, ThreadProjection } from "../../views/projection";
 import { budgetPausedOf, closedTreeOf } from "../../views/views";
 import { createWakeWithMessage } from "../wake-with-message";
 import {
+  type RegressionOutcome,
   type RegressionScope,
   type ScopeThread,
   checkScope,
@@ -81,12 +82,14 @@ export function lastPassAt(threads: readonly ScopeThread[]): number {
   return at;
 }
 
-function resultOf(kind: "woke" | "pass" | "nothing"): "pass" | "fail" | "none" {
+function resultOf(kind: RegressionOutcome["kind"]): "pass" | "fail" | "none" {
   switch (kind) {
     case "woke":
       return "fail";
     case "pass":
       return "pass";
+    // An environment failure proves nothing about the code: not a pass, and nobody to wake.
+    case "env":
     case "nothing":
       return "none";
   }
@@ -181,6 +184,12 @@ export function watchRegressions(input: {
         log.info(
           { rootId: root.id, scope: scope.kind, owner: outcome.threadId },
           "regression woke a node",
+        );
+      }
+      if (outcome.kind === "env") {
+        log.warn(
+          { rootId: root.id, scope: scope.kind, tip },
+          "regression check could not run: environment failure, woke nobody",
         );
       }
       if (scope.kind === "tree" && doc.featureDone !== undefined) {

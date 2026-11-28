@@ -31,6 +31,8 @@ export type RegressionScope =
 export type RegressionOutcome =
   | { readonly kind: "nothing" }
   | { readonly kind: "pass" }
+  /** The environment, not the code, failed (a missing module, a refused install): wake nobody. */
+  | { readonly kind: "env" }
   | { readonly kind: "woke"; readonly threadId: string; readonly owner: boolean };
 
 export type RegressionDeps = {
@@ -122,6 +124,7 @@ export async function checkScope(input: {
   if (accept.length === 0) return { kind: "nothing" };
   const run = await deps.run({ commit: input.tip, accept });
   const [failure] = run.failed;
+  if (run.result === "env") return { kind: "env" };
   if (run.result === "pass" || run.result === "none" || failure === undefined) {
     return { kind: "pass" };
   }

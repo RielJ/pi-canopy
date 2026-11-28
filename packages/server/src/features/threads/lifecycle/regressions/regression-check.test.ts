@@ -75,7 +75,22 @@ const failure: GateFailure = {
 const PASS: GateRun = { result: "pass", failed: [], passed: ["pnpm test"] };
 const FAIL: GateRun = { result: "fail", failed: [failure], passed: [] };
 
-function setUp(options: { failsAt?: ReadonlySet<string>; tipFails: boolean }) {
+/** The tree check could not run the commands, e.g. vitest's config failed to load (thread 860). */
+const ENV: GateRun = {
+  result: "env",
+  failed: [
+    {
+      command: "pnpm test b",
+      outcome: "env",
+      exitCode: 1,
+      head: "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@rolldown/plugin-babel'",
+      logPath: "/logs/b.log",
+    },
+  ],
+  passed: [],
+};
+
+function setUp(options: { failsAt?: ReadonlySet<string>; tipFails: boolean; tipRun?: GateRun }) {
   const runs: { commit: string; accept: readonly string[] }[] = [];
   const woken: { threadId: string; requestId: string; text: string }[] = [];
   const tip = sha("f");
@@ -90,7 +105,7 @@ function setUp(options: { failsAt?: ReadonlySet<string>; tipFails: boolean }) {
         acceptOf: async ({ id }) => [`pnpm test ${id}`],
         run: async (input) => {
           runs.push(input);
-          if (input.commit === tip) return options.tipFails ? FAIL : PASS;
+          if (input.commit === tip) return options.tipRun ?? (options.tipFails ? FAIL : PASS);
           return options.failsAt?.has(input.commit) ? FAIL : PASS;
         },
         wake: async (input) => {
@@ -148,6 +163,14 @@ describe("checkScope (U5)", () => {
   it("sends it to the root when the suspects span areas", async () => {
     const t = setUp({ tipFails: true, failsAt: new Set() });
     expect(await t.check({ kind: "tree" }, 0)).toMatchObject({ threadId: ROOT, owner: false });
+  });
+
+  it("wakes no node when the environment, not the code, failed", async () => {
+    const t = setUp({ tipFails: true, tipRun: ENV, failsAt: new Set([sha("2")]) });
+    expect(await t.check({ kind: "tree" }, 6)).toEqual({ kind: "env" });
+    expect(t.woken).toEqual([]);
+    // No bisect: an environment failure says nothing about any landing.
+    expect(t.runs).toHaveLength(1);
   });
 
   it("does nothing when the scope has no accept commands", async () => {

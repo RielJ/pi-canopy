@@ -84,7 +84,7 @@ const DEFAULT_TIMEOUT_SECONDS = 600;
 
 /** Output that means the environment, not the code, is broken. */
 const ENV_OUTPUT =
-  /Cannot find module|ERR_MODULE_NOT_FOUND|command not found|ERR_PNPM_NO_OFFLINE_TARBALL|ERR_PNPM_OUTDATED_LOCKFILE/;
+  /Cannot find module|ERR_MODULE_NOT_FOUND|command not found|ERR_PNPM_NO_OFFLINE_TARBALL|ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH/;
 
 /** `p-queue` runs higher numbers first. */
 const PRIORITY: Readonly<Record<CheckPriority, number>> = { gate: 1, rerun: 0 };
