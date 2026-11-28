@@ -45,10 +45,14 @@ export function statusGroup(status: ThreadStatus): StatusGroup {
     case "splitting":
     case "building":
     case "completing":
+    case "checking":
       return "running";
     case "queued":
+    case "checks_queued":
       return "queued";
     case "waiting":
+    case "waiting_on_node":
+    case "waiting_on_parent":
     case "waiting_on_sibling":
     case "behind_dep":
       return "waiting";

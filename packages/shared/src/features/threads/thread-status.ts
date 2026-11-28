@@ -16,6 +16,27 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("done") }),
   /** §12.3: the completion summary runs in the background. Shown as `Completing…`. */
   z.object({ kind: z.literal("completing") }),
+  /** Tree workflow K4: the gate runs the node's `accept` commands after `finish`. */
+  z.object({ kind: z.literal("checking") }),
+  /**
+   * Tree workflow U3: the gate waits in the check queue. `since` is when it queued (epoch ms), so
+   * the client shows the time waited without the server re-deriving every second.
+   */
+  z.object({ kind: z.literal("checks_queued"), since: z.int().min(0) }),
+  /** Tree workflow C5a: the run is parked on an `ask` to another node in the tree. */
+  z.object({
+    kind: z.literal("waiting_on_node"),
+    nodeId: z.string().min(1),
+    title: z.string().min(1),
+  }),
+  /**
+   * Tree workflow C5: the run is parked on an `ask` to its parent. `handedOverFrom` names the node
+   * the ask went to first, when the server handed it to the parent after the timeout.
+   */
+  z.object({
+    kind: z.literal("waiting_on_parent"),
+    handedOverFrom: z.string().min(1).optional(),
+  }),
   /** Build mode and a run is active. */
   z.object({ kind: z.literal("building") }),
   /** Discuss mode and a run is active. */
@@ -31,7 +52,10 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("queued"), position: z.int().min(1) }),
   /** The last run ended with `runFailure`, or a completion summary failed. */
   z.object({ kind: z.literal("failed"), reason: z.string() }),
-  /** Has an open fork group (`Waiting n/m`): `settled` of `total` branches settled. */
+  /**
+   * Has an open fork group (`Waiting n/m`): `settled` of `total` branches settled. A Done discuss
+   * sub-head with a live descendant shows it too, counting every descendant (tree workflow U1).
+   */
   z
     .object({ kind: z.literal("waiting"), settled: z.int().min(0), total: z.int().min(1) })
     .refine((s) => s.settled <= s.total, { message: "settled must not exceed total" }),
@@ -82,6 +106,9 @@ export type ThreadStatusKind = ThreadStatus["kind"];
  *   more useful label.
  * - `merged` sits after the running statuses and above `failed`, `waiting` and `needs_you`: a
  *   merged feature is finished, and its HEAD only shows Discussing while you chat with it again.
+ * - `checking`, `checks_queued`, `waiting_on_node` and `waiting_on_parent` sit after `completing`
+ *   and above `building`: the server is working for the node, or its run is parked on an ask and
+ *   does no work (tree workflow U1). An ask to you ends the turn and shows `needs_you`.
  * - `idle` is last (it replaces "not needs you").
  */
 export const THREAD_STATUS_PRECEDENCE = [
@@ -89,6 +116,10 @@ export const THREAD_STATUS_PRECEDENCE = [
   "dropped",
   "done",
   "completing",
+  "checking",
+  "checks_queued",
+  "waiting_on_node",
+  "waiting_on_parent",
   "building",
   "discussing",
   "splitting",
@@ -119,6 +150,16 @@ export function formatThreadStatus(status: ThreadStatus): string {
       return "Done";
     case "completing":
       return "Completing…";
+    case "checking":
+      return "Checking";
+    case "checks_queued":
+      return "Checks queued";
+    case "waiting_on_node":
+      return `Waiting on ${status.title}`;
+    case "waiting_on_parent":
+      return status.handedOverFrom === undefined
+        ? "Waiting on parent"
+        : `Waiting on parent (handed over from ${status.handedOverFrom})`;
     case "building":
       return "Building";
     case "discussing":
