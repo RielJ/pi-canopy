@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelTierSchema } from "./model-tier";
 import { AreaReviewSchema, GateRecordSchema, LandingRecordSchema } from "../gate/gate";
 import { TaskClosedSchema } from "../tasks/task";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
@@ -300,6 +301,8 @@ export const ThreadDocSchema = z.object({
    * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
    */
   closed: TreeClosedSchema.optional(),
+  /** Tree workflow K9: the plan node's model size, stamped at launch. Absent: the role's. */
+  modelTier: ModelTierSchema.optional(),
   /**
    * Tree workflow U5, area sub-heads and feature roots: the latest regression check of the scope.
    * `key` names the landings it covered, so a restart does not rerun it and a new landing does.

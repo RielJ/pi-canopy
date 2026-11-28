@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelTierSchema } from "./model-tier";
 import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { VerdictTagSchema } from "./thread-doc";
 import { HandoffDocSchema } from "./handoff";
@@ -133,6 +134,10 @@ export const ProposedThreadSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("Discuss nodes: a reviewer checks the outcome before it is Done."),
+  model: ModelTierSchema.optional().describe(
+    'Build nodes: "large" for work the mid model would likely get wrong (subtle concurrency, a ' +
+      'wide refactor), "small" for a mechanical edit. Leave it off for the default mid model.',
+  ),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
 

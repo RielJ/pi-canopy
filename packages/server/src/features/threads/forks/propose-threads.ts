@@ -269,6 +269,7 @@ export function proposalBranches(input: {
     ...(thread.accept === undefined ? {} : { accept: thread.accept }),
     ...(thread.acceptManual === undefined ? {} : { acceptManual: thread.acceptManual }),
     ...(thread.review === undefined ? {} : { review: thread.review }),
+    ...(thread.model === undefined ? {} : { model: thread.model }),
   }));
   const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {

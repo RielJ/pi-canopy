@@ -165,6 +165,18 @@ describe("loadModelConfig", () => {
     });
   });
 
+  it("reads roleModels per size and rejects a bare id (K9)", async () => {
+    await write(paths.canopyConfigJson, {
+      roleModels: { large: "anthropic/opus", small: "anthropic/haiku" },
+    });
+    expect((await loadModelConfig({ paths })).roleModels).toEqual({
+      large: { provider: "anthropic", id: "opus" },
+      small: { provider: "anthropic", id: "haiku" },
+    });
+    await write(paths.canopyConfigJson, { roleModels: { mid: "sonnet" } });
+    await expect(loadModelConfig({ paths })).rejects.toMatchObject({ kind: "invalid_shape" });
+  });
+
   it("rejects a pi-canopy override key that is not provider/modelId", async () => {
     await write(paths.canopyConfigJson, {
       modelOverrides: { "claude-opus-5": { contextWindow: 1 } },

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelTierSchema } from "./model-tier";
 import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { findDependencyCycle } from "./dependencies";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
@@ -107,6 +108,8 @@ export const PlanBranchSchema = z.strictObject({
   acceptManual: AcceptManualListSchema.optional(),
   /** K3, Discuss nodes only: a cheap reviewer checks the outcome before it is Done. */
   review: z.boolean().optional(),
+  /** K9: the node's model size. Absent: its role's (a Build node's is `mid`). */
+  model: ModelTierSchema.optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
 

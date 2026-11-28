@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { MODEL_TIERS, type ModelTier, ModelTierSchema } from "@pi-canopy/shared/threads/model-tier";
 import {
   type CompactionPolicy,
   type CompactionSettings,
@@ -32,6 +33,13 @@ export type ModelConfig = {
   readonly maxConcurrentBuilds?: number;
   /** `config.json` `splitterModel` (`"provider/modelId"`): the Split with AI model (W10.4); unset means the thread's. */
   readonly splitterModel?: { readonly provider: string; readonly id: string };
+  /**
+   * `config.json` `roleModels` (tree workflow K9): the model per size a feature tree picks from.
+   * An unset size leaves those nodes on their usual settings.
+   */
+  readonly roleModels?: Partial<
+    Record<ModelTier, { readonly provider: string; readonly id: string }>
+  >;
   /** `config.json` `files.allowSecrets`: the file viewer opens secret files (spec §8); unset means false. */
   readonly allowSecretFiles?: boolean;
 };
@@ -116,6 +124,9 @@ const CanopyConfigSchema = z.looseObject({
   compaction: CompactionSchema.optional(),
   maxConcurrentBuilds: z.int().min(1).max(64).optional(),
   splitterModel: z.string().refine(isModelKey, "must be provider/modelId").optional(),
+  roleModels: z
+    .partialRecord(ModelTierSchema, z.string().refine(isModelKey, "must be provider/modelId"))
+    .optional(),
   files: z.looseObject({ allowSecrets: z.boolean().optional() }).optional(),
 });
 
@@ -171,6 +182,7 @@ export async function loadModelConfig({
     ...(canopy?.splitterModel === undefined
       ? {}
       : { splitterModel: splitModelKey(canopy.splitterModel) }),
+    ...(canopy?.roleModels === undefined ? {} : { roleModels: roleModelsOf(canopy.roleModels) }),
     ...(canopy?.files?.allowSecrets === undefined
       ? {}
       : { allowSecretFiles: canopy.files.allowSecrets }),
@@ -261,6 +273,17 @@ function compactionFields(fields: CompactionFields | undefined): Partial<Compact
 function splitModelKey(key: string): { provider: string; id: string } {
   const slash = key.indexOf("/");
   return { provider: key.slice(0, slash), id: key.slice(slash + 1) };
+}
+
+function roleModelsOf(
+  keys: Partial<Record<ModelTier, string>>,
+): NonNullable<ModelConfig["roleModels"]> {
+  const out: Partial<Record<ModelTier, { provider: string; id: string }>> = {};
+  for (const tier of MODEL_TIERS) {
+    const key = keys[tier];
+    if (key !== undefined) out[tier] = splitModelKey(key);
+  }
+  return out;
 }
 
 function isModelKey(key: string): key is ModelKey {

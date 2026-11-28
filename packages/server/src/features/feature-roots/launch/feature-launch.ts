@@ -280,6 +280,7 @@ export function createFeatureLauncher({
         if (branch.askUser !== undefined && branch.askUser.length > 0) {
           row.askUser = [...branch.askUser];
         }
+        if (branch.model !== undefined) row.modelTier = branch.model;
         row.autoStart = true;
       }, context);
     },

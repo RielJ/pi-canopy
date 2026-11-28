@@ -579,10 +579,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     routes({ api, harness, storage, models, modelConfig, log }) {
       docReader = harness;
       journal = options.threads.journal?.() ?? createJournalStore({ harness, storage, context });
-      reviewer = createModelReviewer(
-        models,
-        (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,
-      );
+      // K9: reviews and cheap answers use the small model when one is configured.
+      const smallModel = (threadId: string) =>
+        modelConfig.roleModels?.small ??
+        options.threads.settings(threadId)?.model ??
+        modelConfig.defaultModel;
+      reviewer = createModelReviewer(models, smallModel);
       const projection = options.threads.projection();
       provideProjection(projection);
       treeUpkeep = createTreeUpkeepService({
@@ -634,10 +636,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           extension: () => replyExtension,
           context,
         }),
-        cheapAnswer: createModelCheapAnswer(
-          models,
-          (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,
-        ),
+        cheapAnswer: createModelCheapAnswer(models, smallModel),
         context,
       });
       messaging = nodeMessaging;

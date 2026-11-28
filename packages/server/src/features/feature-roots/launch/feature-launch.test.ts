@@ -141,7 +141,12 @@ describe("feature launch (FR-I6, FR-I7)", () => {
   it("first launch creates the feature root, branch and nodes under their parents (AC-I3)", async () => {
     const s = await setup();
     await proposePlan(s, "p1", [
-      node("b1", { skills: ["tdd", "design"], runFirst: ["tdd"], extensions: ["global:picked"] }),
+      node("b1", {
+        skills: ["tdd", "design"],
+        runFirst: ["tdd"],
+        extensions: ["global:picked"],
+        model: "large",
+      }),
       node("b2", {
         parent: { kind: "branch", key: "b1" },
         dependsOn: [{ kind: "branch", key: "b1" }],
@@ -191,7 +196,10 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       parentId: rootId,
       skills: { picked: ["tdd", "design"], runFirst: ["tdd"] },
       extensions: ["global:enabled", "global:picked"],
+      // K9: the plan node's model size.
+      modelTier: "large",
     });
+    expect(n2.modelTier).toBeUndefined();
     expect(n2).toMatchObject({
       rootId,
       parentId: b1,

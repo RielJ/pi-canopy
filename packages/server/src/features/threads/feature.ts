@@ -5,6 +5,7 @@
  * tags, and `PATCH /threads/:id` (`update/update-routes`). Its harness extension `canopy-threads`
  * holds `write_summary` (FR-16) and `propose_threads` (FR-15).
  */
+import type { RoleModels } from "./role-model";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import { defineExtension, type Harness } from "@earendil-works/pi-durable";
@@ -144,10 +145,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const needsYouMode = options.needsYouMode ?? (() => DEFAULT_NEEDS_YOU_MODE);
   /** The global level of the run settings; set by `routes`, which has the model config. */
   let globalSettings: () => RunSettingsView = defaultRunSettingsView;
+  /** K9: set by `routes` from `config.json` `roleModels`. */
+  let roleModels: RoleModels | undefined;
   /** The level under a root's settings: `globalSettings` with the project's default model. */
   const defaults: RunSettingsDefaults = runSettingsDefaults({
     base: () => globalSettings(),
     defaultModels: options.defaultModels,
+    roleModels: () => roleModels,
   });
   const projection = late<ThreadProjection>("threads projection");
   const lifecycle = late<LifecycleService>("threads lifecycle");
@@ -221,6 +225,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     },
     routes({ api, harness, storage, models, modelConfig, log }) {
       const { defaultModel } = modelConfig;
+      ({ roleModels } = modelConfig);
       globalSettings = () => ({
         ...defaultRunSettingsView(),
         model:
@@ -283,7 +288,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       const areaReviewer = createAreaReviewer(models, (threadId) => {
         const thread = built.thread(threadId);
         if (thread === undefined) return undefined;
-        return effectiveSettings(built, thread, defaults).model ?? defaultModel;
+        // K9: a review uses the small model when one is configured.
+        return (
+          roleModels?.small ?? effectiveSettings(built, thread, defaults).model ?? defaultModel
+        );
       });
       const lifecycleService = createLifecycleService({
         harness,
