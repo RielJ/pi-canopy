@@ -17,6 +17,7 @@ import { z } from "zod";
  * - `roll_up`: a parent reads a sub-head's roll-up.
  * - `head_wake`: the HEAD or the Improve driver is woken by an event (tree done, driver wake).
  * - `question`, `answer`: a child's question reaching its parent, and the answer reaching back.
+ * - `message`: a node's `send` that reached an idle node as a new turn.
  * - `reopen`: a judge's failed verdict sends the node back to work.
  * - `rebase`: a Done node redone on its blockers' new work.
  * - `nudge`: the server tells a node its brief changed.
@@ -34,6 +35,7 @@ export const TURN_KINDS = [
   "head_wake",
   "question",
   "answer",
+  "message",
   "reopen",
   "rebase",
   "nudge",

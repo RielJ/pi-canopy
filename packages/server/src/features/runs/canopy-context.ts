@@ -91,6 +91,16 @@ export type ThreadGraph = {
     readonly from: string;
     readonly to: string;
   }): Promise<readonly string[] | undefined>;
+  /** C5a: the live nodes of the thread's tree, the thread itself left out. Absent: no roster. */
+  roster?(threadId: string): readonly RosterEntry[];
+};
+
+/** One node of the tree roster (tree workflow C5a): the names `ask` and `send` take. */
+export type RosterEntry = {
+  readonly id: string;
+  readonly title: string;
+  /** The paths its plan branch owns; empty for a node no plan created. */
+  readonly owns: readonly string[];
 };
 
 /** No siblings, and every thread's short id is its id. */
@@ -105,6 +115,8 @@ export type CanopyContextInput = {
   /** The thread's `dependsOn`, in its order; unreadable ones left out. */
   readonly dependencies?: readonly ContextDependency[];
   readonly siblings: readonly CanopyContextSibling[];
+  /** C5a: the other nodes of a HEAD-led tree. */
+  readonly roster?: readonly RosterEntry[];
   /** Default: every thread's short id is its id. */
   readonly shortId?: (id: string) => string;
   /** W13.7: set when the root is the Improve root. */
@@ -226,6 +238,9 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Feature acceptance bar: ${bar.acceptanceBar}`);
   }
   lines.push(...escalationLines(root, thread, lineage.length));
+  if (driver === undefined && isHeadLed(root.doc)) {
+    lines.push(...rosterLines(input.roster ?? [], ref));
+  }
   const dependencies = input.dependencies ?? [];
   if (dependencies.length > 0) {
     const listed = dependencies.map(
@@ -244,6 +259,23 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   lines.push(modeLine({ thread, root, tools: input.tools ?? "discuss" }));
   lines.push(REPLY_LINE);
   return lines.join("\n");
+}
+
+/** The roster lists names and owns only: a status here would change the prompt every turn. */
+const MAX_ROSTER = 40;
+
+function rosterLines(roster: readonly RosterEntry[], ref: (id: string) => string): string[] {
+  if (roster.length === 0) return [];
+  const shown = roster.slice(0, MAX_ROSTER).map(({ id, title, owns }) => {
+    const owned = owns.length === 0 ? "" : `, owns ${owns.join(", ")}`;
+    return `- "${title}" (${ref(id)}${owned})`;
+  });
+  const more = roster.length - shown.length;
+  return [
+    "Tree roster (ask and send take these ids):",
+    ...shown,
+    ...(more > 0 ? [`- and ${more} more; tree_recall finds them.`] : []),
+  ];
 }
 
 function upper(text: string): string {
@@ -274,19 +306,25 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
   const lines: string[] = [];
   if (depth > 0) {
     lines.push(
-      "Questions: call ask_user with for: parent to ask your parent, which holds the feature plan. " +
-        "Use for: user for scope or acceptance-bar changes, credentials, and actions outside the " +
-        "repository.",
+      'Questions: check tree_recall first, then ask({ to, kind, question }). to: "parent" (it ' +
+        "holds the feature plan), a node of this tree, { ownerOf: <path> } for the node that owns " +
+        'a file, or "you" for the user. Scope or acceptance-bar changes, credentials and actions ' +
+        "outside the repository go to the user (kind product, secret or permission). To tell a " +
+        "node something without waiting, use send.",
     );
     const notes = thread.doc.askUser ?? [];
-    if (notes.length > 0) lines.push(`Ask the user (for: user) about: ${notes.join("; ")}.`);
+    if (notes.length > 0) lines.push(`Ask the user (to: "you") about: ${notes.join("; ")}.`);
   }
+  lines.push(
+    "A question from another node arrives as [Question from ..., ask id ...]: answer it with " +
+      "reply({ askId, answer }), from what you know or have read.",
+  );
   if (depth === 0 || thread.doc.mode === "discuss") {
     const up =
-      depth === 0 ? "ask the user with ask_user" : "ask your parent with ask_user (for: parent)";
+      depth === 0 ? 'the user (ask with to: "you")' : 'your parent (ask with to: "parent")';
     lines.push(
-      "When a child asks you a question, answer it with answer_child. When the feature plan does " +
-        `not cover it, ${up} first, quoting the question and naming the child.`,
+      "When the feature plan does not cover a child's question, ask " +
+        `${up} first, quoting the question and naming the child.`,
     );
     lines.push(
       "When a Build child under you finishes, judge it against the acceptance bar; if it falls " +
@@ -381,8 +419,12 @@ async function readThread(
 }
 
 /** The thread graph from the live projection: siblings and short ids of live threads. */
-export function threadGraphFromProjection(projection: () => ThreadProjection): ThreadGraph {
+export function threadGraphFromProjection(
+  projection: () => ThreadProjection,
+  roster?: ThreadGraph["roster"],
+): ThreadGraph {
   return {
+    ...(roster === undefined ? {} : { roster }),
     siblings: (threadId, thread) => siblingsFromProjection(projection(), threadId, thread),
     shortId: (id) => shortIdOf(liveShortIds(projection()), id),
     changedFiles: createChangedFiles(),
@@ -471,6 +513,7 @@ export function createCanopyContextSection(
       lineage,
       dependencies,
       siblings: graph.siblings(threadId, doc),
+      ...(graph.roster === undefined ? {} : { roster: graph.roster(threadId) }),
       shortId: graph.shortId,
       tools,
       ...(improve ? { improve } : {}),

@@ -90,16 +90,23 @@ export const ROLL_UP_ENTRY_KIND = "canopy.roll_up";
 export const TREE_DONE_ENTRY_KIND = "canopy.tree_done";
 
 /**
- * Thread-structure FR-E1: a node's `ask_user` question for its parent, placed on the parent as a
- * user message that runs a turn. Same data as a pulled summary; `summary` holds the question.
+ * A node's question for another node (tree workflow C5a `ask`), placed on the recipient as a user
+ * message: it steers a running node and runs one turn of an idle one. Same data as a pulled
+ * summary; `summary` holds the question.
  */
 export const CHILD_QUESTION_ENTRY_KIND = "canopy.child_question";
 
 /**
- * The parent's `answer_child` reply, placed on the waiting node as its next user message. Same
- * data as a pulled summary; `summary` holds the answer and `fromThreadId` the parent.
+ * Before C5a: a parent's `answer_child` reply, placed on the waiting node as its next user message.
+ * Kept so older transcripts still render. Same data as a pulled summary.
  */
 export const PARENT_ANSWER_ENTRY_KIND = "canopy.parent_answer";
+
+/**
+ * Tree workflow C5a: another node's `send`, steered into a running node as a user message. Same
+ * data as a pulled summary; `summary` holds the message and `fromThreadId` the sender.
+ */
+export const NODE_MESSAGE_ENTRY_KIND = "canopy.node_message";
 
 /**
  * A thread's mode changed (FR-4, W10.3 Phase): display only, no model message. The server writes

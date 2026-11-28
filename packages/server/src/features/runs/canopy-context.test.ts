@@ -304,21 +304,23 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
 
   it("tells a node to route questions to its parent, and its plan's user topics", () => {
     const text = render(leaf, [ledRoot, subHead]);
-    expect(text).toContain("call ask_user with for: parent");
-    expect(text).toContain("Ask the user (for: user) about: the brand palette.");
+    expect(text).toContain("then ask({ to, kind, question })");
+    expect(text).toContain('Ask the user (to: "you") about: the brand palette.');
+    expect(text).toContain("answer it with reply({ askId, answer })");
     expect(text).not.toContain("answer_child");
+    expect(text).not.toContain("ask_user");
     expect(text).not.toContain("reopen_child");
     expect(text).not.toContain("list_nodes");
   });
 
   it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
-    expect(render(subHead, [ledRoot])).toContain("ask your parent with ask_user (for: parent)");
+    expect(render(subHead, [ledRoot])).toContain('ask your parent (ask with to: "parent") first');
     const head = render(ledRoot, []);
-    expect(head).toContain("answer it with answer_child");
+    expect(head).toContain("answer it with reply({ askId, answer })");
     expect(head).toContain("call reopen_child with a tag");
     expect(head).toContain("list_nodes, then remove_node, move_node or update_node");
-    expect(head).toContain("ask the user with ask_user");
-    expect(head).not.toContain("for: parent");
+    expect(head).toContain('ask the user (ask with to: "you") first');
+    expect(head).not.toContain('to: "parent"');
   });
 
   it("tells only the HEAD that it marks the feature done (FR-L4)", () => {
@@ -329,8 +331,42 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
   it("says nothing in a driver-led feature", () => {
     const driverLed = { id: "root-0001", doc: doc({ repo }) };
     const text = render(leaf, [driverLed, subHead]);
-    expect(text).not.toContain("for: parent");
-    expect(text).not.toContain("for: user");
+    expect(text).not.toContain("ask({ to");
+    expect(text).not.toContain("reply({ askId");
+    const roster = [{ id: "fork-cccc", title: "Docs", owns: [] }];
+    expect(
+      renderCanopyContext({ thread: leaf, lineage: [driverLed, subHead], siblings: [], roster }),
+    ).not.toContain("Tree roster");
+  });
+
+  it("lists the tree roster with owns, capped, in a HEAD-led tree (C5a)", () => {
+    const roster = [
+      { id: "fork-aaaa", title: "UI area", owns: [] },
+      { id: "fork-cccc", title: "Docs", owns: ["docs/", "README.md"] },
+    ];
+    const text = renderCanopyContext({
+      thread: leaf,
+      lineage: [ledRoot, subHead],
+      siblings: [],
+      shortId,
+      roster,
+    });
+    expect(text).toContain(
+      [
+        "Tree roster (ask and send take these ids):",
+        `- "UI area" (thread:${shortId("fork-aaaa")})`,
+        `- "Docs" (thread:${shortId("fork-cccc")}, owns docs/, README.md)`,
+      ].join("\n"),
+    );
+    const many = Array.from({ length: 45 }, (_, i) => ({ id: `n-${i}`, title: `N${i}`, owns: [] }));
+    const capped = renderCanopyContext({
+      thread: leaf,
+      lineage: [ledRoot],
+      siblings: [],
+      roster: many,
+    });
+    expect(capped).toContain("- and 5 more; tree_recall finds them.");
+    expect(capped).not.toContain('"N40"');
   });
 });
 

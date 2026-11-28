@@ -5,7 +5,9 @@ import type { ThreadProjection } from "./projection";
  * Short ids (W11.1, W12.5) of every live thread in every root. Deleted threads are left out, so a
  * deleted thread never lengthens a live one's short id.
  */
-export function liveShortIds(projection: ThreadProjection): ReadonlyMap<string, string> {
+export function liveShortIds(
+  projection: Pick<ThreadProjection, "threads">,
+): ReadonlyMap<string, string> {
   return shortIds(
     projection
       .threads()

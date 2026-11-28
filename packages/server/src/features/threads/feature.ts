@@ -57,8 +57,6 @@ import { createThreadUpdates } from "./update/thread-update";
 import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
-import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
-import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
 import { ThreadDocs } from "./thread-docs";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
@@ -106,8 +104,6 @@ export type ThreadsFeature = ServerFeature & {
    * awaited by callers. Available from `routes` on; a no-op without `titleGenerator`.
    */
   nameThread: NameThread;
-  /** Thread-structure FR-E1: `ask_user`'s routing of `for: "parent"` questions. */
-  routeQuestion: QuestionRoute;
 };
 
 export type ThreadsFeatureOptions = {
@@ -159,8 +155,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   // Tools run only after the Harness opened, so `routes` has built the service by then.
   const writeSummaryTool = createWriteSummaryTool(() => lifecycle.get().writeSummary);
   const rollUpTool = createRollUpTool(() => lifecycle.get().rollUp);
-  const escalation = late<ReturnType<typeof createEscalation>>("threads escalation");
-  const answerChildTool = createAnswerChildTool(() => escalation.get().answerChild);
   const judge = late<ReopenChildHandler>("threads judge");
   const reopenChildTool = createReopenChildTool(judge.get);
   const treeEdits = late<TreeEdits>("threads tree edits");
@@ -203,7 +197,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     digest: (threadId) => digest.get()(threadId),
     complete: completeThread,
     nameThread,
-    routeQuestion: (input) => escalation.get().routeQuestion(input),
     harness() {
       return {
         extensions: [
@@ -212,7 +205,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
             tools: [
               writeSummaryTool,
               rollUpTool,
-              answerChildTool,
               reopenChildTool,
               ...treeEditTools,
               proposeThreadsTool,
@@ -303,9 +295,6 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         digest: (threadId) => digest.get()(threadId),
       });
       lifecycle.set(lifecycleService);
-      escalation.set(
-        createEscalation({ projection: built, context, digest: (id) => digest.get()(id) }),
-      );
       judge.set(createJudge({ projection: built, context }));
       treeEdits.set(
         createTreeEdits({ projection: built, lifecycle: lifecycle.get, context, rollUpTool }),

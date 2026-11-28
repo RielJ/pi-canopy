@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { AskUserArgsSchema, isAskUserToolName } from "./ask-user";
+import { AskUserArgsSchema, AskUserToolInputSchema, isAskUserToolName } from "./ask-user";
 
 const option = (label: string) => ({ label, description: `${label} means this.` });
 const question = (overrides: Record<string, unknown> = {}) => ({
@@ -87,10 +87,14 @@ describe("AskUserArgsSchema", () => {
     expect(Object.keys(schema.properties ?? {})).toEqual(["question", "questions", "for"]);
   });
 
-  it("keeps the route when given and leaves it off otherwise (thread-structure FR-E1)", () => {
+  it("leaves the retired `for` out of the tool parameters (tree workflow C5a)", () => {
+    const schema = z.toJSONSchema(AskUserToolInputSchema, { io: "input" });
+    expect(Object.keys(schema.properties ?? {})).toEqual(["question", "questions"]);
+  });
+
+  it("parses details stored with the retired `for` and drops it (tree workflow C5a)", () => {
     expect(AskUserArgsSchema.parse({ question: "Which tab?", for: "parent" })).toEqual({
       question: "Which tab?",
-      for: "parent",
     });
     expect(AskUserArgsSchema.parse({ question: "Which tab?" })).toEqual({ question: "Which tab?" });
     expect(AskUserArgsSchema.safeParse({ question: "Which tab?", for: "driver" }).success).toBe(

@@ -108,10 +108,6 @@ const AskUserQuestionSchema = z
     }
   });
 
-/** Thread-structure FR-E1: who answers a question. Absent reads as `user`. */
-export const AskUserForSchema = z.enum(["parent", "user"]);
-export type AskUserFor = z.infer<typeof AskUserForSchema>;
-
 const AskUserInputSchema = z.strictObject({
   question: z
     .string()
@@ -138,31 +134,31 @@ const AskUserInputSchema = z.strictObject({
     })
     .optional()
     .describe(`1-${ASK_USER_MAX_QUESTIONS} questions, each with answer options.`),
-  for: AskUserForSchema.optional().describe(
-    "Who answers. parent: anything the feature plan covers; your parent holds it. user " +
-      "(default): scope or acceptance-bar changes, credentials, actions outside the repository, " +
-      "and every topic your context lists under Ask the user.",
-  ),
+  /**
+   * Retired by tree workflow C5a (`ask` routes to nodes now). Still accepted so `details` stored
+   * before it parse; the tool's parameters leave it out and the parsed value drops it.
+   */
+  for: z.enum(["parent", "user"]).optional(),
 });
+
+/** The parameters `ask_user` shows the model. */
+export const AskUserToolInputSchema = AskUserInputSchema.omit({ for: true });
 
 export type AskUserOption = z.output<typeof AskUserOptionSchema>;
 export type AskUserQuestion = z.output<typeof AskUserQuestionSchema>;
 /** A parsed call: the legacy free-text question, or the structured questions. */
-export type AskUserArgs = ({ question: string } | { questions: AskUserQuestion[] }) & {
-  for?: AskUserFor;
-};
+export type AskUserArgs = { question: string } | { questions: AskUserQuestion[] };
 
 /**
  * Parses a call's arguments, or the `details` the tool stored (which hold the parsed arguments, so
  * they parse again unchanged). Exactly one of `question` and `questions` is required.
  */
 export const AskUserArgsSchema = AskUserInputSchema.transform((input, ctx): AskUserArgs => {
-  const routed = input.for === undefined ? {} : { for: input.for };
   if (input.questions !== undefined && input.question === undefined) {
-    return { questions: input.questions, ...routed };
+    return { questions: input.questions };
   }
   if (input.question !== undefined && input.questions === undefined) {
-    return { question: input.question, ...routed };
+    return { question: input.question };
   }
   ctx.addIssue({
     code: "custom",

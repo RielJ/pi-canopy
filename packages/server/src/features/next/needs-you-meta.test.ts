@@ -45,6 +45,11 @@ function toolResult(toolName: string, details: JsonValue): { model: [ToolResultM
 }
 
 describe("needsYouMetaFrom", () => {
+  it("returns the question of an ask that went to the user", () => {
+    const details = { routedTo: "you", askId: "12:c1", question: "Which palette?\nmore" };
+    expect(needsYouMetaFrom([toolResult("ask", details)], "ask_user")).toBe("Which palette?");
+  });
+
   it("returns the newest ask_user question", () => {
     const entries = [
       assistant("ignored"),

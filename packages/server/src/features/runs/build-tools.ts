@@ -45,6 +45,8 @@ import type { ReviewManual } from "@/features/checks/manual-review";
 import { createFinishTool } from "@/features/journal/finish-tool";
 import type { JournalStore } from "@/features/journal/journal-store";
 import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
+import type { Messaging } from "@/features/journal/messaging/messaging";
+import { createMessagingTools } from "@/features/journal/messaging/messaging-tools";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
@@ -89,6 +91,7 @@ export function createBuildExtension({
   digest,
   journal,
   owns = () => undefined,
+  messaging,
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -104,6 +107,8 @@ export function createBuildExtension({
   digest?: TakeDigest | undefined;
   /** A node's `owns` and the other owners in its tree (U2c); absent: no owns warnings. */
   owns?: (threadId: string) => NodeOwns | undefined;
+  /** C5a: the service behind ask/reply/send; absent: a build node gets no messaging tools. */
+  messaging?: () => Messaging;
 }): Extension {
   const ownsGuard = createOwnsGuard({
     owns,
@@ -158,6 +163,7 @@ export function createBuildExtension({
       createRunCheckTool(checks),
       createRecordDecisionTool(),
       createTreeRecallTool(journal),
+      ...(messaging === undefined ? [] : createMessagingTools(messaging)),
     ],
     sections: [createCanopyContextSection(graph, "build")],
     hooks: [

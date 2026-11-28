@@ -30,6 +30,7 @@ import {
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
+import { isUserAskResult } from "@pi-canopy/shared/journal/messaging";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
@@ -92,7 +93,9 @@ export function needsYouAfter(
   if (entry.kind === ToolResultEntry.kind) {
     if (message?.role !== "toolResult") return current;
     // A refused `ask_user` call (bad arguments) did not ask anything: the model retries.
-    const asked = isAskUserToolName(message.toolName) && message.isError !== true;
+    const asked =
+      (isAskUserToolName(message.toolName) && message.isError !== true) ||
+      isUserAskResult(message.toolName, message.details);
     return asked || isOutsideReadRequest(message.details) ? "ask_user" : current;
   }
   if (entry.kind === AssistantEntry.kind && mode === "text" && current === null) {

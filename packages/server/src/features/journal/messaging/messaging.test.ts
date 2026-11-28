@@ -1,0 +1,399 @@
+/**
+ * C5a end to end on a real SQLite harness: a child asks its parent, the parent replies, and the
+ * child's parked call wakes with the answer. Also: a user cancel, and a reply that asks back.
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import {
+  type Conversation,
+  type ConversationId,
+  createRegistry,
+  defineExtension,
+  type Harness,
+} from "@earendil-works/pi-durable";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import pino from "pino";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
+import { openSqliteHarness } from "@/lib/durable/open-harness";
+import {
+  answer,
+  callTools,
+  type CapturedRequest,
+  createScriptedProvider,
+  type ScriptedProvider,
+  toolCall,
+} from "@/lib/durable/testing/scripted-provider";
+import { NodeAskSignal } from "./ask-signal";
+import { type AskTracker, createAskTracker } from "./ask-tracker";
+import { createMessaging, type Messaging, type NodeState } from "./messaging";
+import { createMessagingTools } from "./messaging-tools";
+import type { RouteNode, RouteView } from "./routing";
+
+const ctx = BACKGROUND_CONTEXT;
+
+function textOf(message: Message): string {
+  if (typeof message.content === "string") return message.content;
+  return message.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("");
+}
+
+/** The text of every distinct `tool` result the model saw, in order. */
+function resultsOf(provider: ScriptedProvider, tool: string): string[] {
+  const seen = new Map<string, string>();
+  for (const request of provider.requests) {
+    for (const message of request.messages) {
+      if (message.role === "toolResult" && message.toolName === tool) {
+        seen.set(message.toolCallId, textOf(message));
+      }
+    }
+  }
+  return [...seen.values()];
+}
+
+/** The newest message of a request. */
+function last(request: CapturedRequest): Message | undefined {
+  return request.messages.at(-1);
+}
+
+type Tree = {
+  harness: Harness;
+  provider: ScriptedProvider;
+  parent: Conversation;
+  child: Conversation;
+  /** A second child of the parent: "Docs". */
+  sibling: Conversation;
+  asks: AskTracker;
+  journal: JournalStore;
+  messaging: Messaging;
+  states: Map<string, NodeState>;
+};
+
+let dir: string;
+let tree: Tree | undefined;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "messaging-"));
+});
+
+afterEach(async () => {
+  tree?.asks.stop();
+  await tree?.harness.close(ctx);
+  tree = undefined;
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function createNodes(harness: Harness, provider: ScriptedProvider) {
+  const parent = await harness.root(ctx, { agent: { model: provider.model } });
+  const first = await (await parent.submit({ type: "input", content: "hello" }, ctx)).wait(ctx);
+  if (first.status !== "done" || first.type !== "input") throw new Error("parent did not answer");
+  const child = await parent.fork(first.answer, { ownership: { kind: "ownerless" } }, ctx);
+  const sibling = await parent.fork(first.answer, { ownership: { kind: "ownerless" } }, ctx);
+  return { parent, child, sibling };
+}
+
+async function openNodes(harness: Harness, ids: Reopen) {
+  const open = async (id: ConversationId) => {
+    const found = await harness.conversation(id, ctx);
+    if (found === undefined) throw new Error(`no conversation ${String(id)}`);
+    return found;
+  };
+  return {
+    parent: await open(ids.parent),
+    child: await open(ids.child),
+    sibling: await open(ids.sibling),
+  };
+}
+
+type Reopen = {
+  readonly parent: ConversationId;
+  readonly child: ConversationId;
+  readonly sibling: ConversationId;
+};
+
+async function openTree(
+  script: (request: CapturedRequest) => AssistantMessage,
+  timeoutMs?: number,
+  reopen?: Reopen,
+): Promise<Tree> {
+  const provider = createScriptedProvider();
+  const registry = createRegistry();
+  let messaging: Messaging | undefined;
+  registry.install(
+    defineExtension({
+      name: "messaging-test",
+      tools: createMessagingTools(() => {
+        if (messaging === undefined) throw new Error("messaging not ready");
+        return messaging;
+      }),
+    }),
+  );
+  const { harness, storage } = await openSqliteHarness({
+    path: join(dir, "harness.sqlite"),
+    options: { models: provider.models, registry },
+    context: ctx,
+  });
+  harness.resume();
+  // Every request runs the script; enqueue plenty, since every conversation draws from one queue.
+  provider.enqueue(...Array.from({ length: 30 }, () => script));
+  const { parent, child, sibling } =
+    reopen === undefined ? await createNodes(harness, provider) : await openNodes(harness, reopen);
+  const rootId = String(parent.id);
+  const conversations = new Map(
+    [parent, child, sibling].map((each) => [String(each.id), each.id] as const),
+  );
+  const nodes = new Map<string, RouteNode>([
+    [rootId, { id: rootId, title: "Theme", rootId, parentId: null }],
+    [String(child.id), { id: String(child.id), title: "Tokens", rootId, parentId: rootId }],
+    [String(sibling.id), { id: String(sibling.id), title: "Docs", rootId, parentId: rootId }],
+  ]);
+  const view: RouteView = {
+    thread: (id) => nodes.get(id),
+    members: () => [...nodes.values()],
+    shortId: (id) => id.slice(0, 6),
+    ownsOf: () => [],
+    lastChangedBy: async () => undefined,
+  };
+  const states = new Map<string, NodeState>();
+  const asks = createAskTracker({ harness, log: pino({ level: "silent" }), context: ctx });
+  await asks.ready();
+  const journal = createJournalStore({ harness, storage, context: ctx });
+  messaging = createMessaging({
+    view,
+    asks,
+    journal: () => journal,
+    state: (id) => states.get(id) ?? "idle",
+    conversationOf: (id) => conversations.get(id),
+    buildRequestOf: () => undefined,
+    signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
+    context: ctx,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  });
+  return { harness, provider, parent, child, sibling, asks, journal, messaging, states };
+}
+
+describe("ask and reply between two nodes", () => {
+  it("parks the child's ask and wakes it with the parent's answer", async () => {
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role === "user" && text === "start") {
+        return callTools(
+          toolCall("ask", { to: "parent", kind: "code", question: "Which token names?" }, "ask-1"),
+        );
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      if (message?.role === "user" && askId !== undefined) {
+        return callTools(toolCall("reply", { askId, answer: "Use --color-*." }, "reply-1"));
+      }
+      return answer("ok");
+    });
+    tree = t;
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    const settled = await run.wait(ctx);
+    expect(settled.status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      '[Answer from "Theme" (thread:1)]\n\nUse --color-*.',
+    ]);
+    expect(resultsOf(t.provider, "reply")).toEqual([
+      'Answer delivered. "Tokens" (thread:12) continues with it.',
+    ]);
+    expect(t.asks.all()).toEqual([]);
+  }, 20_000);
+
+  it("refuses a reply that asks back, and the user's cancel wakes the parked ask", async () => {
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role === "user" && text === "start") {
+        return callTools(
+          toolCall("ask", { to: "parent", kind: "code", question: "Which token names?" }, "ask-1"),
+        );
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      if (message?.role === "user" && askId !== undefined) {
+        return callTools(
+          toolCall("reply", { askId, answer: "Which palette do you mean?" }, "reply-1"),
+        );
+      }
+      return answer("ok");
+    });
+    tree = t;
+    const childId = String(t.child.id);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    const open = await t.asks.waitFor(`${childId}:ask-1`, 5000);
+    expect(open?.from).toBe(childId);
+    await vi.waitFor(() => expect(resultsOf(t.provider, "reply")).toHaveLength(1));
+    expect(resultsOf(t.provider, "reply")[0]).toContain("A reply cannot ask a question");
+    await t.messaging.cancel(childId);
+    const settled = await run.wait(ctx);
+    expect(settled.status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      "Your ask was cancelled: the user wrote to you. Their message comes next; follow it.",
+    ]);
+  }, 20_000);
+
+  it("hands a timed-out ask to the parent, and the late answer arrives as a message", async () => {
+    let docs = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role !== "user") return answer("ok");
+      if (text === "start") {
+        return callTools(
+          toolCall("ask", { to: docs, kind: "code", question: "Where do docs go?" }, "ask-1"),
+        );
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      // The parent gets the handed-over ask; Docs ignores it, then answers late when told to.
+      if (askId !== undefined && text.includes("has not answered")) {
+        return callTools(toolCall("reply", { askId, answer: "Under docs/." }, "reply-1"));
+      }
+      const late = /^late (\S+)$/.exec(text)?.[1];
+      if (late !== undefined) {
+        return callTools(toolCall("reply", { askId: late, answer: "docs/ folder." }, "reply-2"));
+      }
+      return answer("ok");
+    }, 300);
+    tree = t;
+    docs = String(t.sibling.id);
+    const childId = String(t.child.id);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      '[Answer from "Theme" (thread:1)]\n\nUnder docs/.',
+    ]);
+    const askId = `${childId}:ask-1`;
+    const late = await t.sibling.submit({ type: "input", content: `late ${askId}` }, ctx);
+    expect((await late.wait(ctx)).status).toBe("done");
+    const replies = resultsOf(t.provider, "reply");
+    expect(replies.at(-1)).toContain("already answered, handed over or cancelled");
+    expect(replies.at(-1)).toContain(
+      `went to "Tokens" (thread:${childId.slice(0, 6)}) as a message`,
+    );
+  }, 20_000);
+
+  it("stores a send to a Done node without delivering it", async () => {
+    let docs = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      if (message?.role === "user" && textOf(message) === "start") {
+        return callTools(toolCall("send", { to: docs, text: "Tokens moved to src/theme." }, "s-1"));
+      }
+      return answer("ok");
+    });
+    tree = t;
+    docs = String(t.sibling.id);
+    t.states.set(docs, "done");
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")).toEqual([
+      `Stored in the journal. "Docs" (thread:${docs.slice(0, 6)}) is Done: it reads it only if it is reopened.`,
+    ]);
+    const sent = await t.journal.query({ rootId: String(t.parent.id), types: ["send"] });
+    expect(sent.map((entry) => entry.type === "send" && entry.text)).toEqual([
+      "Tokens moved to src/theme.",
+    ]);
+    // Docs got no turn: only the parent's first turn and Tokens' two requests reached the model.
+    expect(t.provider.requests).toHaveLength(3);
+  }, 20_000);
+
+  it("keeps a parked ask open across a restart, and the reply still wakes it", async () => {
+    const script = (request: CapturedRequest): AssistantMessage => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role !== "user") return answer("ok");
+      if (text === "start") {
+        return callTools(
+          toolCall("ask", { to: "parent", kind: "code", question: "Which token names?" }, "ask-1"),
+        );
+      }
+      const askId = /^answer (\S+)$/.exec(text)?.[1];
+      if (askId !== undefined) {
+        return callTools(toolCall("reply", { askId, answer: "Use --color-*." }, "reply-1"));
+      }
+      // The posted question: the parent waits to answer until after the restart.
+      return answer("later");
+    };
+    const first = await openTree(script);
+    tree = first;
+    const childId = String(first.child.id);
+    const askId = `${childId}:ask-1`;
+    await first.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await first.asks.waitFor(askId, 5000))?.to).toBe(String(first.parent.id));
+    // Let the parent's turn on the posted question finish before the restart.
+    await vi.waitFor(() =>
+      expect(first.provider.requests.filter((r) => last(r)?.role === "user")).toHaveLength(3),
+    );
+    const ids = { parent: first.parent.id, child: first.child.id, sibling: first.sibling.id };
+    first.asks.stop();
+    await first.harness.close(ctx);
+    tree = undefined;
+
+    const second = await openTree(script, undefined, ids);
+    tree = second;
+    expect(second.asks.all().map((ask) => ask.askId)).toEqual([askId]);
+    const reply = await second.parent.submit({ type: "input", content: `answer ${askId}` }, ctx);
+    expect((await reply.wait(ctx)).status).toBe("done");
+    await vi.waitFor(() =>
+      expect(resultsOf(second.provider, "ask")).toEqual([
+        '[Answer from "Theme" (thread:1)]\n\nUse --color-*.',
+      ]),
+    );
+    await vi.waitFor(() => expect(second.asks.all()).toEqual([]));
+  }, 20_000);
+
+  it("ends the turn on an ask to the user, and on a secret ask whatever its target", async () => {
+    const t = await openTree((request) => {
+      const message = last(request);
+      if (message?.role === "user" && textOf(message) === "start") {
+        return callTools(
+          toolCall(
+            "ask",
+            { to: "parent", kind: "secret", question: "What is the API key?" },
+            "a-1",
+          ),
+        );
+      }
+      return answer("ok");
+    });
+    tree = t;
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toHaveLength(0);
+    // The tool result terminated the run: the hello turn and the ask, nothing after.
+    expect(t.provider.requests).toHaveLength(2);
+    expect(t.asks.all()).toEqual([]);
+  }, 20_000);
+
+  it("sends the fourth ask in a pair to the parent", async () => {
+    let docs = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      const asked = request.messages.filter(
+        (each) => each.role === "toolResult" && each.toolName === "ask",
+      ).length;
+      if (message?.role === "user" && text === "start") {
+        return callTools(toolCall("ask", { to: docs, kind: "code", question: "Q1?" }, "a-1"));
+      }
+      if (message?.role === "toolResult" && message.toolName === "ask" && asked < 4) {
+        const question = `Q${asked + 1}?`;
+        return callTools(toolCall("ask", { to: docs, kind: "code", question }, `a-${asked + 1}`));
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      if (message?.role === "user" && askId !== undefined) {
+        const who = text.includes("already asked") ? "parent" : "docs";
+        return callTools(toolCall("reply", { askId, answer: `from ${who}` }, `r-${askId}`));
+      }
+      return answer("ok");
+    });
+    tree = t;
+    docs = String(t.sibling.id);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    const answers = resultsOf(t.provider, "ask").map((text) => text.split("\n\n")[1]);
+    expect(answers).toEqual(["from docs", "from docs", "from docs", "from parent"]);
+  }, 20_000);
+});

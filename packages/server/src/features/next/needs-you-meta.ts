@@ -4,6 +4,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord, Harness } from "@earendil-works/pi-durable";
+import { ASK_TOOL_NAME, UserAskDetailsSchema } from "@pi-canopy/shared/journal/messaging";
 import { AskUserArgsSchema, isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import type { NeedsYouCause } from "@/features/threads/lifecycle/derive-status";
 import { firstLine } from "./next-rows";
@@ -20,7 +21,12 @@ export function needsYouMetaFrom(
     const message = entry.model?.[0];
     if (message === undefined) continue;
     if (cause === "ask_user") {
-      if (message.role !== "toolResult" || !isAskUserToolName(message.toolName)) continue;
+      if (message.role !== "toolResult") continue;
+      const userAsk = UserAskDetailsSchema.safeParse(message.details);
+      if (message.toolName === ASK_TOOL_NAME && userAsk.success) {
+        return firstLine(userAsk.data.question);
+      }
+      if (!isAskUserToolName(message.toolName)) continue;
       const details = AskUserArgsSchema.safeParse(message.details);
       if (!details.success) return "";
       const asked = details.data;

@@ -32,6 +32,7 @@ describe("classifyTurn", () => {
     expect(kindOf({ requestId: "driver-wake:7:120", head: true })).toBe("head_wake");
     expect(kindOf({ requestId: "child-question:41:call_1" })).toBe("question");
     expect(kindOf({ requestId: "parent-answer:41:call_1" })).toBe("answer");
+    expect(kindOf({ requestId: "node-send:s/41/call_4" })).toBe("message");
     expect(kindOf({ requestId: "verdict:41:call_2" })).toBe("reopen");
     expect(kindOf({ requestId: "rebase:42:1" })).toBe("rebase");
     expect(kindOf({ requestId: "brief-update:42:call_3" })).toBe("nudge");

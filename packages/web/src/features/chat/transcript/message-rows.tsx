@@ -506,6 +506,7 @@ const PULLED_LABEL: Record<PulledVia, string> = {
   roll_up: "Roll-up from",
   question: "Question from",
   answer: "Answer from",
+  message: "Message from",
   tree_done: "All nodes done, last:",
 };
 
@@ -537,7 +538,7 @@ function PulledSummaryRow({
             aria-hidden
             className="size-3.5 transition-transform group-data-[state=open]/pulled:rotate-90 motion-reduce:transition-none"
           />
-          {via === "question" || via === "answer" ? "Text" : "Summary"}
+          {via === "question" || via === "answer" || via === "message" ? "Text" : "Summary"}
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">

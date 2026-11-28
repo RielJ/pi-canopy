@@ -11,9 +11,10 @@ import { SIDE_QUEST_BRIEF_REQUEST_PREFIX } from "@/features/threads/forks/side-q
 import { SPLIT_REQUEST_PREFIX } from "@/features/threads/forks/split";
 import { AUTO_START_REQUEST_PREFIX } from "@/features/threads/lifecycle/auto-start";
 import {
-  CHILD_QUESTION_REQUEST_PREFIX,
-  PARENT_ANSWER_REQUEST_PREFIX,
-} from "@/features/threads/lifecycle/escalation";
+  ASK_REQUEST_PREFIX,
+  LEGACY_ANSWER_REQUEST_PREFIX,
+  SEND_REQUEST_PREFIX,
+} from "@/features/journal/messaging/messaging";
 import { VERDICT_REQUEST_PREFIX } from "@/features/threads/lifecycle/judge";
 import {
   COMPLETION_PROMPT,
@@ -56,8 +57,10 @@ const BY_PREFIX: readonly (readonly [prefix: string, kind: TurnKind])[] = [
   [ROLL_UP_REQUEST_PREFIX, "roll_up"],
   [TREE_DONE_REQUEST_PREFIX, "head_wake"],
   [DRIVER_WAKE_REQUEST_PREFIX, "head_wake"],
-  [CHILD_QUESTION_REQUEST_PREFIX, "question"],
-  [PARENT_ANSWER_REQUEST_PREFIX, "answer"],
+  [ASK_REQUEST_PREFIX, "question"],
+  // Answers from before C5a; a `reply` now wakes the parked asker inside its own turn.
+  [LEGACY_ANSWER_REQUEST_PREFIX, "answer"],
+  [SEND_REQUEST_PREFIX, "message"],
   [VERDICT_REQUEST_PREFIX, "reopen"],
   [REBASE_REQUEST_PREFIX, "rebase"],
   [BRIEF_UPDATE_REQUEST_PREFIX, "nudge"],

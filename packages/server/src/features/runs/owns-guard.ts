@@ -73,7 +73,7 @@ function isLiveOwner(thread: OwnsNode): boolean {
 }
 
 /** The `owns` of the launched plan branch that created `thread`. */
-function ownsOf(view: OwnsView, thread: OwnsThread): readonly string[] {
+export function ownsOf(view: OwnsView, thread: OwnsThread): readonly string[] {
   if (thread.planId === undefined) return [];
   const plan = view.plan(thread.planId);
   if (plan?.state !== "launched") return [];

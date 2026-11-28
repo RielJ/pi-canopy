@@ -30,8 +30,6 @@ export const PROPOSE_THREADS_TOOL_NAME = "propose_threads";
 export const WRITE_SUMMARY_TOOL_NAME = "write_summary";
 /** Thread-structure FR-L2: a sub-head's one summary for the HEAD once its children settle. */
 export const ROLL_UP_TOOL_NAME = "roll_up";
-/** Thread-structure FR-E1: a parent answers a child's `ask_user` question routed to it. */
-export const ANSWER_CHILD_TOOL_NAME = "answer_child";
 /** Thread-structure FR-R1, FR-R2: a Discuss judge reopens a Done Build node with feedback. */
 export const REOPEN_CHILD_TOOL_NAME = "reopen_child";
 export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
@@ -284,13 +282,6 @@ export const RollUpArgsSchema = z.strictObject({
   ),
 });
 export type RollUpArgs = z.infer<typeof RollUpArgsSchema>;
-
-/** `answer_child` arguments (thread-structure FR-E1). */
-export const AnswerChildArgsSchema = z.strictObject({
-  threadId: z.string().min(1).describe("The id of the child that asked, from its question."),
-  answer: Text.describe("Your answer. The child reads it as its next message and continues."),
-});
-export type AnswerChildArgs = z.infer<typeof AnswerChildArgsSchema>;
 
 /** `reopen_child` arguments (thread-structure FR-R1, FR-R2). */
 export const ReopenChildArgsSchema = z.strictObject({

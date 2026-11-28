@@ -54,6 +54,12 @@ describe("needsYouAfter (§12.3)", () => {
     ],
   });
 
+  it("sets ask_user for an ask that went to the user, not for one that parked on a node", () => {
+    const toUser = { routedTo: "you", askId: "12:call-1", question: "Which palette?" };
+    expect(needsYouAfter(null, toolResult("ask", toUser), "text")).toBe("ask_user");
+    expect(needsYouAfter(null, toolResult("ask", { answered: true }), "text")).toBeNull();
+  });
+
   it("sets ask_user for an outside-read request, whichever tool asked", () => {
     const details = { kind: OUTSIDE_READ_REQUEST_KIND, path: "~/x/a.ts", dir: "/h/x" };
     expect(needsYouAfter(null, toolResult("read", details), "ask_user")).toBe("ask_user");

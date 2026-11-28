@@ -59,6 +59,9 @@ import { createGateProgressTracker } from "@/features/checks/gate-progress";
 import { createModelReviewer, type ReviewManual } from "@/features/checks/manual-review";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
 import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
+import { type AskTracker, createAskTracker } from "@/features/journal/messaging/ask-tracker";
+import type { Messaging } from "@/features/journal/messaging/messaging";
+import { createMessagingTools } from "@/features/journal/messaging/messaging-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
@@ -98,6 +101,7 @@ import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
 import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
 import { nodeOwns, ownsViewOf } from "./owns-guard";
+import { createNodeMessaging, rosterOf, routeViewOf, slotHoldingRuns } from "./node-messaging";
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
@@ -141,7 +145,7 @@ export type RunsFeatureOptions = {
    * from `routes` on. The global Needs-you mode is its option.
    */
   readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
-    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches" | "plans" | "journal" | "digest">>;
+    Partial<Pick<ThreadsFeature, "branches" | "plans" | "journal" | "digest">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -283,6 +287,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   });
   let tracker: RunTracker | undefined;
   let approvalTracker: ApprovalTracker | undefined;
+  /** Tree workflow C5a: open asks between nodes, and the service behind ask/reply/send. */
+  let askTracker: AskTracker | undefined;
+  let messaging: Messaging | undefined;
   let builds: BuildRuns | undefined;
   let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
@@ -398,15 +405,31 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         defaultModelsPaths().authJson,
       ];
       const worktrees = createScratchWorktrees({ dataDir: paths.dataDir });
+      const messagingService = (): Messaging => {
+        if (messaging === undefined) throw new Error("runs: messaging before routes");
+        return messaging;
+      };
       const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees });
-      const graph = threadGraphFromProjection(() => options.threads.projection());
+      const graph = threadGraphFromProjection(
+        () => options.threads.projection(),
+        (threadId) =>
+          rosterOf(
+            routeViewOf({
+              projection: options.threads.projection(),
+              plans: () => options.threads.plans?.(),
+              journal: () => journal,
+            }),
+            threadId,
+          ),
+      );
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
         tools: [
           ...discussTools,
-          ...createAskUserTools(() => options.threads.routeQuestion),
+          ...createAskUserTools(),
           createRecordDecisionTool(),
           createTreeRecallTool(() => journal),
+          ...createMessagingTools(messagingService),
         ],
         // The projection exists once `routes` ran; sections render only after that.
         sections: [
@@ -434,6 +457,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         digest: options.threads.digest,
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
+        messaging: messagingService,
       });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
@@ -513,6 +537,20 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
       });
       approvalTracker = approvals;
+      const asks = createAskTracker({ harness, log, context });
+      askTracker = asks;
+      // Waiting on B: a parked asker's runtime changes with its ask.
+      asks.subscribe((threadId) => projection.runtimeChanged(threadId));
+      messaging = createNodeMessaging({
+        harness,
+        projection,
+        plans: () => options.threads.plans?.(),
+        journal: () => journal,
+        asks,
+        running: (threadId) => runTracker.runtime(threadId).run === "active",
+        ...(options.threads.digest === undefined ? {} : { digest: options.threads.digest }),
+        context,
+      });
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
         const run = {
@@ -561,13 +599,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           })),
         ...(options.projectOf === undefined ? {} : { projectOf: options.projectOf }),
         ...(options.runInstall === undefined ? {} : { runInstall: options.runInstall }),
-        activeRuns: () => runTracker.activeRuns(),
+        // C5a: a run parked on an ask holds no invocation, so it leaves its build slot free.
+        activeRuns: () =>
+          slotHoldingRuns(runTracker.activeRuns(), (id) => asks.open(id) !== undefined),
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
         settings: (threadId) => options.threads.settings(threadId),
         log,
         context,
       });
       builds = buildRuns;
+      // An ask opening frees a slot; one closing takes it back. Either way the queue looks again.
+      asks.subscribe(() => buildRuns.scheduler.kick());
       // Loop factory §8: no model work while the project's folder is missing.
       const refusal = async (
         threadId: string,
@@ -586,13 +628,19 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         await projection.ready();
         return projection.thread(threadId)?.doc.mode ?? "discuss";
       };
-      sendWith = async (threadId, { mode, ...input }) => {
+      const deliver: NonNullable<typeof sendWith> = async (threadId, { mode, ...input }) => {
         const refused = await refusal(threadId);
         if (refused !== undefined) return refused;
         if ((await modeOf(threadId, mode)) === "build") return buildRuns.send(threadId, input);
         const gate = await buildRuns.discussGate(threadId);
         if (gate.kind !== "ok") return gate;
         return messages.send(threadId, input, gate.within);
+      };
+      // C5a: the user writing to a node parked on its own ask ends that ask.
+      sendWith = async (threadId, input) => {
+        const result = await deliver(threadId, input);
+        if (result.kind === "accepted") await messaging?.cancel(threadId);
+        return result;
       };
       registerApprovalRoute({
         api,
@@ -788,6 +836,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       builds?.stop();
       tracker?.stop();
       approvalTracker?.stop();
+      askTracker?.stop();
       await piExtensions?.dispose();
     },
   };
