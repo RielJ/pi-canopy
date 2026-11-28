@@ -41,7 +41,7 @@ export type StepFailure =
   | { readonly kind: "failed"; readonly message: string }
   | { readonly kind: "timeout"; readonly message: typeof GIT_TIMED_OUT };
 
-class StepStop extends Error {
+export class StepStop extends Error {
   constructor(readonly failure: StepFailure) {
     super(failure.message);
   }
@@ -51,7 +51,7 @@ class StepStop extends Error {
 const SPAWN_ERROR = /^spawn\b/;
 
 /** A git call with no exit code: a spawn error is `failed` with its message; else `timeout`. */
-function noExit(
+export function noExit(
   args: readonly string[],
   result: Extract<GitResult, { readonly kind: "failed" }>,
 ): StepStop {
@@ -61,7 +61,12 @@ function noExit(
 }
 
 /** A git call that must succeed; a non-zero exit is `failed`, no exit see {@link noExit}. */
-async function must(git: Git, cwd: string, args: readonly string[], env?: Record<string, string>) {
+export async function must(
+  git: Git,
+  cwd: string,
+  args: readonly string[],
+  env?: Record<string, string>,
+) {
   const result = await git(cwd, args, env);
   if (result.kind === "ok") return result.stdout;
   if (result.kind === "failed") throw noExit(args, result);
@@ -69,13 +74,13 @@ async function must(git: Git, cwd: string, args: readonly string[], env?: Record
 }
 
 /** Whether a git question answered yes (exit 0) or no (any exit code); no exit see {@link noExit}. */
-async function ask(git: Git, cwd: string, args: readonly string[]): Promise<boolean> {
+export async function ask(git: Git, cwd: string, args: readonly string[]): Promise<boolean> {
   const result = await git(cwd, args);
   if (result.kind === "failed") throw noExit(args, result);
   return result.kind === "ok";
 }
 
-async function guarded<T>(step: () => Promise<T>): Promise<T | StepFailure> {
+export async function guarded<T>(step: () => Promise<T>): Promise<T | StepFailure> {
   try {
     return await step();
   } catch (error) {
@@ -84,7 +89,7 @@ async function guarded<T>(step: () => Promise<T>): Promise<T | StepFailure> {
   }
 }
 
-function identityEnv(identity: GitIdentity): Record<string, string> {
+export function identityEnv(identity: GitIdentity): Record<string, string> {
   return {
     GIT_AUTHOR_NAME: identity.name,
     GIT_AUTHOR_EMAIL: identity.email,
@@ -109,7 +114,7 @@ async function branchExists(git: Git, repoPath: string, branch: string): Promise
 type Worktree = { readonly path: string; readonly branch: string | undefined };
 
 /** Registered worktrees; the first is the main checkout. */
-async function worktrees(git: Git, repoPath: string): Promise<Worktree[]> {
+export async function worktrees(git: Git, repoPath: string): Promise<Worktree[]> {
   const out = await must(git, repoPath, ["worktree", "list", "--porcelain", "-z"]);
   const list: { path: string; branch: string | undefined }[] = [];
   for (const field of out.split("\0")) {
@@ -120,16 +125,16 @@ async function worktrees(git: Git, repoPath: string): Promise<Worktree[]> {
   return list;
 }
 
-async function unmergedFiles(git: Git, cwd: string): Promise<string[]> {
+export async function unmergedFiles(git: Git, cwd: string): Promise<string[]> {
   const out = await must(git, cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]);
   return out.split("\0").filter((file) => file !== "");
 }
 
-async function mergeInProgress(git: Git, cwd: string): Promise<boolean> {
+export async function mergeInProgress(git: Git, cwd: string): Promise<boolean> {
   return ask(git, cwd, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
 }
 
-async function head(git: Git, cwd: string): Promise<string> {
+export async function head(git: Git, cwd: string): Promise<string> {
   return (await must(git, cwd, ["rev-parse", "HEAD"])).trim();
 }
 
@@ -165,6 +170,15 @@ async function ensureIntegrationWorktree(
   return path;
 }
 
+/** Whether the integration worktree is registered (it may hold an open merge to report). */
+async function integrationOpen(
+  git: Git,
+  input: { readonly repoPath: string; readonly path: string },
+): Promise<boolean> {
+  const path = await canonical(input.path);
+  return (await worktrees(git, input.repoPath)).some((worktree) => worktree.path === path);
+}
+
 export type IntegrateResult =
   | { readonly kind: "merged"; readonly sha: string }
   | { readonly kind: "already_merged" }
@@ -195,6 +209,15 @@ export function integrateNode(input: {
 }): Promise<IntegrateResult | StepFailure> {
   const git = input.git ?? defaultGit();
   return guarded(async () => {
+    // U4a: a node that landed at finish() is in the branch already. Ask before adding the
+    // integration worktree: it checks the branch out, and a checked-out branch blocks landings.
+    const landed = await ask(git, input.repoPath, [
+      "merge-base",
+      "--is-ancestor",
+      `refs/heads/${input.nodeBranch}`,
+      `refs/heads/${input.featureBranch}`,
+    ]);
+    if (landed && !(await integrationOpen(git, input))) return { kind: "already_merged" };
     const path = await ensureIntegrationWorktree(git, input);
     const merging = await mergeInProgress(git, path);
     if (merging) {

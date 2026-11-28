@@ -122,6 +122,19 @@ describe("integrateNode (FR-M2)", () => {
     });
   });
 
+  it("reads a node that landed at finish (U4a) as merged, with no integration worktree", async () => {
+    const sha = await nodeBranch("pi-canopy/a-000001", "a.txt", "a\n");
+    repo.git("update-ref", `refs/heads/${FEATURE}`, sha);
+    const result = await integrateNode({
+      repoPath: repo.path,
+      featureBranch: FEATURE,
+      nodeBranch: "pi-canopy/a-000001",
+      path: integration,
+    });
+    expect(result).toEqual({ kind: "already_merged" });
+    expect(existsSync(integration)).toBe(false);
+  });
+
   it("stops with the timeout message and changes nothing when git does not exit", async () => {
     await nodeBranch("pi-canopy/a-000001", "a.txt", "a\n");
     const hung = hungGit();
@@ -133,7 +146,10 @@ describe("integrateNode (FR-M2)", () => {
       git: hung.git,
     });
     expect(result).toEqual({ kind: "timeout", message: GIT_TIMED_OUT });
-    expect(hung.calls).toEqual([["worktree", "list", "--porcelain", "-z"]]);
+    // U4a: the first question is whether the node already landed.
+    expect(hung.calls).toEqual([
+      ["merge-base", "--is-ancestor", "refs/heads/pi-canopy/a-000001", `refs/heads/${FEATURE}`],
+    ]);
     expect(tip(FEATURE)).toBe(tip("main"));
   });
 });
@@ -396,7 +412,7 @@ describe("a git that never starts (F12)", () => {
     });
     expect(result).toEqual({
       kind: "failed",
-      message: expect.stringMatching(/^git worktree list .* failed: spawn git ENOENT$/),
+      message: expect.stringMatching(/^git merge-base .* failed: spawn git ENOENT$/),
     });
     expect(tip(FEATURE)).toBe(tip("main"));
   });
