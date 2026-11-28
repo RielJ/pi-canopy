@@ -1,7 +1,7 @@
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
 import { renderInProject, TEST_PROJECT_ID, testThreadHref } from "@/test/project-router";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -59,6 +59,28 @@ describe("ForkGroupCard", () => {
       "href",
       `/p/${TEST_PROJECT_ID}/r/root-1`,
     );
+  });
+
+  it("folds to its header and the rows that need you, and remembers the fold", async () => {
+    const user = userEvent.setup();
+    renderInProject(card(openGroup));
+    const region = await screen.findByRole("region", { name: "Fork · 1/3 settled" });
+    await user.click(within(region).getByRole("button", { name: "Hide fork details" }));
+    const rows = within(region).getAllByRole("listitem");
+    expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual([
+      "Try React Router",
+    ]);
+    expect(within(region).queryByRole("button", { name: "Add branch" })).toBeNull();
+    expect(within(region).getByText("1 complete")).toBeVisible();
+    cleanup();
+
+    await renderInRouter(card(openGroup));
+    const again = screen.getByRole("region", { name: "Fork · 1/3 settled" });
+    const show = within(again).getByRole("button", { name: "Show fork details" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    await user.click(show);
+    expect(within(again).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(again).getByRole("button", { name: "Add branch" })).toBeVisible();
   });
 
   it("shows the In progress chip while an open group has nothing done", async () => {

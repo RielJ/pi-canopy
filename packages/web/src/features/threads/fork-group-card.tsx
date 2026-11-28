@@ -8,6 +8,7 @@ import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread
 import { Link } from "@tanstack/react-router";
 import {
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   GitMergeIcon,
   Loader2Icon,
@@ -122,6 +123,42 @@ function collapsedBranches(branches: readonly ForkBranchView[]): readonly ForkBr
   return branches.filter((branch, index) => index < COLLAPSED_ROWS || needsAttention(branch));
 }
 
+/** localStorage key for a group the user folded on this device. */
+function foldedKey(groupId: string): string {
+  return `pi-canopy.forkFolded.${groupId}`;
+}
+
+function readFolded(groupId: string): boolean {
+  try {
+    return localStorage.getItem(foldedKey(groupId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFolded(groupId: string, folded: boolean): void {
+  try {
+    if (folded) localStorage.setItem(foldedKey(groupId), "1");
+    else localStorage.removeItem(foldedKey(groupId));
+  } catch {
+    // Private mode or a full quota: the fold lasts until the card unmounts.
+  }
+}
+
+/**
+ * Whether the user folded the card: a folded card keeps its header and the rows that need the user,
+ * and hides the rest. Remembered per group on this device, so the fold survives a reload.
+ */
+function useFolded(groupId: string): [boolean, () => void] {
+  const [folded, setFolded] = useState(() => readFolded(groupId));
+  const toggle = () => {
+    const next = !folded;
+    writeFolded(groupId, next);
+    setFolded(next);
+  };
+  return [folded, toggle];
+}
+
 /**
  * 44px hit areas for the 28px card buttons on phones and touch screens (WCAG 2.5.5), drawn as an
  * invisible pseudo-element so the desktop card keeps its compact look. An absolute `::after`
@@ -138,7 +175,8 @@ const HIT = {
  * The fork group card in the parent transcript (FR-8): "Fork · settled/total settled", a chip,
  * Graph, one inner panel per branch, then Add branch and Cancel fork (open groups only).
  * An action's button shows only when its handler is given. A row shows "Waits on:" from `waitsOn`
- * and a collapsed Summary from `summary`, when the server sends them.
+ * and a collapsed Summary from `summary`, when the server sends them. The header's fold button
+ * hides the rows and footer, except rows that need the user (`useFolded`).
  */
 export function ForkGroupCard({
   group,
@@ -166,15 +204,34 @@ export function ForkGroupCard({
   const unpulled = unpulledDoneCount(group);
   const showPull = unpulled > 0 && onPullCompleted !== undefined;
   const [expanded, setExpanded] = useState(false);
-  const long = group.branches.length > COLLAPSED_ROWS;
-  const shown = long && !expanded ? collapsedBranches(group.branches) : group.branches;
+  const [folded, toggleFolded] = useFolded(group.id);
+  const long = !folded && group.branches.length > COLLAPSED_ROWS;
+  let shown: readonly ForkBranchView[] = group.branches;
+  if (folded) shown = group.branches.filter(needsAttention);
+  else if (long && !expanded) shown = collapsedBranches(group.branches);
   return (
     <section
       aria-labelledby={headingId}
       data-fork-group={group.id}
       className="@container flex flex-col gap-3 rounded-xl border border-accent-border bg-card p-3 text-card-foreground sm:p-4"
     >
-      <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pl-1">
+      <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className={cn("-my-1 text-muted-foreground", HIT.xy)}
+          aria-label={folded ? "Show fork details" : "Hide fork details"}
+          aria-expanded={!folded}
+          onClick={toggleFolded}
+        >
+          <ChevronDownIcon
+            className={cn(
+              "transition-transform motion-reduce:transition-none",
+              folded && "-rotate-90",
+            )}
+          />
+        </Button>
         <h3 id={headingId} className="text-sm font-semibold tabular-nums">
           Fork · {group.settled}/{group.total} settled
         </h3>
@@ -193,8 +250,10 @@ export function ForkGroupCard({
           </Link>
         </Button>
       </header>
-      <SplitLine group={group} onRetrySplit={onRetrySplit} retrying={retryingSplit} />
-      {group.branches.length === 0 ? null : (
+      {folded ? null : (
+        <SplitLine group={group} onRetrySplit={onRetrySplit} retrying={retryingSplit} />
+      )}
+      {shown.length === 0 ? null : (
         <ul aria-label="Branches" className="flex flex-col gap-2">
           {shown.map((branch) => (
             <BranchRow
@@ -232,7 +291,7 @@ export function ForkGroupCard({
           {expanded ? "Show fewer" : `Show all ${group.branches.length}`}
         </Button>
       ) : null}
-      {showAdd || showCancel || showPull ? (
+      {!folded && (showAdd || showCancel || showPull) ? (
         <footer className="flex flex-wrap items-center gap-1">
           {showAdd ? (
             <Button
