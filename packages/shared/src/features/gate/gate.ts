@@ -44,6 +44,24 @@ export const ReviewRecordSchema = z.strictObject({
 });
 export type ReviewRecord = z.infer<typeof ReviewRecordSchema>;
 
+/**
+ * Tree workflow K8: the area review a sub-head gets before the server rolls it up, when it has 2 or
+ * more Build children or its plan branch sets `review: true`.
+ * - `approve`: the roll-up goes ahead.
+ * - `reopen`: the reviewer reopened children through the parent's `reopen_child` budget. The
+ *   roll-up waits; a reopened child's next note changes `signature`, which starts a fresh review.
+ * - `error`: the review could not run. The roll-up goes ahead and says so.
+ */
+export const AreaReviewSchema = z.strictObject({
+  /** The reviewed children and their notes (`childId:noteId`, joined); one review per signature. */
+  signature: z.string().min(1),
+  verdict: z.enum(["approve", "reopen", "error"]),
+  /** What the reviewer said: its reopen feedback, or why it could not run. */
+  feedback: z.string(),
+  at: z.number(),
+});
+export type AreaReview = z.infer<typeof AreaReviewSchema>;
+
 export const GateRecordSchema = z.strictObject({
   result: GateResultSchema,
   /** The build launch (`ThreadDoc.build.requestId`) this gate belongs to; failures count per launch. */

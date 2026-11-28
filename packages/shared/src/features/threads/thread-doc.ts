@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GateRecordSchema } from "../gate/gate";
+import { AreaReviewSchema, GateRecordSchema } from "../gate/gate";
 import { TaskClosedSchema } from "../tasks/task";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { RunSettingsOverridesSchema } from "./run-settings";
@@ -230,6 +230,8 @@ export const ThreadDocSchema = z.object({
    * server wrote it from their notes, with no sub-head turn. Absent: not rolled up.
    */
   rolledUp: z.enum(["agent", "server"]).optional(),
+  /** Tree workflow K8: this sub-head's latest area review. Absent: none ran. */
+  areaReview: AreaReviewSchema.optional(),
   /**
    * Thread-structure FR-R3: a Done waiter whose blockers were reopened. It is reopened to merge
    * their fix once every one is Done again. Absent: nothing to merge.

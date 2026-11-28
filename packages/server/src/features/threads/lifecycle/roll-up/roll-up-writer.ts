@@ -3,6 +3,7 @@
  * their notes, with no model call: each child's title, the first sentence of its summary, its file
  * count, decisions and gaps.
  */
+import type { AreaReview } from "@pi-canopy/shared/gate/gate";
 import type { Note } from "@pi-canopy/shared/journal/journal";
 
 export type RollUpChild = {
@@ -53,8 +54,24 @@ function childLines(child: RollUpChild): string[] {
 export function serverRollUpText(input: {
   readonly title: string;
   readonly children: readonly RollUpChild[];
+  /** K8b: the area review, when one ran. */
+  readonly review?: AreaReview | undefined;
 }): string {
   const done = input.children.filter((child) => child.outcome === "done").length;
   const head = `${input.title}: ${done} of ${input.children.length} ${input.children.length === 1 ? "node" : "nodes"} done, every code gate passed. Written by the server from the nodes' notes.`;
-  return [head, "", ...input.children.flatMap(childLines)].join("\n");
+  return [head, ...reviewLines(input.review), "", ...input.children.flatMap(childLines)].join("\n");
+}
+
+function reviewLines(review: AreaReview | undefined): string[] {
+  switch (review?.verdict) {
+    case undefined:
+    case "reopen":
+      return [];
+    case "approve":
+      return ["An area reviewer checked that the pieces fit and approved them."];
+    case "error":
+      return [
+        `The area review did not run (${review.feedback.split("\n")[0]}). Judge the fit yourself.`,
+      ];
+  }
 }

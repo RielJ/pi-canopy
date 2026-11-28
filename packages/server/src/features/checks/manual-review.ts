@@ -46,12 +46,7 @@ const ReplySchema = z.discriminatedUnion("verdict", [
 
 /** The verdict in a model reply: the outermost JSON object in it. Throws when there is none. */
 export function parseReviewReply(reply: string): ReviewVerdict {
-  const start = reply.indexOf("{");
-  const end = reply.lastIndexOf("}");
-  if (start === -1 || end <= start) throw new Error("review reply has no JSON object");
-  const parsed = ReplySchema.safeParse(JSON.parse(reply.slice(start, end + 1)));
-  if (!parsed.success) throw new Error(`review reply: ${z.prettifyError(parsed.error)}`);
-  return parsed.data;
+  return replyJson(reply, ReplySchema);
 }
 
 /** `diff` (unified, many files) cut to `perFile` lines per file and `total` lines overall. */
@@ -88,7 +83,40 @@ export function reviewRequestText(input: ReviewInput): string {
   ].join("\n\n");
 }
 
-/** The production {@link ReviewManual}: one `completeSimple` call on `modelOf(threadId)`. */
+/** One review call: `systemPrompt` and `text` to model `ref`, returning the reply's text. */
+export async function askReviewer(
+  models: Pick<Models, "getModel" | "completeSimple">,
+  ref: ModelRef,
+  systemPrompt: string,
+  text: string,
+): Promise<string> {
+  const model = models.getModel(ref.provider, ref.id);
+  if (model === undefined) throw new Error(`no model ${ref.provider}/${ref.id}`);
+  const reply = await models.completeSimple(
+    model,
+    { systemPrompt, messages: [{ role: "user", content: text, timestamp: Date.now() }] },
+    { maxTokens: REVIEW_MAX_TOKENS },
+  );
+  if (reply.stopReason === "error" || reply.stopReason === "aborted") {
+    throw new Error(reply.errorMessage ?? `model request ${reply.stopReason}`);
+  }
+  return reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+}
+
+/**
+ * The outermost JSON object in a model reply, parsed by `schema`. Throws when there is none or it
+ * does not match: callers turn the throw into an `error` verdict.
+ */
+export function replyJson<T>(reply: string, schema: z.ZodType<T>): T {
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  if (start === -1 || end <= start) throw new Error("review reply has no JSON object");
+  const parsed = schema.safeParse(JSON.parse(reply.slice(start, end + 1)));
+  if (!parsed.success) throw new Error(`review reply: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+/** The production {@link ReviewManual}: one {@link askReviewer} call on `modelOf(threadId)`. */
 export function createModelReviewer(
   models: Pick<Models, "getModel" | "completeSimple">,
   modelOf: (threadId: string) => ModelRef | undefined,
@@ -96,21 +124,8 @@ export function createModelReviewer(
   return async (input) => {
     const ref = modelOf(input.threadId);
     if (ref === undefined) throw new Error(`no model for thread ${input.threadId}`);
-    const model = models.getModel(ref.provider, ref.id);
-    if (model === undefined) throw new Error(`no model ${ref.provider}/${ref.id}`);
-    const reply = await models.completeSimple(
-      model,
-      {
-        systemPrompt: REVIEW_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: reviewRequestText(input), timestamp: Date.now() }],
-      },
-      { maxTokens: REVIEW_MAX_TOKENS },
-    );
-    if (reply.stopReason === "error" || reply.stopReason === "aborted") {
-      throw new Error(reply.errorMessage ?? `model request ${reply.stopReason}`);
-    }
     return parseReviewReply(
-      reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
+      await askReviewer(models, ref, REVIEW_SYSTEM_PROMPT, reviewRequestText(input)),
     );
   };
 }

@@ -721,6 +721,53 @@ describe("tree workflow K5 and K6: the parent runs only for nodes that need it",
     expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toEqual([]);
   });
 
+  it("K8b: two Build children get an area review before the roll-up; a failed review is noted", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, branchIds } = await groupOf(booted, ["Area", "Build"]);
+    const [area] = branchIds;
+    if (area === undefined) throw new Error("no area");
+    await headLed(booted, rootId, {}, [area]);
+    const areaConversation = await conversationIdOf(harness, area);
+    await appendUserMessage({
+      harness,
+      conversationId: areaConversation,
+      text: "a0",
+      timestamp: 2,
+    });
+    const childIds: string[] = [];
+    for (const title of ["One", "Two"]) {
+      const created = await call(booted, `/threads/${area}/fork`, { requestId: rid(), title });
+      childIds.push(CreatedThreadResponseSchema.parse(created.json).threadId);
+    }
+    await headLed(booted, rootId, Object.fromEntries(childIds.map((id) => [id, gateOf("pass")])));
+    const projection = booted.threads.projection();
+    await harness.commit(async (tx) => {
+      for (const id of childIds) {
+        const thread = projection.thread(id);
+        if (thread !== undefined) (await tx.doc(ThreadDocs, id, thread.doc)).mode = "build";
+      }
+    }, ctx);
+
+    for (const id of childIds) {
+      const summary = `${id} done.`;
+      expect(
+        (await call(booted, `/threads/${id}/complete`, { requestId: rid(), summary })).status,
+      ).toBe(200);
+    }
+    await vi.waitFor(() => {
+      expect(projection.thread(area)?.doc.lifecycle).toBe("completed");
+    });
+    const row = projection.thread(area)?.doc;
+    expect(row?.rolledUp).toBe("server");
+    // The test server has no reviewer model, so the review records `error` and the roll-up says so.
+    expect(row?.areaReview).toMatchObject({
+      verdict: "error",
+      signature: childIds.map((id) => `${id}:-`).join(","),
+    });
+    expect(row?.summary).toContain("The area review did not run");
+  });
+
   it("K6: a sub-head with a child that needs it keeps its settle turn and is not rolled up", async () => {
     const booted = await boot();
     const { harness } = booted.server;

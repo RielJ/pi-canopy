@@ -56,6 +56,7 @@ import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
 import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
+import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
 import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
 import { createTreeEdits, type TreeEdits } from "./tree-edit/tree-edit";
@@ -252,12 +253,21 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         tasks: () => options.tasks?.(),
       });
       const branches = createBranchService({ harness, projection: built, context });
+      const areaReviewer = createAreaReviewer(models, (threadId) => {
+        const thread = built.thread(threadId);
+        if (thread === undefined) return undefined;
+        return effectiveSettings(built, thread, defaults).model ?? defaultModel;
+      });
       const lifecycleService = createLifecycleService({
         harness,
         projection: built,
         context,
         writeSummaryTool,
         rollUpTool,
+        areaReview: {
+          reviewer: () => areaReviewer,
+          judge: judge.get,
+        },
       });
       lifecycle.set(lifecycleService);
       escalation.set(createEscalation({ projection: built, context }));

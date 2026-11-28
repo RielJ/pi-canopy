@@ -41,6 +41,10 @@ import { JournalEntries, journalKey } from "@/features/journal/journal-store";
 import type { RollUpHandler } from "./roll-up-tool";
 import { rollUpChildren, rollUpReady } from "./roll-up/server-roll-up";
 import { serverRollUpText } from "./roll-up/roll-up-writer";
+import { type AreaGate, areaReviewGate, type ReviewArea } from "./roll-up/area-review";
+import type { ReopenChildHandler } from "./judge";
+import { noteSummaryText } from "@pi-canopy/shared/journal/finish";
+import { git } from "@/features/threads/repo";
 import type { ThreadProjection } from "../views/projection";
 import { ThreadDocs } from "../thread-docs";
 import type { WriteSummaryHandler } from "../write-summary";
@@ -112,6 +116,7 @@ export function createLifecycleService({
   context,
   writeSummaryTool,
   rollUpTool,
+  areaReview,
   now = Date.now,
 }: {
   harness: Harness;
@@ -119,6 +124,11 @@ export function createLifecycleService({
   context: Context;
   writeSummaryTool: ToolRegistration;
   rollUpTool?: ToolRegistration;
+  /** K8b: the area review before a server roll-up. Absent: roll-ups go ahead unreviewed. */
+  areaReview?: {
+    readonly reviewer: () => ReviewArea | undefined;
+    readonly judge: () => ReopenChildHandler;
+  };
   now?: () => number;
 }): LifecycleService {
   const known: Known = (id) => projection.thread(id);
@@ -128,6 +138,47 @@ export function createLifecycleService({
   const fromHarness: HandleSource = (id) => harness.conversation(id, context);
   const harnessCommit = (change: Parameters<Harness["commit"]>[0]) =>
     harness.commit(change, context);
+
+  /** Sub-heads whose area review is in flight: a watcher tick during the model call waits. */
+  const reviewing = new Set<string>();
+
+  async function reviewArea(
+    threadId: string,
+    noteOf: (row: ThreadDoc) => Promise<Note | undefined>,
+  ): Promise<AreaGate> {
+    if (areaReview === undefined) return { kind: "proceed", review: undefined };
+    if (reviewing.has(threadId)) return { kind: "wait" };
+    reviewing.add(threadId);
+    try {
+      return await areaReviewGate(
+        {
+          view: projection,
+          read: harness,
+          context,
+          noteText: async (row) => {
+            const note = await noteOf(row);
+            return note === undefined ? (row.summary ?? "(no note)") : noteSummaryText(note);
+          },
+          reviewer: areaReview.reviewer(),
+          judge: areaReview.judge(),
+          api: harness,
+          record: async (review) => {
+            await harness.commit(async (tx) => {
+              const current = projection.thread(threadId)?.doc;
+              if (current === undefined) return;
+              const doc = await tx.doc(ThreadDocs, threadId, current);
+              doc.areaReview = review;
+            }, context);
+          },
+          run: git,
+          now,
+        },
+        threadId,
+      );
+    } finally {
+      reviewing.delete(threadId);
+    }
+  }
 
   function liveThread(threadId: string) {
     const thread = projection.thread(threadId);
@@ -363,8 +414,14 @@ export function createLifecycleService({
         );
         return entry.success && entry.data.type === "note" ? entry.data.note : undefined;
       };
+      const area = await reviewArea(threadId, noteOf);
+      if (area.kind === "wait" || !rollUpReady(projection, threadId)) return { kind: "unchanged" };
       const children = await rollUpChildren(projection, threadId, noteOf);
-      const summary = serverRollUpText({ title: thread.doc.title, children });
+      const summary = serverRollUpText({
+        title: thread.doc.title,
+        children,
+        review: area.review,
+      });
       const parent = await parentOf(threadId, fromHarness);
       const outcome = await harness.commit(
         (tx) => rollUpInTx(tx, { threadId, parent, deps: deps(), summary, by: "server" }),
