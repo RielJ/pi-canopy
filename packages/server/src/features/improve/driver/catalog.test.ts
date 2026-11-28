@@ -103,6 +103,12 @@ describe("driverCatalog", () => {
     expect(section).toContain("group the nodes\n  of each area under a discuss sub-head");
   });
 
+  it("tells a driver whose feature a HEAD leads that the HEAD has it now, launched from anywhere", () => {
+    expect(renderDriverSection({ skills: [], extensions: [] })).not.toContain("leads it now");
+    const section = renderDriverSection({ skills: [], extensions: [] }, { headId: "1874" });
+    expect(section).toContain("Your plan launched. Its HEAD (thread:1874) leads it now");
+  });
+
   it("tells the driver to file the bugs and questions it finds as tasks (tracker FR-I3)", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("search_tasks");

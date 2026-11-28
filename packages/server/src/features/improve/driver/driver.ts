@@ -12,6 +12,7 @@ import { defineExtension, GenerationTask, hook, section } from "@earendil-works/
 import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-snapshots";
 import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";
@@ -62,8 +63,15 @@ export const DRIVER_INSTRUCTIONS = [
   "matches, file it with file_task (kind bug or question) and keep driving the feature.",
 ].join("\n");
 
-/** Pure: the driver section text (FR-I3). */
-export function renderDriverSection(catalog: DriverCatalog): string {
+/**
+ * Pure: the driver section text (FR-I3). `headId`: the HEAD that leads the driver's launched
+ * feature. The user may launch the plan card from the UI, and the driver's own transcript then
+ * still ends at "waiting for your yes".
+ */
+export function renderDriverSection(
+  catalog: DriverCatalog,
+  { headId }: { readonly headId?: string } = {},
+): string {
   const skills =
     catalog.skills.length === 0
       ? ["(none)"]
@@ -83,6 +91,13 @@ export function renderDriverSection(catalog: DriverCatalog): string {
     "",
     "Extensions enabled for this project:",
     ...extensions,
+    ...(headId === undefined
+      ? []
+      : [
+          "",
+          `Your plan launched. Its HEAD (thread:${headId}) leads it now: the work in the tree, ` +
+            "its edits and its checks go through the HEAD. Point the user there.",
+        ]),
     "</feature_driver>",
   ].join("\n");
 }
@@ -137,7 +152,11 @@ export function createDriverExtension({
     const built = projection();
     await built.ready();
     const projectId = driverProject(built, threadId);
-    return projectId === undefined ? undefined : renderDriverSection(await catalog(projectId));
+    if (projectId === undefined) return undefined;
+    const rootId = built.thread(threadId)?.doc.featureRootId;
+    const root = rootId === undefined ? undefined : built.thread(rootId);
+    const headLed = root !== undefined && root.doc.deletedAt === undefined && isHeadLed(root.doc);
+    return renderDriverSection(await catalog(projectId), headLed ? { headId: root.id } : {});
   }
   const extension = defineExtension({
     name: DRIVER_EXTENSION,

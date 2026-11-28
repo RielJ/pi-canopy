@@ -268,6 +268,16 @@ describe("launch_plan handoff doc (F3, thread-structure FR-H1)", () => {
     });
   }, 30_000);
 
+  it("names the HEAD in the driver's section on its next turn", async () => {
+    const { booted, launched } = await launchWith(HANDOFF);
+    const rootId = LaunchPlanResultSchema.parse(launched?.details).featureRootId;
+    const driverId = booted.threads.plans().all()[0]!.threadId;
+    provider.enqueue(answer("ok"));
+    await send(booted, driverId, "m-after", "how is it going?");
+    const section = sectionOf(provider.requests.at(-1)!, DRIVER_SECTION_KEY);
+    expect(section).toContain(`Its HEAD (thread:${rootId}) leads it now`);
+  }, 30_000);
+
   it("refuses a first launch without the handoff doc", async () => {
     const { booted, launched } = await launchWith(undefined, { valid: false });
     expect(launched?.isError).toBe(true);
