@@ -40,6 +40,8 @@ import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import type { CheckQueue } from "@/features/checks/check-queue";
 import { createRunCheckTool } from "@/features/checks/run-check-tool";
 import { createFinishTool } from "@/features/journal/finish-tool";
+import type { JournalStore } from "@/features/journal/journal-store";
+import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
@@ -78,11 +80,14 @@ export function createBuildExtension({
   graph,
   log,
   checks,
+  journal,
 }: {
   graph: ThreadGraph;
   log: Logger;
   /** The check queue `run_check` sends its commands through (tree workflow U3). */
   checks: CheckQueue;
+  /** The tree journal `tree_recall` reads (tree workflow C2); undefined until `routes` ran. */
+  journal: () => JournalStore | undefined;
 }): Extension {
   const bash = createBashTool({
     prepare: async (execution, api, context) => {
@@ -118,6 +123,8 @@ export function createBuildExtension({
       ...createAskUserTools(),
       createFinishTool(),
       createRunCheckTool(checks),
+      createRecordDecisionTool(),
+      createTreeRecallTool(journal),
     ],
     sections: [createCanopyContextSection(graph, "build")],
     hooks: [

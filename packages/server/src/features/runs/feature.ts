@@ -415,7 +415,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         hooks: createDiscussHooks(resolveTarget),
       });
       const checks = createCheckQueue({ logDir: join(paths.dataDir, "check-logs") });
-      const build = createBuildExtension({ graph, log, checks });
+      const build = createBuildExtension({ graph, log, checks, journal: () => journal });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       // Every tool name canopy installs itself, read from the real registrations. A pi extension's
