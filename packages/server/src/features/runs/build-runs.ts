@@ -617,6 +617,9 @@ export function createBuildRuns({
    * (`ensureWorktree` resumes the existing branch).
    */
   async function cleanUp(threadId: string): Promise<void> {
+    // The boot scan emits each thread as it loads; until it is done a chain member read here may
+    // have no loaded siblings, and the chain guard would let its shared worktree go.
+    await projection.ready();
     const doc = projection.thread(threadId)?.doc;
     const location = doc?.build?.worktree ?? conflicts.get(threadId)?.location.path;
     if (location === undefined) return;

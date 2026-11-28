@@ -215,4 +215,50 @@ describe("chain agents on the build path (U6)", { timeout: 30_000 }, () => {
     expect(await userTexts(booted, second)).not.toContain("for three");
     expect(await userTexts(booted, first)).toEqual(["for one"]);
   });
+  it("keeps the chain worktree through a restart while a later node is still active", async () => {
+    const booted = await bootRunsServer({ dir, provider: provider.provider });
+    open.push(booted);
+    const [first, second, third] = await chainOfThree(booted);
+    provider.enqueue(answer("one done"));
+    await build(booted, first, "build one");
+    await vi.waitFor(() => expect(docOf(booted, first).build).toBeDefined(), { timeout: 10_000 });
+    const shared = docOf(booted, first).build;
+    if (shared === undefined) throw new Error("no worktree");
+    await vi.waitFor(
+      () => expect(booted.threads.projection().status(first)?.kind).not.toBe("building"),
+      { timeout: 10_000 },
+    );
+    provider.enqueue(answer("two done"));
+    await patch(booted, first, (row) => {
+      row.lifecycle = "completed";
+    });
+    await build(booted, second, "build two");
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2), { timeout: 10_000 });
+    await vi.waitFor(
+      () => expect(booted.threads.projection().status(second)?.kind).not.toBe("building"),
+      { timeout: 10_000 },
+    );
+    provider.enqueue(answer("three stopped"));
+    await patch(booted, second, (row) => {
+      row.lifecycle = "completed";
+    });
+    await build(booted, third, "build three");
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(3), { timeout: 10_000 });
+    await vi.waitFor(
+      () => expect(booted.threads.projection().status(third)?.kind).not.toBe("building"),
+      { timeout: 10_000 },
+    );
+    expect(docOf(booted, third).lifecycle).toBe("active");
+    expect(existsSync(shared.worktree)).toBe(true);
+
+    // Tree 841 at 03:30: node 3 is active and idle, nodes 1 and 2 are Done, the server restarts.
+    await booted.server.close();
+    open.splice(open.indexOf(booted), 1);
+    provider.enqueue(answer("nudged"));
+    const rebooted = await bootRunsServer({ dir, provider: provider.provider });
+    open.push(rebooted);
+    await rebooted.threads.projection().ready();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(existsSync(shared.worktree)).toBe(true);
+  });
 });
