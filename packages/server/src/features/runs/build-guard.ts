@@ -3,7 +3,9 @@
  * `ToolHooks.beforeTool` hook runs before a coding tool executes:
  *
  * - `bash`: `checkBuildCommand` with the root's base branch. A push is blocked; changing remotes or
- *   worktrees, deleting a branch, or moving the base branch asks the user first.
+ *   worktrees, deleting a branch, or moving the base branch asks the user first. A heavy test
+ *   command (`vitest`, `pnpm test`, ...: `checks/heavy-command.ts`) is blocked with a pointer to
+ *   `run_check`, which queues it with the other nodes' checks (tree workflow U3).
  * - `write` and `edit`: a target path outside the thread's worktree asks the user first. The path is read
  *   the way pi-durable's tools read it (`tools/path-utils.js`: a leading `@` dropped, Unicode spaces
  *   made plain; `env/node.js` `resolvePath`: `~` is the home directory, `file://` URLs are paths,
@@ -16,6 +18,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBuildCommand } from "@/features/build/push-guard";
+import { findHeavyCommand, type HeavyCommandPattern } from "@/features/checks/heavy-command";
 
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
@@ -99,6 +102,8 @@ export async function checkBuildToolCall(input: {
   readonly name: string;
   readonly args: Readonly<Record<string, unknown>>;
   readonly target: BuildGuardTarget | undefined;
+  /** Default `DEFAULT_HEAVY_COMMANDS`. */
+  readonly heavyCommands?: readonly HeavyCommandPattern[];
 }): Promise<GuardDecision> {
   const { name, args, target } = input;
   if (name !== "bash" && name !== "write" && name !== "edit") return ALLOWED;
@@ -109,6 +114,15 @@ export async function checkBuildToolCall(input: {
     const command = typeof args.command === "string" ? args.command : "";
     const check = checkBuildCommand(command, { baseBranch: target.baseBranch });
     if (check.kind === "rejected") return { kind: "blocked", reason: check.reason };
+    const heavy = findHeavyCommand(command, input.heavyCommands);
+    if (heavy !== undefined) {
+      return {
+        kind: "blocked",
+        reason:
+          `"${heavy}" is a heavy test command: run it with run_check({ command }) instead, ` +
+          "so it waits its turn with the other nodes' checks. One command per call, no cd.",
+      };
+    }
     return check;
   }
   const path = typeof args.path === "string" ? args.path : "";

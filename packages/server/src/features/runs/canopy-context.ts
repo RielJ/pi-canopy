@@ -159,7 +159,8 @@ function modeLine(input: {
       "Commit on the build branch as you go, with descriptive messages. Never push. Changing " +
       "remotes, moving another branch and writing outside the worktree wait for the user's " +
       "approval; if they deny it, continue another way. Run the tests that cover your change, plus typecheck and lint for " +
-      "the files you touched. Never rerun passing tests to look for flakiness; run the whole " +
+      "the files you touched. Run tests with run_check, one command per call; bash refuses " +
+      "test runners. Never rerun passing tests to look for flakiness; run the whole " +
       "suite only when asked. When the work is committed and checked, call finish once with your " +
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
       "left, and how to verify it."

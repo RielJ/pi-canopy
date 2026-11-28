@@ -35,6 +35,7 @@
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -53,6 +54,7 @@ import type { ModelConfig } from "@/features/models/model-config";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
+import { createCheckQueue } from "@/features/checks/check-queue";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
 import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
@@ -412,7 +414,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         ],
         hooks: createDiscussHooks(resolveTarget),
       });
-      const build = createBuildExtension({ graph, log });
+      const checks = createCheckQueue({ logDir: join(paths.dataDir, "check-logs") });
+      const build = createBuildExtension({ graph, log, checks });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       // Every tool name canopy installs itself, read from the real registrations. A pi extension's

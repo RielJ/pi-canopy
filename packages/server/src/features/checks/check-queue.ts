@@ -19,7 +19,7 @@ import { mkdir } from "node:fs/promises";
 import { availableParallelism, loadavg } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import PQueue from "p-queue";
 import { stream } from "@/features/runs/tools/exec";
 
@@ -41,6 +41,8 @@ export type CheckJob = {
   readonly timeoutSeconds?: number;
   /** Called when the command starts, with how long the job waited (for "Checks queued"). */
   readonly onStart?: (info: { readonly waitedMs: number }) => void;
+  /** Cancelling it kills the command (a stopped run). Default: never cancelled. */
+  readonly context?: Context;
 };
 
 export type CheckResult = {
@@ -153,7 +155,7 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
         partial = lines.pop() ?? "";
         for (const line of lines) takeLine(line);
       },
-      context: BACKGROUND_CONTEXT,
+      context: job.context ?? BACKGROUND_CONTEXT,
     });
     if (partial !== "") takeLine(partial);
     await new Promise<void>((resolve) => log.end(resolve));

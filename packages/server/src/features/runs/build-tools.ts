@@ -3,7 +3,7 @@
  *
  * - Tools: pi-durable's coding tools (`read`, `write`, `edit`, `bash`; the `CodingTools` set, built
  *   here from its parts so `bash` gets a `prepare`), plus `ask_user` and `finish` (the node's
- *   structured note, tree workflow K1a). They act in the conversation's
+ *   structured note, tree workflow K1a) and `run_check` (the check queue, U3). They act in the conversation's
  *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
  * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
  * - Hook: `ToolTask.beforeTool` runs {@link checkBuildToolCall}, so a `git push` never executes,
@@ -36,6 +36,8 @@ import {
 import { ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
 import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
+import type { CheckQueue } from "@/features/checks/check-queue";
+import { createRunCheckTool } from "@/features/checks/run-check-tool";
 import { createFinishTool } from "@/features/journal/finish-tool";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
@@ -72,9 +74,12 @@ export async function buildGuardTarget(
 export function createBuildExtension({
   graph,
   log,
+  checks,
 }: {
   graph: ThreadGraph;
   log: Logger;
+  /** The check queue `run_check` sends its commands through (tree workflow U3). */
+  checks: CheckQueue;
 }): Extension {
   const bash = createBashTool({
     prepare: async (execution, api, context) => {
@@ -109,6 +114,7 @@ export function createBuildExtension({
       bash,
       ...createAskUserTools(),
       createFinishTool(),
+      createRunCheckTool(checks),
     ],
     sections: [createCanopyContextSection(graph, "build")],
     hooks: [
