@@ -114,3 +114,26 @@ export function gateSettled(gate: GateRecord | undefined): boolean {
 export function gateNeedsParent(gate: GateRecord | undefined): boolean {
   return gate !== undefined && gate.toParent;
 }
+
+/**
+ * U1 (web): the gate as the chat header shows it, one line. `failed` is the first command that did
+ * not pass; absent on a pass, or when only a reviewer's verdict failed.
+ */
+export const GateViewSchema = z.strictObject({
+  result: GateResultSchema,
+  failed: z.string().min(1).optional(),
+});
+export type GateView = z.infer<typeof GateViewSchema>;
+
+/** U1: the latest gate's failed commands, with the tail of each one's log. */
+export const GateLogResponseSchema = z.strictObject({
+  entries: z.array(
+    z.strictObject({
+      command: z.string().min(1),
+      exitCode: z.int().nullable(),
+      /** The last lines of the command's output; the head when the log is gone. */
+      log: z.string(),
+    }),
+  ),
+});
+export type GateLogResponse = z.infer<typeof GateLogResponseSchema>;

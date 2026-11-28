@@ -4,6 +4,7 @@
  * flagged, so the client decides whether to show them. `archivedInTree` and `closed` derive from
  * ancestors, so archiving or closing a tree changes, and patches, every node below it.
  */
+import type { GateRecord } from "@pi-canopy/shared/gate/gate";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import type { GraphPatchMessage } from "@pi-canopy/shared/sync/messages";
@@ -86,6 +87,18 @@ function goalOf(brief: string | null): string | undefined {
 
 /** Every live thread as a node, with its parent and dependency edges (both ends live). */
 /** The node's open ask between nodes, for the graph (C5b); nothing when none is open. */
+/** Tree workflow U1: the gate line's data; the first failed command, when one failed. */
+export function gateOf(doc: { readonly gate?: GateRecord | undefined }): Pick<GraphNode, "gate"> {
+  if (doc.gate === undefined) return {};
+  const [first] = doc.gate.failed;
+  return {
+    gate: {
+      result: doc.gate.result,
+      ...(first === undefined ? {} : { failed: first.command }),
+    },
+  };
+}
+
 function askOf(open: OpenAsk | null): Pick<GraphNode, "ask"> {
   return open === null ? {} : { ask: open.view };
 }
@@ -138,6 +151,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       ...(doc.taskId === undefined ? {} : { taskId: doc.taskId }),
       ...(approvals.length === 0 ? {} : { approvals }),
       ...askOf(projection.runtime(thread.id).openAsk),
+      ...gateOf(doc),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PendingApprovalSchema } from "../threads/approval";
 import { OpenAskViewSchema } from "../journal/messaging";
+import { GateViewSchema } from "../gate/gate";
 import { ForkGroupStateSchema } from "../threads/fork-group";
 import {
   RepoSchema,
@@ -296,6 +297,8 @@ export const GraphNodeSchema = z.object({
   approvals: z.array(PendingApprovalSchema).min(1).optional(),
   /** The ask between nodes this node is parked on (C5b). Absent when none is open. */
   ask: OpenAskViewSchema.optional(),
+  /** Tree workflow U1: the latest code gate on `finish()`. Absent: none ran. */
+  gate: GateViewSchema.optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 

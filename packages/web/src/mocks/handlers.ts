@@ -603,6 +603,15 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { roots };
     }),
 
+    // U1: the gate line's log. Mock threads never run a gate, so one canned failure stands in.
+    mockRoute("gateLog", async () => {
+      await wait();
+      return {
+        entries: [
+          { command: "test", exitCode: 1, log: "FAIL src/app.test.ts\n  expected 2, got 3" },
+        ],
+      };
+    }),
     mockRoute("listThreads", async ({ query }) => {
       await wait();
       const threads = state.threads

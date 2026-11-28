@@ -5,7 +5,7 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { buildGraph, diffGraph, EMPTY_GRAPH, scopeGraph } from "./graph";
+import { buildGraph, diffGraph, EMPTY_GRAPH, gateOf, scopeGraph } from "./graph";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
   return {
@@ -260,5 +260,39 @@ describe("archivedInTree", () => {
       ["2", false],
       ["3", false],
     ]);
+  });
+});
+
+describe("gateOf", () => {
+  const gate = {
+    requestId: "r1",
+    failures: 0,
+    toParent: false,
+    filesOutsideOwns: [],
+    manual: 0,
+    at: 1,
+  };
+
+  it("has no gate line before a gate ran", () => {
+    expect(gateOf({})).toEqual({});
+  });
+
+  it("names the first failed command, and none on a pass", () => {
+    const failure = { outcome: "fail" as const, exitCode: 1, head: "", logPath: "/l" };
+    expect(
+      gateOf({
+        gate: {
+          ...gate,
+          result: "fail",
+          failed: [
+            { ...failure, command: "test" },
+            { ...failure, command: "lint" },
+          ],
+        },
+      }),
+    ).toEqual({ gate: { result: "fail", failed: "test" } });
+    expect(gateOf({ gate: { ...gate, result: "pass", failed: [] } })).toEqual({
+      gate: { result: "pass" },
+    });
   });
 });

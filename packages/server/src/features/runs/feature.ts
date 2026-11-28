@@ -87,6 +87,8 @@ import {
 import { createAskUserTools } from "./ask-user";
 import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
 import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
+import { CHECK_LOG_DIR, readGateLog } from "@/features/checks/gate-log";
+import type { GateLogResponse } from "@pi-canopy/shared/gate/gate";
 import { createRippleRerun, rippleReads } from "@/features/threads/lifecycle/ripple-rerun";
 import {
   type RegressionWatch,
@@ -485,7 +487,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         ],
         hooks: createDiscussHooks(resolveTarget),
       });
-      const checks = createCheckQueue({ logDir: join(paths.dataDir, "check-logs") });
+      const checks = createCheckQueue({ logDir: join(paths.dataDir, CHECK_LOG_DIR) });
       treeCheck = createTreeCheck({ worktrees, queue: checks });
       const build = createBuildExtension({
         graph,
@@ -927,6 +929,27 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           const result = await messages.retry(id, requestId, gate.within);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse, 202);
+        },
+      );
+
+      // U1: the gate line's log; reads only inside the check-log folder.
+      api.get(
+        apiRoutes.gateLog.path,
+        zValidator("param", apiRoutes.gateLog.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const thread = projection.thread(id);
+          if (thread === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
+          }
+          // No data dir: the Build extension never started, so no gate wrote a log.
+          const body =
+            dataDir === ""
+              ? { entries: [] }
+              : await readGateLog({ gate: thread.doc.gate, logDir: join(dataDir, CHECK_LOG_DIR) });
+          return c.json(body satisfies GateLogResponse);
         },
       );
 

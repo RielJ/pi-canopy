@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
+import { GateLine } from "./gate-line";
 import { ThreadCrumbs } from "./thread-crumbs";
 import { modeChip, type ModeChip } from "./thread-header";
 import { ThreadTitle } from "./thread-title";
@@ -137,6 +138,9 @@ export function ChatTopBar({
           </div>
           <div className="col-start-2 col-end-4 flex min-w-0 flex-col empty:hidden">
             {titleNote}
+            {live?.mode === "build" && live.gate !== undefined ? (
+              <GateLine threadId={threadId} gate={live.gate} />
+            ) : null}
             <HeaderTagRow {...tags} panel={tagPanel} />
           </div>
         </div>

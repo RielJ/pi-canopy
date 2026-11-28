@@ -47,6 +47,7 @@ import {
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
+import { GateLogResponseSchema } from "../gate/gate";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -1316,6 +1317,13 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: DeleteThreadRequestSchema,
     response: AckResponseSchema,
+  },
+  gateLog: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/gate-log",
+    params: ThreadParamsSchema,
+    response: GateLogResponseSchema,
   },
   diff: {
     milestone: "later",
