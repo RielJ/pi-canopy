@@ -18,8 +18,8 @@ import {
   createScriptedProvider,
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
-import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
-import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
+import { bootRunsServer, callApi, type RunsServer } from "../testing/runs-server";
+import { createTempRepo, removeDir, tempDir, type TempRepo } from "../tools/testing/temp-repo";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -81,6 +81,36 @@ async function build(booted: RunsServer, threadId: string, text: string): Promis
   expect(sent.status).toBe(202);
 }
 
+async function userTexts(booted: RunsServer, threadId: string): Promise<string[]> {
+  const thread = booted.threads.projection().thread(threadId);
+  if (thread === undefined) throw new Error(`no thread ${threadId}`);
+  const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
+  if (conversation === undefined) throw new Error(`no conversation ${threadId}`);
+  return (await conversation.entries({ order: "ascending" }, 500, undefined, ctx)).items
+    .flatMap((entry) => entry.model ?? [])
+    .flatMap((message) => {
+      if (message.role !== "user") return [];
+      if (typeof message.content === "string") return [message.content];
+      return message.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+    });
+}
+
+/** Three roots marked as one chain, first to last. */
+async function chainOfThree(booted: RunsServer): Promise<[string, string, string]> {
+  const first = await createRoot(booted, "Chain one");
+  const ids: [string, string, string] = [
+    first,
+    await createRoot(booted, "Chain two"),
+    await createRoot(booted, "Chain three"),
+  ];
+  for (const [index, id] of ids.entries()) {
+    await patch(booted, id, (row) => {
+      row.chain = { firstId: first, index, length: 3 };
+    });
+  }
+  return ids;
+}
+
 /** Commits a file in `worktree` as a node's work would. */
 function commitIn(worktree: string, file: string): string {
   const git = (...args: string[]) =>
@@ -95,18 +125,7 @@ describe("chain agents on the build path (U6)", { timeout: 30_000 }, () => {
   it("builds a 3-node chain in one worktree, in order, and keeps it until the last is Done", async () => {
     const booted = await bootRunsServer({ dir, provider: provider.provider });
     open.push(booted);
-    const ids = [
-      await createRoot(booted, "Chain one"),
-      await createRoot(booted, "Chain two"),
-      await createRoot(booted, "Chain three"),
-    ];
-    const [first, second, third] = ids;
-    if (first === undefined || second === undefined || third === undefined) throw new Error("ids");
-    for (const [index, id] of ids.entries()) {
-      await patch(booted, id, (row) => {
-        row.chain = { firstId: first, index, length: 3 };
-      });
-    }
+    const [first, second, third] = await chainOfThree(booted);
 
     provider.enqueue(answer("one done"));
     await build(booted, first, "build one");
@@ -158,5 +177,42 @@ describe("chain agents on the build path (U6)", { timeout: 30_000 }, () => {
     });
     await vi.waitFor(() => expect(existsSync(shared.worktree)).toBe(false), { timeout: 10_000 });
     expect(repo.git("branch", "--list", shared.branch)).toContain(shared.branch);
+  });
+
+  it("keeps a message sent early to node 3 until node 3 starts, without blocking node 2", async () => {
+    const booted = await bootRunsServer({ dir, provider: provider.provider });
+    open.push(booted);
+    const [first, second, third] = await chainOfThree(booted);
+    provider.enqueue(answer("one done"));
+    provider.enqueue(answer("two done"));
+    provider.enqueue(answer("three done"));
+    await build(booted, first, "for one");
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1), { timeout: 10_000 });
+
+    // Sent while node 1 is not Done; node 3's message is queued ahead of node 2's.
+    await build(booted, third, "for three");
+    await build(booted, second, "for two");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(provider.requests).toHaveLength(1);
+    const queue = await booted.server.harness.snapshot(BuildQueue, ctx);
+    expect(queue?.items.map((item) => item.threadId)).toEqual([third, second]);
+    expect(booted.threads.projection().runtime(third).queuedMessage?.text).toBe("for three");
+
+    // Node 1 Done: node 2 starts past node 3, which still waits for node 2.
+    await patch(booted, first, (row) => {
+      row.lifecycle = "completed";
+    });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(2), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await userTexts(booted, second)).toContain("for two"));
+    expect(await userTexts(booted, third)).not.toContain("for three");
+    expect(booted.threads.projection().runtime(third).queuedMessage?.text).toBe("for three");
+
+    await patch(booted, second, (row) => {
+      row.lifecycle = "completed";
+    });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(3), { timeout: 10_000 });
+    await vi.waitFor(async () => expect(await userTexts(booted, third)).toContain("for three"));
+    expect(await userTexts(booted, second)).not.toContain("for three");
+    expect(await userTexts(booted, first)).toEqual(["for one"]);
   });
 });

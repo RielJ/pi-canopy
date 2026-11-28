@@ -65,7 +65,7 @@
  */
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
 import { fastForwardToTree } from "@/features/feature-roots/merge/reopen-forward";
-import { chainHold, chainKeepsWorktree, chainLocation } from "./chain";
+import { chainHold, chainKeepsWorktree, chainLocation } from "./chain/chain";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
