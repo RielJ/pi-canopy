@@ -9,6 +9,7 @@ export const PROPOSE_CRASH_ARGS: Parameters<typeof toolCall>[1] = {
       brief: "left side",
       mode: "build",
       owns: ["left"],
+      accept: ["pnpm test"],
       parent: { kind: "branch", key: "core" },
     },
     {
@@ -16,6 +17,7 @@ export const PROPOSE_CRASH_ARGS: Parameters<typeof toolCall>[1] = {
       brief: "right side",
       mode: "build",
       owns: ["right"],
+      accept: ["pnpm test"],
       parent: { kind: "branch", key: "core" },
     },
   ],
