@@ -41,6 +41,7 @@ import {
   type AgentChange,
   configure,
   defineExtension,
+  type DocumentReader,
   type Extension,
 } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
@@ -62,6 +63,13 @@ import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journ
 import { type AskTracker, createAskTracker } from "@/features/journal/messaging/ask-tracker";
 import type { Messaging } from "@/features/journal/messaging/messaging";
 import { createMessagingTools } from "@/features/journal/messaging/messaging-tools";
+import {
+  BRANCH_READ_TOOL_NAME,
+  createOpenReplyConversation,
+  replyForOf,
+} from "@/features/journal/messaging/reply-for";
+import { REPLY_TOOL_NAME } from "@pi-canopy/shared/journal/messaging";
+import { createReadTools } from "./tools/read-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
@@ -111,6 +119,8 @@ import {
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
+/** C5b: the only extension a Done node's reply fork selects. */
+export const REPLY_EXTENSION = "canopy-reply";
 
 /** Spend cap for a discuss run (spec §6.9). */
 export const DISCUSS_MAX_TURNS = 30;
@@ -304,6 +314,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let stopWith: RunsFeature["stop"] | undefined;
   // Set by `harness`, read by `routes`.
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
+  /** C5b: a Done node's reply fork selects only this extension (`reply`, `branch_read`). */
+  let replyExtension: Extension | undefined;
+  /** Set by `routes`; `branch_read` reads the fork's `canopy.replyFor` doc through it. */
+  let docReader: Pick<DocumentReader, "snapshot"> | undefined;
   let piExtensions: RunExtensions | undefined;
   let dataDir = "";
   /** The tree journal (tree workflow C1); set in `routes`, which runs before any tool call. */
@@ -465,6 +479,30 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
         messaging: messagingService,
       });
+      replyExtension = defineExtension({
+        name: REPLY_EXTENSION,
+        tools: [
+          ...createMessagingTools(messagingService).filter((tool) => tool.name === REPLY_TOOL_NAME),
+          ...createReadTools({
+            resolveTree: async (request) => {
+              const nodeId =
+                docReader === undefined
+                  ? undefined
+                  : await replyForOf(docReader, request.conversationId, request.context);
+              if (nodeId === undefined) return undefined;
+              const target = await resolveTarget({ conversationId: Number(nodeId) });
+              return target === undefined
+                ? undefined
+                : { repoPath: target.repoPath, commit: target.commit };
+            },
+            read: {
+              name: BRANCH_READ_TOOL_NAME,
+              description:
+                "Read a file from your own branch as you left it when you finished. You cannot change it.",
+            },
+          }).filter((tool) => tool.name === BRANCH_READ_TOOL_NAME),
+        ],
+      });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       // Every tool name canopy installs itself, read from the real registrations. A pi extension's
@@ -500,7 +538,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           ...features.map((participant) => participant.extension),
           canopy,
         ],
-        optionalExtensions: [build],
+        optionalExtensions: [build, replyExtension],
         // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
         // thread's worktree). Discuss conversations have none, so they get no environment.
         env: (target) =>
@@ -514,6 +552,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       };
     },
     routes({ api, harness, storage, models, modelConfig, log }) {
+      docReader = harness;
       journal = options.threads.journal?.() ?? createJournalStore({ harness, storage, context });
       reviewer = createModelReviewer(
         models,
@@ -555,6 +594,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         asks,
         running: (threadId) => runTracker.runtime(threadId).run === "active",
         ...(options.threads.digest === undefined ? {} : { digest: options.threads.digest }),
+        openReplyConversation: createOpenReplyConversation({
+          harness,
+          conversationOf: (threadId) => projection.thread(threadId)?.conversationId,
+          extension: () => replyExtension,
+          context,
+        }),
         cheapAnswer: createModelCheapAnswer(
           models,
           (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,

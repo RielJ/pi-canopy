@@ -5,7 +5,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
-import type { Harness } from "@earendil-works/pi-durable";
+import type { ConversationId, Harness } from "@earendil-works/pi-durable";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import { askReviewer } from "@/features/checks/manual-review";
 import type { AskTracker } from "@/features/journal/messaging/ask-tracker";
@@ -93,6 +93,10 @@ export function createNodeMessaging(input: {
   readonly running: (threadId: string) => boolean;
   readonly digest?: TakeDigest;
   readonly cheapAnswer?: CheapAnswer;
+  readonly openReplyConversation?: (request: {
+    nodeId: string;
+    askId: string;
+  }) => Promise<ConversationId | undefined>;
   readonly context: Context;
   readonly timeoutMs?: number;
 }): Messaging {
@@ -113,6 +117,9 @@ export function createNodeMessaging(input: {
     signal: (task, key, value) => input.harness.signal(task, NodeAskSignal, key, value, context),
     ...(input.digest === undefined ? {} : { digest: input.digest }),
     ...(input.cheapAnswer === undefined ? {} : { cheapAnswer: input.cheapAnswer }),
+    ...(input.openReplyConversation === undefined
+      ? {}
+      : { openReplyConversation: input.openReplyConversation }),
     context,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });

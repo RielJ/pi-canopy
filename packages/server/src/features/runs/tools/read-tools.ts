@@ -227,6 +227,8 @@ export function createReadTools(input: {
   /** Absent: outside paths are refused. */
   readonly resolveOutside?: ResolveOutsideAccess;
   readonly limits?: ReadLimits;
+  /** Renames `read` (a Done node's reply fork calls it `branch_read`). */
+  readonly read?: { readonly name: string; readonly description: string };
 }): ToolRegistration[] {
   const limits = input.limits ?? DEFAULT_READ_LIMITS;
   const outputLimits = {
@@ -281,10 +283,11 @@ export function createReadTools(input: {
   };
 
   const read = defineTool({
-    name: "read",
+    name: input.read?.name ?? "read",
     description:
-      "Read a file from the repository at this thread's commit. Uncommitted changes are not visible. " +
-      `Returns up to ${limits.readLines} lines; use offset and limit for more. PNG, JPEG, GIF, and WebP files return the image.`,
+      (input.read?.description ??
+        "Read a file from the repository at this thread's commit. Uncommitted changes are not visible.") +
+      ` Returns up to ${limits.readLines} lines; use offset and limit for more. PNG, JPEG, GIF, and WebP files return the image.`,
     parameters: toolParameters(ReadArgs),
     // Reads an immutable git object at a fixed commit: a rerun after a restart returns the same result.
     replay: "safe",

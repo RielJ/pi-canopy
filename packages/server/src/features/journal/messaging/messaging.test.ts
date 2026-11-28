@@ -29,6 +29,7 @@ import {
 import { NodeAskSignal } from "./ask-signal";
 import { type AskTracker, createAskTracker } from "./ask-tracker";
 import type { CheapAnswer } from "./cheap-answer";
+import { createOpenReplyConversation, ReplyForDocs } from "./reply-for";
 import { createMessaging, type Messaging, type NodeState } from "./messaging";
 import { createMessagingTools } from "./messaging-tools";
 import type { RouteNode, RouteView } from "./routing";
@@ -117,23 +118,31 @@ async function openTree(
   script: (request: CapturedRequest) => AssistantMessage,
   timeoutMs?: number,
   reopen?: Reopen,
-  cheapAnswer?: CheapAnswer,
+  extra: { cheapAnswer?: CheapAnswer; replyForks?: boolean } = {},
 ): Promise<Tree> {
   const provider = createScriptedProvider();
   const registry = createRegistry();
   let messaging: Messaging | undefined;
-  registry.install(
-    defineExtension({
-      name: "messaging-test",
-      tools: createMessagingTools(() => {
-        if (messaging === undefined) throw new Error("messaging not ready");
-        return messaging;
-      }),
-    }),
-  );
+  const tools = () =>
+    createMessagingTools(() => {
+      if (messaging === undefined) throw new Error("messaging not ready");
+      return messaging;
+    });
+  const messagingExtension = defineExtension({ name: "messaging-test", tools: tools() });
+  // Installed but not selected by default, as the server's `canopy-reply`.
+  const replyExtension = defineExtension({
+    name: "reply-test",
+    tools: tools().filter((tool) => tool.name === "reply"),
+  });
+  registry.install(messagingExtension);
+  registry.install(replyExtension);
   const { harness, storage } = await openSqliteHarness({
     path: join(dir, "harness.sqlite"),
-    options: { models: provider.models, registry },
+    options: {
+      models: provider.models,
+      registry,
+      settings: { extensions: [messagingExtension] },
+    },
     context: ctx,
   });
   harness.resume();
@@ -169,7 +178,17 @@ async function openTree(
     conversationOf: (id) => conversations.get(id),
     buildRequestOf: () => undefined,
     signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
-    ...(cheapAnswer === undefined ? {} : { cheapAnswer }),
+    ...(extra.cheapAnswer === undefined ? {} : { cheapAnswer: extra.cheapAnswer }),
+    ...(extra.replyForks === true
+      ? {
+          openReplyConversation: createOpenReplyConversation({
+            harness,
+            conversationOf: (id) => conversations.get(id),
+            extension: () => replyExtension,
+            context: ctx,
+          }),
+        }
+      : {}),
     context: ctx,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
@@ -442,7 +461,7 @@ describe("the cheap pass (C5b)", () => {
       askOnce(() => docs, "When do sessions expire?"),
       undefined,
       undefined,
-      cheap,
+      { cheapAnswer: cheap },
     );
     tree = t;
     docs = String(t.sibling.id);
@@ -468,7 +487,7 @@ describe("the cheap pass (C5b)", () => {
       askOnce(() => "parent", "Which color is the login button?"),
       undefined,
       undefined,
-      cheap,
+      { cheapAnswer: cheap },
     );
     tree = t;
     await recordDecision(t);
@@ -489,7 +508,7 @@ describe("the cheap pass (C5b)", () => {
       askOnce(() => docs, "When do sessions expire? The note did not say for refresh.", true),
       undefined,
       undefined,
-      cheap,
+      { cheapAnswer: cheap },
     );
     tree = t;
     docs = String(t.sibling.id);
@@ -507,7 +526,7 @@ describe("the cheap pass (C5b)", () => {
       askOnce(() => docs, "When do sessions expire?"),
       undefined,
       undefined,
-      cheap,
+      { cheapAnswer: cheap },
     );
     tree = t;
     docs = String(t.sibling.id);
@@ -519,5 +538,80 @@ describe("the cheap pass (C5b)", () => {
     expect(resultsOf(t.provider, "ask")[0]).toBe(
       '[Answer from "Theme" (thread:1)]\n\nFrom the node.',
     );
+  }, 20_000);
+});
+
+describe("a Done recipient (C5b)", () => {
+  it("answers from a reply-only fork: not reopened, no worktree, only reply", async () => {
+    let docs = "";
+    const t = await openTree(
+      (request) => {
+        const message = last(request);
+        const text = message === undefined ? "" : textOf(message);
+        if (message?.role === "user" && text === "start") {
+          return callTools(
+            toolCall("ask", { to: docs, kind: "code", question: "Where do docs live?" }, "ask-1"),
+          );
+        }
+        // A tool change adds a system note after the question, so read the last user message.
+        const question = request.messages.findLast((each) => each.role === "user");
+        const askId = /reply\(\{ askId: "([^"]+)"/.exec(
+          question === undefined ? "" : textOf(question),
+        )?.[1];
+        if (message?.role !== "toolResult" && askId !== undefined) {
+          return callTools(toolCall("reply", { askId, answer: "Under docs/guide." }, "reply-1"));
+        }
+        return answer("ok");
+      },
+      undefined,
+      undefined,
+      { replyForks: true },
+    );
+    tree = t;
+    docs = String(t.sibling.id);
+    t.states.set(docs, "done");
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      `[Answer from "Docs" (thread:${docs.slice(0, 6)})]\n\nUnder docs/guide.`,
+    ]);
+    // The question reached a fork: offered only `reply`, told it is Done, no cwd.
+    const forkRequest = t.provider.requests.find((request) =>
+      request.messages.some(
+        (message) => message.role === "user" && textOf(message).includes("You are Done"),
+      ),
+    );
+    expect(forkRequest?.toolNames).toEqual(["reply"]);
+    // Docs itself got no turn and stays as it was.
+    const docsEntries = await t.sibling.entries({}, 50, undefined, ctx);
+    expect(docsEntries.items.filter((entry) => entry.conversationId === t.sibling.id)).toEqual([]);
+    // The answer is journaled as Docs'.
+    const answers = await t.journal.query({ rootId: String(t.parent.id), types: ["answer"] });
+    expect(answers.map((e) => e.nodeId)).toEqual([docs]);
+    expect(t.asks.all()).toEqual([]);
+  }, 20_000);
+
+  it("names the node in the fork's replyFor doc", async () => {
+    const t = await openTree(() => answer("ok"), undefined, undefined, { replyForks: true });
+    tree = t;
+    const open = createOpenReplyConversation({
+      harness: t.harness,
+      conversationOf: () => t.sibling.id,
+      extension: () => undefined,
+      context: ctx,
+    });
+    expect(await open({ nodeId: "x", askId: "a" })).toBeUndefined();
+    const withExtension = createOpenReplyConversation({
+      harness: t.harness,
+      conversationOf: () => t.parent.id,
+      extension: () => defineExtension({ name: "reply-test" }),
+      context: ctx,
+    });
+    const forkId = await withExtension({ nodeId: String(t.parent.id), askId: "a" });
+    if (forkId === undefined) throw new Error("no fork");
+    expect(await t.harness.snapshot(ReplyForDocs, forkId, ctx)).toEqual({
+      nodeId: String(t.parent.id),
+      askId: "a",
+    });
   }, 20_000);
 });

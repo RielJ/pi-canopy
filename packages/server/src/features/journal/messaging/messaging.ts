@@ -65,6 +65,7 @@ import {
   RECORD_TYPES,
   searchRecords,
 } from "./cheap-answer";
+import { replyForOf } from "./reply-for";
 import { asksBack, cycleWith, resolveTarget, type RouteView, userOnlyReason } from "./routing";
 
 /** Request-id prefix of a question posted on a node (tree metrics read it as a `question` turn). */
@@ -97,6 +98,15 @@ export type MessagingDeps = {
     value: { kind: "answer" | "cancelled"; from: string; text: string },
   ) => Promise<SignalResult>;
   readonly digest?: TakeDigest;
+  /**
+   * A reply-only fork of a Done node's conversation (C5b): only `reply` and `branch_read`, no
+   * worktree, and a `canopy.replyFor` doc naming the node. Absent or undefined: an ask to a Done
+   * node goes to its parent.
+   */
+  readonly openReplyConversation?: (input: {
+    readonly nodeId: string;
+    readonly askId: string;
+  }) => Promise<ConversationId | undefined>;
   /** The cheap pass's model call (C5b). Absent: asks between nodes skip the model step. */
   readonly cheapAnswer?: CheapAnswer;
   readonly context: Context;
@@ -105,7 +115,14 @@ export type MessagingDeps = {
 
 type Api = Pick<
   ToolExecutionApi,
-  "commit" | "conversation" | "readSignal" | "memo" | "now" | "callId" | "conversationId"
+  | "commit"
+  | "conversation"
+  | "readSignal"
+  | "memo"
+  | "now"
+  | "callId"
+  | "conversationId"
+  | "snapshot"
 >;
 
 /** What an `ask` call does next. */
@@ -225,14 +242,16 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     question,
     note,
     entry,
+    replyIn,
   }: {
     api: Api;
     key: OpenAskKey;
     question: string;
     note: string | undefined;
     entry: JournalEntry | undefined;
+    replyIn: ConversationId | undefined;
   }): Promise<boolean> {
-    const conversationId = deps.conversationOf(key.to);
+    const conversationId = replyIn ?? deps.conversationOf(key.to);
     const conversation =
       conversationId === undefined ? undefined : await api.conversation(conversationId, context);
     if (conversation === undefined) return false;
@@ -245,6 +264,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       `Answer it with reply({ askId: "${key.askId}", answer }). The answer goes straight back to ` +
         "the asker. Do not ask a question in it; if you cannot answer, say what you know and who " +
         "might.",
+      ...(replyIn === undefined
+        ? []
+        : [
+            "",
+            "You are Done: this is a read-only copy of your conversation. Read your branch with " +
+              "branch_read({ path }); you cannot change code. If code must change, say so in the " +
+              "answer, and your parent decides on a reopen.",
+          ]),
     ];
     await api.commit(async (tx) => {
       if (entry !== undefined) await appendJournalEntry(tx, entry);
@@ -274,6 +301,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     note,
     entry,
     memo,
+    replyIn,
   }: {
     api: Api;
     candidate: OpenAskKey;
@@ -281,10 +309,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     note: string | undefined;
     entry: JournalEntry | undefined;
     memo: string;
+    replyIn?: ConversationId | undefined;
   }): Promise<AskOutcome> {
     // A rerun after a crash posts to the same node, whatever changed meanwhile.
     const key = OpenAskKeySchema.parse(await api.memo(memo, candidate, context));
-    if (!(await post({ api, key, question, note, entry }))) {
+    if (!(await post({ api, key, question, note, entry, replyIn }))) {
       return toUser(key.askId, question, `${title(key.to)} could not be reached`);
     }
     return {
@@ -378,6 +407,20 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       return undefined;
     }
     return asks.waitFor(askId, REPLY_WAIT_MS);
+  }
+
+  /** The reply-only fork a Done `nodeId` answers in, opened once per ask call (memoized). */
+  async function replyConversation(
+    api: Api,
+    nodeId: string,
+    askId: string,
+  ): Promise<ConversationId | undefined> {
+    const memoName = "canopy.ask.replyIn";
+    const memoized = await api.memo<ConversationId>(memoName, context);
+    if (memoized !== undefined) return memoized;
+    const opened = await deps.openReplyConversation?.({ nodeId, askId }).catch(() => undefined);
+    if (opened === undefined) return undefined;
+    return api.memo<ConversationId>(memoName, opened, context);
   }
 
   /**
@@ -502,11 +545,17 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       }
       let target: string | undefined = recipient;
       let note: string | undefined;
-      if ((await asksInPair(asker, recipient)) >= ASKS_PER_PAIR) {
+      let replyIn: ConversationId | undefined;
+      const overCap = (await asksInPair(asker, recipient)) >= ASKS_PER_PAIR;
+      // A Done node answers from a reply-only fork: it is not reopened and gets no worktree.
+      if (!overCap && deps.state(recipient) === "done") {
+        replyIn = await replyConversation(api, recipient, askId);
+      }
+      if (overCap) {
         const up = recipient === parentOf(asker) ? parentOf(recipient) : parentOf(asker);
         target = deliverable(up, asker);
         note = `It went to you because ${ref(asker)} already asked ${ref(recipient)} ${ASKS_PER_PAIR} times.`;
-      } else if (deliverable(recipient, asker) !== recipient) {
+      } else if (replyIn === undefined && deliverable(recipient, asker) !== recipient) {
         const busy = deps.state(recipient) === "done" ? "is Done" : "is waiting on an ask itself";
         target = deliverable(parentOf(recipient), asker);
         note = `It went to you because ${ref(recipient)} ${busy}.`;
@@ -533,6 +582,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         note,
         entry,
         memo: "canopy.ask",
+        replyIn,
       });
     },
 
@@ -575,7 +625,9 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     },
 
     async reply({ askId, answer, api }) {
-      const replier = String(api.conversationId);
+      // A Done node's reply fork answers as that node.
+      const replier =
+        (await replyForOf(api, api.conversationId, context)) ?? String(api.conversationId);
       if (asksBack(answer)) {
         return {
           ok: false,
