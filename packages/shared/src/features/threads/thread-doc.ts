@@ -223,6 +223,11 @@ export const ThreadDocSchema = z.object({
   verdicts: z.array(VerdictSchema).optional(),
   /** Tree workflow K4: the latest code gate on `finish()`. Absent: no gate ran. */
   gate: GateRecordSchema.optional(),
+  /**
+   * Tree workflow C3: when the node's last journal digest was sent. The next digest lists entries
+   * from this time on. Absent: since the node was created.
+   */
+  digestAt: z.number().optional(),
   /** Tree workflow K1a: the journal id of the note `finish` stored. Absent: no note. */
   noteId: z.string().min(1).optional(),
   /**

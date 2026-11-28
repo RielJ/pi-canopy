@@ -141,7 +141,7 @@ export type RunsFeatureOptions = {
    * from `routes` on. The global Needs-you mode is its option.
    */
   readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
-    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches" | "plans">>;
+    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches" | "plans" | "journal" | "digest">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -431,6 +431,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         gateProgress,
         review: () => reviewer,
         journal: () => journal,
+        digest: options.threads.digest,
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
       });
@@ -483,7 +484,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       };
     },
     routes({ api, harness, storage, models, modelConfig, log }) {
-      journal = createJournalStore({ harness, storage, context });
+      journal = options.threads.journal?.() ?? createJournalStore({ harness, storage, context });
       reviewer = createModelReviewer(
         models,
         (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,
@@ -691,6 +692,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         log,
         context,
         branches: options.threads.branches?.(),
+        digest: options.threads.digest,
         send: async ({ threadId, mode, requestId, text }) => {
           const refused = await refusal(threadId);
           if (refused !== undefined) return refused;

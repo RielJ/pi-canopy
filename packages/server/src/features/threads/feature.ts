@@ -16,6 +16,9 @@ import {
 } from "@pi-canopy/shared/threads/run-settings";
 import { badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { createDigest, type TakeDigest } from "@/features/journal/digest";
+import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
+import { launchedBranch } from "@/features/plans/plan-docs";
 import { createPlanStore, type PlanStore } from "@/features/plans/plan-store";
 import { late } from "@/lib/late";
 import { type BranchService, createBranchService } from "./forks/branches";
@@ -56,6 +59,7 @@ import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
 import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
+import { ThreadDocs } from "./thread-docs";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
 import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
@@ -83,6 +87,10 @@ export type ThreadsFeature = ServerFeature & {
   /** The pending-plan store (W12) and branch service. Available from `routes` on, like `projection`. */
   plans(): PlanStore;
   branches(): BranchService;
+  /** Tree workflow C1: the tree journal store. */
+  journal(): JournalStore;
+  /** Tree workflow C3: takes a node's journal digest for the tail of its next server input. */
+  digest: TakeDigest;
   /**
    * Completes a thread, as `POST /threads/:id/complete` does: with `summary` it goes Done now;
    * without, it starts the `write_summary` turn that ends Done. Waits for the projection.
@@ -160,6 +168,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const treeEditGate = createTreeEditGate(treeEdits.get, context);
   const propose = late<ProposeThreads>("threads propose_threads");
   const planStore = late<PlanStore>("threads plan store");
+  const journalStore = late<JournalStore>("threads journal store");
+  const digest = late<TakeDigest>("threads digest");
   const branchService = late<BranchService>("threads branches");
   const proposePlan = late<ProposePlan>("threads propose plan");
   const proposeThreadsTool = createProposeThreadsTool(proposePlan.get);
@@ -189,6 +199,8 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     },
     plans: planStore.get,
     branches: branchService.get,
+    journal: journalStore.get,
+    digest: (threadId) => digest.get()(threadId),
     complete: completeThread,
     nameThread,
     routeQuestion: (input) => escalation.get().routeQuestion(input),
@@ -212,7 +224,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         optionalExtensions: [splitterExtension],
       };
     },
-    routes({ api, harness, models, modelConfig, log }) {
+    routes({ api, harness, storage, models, modelConfig, log }) {
       const { defaultModel } = modelConfig;
       globalSettings = () => ({
         ...defaultRunSettingsView(),
@@ -224,6 +236,26 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       });
       const built = createThreadProjection({ harness, log, context });
       projection.set(built);
+      journalStore.set(createJournalStore({ harness, storage, context }));
+      digest.set(
+        createDigest({
+          store: journalStore.get,
+          thread: (id) => built.thread(id)?.doc,
+          ownsOf: (id) => {
+            const planId = built.thread(id)?.doc.planId;
+            const plan = planId === undefined ? undefined : planStore.get().get(planId);
+            return plan === undefined ? [] : (launchedBranch(plan, id)?.owns ?? []);
+          },
+          moveCursor: async (threadId, at) => {
+            await harness.commit(async (tx) => {
+              const current = built.thread(threadId)?.doc;
+              if (current === undefined) return;
+              const doc = await tx.doc(ThreadDocs, threadId, current);
+              if ((doc.digestAt ?? 0) < at) doc.digestAt = at;
+            }, context);
+          },
+        }),
+      );
       const updates = createThreadUpdates({
         harness,
         projection: built,
@@ -268,9 +300,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           reviewer: () => areaReviewer,
           judge: judge.get,
         },
+        digest: (threadId) => digest.get()(threadId),
       });
       lifecycle.set(lifecycleService);
-      escalation.set(createEscalation({ projection: built, context }));
+      escalation.set(
+        createEscalation({ projection: built, context, digest: (id) => digest.get()(id) }),
+      );
       judge.set(createJudge({ projection: built, context }));
       treeEdits.set(
         createTreeEdits({ projection: built, lifecycle: lifecycle.get, context, rollUpTool }),

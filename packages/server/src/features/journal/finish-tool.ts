@@ -36,6 +36,7 @@ import type { CheckQueue } from "@/features/checks/check-queue";
 import { gateFailureText, gateRecord, runGate } from "@/features/checks/gate";
 import { cutDiff, type ReviewManual, splitBars, withReview } from "@/features/checks/manual-review";
 import type { GateProgressTracker } from "@/features/checks/gate-progress";
+import { type TakeDigest, withDigest } from "./digest";
 import { planBranchOf } from "@/features/plans/plan-docs";
 import { git } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
@@ -185,6 +186,8 @@ export type FinishToolOptions = {
   readonly gateProgress?: Pick<GateProgressTracker, "reporter">;
   /** K8: the reviewer of `acceptManual` bars, read per call (it exists once models do). */
   readonly review?: () => ReviewManual | undefined;
+  /** C3: the node's journal digest, at the tail of a gate fix. Absent: none. */
+  readonly digest?: TakeDigest;
   readonly now?: () => number;
 };
 
@@ -270,7 +273,8 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           const row = await tx.doc(ThreadDocs, threadId, thread);
           if (row.lifecycle === "active") row.gate = gate;
         }, context);
-        return { ...failed(gateFailureText(gate, reopens)), details: { gate } };
+        const tail = (await options.digest?.(threadId)) ?? "";
+        return { ...failed(withDigest(gateFailureText(gate, reopens), tail)), details: { gate } };
       }
       const stored = await api.commit(async (tx) => {
         const { entry } = await appendJournalEntry(tx, {

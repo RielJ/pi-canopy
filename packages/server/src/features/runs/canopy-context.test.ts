@@ -92,6 +92,42 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(text).not.toContain('Handoff from "Busy"');
   });
 
+  it("hands a Done blocker's note in place of its summary (C3)", () => {
+    const text = renderCanopyContext({
+      thread: fork,
+      lineage: [root],
+      dependencies: [
+        {
+          id: "dep-bbbb",
+          doc: doc({ title: "Dep", lifecycle: "completed", summary: "Added the API." }),
+          note: {
+            summary: "Added the API.",
+            filesChanged: ["src/api.ts"],
+            filesOutsideOwns: [],
+            contracts: [
+              { name: "getUser", path: "src/api.ts", signature: "(id) => User", version: 1 },
+            ],
+            decisions: [{ decision: "REST", reason: "simpler" }],
+            gaps: [],
+            verify: "pnpm test api",
+          },
+        },
+      ],
+      siblings: [],
+      shortId,
+    });
+    expect(text).toContain(
+      [
+        'Handoff from "Dep":',
+        "- Note: Added the API.",
+        "  contract getUser (src/api.ts): (id) => User",
+        "  decided REST, because simpler",
+        "  verify: pnpm test api",
+      ].join("\n"),
+    );
+    expect(text).not.toContain("- Summary:");
+  });
+
   it("lists changed files with git once per commit pair (FR-W1)", async () => {
     const calls: string[][] = [];
     const changed = createChangedFiles(async (_cwd, args) => {

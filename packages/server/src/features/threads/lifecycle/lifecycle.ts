@@ -22,6 +22,7 @@
  * on a family member creates it from the seed when absent, so a row is read only when the
  * projection knows it; an unknown row counts as settled (`isSettledBranch`).
  */
+import { withDigest } from "@/features/journal/digest";
 import {
   type ConversationHandle,
   type ConversationId,
@@ -213,6 +214,8 @@ export async function startCompletionInTx(
     readonly threadId: string;
     readonly requestId: string;
     readonly deps: LifecycleDeps;
+    /** Tree workflow C3: the node's journal digest, appended to the prompt. */
+    readonly digest?: string;
   },
 ): Promise<LifecycleOutcome> {
   const row = await readRow(tx, input.deps.known, input.threadId);
@@ -231,7 +234,7 @@ export async function startCompletionInTx(
   await configure(tx, input.branch.id, { modelTools: { add: [input.deps.writeSummaryTool] } });
   await input.branch.submit(tx, {
     type: "input",
-    content: completionPrompt(input.deps.known, row),
+    content: withDigest(completionPrompt(input.deps.known, row), input.digest ?? ""),
     requestId: input.requestId,
   });
   return { kind: "changed" };

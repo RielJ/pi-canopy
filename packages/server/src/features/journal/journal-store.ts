@@ -7,12 +7,20 @@
  * Reads scan the family's records (keys only), keep the root's prefix, and read only those values.
  */
 import type { Context } from "@earendil-works/chord/context";
-import { defineDocFamily, type Harness, type Storage, type Tx } from "@earendil-works/pi-durable";
+import {
+  defineDocFamily,
+  type DocumentReader,
+  type Harness,
+  type Storage,
+  type Tx,
+} from "@earendil-works/pi-durable";
 import {
   type JournalEntry,
   JournalEntrySchema,
   type JournalEntryType,
+  type Note,
 } from "@pi-canopy/shared/journal/journal";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { scanSessionFamily } from "@/lib/durable/scan-session-family";
 
 export const JOURNAL_KIND = "canopy.journal";
@@ -29,6 +37,18 @@ export const JournalEntries = defineDocFamily<JournalEntry, JournalEntry>({
 
 export function journalKey(rootId: string, id: string): string {
   return `${rootId}/${id}`;
+}
+
+/** The note `finish` stored for `row` (K1a); undefined when it has none or it is unreadable. */
+export async function readNote(
+  read: DocumentReader,
+  row: Pick<ThreadDoc, "rootId" | "noteId">,
+  context: Context,
+): Promise<Note | undefined> {
+  if (row.noteId === undefined) return undefined;
+  const stored = await read.snapshot(JournalEntries, journalKey(row.rootId, row.noteId), context);
+  const entry = JournalEntrySchema.safeParse(stored);
+  return entry.success && entry.data.type === "note" ? entry.data.note : undefined;
 }
 
 export type AppendResult = {

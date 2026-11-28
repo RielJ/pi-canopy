@@ -5,7 +5,7 @@
  * embeddings, no model call.
  */
 import { z } from "zod";
-import { DecisionSchema, type JournalEntry, type JournalEntryType } from "./journal";
+import { DecisionSchema, type JournalEntry, type JournalEntryType, type Note } from "./journal";
 
 export const RECORD_DECISION_TOOL_NAME = "record_decision";
 export const TREE_RECALL_TOOL_NAME = "tree_recall";
@@ -65,18 +65,21 @@ export function entryPaths(entry: JournalEntry): readonly string[] {
   }
 }
 
+/** A note's text: its summary, contracts, decisions, gaps and how to verify it. */
+export function noteText(note: Note): string {
+  const lines = [note.summary];
+  for (const c of note.contracts) lines.push(`contract ${c.name} (${c.path}): ${c.signature}`);
+  for (const d of note.decisions) lines.push(`decided ${d.decision}, because ${d.reason}`);
+  for (const gap of note.gaps) lines.push(`gap: ${gap}`);
+  lines.push(`verify: ${note.verify}`);
+  return lines.join("\n");
+}
+
 /** The entry's text, as a node reads it in a `tree_recall` result. */
 export function entryText(entry: JournalEntry): string {
   switch (entry.type) {
-    case "note": {
-      const { note } = entry;
-      const lines = [note.summary];
-      for (const c of note.contracts) lines.push(`contract ${c.name} (${c.path}): ${c.signature}`);
-      for (const d of note.decisions) lines.push(`decided ${d.decision}, because ${d.reason}`);
-      for (const gap of note.gaps) lines.push(`gap: ${gap}`);
-      lines.push(`verify: ${note.verify}`);
-      return lines.join("\n");
-    }
+    case "note":
+      return noteText(entry.note);
     case "decision":
       return `${entry.decision}, because ${entry.reason}`;
     case "contract": {

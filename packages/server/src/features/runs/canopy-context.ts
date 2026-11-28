@@ -26,6 +26,9 @@
  * as their root nor a lineage or siblings. It says this is an Improve discussion on the project's
  * repository and, once launched, names the feature root ({@link CanopyContextInput.driver}).
  */
+import type { Note } from "@pi-canopy/shared/journal/journal";
+import { noteText } from "@pi-canopy/shared/journal/recall";
+import { readNote } from "@/features/journal/journal-store";
 import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
@@ -58,7 +61,11 @@ export type ContextTools = "discuss" | "build";
  * A `dependsOn` thread (FR-W1). `changedFiles` is set for a Done build blocker: what its branch
  * changed, so the waiter knows where to look.
  */
-export type ContextDependency = ContextThread & { readonly changedFiles?: readonly string[] };
+export type ContextDependency = ContextThread & {
+  readonly changedFiles?: readonly string[];
+  /** Tree workflow C3: the note a Done blocker stored with `finish`; it replaces the summary. */
+  readonly note?: Note;
+};
 
 /** Most changed files a handoff line lists before "and N more". */
 export const MAX_HANDOFF_FILES = 40;
@@ -303,7 +310,7 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
  * FR-W1: what a Done blocker hands its waiter: its branch, the files it changed and its summary.
  * Empty for a blocker that is not Done. Stable once the blocker is Done, so the text stays cached.
  */
-export function handoffLines({ doc, changedFiles }: ContextDependency): string[] {
+export function handoffLines({ doc, changedFiles, note }: ContextDependency): string[] {
   if (doc.deletedAt !== undefined || doc.lifecycle !== "completed") return [];
   const lines = [`Handoff from "${doc.title}":`];
   if (doc.build !== undefined) {
@@ -315,7 +322,11 @@ export function handoffLines({ doc, changedFiles }: ContextDependency): string[]
     const more = changedFiles.length - shown.length;
     lines.push(`- Changed files: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`);
   }
-  if (doc.summary !== null) lines.push(`- Summary: ${doc.summary}`);
+  if (note !== undefined) {
+    lines.push(`- Note: ${noteText(note).split("\n").join("\n  ")}`);
+  } else if (doc.summary !== null) {
+    lines.push(`- Summary: ${doc.summary}`);
+  }
   return lines.length === 1 ? [] : lines;
 }
 
@@ -430,11 +441,16 @@ export function createCanopyContextSection(
         repoPath !== undefined
           ? await graph.changedFiles?.({ repoPath, from: build.startSha, to: build.headSha })
           : undefined;
-      dependencies.push(
-        changedFiles === undefined
-          ? { id, doc: dependency }
-          : { id, doc: dependency, changedFiles },
-      );
+      const note =
+        dependency.lifecycle === "completed"
+          ? await readNote(input.read, dependency, context)
+          : undefined;
+      dependencies.push({
+        id,
+        doc: dependency,
+        ...(changedFiles === undefined ? {} : { changedFiles }),
+        ...(note === undefined ? {} : { note }),
+      });
     }
     const improve = (lineage[0]?.doc ?? doc).system === "improve";
     let driver: CanopyContextInput["driver"];

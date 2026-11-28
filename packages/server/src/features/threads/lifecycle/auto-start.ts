@@ -20,6 +20,7 @@
  * - And it runs the reopen cascade (thread-structure FR-R3, `rebase-cascade.ts`): a Done waiter
  *   whose reopened blockers are Done again is reopened and sent the merge message.
  */
+import { type TakeDigest, withDigest } from "@/features/journal/digest";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { reopenStop, type ThreadDoc, type Verdict } from "@pi-canopy/shared/threads/thread-doc";
@@ -97,6 +98,7 @@ export function createAutoStart({
   context,
   branches,
   checkMerge,
+  digest,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -107,6 +109,8 @@ export function createAutoStart({
   branches?: Pick<BranchService, "addBranch"> | undefined;
   /** FR-R4's conflict check; `mergeConflicts` by default. */
   checkMerge?: CheckMerge | undefined;
+  /** Tree workflow C3: the journal digest at the tail of reopen feedback. Absent: none. */
+  digest?: TakeDigest | undefined;
 }): AutoStart {
   const inFlight = new Map<string, Promise<StartResult>>();
   const delivering = new Set<string>();
@@ -161,11 +165,12 @@ export function createAutoStart({
 
   async function deliverOnce(thread: ProjectedThread, verdict: Verdict): Promise<void> {
     const judge = nearestJudge(thread, (id) => projection.thread(id));
+    const tail = (await digest?.(thread.id)) ?? "";
     const sent = await send({
       threadId: thread.id,
       mode: thread.doc.mode,
       requestId: verdict.requestId,
-      text: feedbackText(verdict, judge?.doc.title ?? "your parent"),
+      text: withDigest(feedbackText(verdict, judge?.doc.title ?? "your parent"), tail),
     });
     if (sent.kind !== "accepted") {
       log.warn({ threadId: thread.id, result: sent }, "reopen feedback did not send");

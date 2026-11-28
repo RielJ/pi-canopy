@@ -40,6 +40,7 @@ import { listRemotes, noPushGitEnv } from "@/features/build/no-push-env";
 import type { CheckQueue } from "@/features/checks/check-queue";
 import { createRunCheckTool } from "@/features/checks/run-check-tool";
 import type { GateProgressTracker } from "@/features/checks/gate-progress";
+import type { TakeDigest } from "@/features/journal/digest";
 import type { ReviewManual } from "@/features/checks/manual-review";
 import { createFinishTool } from "@/features/journal/finish-tool";
 import type { JournalStore } from "@/features/journal/journal-store";
@@ -85,6 +86,7 @@ export function createBuildExtension({
   checks,
   gateProgress,
   review,
+  digest,
   journal,
   owns = () => undefined,
 }: {
@@ -98,6 +100,8 @@ export function createBuildExtension({
   review?: () => ReviewManual | undefined;
   /** The tree journal `tree_recall` reads (tree workflow C2); undefined until `routes` ran. */
   journal: () => JournalStore | undefined;
+  /** C3: a node's journal digest, at the tail of a gate fix. Absent: none. */
+  digest?: TakeDigest | undefined;
   /** A node's `owns` and the other owners in its tree (U2c); absent: no owns warnings. */
   owns?: (threadId: string) => NodeOwns | undefined;
 }): Extension {
@@ -149,6 +153,7 @@ export function createBuildExtension({
         checks,
         ...(gateProgress === undefined ? {} : { gateProgress }),
         ...(review === undefined ? {} : { review }),
+        ...(digest === undefined ? {} : { digest }),
       }),
       createRunCheckTool(checks),
       createRecordDecisionTool(),

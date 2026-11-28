@@ -11,6 +11,7 @@
  *
  * Both writes use request ids derived from the tool call, so a replayed call posts nothing twice.
  */
+import { type TakeDigest, withDigest } from "@/features/journal/digest";
 import type { Context } from "@earendil-works/chord/context";
 import type { SubmissionDraft, ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { AskUserArgs } from "@pi-canopy/shared/threads/ask-user";
@@ -61,9 +62,12 @@ function live(thread: ProjectedThread | undefined): ProjectedThread | undefined 
 export function createEscalation({
   projection,
   context,
+  digest,
 }: {
   projection: Pick<ThreadProjection, "thread" | "status">;
   context: Context;
+  /** Tree workflow C3: the child's journal digest, at the tail of the answer. Absent: none. */
+  digest?: TakeDigest;
 }): { routeQuestion: QuestionRoute; answerChild: AnswerChildHandler } {
   /** The node's parent when the node sits below a HEAD-led feature root. */
   function headLedParent(node: ProjectedThread): ProjectedThread | undefined {
@@ -115,10 +119,11 @@ export function createEscalation({
       }
       const conversation = await api.conversation(child.conversationId, context);
       if (conversation === undefined) return { ok: false, message: "No such thread" };
+      const text = (await digest?.(childId)) ?? "";
       await api.commit(async (tx) => {
         await conversation.submit(tx, {
           type: "input",
-          content: `[Answer from your parent "${parent.doc.title}"]\n\n${answer}`,
+          content: withDigest(`[Answer from your parent "${parent.doc.title}"]\n\n${answer}`, text),
           requestId: `${PARENT_ANSWER_REQUEST_PREFIX}${childId}:${callId}`,
           entry: {
             kind: PARENT_ANSWER_ENTRY_KIND,

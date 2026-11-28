@@ -34,10 +34,10 @@ import {
   rollUpInTx,
   startCompletionInTx,
 } from "./lifecycle";
-import { JournalEntrySchema } from "@pi-canopy/shared/journal/journal";
 import type { Note } from "@pi-canopy/shared/journal/journal";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { JournalEntries, journalKey } from "@/features/journal/journal-store";
+import type { TakeDigest } from "@/features/journal/digest";
+import { readNote } from "@/features/journal/journal-store";
 import type { RollUpHandler } from "./roll-up-tool";
 import { rollUpChildren, rollUpReady } from "./roll-up/server-roll-up";
 import { serverRollUpText } from "./roll-up/roll-up-writer";
@@ -117,6 +117,7 @@ export function createLifecycleService({
   writeSummaryTool,
   rollUpTool,
   areaReview,
+  digest,
   now = Date.now,
 }: {
   harness: Harness;
@@ -129,6 +130,8 @@ export function createLifecycleService({
     readonly reviewer: () => ReviewArea | undefined;
     readonly judge: () => ReopenChildHandler;
   };
+  /** C3: the journal digest at the tail of a completion prompt. Absent: no digest. */
+  digest?: TakeDigest;
   now?: () => number;
 }): LifecycleService {
   const known: Known = (id) => projection.thread(id);
@@ -269,8 +272,10 @@ export function createLifecycleService({
       if (thread === undefined) return NO_THREAD;
       const branch = await harness.conversation(thread.conversationId, context);
       if (branch === undefined) return NO_THREAD;
+      const text = (await digest?.(threadId)) ?? "";
       return harness.commit(
-        (tx) => startCompletionInTx(tx, { branch, threadId, requestId, deps: deps() }),
+        (tx) =>
+          startCompletionInTx(tx, { branch, threadId, requestId, deps: deps(), digest: text }),
         context,
       );
     },
@@ -362,6 +367,10 @@ export function createLifecycleService({
       if (thread === undefined) return NO_THREAD;
       const branch = await harness.conversation(thread.conversationId, context);
       if (branch === undefined) return NO_THREAD;
+      // C3: only a node that will get the completion prompt takes its digest.
+      const { build } = thread.doc;
+      const due = build?.requestId !== undefined && build.autoCompletedFor !== build.requestId;
+      const text = due ? ((await digest?.(threadId)) ?? "") : "";
       return harness.commit(async (tx): Promise<LifecycleOutcome> => {
         const row = await tx.doc(ThreadDocs, threadId, thread.doc);
         const launch = row.build?.requestId;
@@ -377,6 +386,7 @@ export function createLifecycleService({
           threadId,
           requestId: `${AUTO_COMPLETE_REQUEST_PREFIX}${launch}`,
           deps: deps(),
+          digest: text,
         });
       }, context);
     },
@@ -406,14 +416,7 @@ export function createLifecycleService({
       const thread = liveThread(threadId);
       if (thread === undefined) return NO_THREAD;
       if (!rollUpReady(projection, threadId)) return { kind: "unchanged" };
-      const noteOf = async (row: ThreadDoc): Promise<Note | undefined> => {
-        if (row.noteId === undefined) return undefined;
-        const key = journalKey(row.rootId, row.noteId);
-        const entry = JournalEntrySchema.safeParse(
-          await harness.snapshot(JournalEntries, key, context),
-        );
-        return entry.success && entry.data.type === "note" ? entry.data.note : undefined;
-      };
+      const noteOf = (row: ThreadDoc): Promise<Note | undefined> => readNote(harness, row, context);
       const area = await reviewArea(threadId, noteOf);
       if (area.kind === "wait" || !rollUpReady(projection, threadId)) return { kind: "unchanged" };
       const children = await rollUpChildren(projection, threadId, noteOf);

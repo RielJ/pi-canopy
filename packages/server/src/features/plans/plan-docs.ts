@@ -41,7 +41,12 @@ export async function planBranchOf(
   if (input.thread.planId === undefined) return undefined;
   const stored = await read.snapshot(PlanDocs, input.thread.planId, context);
   const plan = PlanSchema.safeParse(stored?.plan);
-  if (!plan.success || plan.data.state !== "launched") return undefined;
-  const { threadIds } = plan.data.launched;
-  return plan.data.branches.find((branch) => threadIds[branch.key] === input.threadId);
+  return plan.success ? launchedBranch(plan.data, input.threadId) : undefined;
+}
+
+/** The branch of a launched `plan` that created `threadId`; undefined when none did. */
+export function launchedBranch(plan: Plan, threadId: string): PlanBranch | undefined {
+  if (plan.state !== "launched") return undefined;
+  const { threadIds } = plan.launched;
+  return plan.branches.find((branch) => threadIds[branch.key] === threadId);
 }
