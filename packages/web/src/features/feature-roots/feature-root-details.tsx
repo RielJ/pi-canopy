@@ -63,7 +63,51 @@ export function FeatureRootDetails({
         <DriverLink driverId={feature.of} />
       </div>
       <MergeStateBody feature={feature} actions={actions} />
+      <TreeHealthNotes feature={feature} />
     </div>
+  );
+}
+
+/**
+ * Tree workflow U4b: what tree upkeep found after a landing. A base conflict waits for tree done;
+ * a cross-tree conflict is a warning that blocks nothing.
+ */
+function TreeHealthNotes({ feature }: { feature: FeatureRootView }) {
+  const { baseConflict, crossTree = [] } = feature.health ?? {};
+  if (baseConflict === undefined && crossTree.length === 0) return null;
+  return (
+    <>
+      {baseConflict === undefined ? null : (
+        <>
+          <p>
+            {baseConflict.base} changed and no longer merges cleanly into this tree (
+            {fileCount(baseConflict.files.length)}). Tree done resolves it.
+          </p>
+          <FileList
+            label={`Files conflicting with ${baseConflict.base}`}
+            files={baseConflict.files}
+          />
+        </>
+      )}
+      {crossTree.map((other) => (
+        <CrossTreeNote key={other.otherRootId} rootId={other.otherRootId} files={other.files} />
+      ))}
+    </>
+  );
+}
+
+/** Another live tree whose branch conflicts with this one, linked by its title once known. */
+function CrossTreeNote({ rootId, files }: { rootId: string; files: readonly string[] }) {
+  const { data: threads } = useThreads(false);
+  const title = threads?.find((thread) => thread.id === rootId)?.title ?? "Another tree";
+  return (
+    <>
+      <p className="text-muted-foreground">
+        <span dir="auto">{title}</span> changes the same lines ({fileCount(files.length)}).
+        Whichever merges second resolves it.
+      </p>
+      <FileList label={`Files that conflict with ${title}`} files={files} />
+    </>
   );
 }
 

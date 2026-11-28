@@ -290,6 +290,7 @@ function featureRootView(
     ...(cleanup === undefined ? {} : { cleanup }),
     ...(doc.lead === undefined ? {} : { lead: doc.lead }),
     ...(doc.featureDone === undefined ? {} : { doneSummary: doc.featureDone.summary }),
+    ...(doc.treeHealth === undefined ? {} : { health: doc.treeHealth }),
     progress,
   };
 }

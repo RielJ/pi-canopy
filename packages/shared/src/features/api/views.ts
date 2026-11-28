@@ -22,6 +22,7 @@ import {
   FeatureMergeStateSchema,
 } from "../threads/thread-doc";
 import { TagSchema } from "../threads/tags";
+import { TreeHealthSchema } from "../threads/thread-doc";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({
@@ -100,6 +101,11 @@ export const FeatureRootViewSchema = z.object({
    * completed and none needs you (`featureMergeBlocker`).
    */
   progress: DriverProgressSchema,
+  /**
+   * Tree workflow U4b: a base merge that conflicts, and other trees whose branches conflict with
+   * this one. Absent: nothing found.
+   */
+  health: TreeHealthSchema.optional(),
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
 

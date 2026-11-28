@@ -73,6 +73,17 @@ export function seedFeatureRoots(state: MockData, now: number): void {
         base: "main",
         mergeState: "none",
         progress: ALL_DONE,
+        // Tree workflow U4b: main moved under it, and the search tree edits the same file.
+        health: {
+          baseConflict: { base: "main", files: ["packages/web/src/app/app.tsx"], at: 0 },
+          crossTree: [
+            {
+              otherRootId: "feat-search",
+              files: ["packages/web/src/features/graph/search.ts"],
+              at: 0,
+            },
+          ],
+        },
       },
     ],
     [

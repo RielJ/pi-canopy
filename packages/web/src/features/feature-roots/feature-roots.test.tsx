@@ -117,6 +117,27 @@ describe("feature root bar on the HEAD chat", () => {
     expect(bar.getByRole("button", { name: "Merge again" })).toBeEnabled();
   });
 
+  it("shows a base conflict and a conflicting tree from tree upkeep (U4b)", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.ready));
+    const bar = await strip();
+    expect(bar.getByText(/main changed and no longer merges cleanly/)).toBeInTheDocument();
+    expect(
+      within(bar.getByRole("list", { name: "Files conflicting with main" })).getByText(
+        "packages/web/src/app/app.tsx",
+      ),
+    ).toBeInTheDocument();
+    expect(await bar.findByText(/changes the same lines \(1 file\)/)).toBeInTheDocument();
+    expect(bar.getByText("packages/web/src/features/graph/search.ts")).toBeInTheDocument();
+  });
+
+  it("shows no tree upkeep notes when nothing was found", async () => {
+    open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
+    const bar = await strip();
+    await bar.findByText(/Merged into main/);
+    expect(bar.queryByText(/changes the same lines/)).not.toBeInTheDocument();
+    expect(bar.queryByText(/no longer merges cleanly/)).not.toBeInTheDocument();
+  });
+
   it("does not show on a root that is not a feature root", async () => {
     open(headPath("root-canopy"));
     await screen.findByRole("heading", { level: 1 });
