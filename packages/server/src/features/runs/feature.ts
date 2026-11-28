@@ -102,6 +102,7 @@ import { grantedDirs } from "./outside-reads/grants";
 import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
 import { nodeOwns, ownsViewOf } from "./owns-guard";
 import {
+  createModelCheapAnswer,
   createNodeMessaging,
   rosterOf,
   routeViewOf,
@@ -554,6 +555,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         asks,
         running: (threadId) => runTracker.runtime(threadId).run === "active",
         ...(options.threads.digest === undefined ? {} : { digest: options.threads.digest }),
+        cheapAnswer: createModelCheapAnswer(
+          models,
+          (threadId) => options.threads.settings(threadId)?.model ?? modelConfig.defaultModel,
+        ),
         context,
       });
       // Run state from the tracker; queue position, start failures and conflicts from the builds.

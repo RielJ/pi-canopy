@@ -28,6 +28,7 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import { NodeAskSignal } from "./ask-signal";
 import { type AskTracker, createAskTracker } from "./ask-tracker";
+import type { CheapAnswer } from "./cheap-answer";
 import { createMessaging, type Messaging, type NodeState } from "./messaging";
 import { createMessagingTools } from "./messaging-tools";
 import type { RouteNode, RouteView } from "./routing";
@@ -116,6 +117,7 @@ async function openTree(
   script: (request: CapturedRequest) => AssistantMessage,
   timeoutMs?: number,
   reopen?: Reopen,
+  cheapAnswer?: CheapAnswer,
 ): Promise<Tree> {
   const provider = createScriptedProvider();
   const registry = createRegistry();
@@ -167,6 +169,7 @@ async function openTree(
     conversationOf: (id) => conversations.get(id),
     buildRequestOf: () => undefined,
     signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
+    ...(cheapAnswer === undefined ? {} : { cheapAnswer }),
     context: ctx,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
@@ -395,5 +398,126 @@ describe("ask and reply between two nodes", () => {
     expect((await run.wait(ctx)).status).toBe("done");
     const answers = resultsOf(t.provider, "ask").map((text) => text.split("\n\n")[1]);
     expect(answers).toEqual(["from docs", "from docs", "from docs", "from parent"]);
+  }, 20_000);
+});
+
+describe("the cheap pass (C5b)", () => {
+  /** The child asks `to` once; whoever sees an ask replies "From the node." */
+  function askOnce(to: () => string, question: string, escalate?: boolean) {
+    return (request: CapturedRequest) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role === "user" && text === "start") {
+        const args = { to: to(), kind: "code", question, ...(escalate ? { escalate } : {}) };
+        return callTools(toolCall("ask", args, "ask-1"));
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      if (message?.role === "user" && askId !== undefined) {
+        return callTools(toolCall("reply", { askId, answer: "From the node." }, "reply-1"));
+      }
+      return answer("ok");
+    };
+  }
+
+  async function recordDecision(t: Tree) {
+    await t.journal.append({
+      id: "d/docs/1",
+      rootId: String(t.parent.id),
+      nodeId: String(t.sibling.id),
+      at: 1,
+      type: "decision",
+      decision: "Sessions expire after 30 minutes idle",
+      reason: "matches the auth token lifetime",
+    });
+  }
+
+  it("answers from the recipient's records without waking it", async () => {
+    let docs = "";
+    const cheap = vi.fn<CheapAnswer>(async () => ({
+      kind: "answer",
+      text: "After 30 minutes idle.",
+      source: "d/docs/1",
+    }));
+    const t = await openTree(
+      askOnce(() => docs, "When do sessions expire?"),
+      undefined,
+      undefined,
+      cheap,
+    );
+    tree = t;
+    docs = String(t.sibling.id);
+    await recordDecision(t);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(cheap).toHaveBeenCalledTimes(1);
+    expect(cheap.mock.calls[0]?.[0].records.map((r) => r.id)).toEqual(["d/docs/1"]);
+    expect(resultsOf(t.provider, "ask")[0]).toContain("After 30 minutes idle.");
+    expect(resultsOf(t.provider, "ask")[0]).toContain("was not woken");
+    // Docs got no turn: the parent's first turn and Tokens' two requests only.
+    expect(t.provider.requests).toHaveLength(3);
+    const answers = await t.journal.query({ rootId: String(t.parent.id), types: ["answer"] });
+    expect(answers.map((e) => e.type === "answer" && [e.nodeId, e.source])).toEqual([
+      [docs, "d/docs/1"],
+    ]);
+    expect(t.asks.all()).toEqual([]);
+  }, 20_000);
+
+  it("makes no model call when no record matches, and the node answers", async () => {
+    const cheap = vi.fn<CheapAnswer>(async () => ({ kind: "unknown" }));
+    const t = await openTree(
+      askOnce(() => "parent", "Which color is the login button?"),
+      undefined,
+      undefined,
+      cheap,
+    );
+    tree = t;
+    await recordDecision(t);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(cheap).not.toHaveBeenCalled();
+    expect(resultsOf(t.provider, "ask")[0]).toContain("From the node.");
+  }, 20_000);
+
+  it("skips the search and the model on escalate: true", async () => {
+    let docs = "";
+    const cheap = vi.fn<CheapAnswer>(async () => ({
+      kind: "answer",
+      text: "After 30 minutes idle.",
+      source: "d/docs/1",
+    }));
+    const t = await openTree(
+      askOnce(() => docs, "When do sessions expire? The note did not say for refresh.", true),
+      undefined,
+      undefined,
+      cheap,
+    );
+    tree = t;
+    docs = String(t.sibling.id);
+    await recordDecision(t);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(cheap).not.toHaveBeenCalled();
+    expect(resultsOf(t.provider, "ask")[0]).toContain("From the node.");
+  }, 20_000);
+
+  it("tries a Done recipient's records first, then sends the ask to its parent", async () => {
+    let docs = "";
+    const cheap = vi.fn<CheapAnswer>(async () => ({ kind: "unknown" }));
+    const t = await openTree(
+      askOnce(() => docs, "When do sessions expire?"),
+      undefined,
+      undefined,
+      cheap,
+    );
+    tree = t;
+    docs = String(t.sibling.id);
+    t.states.set(docs, "done");
+    await recordDecision(t);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(cheap).toHaveBeenCalledTimes(1);
+    expect(resultsOf(t.provider, "ask")[0]).toBe(
+      '[Answer from "Theme" (thread:1)]\n\nFrom the node.',
+    );
   }, 20_000);
 });

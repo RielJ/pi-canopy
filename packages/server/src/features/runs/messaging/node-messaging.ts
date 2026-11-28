@@ -4,9 +4,18 @@
  * `journal/messaging/`; this file only answers their questions about threads.
  */
 import type { Context } from "@earendil-works/chord/context";
+import type { Models } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
+import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
+import { askReviewer } from "@/features/checks/manual-review";
 import type { AskTracker } from "@/features/journal/messaging/ask-tracker";
 import { NodeAskSignal } from "@/features/journal/messaging/ask-signal";
+import {
+  type CheapAnswer,
+  CHEAP_SYSTEM_PROMPT,
+  cheapAnswerPrompt,
+  parseCheapReply,
+} from "@/features/journal/messaging/cheap-answer";
 import {
   createMessaging,
   type Messaging,
@@ -83,6 +92,7 @@ export function createNodeMessaging(input: {
   /** Whether the thread's run is active now. */
   readonly running: (threadId: string) => boolean;
   readonly digest?: TakeDigest;
+  readonly cheapAnswer?: CheapAnswer;
   readonly context: Context;
   readonly timeoutMs?: number;
 }): Messaging {
@@ -102,9 +112,26 @@ export function createNodeMessaging(input: {
     buildRequestOf: (threadId) => projection.thread(threadId)?.doc.build?.requestId,
     signal: (task, key, value) => input.harness.signal(task, NodeAskSignal, key, value, context),
     ...(input.digest === undefined ? {} : { digest: input.digest }),
+    ...(input.cheapAnswer === undefined ? {} : { cheapAnswer: input.cheapAnswer }),
     context,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
+}
+
+/**
+ * The production {@link CheapAnswer}: one call with no tools and no history on the recipient's
+ * model, as K8a's reviewer does. There is no small-model setting yet.
+ */
+export function createModelCheapAnswer(
+  models: Pick<Models, "getModel" | "completeSimple">,
+  modelOf: (threadId: string) => ModelRef | undefined,
+): CheapAnswer {
+  return async (input) => {
+    const ref = modelOf(input.threadId);
+    if (ref === undefined) return { kind: "unknown" };
+    const reply = await askReviewer(models, ref, CHEAP_SYSTEM_PROMPT, cheapAnswerPrompt(input));
+    return parseCheapReply(reply, input.records);
+  };
 }
 
 /**

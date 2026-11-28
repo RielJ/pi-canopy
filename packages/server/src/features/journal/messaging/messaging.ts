@@ -40,6 +40,7 @@ import {
   type MessageTarget,
   type UserAskDetails,
 } from "@pi-canopy/shared/journal/messaging";
+import { entryText } from "@pi-canopy/shared/journal/recall";
 import {
   CHILD_QUESTION_ENTRY_KIND,
   NODE_MESSAGE_ENTRY_KIND,
@@ -56,6 +57,14 @@ import {
   OpenAskKeySchema,
 } from "./ask-signal";
 import type { AskTracker, OpenAsk } from "./ask-tracker";
+import {
+  type CheapAnswer,
+  type CheapMemo,
+  CheapMemoSchema,
+  type CheapVerdict,
+  RECORD_TYPES,
+  searchRecords,
+} from "./cheap-answer";
 import { asksBack, cycleWith, resolveTarget, type RouteView, userOnlyReason } from "./routing";
 
 /** Request-id prefix of a question posted on a node (tree metrics read it as a `question` turn). */
@@ -88,6 +97,8 @@ export type MessagingDeps = {
     value: { kind: "answer" | "cancelled"; from: string; text: string },
   ) => Promise<SignalResult>;
   readonly digest?: TakeDigest;
+  /** The cheap pass's model call (C5b). Absent: asks between nodes skip the model step. */
+  readonly cheapAnswer?: CheapAnswer;
   readonly context: Context;
   readonly timeoutMs?: number;
 };
@@ -369,6 +380,48 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     return asks.waitFor(askId, REPLY_WAIT_MS);
   }
 
+  /**
+   * The cheap pass (C5b): a journal search over the recipient's records, then one model call only
+   * when the search found something. The verdict is memoized on the call, so a replay asks the
+   * model nothing. `undefined`: the question goes on to the recipient.
+   */
+  async function cheapPass(input: {
+    api: Api;
+    asker: string;
+    recipient: string;
+    question: string;
+  }): Promise<CheapVerdict> {
+    const { api, asker, recipient, question } = input;
+    const memoName = "canopy.ask.cheap";
+    const memoized = await api.memo<CheapMemo>(memoName, context);
+    if (memoized !== undefined) return CheapMemoSchema.parse(memoized);
+    const rootId = view.thread(asker)?.rootId;
+    const store = deps.journal();
+    if (deps.cheapAnswer === undefined || rootId === undefined || store === undefined) {
+      return { kind: "unknown" };
+    }
+    const entries = await store.query({ rootId, nodeIds: [recipient], types: [...RECORD_TYPES] });
+    const hits = searchRecords(
+      entries.filter((entry) => entry.nodeId === recipient),
+      question,
+    );
+    // No record could answer: no model call, and nothing to memoize (the search is cheap to rerun).
+    if (hits.length === 0) return { kind: "unknown" };
+    const records = hits.map((entry) => ({ id: entry.id, text: entryText(entry) }));
+    let verdict: CheapVerdict;
+    try {
+      verdict = await deps.cheapAnswer({
+        threadId: recipient,
+        recipientTitle: title(recipient),
+        question,
+        records,
+      });
+    } catch {
+      verdict = { kind: "unknown" };
+    }
+    return CheapMemoSchema.parse(await api.memo<CheapMemo>(memoName, verdict, context));
+  }
+
   return {
     async ask({ args, api }) {
       const asker = String(api.conversationId);
@@ -411,6 +464,42 @@ export function createMessaging(deps: MessagingDeps): Messaging {
             `Answer it first with reply({ askId: "${cycle.askId}", answer }).`,
         };
       }
+      const entry = questionEntry({
+        asker,
+        callId: api.callId,
+        askId,
+        kind: args.kind,
+        to: { kind: "node", nodeId: recipient },
+        question: args.question,
+        at,
+      });
+      if (args.escalate !== true) {
+        const cheap = await cheapPass({ api, asker, recipient, question: args.question });
+        if (cheap.kind === "answer") {
+          await api.commit(async (tx) => {
+            if (entry !== undefined) {
+              await appendJournalEntry(tx, entry);
+              await appendJournalEntry(tx, {
+                id: `a/${askId}/cheap`,
+                rootId: entry.rootId,
+                nodeId: recipient,
+                at,
+                type: "answer",
+                askId,
+                text: clip(cheap.text),
+                source: cheap.source,
+              });
+            }
+          }, context);
+          return {
+            kind: "answered",
+            text:
+              `[Answer from the records of ${ref(recipient)}, quoting ${cheap.source}; ${title(recipient)} was not woken]\n\n` +
+              `${cheap.text}\n\n` +
+              "If this is not enough, ask again with escalate: true and say what was missing.",
+          };
+        }
+      }
       let target: string | undefined = recipient;
       let note: string | undefined;
       if ((await asksInPair(asker, recipient)) >= ASKS_PER_PAIR) {
@@ -428,15 +517,6 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (target !== recipient && cycleWith(asks.all(), asker, target) !== undefined) {
         return toUser(askId, args.question, "every node that could answer is waiting");
       }
-      const entry = questionEntry({
-        asker,
-        callId: api.callId,
-        askId,
-        kind: args.kind,
-        to: { kind: "node", nodeId: recipient },
-        question: args.question,
-        at,
-      });
       const key: OpenAskKey = {
         askId,
         from: asker,
