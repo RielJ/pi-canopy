@@ -5,7 +5,8 @@
  * - Live: the commit observer sees each settled input whose `requestId` is the thread's latest
  *   build launch (`ThreadDoc.build.requestId`).
  * - Boot: every thread whose latest launch has no auto-complete mark is checked once, which covers
- *   a build that ended while the server was down.
+ *   a build that ended while the server was down. The check waits for the run state
+ *   (`runtimeReady`): before it loads, a node parked on a question reads idle and would be nudged.
  *
  * Tree workflow K2: a Build node whose launch settled without `finish` first gets one nudge
  * (`stop-nudge.ts`); the completion turn follows only when the nudge's run ends without it.
@@ -26,7 +27,7 @@ export function watchAutoComplete({
   enabled,
   log,
 }: {
-  harness: Harness;
+  harness: Pick<Harness, "observeCommits">;
   projection: ThreadProjection;
   lifecycle: Pick<LifecycleService, "autoComplete" | "stopNudge">;
   /** The thread's effective `autoComplete` setting. */
@@ -39,7 +40,7 @@ export function watchAutoComplete({
    */
   function check(threadId: string, requestId?: string): void {
     void (async () => {
-      await projection.ready();
+      await projection.runtimeReady();
       const doc = projection.thread(threadId)?.doc;
       // K1b: a node `finish` made Done needs no completion turn.
       if (doc?.lifecycle !== "active") return;

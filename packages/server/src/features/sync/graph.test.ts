@@ -38,6 +38,7 @@ function projectionOf(threads: readonly ProjectedThread[]): ThreadProjection {
     runtime: () => IDLE_RUNTIME,
     subscribe: () => () => undefined,
     setRuntimeSource: () => undefined,
+    runtimeReady: async () => undefined,
     forkGroups: () => [],
     forkGroup: () => undefined,
     runtimeChanged: () => undefined,

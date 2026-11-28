@@ -62,6 +62,7 @@ export function fakeProjection(
     runtime: () => IDLE_RUNTIME,
     subscribe: () => () => undefined,
     setRuntimeSource: () => undefined,
+    runtimeReady: async () => undefined,
     forkGroups: () => [],
     forkGroup: () => undefined,
     runtimeChanged: () => undefined,

@@ -103,8 +103,16 @@ export type ThreadProjection = {
   runtime(id: string): ThreadRuntime;
   /** Called synchronously after each change. Returns the unsubscribe function. */
   subscribe(listener: ProjectionListener): () => void;
-  /** Install the run-state source (M1.6). */
-  setRuntimeSource(source: ThreadRuntimeSource): void;
+  /**
+   * Install the run-state source (M1.6). `loaded` resolves once the source has read every thread's
+   * state; omitted, the source is complete as installed.
+   */
+  setRuntimeSource(source: ThreadRuntimeSource, loaded?: () => Promise<void>): void;
+  /**
+   * Resolves after `ready()`, once a runtime source is installed and loaded. Before that every
+   * thread reads {@link IDLE_RUNTIME}, so a decision about who waits on whom must wait for this.
+   */
+  runtimeReady(): Promise<void>;
   /** The thread's fork groups (`canopy.forks`) in creation order; empty when it has none. */
   forkGroups(threadId: string): readonly ForkGroup[];
   /** A fork group by id, with its parent. */
@@ -211,6 +219,10 @@ export function createThreadProjection({
   const forks = new Map<string, ForksDoc>();
   const listeners = new Set<ProjectionListener>();
   let runtimeOf: ThreadRuntimeSource = () => IDLE_RUNTIME;
+  let installRuntime: (loaded: Promise<void>) => void = () => undefined;
+  const runtimeLoaded = new Promise<void>((resolve) => {
+    installRuntime = resolve;
+  });
   let stopped = false;
 
   const graph: ThreadGraph = {
@@ -570,8 +582,13 @@ export function createThreadProjection({
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    setRuntimeSource(source) {
+    setRuntimeSource(source, loaded) {
       runtimeOf = source;
+      installRuntime(loaded?.() ?? Promise.resolve());
+    },
+    async runtimeReady() {
+      await started;
+      await runtimeLoaded;
     },
     forkGroups(threadId) {
       return forks.get(threadId)?.groups ?? [];

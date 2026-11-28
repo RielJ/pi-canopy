@@ -683,7 +683,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           behindDep: build.behindDep,
         };
       };
-      projection.setRuntimeSource(options.wrapRuntime?.(runtime) ?? runtime);
+      projection.setRuntimeSource(options.wrapRuntime?.(runtime) ?? runtime, async () => {
+        await Promise.all([runTracker.ready(), approvals.ready(), asks.ready()]);
+      });
       const messages: MessageService = createMessageService({
         harness,
         projection,
