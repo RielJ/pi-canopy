@@ -1,5 +1,11 @@
 import { createThreadSync } from "@/features/sync/thread-store";
-import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
+import {
+  assistantEntry,
+  assistantMessage,
+  threadView,
+  toolResultEntry,
+  userEntry,
+} from "@/mocks/thread-fixtures";
 import { describe, expect, it } from "vitest";
 import { openQuestionId } from "../ask-user/ask-user";
 import { jumpTargets, waitingLine } from "./jump-targets";
@@ -40,6 +46,36 @@ describe("jumpTargets", () => {
     const targets = jumpTargets(rows, openQuestionId(rows));
     expect(targets.question).toEqual({ row: 1, questions: ["Page size?", "HTTP or WebSocket?"] });
     expect(targets.failure).toBeUndefined();
+  });
+
+  it("finds an ask the server routed to the user", () => {
+    const rows = rowsOf([
+      userEntry(1, "go"),
+      assistantEntry(
+        2,
+        assistantMessage({
+          content: [
+            {
+              type: "toolCall",
+              id: "q",
+              name: "ask",
+              arguments: { to: "you", kind: "product", question: "Expose over Tailscale?" },
+            },
+          ],
+        }),
+      ),
+      toolResultEntry(3, {
+        toolCallId: "q",
+        toolName: "ask",
+        text: "Asked the user.",
+        details: { routedTo: "you", askId: "t1:q", question: "Expose over Tailscale?" },
+      }),
+    ]);
+    expect(openQuestionId(rows)).toBe("q");
+    expect(jumpTargets(rows, "q").question).toEqual({
+      row: 1,
+      questions: ["Expose over Tailscale?"],
+    });
   });
 
   it("has no question once the user answered", () => {

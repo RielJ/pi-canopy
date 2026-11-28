@@ -18,6 +18,7 @@ import {
 import { CheckIcon } from "lucide-react";
 import { createContext, use, useId, type ReactNode } from "react";
 import type { TranscriptRow } from "../transcript/transcript-model";
+import { userAskOf } from "../node-messages/node-message";
 import { AnswerForm } from "./answer-form";
 import { parseAnswers, type Answer } from "./ask-user-answers";
 import { QuestionCard, QuestionHead, QuestionText } from "./question-parts";
@@ -44,11 +45,17 @@ function answerText(row: TranscriptRow): string | undefined {
   return row.kind === "synthesis" || row.kind === "pulled" ? "" : undefined;
 }
 
-/** The `ask_user` call ids in an assistant row. */
+/**
+ * The ids of the calls in an assistant row that ask the user: `ask_user`, and an `ask` the server
+ * routed to the user (the tree's messaging tool, `userAskOf`). Both end the turn and wait on you.
+ */
 function askCallIds(row: TranscriptRow): string[] {
   if (row.kind !== "assistant") return [];
   return row.message.content.flatMap((part) =>
-    part.type === "toolCall" && isAskUserToolName(part.name) ? [part.id] : [],
+    part.type === "toolCall" &&
+    (isAskUserToolName(part.name) || userAskOf(part, row.results.get(part.id)) !== undefined)
+      ? [part.id]
+      : [],
   );
 }
 

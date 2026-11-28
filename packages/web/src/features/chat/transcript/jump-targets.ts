@@ -1,5 +1,6 @@
-import { AskUserArgsSchema } from "@pi-canopy/shared/threads/ask-user";
-import type { TranscriptRow } from "./transcript-model";
+import { AskUserArgsSchema, type AskUserArgs } from "@pi-canopy/shared/threads/ask-user";
+import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
+import { userAskOf } from "../node-messages/node-message";
 
 /** The open `ask_user` call: the row it sits in and what it asks. */
 export type OpenQuestion = {
@@ -17,12 +18,20 @@ export type JumpTargets = {
 
 export const NO_JUMP_TARGETS: JumpTargets = { question: undefined, failure: undefined };
 
-function askedQuestions(args: unknown): readonly string[] {
-  const parsed = AskUserArgsSchema.safeParse(args);
-  if (!parsed.success) return [];
-  return "question" in parsed.data
-    ? [parsed.data.question]
-    : parsed.data.questions.map((question) => question.question);
+/** What a call asks the user: an `ask_user` call's questions, or an `ask` routed to the user. */
+function askedQuestions(
+  call: ToolCallPart,
+  result: ToolResultMessage | undefined,
+): readonly string[] {
+  const routed = userAskOf(call, result);
+  let asked: AskUserArgs;
+  if (routed !== undefined) asked = routed;
+  else {
+    const parsed = AskUserArgsSchema.safeParse(call.arguments);
+    if (!parsed.success) return [];
+    asked = parsed.data;
+  }
+  return "question" in asked ? [asked.question] : asked.questions.map((each) => each.question);
 }
 
 /** The row holding the open question `openId` (from `openQuestionId`), and the newest failure. */
@@ -39,7 +48,7 @@ export function jumpTargets(
     if (openId === undefined) return;
     const call = row.message.content.find((part) => part.type === "toolCall" && part.id === openId);
     if (call?.type !== "toolCall") return;
-    const questions = askedQuestions(call.arguments);
+    const questions = askedQuestions(call, row.results.get(call.id));
     question = { row: index, questions: questions.length > 0 ? questions : ["A question for you"] };
   });
   return { question, failure };
