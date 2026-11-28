@@ -214,11 +214,139 @@ function checkArgs(
   return { ok: true, pathArgs, outside: { args: outside, optionsAt } };
 }
 
+/**
+ * `git branch` and `git worktree` also write, so only their listing forms are allowed, and by an
+ * allow-list of options rather than a deny-list: an abbreviation (`--del`) or a new write option
+ * still goes to the user.
+ */
+type ListingRules = {
+  /** Long option names (without `--`, before any `=`) that only list. Exact names only. */
+  readonly long: readonly string[];
+  /** Short option letters that only list. */
+  readonly short: string;
+  /** Options that switch to list mode, where positionals are patterns or commits, not names. */
+  readonly listMode: readonly string[];
+};
+
+const GIT_BRANCH_LISTING: ListingRules = {
+  long: [
+    "list",
+    "all",
+    "remotes",
+    "verbose",
+    "contains",
+    "no-contains",
+    "merged",
+    "no-merged",
+    "points-at",
+    "sort",
+    "format",
+    "show-current",
+    "column",
+    "no-column",
+    "color",
+    "no-color",
+    "ignore-case",
+    "abbrev",
+    "no-abbrev",
+    "omit-empty",
+  ],
+  short: "arvli",
+  // git-branch(1): each of these implies --list.
+  listMode: [
+    "--list",
+    "-l",
+    "--contains",
+    "--no-contains",
+    "--merged",
+    "--no-merged",
+    "--points-at",
+  ],
+};
+
+const WORKTREE_LIST_OPTIONS = ["--porcelain", "-v", "--verbose", "-z"] as const;
+
+function notListing(token: string, rules: ListingRules): string | undefined {
+  if (token.startsWith("--")) {
+    const name = token.slice(2).split("=", 1)[0] ?? "";
+    return rules.long.includes(name) ? undefined : `--${name}`;
+  }
+  const hit = Array.from(token.slice(1)).find((letter) => !rules.short.includes(letter));
+  return hit === undefined ? undefined : `-${hit}`;
+}
+
+/** `git branch …` when it only lists; otherwise why it needs approval. */
+function checkGitBranch(rest: readonly string[]): ArgvDecision {
+  let optionsEnded = false;
+  let listMode = false;
+  const positionals: string[] = [];
+  for (const token of rest) {
+    if (!optionsEnded && token === "--") {
+      optionsEnded = true;
+      continue;
+    }
+    if (!optionsEnded && token.startsWith("-") && token !== "-") {
+      const denied = notListing(token, GIT_BRANCH_LISTING);
+      if (denied !== undefined) {
+        return { ok: false, reason: `Option ${denied} is not allowed (${token}).` };
+      }
+      const name = token.split("=", 1)[0] ?? token;
+      if (GIT_BRANCH_LISTING.listMode.includes(name)) listMode = true;
+      continue;
+    }
+    if (escapesLexically(token)) {
+      return {
+        ok: false,
+        reason: `Argument "${token}" is an absolute path or leaves the worktree.`,
+      };
+    }
+    positionals.push(token);
+  }
+  if (positionals.length > 0 && !listMode) {
+    return {
+      ok: false,
+      reason: "git branch <name> creates a branch. To list, pass --list <pattern>.",
+    };
+  }
+  return {
+    ok: true,
+    argv: ["git", "branch", ...rest],
+    exec: safeGitArgv("branch", rest),
+    pathArgs: [],
+    outside: NO_OUTSIDE,
+  };
+}
+
+/** `git worktree list [--porcelain|-v|-z]`; every other worktree command needs approval. */
+function checkGitWorktree(rest: readonly string[]): ArgvDecision {
+  const [action, ...options] = rest;
+  const listing =
+    action === "list" &&
+    options.every((token) => WORKTREE_LIST_OPTIONS.some((allowed) => allowed === token));
+  if (!listing) {
+    return {
+      ok: false,
+      reason: `only git worktree list [${WORKTREE_LIST_OPTIONS.join("|")}] runs without approval.`,
+    };
+  }
+  return {
+    ok: true,
+    argv: ["git", "worktree", ...rest],
+    exec: safeGitArgv("worktree", rest),
+    pathArgs: [],
+    outside: NO_OUTSIDE,
+  };
+}
+
+const GIT_LISTING_FORMS = "branch (listing), worktree list";
+
 function describeAllowlist(allowlist: RunAllowlist): string {
   const configured = allowlist.commands.map(
     (c) => `"${c.argv.join(" ")}"${c.extraArgs === "append" ? " [args]" : ""}`,
   );
-  return [`git ${GIT_SUBCOMMANDS.join("|")}`, "rg", ...configured].join(", ");
+  return [`git ${GIT_SUBCOMMANDS.join("|")}`, `git ${GIT_LISTING_FORMS}`, "rg", ...configured].join(
+    ", ",
+  );
 }
 
 export { describeAllowlist };
@@ -261,10 +389,12 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
         reason: `git options before the subcommand are not allowed (${subcommand}).`,
       };
     }
+    if (subcommand === "branch") return checkGitBranch(rest);
+    if (subcommand === "worktree") return checkGitWorktree(rest);
     if (!isGitSubcommand(subcommand)) {
       return {
         ok: false,
-        reason: `git ${subcommand} is not allowed. Allowed: git ${GIT_SUBCOMMANDS.join(", ")}.`,
+        reason: `git ${subcommand} is not allowed. Allowed: git ${GIT_SUBCOMMANDS.join(", ")}, ${GIT_LISTING_FORMS}.`,
       };
     }
     const extra = GIT_EXTRA[subcommand];

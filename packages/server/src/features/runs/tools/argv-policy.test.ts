@@ -33,6 +33,14 @@ describe("checkRunArgv", () => {
     [["npm", "test", "--"]],
     [["npm", "test", "--", "src/a.test.ts"]],
     [["npm", "run", "typecheck"]],
+    [["git", "worktree", "list"]],
+    [["git", "worktree", "list", "--porcelain"]],
+    [["git", "branch"]],
+    [["git", "branch", "-avv"]],
+    [["git", "branch", "--show-current"]],
+    [["git", "branch", "--list", "pi-canopy/*"]],
+    [["git", "branch", "--contains", "abc123"]],
+    [["git", "branch", "--merged", "main", "--format=%(refname:short)"]],
   ])("allows %j", (argv) => {
     expect(checkRunArgv(argv, allowlist)).toMatchObject({ ok: true, argv });
   });
@@ -79,6 +87,20 @@ describe("checkRunArgv", () => {
     [["npm", "run", "typecheck", "--", "--watch"], "is not on the allowlist"],
     [["npm", "test", "--", "../../etc/passwd"], "leaves the worktree"],
     [["npm", "install"], "is not on the allowlist"],
+    // Only the listing forms of `git branch` and `git worktree` run without approval.
+    [["git", "branch", "new-branch"], "git branch <name> creates a branch"],
+    [["git", "branch", "-d", "x"], "-d"],
+    [["git", "branch", "-D", "x"], "-D"],
+    [["git", "branch", "--del", "x"], "--del"],
+    [["git", "branch", "-m", "a", "b"], "-m"],
+    [["git", "branch", "-vd", "x"], "-d"],
+    [["git", "branch", "--list", "x", "--delete"], "--delete"],
+    [["git", "branch", "--set-upstream-to=origin/x"], "--set-upstream-to"],
+    [["git", "branch", "--list", "../x"], "leaves the worktree"],
+    [["git", "worktree", "add", "x"], "only git worktree list"],
+    [["git", "worktree", "remove", "x"], "only git worktree list"],
+    [["git", "worktree", "prune"], "only git worktree list"],
+    [["git", "worktree", "list", "extra"], "only git worktree list"],
     [[], "empty"],
   ])("rejects %j", (argv, message) => {
     expect(reason(argv)).toContain(message);
