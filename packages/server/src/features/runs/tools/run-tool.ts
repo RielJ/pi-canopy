@@ -1,6 +1,11 @@
 /**
- * `run({ argv })` for discuss threads (spec §8, §12.2): an allowlisted command, run without a shell
- * in the thread's scratch worktree, with a timeout, bounded output, and a scrubbed environment.
+ * `run({ argv })` for discuss threads (spec §8, §12.2): a command, run without a shell in the
+ * thread's scratch worktree, with a timeout, bounded output, and a scrubbed environment.
+ *
+ * An allowlisted command runs at once. Any other command waits for the user's approval
+ * (`@pi-canopy/shared/threads/approval`): {@link createRunApprovalHook} parks the call in
+ * `beforeTool`, and `execute` runs the argv as given once the approval is in the call's task.
+ * An empty argv or a NUL byte never runs.
  */
 import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -11,9 +16,13 @@ import {
   type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
+import { hook, type HookRegistration, ToolTask } from "@earendil-works/pi-durable";
 import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
+import { APPROVAL_DETAIL_MAX, type ApprovalRequest } from "@pi-canopy/shared/threads/approval";
 import { z } from "zod";
+import { approvalAnswer, approvalGate } from "../approvals/approval-gate";
 import {
+  type ArgvDecision,
   checkRunArgv,
   describeAllowlist,
   type OutsideArgs,
@@ -52,6 +61,8 @@ export type ResolveRunTarget = (input: {
   readonly context: Context;
 }) => Promise<{ readonly scratch: ScratchTarget; readonly allowlist: RunAllowlist } | undefined>;
 
+const NO_OUTSIDE_ARGS: OutsideArgs = { args: [], optionsAt: 0 };
+
 type Details = { readonly exitCode: number | null; readonly cwd: string };
 type Output = ToolExecutionResult<Details | OutsideReadRequestDetails>;
 
@@ -66,6 +77,52 @@ const RunArgs = z.strictObject({
 
 function fail(text: string): Output {
   return { output: [{ type: "text", text }], isError: true };
+}
+
+/** The argv as one line for the user: tokens with spaces or quotes are JSON-quoted. */
+function formatArgv(argv: readonly string[]): string {
+  return argv
+    .map((token) => (token === "" || /[\s"'\\]/.test(token) ? JSON.stringify(token) : token))
+    .join(" ")
+    .slice(0, APPROVAL_DETAIL_MAX);
+}
+
+/**
+ * The approval `argv` needs: undefined when the allowlist covers it, or when it may never run.
+ * `beforeTool` and `execute` both build it, so the gate and the tool read the same signal key.
+ */
+export function runApprovalRequest(input: {
+  readonly callId: string;
+  readonly argv: readonly string[];
+  readonly allowlist: RunAllowlist;
+}): ApprovalRequest | undefined {
+  const decision = checkRunArgv(input.argv, input.allowlist);
+  if (decision.ok || decision.hard === true) return undefined;
+  return {
+    callId: input.callId,
+    tool: "run",
+    reason: decision.reason,
+    detail: formatArgv(input.argv),
+  };
+}
+
+/** The `beforeTool` hook that parks a `run` call off the allowlist until the user answers. */
+export function createRunApprovalHook(resolveTarget: ResolveRunTarget): HookRegistration {
+  return hook(ToolTask, {
+    beforeTool: async (call, api, context) => {
+      if (call.name !== "run") return undefined;
+      const args = RunArgs.safeParse(call.arguments);
+      if (!args.success) return undefined; // `execute` reports the bad arguments.
+      const target = await resolveTarget({ conversationId: api.conversationId, context });
+      if (target === undefined) return undefined;
+      const request = runApprovalRequest({
+        callId: call.id,
+        argv: args.data.argv,
+        allowlist: target.allowlist,
+      });
+      return request === undefined ? undefined : approvalGate(api, request, context);
+    },
+  });
 }
 
 /** Reject arguments that name an existing file whose real path leaves the worktree (a symlink out). */
@@ -158,12 +215,13 @@ export function createRunTool(input: {
   return defineTool({
     name: "run",
     description:
-      "Run an allowlisted command in a scratch checkout of this thread's commit; edits there are " +
-      "not kept. Allowed: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and the " +
+      "Run a command in a scratch checkout of this thread's commit; edits there are not kept. " +
+      "Runs at once: git log|show|diff|status|blame|ls-files|rev-parse|grep, rg, and the " +
       "repository's root package.json scripts and justfile recipes named test, typecheck, lint, " +
       "check, ci, build or *:check (e.g. `pnpm test path/to/a.test.ts`, `just ci`). Package " +
-      "scripts take extra arguments; just recipes do not. argv runs without a shell. rg may also " +
-      "search absolute or ~/ folders the user allowed. " +
+      "scripts take extra arguments; just recipes do not. Any other command waits for the " +
+      "user's approval. argv runs without a shell. rg may also search absolute or ~/ folders " +
+      "the user allowed. " +
       `Output keeps the last ${limits.maxLines} lines; timeout ${limits.timeoutSeconds} s.`,
     parameters: toolParameters(RunArgs),
     // Not replayed: configured test and typecheck commands may be slow or touch state outside the
@@ -176,11 +234,27 @@ export function createRunTool(input: {
       if (!args.success) return fail(z.prettifyError(args.error));
       const target = await input.resolveTarget({ conversationId: api.conversationId, context });
       if (target === undefined) return fail("run is only available in discuss threads.");
-      const decision = checkRunArgv(args.data.argv, target.allowlist);
-      if (!decision.ok) {
-        return fail(
-          `${decision.reason}\nAllowed commands: ${describeAllowlist(target.allowlist)}.`,
-        );
+      const checked = checkRunArgv(args.data.argv, target.allowlist);
+      let decision: Extract<ArgvDecision, { ok: true }>;
+      if (checked.ok) {
+        decision = checked;
+      } else {
+        const request = runApprovalRequest({
+          callId: api.callId,
+          argv: args.data.argv,
+          allowlist: target.allowlist,
+        });
+        const approved =
+          request !== undefined && (await approvalAnswer(api, request, context)) === true;
+        const [program, ...rest] = args.data.argv;
+        if (!approved || program === undefined) {
+          return fail(
+            `${checked.reason}\nAllowed commands: ${describeAllowlist(target.allowlist)}.`,
+          );
+        }
+        // The user approved this exact argv: run it as given, with no path or outside rewrites.
+        const argv: readonly [string, ...string[]] = [program, ...rest];
+        decision = { ok: true, argv, exec: argv, pathArgs: [], outside: NO_OUTSIDE_ARGS };
       }
       const resolved = await resolveOutsideArgs({
         exec: decision.exec,

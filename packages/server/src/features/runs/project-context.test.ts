@@ -35,7 +35,17 @@ describe("threadCwd", () => {
       root: doc({ repo }),
       node: doc({ kind: "fork", parentId: "root", mode: "build", build }),
     };
-    expect(await threadCwd("node", lookupOf(docs))).toBe("/worktrees/node");
+    expect(await threadCwd("node", lookupOf(docs), () => Promise.resolve(true))).toBe(
+      "/worktrees/node",
+    );
+  });
+
+  it("is the root's repository once a Done build's worktree was removed", async () => {
+    const docs = {
+      root: doc({ repo }),
+      node: doc({ kind: "fork", parentId: "root", mode: "build", build }),
+    };
+    expect(await threadCwd("node", lookupOf(docs), () => Promise.resolve(false))).toBe("/repo");
   });
 
   it("is the root's repository for a discuss thread, however deep", async () => {

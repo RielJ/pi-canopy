@@ -190,6 +190,9 @@ function launchReply(planId: string): AssistantMessage {
 /** A HEAD-led settle input names each branch's thread id after its title. */
 const HEAD_LED_SETTLE = /^\[Fork settled\][\s\S]*^### .+ \(id [^)]+\): /m;
 
+/** The HEAD's input when the last open node of its tree sat below another node (FR-L6). */
+const TREE_DONE_HEADER = "[Tree done]";
+
 /** The HEAD's judgment: every part passes, so it marks the feature done. */
 function markDoneReply(): AssistantMessage {
   const call = fauxToolCall(MARK_FEATURE_DONE_TOOL_NAME, { summary: FAUX_FEATURE_SUMMARY });
@@ -222,7 +225,7 @@ function echoReply(queue: (next: FauxResponseFactory) => void): FauxResponseFact
     if (newest.startsWith(SIDE_QUEST_BRIEF_HEADER)) return briefReply(newest);
     if (newest.startsWith(SPLIT_HEADER)) return splitReply();
     if (newest.includes(FAUX_PLAN)) return planReply();
-    if (HEAD_LED_SETTLE.test(newest)) return markDoneReply();
+    if (HEAD_LED_SETTLE.test(newest) || newest.startsWith(TREE_DONE_HEADER)) return markDoneReply();
     const planId = isClearApproval(newest) ? unlaunchedPlan(context.messages) : undefined;
     if (planId !== undefined) return launchReply(planId);
     const { text, images } = newestUser(context.messages);

@@ -17,6 +17,7 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature } from "@/features/threads/feature";
 import { createTestRepo } from "@/features/threads/testing";
 import { createProjectsFeature } from "./feature";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
 let dir: string;
 let server: CanopyServer;
@@ -180,11 +181,7 @@ describe("GET /projects/:id/branches", () => {
       execFileSync("git", ["commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", message], {
         cwd: repo.path,
         env: {
-          ...process.env,
-          GIT_AUTHOR_NAME: "t",
-          GIT_AUTHOR_EMAIL: "t@example.com",
-          GIT_COMMITTER_NAME: "t",
-          GIT_COMMITTER_EMAIL: "t@example.com",
+          ...TEST_GIT_ENV,
           GIT_COMMITTER_DATE: date,
           GIT_AUTHOR_DATE: date,
         },

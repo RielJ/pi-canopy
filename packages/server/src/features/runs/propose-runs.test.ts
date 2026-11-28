@@ -98,6 +98,16 @@ describe("propose_threads (FR-15)", () => {
           parent: { kind: "branch", key: "schema" },
           tags: ["API Work"],
           owns: ["server/api"],
+          accept: ["pnpm test"],
+        },
+        // A discuss node groups two or more nodes (K3).
+        {
+          title: "Wire UI",
+          brief: "Add the form",
+          mode: "build",
+          parent: { kind: "branch", key: "schema" },
+          owns: ["web/form"],
+          accept: ["pnpm test"],
         },
       ],
     });
@@ -121,7 +131,9 @@ describe("propose_threads (FR-15)", () => {
           dependsOn: [],
           tags: ["api-work"],
           owns: ["server/api"],
+          accept: ["pnpm test"],
         },
+        { key: "b3", title: "Wire UI", parent: { kind: "branch", key: "schema" } },
       ],
     });
     expect(toolResultTexts(provider.requests[1]!)[0]).toBe(proposeThreadsResultText(plans[0]!.id));
@@ -166,6 +178,7 @@ describe("propose_threads (FR-15)", () => {
               brief: "u",
               mode: "build",
               owns: ["under"],
+              accept: ["pnpm test"],
               parent: { kind: "thread", threadId: existingId },
             },
           ],

@@ -1,0 +1,68 @@
+import { inProject, renderApp } from "@/app/render-app";
+import { sampleData } from "@/mocks/fixtures";
+import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+const THREAD = "t-auth";
+
+const PUSH: PendingApproval = {
+  taskId: 7,
+  callId: "c7",
+  tool: "bash",
+  reason: "It changes a git remote.",
+  detail: "git remote add up https://example.com/repo.git",
+};
+
+function open(approvals: PendingApproval[]) {
+  const data = sampleData(Date.now());
+  const app = renderApp({
+    path: inProject(`/r/root-canopy/t/${THREAD}`),
+    api: { signedIn: true, ...data, approvals: { [THREAD]: approvals } },
+  });
+  server = app.server;
+  return app;
+}
+
+async function card() {
+  return within(await screen.findByRole("region", { name: /Allow bash\?/ }));
+}
+
+describe("a tool call waiting for approval", () => {
+  it("shows the reason and the command, with Approve and Deny", async () => {
+    open([PUSH]);
+    const pending = await card();
+    expect(pending.getByText(/It changes a git remote\./)).toBeInTheDocument();
+    expect(pending.getByText(PUSH.detail ?? "")).toBeInTheDocument();
+    expect(pending.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(pending.getByRole("button", { name: "Deny" })).toBeEnabled();
+  });
+
+  it("Deny posts the task id, and the card leaves once the call stops waiting", async () => {
+    const app = open([PUSH]);
+    const pending = await card();
+    await userEvent.click(pending.getByRole("button", { name: "Deny" }));
+    await waitFor(() =>
+      expect(app.mock.state.approvalCalls).toEqual([
+        expect.objectContaining({ threadId: THREAD, taskId: 7, approve: false }),
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: /Allow bash\?/ })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows nothing when no call waits", async () => {
+    open([]);
+    await screen.findByRole("heading", { name: /Cookie sessions/ });
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  });
+});

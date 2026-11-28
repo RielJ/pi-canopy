@@ -7,7 +7,7 @@ import { lstat, mkdir, readlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prepareDependencies, type RunInstall } from "./scratch-deps";
+import { dependencyNotice, prepareDependencies, type RunInstall } from "./scratch-deps";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 
 let dir: string;
@@ -112,5 +112,47 @@ describe("prepareDependencies", () => {
     const install = recorder(0);
     expect(await prepare(install.run)).toEqual({ kind: "none" });
     expect(install.calls).toEqual([]);
+  });
+});
+
+describe("prepareDependencies for a build worktree (no link)", () => {
+  // A build agent writes: `pnpm add` through a linked node_modules would change the user's checkout.
+  const installOnly = (run: RunInstall) =>
+    prepareDependencies({
+      checkout: checkout.path,
+      worktree,
+      context: BACKGROUND_CONTEXT,
+      run,
+      link: false,
+    });
+
+  it("reports a failed install and leaves no node_modules behind", async () => {
+    await setUp({ "package.json": "{}", "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" }, ["."]);
+    expect(await installOnly(recorder(1).run)).toEqual({
+      kind: "failed",
+      reason: "pnpm install --offline failed: ERR_PNPM_NO_OFFLINE_TARBALL",
+    });
+    await expect(lstat(join(worktree, "node_modules"))).rejects.toThrow("ENOENT");
+  });
+
+  it("reports a missing lockfile without linking", async () => {
+    await setUp({ "package.json": "{}" }, ["."]);
+    expect(await installOnly(recorder(0).run)).toEqual({ kind: "failed", reason: "no lockfile" });
+    await expect(lstat(join(worktree, "node_modules"))).rejects.toThrow("ENOENT");
+  });
+
+  it("still installs offline", async () => {
+    await setUp({ "package.json": "{}", "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" }, ["."]);
+    expect(await installOnly(recorder(0).run)).toEqual({ kind: "installed", manager: "pnpm" });
+  });
+});
+
+describe("dependencyNotice", () => {
+  it("tells a build agent to install when the offline install failed", () => {
+    expect(
+      dependencyNotice({ kind: "failed", reason: "no lockfile" }, "build worktree created"),
+    ).toBe(
+      "[build worktree created; dependencies not installed (no lockfile). Install them before running the repo's scripts.]",
+    );
   });
 });

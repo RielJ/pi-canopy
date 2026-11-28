@@ -128,9 +128,10 @@ const REPLY_LINE =
 
 /** What the discuss `run` tool runs, and that checks are for verifying work in place. */
 const RUN_LINE =
-  "run executes git, rg and the repository's check scripts (test, typecheck, lint, ci) in a " +
-  "scratch checkout of that commit; verify work with them yourself instead of proposing a thread " +
-  "to do it. Tools from enabled pi extensions run in the same checkout.";
+  "run executes commands in a scratch checkout of that commit. git reads, rg and the repository's " +
+  "check scripts (test, typecheck, lint, ci) run at once; other commands wait for the user's " +
+  "approval. Verify work with the check scripts yourself instead of proposing a thread to do it. " +
+  "Tools from enabled pi extensions run in the same checkout.";
 
 /** What a non-build thread's discuss tools see. */
 function discussWhere(thread: ContextThread, root: ContextThread): string {
@@ -155,9 +156,9 @@ function modeLine(input: {
         : `the build worktree ${build.worktree} (branch ${build.branch}, started from ${build.startSha})`;
     return (
       `Mode: build. read, write, edit and bash work in ${where}, the working directory. ` +
-      "Commit on the build branch as you go, with descriptive messages. Never push, never add or " +
-      "change remotes, and never check out, reset or move another branch; writes outside the " +
-      "worktree are refused. Run the tests that cover your change, plus typecheck and lint for " +
+      "Commit on the build branch as you go, with descriptive messages. Never push. Changing " +
+      "remotes, moving another branch and writing outside the worktree wait for the user's " +
+      "approval; if they deny it, continue another way. Run the tests that cover your change, plus typecheck and lint for " +
       "the files you touched. Never rerun passing tests to look for flakiness; run the whole " +
       "suite only when asked."
     );
@@ -277,6 +278,10 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
     lines.push(
       "When a Build child under you finishes, judge it against the acceptance bar; if it falls " +
         "short, call reopen_child with a tag and the feedback it needs.",
+    );
+    lines.push(
+      "When the plan below you changes, edit it: list_nodes, then remove_node, move_node or " +
+        "update_node. Remove drops a node's whole subtree; move a child out first to keep it.",
     );
   }
   if (depth === 0) {

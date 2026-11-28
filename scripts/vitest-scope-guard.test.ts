@@ -44,14 +44,8 @@ describe("scopeVerdict", () => {
     expect(verdict.message).toContain('request_test({"test": "just ci"})');
   });
 
-  it("blocks a build thread above the limit, without request_test, which it doesn't have", () => {
-    expect(scopeVerdict({ caller: "build", files: SUBAGENT_FILE_LIMIT })).toEqual({ kind: "run" });
-    const verdict = scopeVerdict({ caller: "build", files: over });
-    expect(verdict.kind).toBe("block");
-    if (verdict.kind !== "block") return;
-    expect(verdict.message).toContain("a pi-canopy build thread may run at most");
-    expect(verdict.message).toContain("vitest related --run");
-    expect(verdict.message).not.toContain("request_test");
+  it("lets a build thread run the full suite, since it has no coordinator to ask", () => {
+    expect(scopeVerdict({ caller: "build", files: over }).kind).toBe("note");
   });
 
   it("never blocks the coordinator, and says nothing", () => {

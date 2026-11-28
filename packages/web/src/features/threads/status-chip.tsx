@@ -20,6 +20,7 @@ export function statusTone(status: ThreadStatus): StatusTone {
     case "discussing":
     case "splitting":
     case "completing":
+    case "checking":
       return "running";
     case "needs_you":
       return "attention";
@@ -31,7 +32,10 @@ export function statusTone(status: ThreadStatus): StatusTone {
     case "archived":
     case "dropped":
     case "queued":
+    case "checks_queued":
     case "waiting":
+    case "waiting_on_node":
+    case "waiting_on_parent":
     case "waiting_on_sibling":
     case "behind_dep":
     case "ready":

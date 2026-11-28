@@ -2,9 +2,9 @@
  * The build guardrails (spec §11.2, FR-26) as pure-ish checks the build extension's
  * `ToolHooks.beforeTool` hook runs before a coding tool executes:
  *
- * - `bash`: `checkBuildCommand` with the root's base branch (no push, no remotes, no worktree
- *   commands, no branch deletes, no checkout or reset of the base branch).
- * - `write` and `edit`: the target path must resolve inside the thread's worktree. The path is read
+ * - `bash`: `checkBuildCommand` with the root's base branch. A push is blocked; changing remotes or
+ *   worktrees, deleting a branch, or moving the base branch asks the user first.
+ * - `write` and `edit`: a target path outside the thread's worktree asks the user first. The path is read
  *   the way pi-durable's tools read it (`tools/path-utils.js`: a leading `@` dropped, Unicode spaces
  *   made plain; `env/node.js` `resolvePath`: `~` is the home directory, `file://` URLs are paths,
  *   others resolve against the cwd, which is the worktree). Symlinks are followed through the
@@ -21,6 +21,8 @@ const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 export type GuardDecision =
   | { readonly kind: "allowed" }
+  /** The call runs only after the user approves it (`approvals/approval-gate.ts`). */
+  | { readonly kind: "ask"; readonly reason: string }
   | { readonly kind: "blocked"; readonly reason: string };
 
 const ALLOWED: GuardDecision = { kind: "allowed" };
@@ -62,7 +64,7 @@ function inside(root: string, target: string): boolean {
   return rel !== "" && !rel.startsWith(`..${sep}`) && rel !== ".." && !isAbsolute(rel);
 }
 
-/** §11.2: write and edit stay inside the worktree. */
+/** §11.2: write and edit stay inside the worktree unless the user approves; never its `.git`. */
 export async function checkWritePath(input: {
   readonly worktree: string;
   readonly path: string;
@@ -72,8 +74,8 @@ export async function checkWritePath(input: {
   const real = await realTarget(target);
   if (!inside(root, real)) {
     return {
-      kind: "blocked",
-      reason: `Build runs may only write inside the worktree ${input.worktree}; "${input.path}" is outside it.`,
+      kind: "ask",
+      reason: `"${input.path}" is outside the worktree ${input.worktree}.`,
     };
   }
   const first = relative(root, real).split(sep)[0];
@@ -106,7 +108,8 @@ export async function checkBuildToolCall(input: {
   if (name === "bash") {
     const command = typeof args.command === "string" ? args.command : "";
     const check = checkBuildCommand(command, { baseBranch: target.baseBranch });
-    return check.kind === "allowed" ? ALLOWED : { kind: "blocked", reason: check.reason };
+    if (check.kind === "rejected") return { kind: "blocked", reason: check.reason };
+    return check;
   }
   const path = typeof args.path === "string" ? args.path : "";
   return checkWritePath({ worktree: target.worktree, path });

@@ -98,13 +98,13 @@ describe("run", () => {
   });
 
   it.each([
-    [["rm", "-rf", "x"], "is not allowed"],
+    [["rm", "-rf", "x"], "is not on the allowlist"],
     [["git", "push"], "git push is not allowed"],
     [["git", "-c", "core.sshCommand=touch pwned", "log"], "options before the subcommand"],
     [["git", "log", "--output=pwned.txt"], "--output"],
     [["rg", "--pre", "sh", "x"], "--pre"],
     [["rg", "root", "out"], "resolves outside the worktree"],
-    [["sh", "-c", "touch pwned"], "is not allowed"],
+    [["sh", "-c", "touch pwned"], "is not on the allowlist"],
   ])("rejects %j without running it", async (argv, message) => {
     const result = await tools.call("run", { argv });
     expect(result.isError).toBe(true);

@@ -48,11 +48,11 @@ export const SPLIT_THREADS_TOOL_NAME = "split_threads";
 /** The optional extension that holds `split_threads`; only splitter writers select it. */
 export const SPLITTER_EXTENSION = "canopy-splitter";
 
-const REQUEST_PREFIX = "canopy-split:";
+export const SPLIT_REQUEST_PREFIX = "canopy-split:";
 
 /** The writer's input request id for split request `requestId`. */
 function splitInputRequestId(requestId: string): string {
-  return `${REQUEST_PREFIX}${requestId}`;
+  return `${SPLIT_REQUEST_PREFIX}${requestId}`;
 }
 
 /** The input the splitter answers. The faux model (`app/faux-model.ts`) reacts to its header. */
@@ -416,9 +416,9 @@ export function watchSplits({
           advance(change.record.key);
         } else if (change.type === "submission") {
           const { requestId, status } = change.value;
-          if (requestId === undefined || !requestId.startsWith(REQUEST_PREFIX)) continue;
+          if (requestId === undefined || !requestId.startsWith(SPLIT_REQUEST_PREFIX)) continue;
           if (status !== "done" && status !== "unanswered") continue;
-          advance(requestId.slice(REQUEST_PREFIX.length));
+          advance(requestId.slice(SPLIT_REQUEST_PREFIX.length));
         }
       }
     },

@@ -13,6 +13,7 @@ import type { CommitSha } from "./git-tree";
 import { createDiscussTools } from "./discuss-tools";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./testing/temp-repo";
 import { openToolHarness, resultText, type ToolHarness } from "./testing/tool-harness";
+import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 
 let dir: string;
 let markers: string;
@@ -37,12 +38,7 @@ async function sprung(): Promise<string[]> {
 function plainGit(cwd: string, ...args: string[]): void {
   execFileSync("git", args, {
     cwd,
-    env: {
-      ...process.env,
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_PAGER: "cat",
-    },
+    env: { ...TEST_GIT_ENV, GIT_PAGER: "cat" },
     stdio: "ignore",
   });
 }

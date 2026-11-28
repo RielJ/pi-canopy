@@ -418,17 +418,23 @@ export async function recordBuildResult(input: {
 }
 
 export type RemoveWorktreeResult =
-  | { readonly kind: "ok"; readonly removed: boolean }
+  | { readonly kind: "ok"; readonly removed: true }
+  | { readonly kind: "ok"; readonly removed: false; readonly dirty?: true }
   | { readonly kind: "failed"; readonly message: string };
 
 /**
  * FR-26: `git worktree remove --force` for a registered worktree at `path`, then prune. The branch
  * stays. A path that is not a registered worktree of `repoPath` is left alone (`removed: false`),
  * so this never deletes a directory git does not own.
+ *
+ * `keepIfDirty` (a Done build's worktree): keep it, with `dirty: true`, while `git status` lists
+ * any change or untracked file, so work the agent did not commit is never lost. Ignored files
+ * (node_modules, build output) do not count.
  */
 export async function removeWorktree(input: {
   readonly repoPath: string;
   readonly path: string;
+  readonly keepIfDirty?: boolean;
   readonly context?: Context;
 }): Promise<RemoveWorktreeResult> {
   const git = gitIn(input.context ?? BACKGROUND_CONTEXT);
@@ -438,6 +444,13 @@ export async function removeWorktree(input: {
   if (!listed.some((worktree) => worktree.path === path)) {
     await git(input.repoPath, ["worktree", "prune"]);
     return { kind: "ok", removed: false };
+  }
+  if (input.keepIfDirty === true) {
+    const statusArgs = ["status", "--porcelain"];
+    const status = await git(path, statusArgs);
+    if (status.kind !== "ok")
+      return { kind: "failed", message: describeFailure(statusArgs, status) };
+    if (status.stdout.trim() !== "") return { kind: "ok", removed: false, dirty: true };
   }
   const args = ["worktree", "remove", "--force", path];
   const removed = await git(input.repoPath, args);

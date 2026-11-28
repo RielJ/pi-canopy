@@ -54,7 +54,7 @@ import {
   type ThreadGraph,
   type ThreadRuntime,
 } from "../lifecycle/derive-status";
-import { groupProgress, openGroup } from "../forks/fork-groups";
+import { descendantProgress, groupProgress, openGroup } from "../forks/fork-groups";
 import { ForksDocs, type StoredThreadDoc, StoredThreadDocSchema, ThreadDocs } from "../thread-docs";
 
 /** One thread as the projection holds it. Immutable: a change replaces the object. */
@@ -222,6 +222,12 @@ export function createThreadProjection({
         ? null
         : groupProgress(group, (branchId) => docs.get(branchId)?.doc);
     },
+    descendantProgress: (id) =>
+      descendantProgress(
+        id,
+        (parentId) => forks.get(parentId),
+        (branchId) => docs.get(branchId)?.doc,
+      ),
   };
 
   function emit(change: ProjectionChange): void {

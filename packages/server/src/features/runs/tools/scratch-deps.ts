@@ -7,6 +7,9 @@
  * 2. When that fails, or there is no lockfile, link the checkout's node_modules into the worktree
  *    for every folder with a tracked package.json. Commands then share the checkout's installed
  *    packages, which may be newer or older than the worktree's commit.
+ *
+ * A build worktree passes `link: false`: its agent writes, and `pnpm add` through a link would
+ * change the user's checkout. A failed install is reported instead, for the agent to install.
  */
 import { lstat, rm, stat, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -17,7 +20,8 @@ import { safeGitArgv } from "./git-safety";
 export type DependencyOutcome =
   | { readonly kind: "none" }
   | { readonly kind: "installed"; readonly manager: string }
-  | { readonly kind: "linked"; readonly count: number; readonly reason: string };
+  | { readonly kind: "linked"; readonly count: number; readonly reason: string }
+  | { readonly kind: "failed"; readonly reason: string };
 
 /** Runs one install command; injected by tests so they need no package manager or store. */
 export type RunInstall = (input: {
@@ -118,15 +122,22 @@ export async function prepareDependencies(input: {
   readonly worktree: string;
   readonly context: Context;
   readonly run?: RunInstall;
+  /** `false` for a build worktree: report a failed install instead of linking. Default `true`. */
+  readonly link?: boolean;
 }): Promise<DependencyOutcome> {
   const { checkout, worktree, context } = input;
   const dirs = await packageDirs(worktree, context);
   if (dirs.length === 0) return { kind: "none" };
-  const link = async (reason: string): Promise<DependencyOutcome> => ({
-    kind: "linked",
-    count: await linkFromCheckout({ checkout, worktree, dirs }),
-    reason,
-  });
+  const link = async (reason: string): Promise<DependencyOutcome> => {
+    if (input.link === false) {
+      // A failed install can leave a partial folder; the agent's own install starts clean.
+      for (const dir of dirs) {
+        await rm(join(worktree, dir, "node_modules"), { recursive: true, force: true });
+      }
+      return { kind: "failed", reason };
+    }
+    return { kind: "linked", count: await linkFromCheckout({ checkout, worktree, dirs }), reason };
+  };
 
   let installer: Installer | undefined;
   for (const candidate of INSTALLERS) {
@@ -163,6 +174,8 @@ export function dependencyNotice(
       return outcome.count === 0
         ? `[${lead}; no dependencies (${outcome.reason}, and the checkout has no node_modules)]`
         : `[${lead}; ${outcome.reason}, so node_modules is linked from the user's checkout and may not match this commit]`;
+    case "failed":
+      return `[${lead}; dependencies not installed (${outcome.reason}). Install them before running the repo's scripts.]`;
     default: {
       const _exhaustive: never = outcome;
       return String(_exhaustive);

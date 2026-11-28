@@ -13,6 +13,11 @@ const samples = [
   { kind: "dropped" },
   { kind: "done" },
   { kind: "completing" },
+  { kind: "checking" },
+  { kind: "checks_queued", since: 1_700_000_000_000 },
+  { kind: "waiting_on_node", nodeId: "n2", title: "Auth API" },
+  { kind: "waiting_on_parent" },
+  { kind: "waiting_on_parent", handedOverFrom: "Auth API" },
   { kind: "building" },
   { kind: "discussing" },
   { kind: "splitting" },
@@ -34,6 +39,10 @@ function kindOf(status: ThreadStatus): ThreadStatusKind {
     case "dropped":
     case "done":
     case "completing":
+    case "checking":
+    case "checks_queued":
+    case "waiting_on_node":
+    case "waiting_on_parent":
     case "building":
     case "discussing":
     case "splitting":
@@ -79,7 +88,7 @@ describe("ThreadStatusSchema", () => {
 
 describe("THREAD_STATUS_PRECEDENCE", () => {
   it("lists every kind exactly once", () => {
-    const kinds = samples.map((s) => s.kind);
+    const kinds = new Set(samples.map((s) => s.kind));
     expect([...THREAD_STATUS_PRECEDENCE].sort()).toEqual([...kinds].sort());
   });
 

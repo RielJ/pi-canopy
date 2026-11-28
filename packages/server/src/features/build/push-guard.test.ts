@@ -75,13 +75,12 @@ describe("checkBuildCommand", () => {
 
   it.each([
     ["git remote add up https://example.com/x.git", "remotes"],
-    ["git remote -v", "remotes"],
     ["git -C . remote set-url origin x", "remotes"],
     ["git worktree remove --force ../other", "worktrees"],
     ["git worktree add ../x", "worktrees"],
-    ["git branch -D pi-canopy/old-000001", "Deleting branches"],
-    ["git branch --delete feature", "Deleting branches"],
-    ["sh -c 'git branch -d x'", "Deleting branches"],
+    ["git branch -D pi-canopy/old-000001", "deletes a branch"],
+    ["git branch --delete feature", "deletes a branch"],
+    ["sh -c 'git branch -d x'", "deletes a branch"],
     ["git checkout main", '"main"'],
     ["git switch main", '"main"'],
     ["git checkout -B main", '"main"'],
@@ -89,10 +88,16 @@ describe("checkBuildCommand", () => {
     ["git reset --hard main", '"main"'],
     ["git branch -f main HEAD", '"main"'],
     ["git update-ref refs/heads/main HEAD", '"main"'],
-  ])("rejects the §11.2 guardrail %j", (command, reason) => {
+    ["git rebase main other-branch", '"main"'],
+  ])("asks the user about the §11.2 guardrail %j", (command, reason) => {
     const result = checkBuildCommand(command, { baseBranch: "main" });
-    expect(result.kind).toBe("rejected");
-    expect(result.kind === "rejected" ? result.reason : "").toContain(reason);
+    expect(result.kind).toBe("ask");
+    expect(result.kind === "ask" ? result.reason : "").toContain(reason);
+  });
+
+  it("rejects a command that pushes even when another part of it only asks", () => {
+    expect(checkBuildCommand("git remote add x y && git push x", {}).kind).toBe("rejected");
+    expect(checkBuildCommand("git push; git branch -D x", {}).kind).toBe("rejected");
   });
 
   it.each([
@@ -103,6 +108,13 @@ describe("checkBuildCommand", () => {
     "git diff main...HEAD",
     "git log main..HEAD",
     "git merge-base main HEAD",
+    "git remote -v",
+    "git remote get-url origin",
+    "git remote",
+    "git worktree list",
+    "git merge main",
+    "git rebase main",
+    "git checkout main -- src/a.ts",
   ])("allows %j with a base branch", (command) => {
     expect(checkBuildCommand(command, { baseBranch: "main" })).toEqual({ kind: "allowed" });
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PendingApprovalSchema } from "../threads/approval";
 import { ForkGroupStateSchema } from "../threads/fork-group";
 import {
   RepoSchema,
@@ -284,6 +285,8 @@ export const GraphNodeSchema = z.object({
   autoStart: z.boolean().optional(),
   /** Same as `ChatListItem.taskId` (tracker FR-G2). */
   taskId: z.string().min(1).optional(),
+  /** Tool calls waiting for the user's approval (`threads/approval.ts`). Absent when none waits. */
+  approvals: z.array(PendingApprovalSchema).min(1).optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 

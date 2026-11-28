@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   MAX_PROPOSED_THREADS,
+  MoveNodeArgsSchema,
+  RemoveNodeArgsSchema,
+  UpdateNodeArgsSchema,
   PROPOSE_THREADS_RESULT_TEXT,
   ProposePlanResultSchema,
   ProposeThreadsArgsSchema,
@@ -223,5 +226,31 @@ describe("write_summary schemas", () => {
       required: ["summary"],
       properties: { summary: { type: "string", minLength: 1 } },
     });
+  });
+});
+
+describe("tree-edit tool args", () => {
+  it("update_node needs at least one change", () => {
+    expect(UpdateNodeArgsSchema.safeParse({ threadId: "thread:ab12" }).success).toBe(false);
+    expect(UpdateNodeArgsSchema.safeParse({ threadId: "ab12", dependsOn: [] }).success).toBe(true);
+  });
+
+  it("trims refs and refuses blank ones", () => {
+    expect(MoveNodeArgsSchema.parse({ threadId: " ab12 ", parentId: "cd34" }).threadId).toBe(
+      "ab12",
+    );
+    expect(MoveNodeArgsSchema.safeParse({ threadId: " ", parentId: "cd34" }).success).toBe(false);
+  });
+
+  it("remove_node needs a reason and nothing else", () => {
+    expect(RemoveNodeArgsSchema.safeParse({ threadId: "ab12" }).success).toBe(false);
+    expect(
+      RemoveNodeArgsSchema.safeParse({ threadId: "ab12", reason: "x", cascade: true }).success,
+    ).toBe(false);
+  });
+
+  it("offers the model a JSON schema with the refs described", () => {
+    const schema = z.toJSONSchema(UpdateNodeArgsSchema, { io: "input" });
+    expect(JSON.stringify(schema)).toContain("thread:<id>");
   });
 });

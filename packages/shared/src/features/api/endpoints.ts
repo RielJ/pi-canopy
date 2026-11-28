@@ -45,6 +45,7 @@ import {
   UpdatePreviewSchema,
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
+import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -949,6 +950,18 @@ export const DecideOutsideReadRequestSchema = z.object({
 });
 export type DecideOutsideReadRequest = z.infer<typeof DecideOutsideReadRequestSchema>;
 
+/**
+ * POST /threads/:id/approvals: answer a tool call that waits for approval
+ * (`threads/approval.ts`). `taskId` names the parked call's tool task, from the thread view's
+ * `approvals`. A call that no longer waits (answered, aborted, or finished) is a 409.
+ */
+export const DecideApprovalRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  taskId: z.number().int().positive(),
+  approve: z.boolean(),
+});
+export type DecideApprovalRequest = z.infer<typeof DecideApprovalRequestSchema>;
+
 /** DELETE /threads/:id. `confirm` must equal the thread title. Hides the subtree (§12.1). */
 export const DeleteThreadRequestSchema = z.object({
   requestId: RequestIdSchema,
@@ -1265,6 +1278,14 @@ export const apiRoutes = {
     path: "/threads/:id/outside-reads",
     params: ThreadParamsSchema,
     body: DecideOutsideReadRequestSchema,
+    response: AckResponseSchema,
+  },
+  decideApproval: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/approvals",
+    params: ThreadParamsSchema,
+    body: DecideApprovalRequestSchema,
     response: AckResponseSchema,
   },
   deleteThread: {
@@ -1721,6 +1742,14 @@ export const apiRoutes = {
     params: TaskParamsSchema,
     body: TaskMutationRequestSchema,
     response: UndoFileTaskResponseSchema,
+  },
+  /** Tree workflow M1: per-tree turn, token and Needs-you metrics. */
+  treeMetrics: {
+    milestone: "later",
+    method: "GET",
+    path: "/roots/:id/metrics",
+    params: ThreadParamsSchema,
+    response: TreeMetricsSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

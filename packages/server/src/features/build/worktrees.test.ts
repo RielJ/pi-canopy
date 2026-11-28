@@ -345,6 +345,33 @@ describe("removeWorktree", () => {
     expect(repo.git("worktree", "list", "--porcelain")).not.toContain(path);
   });
 
+  it("with keepIfDirty, keeps a worktree that has uncommitted or untracked files", async () => {
+    const { path, branch } = location("14", "Keep dirty");
+    await ensureWorktree({ repoPath: repo.path, path, branch, base: "main", dependencies: [] });
+    await writeFile(join(path, "wip.txt"), "not committed");
+    expect(await removeWorktree({ repoPath: repo.path, path, keepIfDirty: true })).toEqual({
+      kind: "ok",
+      removed: false,
+      dirty: true,
+    });
+    expect(existsSync(join(path, "wip.txt"))).toBe(true);
+  });
+
+  it("with keepIfDirty, removes a worktree whose only extra files are git-ignored", async () => {
+    const { path, branch } = location("15", "Ignored only");
+    await ensureWorktree({ repoPath: repo.path, path, branch, base: "main", dependencies: [] });
+    // info/exclude lives in the common git dir, so it applies to every worktree.
+    await writeFile(join(repo.path, ".git", "info", "exclude"), "node_modules/\n");
+    await mkdir(join(path, "node_modules"), { recursive: true });
+    await writeFile(join(path, "node_modules", "dep.js"), "x");
+    expect(await removeWorktree({ repoPath: repo.path, path, keepIfDirty: true })).toEqual({
+      kind: "ok",
+      removed: true,
+    });
+    expect(existsSync(path)).toBe(false);
+    expect(tip(branch)).toBe(baseSha);
+  });
+
   it("leaves a directory alone when it is not a registered worktree", async () => {
     const stray = join(root, "data", "worktrees", "1", "stray-000001");
     await mkdir(stray, { recursive: true });

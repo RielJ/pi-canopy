@@ -49,7 +49,15 @@ export type ArgvDecision =
       /** `rg` only: outside-path arguments, by index in `exec`. Empty for other commands. */
       readonly outside: OutsideArgs;
     }
-  | { readonly ok: false; readonly reason: string };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      /**
+       * `hard`: never runs (an empty argv or a NUL byte). Otherwise the user may approve the call,
+       * and `run` executes the argv as given.
+       */
+      readonly hard?: true;
+    };
 
 export type OutsideArgs = {
   readonly args: readonly { readonly index: number; readonly raw: string }[];
@@ -236,10 +244,10 @@ function matchConfigured(
 /** Decide whether `run` may execute `argv`. */
 export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): ArgvDecision {
   const [program, ...args] = argv;
-  if (program === undefined) return { ok: false, reason: "argv is empty." };
+  if (program === undefined) return { ok: false, reason: "argv is empty.", hard: true };
   const full: readonly [string, ...string[]] = [program, ...args];
   if (argv.some((token) => token.includes("\0")))
-    return { ok: false, reason: "argv contains a NUL byte." };
+    return { ok: false, reason: "argv contains a NUL byte.", hard: true };
 
   const configured = matchConfigured(full, allowlist);
   if (configured !== undefined) return configured;
@@ -288,6 +296,6 @@ export function checkRunArgv(argv: readonly string[], allowlist: RunAllowlist): 
 
   return {
     ok: false,
-    reason: `"${program}" is not allowed.`,
+    reason: `"${program}" is not on the allowlist.`,
   };
 }

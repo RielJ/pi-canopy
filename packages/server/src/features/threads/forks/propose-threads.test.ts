@@ -132,13 +132,24 @@ describe("proposalBranches (FR-15, W12)", () => {
     });
   });
 
-  it("keeps a tree node's key, parent, skills, runFirst, extensions and owns (FR-I4)", () => {
+  it("refuses a build node with no acceptance bar, naming it (K3)", () => {
+    const result = proposalBranches({
+      threads: [{ ...proposed("API"), mode: "build", owns: ["server/api"] }],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('"API" needs accept commands'),
+    });
+  });
+
+  it("keeps a tree node's key, parent, skills, runFirst, extensions, owns and bar (FR-I4, K3)", () => {
     const result = proposalBranches({
       threads: [
         {
           ...proposed("API"),
           mode: "build",
           owns: ["server/api"],
+          accept: ["pnpm test -- server/api"],
           key: "api",
           skills: ["tdd"],
           runFirst: ["tdd"],
@@ -147,6 +158,7 @@ describe("proposalBranches (FR-15, W12)", () => {
           ...proposed("UI"),
           mode: "build",
           owns: ["web/ui"],
+          acceptManual: [{ bar: "the card matches the mock", needsYou: true }],
           key: "ui",
           parent: { kind: "branch", key: "api" },
           extensions: ["global:lint"],
@@ -156,12 +168,19 @@ describe("proposalBranches (FR-15, W12)", () => {
     expect(result).toMatchObject({
       ok: true,
       branches: [
-        { key: "api", skills: ["tdd"], runFirst: ["tdd"], owns: ["server/api"] },
+        {
+          key: "api",
+          skills: ["tdd"],
+          runFirst: ["tdd"],
+          owns: ["server/api"],
+          accept: ["pnpm test -- server/api"],
+        },
         {
           key: "ui",
           parent: { kind: "branch", key: "api" },
           dependsOn: [],
           extensions: ["global:lint"],
+          acceptManual: [{ bar: "the card matches the mock", needsYou: true }],
         },
       ],
     });
@@ -206,7 +225,9 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
       mode,
       parent: { kind: "thread", threadId },
     };
-    return mode === "build" ? { ...thread, owns: [title.toLowerCase()] } : thread;
+    return mode === "build"
+      ? { ...thread, owns: [title.toLowerCase()], accept: ["pnpm test"] }
+      : thread;
   };
   const problem = (threads: ProposedThread[]) => {
     const built = proposalBranches({ threads });

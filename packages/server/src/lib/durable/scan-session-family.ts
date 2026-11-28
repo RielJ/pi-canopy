@@ -22,6 +22,8 @@ export async function scanSessionFamily(input: {
   readonly kind: string;
   readonly context: Context;
   readonly pageSize?: number;
+  /** Read only members whose key passes; skipped members cost no value read. */
+  readonly keyFilter?: (key: string) => boolean;
 }): Promise<SessionFamilyMember[]> {
   const { storage, kind, context } = input;
   const pageSize = input.pageSize ?? 500;
@@ -36,6 +38,7 @@ export async function scanSessionFamily(input: {
     );
     for (const record of page.items) {
       if (record.key === undefined) continue;
+      if (input.keyFilter !== undefined && !input.keyFilter(record.key)) continue;
       const stored = await storage.document(record.id, "current", context);
       if (stored === undefined) continue;
       members.push({ key: record.key, version: stored.version, value: stored.value });

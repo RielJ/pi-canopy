@@ -74,6 +74,7 @@ import {
   type Extension,
   type Harness,
   type Tx,
+  type UserInput,
 } from "@earendil-works/pi-durable";
 import type { ImageMimeType } from "@pi-canopy/shared/api/image-attachment";
 import type { QueuedMessage } from "@pi-canopy/shared/api/views";
@@ -103,10 +104,12 @@ import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/deri
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { prefixUserInput } from "@/features/skills/send-skills";
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { createAncestryCache } from "./ancestry-cache";
 import { closedBlocker, sendBlocker } from "./activation";
 import type { MessageService, SendInput, SendResult } from "./messages";
+import { dependencyNotice, prepareDependencies, type RunInstall } from "./tools/scratch-deps";
 
 /** A queued build's message, keyed by thread id. */
 export type PendingBuildDoc = {
@@ -240,6 +243,7 @@ export function createBuildRuns({
   settings,
   log,
   context,
+  runInstall,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -259,6 +263,8 @@ export function createBuildRuns({
   settings: (threadId: string) => RunSettingsView | undefined;
   log: Logger;
   context: Context;
+  /** Replaces the dependency install in new worktrees; tests use it to avoid a package manager. */
+  runInstall?: RunInstall;
 }): BuildRuns {
   const failures = new Map<string, string>();
   const conflicts = new Map<string, BuildConflict>();
@@ -455,15 +461,28 @@ export function createBuildRuns({
       return { kind: "removed" };
     }
 
+    // Step 2b: a new worktree gets the lockfile's dependencies.
+    const depsNote = ready.created
+      ? await buildDependencyNote({
+          checkout: repo.path,
+          worktree: ready.path,
+          runInstall,
+          context,
+        })
+      : undefined;
+
     // Step 3: record, configure, submit, dequeue: one commit.
     const retrying = pending.continue === true;
     const content = retrying
       ? undefined
-      : await messages.content(conversation, {
-          requestId: pending.requestId,
-          text: pending.text,
-          ...(pending.images === undefined ? {} : { images: pending.images }),
-        });
+      : withNote(
+          depsNote,
+          await messages.content(conversation, {
+            requestId: pending.requestId,
+            text: pending.text,
+            ...(pending.images === undefined ? {} : { images: pending.images }),
+          }),
+        );
     // The run settings (W10.3) except `maxTurns`: a build has no turn cap (spec §6.9). `null`
     // clears the discuss cap; a discuss send afterwards puts it back (`discussGate`).
     const { maxTurns: _discussCap, ...runSettings } =
@@ -554,21 +573,34 @@ export function createBuildRuns({
     }, context);
   }
 
-  /** FR-26: a retired build thread loses its worktree once its run is idle; the branch stays. */
+  /**
+   * FR-26: a retired or Done build thread loses its worktree once its run is idle; the branch
+   * stays. A Done thread keeps a worktree with uncommitted work, so nothing the agent wrote is
+   * lost. A reopened thread's next build recreates the worktree at the same start point
+   * (`ensureWorktree` resumes the existing branch).
+   */
   async function cleanUp(threadId: string): Promise<void> {
     const thread = projection.thread(threadId);
-    if (thread === undefined || !isRetired(thread.doc) || cleaned.has(threadId)) return;
+    if (thread === undefined || !isFinished(thread.doc) || cleaned.has(threadId)) return;
     const location = thread.doc.build?.worktree ?? conflicts.get(threadId)?.location.path;
     const repo = projection.thread(thread.doc.rootId)?.doc.repo;
     if (location === undefined || repo === undefined || isRunActive(threadId)) return;
     cleaned.add(threadId);
-    const removed = await removeWorktree({ repoPath: repo.path, path: location, context });
+    const keepIfDirty = !isRetired(thread.doc);
+    const removed = await removeWorktree({
+      repoPath: repo.path,
+      path: location,
+      keepIfDirty,
+      context,
+    });
     if (removed.kind === "failed") {
       cleaned.delete(threadId);
       log.warn({ threadId, message: removed.message }, "could not remove a build worktree");
       return;
     }
     if (removed.removed) log.info({ threadId, path: location }, "build worktree removed");
+    else if (removed.dirty === true)
+      log.info({ threadId, path: location }, "build worktree kept: it has uncommitted changes");
   }
 
   function background(task: Promise<void>, what: string, threadId: string): void {
@@ -641,7 +673,10 @@ export function createBuildRuns({
         log.error({ err, threadId: change.threadId }, "could not unqueue a build");
       });
     }
-    if (gone) background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
+    // A reopened thread can be cleaned up again when it is next Done.
+    if (thread !== undefined && !isFinished(thread.doc)) cleaned.delete(change.threadId);
+    if (gone || (thread !== undefined && isFinished(thread.doc)))
+      background(cleanUp(change.threadId), "could not clean up a build", change.threadId);
     if (gone) stopWaiting(change.threadId);
     else handOverIfDelivered(change.threadId);
     if (thread?.doc.build !== undefined) headChanged(change.threadId);
@@ -794,8 +829,8 @@ export function createBuildRuns({
       await scheduler.pump();
       for (const thread of projection.threads()) {
         if (thread.doc.mode !== "build" || isRunActive(thread.id)) continue;
-        if (isRetired(thread.doc)) await cleanUp(thread.id);
-        else await recordResult(thread.id);
+        if (!isRetired(thread.doc)) await recordResult(thread.id);
+        if (isFinished(thread.doc)) await cleanUp(thread.id);
       }
     },
     runEnded(threadId) {
@@ -862,6 +897,35 @@ export function createBuildRuns({
 
 /** The discuss turn cap a build thread goes back to (spec §6.9; `DISCUSS_MAX_TURNS`). */
 const DISCUSS_TURNS_AFTER_BUILD = 30;
+
+/**
+ * Install a new build worktree's dependencies from its lockfile, so the agent does not spend a
+ * turn on `pnpm install`. Never a link to the user's node_modules: a build writes there. The
+ * line for the first user message, or `undefined` when the repo has no lockfile.
+ */
+async function buildDependencyNote(input: {
+  readonly checkout: string;
+  readonly worktree: string;
+  readonly runInstall: RunInstall | undefined;
+  readonly context: Context;
+}): Promise<string | undefined> {
+  const { runInstall, ...rest } = input;
+  const outcome = await prepareDependencies({
+    ...rest,
+    link: false,
+    ...(runInstall === undefined ? {} : { run: runInstall }),
+  });
+  return dependencyNotice(outcome, "build worktree created");
+}
+
+function withNote(note: string | undefined, content: UserInput): UserInput {
+  return note === undefined ? content : prefixUserInput(`${note}\n\n`, content);
+}
+
+/** A build thread whose worktree is no longer needed: Done, dropped, or deleted. */
+function isFinished(doc: ThreadDoc): boolean {
+  return isRetired(doc) || doc.lifecycle === "completed";
+}
 
 function conflictText(conflict: BuildConflict): string {
   return `The build could not start: merging ${conflict.dependency} into ${conflict.branch} conflicted in ${conflict.files.join(", ")}. The worktree is back at its start point. Resolve the conflict on the dependency, or remove the dependency, then build again.`;

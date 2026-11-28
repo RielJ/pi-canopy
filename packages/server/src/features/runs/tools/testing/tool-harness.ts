@@ -10,6 +10,7 @@ import {
   createRegistry,
   defineExtension,
   type Harness,
+  type HookRegistration,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { openSqliteHarness } from "@/lib/durable/open-harness";
@@ -35,6 +36,11 @@ export type ToolHarness = {
     args: ToolArgs,
     options?: { readonly terminates?: boolean },
   ) => Promise<ToolResultMessage>;
+  /** Like `call`, in two steps: `start` submits, and the returned `result` waits for the run. */
+  readonly start: (
+    name: string,
+    args: ToolArgs,
+  ) => Promise<{ readonly result: () => Promise<ToolResultMessage> }>;
   readonly close: () => Promise<void>;
 };
 
@@ -45,10 +51,17 @@ export function resultText(message: ToolResultMessage): string {
 export async function openToolHarness(input: {
   readonly dir: string;
   readonly tools: readonly ToolRegistration[];
+  readonly hooks?: readonly HookRegistration[];
 }): Promise<ToolHarness> {
   const provider = createScriptedProvider();
   const registry = createRegistry();
-  registry.install(defineExtension({ name: "discuss-test", tools: [...input.tools] }));
+  registry.install(
+    defineExtension({
+      name: "discuss-test",
+      tools: [...input.tools],
+      ...(input.hooks === undefined ? {} : { hooks: [...input.hooks] }),
+    }),
+  );
   const { harness } = await openSqliteHarness({
     path: join(input.dir, "harness.sqlite"),
     options: { models: provider.models, registry },
@@ -58,20 +71,36 @@ export async function openToolHarness(input: {
   const conversation = await harness.root(ctx, { agent: { model: provider.model } });
   let calls = 0;
 
-  async function call(
+  async function start(
     name: string,
     args: ToolArgs,
     options?: { readonly terminates?: boolean },
-  ): Promise<ToolResultMessage> {
+  ): Promise<{ readonly result: () => Promise<ToolResultMessage> }> {
     calls += 1;
     const callId = `call-${calls}`;
     // A result with `control.terminate` ends the run without another request.
     if (options?.terminates === true) provider.enqueue(callTools(toolCall(name, args, callId)));
     else provider.enqueue(callTools(toolCall(name, args, callId)), answer("ok"));
     const submission = await conversation.submit({ type: "input", content: `call ${name}` }, ctx);
-    const settled = await submission.wait(ctx);
-    if (settled.status !== "done")
-      throw new Error(`run did not finish: ${JSON.stringify(settled)}`);
+    return {
+      result: async () => {
+        const settled = await submission.wait(ctx);
+        if (settled.status !== "done")
+          throw new Error(`run did not finish: ${JSON.stringify(settled)}`);
+        return toolResult(callId);
+      },
+    };
+  }
+
+  async function call(
+    name: string,
+    args: ToolArgs,
+    options?: { readonly terminates?: boolean },
+  ): Promise<ToolResultMessage> {
+    return (await start(name, args, options)).result();
+  }
+
+  async function toolResult(callId: string): Promise<ToolResultMessage> {
     const page = await conversation.entries({ order: "descending" }, 20, undefined, ctx);
     for (const entry of page.items) {
       const message = entry.model?.[0];
@@ -80,5 +109,12 @@ export async function openToolHarness(input: {
     throw new Error(`no tool result for ${callId}`);
   }
 
-  return { harness, provider, conversation, call, close: () => harness.close(ctx) };
+  return {
+    harness,
+    provider,
+    conversation,
+    call,
+    start: (name, args) => start(name, args),
+    close: () => harness.close(ctx),
+  };
 }

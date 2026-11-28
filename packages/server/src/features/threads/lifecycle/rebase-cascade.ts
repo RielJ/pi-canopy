@@ -28,6 +28,9 @@ import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { isBlockingDependency, isRetired } from "./derive-status";
 import { doneWaiters, reopenInTx, replaceInTx } from "./lifecycle";
 
+/** Request-id prefix of the merge message a rebased waiter gets (tree metrics read it). */
+export const REBASE_REQUEST_PREFIX = "rebase:";
+
 type Projection = Pick<ThreadProjection, "thread" | "threads" | "forkGroup">;
 
 /** The auto-start send (`StartSend`): a Build message enters the build queue. */
@@ -190,7 +193,7 @@ export function createRebaseStep({
     const fixes = blockers.map((blocker) => blocker.doc.reopenRequestId ?? blocker.id).join(",");
     const paths = await conflictsOf(thread, blockers);
     if (paths.length > 0 && (await replace(thread, fixes, paths))) return;
-    const requestId = `rebase:${thread.id}:${fixes}`;
+    const requestId = `${REBASE_REQUEST_PREFIX}${thread.id}:${fixes}`;
     const text = rebaseText(blockers.map((blocker) => blocker.doc));
     const parent = parentOf(thread);
     await harness.commit(async (tx) => {

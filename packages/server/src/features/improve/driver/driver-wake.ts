@@ -34,6 +34,9 @@ import type { ProjectedThread, ThreadProjection } from "@/features/threads/views
 import { closedTreeOf, isLive, projectIdOf } from "@/features/threads/views/views";
 import { isDriver } from "../start";
 
+/** Request-id prefix of the continue that wakes a driver (tree metrics read it). */
+export const DRIVER_WAKE_REQUEST_PREFIX = "driver-wake:";
+
 export type DriverWakeMarksDoc = {
   /** The key of the last event posted for this node; null before the first. */
   posted: string | null;
@@ -92,6 +95,7 @@ function eventOf(status: ThreadStatus | undefined): NodeEvent | undefined {
 
 const NEEDS_YOU_REASONS: Record<string, string> = {
   ask_user: "it asked a question and waits for an answer",
+  approval: "a tool call waits for the user to approve it",
   turn_finished: "it finished a turn and waits for the next message",
   merge_conflict: "merging its branch into the feature branch conflicts",
 };
@@ -254,7 +258,7 @@ export function createDriverWake({
         const latest = (await tx.latestEntryId(driver.conversationId)) ?? "-";
         await conversation.submit(tx, {
           type: "continue",
-          requestId: `driver-wake:${driverId}:${latest}`,
+          requestId: `${DRIVER_WAKE_REQUEST_PREFIX}${driverId}:${latest}`,
         });
       }
       pending.pending = false;

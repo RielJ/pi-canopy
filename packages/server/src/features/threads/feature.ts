@@ -58,6 +58,8 @@ import { createAnswerChildTool } from "./lifecycle/answer-child-tool";
 import { createEscalation, type QuestionRoute } from "./lifecycle/escalation";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
 import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
+import { createTreeEdits, type TreeEdits } from "./tree-edit/tree-edit";
+import { createTreeEditGate, createTreeEditTools } from "./tree-edit/tree-edit-tools";
 import { createRollUpTool } from "./lifecycle/roll-up-tool";
 import { createWriteSummaryTool } from "./write-summary";
 
@@ -152,6 +154,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
   const answerChildTool = createAnswerChildTool(() => escalation.get().answerChild);
   const judge = late<ReopenChildHandler>("threads judge");
   const reopenChildTool = createReopenChildTool(judge.get);
+  const treeEdits = late<TreeEdits>("threads tree edits");
+  const treeEditTools = createTreeEditTools(treeEdits.get);
+  const treeEditGate = createTreeEditGate(treeEdits.get, context);
   const propose = late<ProposeThreads>("threads propose_threads");
   const planStore = late<PlanStore>("threads plan store");
   const branchService = late<BranchService>("threads branches");
@@ -196,9 +201,11 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
               rollUpTool,
               answerChildTool,
               reopenChildTool,
+              ...treeEditTools,
               proposeThreadsTool,
               suggestTagsTool,
             ],
+            hooks: [treeEditGate],
           }),
         ],
         optionalExtensions: [splitterExtension],
@@ -255,6 +262,9 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       lifecycle.set(lifecycleService);
       escalation.set(createEscalation({ projection: built, context }));
       judge.set(createJudge({ projection: built, context }));
+      treeEdits.set(
+        createTreeEdits({ projection: built, lifecycle: lifecycle.get, context, rollUpTool }),
+      );
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);
       const splitService = createSplitService({ harness, projection: built, context });

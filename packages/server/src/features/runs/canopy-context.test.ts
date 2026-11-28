@@ -134,7 +134,7 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       expect(text).toContain("see the feature branch canopy/stale at its latest commit");
       expect(text).not.toContain("the repository at the base commit");
       // HEAD verifies the merged work itself instead of proposing a verification thread.
-      expect(text).toContain("run executes git, rg and the repository's check scripts");
+      expect(text).toContain("other commands wait for the user's approval");
     }
     const unlaunched = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(unlaunched).toContain("see the repository at the base commit");
@@ -272,6 +272,7 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(text).toContain("Ask the user (for: user) about: the brand palette.");
     expect(text).not.toContain("answer_child");
     expect(text).not.toContain("reopen_child");
+    expect(text).not.toContain("list_nodes");
   });
 
   it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
@@ -279,6 +280,7 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     const head = render(ledRoot, []);
     expect(head).toContain("answer it with answer_child");
     expect(head).toContain("call reopen_child with a tag");
+    expect(head).toContain("list_nodes, then remove_node, move_node or update_node");
     expect(head).toContain("ask the user with ask_user");
     expect(head).not.toContain("for: parent");
   });

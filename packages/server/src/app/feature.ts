@@ -13,7 +13,7 @@
  */
 import type { Server } from "node:http";
 import type { Models } from "@earendil-works/pi-ai";
-import type { Extension, Harness, HarnessOptions } from "@earendil-works/pi-durable";
+import type { Extension, Harness, HarnessOptions, Storage } from "@earendil-works/pi-durable";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
 import type { CanopyAuth } from "@/features/auth/create-auth";
@@ -54,6 +54,12 @@ export type FeatureRouteContext = FeatureBaseContext & {
   /** Routes are relative to `/api`; every request here already has a valid session. */
   readonly api: Hono<ApiEnv>;
   readonly harness: Harness;
+  /**
+   * The Storage under `harness`, for reads `Tx` lacks: `scanSubmissions` and `scanDocuments`
+   * (pi-durable 1.6.0 `dist/types.d.ts:1224`, `:1232`). Read only: every write goes through
+   * `harness.commit`.
+   */
+  readonly storage: Storage;
   readonly auth: CanopyAuth;
 };
 

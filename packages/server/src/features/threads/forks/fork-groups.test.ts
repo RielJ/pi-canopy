@@ -3,6 +3,7 @@ import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { describe, expect, it } from "vitest";
 import {
   branchesToCancel,
+  descendantProgress,
   groupProgress,
   joinOpenGroup,
   openGroup,
@@ -43,6 +44,40 @@ function group(overrides: Partial<ForkGroup> = {}): ForkGroup {
 function rows(map: Record<string, ThreadDoc>) {
   return (id: string) => map[id];
 }
+
+describe("descendantProgress (tree workflow U1)", () => {
+  const lookup = rows({
+    a: doc({ lifecycle: "completed" }),
+    b: doc({ lifecycle: "active" }),
+    a1: doc({ lifecycle: "active" }),
+    a2: doc({ lifecycle: "completed" }),
+  });
+  const forks: Record<string, ForksDoc> = {
+    s: {
+      groups: [
+        group({ id: "fg-s-1", branchIds: ["a"], state: "settled" }),
+        group({ id: "fg-s-2", branchIds: ["b"] }),
+      ],
+    },
+    a: { groups: [group({ id: "fg-a-1", branchIds: ["a1", "a2"] })] },
+  };
+
+  it("counts every descendant across settled and open groups, recursively", () => {
+    expect(descendantProgress("s", (id) => forks[id], lookup)).toEqual({ settled: 2, total: 4 });
+  });
+
+  it("returns 0 of 0 for a thread with no groups", () => {
+    expect(descendantProgress("b", (id) => forks[id], lookup)).toEqual({ settled: 0, total: 0 });
+  });
+
+  it("counts each thread once when docs list it twice or loop back", () => {
+    const looped: Record<string, ForksDoc> = {
+      s: { groups: [group({ branchIds: ["a", "a"] })] },
+      a: { groups: [group({ branchIds: ["s", "a1"] })] },
+    };
+    expect(descendantProgress("s", (id) => looped[id], lookup)).toEqual({ settled: 1, total: 2 });
+  });
+});
 
 describe("joinOpenGroup (FR-7)", () => {
   it("creates a group anchored at the latest entry when none is open", () => {
