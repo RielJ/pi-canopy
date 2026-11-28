@@ -58,6 +58,23 @@ describe("reopen_child (thread-structure FR-R1, AC-B5)", () => {
     ]);
   });
 
+  it("takes the roster's thread:<id> link and names an unknown id plainly", async () => {
+    const booted = await boot();
+    const { area, child } = await feature(booted);
+    await complete(booted, child);
+    const judge = judgeOf(booted);
+
+    expect(await judge(area, `thread:${child}`, "tests", "call-link")).toEqual({
+      ok: true,
+      stopped: null,
+      title: "Child",
+    });
+    expect(await judge(area, "thread:nope", "tests", "call-nope")).toEqual({
+      ok: false,
+      message: "thread:nope is not a node below you. Call list_nodes for the ids.",
+    });
+  });
+
   it("refuses a node it does not judge, a Discuss node, a node not Done, and driver-led nodes", async () => {
     const booted = await boot();
     const led = await feature(booted);

@@ -28,6 +28,7 @@ import {
   type CanopyNoticeData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { ThreadDocs } from "../thread-docs";
+import { descendantsOf, resolveRef } from "../tree-edit/tree-scope";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { doneWaiters, reopenInTx } from "./lifecycle";
 
@@ -109,8 +110,11 @@ export function createJudge({
 }): ReopenChildHandler {
   return async ({ threadId, childId, tag, feedback, callId, api }) => {
     const judge = live(projection.thread(threadId));
-    const node = live(projection.thread(childId));
-    if (judge === undefined || node === undefined) return { ok: false, message: "No such thread" };
+    if (judge === undefined) return { ok: false, message: "No such thread" };
+    // The roster names nodes as `thread:<id>`; accept that and unique id prefixes, as tree edits do.
+    const found = resolveRef(descendantsOf(projection, judge.id), childId);
+    if (!found.ok) return found;
+    const node = found.value;
     const refusal = judgeRefusal(projection, judge, node);
     if (refusal !== null) return { ok: false, message: refusal };
     const located =
