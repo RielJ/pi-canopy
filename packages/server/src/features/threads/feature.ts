@@ -64,7 +64,7 @@ import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
 import { createTreeEdits, type TreeEdits } from "./tree-edit/tree-edit";
 import { createTreeEditGate, createTreeEditTools } from "./tree-edit/tree-edit-tools";
 import { createRollUpTool } from "./lifecycle/roll-up-tool";
-import { createWriteSummaryTool } from "./write-summary";
+import { createWriteSummaryTool, type WriteSummaryHandler } from "./write-summary";
 
 /** The threads feature's harness extension (`write_summary`, `propose_threads`). */
 export const THREADS_EXTENSION = "canopy-threads";
@@ -99,6 +99,8 @@ export type ThreadsFeature = ServerFeature & {
     requestId: string;
     summary: string | undefined;
   }): Promise<LifecycleResult>;
+  /** Tree workflow K1b: `finish` sets Done through its own tool call. Available from `routes` on. */
+  finishDone: WriteSummaryHandler;
   /**
    * Starts a model-written title for a thread whose title is still `firstLineTitle(text)`. Not
    * awaited by callers. Available from `routes` on; a no-op without `titleGenerator`.
@@ -196,6 +198,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
     journal: journalStore.get,
     digest: (threadId) => digest.get()(threadId),
     complete: completeThread,
+    finishDone: (input) => lifecycle.get().finishDone(input),
     nameThread,
     harness() {
       return {

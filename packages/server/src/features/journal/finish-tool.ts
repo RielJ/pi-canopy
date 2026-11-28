@@ -3,7 +3,9 @@
  * its work with its structured note. The server fills in the files changed since the build started
  * (committed, uncommitted and untracked) and those outside the node's plan `owns`, then stores the
  * note in one commit: as a journal `note` entry and as the thread's summary, which handoffs and
- * roll-ups already read. It does not set Done; the completion turn still does (K1b changes that).
+ * roll-ups already read. K1b: once the gate passed and the node landed (or the tree branch was
+ * checked out, so it lands after Done), `done` sets Done and the run ends, with no completion turn.
+ * Without a gate (no plan or no check queue), the completion turn still sets Done.
  *
  * K4: a node launched from a plan passes the code gate first (`checks/gate.ts`): its `accept`
  * commands run through the check queue, and the result is stored as `ThreadDoc.gate`. A failure the
@@ -16,6 +18,7 @@
  *
  * Replay-safe: the entry id is the call id, so a rerun finds the stored entry and keeps it.
  */
+import type { WriteSummaryHandler } from "@/features/threads/write-summary";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import {
   FINISH_TOOL_NAME,
@@ -211,6 +214,11 @@ export type FinishToolOptions = {
     readonly journal?: () => Pick<JournalStore, "query"> | undefined;
     readonly git?: StepGit;
   };
+  /**
+   * K1b: sets Done once the gate passed and the node landed, read per call. Absent, or no gate:
+   * the completion turn sets Done instead.
+   */
+  readonly done?: () => WriteSummaryHandler | undefined;
   readonly now?: () => number;
 };
 
@@ -457,7 +465,18 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
               : landing.sha === undefined
                 ? ""
                 : ` Your work landed on ${landing.branch}.`;
+      const done =
+        gate?.result === "pass" && landing?.toParent !== true
+          ? await options.done?.()?.({ threadId, summary: noteSummaryText(stored), api })
+          : undefined;
+      const doneText =
+        done === undefined
+          ? ""
+          : done.ok
+            ? " This node is Done."
+            : ` Could not mark this node Done: ${done.message}`;
       return {
+        ...(done?.ok === true ? { control: { terminate: true } } : {}),
         output: [
           {
             type: "text",
@@ -466,7 +485,8 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
               (leftovers.kind === "committed" ? " Your uncommitted changes were committed." : "") +
               outside +
               gateText +
-              landingText,
+              landingText +
+              doneText,
           },
         ],
         details: { note: stored, ...(gate === undefined ? {} : { gate }) } satisfies FinishResult,

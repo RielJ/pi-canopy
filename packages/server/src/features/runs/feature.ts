@@ -164,7 +164,7 @@ export type RunsFeatureOptions = {
    * from `routes` on. The global Needs-you mode is its option.
    */
   readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
-    Partial<Pick<ThreadsFeature, "branches" | "plans" | "journal" | "digest">>;
+    Partial<Pick<ThreadsFeature, "branches" | "plans" | "journal" | "digest" | "finishDone">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -482,6 +482,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
         messaging: messagingService,
         landing: createLandingLocks(),
+        done: () => options.threads.finishDone,
       });
       replyExtension = defineExtension({
         name: REPLY_EXTENSION,

@@ -20,6 +20,7 @@
  * The extension is installed but not selected by default (`HarnessContribution.optionalExtensions`);
  * a build launch selects it on the thread's conversation in place of the `canopy` extension.
  */
+import type { WriteSummaryHandler } from "@/features/threads/write-summary";
 import { type LandingLocks } from "@/features/feature-roots/merge/landing";
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -94,6 +95,7 @@ export function createBuildExtension({
   owns = () => undefined,
   messaging,
   landing,
+  done,
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -113,6 +115,8 @@ export function createBuildExtension({
   messaging?: () => Messaging;
   /** U4a: the per-branch locks a feature tree's node lands under at `finish`. Absent: no landing. */
   landing?: LandingLocks;
+  /** K1b: `finish` sets Done through this once the gate passed and the node landed. */
+  done?: () => WriteSummaryHandler | undefined;
 }): Extension {
   const ownsGuard = createOwnsGuard({
     owns,
@@ -164,6 +168,7 @@ export function createBuildExtension({
         ...(review === undefined ? {} : { review }),
         ...(digest === undefined ? {} : { digest }),
         ...(landing === undefined ? {} : { landing: { locks: landing, journal } }),
+        ...(done === undefined ? {} : { done }),
       }),
       createRunCheckTool(checks),
       createRecordDecisionTool(),

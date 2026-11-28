@@ -92,6 +92,11 @@ export type LifecycleService = {
   autoComplete(input: { threadId: string }): Promise<LifecycleResult>;
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
+  /**
+   * Tree workflow K1b: `finish` sets Done once the gate passed and the node landed, through the
+   * tool's own commit, with no completion turn. Same handler shape as `write_summary`.
+   */
+  finishDone: WriteSummaryHandler;
   rollUp: RollUpHandler;
   /**
    * Tree workflow K6: roll up a HEAD-led sub-head whose children all passed, with a summary the
@@ -378,6 +383,8 @@ export function createLifecycleService({
           return { kind: "unchanged" };
         }
         if (row.build.autoCompletedFor === launch) return { kind: "unchanged" };
+        // K1b: finish already made it Done, so no completion turn.
+        if (row.lifecycle !== "active") return { kind: "unchanged" };
         const settled = await tx.submissionByRequest(thread.conversationId, launch);
         if (settled?.status !== "done") return { kind: "unchanged" };
         row.build.autoCompletedFor = launch;
@@ -434,6 +441,19 @@ export function createLifecycleService({
         await tellRootIfTreeDone(threadId, harnessCommit, fromHarness);
       }
       return outcome;
+    },
+
+    async finishDone({ threadId, summary, api }) {
+      const result = await complete(
+        threadId,
+        summary,
+        false,
+        (change) => api.commit(change, context),
+        (id) => api.conversation(id, context),
+      );
+      return result.kind === "changed" || result.kind === "unchanged"
+        ? { ok: true }
+        : { ok: false, message: result.message };
     },
 
     async writeSummary({ threadId, summary, api }) {

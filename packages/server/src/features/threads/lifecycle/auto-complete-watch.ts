@@ -33,7 +33,10 @@ export function watchAutoComplete({
   function check(threadId: string, requestId?: string): void {
     void (async () => {
       await projection.ready();
-      const build = projection.thread(threadId)?.doc.build;
+      const doc = projection.thread(threadId)?.doc;
+      // K1b: a node `finish` made Done needs no completion turn.
+      if (doc?.lifecycle !== "active") return;
+      const build = doc.build;
       if (build?.requestId === undefined || build.autoCompletedFor === build.requestId) return;
       if (requestId !== undefined && build.requestId !== requestId) return;
       if (!enabled(threadId)) return;

@@ -1,3 +1,4 @@
+import type { WriteSummaryHandler } from "@/features/threads/write-summary";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -260,6 +261,65 @@ describe("finish with the code gate (K4)", () => {
     });
     expect(resultText(await h.call("finish", ARGS))).toContain("environment problem");
     expect((await row(threadId)).gate).toMatchObject({ result: "env", toParent: true });
+  });
+
+  describe("setting Done (K1b)", () => {
+    /** A `done` handler that records its calls. `finishDone`'s own tests cover the lifecycle. */
+    function doneSpy() {
+      const calls: { threadId: string; summary: string }[] = [];
+      const handler: WriteSummaryHandler = async ({ threadId, summary }) => {
+        calls.push({ threadId, summary });
+        return { ok: true };
+      };
+      return { calls, done: () => handler };
+    }
+
+    it("sets Done after the gate passes, with no completion turn, and ends the run", async () => {
+      const spy = doneSpy();
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([0]), done: spy.done }),
+        branch: { accept: ["pnpm test src/a"] },
+      });
+      const result = await h.call("finish", ARGS, { terminates: true });
+      expect(result.isError).toBe(false);
+      expect(resultText(result)).toContain("This node is Done.");
+      expect(spy.calls).toEqual([
+        { threadId, summary: expect.stringContaining("Added the parser") },
+      ]);
+    });
+
+    it("leaves the node active when the gate fails", async () => {
+      const spy = doneSpy();
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([1]), done: spy.done }),
+        branch: { accept: ["pnpm test src/a"] },
+      });
+      expect((await h.call("finish", ARGS)).isError).toBe(true);
+      expect(spy.calls).toEqual([]);
+      expect((await row(threadId)).lifecycle).toBe("active");
+    });
+
+    it("leaves Done to the completion turn when no gate ran", async () => {
+      const spy = doneSpy();
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({ done: spy.done }),
+        branch: { accept: ["pnpm test src/a"] },
+      });
+      const result = await h.call("finish", ARGS);
+      expect(resultText(result)).not.toContain("Done");
+      expect(spy.calls).toEqual([]);
+      expect((await row(threadId)).lifecycle).toBe("active");
+    });
+
+    it("does not set Done when the gate goes to the parent", async () => {
+      const spy = doneSpy();
+      const { h } = await setUp(launched, {
+        tool: createFinishTool({ checks: fakeChecks([127]), done: spy.done }),
+        branch: { accept: ["missing-tool"] },
+      });
+      await h.call("finish", ARGS);
+      expect(spy.calls).toEqual([]);
+    });
   });
 
   describe("with acceptManual bars (K8)", () => {

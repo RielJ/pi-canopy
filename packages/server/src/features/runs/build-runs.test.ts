@@ -509,6 +509,38 @@ describe("auto-complete (W10.3)", { timeout: 20_000 }, () => {
     expect(completionPrompts()).toBe(1);
   });
 
+  it("starts no completion turn for a node finish already made Done (K1b)", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+    const childId = await addBuildBranch(booted, rootId);
+    const { harness } = booted.server;
+
+    // `finish` sets Done from inside the build turn, before its input settles.
+    provider.enqueue(async () => {
+      const done = await booted.threads.finishDone({
+        threadId: childId,
+        summary: "Built the child.",
+        api: {
+          commit: (change, context) => harness.commit(change, context),
+          conversation: (id, context) => harness.conversation(id, context),
+        },
+      });
+      expect(done).toEqual({ ok: true });
+      return answer("built");
+    });
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    await vi.waitFor(() => expect(thread(booted, childId).doc.lifecycle).toBe("completed"), {
+      timeout: 10_000,
+    });
+    await settle(booted, childId);
+    expect(completionPrompts()).toBe(0);
+    expect(thread(booted, childId).doc.summary).toBe("Built the child.");
+    const doc = await harness.snapshot(Completions, ctx);
+    expect(doc?.active[childId]).toBeUndefined();
+    expect(doc?.failed?.[childId]).toBeUndefined();
+  });
+
   it("starts the turn once: its own end and a restart do not start it again", async () => {
     const first = await boot();
     const rootId = await createRoot(first);
