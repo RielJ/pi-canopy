@@ -55,6 +55,7 @@ import { defaultModelsPaths } from "@/features/models/paths";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
 import { createCheckQueue } from "@/features/checks/check-queue";
+import { createGateProgressTracker } from "@/features/checks/gate-progress";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
 import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
@@ -253,6 +254,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const context = BACKGROUND_CONTEXT;
   const needsYouMode = (threadId: string): NeedsYouMode =>
     options.threads.settings(threadId)?.needsYouMode ?? DEFAULT_NEEDS_YOU_MODE;
+  // K4: where each node's gate is; read into the runtime for the Checking status.
+  const gateProgress = createGateProgressTracker((threadId) =>
+    options.threads.projection().runtimeChanged(threadId),
+  );
   const scriptAllowlists = new Map<string, Promise<RunAllowlist>>();
   const allowlistFor =
     options.allowlistFor ??
@@ -420,6 +425,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         graph,
         log,
         checks,
+        gateProgress,
         journal: () => journal,
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
@@ -500,7 +506,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       approvalTracker = approvals;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
       const runtime: ThreadRuntimeSource = (threadId) => {
-        const run = { ...runTracker.runtime(threadId), approvals: approvals.approvals(threadId) };
+        const run = {
+          ...runTracker.runtime(threadId),
+          approvals: approvals.approvals(threadId),
+          gate: gateProgress.get(threadId),
+        };
         const build = builds?.runtime(threadId);
         if (build === undefined) return run;
         return {

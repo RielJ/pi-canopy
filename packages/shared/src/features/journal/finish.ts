@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GateRecordSchema } from "../gate/gate";
 import {
   ContractSchema,
   DecisionSchema,
@@ -39,7 +40,11 @@ export const FinishArgsSchema = z.strictObject({
 export type FinishArgs = z.infer<typeof FinishArgsSchema>;
 
 /** `finish` result `details`: the note as stored in the journal. */
-export const FinishResultSchema = z.strictObject({ note: NoteSchema });
+export const FinishResultSchema = z.strictObject({
+  note: NoteSchema,
+  /** K4: the code gate, when the node came from a plan. */
+  gate: GateRecordSchema.optional(),
+});
 export type FinishResult = z.infer<typeof FinishResultSchema>;
 
 /** A path is owned when it equals an owned path or sits under one. Paths are repo-relative. */

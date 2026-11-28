@@ -165,7 +165,8 @@ function modeLine(input: {
       "test runners. Never rerun passing tests to look for flakiness; run the whole " +
       "suite only when asked. When the work is committed and checked, call finish once with your " +
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
-      "left, and how to verify it."
+      "left, and how to verify it. finish runs your plan's accept commands; if one fails, fix " +
+      "it, commit, and call finish again."
     );
   }
   if (build !== undefined) {

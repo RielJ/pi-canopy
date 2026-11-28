@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GateRecordSchema } from "../gate/gate";
 import { TaskClosedSchema } from "../tasks/task";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { RunSettingsOverridesSchema } from "./run-settings";
@@ -220,6 +221,8 @@ export const ThreadDocSchema = z.object({
    * first. Absent: none. The third verdict, or a repeated tag, leaves the node Needs-you.
    */
   verdicts: z.array(VerdictSchema).optional(),
+  /** Tree workflow K4: the latest code gate on `finish()`. Absent: no gate ran. */
+  gate: GateRecordSchema.optional(),
   /**
    * Thread-structure FR-R3: a Done waiter whose blockers were reopened. It is reopened to merge
    * their fix once every one is Done again. Absent: nothing to merge.

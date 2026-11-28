@@ -1,0 +1,58 @@
+/**
+ * The code gate on `finish()` (tree workflow K4): the server runs a Build node's plan `accept`
+ * commands in its worktree and records the result on the thread doc. The node fixes its own
+ * failures up to `MAX_REOPENS` times (shared with the parent's `reopen_child` budget); the next
+ * failure, an environment failure, or a node with no bar goes to the parent.
+ */
+import { z } from "zod";
+
+/**
+ * - `pass`: every `accept` command exited 0 (or the node has only `acceptManual` bars).
+ * - `fail`: a command ran and failed.
+ * - `env`: a command could not run as written (missing program or module, failed install, or an
+ *   `accept` entry that is not one command). The parent decides, not the node.
+ * - `none`: an old plan's node with no bar at all. The parent judges it.
+ */
+export const GATE_RESULTS = ["pass", "fail", "env", "none"] as const;
+export const GateResultSchema = z.enum(GATE_RESULTS);
+export type GateResult = z.infer<typeof GateResultSchema>;
+
+/** One `accept` command that did not pass. */
+export const GateFailureSchema = z.strictObject({
+  command: z.string().min(1),
+  outcome: z.enum(["fail", "env"]),
+  exitCode: z.int().nullable(),
+  /** The first lines of its output. */
+  head: z.string(),
+  /** The full output; empty when the command never started. */
+  logPath: z.string(),
+});
+export type GateFailure = z.infer<typeof GateFailureSchema>;
+
+export const GateRecordSchema = z.strictObject({
+  result: GateResultSchema,
+  /** The build launch (`ThreadDoc.build.requestId`) this gate belongs to; failures count per launch. */
+  requestId: z.string().min(1),
+  /** Gate runs of this launch that ended `fail`. */
+  failures: z.int().min(0),
+  /** The parent decides: retries used up, `env`, or `none`. */
+  toParent: z.boolean(),
+  /** The commands that did not pass in the latest run. */
+  failed: z.array(GateFailureSchema),
+  /** Changed files outside the node's `owns`: listed, never a failure. */
+  filesOutsideOwns: z.array(z.string()),
+  /** `acceptManual` bars left for a reviewer (K8) or you. */
+  manual: z.int().min(0),
+  at: z.number(),
+});
+export type GateRecord = z.infer<typeof GateRecordSchema>;
+
+/** The gate ended for this launch: it passed, or the parent decides. */
+export function gateSettled(gate: GateRecord | undefined): boolean {
+  return gate !== undefined && (gate.result === "pass" || gate.toParent);
+}
+
+/** The node's gate needs its parent (K5): it ended `fail` after retries, `env`, or `none`. */
+export function gateNeedsParent(gate: GateRecord | undefined): boolean {
+  return gate !== undefined && gate.toParent;
+}

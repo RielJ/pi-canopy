@@ -5,6 +5,11 @@
  * note in one commit: as a journal `note` entry and as the thread's summary, which handoffs and
  * roll-ups already read. It does not set Done; the completion turn still does (K1b changes that).
  *
+ * K4: a node launched from a plan passes the code gate first (`checks/gate.ts`): its `accept`
+ * commands run through the check queue, and the result is stored as `ThreadDoc.gate`. A failure the
+ * node may still fix comes back as the tool result and stores no note; a pass, or a failure the
+ * parent must decide, stores the note.
+ *
  * Nodes have no `commit` tool (section 5): `finish` commits whatever the node left uncommitted, with
  * `--no-verify` as a WIP commit does (the gate checks the code, not a hook). It refuses while a
  * merge has unresolved files.
@@ -20,9 +25,12 @@ import {
   noteFrom,
   noteSummaryText,
 } from "@pi-canopy/shared/journal/finish";
-import { PlanSchema } from "@pi-canopy/shared/threads/plan";
-import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
+import { type PlanBranch, PlanSchema } from "@pi-canopy/shared/threads/plan";
+import { reopenCount, type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { z } from "zod";
+import type { CheckQueue } from "@/features/checks/check-queue";
+import { gateFailureText, gateRecord, runGate } from "@/features/checks/gate";
+import type { GateProgressTracker } from "@/features/checks/gate-progress";
 import { PlanDocs } from "@/features/plans/plan-docs";
 import { git } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
@@ -105,22 +113,31 @@ export async function commitLeftovers(
   return { kind: "committed" };
 }
 
-/** The `owns` of the plan branch that created `threadId`; undefined for a hand-made thread. */
-async function ownsOf(
+/** The plan branch that created `threadId`; undefined for a hand-made thread. */
+async function planBranchOf(
   read: DocumentReader,
   input: { readonly threadId: string; readonly thread: ThreadDoc },
   context: Context,
-): Promise<readonly string[] | undefined> {
+): Promise<PlanBranch | undefined> {
   if (input.thread.planId === undefined) return undefined;
   const stored = await read.snapshot(PlanDocs, input.thread.planId, context);
   const plan = PlanSchema.safeParse(stored?.plan);
   if (!plan.success || plan.data.state !== "launched") return undefined;
   const { threadIds } = plan.data.launched;
-  return plan.data.branches.find((branch) => threadIds[branch.key] === input.threadId)?.owns;
+  return plan.data.branches.find((branch) => threadIds[branch.key] === input.threadId);
 }
 
-export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolRegistration {
+export type FinishToolOptions = {
+  readonly git?: GitRun;
+  /** The check queue the gate runs `accept` through (K4). Without it, no gate runs. */
+  readonly checks?: Pick<CheckQueue, "run">;
+  readonly gateProgress?: Pick<GateProgressTracker, "reporter">;
+  readonly now?: () => number;
+};
+
+export function createFinishTool(options: FinishToolOptions = {}): ToolRegistration {
   const run = options.git ?? git;
+  const now = options.now ?? Date.now;
   return defineTool({
     name: FINISH_TOOL_NAME,
     description:
@@ -153,8 +170,38 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
       if (filesChanged === undefined) {
         return failed("Could not read the worktree's changes with git. Try again.");
       }
-      const owns = await ownsOf(api, { threadId, thread }, context);
-      const note = noteFrom({ args: args.data, filesChanged, owns });
+      const branch = await planBranchOf(api, { threadId, thread }, context);
+      const note = noteFrom({ args: args.data, filesChanged, owns: branch?.owns });
+      const reopens = reopenCount(thread.verdicts);
+      const gate =
+        options.checks === undefined || branch === undefined
+          ? undefined
+          : gateRecord({
+              run: await runGate({
+                accept: branch.accept ?? [],
+                manual: branch.acceptManual?.length ?? 0,
+                worktree: build.worktree,
+                queue: options.checks,
+                context,
+                ...(options.gateProgress === undefined
+                  ? {}
+                  : { progress: options.gateProgress.reporter(threadId) }),
+                now,
+              }),
+              requestId: build.requestId ?? build.startSha,
+              prior: thread.gate,
+              reopens,
+              filesOutsideOwns: note.filesOutsideOwns,
+              manual: branch.acceptManual?.length ?? 0,
+              at: now(),
+            });
+      if (gate !== undefined && gate.result !== "pass" && !gate.toParent) {
+        await api.commit(async (tx) => {
+          const row = await tx.doc(ThreadDocs, threadId, thread);
+          if (row.lifecycle === "active") row.gate = gate;
+        }, context);
+        return { ...failed(gateFailureText(gate, reopens)), details: { gate } };
+      }
       const stored = await api.commit(async (tx) => {
         const { entry } = await appendJournalEntry(tx, {
           id: `note/${threadId}/${api.callId}`,
@@ -167,6 +214,7 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
         const row = await tx.doc(ThreadDocs, threadId, thread);
         if (entry.type === "note" && row.lifecycle === "active") {
           row.summary = noteSummaryText(entry.note);
+          if (gate !== undefined) row.gate = gate;
         }
         return entry.type === "note" ? entry.note : note;
       }, context);
@@ -174,6 +222,12 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
         stored.filesOutsideOwns.length === 0
           ? ""
           : ` These changed files are outside the paths you own: ${stored.filesOutsideOwns.join(", ")}.`;
+      const gateText =
+        gate === undefined
+          ? ""
+          : gate.result === "pass"
+            ? " The gate passed."
+            : `\n${gateFailureText(gate, reopens)}`;
       return {
         output: [
           {
@@ -181,10 +235,11 @@ export function createFinishTool(options: { readonly git?: GitRun } = {}): ToolR
             text:
               `Note stored with ${stored.filesChanged.length} changed files.` +
               (leftovers.kind === "committed" ? " Your uncommitted changes were committed." : "") +
-              outside,
+              outside +
+              gateText,
           },
         ],
-        details: { note: stored } satisfies FinishResult,
+        details: { note: stored, ...(gate === undefined ? {} : { gate }) } satisfies FinishResult,
       };
     },
   });

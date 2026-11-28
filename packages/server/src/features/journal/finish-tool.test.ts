@@ -2,7 +2,9 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { FinishResultSchema } from "@pi-canopy/shared/journal/finish";
-import type { Plan } from "@pi-canopy/shared/threads/plan";
+import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { CheckJob, CheckResult } from "@/features/checks/check-queue";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFixture, tempDir } from "@/features/build/testing/git-fixture";
@@ -57,6 +59,7 @@ function threadDoc(fields: Partial<ThreadDoc>): ThreadDoc {
 
 async function setUp(
   fields: (input: { worktree: string; startSha: string }) => Partial<ThreadDoc>,
+  options: { tool?: ToolRegistration; branch?: Partial<PlanBranch> } = {},
 ) {
   dir = await tempDir("finish-tool-");
   const repo = await createFixture(join(dir, "repo"));
@@ -66,7 +69,7 @@ async function setUp(
   repo.commit("parser");
   await repo.write("README.md", "hello again\n");
   await repo.write("src/b.ts", "export const b = 1;\n");
-  h = await openToolHarness({ dir, tools: [createFinishTool()] });
+  h = await openToolHarness({ dir, tools: [options.tool ?? createFinishTool()] });
   const threadId = String(h.conversation.id);
   const plan = {
     id: "p1",
@@ -83,6 +86,7 @@ async function setUp(
         dependsOn: [],
         tags: [],
         owns: ["src/a"],
+        ...options.branch,
       },
     ],
     launched: { requestId: "r1", threadIds: { b1: threadId } },
@@ -164,5 +168,104 @@ describe("commitLeftovers", () => {
       stdout: "",
     }));
     expect(result).toEqual({ kind: "clean" });
+  });
+});
+
+describe("finish with the code gate (K4)", () => {
+  function fakeChecks(exitCodes: number[]) {
+    const jobs: CheckJob[] = [];
+    return {
+      jobs,
+      run: async (job: CheckJob): Promise<CheckResult> => {
+        jobs.push(job);
+        const exitCode = exitCodes.shift() ?? 0;
+        return {
+          outcome: exitCode === 0 ? "pass" : exitCode === 127 ? "env" : "fail",
+          command: job.argv.join(" "),
+          exitCode,
+          timedOut: false,
+          head: exitCode === 0 ? "" : "FAIL src/a/x.test.ts",
+          moreLines: 0,
+          logPath: "/logs/1.log",
+          waitedMs: 0,
+          durationMs: 1,
+        };
+      },
+    };
+  }
+
+  const launched = (repo: { worktree: string; startSha: string }) => ({
+    build: { ...build(repo), requestId: "launch-1" },
+    planId: "p1",
+  });
+
+  async function row(threadId: string) {
+    return ThreadDocSchema.parse(await h?.harness.snapshot(ThreadDocs, threadId, ctx));
+  }
+
+  it("runs accept in the worktree and stores the note and a pass", async () => {
+    const checks = fakeChecks([0]);
+    const { h, threadId } = await setUp(launched, {
+      tool: createFinishTool({ checks }),
+      branch: { accept: ["pnpm test src/a"] },
+    });
+    const result = await h.call("finish", ARGS);
+    expect(result.isError).toBe(false);
+    expect(resultText(result)).toContain("The gate passed.");
+    const doc = await row(threadId);
+    expect(checks.jobs.map((job) => [job.argv, job.cwd, job.priority])).toEqual([
+      [["pnpm", "test", "src/a"], doc.build?.worktree, "gate"],
+    ]);
+    expect(doc.gate).toMatchObject({ result: "pass", requestId: "launch-1", toParent: false });
+    expect(doc.gate?.filesOutsideOwns).toEqual(["README.md", "src/b.ts"]);
+    expect(doc.summary).toContain("Added the parser");
+  });
+
+  it("returns a failure the node can fix, without storing the note", async () => {
+    const checks = fakeChecks([1]);
+    const { h, threadId } = await setUp(launched, {
+      tool: createFinishTool({ checks }),
+      branch: { accept: ["pnpm test src/a"] },
+    });
+    const result = await h.call("finish", ARGS);
+    expect(result.isError).toBe(true);
+    expect(resultText(result)).toContain("`pnpm test src/a` exited 1");
+    expect(resultText(result)).toContain("FAIL src/a/x.test.ts");
+    expect(resultText(result)).toContain("2 retries left");
+    const doc = await row(threadId);
+    expect(doc.gate).toMatchObject({ result: "fail", failures: 1, toParent: false });
+    expect(doc.summary).toBeNull();
+  });
+
+  it("hands the third failure to the parent and stores the note", async () => {
+    const checks = fakeChecks([1, 1, 1]);
+    const { h, threadId } = await setUp(launched, {
+      tool: createFinishTool({ checks }),
+      branch: { accept: ["pnpm test src/a"] },
+    });
+    await h.call("finish", ARGS);
+    await h.call("finish", ARGS);
+    const third = await h.call("finish", ARGS);
+    expect(resultText(third)).toContain("your parent decides");
+    const doc = await row(threadId);
+    expect(doc.gate).toMatchObject({ result: "fail", failures: 3, toParent: true });
+    expect(doc.summary).toContain("Added the parser");
+  });
+
+  it("sends an environment failure to the parent at once", async () => {
+    const { h, threadId } = await setUp(launched, {
+      tool: createFinishTool({ checks: fakeChecks([127]) }),
+      branch: { accept: ["missing-tool"] },
+    });
+    expect(resultText(await h.call("finish", ARGS))).toContain("environment problem");
+    expect((await row(threadId)).gate).toMatchObject({ result: "env", toParent: true });
+  });
+
+  it("records none for an old plan's node with no bar", async () => {
+    const checks = fakeChecks([]);
+    const { h, threadId } = await setUp(launched, { tool: createFinishTool({ checks }) });
+    await h.call("finish", ARGS);
+    expect((await row(threadId)).gate).toMatchObject({ result: "none", toParent: true });
+    expect(checks.jobs).toEqual([]);
   });
 });
