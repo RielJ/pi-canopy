@@ -210,7 +210,8 @@ describe("update routes", () => {
     expect((await call("POST", { requestId })).status).toBe(200);
     await writeFile(join(repo.path, "exit-code"), "0");
     expect(await waitForState("restarting")).toMatchObject({ target: head() });
-    expect(onBuilt).toHaveBeenCalledOnce();
+    // The service saves `restarting`, then calls `onBuilt`: a poll can land between the two.
+    await vi.waitFor(() => expect(onBuilt).toHaveBeenCalledOnce());
     // Still restarting: another POST is refused.
     expect((await call("POST", { requestId: "req-update-2" })).status).toBe(409);
 
