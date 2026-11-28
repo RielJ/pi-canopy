@@ -65,6 +65,7 @@
  */
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
 import { fastForwardToTree } from "@/features/feature-roots/merge/reopen-forward";
+import { createKeyedLock } from "@/lib/keyed-lock";
 import { chainHold, chainKeepsWorktree, chainLocation } from "./chain/chain";
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -285,6 +286,12 @@ export function createBuildRuns({
   /** The last head seen per build thread, so its dependents re-derive only when it moves. */
   const seenHeads = new Map<string, string | undefined>();
   /**
+   * One worktree operation at a time per path: a launch making the worktree and a cleanup removing
+   * it. Chain members share one path, so without this a removal whose guards ran before a reopen
+   * finished under the reopened member's run (tree 841, twice).
+   */
+  const worktreeLock = createKeyedLock();
+  /**
    * Each waiting build's message (W7.2), mirrored from `PendingBuilds` so `runtime` stays
    * synchronous. Read only while the scheduler has the thread, so a stale entry shows nothing.
    */
@@ -420,15 +427,18 @@ export function createBuildRuns({
 
     // Step 2: the worktree (idempotent).
     const dependencies = buildDependencies(thread.doc);
-    const ready = await ensureWorktree({
-      repoPath: repo.path,
-      path: location.path,
-      branch: location.branch,
-      // FR-M1: a feature root's nodes start from its feature branch.
-      ...worktreeBase({ baseBranch: repo.baseBranch, featureBranch: rootDoc?.featureBranch }),
-      dependencies,
-      context,
-    });
+    const target = location;
+    const ready = await worktreeLock(target.path, () =>
+      ensureWorktree({
+        repoPath: repo.path,
+        path: target.path,
+        branch: target.branch,
+        // FR-M1: a feature root's nodes start from its feature branch.
+        ...worktreeBase({ baseBranch: repo.baseBranch, featureBranch: rootDoc?.featureBranch }),
+        dependencies,
+        context,
+      }),
+    );
     if (ready.kind === "failed") {
       await drop(item, removeInTx, pending);
       fail(item.threadId, ready.message);
@@ -607,11 +617,19 @@ export function createBuildRuns({
    * (`ensureWorktree` resumes the existing branch).
    */
   async function cleanUp(threadId: string): Promise<void> {
+    const doc = projection.thread(threadId)?.doc;
+    const location = doc?.build?.worktree ?? conflicts.get(threadId)?.location.path;
+    if (location === undefined) return;
+    // The guards are read inside the lock, after any launch that got there first has made its
+    // worktree and reopened its thread.
+    await worktreeLock(location, () => removeIfFinished(threadId, location));
+  }
+
+  async function removeIfFinished(threadId: string, location: string): Promise<void> {
     const thread = projection.thread(threadId);
     if (thread === undefined || !isFinished(thread.doc) || cleaned.has(threadId)) return;
-    const location = thread.doc.build?.worktree ?? conflicts.get(threadId)?.location.path;
     const repo = projection.thread(thread.doc.rootId)?.doc.repo;
-    if (location === undefined || repo === undefined || isRunActive(threadId)) return;
+    if (repo === undefined || isRunActive(threadId)) return;
     // U6: a chain's worktree stays until its last node is finished.
     if (chainKeepsWorktree(projection, thread)) return;
     cleaned.add(threadId);
