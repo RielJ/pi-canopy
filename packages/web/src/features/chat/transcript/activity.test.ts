@@ -132,6 +132,15 @@ describe("groupActivity", () => {
     expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4"]);
   });
 
+  it("never folds a message between nodes into a group (C5b)", () => {
+    const rows = rowsOf([
+      ...replies(1, [call("a"), call("b"), call("c")]),
+      ...replies(4, [call("m", "send", { to: "parent", text: "FYI" })]),
+      ...replies(5, [call("q", "ask", { to: "Docs", kind: "code", question: "Where?" })]),
+    ]);
+    expect(shape(groupActivity(rows).items)).toEqual(["[1,2,3]", "4", "5"]);
+  });
+
   it("breaks a run at a row with a fork card or a plan call", () => {
     const entries = [
       ...replies(1, [call("a"), call("b"), call("c")]),

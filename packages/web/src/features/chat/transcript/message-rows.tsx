@@ -30,6 +30,8 @@ import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
 import { FiledTaskCard, filedTaskResult } from "@/features/tasks/filed-task-card";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { AskUserQuestion } from "../ask-user/ask-user";
+import { nodeMessageOf, userAskOf } from "../node-messages/node-message";
+import { NodeMessageRow } from "../node-messages/node-message-row";
 import { askedArgs } from "../ask-user/ask-user-answers";
 import { OutsideReadCard } from "../outside-read/outside-read-card";
 import { outsideReadRequest } from "../outside-read/outside-read";
@@ -185,9 +187,14 @@ export function AssistantParts({
       case "toolCall": {
         const asked = isAskUserToolName(part.name)
           ? askedArgs(part, results.get(part.id))
-          : undefined;
+          : userAskOf(part, results.get(part.id));
         if (asked !== undefined) {
           return asCard(<AskUserQuestion key={part.id} callId={part.id} asked={asked} />, part.id);
+        }
+        // C5b: this node's own ask, send or reply between nodes.
+        const message = nodeMessageOf(part, results.get(part.id));
+        if (message !== undefined) {
+          return asCard(<NodeMessageRow key={part.id} message={message} />, part.id);
         }
         // A read tool asked for a folder outside the repo: the approval card stands for the call.
         const outsideRead = outsideReadRequest(results.get(part.id));

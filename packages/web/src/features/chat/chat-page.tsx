@@ -47,6 +47,7 @@ import { JumpBar, Outline, OutlineSheet } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { ApprovalCards } from "./approvals/approval-card";
+import { AskCard } from "./asks/ask-card";
 import { QueuedBubble, useQueuedBubble } from "./queued/queued-bubble";
 import { RetryTurnButton } from "./transcript/retry-turn";
 import { ScrollerContext } from "./transcript/scroll/scroller";
@@ -183,7 +184,9 @@ function ChatBody({
   const thread = useThreadItem(threadId);
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
-  const approvals = useGraphNode(graph, threadId)?.approvals;
+  const node = useGraphNode(graph, threadId);
+  const approvals = node?.approvals;
+  const ask = node?.ask;
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
   const lineage = useLineagePanel();
   const runSettings = usePanelState();
@@ -349,8 +352,11 @@ function ChatBody({
                   ) : undefined
                 }
                 queued={
-                  queued === undefined && approvals === undefined ? undefined : (
+                  queued === undefined &&
+                  approvals === undefined &&
+                  ask === undefined ? undefined : (
                     <>
+                      <AskCard key={ask?.askId} threadId={threadId} ask={ask} />
                       <ApprovalCards threadId={threadId} approvals={approvals} />
                       {queued === undefined ? null : (
                         <QueuedBubble threadId={threadId} view={queued} />

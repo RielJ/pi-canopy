@@ -12,6 +12,7 @@ import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools
 import { shellCommand, summarizeArguments } from "../content/tool-block";
 import { commandLabel, isReadOnlyCommand } from "../content/shell-read";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
+import { isNodeMessageTool } from "../node-messages/node-message";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import type { ToolCallPart, ToolResultMessage, TranscriptRow } from "./transcript-model";
 import type { RailEnds } from "./step";
@@ -78,7 +79,8 @@ function toolCalls(row: AssistantRowItem): ToolCallPart[] {
 
 /**
  * True for a reply that only calls tools: no text, no plan call (its plan card stays visible), no
- * `ask_user` call (its question stays visible), no outside-read request (its approval card stays
+ * `ask_user` call (its question stays visible), no `ask`/`send`/`reply` (C5b: its message line
+ * stays visible), no outside-read request (its approval card stays
  * visible), no failed or stopped request (its error line stays visible) and no fork card under it.
  */
 export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => boolean): boolean {
@@ -89,7 +91,13 @@ export function isActivityRow(row: TranscriptRow, hasCard: (key: string) => bool
   for (const part of content) {
     if (part.type === "text" && part.text.trim() !== "") return false;
     if (part.type === "toolCall") {
-      if (part.name === PROPOSE_THREADS_TOOL_NAME || isAskUserToolName(part.name)) return false;
+      if (
+        part.name === PROPOSE_THREADS_TOOL_NAME ||
+        isAskUserToolName(part.name) ||
+        isNodeMessageTool(part.name)
+      ) {
+        return false;
+      }
       if (outsideReadRequest(row.results.get(part.id)) !== undefined) return false;
       calls += 1;
     }
