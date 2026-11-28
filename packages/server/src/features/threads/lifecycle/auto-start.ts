@@ -31,6 +31,7 @@ import { ThreadDocs } from "../thread-docs";
 import { nearestJudge } from "./judge";
 import type { BranchService } from "../forks/branches";
 import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
+import type { RippleRerun } from "./ripple-rerun";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { closedTreeMessage, closedTreeOf, isArchivedInTree } from "../views/views";
 
@@ -99,6 +100,7 @@ export function createAutoStart({
   branches,
   checkMerge,
   digest,
+  ripple,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -111,6 +113,8 @@ export function createAutoStart({
   checkMerge?: CheckMerge | undefined;
   /** Tree workflow C3: the journal digest at the tail of reopen feedback. Absent: none. */
   digest?: TakeDigest | undefined;
+  /** Tree workflow U5: reruns a Done waiter's gate before the cascade wakes it. */
+  ripple?: RippleRerun | undefined;
 }): AutoStart {
   const inFlight = new Map<string, Promise<StartResult>>();
   const delivering = new Set<string>();
@@ -121,6 +125,7 @@ export function createAutoStart({
     log,
     context,
     branches,
+    ripple,
     ...(checkMerge === undefined ? {} : { checkMerge }),
   });
   let stopped = false;

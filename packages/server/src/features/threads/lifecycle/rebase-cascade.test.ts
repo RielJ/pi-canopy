@@ -12,6 +12,7 @@ import type { MergeCheck } from "@/features/build/history";
 import { createAutoStart, type StartSend } from "./auto-start";
 import { type Booted, complete, headLedTesting } from "./head-led-testing";
 import { rebaseText } from "./rebase-cascade";
+import type { RippleRerun, RippleVerdict } from "./ripple-rerun";
 
 const ctx = BACKGROUND_CONTEXT;
 const { setUp, tearDown, boot, post, feature, addSibling } = headLedTesting("rebase");
@@ -21,9 +22,10 @@ afterEach(tearDown);
 
 type Sent = Parameters<StartSend>[0];
 
-function watch(booted: Booted, conflict?: MergeCheck) {
+function watch(booted: Booted, conflict?: MergeCheck, ripple?: RippleRerun) {
   const sent: Sent[] = [];
   const autoStart = createAutoStart({
+    ripple,
     branches: booted.threads.branches(),
     checkMerge: async () => conflict ?? { kind: "clean" },
     harness: booted.server.harness,
@@ -115,6 +117,58 @@ describe("reopen cascade (thread-structure FR-R3, AC-B6)", () => {
     autoStart.stop();
     expect(docOf(booted, waiter).lifecycle).toBe("completed");
     expect(sent).toEqual([]);
+  });
+});
+
+describe("reopen ripple reruns (tree workflow U5)", () => {
+  /** A ripple that answers `verdict` and records which waiters it ran for. */
+  function fakeRipple(verdict: RippleVerdict) {
+    const ran: string[] = [];
+    const ripple: RippleRerun = async (waiter, blockers) => {
+      ran.push(`${waiter.id}<-${blockers.map((blocker) => blocker.id).join(",")}`);
+      return verdict;
+    };
+    return { ran, ripple };
+  }
+
+  async function fixBlocker(booted: Booted, verdict: RippleVerdict) {
+    const chain = await doneChain(booted);
+    const fake = fakeRipple(verdict);
+    const watched = watch(booted, undefined, fake.ripple);
+    await post(booted, `/threads/${chain.blocker}/reopen`, {});
+    await watched.autoStart.settled();
+    expect(fake.ran).toEqual([]);
+    await complete(booted, chain.blocker);
+    await vi.waitFor(() => expect(fake.ran).toHaveLength(1));
+    await watched.autoStart.settled();
+    return { ...chain, ...fake, ...watched };
+  }
+
+  it("keeps a dependent Done and sends nothing when its rerun passes", async () => {
+    const booted = await boot();
+    const t = await fixBlocker(booted, { kind: "pass" });
+    await vi.waitFor(() => expect(docOf(booted, t.waiter).rebaseOn).toBeUndefined());
+    t.autoStart.stop();
+    expect(t.ran).toEqual([`${t.waiter}<-${t.blocker}`]);
+    expect(docOf(booted, t.waiter).lifecycle).toBe("completed");
+    expect(t.sent).toEqual([]);
+  });
+
+  it("reopens a dependent with only the delta when its rerun fails", async () => {
+    const booted = await boot();
+    const t = await fixBlocker(booted, { kind: "fail", text: "DELTA: pnpm test fails" });
+    await vi.waitFor(() => expect(t.sent).toHaveLength(1));
+    t.autoStart.stop();
+    expect(t.sent[0]).toMatchObject({ threadId: t.waiter, text: "DELTA: pnpm test fails" });
+    expect(docOf(booted, t.waiter).lifecycle).toBe("active");
+  });
+
+  it("reopens with the merge message when the rerun does not apply", async () => {
+    const booted = await boot();
+    const t = await fixBlocker(booted, { kind: "skip" });
+    await vi.waitFor(() => expect(t.sent).toHaveLength(1));
+    t.autoStart.stop();
+    expect(t.sent[0]?.text).toBe(rebaseText([docOf(booted, t.blocker)]));
   });
 });
 

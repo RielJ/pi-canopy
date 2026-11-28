@@ -39,6 +39,7 @@ import {
 } from "./feature-git";
 import { type LockfileInstall, resolveDependencyConflict } from "./dependency-merge";
 import { describeFailure } from "@/features/build/git";
+import { type CommitSha, isCommitSha } from "@/lib/git/commit-sha";
 
 /** Where a node lands: the repo and its parent branch. */
 export type LandingTarget = { readonly repoPath: string; readonly branch: string };
@@ -106,6 +107,22 @@ async function tipOf(git: Git, target: LandingTarget): Promise<string> {
   return (
     await must(git, target.repoPath, ["rev-parse", `refs/heads/${target.branch}^{commit}`])
   ).trim();
+}
+
+/**
+ * The tree branch's current commit; undefined when git cannot read it (the branch is gone). U5
+ * reruns Done nodes' gates there.
+ */
+export async function branchTip(
+  target: LandingTarget,
+  git: Git = defaultGit(),
+): Promise<CommitSha | undefined> {
+  try {
+    const tip = await tipOf(git, target);
+    return isCommitSha(tip) ? tip : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Merge commit `tip` into the worktree, unless it already contains it. */

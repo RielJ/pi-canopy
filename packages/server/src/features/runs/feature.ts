@@ -86,6 +86,8 @@ import {
 } from "./agent-resolve";
 import { createAskUserTools } from "./ask-user";
 import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
+import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
+import { createRippleRerun, rippleReads } from "@/features/threads/lifecycle/ripple-rerun";
 import { createTreeUpkeepService } from "@/features/feature-roots/merge/tree-upkeep-service";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
@@ -331,6 +333,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const landingLocks = createLandingLocks();
   // Set by `routes`, read per landing.
   let treeUpkeep: TreeUpkeep | undefined;
+  // U5: the per-tree check worktree, set with the check queue; `routes` hands it to the ripple.
+  let treeCheck: TreeCheck | undefined;
   // K8: reviews `acceptManual` bars on the node's own model until K9 adds a review role.
   let reviewer: ReviewManual | undefined;
   // Set by `harness` from the server paths.
@@ -476,6 +480,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         hooks: createDiscussHooks(resolveTarget),
       });
       const checks = createCheckQueue({ logDir: join(paths.dataDir, "check-logs") });
+      treeCheck = createTreeCheck({ worktrees, queue: checks });
       const build = createBuildExtension({
         graph,
         log,
@@ -827,6 +832,18 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
         branches: options.threads.branches?.(),
         digest: options.threads.digest,
+        // U5: read per rerun, since the check queue is made with the Build extension.
+        ripple: createRippleRerun({
+          reads: rippleReads(harness, context),
+          projection,
+          treeCheck: {
+            run: (input) =>
+              treeCheck === undefined
+                ? Promise.resolve({ result: "none", failed: [], passed: [] })
+                : treeCheck.run(input),
+          },
+          context,
+        }),
         send: async ({ threadId, mode, requestId, text }) => {
           const refused = await refusal(threadId);
           if (refused !== undefined) return refused;

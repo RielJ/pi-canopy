@@ -15,6 +15,10 @@
  * FR-R4: when merging a fix into the waiter's branch would conflict (`git merge-tree`), the waiter
  * is not repaired in place. A fresh branch with its brief and dependencies is cut from the fixed
  * blocker, and the old waiter is dropped with a link to it (`replaceInTx`).
+ *
+ * Tree workflow U5 (`ripple-rerun.ts`): in a feature tree, a waiter that is still Done gets its gate
+ * rerun at the tree tip first. A pass clears the mark and sends nothing; a failure reopens it with
+ * only the delta. The tree's own merge handles conflicts there, so FR-R4 does not apply.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
@@ -27,6 +31,7 @@ import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { isBlockingDependency, isRetired } from "./derive-status";
 import { doneWaiters, reopenInTx, replaceInTx } from "./lifecycle";
+import type { RippleRerun } from "./ripple-rerun";
 
 /** Request-id prefix of the merge message a rebased waiter gets (tree metrics read it). */
 export const REBASE_REQUEST_PREFIX = "rebase:";
@@ -80,6 +85,7 @@ export function createRebaseStep({
   context,
   branches,
   checkMerge = (input) => mergeConflicts({ ...input, context }),
+  ripple,
 }: {
   harness: Harness;
   projection: Projection;
@@ -89,8 +95,12 @@ export function createRebaseStep({
   /** Creates FR-R4's fresh branch; without it a conflicting waiter is reopened in place. */
   branches?: Pick<BranchService, "addBranch"> | undefined;
   checkMerge?: CheckMerge | undefined;
+  /** U5: reruns a Done waiter's gate before it is woken. Without it every waiter is reopened. */
+  ripple?: RippleRerun | undefined;
 }): RebaseStep {
   const known = (id: string) => projection.thread(id);
+  /** Waiters whose rerun is going; a later pass skips them instead of starting a second one. */
+  const rerunning = new Set<string>();
 
   function parentOf(thread: ProjectedThread): ProjectedThread | undefined {
     const { forkGroupId } = thread.doc;
@@ -173,6 +183,17 @@ export function createRebaseStep({
     }, context);
   }
 
+  /** U5: a passing rerun clears the mark it ran for; a newer reopen's mark stays. */
+  async function settle(thread: ProjectedThread, ranFor: readonly string[]): Promise<void> {
+    await harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
+      const marked = row.rebaseOn ?? [];
+      if (marked.length === ranFor.length && marked.every((id) => ranFor.includes(id))) {
+        delete row.rebaseOn;
+      }
+    }, context);
+  }
+
   /** Sends the stored message to an active waiter, then clears it. */
   async function deliver(thread: ProjectedThread): Promise<void> {
     const message = thread.doc.rebaseMessage;
@@ -188,13 +209,22 @@ export function createRebaseStep({
     }, context);
   }
 
-  /** Reopens a Done waiter whose blockers are all Done, and stores its message. */
-  async function reopen(thread: ProjectedThread, blockers: readonly ProjectedThread[]) {
+  /**
+   * Reopens a Done waiter whose blockers are all Done, and stores its message. `delta`: U5's
+   * message after a failed rerun, in place of the merge message and FR-R4's conflict check.
+   */
+  async function reopen(
+    thread: ProjectedThread,
+    blockers: readonly ProjectedThread[],
+    delta?: string,
+  ) {
     const fixes = blockers.map((blocker) => blocker.doc.reopenRequestId ?? blocker.id).join(",");
-    const paths = await conflictsOf(thread, blockers);
-    if (paths.length > 0 && (await replace(thread, fixes, paths))) return;
+    if (delta === undefined) {
+      const paths = await conflictsOf(thread, blockers);
+      if (paths.length > 0 && (await replace(thread, fixes, paths))) return;
+    }
     const requestId = `${REBASE_REQUEST_PREFIX}${thread.id}:${fixes}`;
-    const text = rebaseText(blockers.map((blocker) => blocker.doc));
+    const text = delta ?? rebaseText(blockers.map((blocker) => blocker.doc));
     const parent = parentOf(thread);
     await harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, thread.id, thread.doc);
@@ -238,6 +268,24 @@ export function createRebaseStep({
     if (blockers.length === 0) {
       await clear(thread);
       return true;
+    }
+    if (ripple !== undefined && doc.lifecycle === "completed") {
+      if (rerunning.has(thread.id)) return true;
+      rerunning.add(thread.id);
+      try {
+        const verdict = await ripple(thread, blockers);
+        if (verdict.kind === "pass") {
+          await settle(thread, doc.rebaseOn);
+          log.info({ threadId: thread.id }, "ripple rerun passed; dependent stays Done");
+          return true;
+        }
+        if (verdict.kind === "fail") {
+          await reopen(thread, blockers, verdict.text);
+          return true;
+        }
+      } finally {
+        rerunning.delete(thread.id);
+      }
     }
     await reopen(thread, blockers);
     return true;
