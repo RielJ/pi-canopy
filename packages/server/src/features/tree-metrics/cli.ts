@@ -1,11 +1,17 @@
 /**
- * `pnpm --filter @pi-canopy/server tree-metrics <rootId> [--db <harness.sqlite>] [--json]`
+ * `pnpm --filter @pi-canopy/server tree-metrics <rootId> [--db <harness.sqlite>] [--json] [--save]`
  *
  * Prints one tree's metrics (tree workflow M1) from a harness file, without the server. The default
  * file is the server's (`PI_CANOPY_DATA_DIR` or `~/.local/share/pi-canopy/harness.sqlite`).
+ * `--save` also writes the JSON to `.pi/plans/research/metrics/<date>-<slug>.json` in the repo, the
+ * baseline later slices are measured against.
  */
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import slugify from "@sindresorhus/slugify";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { TreeMetrics } from "@pi-canopy/shared/tree-metrics/tree-metrics";
@@ -13,7 +19,17 @@ import { defaultServerPaths } from "@/app/config";
 import { collectTreeTurns } from "./collect-turns";
 import { aggregateTreeMetrics } from "./tree-metrics";
 
-const USAGE = "usage: tree-metrics <rootId> [--db <harness.sqlite>] [--json]";
+const USAGE = "usage: tree-metrics <rootId> [--db <harness.sqlite>] [--json] [--save]";
+
+const METRICS_DIR = fileURLToPath(
+  new URL("../../../../../.pi/plans/research/metrics/", import.meta.url),
+);
+
+/** `<date>-<slug>.json`, dated by when the report was taken. */
+export function reportFileName(metrics: TreeMetrics, now: Date): string {
+  const slug = slugify(metrics.title).slice(0, 60) || `root-${metrics.rootId}`;
+  return `${now.toISOString().slice(0, 10)}-${slug}.json`;
+}
 
 function minutes(ms: number): string {
   return `${(ms / 60_000).toFixed(1)}m`;
@@ -50,7 +66,11 @@ export function formatTreeMetrics(metrics: TreeMetrics): string {
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { db: { type: "string" }, json: { type: "boolean", default: false } },
+    options: {
+      db: { type: "string" },
+      json: { type: "boolean", default: false },
+      save: { type: "boolean", default: false },
+    },
   });
   const rootId = positionals[0];
   if (rootId === undefined) {
@@ -72,6 +92,12 @@ async function main(): Promise<number> {
     const metrics = aggregateTreeMetrics(tree);
     const text = values.json ? JSON.stringify(metrics, null, 2) : formatTreeMetrics(metrics);
     process.stdout.write(`${text}\n`);
+    if (values.save) {
+      await mkdir(METRICS_DIR, { recursive: true });
+      const file = join(METRICS_DIR, reportFileName(metrics, new Date()));
+      await writeFile(file, `${JSON.stringify(metrics, null, 2)}\n`);
+      process.stdout.write(`saved ${file}\n`);
+    }
     return 0;
   } finally {
     await storage.close(BACKGROUND_CONTEXT);
