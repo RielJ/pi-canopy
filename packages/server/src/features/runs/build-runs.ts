@@ -100,7 +100,7 @@ import {
 import {
   ensureWorktree,
   recordBuildResult,
-  removeWorktree,
+  removeWorktree as removeBuildWorktree,
   worktreeBase,
 } from "@/features/build/worktrees";
 import { buildDiff, isAncestor } from "@/features/build/history";
@@ -248,6 +248,7 @@ export function createBuildRuns({
   log,
   context,
   runInstall,
+  removeWorktree = removeBuildWorktree,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -269,6 +270,12 @@ export function createBuildRuns({
   context: Context;
   /** Replaces the dependency install in new worktrees; tests use it to avoid a package manager. */
   runInstall?: RunInstall;
+  /**
+   * Removes a finished build's worktree. Default: `removeWorktree` from `build/worktrees`. Tests
+   * pass one they can hold, since `vi.mock` misses a module an earlier file in a shared worker
+   * already loaded.
+   */
+  removeWorktree?: typeof removeBuildWorktree;
 }): BuildRuns {
   const failures = new Map<string, string>();
   const conflicts = new Map<string, BuildConflict>();

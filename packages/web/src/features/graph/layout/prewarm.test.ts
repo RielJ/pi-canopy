@@ -9,6 +9,8 @@ const { layout, layoutEngine } = vi.hoisted(() => {
   const layoutEngine = vi.fn<() => { layout: Layout }>(() => ({ layout }));
   return { layout, layoutEngine };
 });
+// Safe under isolate: false: every test calls vi.resetModules() and imports ./prewarm afresh.
+// oxlint-disable-next-line vitest/no-restricted-vi-methods
 vi.mock("./layout-engine", () => ({ layoutEngine }));
 
 /** A fresh copy of the module, so each test starts with no pre-warm done. */

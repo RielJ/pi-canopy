@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { CreateRootResponseSchema } from "@pi-canopy/shared/api/endpoints";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Worktrees from "@/features/build/worktrees";
+import { removeWorktree } from "@/features/build/worktrees";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import {
   answer,
@@ -25,30 +25,25 @@ import {
 import { bootRunsServer, callApi, type RunsServer } from "../testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "../tools/testing/temp-repo";
 
-const removal = vi.hoisted(() => {
-  const state: { gate: Promise<void> | undefined; started: number; finished: number } = {
-    gate: undefined,
-    started: 0,
-    finished: 0,
-  };
-  return state;
-});
+/**
+ * Counts and holds worktree removals. Passed to the server, not `vi.mock`ed: the server tests
+ * share workers across files (`isolate: false`), so a mock misses a module an earlier file loaded.
+ */
+const removal: { gate: Promise<void> | undefined; started: number; finished: number } = {
+  gate: undefined,
+  started: 0,
+  finished: 0,
+};
 
-vi.mock("@/features/build/worktrees", async (importOriginal) => {
-  const real = await importOriginal<typeof Worktrees>();
-  return {
-    ...real,
-    removeWorktree: async (input: Parameters<typeof real.removeWorktree>[0]) => {
-      removal.started += 1;
-      try {
-        if (removal.gate !== undefined) await removal.gate;
-        return await real.removeWorktree(input);
-      } finally {
-        removal.finished += 1;
-      }
-    },
-  };
-});
+const gatedRemoveWorktree: typeof removeWorktree = async (input) => {
+  removal.started += 1;
+  try {
+    if (removal.gate !== undefined) await removal.gate;
+    return await removeWorktree(input);
+  } finally {
+    removal.finished += 1;
+  }
+};
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -130,7 +125,11 @@ async function idle(booted: RunsServer, threadId: string): Promise<void> {
 
 describe("a chain worktree and a cleanup in flight", { timeout: 30_000 }, () => {
   it("still has its worktree when a reopened member starts during the removal", async () => {
-    const booted = await bootRunsServer({ dir, provider: provider.provider });
+    const booted = await bootRunsServer({
+      dir,
+      provider: provider.provider,
+      runs: { removeWorktree: gatedRemoveWorktree },
+    });
     open.push(booted);
     const first = await createRoot(booted, "Chain one");
     const second = await createRoot(booted, "Chain two");

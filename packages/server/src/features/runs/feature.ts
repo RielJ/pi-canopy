@@ -88,6 +88,7 @@ import {
 } from "./agent-resolve";
 import { createAskUserTools } from "./ask-user";
 import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
+import type { removeWorktree } from "@/features/build/worktrees";
 import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
 import { CHECK_LOG_DIR, readGateLog } from "@/features/checks/gate-log";
 import type { GateLogResponse } from "@pi-canopy/shared/gate/gate";
@@ -239,6 +240,8 @@ export type RunsFeatureOptions = {
   readonly runEnded?: (threadId: string) => void;
   /** Replaces the dependency install in new build worktrees; tests use it to avoid a package manager. */
   readonly runInstall?: RunInstall;
+  /** Replaces build worktree removal; tests hold it to overlap a removal with a launch. */
+  readonly removeWorktree?: typeof removeWorktree;
   /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
   readonly integration?: () => AgentResolveIntegration;
   /**
@@ -715,6 +718,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           })),
         ...(options.projectOf === undefined ? {} : { projectOf: options.projectOf }),
         ...(options.runInstall === undefined ? {} : { runInstall: options.runInstall }),
+        ...(options.removeWorktree === undefined ? {} : { removeWorktree: options.removeWorktree }),
         // C5a: a run parked on an ask holds no invocation, so it leaves its build slot free.
         activeRuns: () =>
           slotHoldingRuns(runTracker.activeRuns(), (id) => asks.open(id) !== undefined),

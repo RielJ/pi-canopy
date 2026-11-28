@@ -412,6 +412,23 @@
           }
         ]
       }
+    },
+    {
+      "files": [
+        "packages/server/**/*.test.ts",
+        "packages/shared/**/*.test.ts",
+        "packages/web/**/*.test.ts",
+        "scripts/**/*.test.ts"
+      ],
+      "rules": {
+        "vitest/no-restricted-vi-methods": [
+          "error",
+          {
+            "mock": "These tests share module state across files (vitest.config.ts: isolate: false), so vi.mock misses a module an earlier file already loaded and the test passes or fails by file order. Pass the dependency in as an option instead (e.g. runs.removeWorktree in createRunsFeature).",
+            "doMock": "These tests share module state across files (vitest.config.ts: isolate: false). Pass the dependency in as an option, or call vi.resetModules() and import dynamically after vi.doMock."
+          }
+        ]
+      }
     }
   ]
 }
