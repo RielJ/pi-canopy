@@ -44,6 +44,7 @@ import {
   UpdatePreviewSchema,
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
+import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -1656,6 +1657,14 @@ export const apiRoutes = {
     params: TaskParamsSchema,
     body: TaskMutationRequestSchema,
     response: UndoFileTaskResponseSchema,
+  },
+  /** Tree workflow M1: per-tree turn, token and Needs-you metrics. */
+  treeMetrics: {
+    milestone: "later",
+    method: "GET",
+    path: "/roots/:id/metrics",
+    params: ThreadParamsSchema,
+    response: TreeMetricsSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

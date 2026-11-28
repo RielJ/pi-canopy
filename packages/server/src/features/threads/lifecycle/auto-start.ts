@@ -33,12 +33,15 @@ import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { isArchivedInTree } from "../views/views";
 
+/** Request-id prefix of a node's auto-start input (tree metrics read it). */
+export const AUTO_START_REQUEST_PREFIX = "autostart:";
+
 /** Why Start, auto-start and a draft's first send refuse a thread under an archived ancestor. */
 export const TREE_ARCHIVED = "The thread's tree is archived";
 
 /** The idempotency key shared by Start and auto-start. */
 export function autoStartRequestId(threadId: string): string {
-  return `autostart:${threadId}`;
+  return `${AUTO_START_REQUEST_PREFIX}${threadId}`;
 }
 
 export type StartResult =

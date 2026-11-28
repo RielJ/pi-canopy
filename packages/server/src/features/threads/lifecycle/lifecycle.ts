@@ -53,6 +53,12 @@ import {
 } from "../thread-docs";
 import { type FinishedNode, TREE_DONE_NOTE, treeDoneRequestId, treeDoneText } from "./tree-done";
 
+/** Request-id prefix of a settled fork group's synthesis input (tree metrics read it). */
+export const SYNTHESIS_REQUEST_PREFIX = "synth:";
+
+/** Request-id prefix of a sub-head's roll-up reaching its parent (tree metrics read it). */
+export const ROLL_UP_REQUEST_PREFIX = "roll-up:";
+
 /** A thread as the projection knows it: the id, its conversation, and the row as a seed. */
 export type KnownThread = {
   readonly id: string;
@@ -107,7 +113,9 @@ function completionPrompt(known: Known, row: ThreadDoc): string {
  * `n > 0` the settle after the n-th Reopen (W10.5). One id per round keeps each settle to one input.
  */
 export function synthesisRequestId(groupId: string, round = 0): string {
-  return round === 0 ? `synth:${groupId}` : `synth:${groupId}:${round}`;
+  return round === 0
+    ? `${SYNTHESIS_REQUEST_PREFIX}${groupId}`
+    : `${SYNTHESIS_REQUEST_PREFIX}${groupId}:${round}`;
 }
 
 /**
@@ -706,7 +714,7 @@ export async function rollUpInTx(
   await input.parent.submit(tx, {
     type: "input",
     content: `[Roll-up] ${row.title} is done. Its summary:\n\n${input.summary}`,
-    requestId: `roll-up:${input.threadId}:${input.deps.now}`,
+    requestId: `${ROLL_UP_REQUEST_PREFIX}${input.threadId}:${input.deps.now}`,
     entry: {
       kind: ROLL_UP_ENTRY_KIND,
       data: {

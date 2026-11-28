@@ -36,11 +36,11 @@ import { type SideQuestBriefDoc, SideQuestBriefs, ThreadDocs } from "../thread-d
 /** First line of the input that asks the parent agent for a side quest's brief (W4.2). */
 export const SIDE_QUEST_BRIEF_HEADER = "[Write side-quest brief]";
 
-const REQUEST_PREFIX = "canopy-brief:";
+export const SIDE_QUEST_BRIEF_REQUEST_PREFIX = "canopy-brief:";
 
 /** The writer's request id for `questId`: one brief input per side quest. */
 function briefRequestId(questId: string): string {
-  return `${REQUEST_PREFIX}${questId}`;
+  return `${SIDE_QUEST_BRIEF_REQUEST_PREFIX}${questId}`;
 }
 
 /** The input the writer answers. The faux model (`app/faux-model.ts`) reads its `Side quest:` line. */
@@ -229,9 +229,10 @@ export function watchSideQuestBriefs({
           advance(change.record.key);
         } else if (change.type === "submission") {
           const { requestId, status } = change.value;
-          if (requestId === undefined || !requestId.startsWith(REQUEST_PREFIX)) continue;
+          if (requestId === undefined || !requestId.startsWith(SIDE_QUEST_BRIEF_REQUEST_PREFIX))
+            continue;
           if (status !== "done" && status !== "unanswered") continue;
-          advance(requestId.slice(REQUEST_PREFIX.length));
+          advance(requestId.slice(SIDE_QUEST_BRIEF_REQUEST_PREFIX.length));
         }
       }
     },

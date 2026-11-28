@@ -230,7 +230,7 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
     const registry = createRegistry();
     for (const extension of [...extensions, ...optionalExtensions]) registry.install(extension);
 
-    const { harness } = await openSqliteHarness({
+    const { harness, storage } = await openSqliteHarness({
       path: paths.harnessDb,
       options: {
         models,
@@ -250,7 +250,7 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       webDistDir: input.webDistDir ?? DEFAULT_WEB_DIST_DIR,
       mountRoutes: async (api) => {
         for (const feature of input.features) {
-          await feature.routes?.({ ...baseFor(feature), api, harness, auth });
+          await feature.routes?.({ ...baseFor(feature), api, harness, storage, auth });
         }
       },
     });

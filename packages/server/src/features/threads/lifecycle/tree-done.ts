@@ -7,6 +7,9 @@
 import { MARK_FEATURE_DONE_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 
+/** Request-id prefix of the input telling the HEAD its tree finished (tree metrics read it). */
+export const TREE_DONE_REQUEST_PREFIX = "tree-done:";
+
 /** One node of the finished tree, read in the commit. */
 export type FinishedNode = { readonly id: string; readonly row: ThreadDoc };
 
@@ -44,5 +47,5 @@ export function treeDoneText(nodes: readonly FinishedNode[], last: FinishedNode)
 
 /** One tree-done input per finish of `last`: a reopen and a second finish send another. */
 export function treeDoneRequestId(last: FinishedNode): string {
-  return `tree-done:${last.id}:${last.row.reopenRequestId ?? "first"}`;
+  return `${TREE_DONE_REQUEST_PREFIX}${last.id}:${last.row.reopenRequestId ?? "first"}`;
 }

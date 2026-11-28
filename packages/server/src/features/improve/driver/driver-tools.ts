@@ -41,6 +41,9 @@ import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
 import { isClearApproval } from "./approval";
 
+/** Request-id prefix of the build input a driver's `launch_plan` sends (tree metrics read it). */
+export const LAUNCH_PLAN_REQUEST_PREFIX = "launch_plan:";
+
 type DriverProjection = Pick<ThreadProjection, "ready" | "thread">;
 
 /** `PlanService.launch`: the card's Launch, plus the brief the driver wrote (F3). */
@@ -81,7 +84,7 @@ export const PROPOSE_COMPLETE_RESULT_TEXT =
 
 /** The requestId of a driver's launch of `planId`: one per plan, so a rerun repeats it. */
 export function launchPlanRequestId(planId: string): string {
-  return `launch_plan:${planId}`;
+  return `${LAUNCH_PLAN_REQUEST_PREFIX}${planId}`;
 }
 
 const SCAN_PAGE = 100;

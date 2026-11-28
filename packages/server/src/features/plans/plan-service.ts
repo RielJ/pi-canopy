@@ -19,6 +19,9 @@ import { threadParentProblem, withParentTitles } from "@/features/threads/forks/
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { PlanStore } from "./plan-store";
 
+/** Request-id prefix of a plan launch's first build input (tree metrics read it). */
+export const PLAN_LAUNCH_REQUEST_PREFIX = "plan:";
+
 export type PlanResult =
   | { readonly kind: "ok"; readonly plan: Plan }
   | { readonly kind: "not_found"; readonly message: string }
@@ -41,7 +44,7 @@ const LAUNCHED = { kind: "plan_launched", message: "The plan was already launche
 
 /** The requestId of the branch Launch creates for `key`: one per plan branch, ever. */
 export function launchRequestId(planId: string, key: string): string {
-  return `plan:${planId}:${key}`;
+  return `${PLAN_LAUNCH_REQUEST_PREFIX}${planId}:${key}`;
 }
 
 /** Branches in an order where every branch comes after the branches it depends on. */

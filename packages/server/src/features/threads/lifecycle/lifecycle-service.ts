@@ -39,6 +39,9 @@ import type { ThreadProjection } from "../views/projection";
 import { ThreadDocs } from "../thread-docs";
 import type { WriteSummaryHandler } from "../write-summary";
 
+/** Request-id prefix of the server's completion turn after a build (tree metrics read it). */
+export const AUTO_COMPLETE_REQUEST_PREFIX = "auto-complete:";
+
 export type LifecycleResult =
   | LifecycleOutcome
   | { readonly kind: "not_found"; readonly message: string };
@@ -310,7 +313,7 @@ export function createLifecycleService({
         return startCompletionInTx(tx, {
           branch,
           threadId,
-          requestId: `auto-complete:${launch}`,
+          requestId: `${AUTO_COMPLETE_REQUEST_PREFIX}${launch}`,
           deps: deps(),
         });
       }, context);

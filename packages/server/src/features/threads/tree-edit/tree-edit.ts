@@ -37,6 +37,9 @@ import {
   treeEditor,
 } from "./tree-scope";
 
+/** Request-id prefix of the nudge a node gets when its brief changes (tree metrics read it). */
+export const BRIEF_UPDATE_REQUEST_PREFIX = "brief-update:";
+
 export type TreeEditApi = Pick<ToolExecutionApi, "commit" | "conversation">;
 
 export type TreeEdits = {
@@ -295,7 +298,7 @@ export function createTreeEdits({
         await conversation?.submit(tx, {
           type: "input",
           content: `[Brief updated by "${editor.doc.title}"]\n\n${args.brief}`,
-          requestId: `brief-update:${node.id}:${callId}`,
+          requestId: `${BRIEF_UPDATE_REQUEST_PREFIX}${node.id}:${callId}`,
         } satisfies SubmissionDraft);
       }, context);
       const changed = [

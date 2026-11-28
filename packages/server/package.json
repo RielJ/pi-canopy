@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch src/app/main.ts",
     "start": "tsx src/app/main.ts",
+    "tree-metrics": "tsx src/features/tree-metrics/cli.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

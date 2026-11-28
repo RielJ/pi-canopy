@@ -16,6 +16,7 @@ import { detectExtensions } from "@/features/extensions/detect";
 import { createExtensionsFeature } from "@/features/extensions/feature";
 import { detectedEnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import { createFeatureMergeFeature } from "@/features/feature-roots/merge/feature";
+import { createTreeMetricsFeature } from "@/features/tree-metrics/feature";
 import type { FeatureMerge } from "@/features/feature-roots/merge/feature-merge";
 import { createFilesFeature } from "@/features/files/feature";
 import { createCatalogsFeature } from "@/features/installs/catalogs/feature";
@@ -292,6 +293,8 @@ export function composeFeatures({
     plans,
     tasks,
     featureMerge,
+    // Tree workflow M1: read-only per-tree metrics from Storage.
+    createTreeMetricsFeature(),
     // The driver wake's send hook wraps this feature's send route; `wrapRuntime` and `integration`
     // read the feature-merge service. Its build scheduler reads the project build limits.
     requiring(runs, [driver.wakeFeature.name, featureMerge.name, projects.name]),
