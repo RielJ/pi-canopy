@@ -106,6 +106,31 @@ describe("U4a landing", () => {
     expect(tip()).toBe(before);
   });
 
+  it("concludes a resolved merge with nothing left to commit, then lands", async () => {
+    const a = await node("a", "shared.txt", "one\nA\nthree\n");
+    const b = await node("b", "shared.txt", "one\nB\nthree\n");
+    await finish(a);
+    const landedA = tip();
+    await mergeTip({ worktree: b.path, target });
+    // Keep B's side exactly: the index matches HEAD, so `git status` shows nothing to commit.
+    b.git("checkout", "--ours", "shared.txt");
+    b.git("add", "shared.txt");
+    expect(b.git("status", "--porcelain").trim()).toBe("");
+    const again = await mergeTip({ worktree: b.path, target });
+    expect(again).toEqual({ kind: "merged", tip: landedA });
+    expect(await finish(b)).toMatchObject({ kind: "landed" });
+    expect(repo.git("merge-base", "--is-ancestor", landedA, FEATURE)).toBeDefined();
+  });
+
+  it("reports a merge still unresolved on the next finish as the same conflict", async () => {
+    const a = await node("a", "shared.txt", "one\nA\nthree\n");
+    const b = await node("b", "shared.txt", "one\nB\nthree\n");
+    await finish(a);
+    await mergeTip({ worktree: b.path, target });
+    const again = await mergeTip({ worktree: b.path, target });
+    expect(again).toEqual({ kind: "conflict", tip: tip(), files: ["shared.txt"] });
+  });
+
   it("always regates when the tip moved during the gate, and lands the merge", async () => {
     const a = await node("a", "a.txt", "a\n");
     const b = await node("b", "b.txt", "b\n");

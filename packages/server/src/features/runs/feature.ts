@@ -32,6 +32,7 @@
  * Routes: `POST /threads/:id/messages`, `POST /threads/:id/abort` (spec §5.4), and
  * `POST /threads/:id/retry` (§Error handling: Retry on a failed model turn).
  */
+import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
@@ -480,6 +481,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
         messaging: messagingService,
+        landing: createLandingLocks(),
       });
       replyExtension = defineExtension({
         name: REPLY_EXTENSION,

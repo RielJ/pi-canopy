@@ -471,9 +471,11 @@ export async function reopenInTx(
   }
   row.lifecycle = "active";
   row.reopenRequestId = input.requestId;
-  // K4: the reopened work is gated again; the old result no longer describes it. K6: a reopened
+  // K4, U4a: the reopened work is gated and lands again; the old results no longer describe it.
+  // K6: a reopened
   // sub-head rolls up again.
   delete row.gate;
+  delete row.landing;
   delete row.rolledUp;
   // FR-T4: the task this branch took opens again with it.
   await taskFollowsThreadInTx(tx, {

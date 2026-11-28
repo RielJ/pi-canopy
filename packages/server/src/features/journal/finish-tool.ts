@@ -40,7 +40,23 @@ import { type TakeDigest, withDigest } from "./digest";
 import { planBranchOf } from "@/features/plans/plan-docs";
 import { git } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import { appendJournalEntry } from "./journal-store";
+import { appendJournalEntry, type JournalStore } from "./journal-store";
+import {
+  conflictLanding,
+  conflictOwners,
+  conflictText,
+  conflictToParentText,
+} from "./finish-landing";
+import type { Git as StepGit } from "@/features/feature-roots/merge/feature-git";
+import {
+  type LandingLocks,
+  type LandingTarget,
+  landingTargetOf,
+  landNode,
+  mergeTip,
+  stageResolved,
+} from "@/features/feature-roots/merge/landing";
+import type { LandingRecord } from "@pi-canopy/shared/gate/gate";
 
 type GitRun = typeof git;
 
@@ -188,6 +204,13 @@ export type FinishToolOptions = {
   readonly review?: () => ReviewManual | undefined;
   /** C3: the node's journal digest, at the tail of a gate fix. Absent: none. */
   readonly digest?: TakeDigest;
+  /** U4a: land a feature tree's node on its tree branch. Absent: no landing (FR-M2 merges it). */
+  readonly landing?: {
+    readonly locks: LandingLocks;
+    /** The journal the conflict text reads other nodes' notes from. */
+    readonly journal?: () => Pick<JournalStore, "query"> | undefined;
+    readonly git?: StepGit;
+  };
   readonly now?: () => number;
 };
 
@@ -214,6 +237,59 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
       if (thread.lifecycle !== "active") {
         return failed(`This node is ${thread.lifecycle}; finish works only while it is active.`);
       }
+      const reopens = reopenCount(thread.verdicts);
+      const requestId = build.requestId ?? build.startSha;
+      const landingOptions = options.landing;
+      const root =
+        landingOptions === undefined
+          ? undefined
+          : ThreadDocSchema.safeParse(await api.snapshot(ThreadDocs, thread.rootId, context));
+      const target: LandingTarget | undefined =
+        root?.success === true ? landingTargetOf(thread, root.data) : undefined;
+      /** U4a: a conflict the node resolves, or the parent's landing record past the budget. */
+      const onConflict = async (files: readonly string[]) => {
+        const record = conflictLanding({
+          prior: thread.landing,
+          requestId,
+          branch: target?.branch ?? "",
+          files,
+          at: now(),
+        });
+        if (record.toParent) {
+          await run(build.worktree, ["merge", "--abort"]);
+          return { record, result: undefined };
+        }
+        await api.commit(async (tx) => {
+          const row = await tx.doc(ThreadDocs, threadId, thread);
+          if (row.lifecycle === "active") row.landing = record;
+        }, context);
+        const owners = await conflictOwners({
+          journal: landingOptions?.journal?.(),
+          rootId: thread.rootId,
+          nodeId: threadId,
+          files,
+          title: async (id) => {
+            const doc = ThreadDocSchema.safeParse(await api.snapshot(ThreadDocs, id, context));
+            return doc.success ? doc.data.title : undefined;
+          },
+        });
+        return { record, result: failed(conflictText(record, owners)) };
+      };
+      let landing: LandingRecord | undefined;
+      let mergedTip: string | undefined;
+      const stepGit = landingOptions?.git === undefined ? {} : { git: landingOptions.git };
+      if (target !== undefined) {
+        // A merge left open by an earlier conflict: stage what the node resolved.
+        const open = await stageResolved({ worktree: build.worktree, ...stepGit });
+        if (open.kind !== "checked") {
+          return failed(`Could not read the open merge: ${open.message}`);
+        }
+        if (open.unresolved.length > 0) {
+          const conflict = await onConflict(open.unresolved);
+          if (conflict.result !== undefined) return conflict.result;
+          landing = conflict.record;
+        }
+      }
       const leftovers = await commitLeftovers(
         { worktree: build.worktree, summary: args.data.summary },
         run,
@@ -228,8 +304,23 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
       }
       const branch = await planBranchOf(api, { threadId, thread }, context);
       const note = noteFrom({ args: args.data, filesChanged, owns: branch?.owns });
-      const reopens = reopenCount(thread.verdicts);
-      const commands =
+      if (target !== undefined && landing === undefined) {
+        const merged = await mergeTip({
+          worktree: build.worktree,
+          target,
+          ...stepGit,
+        });
+        if (merged.kind === "conflict") {
+          const conflict = await onConflict(merged.files);
+          if (conflict.result !== undefined) return conflict.result;
+          landing = conflict.record;
+        } else if (merged.kind === "merged") {
+          mergedTip = merged.tip;
+        } else {
+          return failed(`Could not merge the latest ${target.branch}: ${merged.message}`);
+        }
+      }
+      const runCommands = async (prior: GateRecord | undefined) =>
         options.checks === undefined || branch === undefined
           ? undefined
           : gateRecord({
@@ -244,13 +335,15 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
                   : { progress: options.gateProgress.reporter(threadId) }),
                 now,
               }),
-              requestId: build.requestId ?? build.startSha,
-              prior: thread.gate,
+              requestId,
+              prior,
               reopens,
               filesOutsideOwns: note.filesOutsideOwns,
               manual: branch.acceptManual?.length ?? 0,
               at: now(),
             });
+      // A conflict past the budget skips the gate: nothing lands, and the parent decides.
+      const commands = landing === undefined ? await runCommands(thread.gate) : undefined;
       const review =
         commands?.result === "pass" && branch?.acceptManual !== undefined
           ? await reviewBars({
@@ -264,17 +357,57 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
               run,
             })
           : undefined;
-      const gate =
-        commands === undefined || review === undefined
-          ? commands
-          : withReview(commands, review, reopens);
-      if (gate !== undefined && gate.result !== "pass" && !gate.toParent) {
+      const reviewed = (record: GateRecord | undefined) =>
+        record === undefined || review === undefined ? record : withReview(record, review, reopens);
+      let gate = reviewed(commands);
+      const gateFailure = async (failedGate: GateRecord) => {
         await api.commit(async (tx) => {
           const row = await tx.doc(ThreadDocs, threadId, thread);
-          if (row.lifecycle === "active") row.gate = gate;
+          if (row.lifecycle === "active") row.gate = failedGate;
         }, context);
         const tail = (await options.digest?.(threadId)) ?? "";
-        return { ...failed(withDigest(gateFailureText(gate, reopens), tail)), details: { gate } };
+        return {
+          ...failed(withDigest(gateFailureText(failedGate, reopens), tail)),
+          details: { gate: failedGate },
+        };
+      };
+      if (gate !== undefined && gate.result !== "pass" && !gate.toParent) {
+        return gateFailure(gate);
+      }
+      if (
+        target !== undefined &&
+        mergedTip !== undefined &&
+        landingOptions !== undefined &&
+        (gate === undefined || gate.result === "pass")
+      ) {
+        const passed = gate;
+        const landed = await landNode({
+          worktree: build.worktree,
+          target,
+          mergedTip,
+          locks: landingOptions.locks,
+          regate: async () => {
+            const rerun = reviewed(await runCommands(passed));
+            return { ok: rerun === undefined || rerun.result === "pass", record: rerun };
+          },
+          ...stepGit,
+        });
+        const base = { requestId, branch: target.branch, conflicts: 0, files: [], at: now() };
+        if (landed.kind === "landed") {
+          landing = { ...base, sha: landed.sha, toParent: false };
+          if (landed.regate !== undefined) gate = landed.regate;
+        } else if (landed.kind === "checked_out") {
+          landing = { ...base, toParent: false, skipped: true };
+        } else if (landed.kind === "conflict") {
+          const conflict = await onConflict(landed.files);
+          if (conflict.result !== undefined) return conflict.result;
+          landing = conflict.record;
+        } else if (landed.kind === "regate_failed") {
+          gate = landed.record;
+          if (gate !== undefined && !gate.toParent) return gateFailure(gate);
+        } else {
+          return failed(`Could not land on ${target.branch}: ${landed.message}`);
+        }
       }
       const stored = await api.commit(async (tx) => {
         const { entry } = await appendJournalEntry(tx, {
@@ -290,6 +423,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           row.summary = noteSummaryText(entry.note);
           row.noteId = entry.id;
           if (gate !== undefined) row.gate = gate;
+          if (landing !== undefined) row.landing = landing;
         }
         return entry.type === "note" ? entry.note : note;
       }, context);
@@ -313,6 +447,16 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           : gate.result === "pass"
             ? ` The gate passed.${reviewText(gate.review)}`
             : `\n${gateFailureText(gate, reopens)}`;
+      const landingText =
+        landing === undefined
+          ? ""
+          : landing.toParent
+            ? conflictToParentText(landing)
+            : landing.skipped === true
+              ? ` ${landing.branch} is checked out elsewhere, so your work lands after you are Done.`
+              : landing.sha === undefined
+                ? ""
+                : ` Your work landed on ${landing.branch}.`;
       return {
         output: [
           {
@@ -321,7 +465,8 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
               `Note stored with ${stored.filesChanged.length} changed files.` +
               (leftovers.kind === "committed" ? " Your uncommitted changes were committed." : "") +
               outside +
-              gateText,
+              gateText +
+              landingText,
           },
         ],
         details: { note: stored, ...(gate === undefined ? {} : { gate }) } satisfies FinishResult,

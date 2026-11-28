@@ -82,6 +82,29 @@ export const GateRecordSchema = z.strictObject({
 });
 export type GateRecord = z.infer<typeof GateRecordSchema>;
 
+/** Tree workflow U4a: conflicted landings a node may resolve itself before the parent decides. */
+export const MAX_LANDING_RESOLUTIONS = 2;
+
+/**
+ * Tree workflow U4a: how a Build node's latest `finish()` landed on its parent branch.
+ * - `sha`: the node's commit the parent branch now points at. Absent: it has not landed.
+ * - `conflicts`: finishes of this launch whose merge of the parent branch conflicted. They do not
+ *   use the gate's retries. Past {@link MAX_LANDING_RESOLUTIONS} failed resolutions, `toParent`.
+ * - `skipped`: the parent branch was checked out somewhere, so the node integrates after it is Done.
+ */
+export const LandingRecordSchema = z.strictObject({
+  requestId: z.string().min(1),
+  branch: z.string().min(1),
+  sha: z.string().min(1).optional(),
+  conflicts: z.int().min(0),
+  /** The files of the latest conflict. */
+  files: z.array(z.string()),
+  toParent: z.boolean(),
+  skipped: z.boolean().optional(),
+  at: z.number(),
+});
+export type LandingRecord = z.infer<typeof LandingRecordSchema>;
+
 /** The gate ended for this launch: it passed, or the parent decides. */
 export function gateSettled(gate: GateRecord | undefined): boolean {
   return gate !== undefined && (gate.result === "pass" || gate.toParent);

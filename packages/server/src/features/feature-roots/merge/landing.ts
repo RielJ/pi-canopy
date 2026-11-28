@@ -18,6 +18,8 @@
  * the user's main checkout or an old integration worktree: moving it with `update-ref` would leave
  * that checkout stale. The node then integrates the old way, after it is Done (FR-M2).
  */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { DEFAULT_MERGE_IDENTITY, type GitIdentity } from "@/features/build/worktrees";
 import {
@@ -27,6 +29,7 @@ import {
   guarded,
   head,
   identityEnv,
+  mergeInProgress,
   must,
   noExit,
   type StepFailure,
@@ -107,6 +110,17 @@ async function mergeInto(
   },
 ): Promise<TipMerge> {
   const { worktree, target, tip } = input;
+  // A merge the node resolved with no change left to commit is still open: conclude it first.
+  if (await mergeInProgress(git, worktree)) {
+    const files = await unmergedFiles(git, worktree);
+    if (files.length > 0) return { kind: "conflict", tip, files };
+    await must(
+      git,
+      worktree,
+      ["commit", "--no-edit", "--no-verify", "--no-gpg-sign"],
+      identityEnv(input.identity),
+    );
+  }
   if (await ask(git, worktree, ["merge-base", "--is-ancestor", tip, "HEAD"])) {
     return { kind: "merged", tip };
   }
@@ -144,6 +158,35 @@ export function mergeTip(input: {
       identity: input.identity ?? DEFAULT_MERGE_IDENTITY,
     }),
   );
+}
+
+/** A conflict marker git writes at the start of a line. */
+const CONFLICT_MARKER = /^(?:<{7}|>{7})(?: |$)/m;
+
+/**
+ * Before `finish` commits: if the worktree is mid-merge, stage each conflicted file the node
+ * resolved (no conflict markers left, or deleted) and return the files still marked. Not
+ * mid-merge: no files.
+ */
+export function stageResolved(input: {
+  readonly worktree: string;
+  readonly git?: Git;
+}): Promise<{ readonly kind: "checked"; readonly unresolved: readonly string[] } | StepFailure> {
+  const git = input.git ?? defaultGit();
+  const { worktree } = input;
+  return guarded(async () => {
+    if (!(await mergeInProgress(git, worktree))) return { kind: "checked", unresolved: [] };
+    const files = await unmergedFiles(git, worktree);
+    const marked = await Promise.all(
+      files.map(async (file) => {
+        const text = await readFile(join(worktree, file), "utf8").catch(() => undefined);
+        return text !== undefined && CONFLICT_MARKER.test(text);
+      }),
+    );
+    const resolved = files.filter((_, index) => marked[index] !== true);
+    if (resolved.length > 0) await must(git, worktree, ["add", "--all", "--", ...resolved]);
+    return { kind: "checked", unresolved: files.filter((_, index) => marked[index] === true) };
+  });
 }
 
 /** A regate's outcome: `ok` lets the landing go ahead; `record` goes back to the caller. */
