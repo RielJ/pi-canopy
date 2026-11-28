@@ -64,13 +64,14 @@ const group = (state: ForkGroupView["state"], settledFirst: boolean) =>
   });
 
 describe("fork groups in the parent chat", () => {
-  it("shows the group card at its anchor and the composer banner from thread.forks", async () => {
+  it("shows an open group card under the last row, a settled one at its anchor, and the composer banner", async () => {
     const { pushForks } = await openParent();
     expect(screen.queryByText(/Waiting on/)).toBeNull();
 
     pushForks([group("open", false)]);
     const card = await screen.findByRole("region", { name: "Fork · 0/2 settled" });
-    expect(card.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
+    // An open group takes Complete, Drop and Add branch: it draws under the latest output.
+    expect(card.closest("[data-row-key]")).toBeNull();
     expect(within(card).getByRole("link", { name: "Graph" })).toHaveAttribute(
       "href",
       inProject("/r/root-1"),
@@ -107,6 +108,8 @@ describe("fork groups in the parent chat", () => {
       }),
     ]);
     await waitFor(() => expect(within(form).queryByText(/Waiting on/)).toBeNull());
-    expect(screen.getByRole("region", { name: "Fork · 2/2 settled" })).toBeVisible();
+    const settled = await screen.findByRole("region", { name: "Fork · 2/2 settled" });
+    expect(settled).toBeVisible();
+    expect(settled.closest("[data-row-key]")).toHaveAttribute("data-row-key", "2");
   });
 });
