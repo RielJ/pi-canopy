@@ -49,6 +49,7 @@ import { approvalGate } from "./approvals/approval-gate";
 import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
+import { createOwnsGuard, type NodeOwns } from "./owns-guard";
 
 export const BUILD_EXTENSION = "canopy-build";
 
@@ -81,6 +82,7 @@ export function createBuildExtension({
   log,
   checks,
   journal,
+  owns = () => undefined,
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -88,7 +90,14 @@ export function createBuildExtension({
   checks: CheckQueue;
   /** The tree journal `tree_recall` reads (tree workflow C2); undefined until `routes` ran. */
   journal: () => JournalStore | undefined;
+  /** A node's `owns` and the other owners in its tree (U2c); absent: no owns warnings. */
+  owns?: (threadId: string) => NodeOwns | undefined;
 }): Extension {
+  const ownsGuard = createOwnsGuard({
+    owns,
+    shortId: (id) => graph.shortId(id),
+    append: async (entry) => journal()?.append(entry),
+  });
   const bash = createBashTool({
     prepare: async (execution, api, context) => {
       const target = await buildGuardTarget(api, api.conversationId, context);
@@ -98,6 +107,13 @@ export function createBuildExtension({
         target,
       });
       if (decision.kind === "blocked") throw new Error(decision.reason);
+      if (target?.nodeBranch !== undefined) {
+        await ownsGuard.beforeBash({
+          key: `${api.conversationId}/${api.callId}`,
+          threadId: String(api.conversationId),
+          worktree: target.worktree,
+        });
+      }
       const remotes = await listRemotes({ repoPath: execution.cwd, context });
       if (remotes.kind === "failed") log.warn({ message: remotes.message }, "git remote failed");
       // No server secrets reach the shell: only the scrubbed allowlist, as the `run` tool gets.
@@ -149,19 +165,35 @@ export function createBuildExtension({
             context,
           );
         },
-        // Section 5: a node stays on its branch. `git checkout x` may restore a file or switch
-        // branches, so the text check lets it through and this check of HEAD catches a switch.
-        // The warning goes first, so an output filter that trims the tail keeps it.
+        // Section 5: a node stays on its branch, and a write into another node's `owns` warns.
+        // `git checkout x` may restore a file or switch branches, so the text check lets it
+        // through and this check of HEAD catches a switch. Warnings go first, so an output
+        // filter that trims the tail keeps them.
         afterTool: async (call, result, api, context) => {
-          if (call.name !== "bash") return undefined;
+          if (call.name !== "bash" && call.name !== "write" && call.name !== "edit") {
+            return undefined;
+          }
           const target = await buildGuardTarget(api, api.conversationId, context);
           if (target?.nodeBranch === undefined) return undefined;
-          const warning = await offBranchWarning({
-            worktree: target.worktree,
-            nodeBranch: target.nodeBranch,
-          });
-          if (warning === undefined) return undefined;
-          return { ...result, output: [{ type: "text", text: warning }, ...(result.output ?? [])] };
+          const { path } = call.arguments;
+          const writes = call.name !== "bash" && result.isError !== true;
+          if (call.name !== "bash" && (!writes || typeof path !== "string")) return undefined;
+          const warnings = [
+            call.name === "bash"
+              ? await offBranchWarning({ worktree: target.worktree, nodeBranch: target.nodeBranch })
+              : undefined,
+            await ownsGuard.after({
+              key: `${api.conversationId}/${call.id}`,
+              threadId: String(api.conversationId),
+              worktree: target.worktree,
+              ...(typeof path === "string" && call.name !== "bash" ? { path } : {}),
+            }),
+          ].filter((warning) => warning !== undefined);
+          if (warnings.length === 0) return undefined;
+          return {
+            ...result,
+            output: [{ type: "text", text: warnings.join("\n\n") }, ...(result.output ?? [])],
+          };
         },
       }),
     ],

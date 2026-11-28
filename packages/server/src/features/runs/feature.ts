@@ -95,6 +95,7 @@ import type { RunInstall } from "./tools/scratch-deps";
 import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
 import { registerOutsideReadRoute } from "./outside-reads/outside-read-route";
+import { nodeOwns, ownsViewOf } from "./owns-guard";
 import type { RunAllowlist } from "./tools/argv-policy";
 
 export const CANOPY_EXTENSION = "canopy";
@@ -138,7 +139,7 @@ export type RunsFeatureOptions = {
    * from `routes` on. The global Needs-you mode is its option.
    */
   readonly threads: Pick<ThreadsFeature, "projection" | "settings"> &
-    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches">>;
+    Partial<Pick<ThreadsFeature, "routeQuestion" | "branches" | "plans">>;
   /** caveman-milk mode. Default: read from `cavemanConfigPath`. */
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
@@ -415,7 +416,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         hooks: createDiscussHooks(resolveTarget),
       });
       const checks = createCheckQueue({ logDir: join(paths.dataDir, "check-logs") });
-      const build = createBuildExtension({ graph, log, checks, journal: () => journal });
+      const build = createBuildExtension({
+        graph,
+        log,
+        checks,
+        journal: () => journal,
+        owns: (threadId) =>
+          nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
+      });
       extensionsFor = { canopy, build };
       dataDir = paths.dataDir;
       // Every tool name canopy installs itself, read from the real registrations. A pi extension's
