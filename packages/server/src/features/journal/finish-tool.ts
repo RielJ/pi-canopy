@@ -213,6 +213,11 @@ export type FinishToolOptions = {
     /** The journal the conflict text reads other nodes' notes from. */
     readonly journal?: () => Pick<JournalStore, "query"> | undefined;
     readonly git?: StepGit;
+    /**
+     * U4b: tree upkeep (base merge, cross-tree check) after a node landed on the tree branch.
+     * Started in the background; `finish` does not wait for it.
+     */
+    readonly afterLanding?: (rootId: string) => void;
   };
   /**
    * K1b: sets Done once the gate passed and the node landed, read per call. Absent, or no gate:
@@ -439,6 +444,9 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         }
         return entry.type === "note" ? entry.note : note;
       }, context);
+      if (landing?.sha !== undefined && !landing.toParent) {
+        landingOptions?.afterLanding?.(thread.rootId);
+      }
       const signOff = signOffNotice(gate);
       if (signOff !== undefined) {
         const conversation = await api.conversation(api.conversationId, context);

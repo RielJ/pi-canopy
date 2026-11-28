@@ -85,6 +85,8 @@ import {
   registerAgentResolveRoute,
 } from "./agent-resolve";
 import { createAskUserTools } from "./ask-user";
+import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
+import { createTreeUpkeepService } from "@/features/feature-roots/merge/tree-upkeep-service";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
@@ -325,6 +327,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let dataDir = "";
   /** The tree journal (tree workflow C1); set in `routes`, which runs before any tool call. */
   let journal: JournalStore | undefined;
+  // U4b: one lock per tree branch, shared by finish's landing and tree upkeep's base merge.
+  const landingLocks = createLandingLocks();
+  // Set by `routes`, read per landing.
+  let treeUpkeep: TreeUpkeep | undefined;
   // K8: reviews `acceptManual` bars on the node's own model until K9 adds a review role.
   let reviewer: ReviewManual | undefined;
   // Set by `harness` from the server paths.
@@ -481,7 +487,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         owns: (threadId) =>
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
         messaging: messagingService,
-        landing: createLandingLocks(),
+        landing: landingLocks,
+        upkeep: () => treeUpkeep,
         done: () => options.threads.finishDone,
       });
       replyExtension = defineExtension({
@@ -565,6 +572,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       );
       const projection = options.threads.projection();
       provideProjection(projection);
+      treeUpkeep = createTreeUpkeepService({
+        harness,
+        projection,
+        journal: () => journal,
+        locks: landingLocks,
+        log: (message) => log.warn(message),
+        context,
+      });
       const runTracker = createRunTracker({
         harness,
         projection,

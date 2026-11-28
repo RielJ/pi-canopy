@@ -116,6 +116,23 @@ export const TreeClosedSchema = z.strictObject({
 });
 export type TreeClosed = z.infer<typeof TreeClosedSchema>;
 
+/** A merge the server could not do on its own, with the files that conflict. */
+const TreeConflictSchema = z.strictObject({
+  files: z.array(z.string().min(1)).max(200),
+  at: z.number().int().nonnegative(),
+});
+
+/**
+ * Tree workflow U4b. `baseConflict`: merging the base branch into the tree branch conflicts; tree
+ * done handles it. `crossTree`: another live tree's branch conflicts with this one; a warning that
+ * blocks nothing. Both are cleared when a later check finds the merge clean.
+ */
+export const TreeHealthSchema = z.strictObject({
+  baseConflict: TreeConflictSchema.extend({ base: z.string().min(1) }).optional(),
+  crossTree: z.array(TreeConflictSchema.extend({ otherRootId: z.string().min(1) })).optional(),
+});
+export type TreeHealth = z.infer<typeof TreeHealthSchema>;
+
 export const ThreadDocSchema = z.object({
   kind: z.enum(["head", "fork", "side_quest"]),
   title: z.string(),
@@ -209,6 +226,8 @@ export const ThreadDocSchema = z.object({
    * Absent on roots from before it; the server reads the base of the driver's Improve root.
    */
   featureBase: z.string().min(1).optional(),
+  /** Feature-root heads: what tree upkeep (tree workflow U4b) found after a landing. */
+  treeHealth: TreeHealthSchema.optional(),
   /**
    * Feature-root heads launched since thread-structure B1: the HEAD leads the feature (FR-C1).
    * Absent: driver-led, with today's `driver-wake`, the FR-I9 silent settle and the driver's

@@ -23,6 +23,8 @@ const FEATURE = "canopy/feat";
 const ROOT = "root-1";
 const ARGS = { summary: "Added the parser", contracts: [], verify: "pnpm test parser" };
 
+/** Roots whose tree upkeep `finish` started (U4b). */
+let landed: string[] = [];
 let dir: string | undefined;
 let h: ToolHarness | undefined;
 
@@ -79,6 +81,7 @@ function checksPassing() {
  * node whose worktree on `canopy/parser` writes `file`.
  */
 async function setUp(file = "src/a/x.ts", content = "export const x = 1;\n") {
+  landed = [];
   dir = await tempDir("finish-landing-");
   const repo = await createFixture(join(dir, "repo"));
   await repo.write("README.md", "hello\n");
@@ -92,7 +95,12 @@ async function setUp(file = "src/a/x.ts", content = "export const x = 1;\n") {
   const checks = checksPassing();
   h = await openToolHarness({
     dir,
-    tools: [createFinishTool({ checks, landing: { locks: createLandingLocks() } })],
+    tools: [
+      createFinishTool({
+        checks,
+        landing: { locks: createLandingLocks(), afterLanding: (rootId) => landed.push(rootId) },
+      }),
+    ],
   });
   const threadId = String(h.conversation.id);
   await h.harness.commit(async (tx) => {
@@ -153,6 +161,8 @@ describe("finish lands a feature tree's node (U4a)", () => {
       conflicts: 0,
       toParent: false,
     });
+    // U4b: tree upkeep starts once per landing.
+    expect(landed).toEqual([ROOT]);
   });
 
   it("merges a moved tip before the gate, so the gate sees both nodes", async () => {
@@ -179,6 +189,7 @@ describe("finish lands a feature tree's node (U4a)", () => {
     expect(landing).toMatchObject({ conflicts: 1, files: ["src/shared.ts"], toParent: false });
     expect(landing?.sha).toBeUndefined();
     expect((await row(threadId)).summary).toBeNull();
+    expect(landed).toEqual([]);
   });
 
   it("lands once the node resolves the conflict and calls finish again", async () => {

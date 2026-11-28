@@ -23,6 +23,7 @@
 import type { WriteSummaryHandler } from "@/features/threads/write-summary";
 import { type LandingLocks } from "@/features/feature-roots/merge/landing";
 import { createTreeSyncTool } from "@/features/feature-roots/merge/tree-sync-tool";
+import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
 import type { Context } from "@earendil-works/chord/context";
 import {
   defineExtension,
@@ -96,6 +97,7 @@ export function createBuildExtension({
   owns = () => undefined,
   messaging,
   landing,
+  upkeep,
   done,
 }: {
   graph: ThreadGraph;
@@ -116,6 +118,8 @@ export function createBuildExtension({
   messaging?: () => Messaging;
   /** U4a: the per-branch locks a feature tree's node lands under at `finish`. Absent: no landing. */
   landing?: LandingLocks;
+  /** U4b: tree upkeep after a landing, read per landing (set once the harness exists). */
+  upkeep?: () => TreeUpkeep | undefined;
   /** K1b: `finish` sets Done through this once the gate passed and the node landed. */
   done?: () => WriteSummaryHandler | undefined;
 }): Extension {
@@ -168,7 +172,15 @@ export function createBuildExtension({
         ...(gateProgress === undefined ? {} : { gateProgress }),
         ...(review === undefined ? {} : { review }),
         ...(digest === undefined ? {} : { digest }),
-        ...(landing === undefined ? {} : { landing: { locks: landing, journal } }),
+        ...(landing === undefined
+          ? {}
+          : {
+              landing: {
+                locks: landing,
+                journal,
+                afterLanding: (rootId: string) => void upkeep?.()?.afterLanding(rootId),
+              },
+            }),
         ...(done === undefined ? {} : { done }),
       }),
       // U4b: only a feature tree's node has a tree branch to sync from.
