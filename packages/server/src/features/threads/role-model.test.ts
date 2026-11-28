@@ -43,6 +43,8 @@ describe("roleTier (K9)", () => {
 
   it("gives a HEAD-led tree's area sub-head the large size, other Discuss nodes none", () => {
     expect(roleTier({ kind: "fork", mode: "discuss" }, headLed)).toBe("large");
+    // A launched plan's Discuss node is a side quest, and it leads its area all the same.
+    expect(roleTier({ kind: "side_quest", mode: "discuss" }, headLed)).toBe("large");
     expect(roleTier({ kind: "fork", mode: "discuss" }, feature)).toBeUndefined();
   });
 

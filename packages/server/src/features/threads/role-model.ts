@@ -7,7 +7,7 @@
 import type { ModelTier } from "@pi-canopy/shared/threads/model-tier";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isAreaLead } from "@pi-canopy/shared/threads/thread-fields";
 
 export type RoleModels = Partial<Record<ModelTier, ModelRef>>;
 
@@ -19,8 +19,7 @@ export function roleTier(thread: RoleDoc, root: RootDoc | undefined): ModelTier 
   if (root?.featureOf === undefined) return undefined;
   if (thread.kind === "head") return "large";
   if (thread.mode === "build") return thread.modelTier ?? "mid";
-  // FR-L2's area sub-head: a Discuss fork under a HEAD-led feature root.
-  if (thread.kind === "fork" && isHeadLed(root)) return thread.modelTier ?? "large";
+  if (isAreaLead(thread, root)) return thread.modelTier ?? "large";
   return thread.modelTier;
 }
 

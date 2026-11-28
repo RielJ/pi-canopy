@@ -14,7 +14,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isAreaLead } from "@pi-canopy/shared/threads/thread-fields";
 import type { Logger } from "pino";
 import type { TreeCheck } from "@/features/checks/tree-check";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
@@ -50,12 +50,9 @@ function landingKey(threads: readonly ScopeThread[]): string {
 export function dueScopes(rootId: string, threads: readonly ScopeThread[]): DueScope[] {
   const due: DueScope[] = [];
   const root = threads.find(({ id }) => id === rootId);
-  // FR-L2's sub-head (`isHeadLedSubHead`): a Discuss fork under a HEAD-led feature root.
-  const headLed = root !== undefined && isHeadLed(root.doc);
   for (const area of threads) {
     const { doc } = area;
-    const subHead = headLed && doc.kind === "fork" && doc.mode === "discuss";
-    if (!subHead || doc.lifecycle !== "completed" || doc.archived) continue;
+    if (!isAreaLead(doc, root?.doc) || doc.lifecycle !== "completed" || doc.archived) continue;
     const key = landingKey(inArea(threads, area.id));
     if (key === "" || doc.regressionCheck?.key === key) continue;
     due.push({ rowId: area.id, scope: { kind: "area", areaId: area.id }, key });

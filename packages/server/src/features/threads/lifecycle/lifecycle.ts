@@ -34,7 +34,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isAreaLead, isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
   type PulledSummaryEntryData,
   ROLL_UP_ENTRY_KIND,
@@ -389,9 +389,7 @@ export async function settleInTx(
  * offers it `roll_up`, which sends one summary to its parent.
  */
 export function isHeadLedSubHead(row: ThreadDoc, known: Known): boolean {
-  if (row.kind !== "fork" || row.mode !== "discuss") return false;
-  const root = known(row.rootId);
-  return root !== undefined && isHeadLed(root.doc);
+  return isAreaLead(row, known(row.rootId)?.doc);
 }
 
 export const ROLL_UP_HINT =

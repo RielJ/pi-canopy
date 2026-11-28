@@ -33,5 +33,17 @@ export function isHeadLed(root: Pick<ThreadDoc, "lead">): boolean {
   return root.lead === "head";
 }
 
+/**
+ * Thread-structure FR-L2: a Discuss node below a HEAD-led feature root leads an area (a sub-head).
+ * Its kind does not matter: a conversation fork is `fork`, but a launched plan's nodes are
+ * `side_quest`s. Pass the row and its root's doc.
+ */
+export function isAreaLead(
+  row: Pick<ThreadDoc, "kind" | "mode">,
+  root: Pick<ThreadDoc, "lead"> | undefined,
+): boolean {
+  return row.kind !== "head" && row.mode === "discuss" && root !== undefined && isHeadLed(root);
+}
+
 export const RepoSchema = ThreadDocSchema.shape.repo.unwrap();
 export type Repo = z.infer<typeof RepoSchema>;

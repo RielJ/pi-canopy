@@ -721,6 +721,39 @@ describe("tree workflow K5 and K6: the parent runs only for nodes that need it",
     expect(await inputsStartingWith(harness, rootConversation, "[Roll-up] Area")).toEqual([]);
   });
 
+  it("K6: a plan-launched sub-head (a side quest, not a fork) is rolled up by the server too", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, branchIds } = await groupOf(booted, ["Area", "Build"]);
+    const [area] = branchIds;
+    if (area === undefined) throw new Error("no area");
+    await headLed(booted, rootId, {}, [area]);
+    const projection = booted.threads.projection();
+    // A launched plan creates its nodes with `addBranch`, which writes `side_quest`.
+    await harness.commit(async (tx) => {
+      const thread = projection.thread(area);
+      if (thread !== undefined) (await tx.doc(ThreadDocs, area, thread.doc)).kind = "side_quest";
+    }, ctx);
+    await appendUserMessage({
+      harness,
+      conversationId: await conversationIdOf(harness, area),
+      text: "a0",
+      timestamp: 2,
+    });
+    const created = await call(booted, `/threads/${area}/fork`, { requestId: rid(), title: "One" });
+    const child = CreatedThreadResponseSchema.parse(created.json).threadId;
+    await headLed(booted, rootId, { [child]: gateOf("pass") });
+
+    expect(
+      (await call(booted, `/threads/${child}/complete`, { requestId: rid(), summary: "x." }))
+        .status,
+    ).toBe(200);
+    await vi.waitFor(() => {
+      expect(projection.thread(area)?.doc.lifecycle).toBe("completed");
+    });
+    expect(projection.thread(area)?.doc.rolledUp).toBe("server");
+  });
+
   it("K8b: two Build children get an area review before the roll-up; a failed review is noted", async () => {
     const booted = await boot();
     const { harness } = booted.server;
