@@ -41,11 +41,13 @@ import {
 import {
   planStructureIssues,
   type StructureThread,
+  threadChildCountIssues,
 } from "@pi-canopy/shared/threads/plan-structure";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
+import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
@@ -315,7 +317,18 @@ export type StructureLookup = {
   readonly thread: (
     threadId: string,
   ) => { readonly doc: Pick<ThreadDoc, "kind" | "mode" | "parentId" | "title"> } | undefined;
+  /** U7: every thread, so a thread parent's live children count toward the cap. */
+  readonly threads?: () => readonly {
+    readonly doc: Pick<ThreadDoc, "parentId" | "deletedAt" | "archived">;
+  }[];
 };
+
+/** A thread's children that are not deleted or archived. */
+function liveChildren(projection: StructureLookup, threadId: string): number {
+  return (projection.threads?.() ?? []).filter(
+    ({ doc }) => doc.parentId === threadId && doc.deletedAt === undefined && !doc.archived,
+  ).length;
+}
 
 /** Longest parent walk `structureThread` takes; far past any legal tree (FR-S2). */
 const MAX_STRUCTURE_WALK = 16;
@@ -357,9 +370,9 @@ export function threadParentProblem({
   readonly projection: StructureLookup;
 }): string | null {
   if (!branches.some((branch) => branch.parent?.kind === "thread")) return null;
-  const issues = planStructureIssues(branches, (threadId) =>
-    structureThread(projection, threadId),
-  ).filter((issue) => issue.path[1] === "parent" || issue.path.length === 0);
+  const issues = planStructureIssues(branches, (threadId) => structureThread(projection, threadId))
+    .filter((issue) => issue.path[1] === "parent" || issue.path.length === 0)
+    .concat(threadChildCountIssues(branches, (threadId) => liveChildren(projection, threadId)));
   if (issues.length === 0) return null;
   return issues
     .map((issue) => {
@@ -368,6 +381,18 @@ export function threadParentProblem({
       return node === undefined ? issue.message : `"${node.title}": ${issue.message}`;
     })
     .join("; ");
+}
+
+/**
+ * U7 placement: a tree node's proposed nodes default to its own children. A node that names a
+ * thread parent (another area's sub-head) or a plan node keeps it.
+ */
+export function underCaller(branches: readonly PlanBranch[], callerId: string): PlanBranch[] {
+  return branches.map((branch) =>
+    branch.parent === undefined || branch.parent.kind === "head"
+      ? { ...branch, parent: { kind: "thread", threadId: callerId } }
+      : branch,
+  );
 }
 
 /**
@@ -410,10 +435,13 @@ export function createProposePlan({
       await projection.ready();
       const built = proposalBranches({ threads });
       if (!built.ok) return built;
-      const structure = threadParentProblem({ branches: built.branches, projection });
+      const placed = isTreeNode(projection, callerId)
+        ? underCaller(built.branches, callerId)
+        : built.branches;
+      const structure = threadParentProblem({ branches: placed, projection });
       if (structure !== null) return { ok: false, message: structure };
       const branches = withParentTitles({
-        branches: built.branches,
+        branches: placed,
         titleOf: (id) => projection.thread(id)?.doc.title,
       });
       const refusal = await check?.()?.({ callerId, branches });
@@ -451,7 +479,8 @@ export function createProposeThreadsTool(handle: () => ProposePlan): ToolRegistr
     description:
       "Propose child threads as a plan card the user reviews. Nothing is created until the " +
       "plan is launched. Use it to split work into parallel or dependent parts, then end your " +
-      "turn.",
+      "turn. Inside a feature tree, new nodes go under you; for work in another area, set " +
+      "parent to that area's sub-head. A node has at most 4 children.",
     parameters: parameters(),
     // A rerun finds the plan it already wrote by `api.taskId`.
     replay: "safe",

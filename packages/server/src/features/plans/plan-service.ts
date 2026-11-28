@@ -184,21 +184,35 @@ export function createPlanService({
     readonly launcher: FeatureLauncher;
     readonly rootId: string;
     readonly projectId: string | undefined;
+    /** U7: a node inside the tree proposed the plan (a spawn), not the tree's driver. */
+    readonly spawn: boolean;
   };
 
   async function featureTarget(
     plan: Plan,
     brief: FeatureBrief | undefined,
   ): Promise<FeatureTarget | { readonly message: string } | undefined> {
-    const improve = features?.improveRootOf(plan.threadId);
-    if (features === undefined || improve === undefined) return undefined;
+    if (features === undefined) return undefined;
+    const tree = features.treeOf(plan.threadId);
+    if (tree !== undefined) {
+      const problem = threadDependencyProblem(tree.rootId, plan.branches);
+      if (problem !== null) return { message: problem };
+      return { launcher: features, rootId: tree.rootId, projectId: tree.projectId, spawn: true };
+    }
+    const improve = features.improveRootOf(plan.threadId);
+    if (improve === undefined) return undefined;
     // Before the root exists, no thread reference can point into it: check them first.
     const known = projection.thread(plan.threadId)?.doc.featureRootId;
     const problem = threadDependencyProblem(known, plan.branches);
     if (problem !== null) return { message: problem };
     const root = await features.ensureRoot({ driverId: plan.threadId, plan, brief });
     if (root.kind === "conflict") return { message: root.message };
-    return { launcher: features, rootId: root.rootId, projectId: improve.doc.projectId };
+    return {
+      launcher: features,
+      rootId: root.rootId,
+      projectId: improve.doc.projectId,
+      spawn: false,
+    };
   }
 
   async function launchPending(
@@ -278,7 +292,9 @@ export function createPlanService({
     }
     const launched = await plans.put(
       { ...plan, state: "launched", launched: { requestId, threadIds }, updatedAt: now() },
-      feature === undefined ? undefined : (tx) => feature.launcher.countWave(tx, plan.threadId),
+      feature === undefined || feature.spawn
+        ? undefined
+        : (tx) => feature.launcher.countWave(tx, plan.threadId),
     );
     return { kind: "ok", plan: launched };
   }

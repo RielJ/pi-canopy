@@ -263,6 +263,33 @@ export function childCountIssues(branches: readonly StructureBranch[]): Structur
 }
 
 /**
+ * Tree workflow U7: a live thread parent may not pass `MAX_CHILDREN` once the plan's nodes join
+ * the children it already has. `existing` counts a thread's live children. The issue sits on the
+ * first new node under that parent.
+ */
+export function threadChildCountIssues(
+  branches: readonly StructureBranch[],
+  existing: (threadId: string) => number,
+): StructureIssue[] {
+  const added = new Map<string, { first: number; count: number }>();
+  branches.forEach((branch, i) => {
+    if (branch.parent?.kind !== "thread") return;
+    const seen = added.get(branch.parent.threadId);
+    added.set(branch.parent.threadId, { first: seen?.first ?? i, count: (seen?.count ?? 0) + 1 });
+  });
+  const issues: StructureIssue[] = [];
+  for (const [threadId, { first, count }] of added) {
+    const total = existing(threadId) + count;
+    if (total <= MAX_CHILDREN) continue;
+    issues.push({
+      path: [first, "parent"],
+      message: `its parent would have ${total} children; a node has at most ${MAX_CHILDREN}, so put the work under a sub-head or another node`,
+    });
+  }
+  return issues;
+}
+
+/**
  * K3, for U6: strict linear chains in the plan, each as its keys from the top. A chain is two or
  * more nodes where each is the only child of the one before. U6 runs a chain in one conversation.
  */

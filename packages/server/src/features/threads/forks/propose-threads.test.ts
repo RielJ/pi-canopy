@@ -254,4 +254,23 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
   it("rejects a 4th build node in a row", () => {
     expect(problem([node("A", "job3")])).toContain('"A" is build node 4 in a row');
   });
+
+  it("U7: counts a thread parent's live children toward the 4-child cap", () => {
+    // `area` has 2 live children and 1 archived one.
+    const kids = [
+      { parentId: "area", deletedAt: undefined, archived: false },
+      { parentId: "area", deletedAt: undefined, archived: false },
+      { parentId: "area", deletedAt: undefined, archived: true },
+    ];
+    const withKids = { ...projection, threads: () => kids.map((doc) => ({ doc })) };
+    const check = (threads: ProposedThread[]) => {
+      const built = proposalBranches({ threads });
+      if (!built.ok) throw new Error(built.message);
+      return threadParentProblem({ branches: built.branches, projection: withKids });
+    };
+    expect(check([node("A", "area"), node("B", "area")])).toBeNull();
+    expect(check([node("A", "area"), node("B", "area"), node("C", "area")])).toBe(
+      '"A": its parent would have 5 children; a node has at most 4, so put the work under a sub-head or another node',
+    );
+  });
 });

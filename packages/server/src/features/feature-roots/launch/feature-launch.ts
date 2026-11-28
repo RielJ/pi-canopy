@@ -20,6 +20,7 @@ import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { launchBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { describeFailure, runGit } from "@/features/build/git";
+import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import { threadSlug } from "@/features/build/naming";
 import type { ProjectService } from "@/features/projects/project-service";
 import { resolveRepo } from "@/features/threads/repo";
@@ -80,6 +81,13 @@ export type EnsureRootResult =
 export type FeatureLauncher = {
   /** The Improve root of `threadId` when the thread is a live driver in it, else undefined. */
   improveRootOf(threadId: string): ProjectedThread | undefined;
+  /**
+   * Tree workflow U7: the feature tree `threadId` is a live node below the HEAD of, else
+   * undefined. A plan it proposes spawns nodes into that tree.
+   */
+  treeOf(
+    threadId: string,
+  ): { readonly rootId: string; readonly projectId: string | undefined } | undefined;
   /** The driver's feature root, created on the first call (FR-I6 steps 1–3, 5). */
   ensureRoot(input: {
     driverId: string;
@@ -268,6 +276,14 @@ export function createFeatureLauncher({
         if (earlier !== undefined) return { kind: "ok", rootId: earlier.threadId };
         return createRoot({ driver, improve, plan, brief });
       }),
+
+    treeOf(threadId) {
+      if (!isTreeNode(projection, threadId)) return undefined;
+      const rootId = projection.thread(threadId)?.doc.rootId;
+      const root = rootId === undefined ? undefined : projection.thread(rootId)?.doc;
+      if (rootId === undefined || root === undefined) return undefined;
+      return { rootId, projectId: root.projectId };
+    },
 
     async stampNode({ nodeId, projectId, branch, chain }) {
       const node = projection.thread(nodeId);

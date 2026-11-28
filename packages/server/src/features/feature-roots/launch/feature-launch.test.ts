@@ -9,6 +9,7 @@ import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer } from "@/app/testing";
 import { createPlanService, type PlanService } from "@/features/plans/plan-service";
+import { createProposePlan } from "@/features/threads/forks/propose-threads";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { createRootService } from "@/features/threads/roots";
@@ -234,6 +235,53 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       rootId,
       parentId: rootId,
     });
+  }, 30_000);
+
+  it("U7: a node in the tree spawns stamped children under itself, without counting a wave", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [node("b1")]);
+    const first = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    if (first.kind !== "ok" || first.plan.state !== "launched") throw new Error("not launched");
+    const rootId = doc(s, s.driverId).featureRootId ?? "";
+    const spawner = first.plan.launched.threadIds.b1 ?? "";
+
+    // What the spawner's propose_threads call writes: its nodes default to its own children.
+    const propose = createProposePlan({
+      projection: s.threads.projection(),
+      plans: s.threads.plans(),
+    });
+    const proposed = await propose({
+      callerId: spawner,
+      taskId: "spawn",
+      toolCallId: "call-spawn",
+      threads: [
+        {
+          title: "Child",
+          brief: "Do the child",
+          mode: "build",
+          owns: ["src/child"],
+          accept: ["pnpm test"],
+        },
+      ],
+    });
+    if (!proposed.ok) throw new Error(proposed.message);
+    const plan = s.threads.plans().get(proposed.result.planId);
+    expect(plan?.branches[0]?.parent).toEqual({
+      kind: "thread",
+      threadId: spawner,
+      title: "Node b1",
+    });
+
+    const spawned = await s.service().launch({ planId: proposed.result.planId, requestId: "r2" });
+    if (spawned.kind !== "ok" || spawned.plan.state !== "launched") {
+      throw new Error(`not launched: ${JSON.stringify(spawned)}`);
+    }
+    const child = doc(s, Object.values(spawned.plan.launched.threadIds)[0] ?? "");
+    expect(child).toMatchObject({ rootId, parentId: spawner, autoStart: true });
+    expect(child.skills).toEqual({ picked: [], runFirst: [] });
+    expect(child.extensions).toEqual(["global:enabled"]);
+    expect(doc(s, s.driverId).waves).toBe(1);
+    expect(featureRoots(s)).toHaveLength(1);
   }, 30_000);
 
   it("a launch retried after a crash creates nothing new", async () => {
