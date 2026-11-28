@@ -31,11 +31,16 @@ export const STOP_NUDGE_TEXT =
  */
 export type StopAction = "wait" | "nudge" | "complete";
 
-/** Whether the node waits on the user (`ask_user`, an approval) or on an ask's answer. */
+/**
+ * Whether the node waits on the user (`ask_user`, an approval) or on an ask's answer.
+ * `turn_finished` is not waiting: the `text` Needs-you mode (the default) sets it on every final
+ * answer, so it is exactly the silent stop the nudge is for.
+ */
 export function waitsOnSomeone(
   runtime: Pick<ThreadRuntime, "needsYou" | "approvals" | "openAsk">,
 ): boolean {
-  return runtime.needsYou !== null || runtime.approvals.length > 0 || runtime.openAsk !== null;
+  const asked = runtime.needsYou !== null && runtime.needsYou !== "turn_finished";
+  return asked || runtime.approvals.length > 0 || runtime.openAsk !== null;
 }
 
 export function stopAction(input: {

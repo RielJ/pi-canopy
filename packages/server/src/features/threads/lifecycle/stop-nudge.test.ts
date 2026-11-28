@@ -60,6 +60,12 @@ describe("stopAction (K2)", () => {
     expect(waitsOnSomeone({ needsYou: null, approvals: [], openAsk: null })).toBe(false);
   });
 
+  // Tree 841: the default Needs-you mode is `text`, where every final answer sets
+  // `turn_finished`. That is a silent stop, not a question, so the node still gets its nudge.
+  it("does not count a finished turn in text mode as waiting", () => {
+    expect(waitsOnSomeone({ needsYou: "turn_finished", approvals: [], openAsk: null })).toBe(false);
+  });
+
   it("leaves hand-made branches, heads and settled nodes to the completion path", () => {
     expect(stopAction({ doc: doc({ planId: undefined }), waiting: idle })).toBe("complete");
     expect(stopAction({ doc: doc({ kind: "head", parentId: null }), waiting: idle })).toBe(
