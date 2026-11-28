@@ -53,6 +53,8 @@ import type { ModelConfig } from "@/features/models/model-config";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
+import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
+import { createRecordDecisionTool, createTreeRecallTool } from "@/features/journal/journal-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
@@ -282,6 +284,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let extensionsFor: { canopy: Extension; build: Extension } | undefined;
   let piExtensions: RunExtensions | undefined;
   let dataDir = "";
+  /** The tree journal (tree workflow C1); set in `routes`, which runs before any tool call. */
+  let journal: JournalStore | undefined;
   // Set by `harness` from the server paths.
   let protectedPaths: readonly string[] = [];
 
@@ -387,7 +391,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const graph = threadGraphFromProjection(() => options.threads.projection());
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
-        tools: [...discussTools, ...createAskUserTools(() => options.threads.routeQuestion)],
+        tools: [
+          ...discussTools,
+          ...createAskUserTools(() => options.threads.routeQuestion),
+          createRecordDecisionTool(),
+          createTreeRecallTool(() => journal),
+        ],
         // The projection exists once `routes` ran; sections render only after that.
         sections: [
           createCanopyContextSection(graph),
@@ -452,7 +461,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         },
       };
     },
-    routes({ api, harness, models, modelConfig, log }) {
+    routes({ api, harness, storage, models, modelConfig, log }) {
+      journal = createJournalStore({ harness, storage, context });
       const projection = options.threads.projection();
       provideProjection(projection);
       const runTracker = createRunTracker({

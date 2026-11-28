@@ -11,6 +11,7 @@ import {
   defineExtension,
   type Harness,
   type HookRegistration,
+  type Storage,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { openSqliteHarness } from "@/lib/durable/open-harness";
@@ -28,6 +29,8 @@ type ToolArgs = Parameters<typeof toolCall>[1];
 
 export type ToolHarness = {
   readonly harness: Harness;
+  /** The Storage under `harness`, for scans `Tx` lacks. */
+  readonly storage: Storage;
   readonly provider: ScriptedProvider;
   readonly conversation: Conversation;
   /** The model calls `name` with `args`; resolves to the stored tool result. */
@@ -62,7 +65,7 @@ export async function openToolHarness(input: {
       ...(input.hooks === undefined ? {} : { hooks: [...input.hooks] }),
     }),
   );
-  const { harness } = await openSqliteHarness({
+  const { harness, storage } = await openSqliteHarness({
     path: join(input.dir, "harness.sqlite"),
     options: { models: provider.models, registry },
     context: ctx,
@@ -111,6 +114,7 @@ export async function openToolHarness(input: {
 
   return {
     harness,
+    storage,
     provider,
     conversation,
     call,
