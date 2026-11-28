@@ -232,12 +232,37 @@ export async function startCompletionInTx(
   delete completions.failed?.[input.threadId];
   completions.active[input.threadId] = input.requestId;
   await configure(tx, input.branch.id, { modelTools: { add: [input.deps.writeSummaryTool] } });
+  const children = await childStatesLine(tx, input.deps.known, input.branch.id);
+  const prompt = completionPrompt(input.deps.known, row);
   await input.branch.submit(tx, {
     type: "input",
-    content: withDigest(completionPrompt(input.deps.known, row), input.digest ?? ""),
+    content: withDigest(children === "" ? prompt : `${prompt}\n${children}`, input.digest ?? ""),
     requestId: input.requestId,
   });
   return { kind: "changed" };
+}
+
+/**
+ * Where each child of the completing node stands at this commit. The node may last have run long
+ * before its children finished, and without this its summary reports the state it last saw.
+ */
+const CHILD_STATE = {
+  draft: "not Done",
+  active: "not Done",
+  completed: "Done",
+  dropped: "dropped",
+} as const satisfies Record<ThreadDoc["lifecycle"], string>;
+
+async function childStatesLine(tx: Tx, known: Known, conversation: ConversationId) {
+  const forks = await tx.doc(ForksDocs, conversation);
+  const states: string[] = [];
+  for (const group of forks.groups) {
+    for (const [id, row] of await readGroupRows(tx, known, group)) {
+      if (row.deletedAt !== undefined) continue;
+      states.push(`${row.title || id}: ${CHILD_STATE[row.lifecycle]}`);
+    }
+  }
+  return states.length === 0 ? "" : `Your child nodes now: ${states.join("; ")}.`;
 }
 
 /** End a completion turn of `thread` in this commit, if one is in progress, and clear a failed one. */

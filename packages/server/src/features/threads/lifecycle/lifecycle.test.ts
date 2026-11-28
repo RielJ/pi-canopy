@@ -591,6 +591,21 @@ describe("POST /threads/:id/drop and /complete (W6.1, W6.2)", () => {
     await call(booted, `/threads/${b}/complete`, { requestId: rid(), summary: "B" });
     expect((await call(booted, `/threads/${b}/complete`, { requestId: rid() })).status).toBe(409);
   });
+
+  it("tells a parent's completion turn where each child stands now", async () => {
+    const booted = await boot();
+    const { harness } = booted.server;
+    const { rootId, rootConversation, branchIds } = await groupOf(booted, ["A", "B", "C"]);
+    const [a, b] = branchIds;
+    await call(booted, `/threads/${a}/complete`, { requestId: rid(), summary: "A shipped." });
+    await call(booted, `/threads/${b}/drop`, { requestId: rid() });
+
+    expect((await call(booted, `/threads/${rootId}/complete`, { requestId: rid() })).status).toBe(
+      200,
+    );
+    const [prompt] = await inputsStartingWith(harness, rootConversation, "[Complete branch]");
+    expect(prompt).toContain("Your child nodes now: A: Done; B: dropped; C: not Done.");
+  });
 });
 
 /** A gate record for tree workflow K4: `pass`, or a `fail` handed to the parent. */
