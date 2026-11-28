@@ -98,6 +98,19 @@ describe("usePlanAnchor", () => {
     expect(scroller.scrollTop).toBe(5189 - 4000 - 73 - 8);
     expect(scrollTo).not.toHaveBeenCalled();
   });
+
+  it("brings in the last row for a pending plan, whose card draws under it", () => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    const nav: TranscriptNav = {
+      ...createTranscriptNav(),
+      scrollToRow: vi.fn<(row: number) => void>(),
+    };
+    const plans = [{ id: "p1", toolCallId: "c1", state: "pending" }] as unknown as PlanView[];
+    const rows = [assistant("a", ["c1"]), assistant("b", ["c2"]), assistant("c", [])];
+
+    renderHook(() => usePlanAnchor({ rows, plans, nav, hash: "#plan-p1" }));
+    expect(nav.scrollToRow).toHaveBeenCalledWith(2);
+  });
 });
 
 function assistant(key: string, callIds: string[]): TranscriptRow {

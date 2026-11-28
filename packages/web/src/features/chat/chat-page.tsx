@@ -333,7 +333,6 @@ function ChatBody({
                   </>
                 }
               />
-              <FeatureRootChatBar threadId={threadId} rootId={rootId} />
               {strip === undefined || strip === null ? null : (
                 <div className="mx-auto w-full max-w-3xl px-4">
                   {/* The rule spans the content edges, like the header's. */}
@@ -351,17 +350,16 @@ function ChatBody({
                     <RetryTurnButton threadId={threadId} />
                   ) : undefined
                 }
+                actions={
+                  <>
+                    <FeatureRootChatBar threadId={threadId} rootId={rootId} />
+                    <AskCard key={ask?.askId} threadId={threadId} ask={ask} />
+                    <ApprovalCards threadId={threadId} approvals={approvals} />
+                  </>
+                }
                 queued={
-                  queued === undefined &&
-                  approvals === undefined &&
-                  ask === undefined ? undefined : (
-                    <>
-                      <AskCard key={ask?.askId} threadId={threadId} ask={ask} />
-                      <ApprovalCards threadId={threadId} approvals={approvals} />
-                      {queued === undefined ? null : (
-                        <QueuedBubble threadId={threadId} view={queued} />
-                      )}
-                    </>
+                  queued === undefined ? undefined : (
+                    <QueuedBubble threadId={threadId} view={queued} />
                   )
                 }
               />

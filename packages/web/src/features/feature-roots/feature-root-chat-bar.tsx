@@ -13,7 +13,7 @@ export function isIntegrationConflict(status: ThreadStatus | undefined): boolean
 }
 
 /**
- * The chat's feature root slot, under the top bar: on a feature root's HEAD the feature root bar
+ * The chat's feature root slot, under the transcript's last row: on a feature root's HEAD the feature root bar
  * (FR-I11, FR-M3, FR-M4); on a node of a feature root that conflicted with the feature branch,
  * **I resolved it** (FR-M2). Renders nothing elsewhere.
  */
@@ -33,8 +33,8 @@ export function FeatureRootChatBar({ threadId, rootId }: { threadId: string; roo
 }
 
 /**
- * The feature root bar as one compact bordered row inside the chat column, so its edges match the
- * header rule, the messages and the composer. No tinted band: the header's rule is the only rule.
+ * The feature root bar as one compact bordered row in the chat column, its edges on the messages'
+ * and the composer's. No tinted band.
  */
 export function FeatureRootStrip({
   rootId,
@@ -45,10 +45,8 @@ export function FeatureRootStrip({
 }) {
   const actions = useFeatureRootActions(rootId);
   return (
-    <section aria-label="Feature branch" className="mx-auto w-full max-w-3xl px-4 pt-3">
-      <div className="rounded-xl border px-4 py-2.5">
-        <FeatureRootDetails feature={feature} actions={actions} layout="row" />
-      </div>
+    <section aria-label="Feature branch" className="rounded-xl border px-4 py-2.5">
+      <FeatureRootDetails feature={feature} actions={actions} layout="row" />
     </section>
   );
 }

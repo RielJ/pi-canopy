@@ -604,6 +604,62 @@ describe("Transcript", () => {
     expect(screen.queryByText(/I'm settling the contracts\./)).toBeNull();
   });
 
+  it("draws the action cards under the last row, above the queued message", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(threadWithToolCall());
+    await renderTranscript(sync, "What is in src?", {
+      actions: <button type="button">Merge into base</button>,
+      queued: <p>Queued build</p>,
+    });
+    const lastRow = screen.getByText("Let me look.");
+    const merge = screen.getByRole("button", { name: "Merge into base", hidden: true });
+    const queued = screen.getByText("Queued build");
+    expect(lastRow.compareDocumentPosition(merge)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(merge.compareDocumentPosition(queued)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("draws the action cards on a thread with no messages", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({ entries: [], docs: { "pi.live": {}, "pi.inbox": { items: [] } } }),
+    );
+    await renderTranscript(sync, "No messages yet.", {
+      actions: <button type="button">Merge into base</button>,
+    });
+    expect(screen.getByRole("button", { name: "Merge into base" })).toBeInTheDocument();
+  });
+
+  it("draws an open fork group card under the last row, and a settled one under its anchor's row", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [...threadWithToolCall().entries, userEntry(4, "Carry on.")],
+        docs: { "pi.live": {}, "pi.inbox": { items: [] } },
+      }),
+    );
+    const group = (state: "open" | "settled") =>
+      forkGroup({ id: "g1", anchorEntryId: "3", branches: [], state });
+    const renderGroup = (g: ReturnType<typeof group>) => <p data-testid="card">{g.state}</p>;
+    const view = await renderTranscript(sync, "Carry on.", {
+      groups: [group("open")],
+      renderGroup,
+    });
+    expect(screen.getByTestId("card").closest("[data-row-key]")).toBeNull();
+    expect(screen.getByText("Carry on.").compareDocumentPosition(screen.getByTestId("card"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    view.rerender(
+      <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
+        <Transcript sync={sync} groups={[group("settled")]} renderGroup={renderGroup} />
+      </VirtuosoMockContext.Provider>,
+    );
+    expect(screen.getByTestId("card").closest("[data-row-key]")).toHaveAttribute(
+      "data-row-key",
+      "2",
+    );
+  });
+
   it("draws each fork group card under its anchor's row and redraws it on a new list", async () => {
     const sync = createThreadSync("t1");
     sync.applyValue(threadWithToolCall());
@@ -611,6 +667,7 @@ describe("Transcript", () => {
       forkGroup({
         id: "g1",
         anchorEntryId: "3",
+        state: "settled",
         branches: [forkBranch("b1", { status: settled ? { kind: "done" } : { kind: "ready" } })],
       });
     const renderGroup = (g: ReturnType<typeof group>) => (

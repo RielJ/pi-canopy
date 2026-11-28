@@ -1,4 +1,5 @@
 import { planAnchorId } from "@/features/plans/plan-card";
+import { drawsAtBottom } from "@/features/plans/plans-context";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { useEffect, useRef } from "react";
 import { maxScrollTop, scrollTopFor, scrollTopOf, scrollToTop, type Scroller } from "./scroller";
@@ -81,7 +82,8 @@ export function usePlanAnchor({
     if (planId === undefined || done.current === hash) return;
     const plan = plans.find((candidate) => candidate.id === planId);
     if (plan === undefined) return;
-    const row = toolCallRow(rows, plan.toolCallId);
+    // A pending plan draws under the last row; a settled one at its call.
+    const row = drawsAtBottom(plan) ? rows.length - 1 : toolCallRow(rows, plan.toolCallId);
     if (row < 0) return;
     done.current = hash;
     cancelAnimationFrame(loop.current);

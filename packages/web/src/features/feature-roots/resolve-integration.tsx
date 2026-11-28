@@ -19,11 +19,7 @@ export function ResolveIntegration({ threadId }: { threadId: string }) {
   const error = resolve.error ?? agent.error;
   return (
     // A standing notice, not an interruption: `region`, so it is not announced on every visit.
-    <Alert
-      role="region"
-      aria-label="Integration conflict"
-      className="mx-auto mt-3 w-[calc(100%-2rem)] max-w-[calc(48rem-2rem)]"
-    >
+    <Alert role="region" aria-label="Integration conflict">
       <GitMergeIcon aria-hidden />
       <AlertTitle>Merge into the feature branch has a conflict</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-2">

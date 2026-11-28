@@ -5,6 +5,11 @@ import { PlanCardWithActions } from "./plan-actions";
 /** The open thread's plans, by the `propose_threads` tool call each one renders at (W12.2). */
 const PlansContext = createContext<ReadonlyMap<string, PlanView> | null>(null);
 
+/** A plan still waiting on Launch or Discard draws under the transcript's last row, not at its call. */
+export function drawsAtBottom(plan: PlanView): boolean {
+  return plan.state === "pending";
+}
+
 export function PlansProvider({
   plans,
   children,
@@ -16,8 +21,22 @@ export function PlansProvider({
   return <PlansContext value={byCall}>{children}</PlansContext>;
 }
 
-/** The plan card for a `propose_threads` call, or nothing when the call has no plan (yet). */
+/**
+ * The plan card for a `propose_threads` call once it is launched or discarded, or nothing when the
+ * call has no plan (yet) or the plan is still pending (it draws in `PendingPlans`).
+ */
 export function PlanAtToolCall({ toolCallId }: { toolCallId: string }) {
   const plan = use(PlansContext)?.get(toolCallId);
-  return plan === undefined ? null : <PlanCardWithActions plan={plan} />;
+  return plan === undefined || drawsAtBottom(plan) ? null : <PlanCardWithActions plan={plan} />;
+}
+
+/**
+ * The plans still waiting on Launch or Discard, oldest first, for the slot under the last row: the
+ * reader acts on them there instead of scrolling up to the call that proposed them.
+ */
+export function PendingPlans() {
+  const plans = use(PlansContext);
+  if (plans === null) return null;
+  const pending = [...plans.values()].filter(drawsAtBottom);
+  return pending.map((plan) => <PlanCardWithActions key={plan.id} plan={plan} />);
 }

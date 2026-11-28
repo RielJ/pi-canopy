@@ -12,11 +12,21 @@ const rows: TranscriptRow[] = [
   { kind: "live", key: "live" },
 ];
 
-const group = (id: string, anchorEntryId: string) => forkGroup({ id, anchorEntryId, branches: [] });
+/** A settled group: it draws at its anchor. */
+const group = (id: string, anchorEntryId: string) =>
+  forkGroup({ id, anchorEntryId, branches: [], state: "settled" });
 
 describe("placeGroups", () => {
   it("returns the shared empty placement without groups", () => {
     expect(placeGroups(rows, [])).toBe(NO_PLACEMENT);
+  });
+
+  it("puts an open group under the last row, whatever its anchor", () => {
+    const open = forkGroup({ id: "g-open", anchorEntryId: "3", branches: [], state: "open" });
+    const placement = placeGroups(rows, [open, group("g-done", "3")]);
+    expect(placement.open.map((g) => g.id)).toEqual(["g-open"]);
+    expect(placement.byRow.get("3")?.map((g) => g.id)).toEqual(["g-done"]);
+    expect(placement.before).toEqual([]);
   });
 
   it("puts a group under its anchor's row, or the last entry row before it", () => {

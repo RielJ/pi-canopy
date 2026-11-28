@@ -19,7 +19,7 @@ import { useTranscriptNav, withRowIndexes, type TranscriptNav } from "./scroll/t
 import { useWindowFollow } from "./scroll/window-follow";
 import { useScroller, type Scroller } from "./scroll/scroller";
 import { usePlanAnchor } from "./scroll/plan-anchor";
-import { PlansProvider } from "@/features/plans/plans-context";
+import { PendingPlans, PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
@@ -38,7 +38,9 @@ type ListContext = {
   readonly renderGroup?: RenderGroup;
   /** The line above the first message ("Forked from …"); only while the thread's start is loaded. */
   readonly origin?: ReactNode;
-  /** W7.2: the build message waiting in the queue, under the last row. */
+  /** Cards that act on the thread as it is now (merge, answer, approve), under the last row. */
+  readonly actions?: ReactNode;
+  /** W7.2: the build message waiting in the queue, under the actions. */
   readonly queued?: ReactNode;
   /**
    * Activity groups the user opened or closed, by key; kept while a group grows or scrolls away.
@@ -77,13 +79,15 @@ const NO_GROUPS: readonly ForkGroupView[] = [];
 function GroupCards({
   groups,
   renderGroup,
+  className = "pt-3",
 }: {
   groups: readonly ForkGroupView[] | undefined;
   renderGroup: RenderGroup | undefined;
+  className?: string;
 }) {
   if (groups === undefined || groups.length === 0 || renderGroup === undefined) return null;
   return (
-    <div className="flex flex-col gap-3 pt-3">
+    <div className={cn("flex flex-col gap-3", className)}>
       {groups.map((group) => (
         <div key={group.id}>{renderGroup(group)}</div>
       ))}
@@ -264,12 +268,31 @@ function BeforeRows({ context }: { context: ListContext }) {
 }
 
 /**
- * The queued build message, if any, then room under the last row for the floating jump bar
- * (Outline, Latest) above the composer.
+ * Cards that act on the thread, so the reader finds them under the latest output instead of
+ * scrolling up for them. Their components draw nothing when they have nothing to act on, and the
+ * wrapper then takes no room.
+ */
+function ActionCards({ children, className }: { children: ReactNode; className?: string }) {
+  if (children === undefined || children === null) return null;
+  return <div className={cn("flex flex-col gap-3 py-3 empty:hidden", className)}>{children}</div>;
+}
+
+/**
+ * The action cards and the queued build message, if any, then room under the last row for the
+ * floating jump bar (Outline, Latest) above the composer.
  */
 function AfterRows({ context }: { context: ListContext }) {
   return (
     <>
+      <ActionCards className="mx-auto w-full max-w-3xl px-4">
+        <GroupCards
+          groups={context.placement.open}
+          renderGroup={context.renderGroup}
+          className=""
+        />
+        <PendingPlans />
+        {context.actions}
+      </ActionCards>
       {context.queued === undefined ? null : (
         <div className="mx-auto w-full max-w-3xl px-4 py-3">{context.queued}</div>
       )}
@@ -333,6 +356,7 @@ export function Transcript({
   groups = NO_GROUPS,
   renderGroup,
   origin,
+  actions,
   queued,
   hash = "",
   retry,
@@ -342,6 +366,8 @@ export function Transcript({
   renderGroup?: RenderGroup;
   /** A branch's "Forked from …" line, shown above the first message once it is loaded. */
   origin?: ReactNode;
+  /** Cards that act on the thread as it is now (merge, answer, approve), under the last row. */
+  actions?: ReactNode;
   /** W7.2: the waiting build message; it stands in for "No messages yet." on an empty thread. */
   queued?: ReactNode;
   /** The location hash; `plan-<planId>` scrolls to that plan's card (W11.2). */
@@ -369,6 +395,7 @@ export function Transcript({
   const context: ListContext = {
     placement,
     renderGroup,
+    actions,
     queued,
     expanded,
     setExpanded,
@@ -427,6 +454,7 @@ export function Transcript({
     return (
       <div className="mx-auto w-full max-w-3xl px-4">
         {origin === undefined ? null : <div className="pt-4 pb-1">{origin}</div>}
+        <ActionCards>{actions}</ActionCards>
         {queued === undefined ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No messages yet.</p>
         ) : (
