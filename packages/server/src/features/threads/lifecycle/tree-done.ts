@@ -4,7 +4,10 @@
  * that a node below a Done node finished last. Pure text; `settleAfter` in `./lifecycle` decides
  * when to send it.
  */
-import { MARK_FEATURE_DONE_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import {
+  MARK_FEATURE_DONE_TOOL_NAME,
+  PROPOSE_THREADS_TOOL_NAME,
+} from "@pi-canopy/shared/threads/agent-tools";
 import { noteGaps } from "@pi-canopy/shared/journal/finish";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { firstSentence } from "./roll-up/roll-up-writer";
@@ -18,7 +21,8 @@ export type FinishedNode = { readonly id: string; readonly row: ThreadDoc };
 const NEXT_STEP =
   "Check the feature against its acceptance bar: name the risks across areas, what is left, and " +
   `the next step. If it meets the bar, call ${MARK_FEATURE_DONE_TOOL_NAME} with the feature ` +
-  "summary. If not, say what is missing.";
+  "summary. If not, say what is missing. For work that is left, propose the follow-up nodes " +
+  `with ${PROPOSE_THREADS_TOOL_NAME}: the user approves, edits or dismisses them.`;
 
 function gateText(row: ThreadDoc): string {
   const gate = row.gate;

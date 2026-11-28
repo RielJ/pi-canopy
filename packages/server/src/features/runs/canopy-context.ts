@@ -246,6 +246,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   lines.push(...escalationLines(root, thread, lineage.length));
   if (driver === undefined && isHeadLed(root.doc)) {
     lines.push(...rosterLines(input.roster ?? [], ref));
+    if (lineage.length === 0 && (input.roster ?? []).length > 0) lines.push(HEAD_FEEDBACK_LINE);
   }
   const dependencies = input.dependencies ?? [];
   if (dependencies.length > 0) {
@@ -266,6 +267,14 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   lines.push(REPLY_LINE);
   return lines.join("\n");
 }
+
+/**
+ * Tree workflow U7: feedback the user sends the HEAD costs this one call, which routes it. Feedback
+ * typed into a node's own chat reaches that node with no routing.
+ */
+const HEAD_FEEDBACK_LINE =
+  "When the user gives feedback on the nodes' work, split it by the paths each node owns and " +
+  "send each part to its owner. Keep a part only when no node owns it.";
 
 /** The roster lists names and owns only: a status here would change the prompt every turn. */
 const MAX_ROSTER = 40;

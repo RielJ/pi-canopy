@@ -20,7 +20,7 @@ import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { launchBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { describeFailure, runGit } from "@/features/build/git";
-import { isTreeNode } from "@/features/feature-roots/is-feature-root";
+import { isFeatureRoot, isTreeNode } from "@/features/feature-roots/is-feature-root";
 import { threadSlug } from "@/features/build/naming";
 import type { ProjectService } from "@/features/projects/project-service";
 import { resolveRepo } from "@/features/threads/repo";
@@ -82,8 +82,8 @@ export type FeatureLauncher = {
   /** The Improve root of `threadId` when the thread is a live driver in it, else undefined. */
   improveRootOf(threadId: string): ProjectedThread | undefined;
   /**
-   * Tree workflow U7: the feature tree `threadId` is a live node below the HEAD of, else
-   * undefined. A plan it proposes spawns nodes into that tree.
+   * Tree workflow U7: the feature tree `threadId` is the HEAD of or a live node below, else
+   * undefined. A plan it proposes spawns nodes into that tree (the HEAD's: leftover work).
    */
   treeOf(
     threadId: string,
@@ -278,6 +278,10 @@ export function createFeatureLauncher({
       }),
 
     treeOf(threadId) {
+      const self = projection.thread(threadId)?.doc;
+      if (self !== undefined && self.deletedAt === undefined && isFeatureRoot(self)) {
+        return { rootId: threadId, projectId: self.projectId };
+      }
       if (!isTreeNode(projection, threadId)) return undefined;
       const rootId = projection.thread(threadId)?.doc.rootId;
       const root = rootId === undefined ? undefined : projection.thread(rootId)?.doc;

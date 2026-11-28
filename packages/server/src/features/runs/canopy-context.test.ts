@@ -391,6 +391,12 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     });
     expect(capped).toContain("- and 5 more; tree_recall finds them.");
     expect(capped).not.toContain('"N40"');
+    // U7: only the HEAD routes the user's feedback; a node below it does not.
+    expect(text).not.toContain("send each part to its owner");
+    const head = renderCanopyContext({ thread: ledRoot, lineage: [], siblings: [], roster });
+    expect(head).toContain(
+      "When the user gives feedback on the nodes' work, split it by the paths each node owns",
+    );
   });
 });
 

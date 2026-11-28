@@ -284,6 +284,49 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     expect(featureRoots(s)).toHaveLength(1);
   }, 30_000);
 
+  it("U7: the HEAD's leftover plan launches stamped nodes into its tree, unmarked", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [node("b1")]);
+    const first = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    if (first.kind !== "ok" || first.plan.state !== "launched") throw new Error("not launched");
+    const rootId = doc(s, s.driverId).featureRootId ?? "";
+
+    // The HEAD proposes follow-up work after the tree-done turn; the user is in that turn.
+    const propose = createProposePlan({
+      projection: s.threads.projection(),
+      plans: s.threads.plans(),
+      inUserTurn: async () => true,
+    });
+    const proposed = await propose({
+      callerId: rootId,
+      taskId: "leftover",
+      toolCallId: "call-leftover",
+      threads: [
+        {
+          title: "Follow-up",
+          brief: "Do the follow-up",
+          mode: "build",
+          owns: ["src/follow"],
+          accept: ["pnpm test"],
+        },
+      ],
+    });
+    if (!proposed.ok) throw new Error(proposed.message);
+    // Leftover work is proposed, not launched: the user approves it on the card.
+    expect(s.threads.plans().get(proposed.result.planId)?.autoLaunch).toBeUndefined();
+
+    const launched = await s.service().launch({ planId: proposed.result.planId, requestId: "r2" });
+    if (launched.kind !== "ok" || launched.plan.state !== "launched") {
+      throw new Error(`not launched: ${JSON.stringify(launched)}`);
+    }
+    const child = doc(s, Object.values(launched.plan.launched.threadIds)[0] ?? "");
+    expect(child).toMatchObject({ rootId, parentId: rootId, autoStart: true });
+    expect(child.skills).toEqual({ picked: [], runFirst: [] });
+    expect(child.extensions).toEqual(["global:enabled"]);
+    expect(doc(s, s.driverId).waves).toBe(1);
+    expect(featureRoots(s)).toHaveLength(1);
+  }, 30_000);
+
   it("U7: a spawn is marked autoLaunch only when the user is in the spawner's turn", async () => {
     const s = await setup();
     await proposePlan(s, "p1", [node("b1")]);
