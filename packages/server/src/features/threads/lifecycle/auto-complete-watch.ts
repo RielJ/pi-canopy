@@ -7,6 +7,9 @@
  * - Boot: every thread whose latest launch has no auto-complete mark is checked once, which covers
  *   a build that ended while the server was down.
  *
+ * Tree workflow K2: a Build node whose launch settled without `finish` first gets one nudge
+ * (`stop-nudge.ts`); the completion turn follows only when the nudge's run ends without it.
+ *
  * Both paths go through `LifecycleService.autoComplete`, which re-reads the row and the submission
  * in its commit and marks the launch, so a duplicate trigger changes nothing.
  */
@@ -14,6 +17,7 @@ import type { Harness } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 import type { LifecycleService } from "./lifecycle-service";
 import type { ThreadProjection } from "../views/projection";
+import { NUDGE_REQUEST_PREFIX, stopAction, waitsOnSomeone } from "./stop-nudge";
 
 export function watchAutoComplete({
   harness,
@@ -24,21 +28,36 @@ export function watchAutoComplete({
 }: {
   harness: Harness;
   projection: ThreadProjection;
-  lifecycle: Pick<LifecycleService, "autoComplete">;
+  lifecycle: Pick<LifecycleService, "autoComplete" | "stopNudge">;
   /** The thread's effective `autoComplete` setting. */
   enabled: (threadId: string) => boolean;
   log: Logger;
 }): { stop(): void } {
-  /** Start the turn if the thread's latest launch is unmarked and the setting is on. */
+  /**
+   * After a stop of the thread's latest launch (or of its K2 nudge): the one nudge, or the
+   * completion turn if the setting is on.
+   */
   function check(threadId: string, requestId?: string): void {
     void (async () => {
       await projection.ready();
       const doc = projection.thread(threadId)?.doc;
       // K1b: a node `finish` made Done needs no completion turn.
       if (doc?.lifecycle !== "active") return;
-      const build = doc.build;
-      if (build?.requestId === undefined || build.autoCompletedFor === build.requestId) return;
-      if (requestId !== undefined && build.requestId !== requestId) return;
+      const launch = doc.build?.requestId;
+      if (launch === undefined || doc.build?.autoCompletedFor === launch) return;
+      if (
+        requestId !== undefined &&
+        requestId !== launch &&
+        requestId !== `${NUDGE_REQUEST_PREFIX}${launch}`
+      ) {
+        return;
+      }
+      const action = stopAction({ doc, waiting: waitsOnSomeone(projection.runtime(threadId)) });
+      if (action === "wait") return;
+      if (action === "nudge") {
+        await lifecycle.stopNudge({ threadId });
+        return;
+      }
       if (!enabled(threadId)) return;
       await lifecycle.autoComplete({ threadId });
     })().catch((err: unknown) => {

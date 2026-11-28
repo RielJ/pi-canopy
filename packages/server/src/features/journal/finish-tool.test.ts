@@ -221,6 +221,8 @@ describe("finish with the code gate (K4)", () => {
     expect(doc.gate).toMatchObject({ result: "pass", requestId: "launch-1", toParent: false });
     expect(doc.gate?.filesOutsideOwns).toEqual(["README.md", "src/b.ts"]);
     expect(doc.summary).toContain("Added the parser");
+    // K2: this launch called finish, so its stop gets no nudge.
+    expect(doc.build?.finishedFor).toBe("launch-1");
   });
 
   it("returns a failure the node can fix, without storing the note", async () => {
@@ -237,6 +239,8 @@ describe("finish with the code gate (K4)", () => {
     const doc = await row(threadId);
     expect(doc.gate).toMatchObject({ result: "fail", failures: 1, toParent: false });
     expect(doc.summary).toBeNull();
+    // K2: a fix the node did not make is a silent stop, so it is nudged.
+    expect(doc.build?.finishedFor).toBeUndefined();
   });
 
   it("hands the third failure to the parent and stores the note", async () => {

@@ -18,7 +18,10 @@ type SplitWatchInput = Parameters<typeof watchSplits>[0];
 type ThreadWatchesInput = {
   readonly harness: Harness;
   readonly projection: ThreadProjection;
-  readonly lifecycle: Pick<LifecycleService, "autoComplete" | "failCompletion" | "serverRollUp">;
+  readonly lifecycle: Pick<
+    LifecycleService,
+    "autoComplete" | "stopNudge" | "failCompletion" | "serverRollUp"
+  >;
   /** The splitter extension, its `split_threads` tool, and `config.json` `splitterModel`. */
   readonly splitter: Pick<SplitWatchInput, "extension" | "tool" | "splitterModel">;
   /** The thread's effective `autoComplete` setting. */

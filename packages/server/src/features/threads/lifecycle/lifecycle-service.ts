@@ -34,6 +34,8 @@ import {
   rollUpInTx,
   startCompletionInTx,
 } from "./lifecycle";
+import { withDigest } from "@/features/journal/digest";
+import { NUDGE_REQUEST_PREFIX, STOP_NUDGE_TEXT } from "./stop-nudge";
 import type { Note } from "@pi-canopy/shared/journal/journal";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { TakeDigest } from "@/features/journal/digest";
@@ -90,6 +92,11 @@ export type LifecycleService = {
    * settles `unanswered`) are left alone. The caller checks the effective setting.
    */
   autoComplete(input: { threadId: string }): Promise<LifecycleResult>;
+  /**
+   * Tree workflow K2: the one nudge of a Build node whose latest launch settled without `finish`.
+   * Marks `build.nudgedFor` in the commit that submits it, so it is sent once per launch.
+   */
+  stopNudge(input: { threadId: string }): Promise<LifecycleResult>;
   /** `write_summary`'s handler. */
   writeSummary: WriteSummaryHandler;
   /**
@@ -387,6 +394,14 @@ export function createLifecycleService({
         if (row.lifecycle !== "active") return { kind: "unchanged" };
         const settled = await tx.submissionByRequest(thread.conversationId, launch);
         if (settled?.status !== "done") return { kind: "unchanged" };
+        // K2: after a nudge, the completion turn waits for the nudge's own run to end.
+        if (row.build.nudgedFor === launch) {
+          const nudge = await tx.submissionByRequest(
+            thread.conversationId,
+            `${NUDGE_REQUEST_PREFIX}${launch}`,
+          );
+          if (nudge?.status !== "done") return { kind: "unchanged" };
+        }
         row.build.autoCompletedFor = launch;
         return startCompletionInTx(tx, {
           branch,
@@ -395,6 +410,44 @@ export function createLifecycleService({
           deps: deps(),
           digest: text,
         });
+      }, context);
+    },
+
+    async stopNudge({ threadId }) {
+      const thread = liveThread(threadId);
+      if (thread === undefined) return NO_THREAD;
+      const branch = await harness.conversation(thread.conversationId, context);
+      if (branch === undefined) return NO_THREAD;
+      const launch = thread.doc.build?.requestId;
+      const due =
+        launch !== undefined &&
+        thread.doc.build?.nudgedFor !== launch &&
+        thread.doc.build?.finishedFor !== launch;
+      const text = due ? ((await digest?.(threadId)) ?? "") : "";
+      return harness.commit(async (tx): Promise<LifecycleOutcome> => {
+        const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+        const build = row.build;
+        const current = build?.requestId;
+        if (
+          row.kind === "head" ||
+          row.lifecycle !== "active" ||
+          build === undefined ||
+          current === undefined
+        ) {
+          return { kind: "unchanged" };
+        }
+        if (build.nudgedFor === current || build.finishedFor === current) {
+          return { kind: "unchanged" };
+        }
+        const settled = await tx.submissionByRequest(thread.conversationId, current);
+        if (settled?.status !== "done") return { kind: "unchanged" };
+        build.nudgedFor = current;
+        await branch.submit(tx, {
+          type: "input",
+          content: withDigest(STOP_NUDGE_TEXT, text),
+          requestId: `${NUDGE_REQUEST_PREFIX}${current}`,
+        });
+        return { kind: "changed" };
       }, context);
     },
 

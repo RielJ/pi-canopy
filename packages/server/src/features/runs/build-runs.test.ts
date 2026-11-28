@@ -23,6 +23,7 @@ import { BuildQueue } from "@/features/build/queue";
 import { buildLocation } from "@/features/build/naming";
 import { ensureWorktree } from "@/features/build/worktrees";
 import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
+import { STOP_NUDGE_TEXT } from "@/features/threads/lifecycle/stop-nudge";
 import { Completions, ThreadDocs } from "@/features/threads/thread-docs";
 import { BUILD_EXTENSION } from "./build-tools";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
@@ -463,6 +464,11 @@ describe("auto-complete (W10.3)", { timeout: 20_000 }, () => {
    * prompt is not always the newest message: pi-durable adds a system note for `write_summary`.)
    */
   function completionPrompts(): number {
+    return promptsWith(COMPLETION_PROMPT);
+  }
+
+  /** As {@link completionPrompts}, for any prompt text. */
+  function promptsWith(prompt: string): number {
     const prompts = provider.requests.map(
       (request) =>
         request.messages.filter((message) => {
@@ -471,7 +477,7 @@ describe("auto-complete (W10.3)", { timeout: 20_000 }, () => {
             typeof message.content === "string"
               ? message.content
               : message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
-          return text.includes(COMPLETION_PROMPT);
+          return text.includes(prompt);
         }).length,
     );
     return Math.max(0, ...prompts);
@@ -507,6 +513,54 @@ describe("auto-complete (W10.3)", { timeout: 20_000 }, () => {
     });
     await settle(booted, childId);
     expect(completionPrompts()).toBe(1);
+  });
+
+  /** Marks a branch as launched from a plan, as `launch` does. */
+  async function markPlanned(booted: RunsServer, threadId: string) {
+    await booted.server.harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, threadId, thread(booted, threadId).doc);
+      row.planId = "p1";
+    }, ctx);
+  }
+
+  it("nudges a plan node once after a silent stop, then completes it (K2)", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+    const childId = await addBuildBranch(booted, rootId);
+    await markPlanned(booted, childId);
+
+    provider.enqueue(
+      answer("built"),
+      answer("still no finish"),
+      callTools(toolCall("write_summary", { summary: "Built the child." })),
+    );
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    await vi.waitFor(() => expect(thread(booted, childId).doc.lifecycle).toBe("completed"), {
+      timeout: 10_000,
+    });
+    await settle(booted, childId);
+    expect(promptsWith(STOP_NUDGE_TEXT)).toBe(1);
+    expect(completionPrompts()).toBe(1);
+    const build = thread(booted, childId).doc.build;
+    expect(build?.nudgedFor).toBe(build?.requestId);
+  });
+
+  it("does not nudge a hand-made branch (K2)", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    await setAutoComplete(booted, rootId, true);
+    const childId = await addBuildBranch(booted, rootId);
+    provider.enqueue(
+      answer("built"),
+      callTools(toolCall("write_summary", { summary: "Built the child." })),
+    );
+    expect((await sendBuild(booted, childId, "go")).status).toBe(202);
+    await vi.waitFor(() => expect(thread(booted, childId).doc.lifecycle).toBe("completed"), {
+      timeout: 10_000,
+    });
+    await settle(booted, childId);
+    expect(promptsWith(STOP_NUDGE_TEXT)).toBe(0);
   });
 
   it("starts no completion turn for a node finish already made Done (K1b)", async () => {

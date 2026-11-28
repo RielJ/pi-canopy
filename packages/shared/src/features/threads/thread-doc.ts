@@ -163,6 +163,10 @@ export const ThreadDocSchema = z.object({
       requestId: z.string().optional(),
       /** The launch `requestId` auto-complete already started a completion turn for. */
       autoCompletedFor: z.string().optional(),
+      /** Tree workflow K2: the launch `requestId` whose run called `finish` and stored its note. */
+      finishedFor: z.string().optional(),
+      /** Tree workflow K2: the launch `requestId` that got its one nudge after a silent stop. */
+      nudgedFor: z.string().optional(),
       /** The latest launch was off-queue (W10.3): its run holds no build slot, also after a restart. */
       offQueue: z.boolean().optional(),
     })

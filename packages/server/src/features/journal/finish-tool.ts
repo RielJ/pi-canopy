@@ -430,6 +430,10 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         if (entry.type === "note" && row.lifecycle === "active") {
           row.summary = noteSummaryText(entry.note);
           row.noteId = entry.id;
+          // K2: this launch called finish, so its stop is not silent.
+          if (row.build !== undefined && build.requestId !== undefined) {
+            row.build.finishedFor = build.requestId;
+          }
           if (gate !== undefined) row.gate = gate;
           if (landing !== undefined) row.landing = landing;
         }
