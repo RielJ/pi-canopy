@@ -19,6 +19,15 @@ export const MAX_BUILD_CHAIN = 3;
 /** FR-S1: most Build nodes directly under the HEAD before the plan must group them. */
 export const MAX_BUILD_NODES_UNDER_HEAD = 5;
 
+/**
+ * Tree workflow K3: most children of one node in a plan. The HEAD keeps its own rule
+ * (`MAX_BUILD_NODES_UNDER_HEAD`), because grouping is how a plan gets under it.
+ */
+export const MAX_CHILDREN = 4;
+
+/** K3: a Discuss sub-head with children groups at least this many nodes. */
+export const MIN_SUB_HEAD_CHILDREN = 2;
+
 const GLOB_CHARACTERS = /[*?[\]{}!]/;
 
 /**
@@ -73,6 +82,10 @@ export type StructureBranch = {
     | { readonly kind: "thread"; readonly threadId: string }
   )[];
   readonly owns?: readonly string[] | undefined;
+  /** K3. Absent on plans stored before it. */
+  readonly accept?: readonly string[] | undefined;
+  readonly acceptManual?: readonly unknown[] | undefined;
+  readonly review?: boolean | undefined;
 };
 
 /** A live thread a branch names as its parent, as the server sees it. */
@@ -129,6 +142,7 @@ export function planStructureIssues(
         message: `discuss node ${name(branch.key)} owns no paths; only build nodes change code`,
       });
     }
+    issues.push(...acceptIssues(branch, i, name(branch.key)));
 
     // ---- FR-P1 parents, FR-S2 depth ----
     const above = parentStanding(branch.parent ?? { kind: "head" }, standings, thread);
@@ -192,6 +206,96 @@ export function planStructureIssues(
     }
   }
   return issues;
+}
+
+const hasAcceptBar = (branch: StructureBranch): boolean =>
+  (branch.accept?.length ?? 0) > 0 || (branch.acceptManual?.length ?? 0) > 0;
+
+/**
+ * K3: Discuss nodes carry no acceptance bar, and Build nodes no review. Whether a Build node has a
+ * bar at all is `checkAcceptBars`, which only new plans run.
+ */
+function acceptIssues(branch: StructureBranch, i: number, title: string): StructureIssue[] {
+  if (branch.mode === "build") {
+    if (branch.review === undefined) return [];
+    return [
+      {
+        path: [i, "review"],
+        message: `build node ${title} has review; its gate is accept, and review is for discuss nodes`,
+      },
+    ];
+  }
+  const hasAccept = (branch.accept?.length ?? 0) > 0;
+  if (hasAcceptBar(branch))
+    return [
+      {
+        path: [i, hasAccept ? "accept" : "acceptManual"],
+        message: `discuss node ${title} has an acceptance bar; only build nodes are gated (use review)`,
+      },
+    ];
+  return [];
+}
+
+/** K3: no node parents more than `MAX_CHILDREN`, and a Discuss sub-head groups at least two. */
+export function childCountIssues(branches: readonly StructureBranch[]): StructureIssue[] {
+  const titles = new Map(branches.map((branch) => [branch.key, branch.title ?? branch.key]));
+  const name = (key: string) => `"${titles.get(key) ?? key}"`;
+  const children = new Map<string, number>();
+  for (const branch of branches) {
+    if (branch.parent?.kind !== "branch") continue;
+    children.set(branch.parent.key, (children.get(branch.parent.key) ?? 0) + 1);
+  }
+  const issues: StructureIssue[] = [];
+  branches.forEach((branch, i) => {
+    const count = children.get(branch.key) ?? 0;
+    if (count > MAX_CHILDREN)
+      issues.push({
+        path: [i],
+        message: `${name(branch.key)} has ${count} children; split it so each node has at most ${MAX_CHILDREN}`,
+      });
+    if (branch.mode === "discuss" && count > 0 && count < MIN_SUB_HEAD_CHILDREN)
+      issues.push({
+        path: [i],
+        message: `discuss node ${name(branch.key)} groups 1 node; put that node under the HEAD instead`,
+      });
+  });
+  return issues;
+}
+
+/**
+ * K3, for U6: strict linear chains in the plan, each as its keys from the top. A chain is two or
+ * more nodes where each is the only child of the one before. U6 runs a chain in one conversation.
+ */
+export function planChains(branches: readonly StructureBranch[]): string[][] {
+  const children = new Map<string, string[]>();
+  for (const branch of branches) {
+    if (branch.parent?.kind !== "branch") continue;
+    const list = children.get(branch.parent.key) ?? [];
+    list.push(branch.key);
+    children.set(branch.parent.key, list);
+  }
+  const onlyChild = (key: string): string | undefined => {
+    const list = children.get(key);
+    return list?.length === 1 ? list[0] : undefined;
+  };
+  const parentOf = new Map(
+    branches.flatMap((branch) =>
+      branch.parent?.kind === "branch" ? [[branch.key, branch.parent.key] as const] : [],
+    ),
+  );
+  const chains: string[][] = [];
+  for (const branch of branches) {
+    // A chain starts at a node that is not itself the only child of its parent.
+    const parent = parentOf.get(branch.key);
+    if (parent !== undefined && onlyChild(parent) === branch.key) continue;
+    const chain = [branch.key];
+    for (let next = onlyChild(branch.key); next !== undefined; next = onlyChild(next)) {
+      if (chain.includes(next)) break;
+      chain.push(next);
+    }
+    if (chain.length > 1) chains.push(chain);
+  }
+  return chains;
 }
 
 /** The overlapping pairs of two `owns` lists, as `a ~ b` (or one path when equal). */
@@ -292,6 +396,37 @@ export function checkPlanStructure(
   ctx: z.RefinementCtx,
 ): void {
   for (const issue of planStructureIssues(branches)) {
+    ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
+  }
+}
+
+/**
+ * K3: every Build node in a plan the model proposes carries `accept` or `acceptManual`. Edit plan
+ * has no control for the bar, so an edit keeps whatever the node had, and the gate reports `none`
+ * for a node without one (K4).
+ */
+export function missingAcceptBarIssues(branches: readonly StructureBranch[]): StructureIssue[] {
+  const issues: StructureIssue[] = [];
+  branches.forEach((branch, i) => {
+    if (branch.mode !== "build" || hasAcceptBar(branch)) return;
+    issues.push({
+      path: [i, "accept"],
+      message: `build node "${branch.title ?? branch.key}" needs accept commands (or acceptManual for a bar no command can check)`,
+    });
+  });
+  return issues;
+}
+
+/**
+ * The K3 rules only a plan the model proposes must meet. Edited and stored plans skip them: a plan
+ * from before K3 has no bar, and deleting one node from a two-node area in Edit plan must still
+ * save.
+ */
+export function checkNewPlanRules(
+  branches: readonly StructureBranch[],
+  ctx: z.RefinementCtx,
+): void {
+  for (const issue of [...missingAcceptBarIssues(branches), ...childCountIssues(branches)]) {
     ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
   }
 }

@@ -134,7 +134,7 @@ describe("PlanEditor", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("F52: keeps each branch's parent, skills, runFirst and extensions through edit and save", async () => {
+  it("F52: keeps each branch's parent, skills, runFirst, extensions and bar through edit and save", async () => {
     const branches = [
       planBranch({
         key: "b1",
@@ -145,8 +145,15 @@ describe("PlanEditor", () => {
         skills: ["tdd", "design"],
         runFirst: ["tdd"],
         extensions: ["npm:pi-lens"],
+        review: true,
       }),
-      planBranch({ key: "b2", title: "Under b1", parent: { kind: "branch", key: "b1" } }),
+      planBranch({
+        key: "b2",
+        title: "Under b1",
+        parent: { kind: "branch", key: "b1" },
+        accept: ["pnpm test"],
+        acceptManual: [{ bar: "reads well", needsYou: false }],
+      }),
       planBranch({ key: "b3", title: "Under HEAD", parent: { kind: "head" }, skills: [] }),
     ];
     const { onClose, saved, bodies } = setup({ ...pending(), branches });
@@ -154,12 +161,24 @@ describe("PlanEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const sent = UpdatePlanRequestSchema.parse(bodies[0]).branches;
-    const kept = ({ key, parent, skills, runFirst, extensions }: PlanBranchInput) => ({
+    const kept = ({
       key,
       parent,
       skills,
       runFirst,
       extensions,
+      accept,
+      acceptManual,
+      review,
+    }: PlanBranchInput) => ({
+      key,
+      parent,
+      skills,
+      runFirst,
+      extensions,
+      accept,
+      acceptManual,
+      review,
     });
     expect(sent.map(kept)).toEqual(branches.map(kept));
     expect(saved()?.branches.map(kept)).toEqual(branches.map(kept));

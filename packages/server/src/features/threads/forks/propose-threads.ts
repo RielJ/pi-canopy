@@ -266,6 +266,9 @@ export function proposalBranches(input: {
     ...(thread.extensions === undefined ? {} : { extensions: thread.extensions }),
     ...(thread.owns === undefined ? {} : { owns: thread.owns }),
     ...(thread.askUser === undefined ? {} : { askUser: thread.askUser }),
+    ...(thread.accept === undefined ? {} : { accept: thread.accept }),
+    ...(thread.acceptManual === undefined ? {} : { acceptManual: thread.acceptManual }),
+    ...(thread.review === undefined ? {} : { review: thread.review }),
   }));
   const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {

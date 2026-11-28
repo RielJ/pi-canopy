@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { VerdictTagSchema } from "./thread-doc";
 import { HandoffDocSchema } from "./handoff";
 import {
@@ -120,6 +121,20 @@ export const ProposedThreadSchema = z.strictObject({
       "Escalation notes: topics this node must ask the user about instead of its parent, such " +
         'as "the public API names". Add one only when the user said they want to decide it.',
     ),
+  accept: AcceptListSchema.optional().describe(
+    "Build nodes: 1-5 commands that must exit 0 before the node is Done, run in its worktree. " +
+      "One command each, scoped to the node's owned paths (pnpm test -- src/feature), with no " +
+      "; && | $( backticks, cd or absolute paths.",
+  ),
+  acceptManual: AcceptManualListSchema.optional().describe(
+    "Build nodes: bars no command can check (UI look, copy, docs), judged by a reviewer. Set " +
+      "needsYou only for a bar the user must sign off. A build node needs accept, acceptManual " +
+      "or both.",
+  ),
+  review: z
+    .boolean()
+    .optional()
+    .describe("Discuss nodes: a reviewer checks the outcome before it is Done."),
 });
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
 
