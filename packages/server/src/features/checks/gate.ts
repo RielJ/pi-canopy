@@ -10,7 +10,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import type { GateFailure, GateRecord, GateResult } from "@pi-canopy/shared/gate/gate";
 import { MAX_REOPENS } from "@pi-canopy/shared/threads/thread-doc";
-import type { CheckQueue, CheckResult } from "./check-queue";
+import type { CheckPriority, CheckQueue, CheckResult } from "./check-queue";
 import { parseCheckCommand } from "./check-command";
 
 /** Where a node's gate is, for the Checking and Checks-queued statuses. */
@@ -41,6 +41,8 @@ export async function runGate(input: {
   readonly manual: number;
   readonly worktree: string;
   readonly queue: Pick<CheckQueue, "run">;
+  /** Default `gate`. Tree workflow U5: reruns for Done nodes wait behind running nodes' gates. */
+  readonly priority?: CheckPriority;
   readonly context?: Context;
   readonly progress?: (state: GateProgress | null) => void;
   readonly now?: () => number;
@@ -67,7 +69,7 @@ export async function runGate(input: {
       const result = await input.queue.run({
         argv: parsed.argv,
         cwd: input.worktree,
-        priority: "gate",
+        priority: input.priority ?? "gate",
         onStart: () => input.progress?.({ state: "checking" }),
         ...(input.context === undefined ? {} : { context: input.context }),
       });
