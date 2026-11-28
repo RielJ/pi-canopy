@@ -2,6 +2,7 @@ import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
 import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,
@@ -134,6 +135,25 @@ function liveSubtree({ id, thread, graph }: StatusInput): StatusOf<"waiting"> | 
 }
 
 /**
+ * A feature driver whose plan launched into a HEAD-led feature root (thread-structure B1). The
+ * HEAD leads the feature from there: the driver can neither launch more (`HEAD_LEADS_FEATURE`)
+ * nor mark the feature done (`HEAD_MARKS_DONE`), and no node event wakes it. Its job ended at
+ * Launch, so it is Done while it sits idle: its finished last turn does not need you. A run, a
+ * failure, an approval or an `ask_user` still shows as usual.
+ */
+function handedOff({ id, thread, graph, runtime }: StatusInput): boolean {
+  if (thread.featureRootId === undefined) return false;
+  const root = graph.thread(thread.featureRootId);
+  if (root === undefined || root.featureOf !== id || !isHeadLed(root)) return false;
+  return (
+    runtime.run === "idle" &&
+    runtime.lastRunFailure === null &&
+    runtime.approvals.length === 0 &&
+    (runtime.needsYou === null || runtime.needsYou === "turn_finished")
+  );
+}
+
+/**
  * One condition per status. The mapped type makes the compiler demand a rule for every status kind;
  * `deriveStatus` walks them in `THREAD_STATUS_PRECEDENCE` order, so this object's key order does not
  * matter and the precedence has one source.
@@ -144,12 +164,14 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   // A Done feature node whose integration into the feature branch conflicts is not finished for the
   // user: it falls through to Needs you (FR-M2). Only feature-merge sets this cause on a Done node.
   // So does one whose parent stopped reopening it (thread-structure FR-R1, FR-R2). A Done sub-head
-  // with a live descendant falls through to Waiting (tree workflow U1).
+  // with a live descendant falls through to Waiting (tree workflow U1). A driver that handed its
+  // feature to a HEAD is Done while idle (`handedOff`).
   done: (input) =>
-    input.thread.lifecycle === "completed" &&
-    input.runtime.needsYou !== "merge_conflict" &&
-    reopenStop(input.thread.verdicts) === null &&
-    liveSubtree(input) === null
+    (input.thread.lifecycle === "completed" &&
+      input.runtime.needsYou !== "merge_conflict" &&
+      reopenStop(input.thread.verdicts) === null &&
+      liveSubtree(input) === null) ||
+    handedOff(input)
       ? { kind: "done" }
       : null,
   completing: ({ runtime }) => (runtime.completing ? { kind: "completing" } : null),

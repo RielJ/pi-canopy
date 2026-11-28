@@ -432,3 +432,50 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
     for (const result of results) expect(ThreadStatusSchema.parse(result)).toEqual(result);
   });
 });
+
+describe("deriveStatus: a driver that handed its feature to a HEAD (thread-structure B1)", () => {
+  const root = (overrides: Partial<ThreadDoc> = {}) =>
+    doc({ kind: "head", featureOf: "t", lead: "head", rootId: "r", parentId: null, ...overrides });
+  const driver = { kind: "side_quest", featureRootId: "r" } as const;
+  const launched = graph({ threads: { r: root() } });
+
+  it("is Done once its last turn finished", () => {
+    expect(status(driver, { needsYou: "turn_finished" }, launched)).toEqual({ kind: "done" });
+    expect(status(driver, {}, launched)).toEqual({ kind: "done" });
+  });
+
+  it("is Done after the feature merges", () => {
+    const merged = graph({ threads: { r: root({ mergeState: "merged" }) } });
+    expect(status(driver, { needsYou: "turn_finished" }, merged)).toEqual({ kind: "done" });
+  });
+
+  it("still shows a run, a failure, an approval and a question", () => {
+    expect(status(driver, { run: "active" }, launched)).toEqual({ kind: "discussing" });
+    expect(status(driver, { lastRunFailure: "boom" }, launched)).toEqual({
+      kind: "failed",
+      reason: "boom",
+    });
+    expect(status(driver, { needsYou: "ask_user" }, launched)).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+    const approval = { needsYou: "approval", approvals: [{}] } as unknown as ThreadRuntime;
+    expect(status(driver, approval, launched)).toMatchObject({ kind: "needs_you" });
+  });
+
+  it("still needs you after a launch into a driver-led root, which reports back to it", () => {
+    const driverLed = graph({ threads: { r: root({ lead: undefined }) } });
+    expect(status(driver, { needsYou: "turn_finished" }, driverLed)).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+  });
+
+  it("still needs you when the root is not its own feature", () => {
+    const other = graph({ threads: { r: root({ featureOf: "someone-else" }) } });
+    expect(status(driver, { needsYou: "turn_finished" }, other)).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+  });
+});
