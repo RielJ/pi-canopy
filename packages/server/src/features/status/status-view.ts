@@ -31,8 +31,10 @@ export function statusView({
     ...build,
     running: activity.active.filter(inProject).length,
     queued: activity.buildsQueued.filter(inProject).length,
-    globalRunning: activity.buildsRunning.length,
-    globalCap: limits.globalCap,
+    buildsRunning: activity.buildsRunning.filter(inProject).length,
+    ...(projectId === undefined
+      ? {}
+      : { buildLimit: limits.projectLimit(projectId) ?? limits.globalCap }),
     ...(model === undefined ? {} : { model }),
   };
 }

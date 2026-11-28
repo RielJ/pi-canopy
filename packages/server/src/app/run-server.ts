@@ -242,7 +242,7 @@ export function composeFeatures({
     projection: () => threads.projection(),
     plans: () => threads.plans(),
   });
-  // Build slots (FR-Q1, FR-Q2): the global cap and project limits, and a thread's project.
+  // Build slots (FR-Q2): each project's limit (else the default), and a thread's project.
   const buildLimits = (): BuildLimits => projects.settings.buildLimits();
   const projectOf = (threadId: string): string | undefined => {
     const projection = threads.projection();

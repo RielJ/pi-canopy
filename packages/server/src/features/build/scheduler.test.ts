@@ -60,7 +60,7 @@ type Booted = {
   readonly changed: string[];
 };
 
-/** Global cap `globalCap`; `limits` maps project id to its `buildLimit`. */
+/** Default per project `globalCap`; `limits` maps project id to its own `buildLimit`. */
 function limitsOf(globalCap: number, limits: Record<string, number> = {}): BuildLimits {
   return { globalCap, projectLimit: (projectId) => limits[projectId] };
 }
@@ -213,31 +213,40 @@ describe("two-level slots (loop factory FR-Q1, FR-Q2)", () => {
 
   it("starts the oldest item whose project has a free slot first", () => {
     const limits = limitsOf(2, { A: 1 });
-    // A is full, so the oldest eligible is B:1, then C:1; the global cap stops C:2.
-    const items = [item("A:2"), item("B:1"), item("C:1"), item("C:2")];
+    // A is full, so A:2 waits; B and C each have their own 2 slots.
+    const items = [item("A:2"), item("B:1"), item("C:1"), item("C:2"), item("C:3")];
     expect(ids(itemsToStart({ items, limits, active: ["A:1"], projectOf, canStart: all }))).toEqual(
-      ["B:1"],
+      ["B:1", "C:1", "C:2"],
     );
+  });
+
+  it("gives each project its own slots: no cap across projects", () => {
+    const limits = limitsOf(2);
+    const items = [item("A:1"), item("A:2"), item("B:1"), item("B:2"), item("A:3")];
     expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
+      "A:1",
       "A:2",
       "B:1",
+      "B:2",
     ]);
   });
 
-  it("a project limit above the global cap is capped by it", () => {
+  it("a project limit above the global default is the project's own", () => {
     const limits = limitsOf(1, { A: 5 });
     const items = [item("A:1"), item("A:2")];
     expect(ids(itemsToStart({ items, limits, active: [], projectOf, canStart: all }))).toEqual([
       "A:1",
+      "A:2",
     ]);
   });
 
-  it("threads with no project share the global cap only", () => {
+  it("threads with no project share one bucket of the global default", () => {
     const limits = limitsOf(3, { A: 1 });
-    const items = [item("x"), item("y"), item("A:1")];
+    const items = [item("x"), item("y"), item("w"), item("A:1")];
     expect(ids(itemsToStart({ items, limits, active: ["z"], projectOf, canStart: all }))).toEqual([
       "x",
       "y",
+      "A:1",
     ]);
   });
 

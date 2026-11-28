@@ -107,7 +107,7 @@ describe("project registry", () => {
     );
   });
 
-  it("writes project and global settings files and caps buildLimit", async () => {
+  it("writes project and global settings files; buildLimit may exceed buildCap", async () => {
     const repo = await createTestRepo(join(dir, "repo"));
     const { project } = ProjectResponseSchema.parse(
       (await call("POST", "/projects", { requestId: "r", path: repo.path })).json,
@@ -121,11 +121,12 @@ describe("project registry", () => {
     const config = JSON.parse(await readFile(join(dir, "config", "config.json"), "utf8"));
     expect(config).toMatchObject({ port: 7420, settings: { buildCap: 3 } });
 
-    const tooHigh = await call("PUT", `/projects/${project.id}/settings`, {
+    // buildCap is only the default: a project may run more builds at once.
+    const above = await call("PUT", `/projects/${project.id}/settings`, {
       requestId: "p1",
       settings: { name: "repo", baseBranch: "main", buildLimit: 4 },
     });
-    expect(tooHigh.status).toBe(400);
+    expect(ProjectSettingsResponseSchema.parse(above.json).settings.buildLimit).toBe(4);
     const ok = await call("PUT", `/projects/${project.id}/settings`, {
       requestId: "p2",
       settings: { name: "renamed", baseBranch: "main", buildLimit: 2, skills: { tdd: false } },

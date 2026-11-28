@@ -257,7 +257,7 @@ export function createBuildRuns({
   discussExtension: Extension;
   /** Slot limits, read at every pump (FR-Q1, FR-Q2). Default: cap 2, no project limits. */
   limits?: () => BuildLimits;
-  /** The project of a thread, for its project limit. Default: none, so only the global cap applies. */
+  /** The project of a thread, for its project limit. Default: none, so every build shares one bucket. */
   projectOf?: ProjectOf;
   /** Thread ids with an active run (the run tracker). */
   activeRuns: () => Iterable<string>;

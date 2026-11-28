@@ -69,8 +69,8 @@ describe("loop factory routes: projects, settings, status, fs (LF.1a)", () => {
         env: "dev",
         running: 1,
         queued: 0,
-        globalRunning: 1,
-        globalCap: 2,
+        buildsRunning: 1,
+        buildLimit: 2,
       }).env,
     ).toBe("dev");
     expect(r.browseFs.query.parse({})).toEqual({});
@@ -188,7 +188,7 @@ describe("settings defaults (FR-P8, FR-P9, FR-S2, FR-E2)", () => {
   it("caps the project build limit at the global cap", () => {
     expect(effectiveBuildLimit({ global: { buildCap: 2 }, project: {} })).toBe(2);
     expect(effectiveBuildLimit({ global: { buildCap: 4 }, project: { buildLimit: 1 } })).toBe(1);
-    expect(effectiveBuildLimit({ global: { buildCap: 2 }, project: { buildLimit: 9 } })).toBe(2);
+    expect(effectiveBuildLimit({ global: { buildCap: 2 }, project: { buildLimit: 9 } })).toBe(9);
   });
 
   it("picks the project default model, then the global one", () => {

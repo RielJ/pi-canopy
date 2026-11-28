@@ -29,9 +29,13 @@ export function runsValue(status: Pick<StatusView, "running">): StatusValue {
     : { text: "Idle", tone: "neutral" };
 }
 
-/** Queue row: the project's queued builds, then running/cap across all projects (FR-Q1). */
-export function queueText(status: Pick<StatusView, "queued" | "globalRunning" | "globalCap">) {
-  return `${status.queued} queued · ${status.globalRunning}/${status.globalCap}`;
+/** Queue row: the project's queued builds, then its running builds over its build limit (FR-Q2). */
+export function queueText(status: Pick<StatusView, "queued" | "buildsRunning" | "buildLimit">) {
+  const running =
+    status.buildLimit === undefined
+      ? `${status.buildsRunning} running`
+      : `${status.buildsRunning}/${status.buildLimit}`;
+  return `${status.queued} queued · ${running}`;
 }
 
 /**

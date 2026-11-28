@@ -9,7 +9,7 @@ import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "./proje
  * `~/.config/pi-canopy/projects/<id>.json`. The repo is never written.
  */
 
-/** The global build cap when none is set: the base spec's queue size (FR-P9). */
+/** Builds a project runs at once when neither it nor the global settings set a limit (FR-P9). */
 export const DEFAULT_BUILD_CAP = 2;
 /** Waves a driver launches before auto-wake stops (FR-I10). */
 export const DEFAULT_DRIVER_WAVE_CAP = 5;
@@ -47,7 +47,7 @@ export type SkillModes = z.output<typeof SkillModesSchema>;
 
 /** Global settings (FR-P9). Parse an empty object to get the defaults. */
 export const GlobalSettingsSchema = z.object({
-  /** Build runs that execute at once across all projects (FR-Q1). */
+  /** Builds a project runs at once when it sets no `buildLimit` (FR-Q2). Not a cap across projects. */
   buildCap: z.int().min(1).default(DEFAULT_BUILD_CAP),
   /** Absent: the pi CLI default model (`~/.pi/agent/settings.json`). */
   defaultModel: ModelRefSchema.optional(),
@@ -69,7 +69,7 @@ export const ProjectSettingsSchema = z.object({
   baseBranch: BranchNameSchema,
   defaultModel: ModelRefSchema.optional(),
   defaultMode: ThreadModeSchema.optional(),
-  /** A lower build limit for this project. Capped by the global `buildCap` (`effectiveBuildLimit`). */
+  /** Builds this project runs at once; any whole number. Absent: the global `buildCap`. */
   buildLimit: z.int().min(1).optional(),
   skills: SkillModesSchema.default({}),
   extensions: SwitchesSchema.default({}),
@@ -106,13 +106,13 @@ export function isExtensionEnabled({ name, global, project }: SwitchLevels): boo
   return project?.extensions[name] ?? global.extensions[name] ?? DEFAULT_EXTENSION_ENABLED;
 }
 
-/** Build slots of one project (FR-Q2): its `buildLimit`, never above the global cap. */
+/** Build slots of one project (FR-Q2): its own `buildLimit`, else the global default `buildCap`. */
 export function effectiveBuildLimit(input: {
   global: Pick<GlobalSettings, "buildCap">;
   project: Pick<ProjectSettings, "buildLimit">;
 }): number {
   const { global, project } = input;
-  return Math.min(project.buildLimit ?? global.buildCap, global.buildCap);
+  return project.buildLimit ?? global.buildCap;
 }
 
 /** The model a new thread in the project starts with: project default, else global, else null. */

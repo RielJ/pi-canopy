@@ -94,7 +94,7 @@ async function status(booted: RunsServer, query = "") {
 }
 
 describe("GET /status", { timeout: 30_000 }, () => {
-  it("counts the project's runs and queue, the global slots, version and env", async () => {
+  it("counts the project's runs, queue and build slots, version and env", async () => {
     const projects = new Map<string, string>();
     const limits = () => ({
       globalCap: 2,
@@ -121,8 +121,8 @@ describe("GET /status", { timeout: 30_000 }, () => {
       env: "prod",
       running: 0,
       queued: 0,
-      globalRunning: 0,
-      globalCap: 2,
+      buildsRunning: 0,
+      buildLimit: 1,
       model: { provider: provider.provider.id, id: "faux-1" },
     });
 
@@ -142,21 +142,25 @@ describe("GET /status", { timeout: 30_000 }, () => {
     expect(await status(booted, "?projectId=A")).toMatchObject({
       running: 1,
       queued: 1,
-      globalRunning: 2,
-      globalCap: 2,
+      buildsRunning: 1,
+      buildLimit: 1,
     });
+    // B sets no limit: it gets the global default.
     expect(await status(booted, "?projectId=B")).toMatchObject({
       running: 1,
       queued: 0,
-      globalRunning: 2,
+      buildsRunning: 1,
+      buildLimit: 2,
     });
-    expect(await status(booted)).toMatchObject({ running: 2, queued: 1, globalRunning: 2 });
+    const all = await status(booted);
+    expect(all).toMatchObject({ running: 2, queued: 1, buildsRunning: 2 });
+    expect(all.buildLimit).toBeUndefined();
 
     gateA1.release();
     gateB1.release();
     await vi.waitFor(
       async () =>
-        expect(await status(booted)).toMatchObject({ running: 0, queued: 0, globalRunning: 0 }),
+        expect(await status(booted)).toMatchObject({ running: 0, queued: 0, buildsRunning: 0 }),
       { timeout: 10_000 },
     );
   });
@@ -227,6 +231,6 @@ describe("GET /status", { timeout: 30_000 }, () => {
     open.push(booted);
     const res = await callApi(booted, "GET", "/status?projectId=");
     expect(res.status).toBe(400);
-    expect(await status(booted)).toMatchObject({ globalCap: 2, env: "dev" });
+    expect(await status(booted)).toMatchObject({ buildsRunning: 0, env: "dev" });
   });
 });

@@ -283,7 +283,7 @@ export type StartProjectImproveRequest = z.infer<typeof StartProjectImproveReque
 export const ProjectSettingsResponseSchema = z.object({ settings: ProjectSettingsSchema });
 export type ProjectSettingsResponse = z.infer<typeof ProjectSettingsResponseSchema>;
 
-/** PUT /projects/:id/settings: replaces the whole file. `buildLimit` above the global cap is 400. */
+/** PUT /projects/:id/settings: replaces the whole file. */
 export const PutProjectSettingsRequestSchema = z.object({
   requestId: RequestIdSchema,
   settings: ProjectSettingsSchema,

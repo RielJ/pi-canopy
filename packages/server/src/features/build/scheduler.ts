@@ -1,6 +1,6 @@
 /**
- * The build scheduler (FR-21, AC-5): one global FIFO queue with a global cap on concurrent build
- * runs and an optional lower limit per project (loop factory FR-Q1, FR-Q2; `itemsToStart`).
+ * The build scheduler (FR-21, AC-5): one global FIFO queue; each project runs up to its own build
+ * limit at once, else the global default (loop factory FR-Q2; `itemsToStart`).
  *
  * - The queue is the `canopy.buildQueue` session document, so it survives a restart. This module is
  *   its only writer; `items` mirrors the committed value and is re-read after every write.

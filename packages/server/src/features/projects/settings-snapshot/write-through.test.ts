@@ -120,8 +120,11 @@ describe("project settings snapshot write-through (F53)", { timeout: 30_000 }, (
     });
     expect(put.status).toBe(200);
     const status = await callApi(booted, "GET", `/status?projectId=${project.id}`);
-    expect(StatusViewSchema.parse(status.json).globalCap).toBe(3);
+    expect(StatusViewSchema.parse(status.json).buildLimit).toBe(3);
 
+    await putProjectSettings(booted, project.id, { buildLimit: 5 });
+    const after = await callApi(booted, "GET", `/status?projectId=${project.id}`);
+    expect(StatusViewSchema.parse(after.json).buildLimit).toBe(5);
     await putProjectSettings(booted, project.id, { buildLimit: 1 });
     expect(booted.buildLimits().globalCap).toBe(3);
     expect(booted.buildLimits().projectLimit(project.id)).toBe(1);

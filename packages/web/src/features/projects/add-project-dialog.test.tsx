@@ -99,16 +99,17 @@ describe("AddProjectDialog", () => {
     expect(state.projectSettings.get(project?.id ?? "")?.buildLimit).toBe(1);
   });
 
-  it("refuses a build limit above the global cap before saving", async () => {
-    const { onAdded } = renderDialog();
+  it("saves a build limit above the global default: there is no hard cap", async () => {
+    const { onAdded, state } = renderDialog();
     const dialog = await typePath("/Users/dev/code/blog");
     await within(dialog).findByText("Git repository.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add project" }));
     const setup = await screen.findByRole("dialog", { name: "Set up blog" });
     await userEvent.type(await within(setup).findByLabelText("Build limit"), "9");
     await userEvent.click(within(setup).getByRole("button", { name: "Save" }));
-    expect(await within(setup).findByText("At most 2, the global build cap.")).toBeInTheDocument();
-    expect(onAdded).not.toHaveBeenCalled();
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    const project = state.projects.find((p) => p.path === "/Users/dev/code/blog");
+    expect(state.projectSettings.get(project?.id ?? "")?.buildLimit).toBe(9);
   });
 
   it("runs git init in an empty folder, then adds it", async () => {

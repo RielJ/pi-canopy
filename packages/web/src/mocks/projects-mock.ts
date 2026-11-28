@@ -100,8 +100,8 @@ export function projectsMockState(options: ProjectsMockOptions): ProjectsMockSta
       },
       running: 0,
       queued: 0,
-      globalRunning: 0,
-      globalCap: 2,
+      buildsRunning: 0,
+      buildLimit: 2,
       ...options.status,
     }),
   };

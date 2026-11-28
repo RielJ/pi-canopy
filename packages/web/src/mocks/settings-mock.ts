@@ -386,13 +386,6 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       const project = findProject(state, params.id);
       if (project === undefined) return noSuchProject();
       const { settings } = body;
-      if (settings.buildLimit !== undefined && settings.buildLimit > state.global.buildCap) {
-        return mockError({
-          status: 400,
-          code: "bad_request",
-          message: `Build limit ${settings.buildLimit} is above the global build cap (${state.global.buildCap}).`,
-        });
-      }
       const branch = state.folders.get(project.path)?.branch;
       if (settings.baseBranch !== project.baseBranch && settings.baseBranch !== branch) {
         return mockError({

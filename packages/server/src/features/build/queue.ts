@@ -3,8 +3,9 @@
  * the pure rules over it. `items` are in FIFO order; a thread's 1-based index is its `Queued #n`
  * position (FR-12). A thread is queued at most once (`BuildQueueDocSchema`).
  *
- * Slots are two-level (loop factory FR-Q1, FR-Q2): one global cap across all projects, and an
- * optional lower limit per project. Threads with no project share one bucket with no project limit.
+ * Slots are per project (loop factory FR-Q2): a project runs up to its own `buildLimit` builds at
+ * once, else the global default `buildCap` (2). Projects do not share slots, so there is no cap
+ * across projects. Threads with no project share one bucket of the global default.
  *
  * The scheduler (`scheduler.ts`) is the only writer. These functions take plain values so the rules
  * are tested without a Harness.
@@ -17,13 +18,13 @@ export const DEFAULT_BUILD_CAP = 2;
 
 /** The slot limits, read at every pump so a settings change applies to the next start. */
 export type BuildLimits = {
-  /** Build runs that execute at once across all projects (FR-Q1). */
+  /** The default slots per project, and the slots of threads with no project (`buildCap`). */
   readonly globalCap: number;
-  /** A project's own `buildLimit` (FR-Q2), or undefined for none. Capped by `globalCap`. */
+  /** A project's own `buildLimit` (FR-Q2), or undefined to use `globalCap`. It may exceed it. */
   projectLimit(projectId: string): number | undefined;
 };
 
-/** Global cap 2, no project limits: the limits until project settings are wired. */
+/** 2 per project, no project limits: the limits until project settings are wired. */
 export const DEFAULT_BUILD_LIMITS: BuildLimits = {
   globalCap: DEFAULT_BUILD_CAP,
   projectLimit: () => undefined,
@@ -79,7 +80,7 @@ export function queuePosition(items: readonly BuildQueueItem[], threadId: string
 
 /**
  * Pure: the items to start now. `active` lists the threads whose build runs hold a slot. An item
- * starts when the global cap and its project's limit both have a free slot (FR-Q2). `items` are in
+ * starts when its project has a free slot (FR-Q2). `items` are in
  * enqueue order, so walking them starts the oldest eligible item first across projects and keeps
  * each project FIFO. `canStart` skips an item whose thread cannot start yet (its conversation is
  * still busy), without giving its place away. Off-queue items (W10.3) start whenever they can and
@@ -94,15 +95,13 @@ export function itemsToStart(input: {
 }): BuildQueueItem[] {
   const { limits, projectOf } = input;
   const inUse = new Map<string | undefined, number>();
-  let globalInUse = 0;
   for (const threadId of input.active) {
     const project = projectOf(threadId);
     inUse.set(project, (inUse.get(project) ?? 0) + 1);
-    globalInUse += 1;
   }
   const projectFree = (project: string | undefined): boolean => {
-    if (project === undefined) return true;
-    const limit = Math.min(limits.projectLimit(project) ?? limits.globalCap, limits.globalCap);
+    const limit =
+      project === undefined ? limits.globalCap : (limits.projectLimit(project) ?? limits.globalCap);
     return (inUse.get(project) ?? 0) < limit;
   };
   const picked: BuildQueueItem[] = [];
@@ -112,12 +111,10 @@ export function itemsToStart(input: {
       picked.push(item);
       continue;
     }
-    if (globalInUse >= limits.globalCap) continue;
     const project = projectOf(item.threadId);
     if (!projectFree(project)) continue;
     picked.push(item);
     inUse.set(project, (inUse.get(project) ?? 0) + 1);
-    globalInUse += 1;
   }
   return picked;
 }

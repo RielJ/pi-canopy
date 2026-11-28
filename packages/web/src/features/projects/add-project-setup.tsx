@@ -61,7 +61,7 @@ function SetupForm({
   const [errors, setErrors] = useState<Partial<Record<keyof GeneralDraft, string>>>({});
   const save = usePutProjectSettings(projectId);
   const submit = () => {
-    const result = applyDraft(settings, draft, buildCap);
+    const result = applyDraft(settings, draft);
     if (!result.ok) {
       setErrors(result.errors);
       return;

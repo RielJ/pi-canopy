@@ -8,8 +8,8 @@ const STATUS: StatusView = {
   env: "dev",
   running: 0,
   queued: 0,
-  globalRunning: 0,
-  globalCap: 2,
+  buildsRunning: 0,
+  buildLimit: 2,
 };
 
 const NOW = Date.parse("2026-11-25T06:30:00Z");

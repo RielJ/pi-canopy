@@ -169,7 +169,7 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
     >
       <FieldGroup className="gap-5">
         <Field data-invalid={errors.buildCap !== undefined}>
-          <FieldLabel htmlFor={`${id}-cap`}>Build cap</FieldLabel>
+          <FieldLabel htmlFor={`${id}-cap`}>Default build limit</FieldLabel>
           <Input
             id={`${id}-cap`}
             inputMode="numeric"
@@ -180,7 +180,9 @@ function GlobalGeneralForm({ settings }: { settings: GlobalSettings }) {
             // The vertical Field stretches every child (`*:w-full`); max-width still applies.
             className="max-w-28 text-base tabular-nums md:text-sm"
           />
-          <FieldDescription>Builds that run at once across all projects.</FieldDescription>
+          <FieldDescription>
+            Builds a project runs at once when it sets no build limit of its own.
+          </FieldDescription>
           <FieldError>{errors.buildCap}</FieldError>
         </Field>
         <div className="grid gap-5 sm:grid-cols-2">

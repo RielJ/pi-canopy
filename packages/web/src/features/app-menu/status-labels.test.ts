@@ -20,7 +20,10 @@ describe("status card values", () => {
   });
 
   it("shows the queue as queued · running/cap", () => {
-    expect(queueText({ queued: 1, globalRunning: 2, globalCap: 3 })).toBe("1 queued · 2/3");
+    expect(queueText({ queued: 1, buildsRunning: 2, buildLimit: 3 })).toBe("1 queued · 2/3");
+    // A limit above the default is shown as is; with no project there is no limit to show.
+    expect(queueText({ queued: 0, buildsRunning: 4, buildLimit: 6 })).toBe("0 queued · 4/6");
+    expect(queueText({ queued: 0, buildsRunning: 3 })).toBe("0 queued · 3 running");
   });
 });
 

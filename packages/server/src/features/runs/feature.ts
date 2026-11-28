@@ -229,8 +229,8 @@ export type RunsFeatureOptions = {
     readonly commit: CommitSha;
   }) => RunAllowlist | Promise<RunAllowlist>;
   /**
-   * Build slot limits (loop factory FR-Q1, FR-Q2), read at every pump. Default: the global cap from
-   * `maxConcurrentBuilds` (else 2) and no project limits.
+   * Build slot limits (loop factory FR-Q2), read at every pump. Default: `maxConcurrentBuilds`
+   * (else 2) per project, and no project limits.
    */
   readonly buildLimits?: () => BuildLimits;
   /** The project of a thread, for its project's build limit. Default: none (one bucket). */

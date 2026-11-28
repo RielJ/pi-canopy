@@ -42,19 +42,12 @@ export type DraftResult =
 
 /**
  * `settings` with the General fields replaced by `draft`, checked with the settings schema. Skills,
- * extensions and the wave cap are kept. `buildCap` is the global cap the limit may not pass.
+ * extensions and the wave cap are kept. The build limit has no upper bound.
  */
-export function applyDraft(
-  settings: ProjectSettings,
-  draft: GeneralDraft,
-  buildCap: number,
-): DraftResult {
+export function applyDraft(settings: ProjectSettings, draft: GeneralDraft): DraftResult {
   const errors: Partial<Record<keyof GeneralDraft, string>> = {};
   const limitText = draft.buildLimit.trim();
   const buildLimit = limitText === "" ? undefined : Number(limitText);
-  if (buildLimit !== undefined && buildLimit > buildCap) {
-    errors.buildLimit = `At most ${buildCap}, the global build cap.`;
-  }
   const { defaultModel: _model, defaultMode: _mode, buildLimit: _limit, ...rest } = settings;
   const defaultModel = modelFromKey(draft.defaultModel);
   const candidate = {

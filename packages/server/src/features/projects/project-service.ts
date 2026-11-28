@@ -381,13 +381,6 @@ export function createProjectService({
       exclusive(async () => {
         const project = projects.get(id);
         if (project === undefined || project.removedAt !== undefined) return notFound(id);
-        const global = await globalSettings();
-        if (settings.buildLimit !== undefined && settings.buildLimit > global.buildCap) {
-          return {
-            kind: "bad_request",
-            message: `settings.buildLimit: above the global build cap ${global.buildCap}`,
-          };
-        }
         await writeProjectSettings(id, settings);
         const next = { ...project, name: settings.name, baseBranch: settings.baseBranch };
         return { kind: "ok", project: await save(next) };

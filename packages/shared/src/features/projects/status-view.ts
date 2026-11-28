@@ -28,10 +28,13 @@ export const StatusViewSchema = z.object({
   running: z.int().min(0),
   /** Queue row: build runs of the project waiting for a slot. All projects when no `projectId`. */
   queued: z.int().min(0),
-  /** Queue row: build runs executing now across all projects (FR-Q1). */
-  globalRunning: z.int().min(0),
-  /** Queue row: the global build cap. */
-  globalCap: z.int().min(1),
+  /** Queue row: build runs executing now in the project. All projects when no `projectId`. */
+  buildsRunning: z.int().min(0),
+  /**
+   * Queue row: builds the project runs at once (its `buildLimit`, else the global default).
+   * Absent when no `projectId`: projects do not share slots, so there is no total limit.
+   */
+  buildLimit: z.int().min(1).optional(),
   /**
    * Model row: the model a new run in the project starts with (project settings, then global
    * settings, then the pi CLI default). Absent when none of them names one. Optional so an older

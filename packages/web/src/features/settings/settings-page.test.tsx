@@ -118,7 +118,7 @@ describe("SettingsPage", () => {
 
   it("edits and saves the Global tab", async () => {
     const { state } = renderPage({ tab: "global" });
-    const cap = await screen.findByLabelText("Build cap");
+    const cap = await screen.findByLabelText("Default build limit");
     expect(cap).toHaveValue("2");
     await userEvent.clear(cap);
     await userEvent.type(cap, "4");

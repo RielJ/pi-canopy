@@ -37,7 +37,7 @@ export type SkillSwitchMap = { readonly skills: Readonly<Record<string, SkillMod
 export type SettingsReader = {
   /** The project's default model, else the global one; undefined when neither is set. */
   defaultModel(projectId: string | undefined): ModelRef | undefined;
-  /** The global build cap and each project's own `buildLimit`. */
+  /** The default build limit and each project's own `buildLimit`. */
   buildLimits(): BuildLimits;
   /** The project's skill modes over the global ones. */
   skillSwitches(projectId: string | undefined): SkillSwitchMap;
@@ -56,7 +56,7 @@ type Loaded = {
   readonly perProject: ReadonlyMap<string, ProjectSettings>;
 };
 
-/** Defaults until the first load lands: global cap 2, no project level. */
+/** Defaults until the first load lands: 2 per project, no project limits. */
 const EMPTY: Loaded = { global: GlobalSettingsSchema.parse({}), perProject: new Map() };
 
 async function load(from: SettingsSource): Promise<Loaded> {

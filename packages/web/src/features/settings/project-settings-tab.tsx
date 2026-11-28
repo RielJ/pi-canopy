@@ -129,7 +129,7 @@ function ProjectGeneralForm({
       className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
-        const result = applyDraft(settings, draft, buildCap);
+        const result = applyDraft(settings, draft);
         if (!result.ok) {
           setErrors(result.errors);
           return;
