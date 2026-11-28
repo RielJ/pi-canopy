@@ -58,10 +58,14 @@ export function routeViewOf(input: {
       const found = live(id);
       return found === undefined ? undefined : node(found);
     },
+    // A dropped node left the tree: it answers nothing and owns nothing, so no one may name it.
     members: (rootId) =>
       projection
         .threads()
-        .filter((thread) => thread.doc.deletedAt === undefined && thread.doc.rootId === rootId)
+        .filter(
+          ({ doc }) =>
+            doc.deletedAt === undefined && doc.lifecycle !== "dropped" && doc.rootId === rootId,
+        )
         .map(node),
     shortId: (id) => shortIdOf(liveShortIds(projection), id),
     ownsOf: (id) => {

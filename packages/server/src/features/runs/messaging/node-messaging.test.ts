@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RouteView } from "@/features/journal/messaging/routing";
-import { rosterOf, runtimeOpenAsk, slotHoldingRuns } from "./node-messaging";
+import { fakeProjection, fakeThread } from "@/features/threads/views/testing";
+import { rosterOf, routeViewOf, runtimeOpenAsk, slotHoldingRuns } from "./node-messaging";
 
 describe("slotHoldingRuns (tree workflow C5a)", () => {
   it("leaves runs parked on an ask out of the build-slot count", () => {
@@ -28,6 +29,20 @@ describe("rosterOf (tree workflow C5a)", () => {
       { id: "9", title: "Docs", owns: ["docs/"] },
     ]);
     expect(rosterOf(view, "missing")).toEqual([]);
+  });
+});
+
+describe("routeViewOf: members", () => {
+  it("leaves out deleted and dropped nodes, so the roster and routing never name them", () => {
+    const projection = fakeProjection([
+      fakeThread("3", { kind: "head", rootId: "3", parentId: null }),
+      fakeThread("9", { rootId: "3", parentId: "3", lifecycle: "completed" }),
+      fakeThread("12", { rootId: "3", parentId: "3", lifecycle: "dropped" }),
+      fakeThread("14", { rootId: "3", parentId: "3", deletedAt: 1 }),
+    ]);
+    const view = routeViewOf({ projection, plans: () => undefined, journal: () => undefined });
+    expect(view.members("3").map(({ id }) => id)).toEqual(["3", "9"]);
+    expect(rosterOf(view, "3").map(({ id }) => id)).toEqual(["9"]);
   });
 });
 
