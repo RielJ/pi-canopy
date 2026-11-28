@@ -6,7 +6,7 @@ import { useFileViewer } from "@/features/files/file-viewer-context";
 import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
 import { CheckIcon, CircleAlertIcon, CircleDashedIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { UnifiedDiff } from "@/features/settings/installs/manage/unified-diff";
 import { InlineImages } from "./inline-images";
 import { commandLabel } from "./shell-read";
@@ -165,6 +165,41 @@ const OUTPUT_CLASS =
 const FAILED_OUTPUT_CLASS = "border border-destructive/30 bg-destructive/10 text-destructive";
 
 /**
+ * An output block with a copy button in its top-right corner. With a mouse the button shows while
+ * the block is hovered or has focus; on touch, where there is no hover, it always shows. The button
+ * sits outside the scrolling `<pre>`, so it stays in the corner while the text scrolls. No button
+ * when `text` is empty.
+ */
+function CopyablePre({
+  label,
+  copyLabel,
+  text,
+  className,
+  children,
+}: {
+  label: string;
+  copyLabel: string;
+  text: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="group/copy relative">
+      <pre className={cn(OUTPUT_CLASS, className)} aria-label={label}>
+        {children}
+      </pre>
+      {text === "" ? null : (
+        <CopyButton
+          label={copyLabel}
+          copy={() => copyText(text)}
+          className="absolute top-1 right-1 bg-background/85 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/copy:opacity-100 data-[copied=true]:opacity-100"
+        />
+      )}
+    </div>
+  );
+}
+
+/**
  * Output streamed by the tool while it runs (its `pi.live` slot). The slot keeps the tail, so a
  * note says how many earlier lines it dropped.
  */
@@ -189,20 +224,11 @@ function LiveToolOutput({ callId }: { callId: string }) {
   );
 }
 
-/** Copy the command a shell call ran, and its output once it has finished (W10 item 8). */
-function ShellCopyBar({
-  command,
-  result,
-}: {
-  command: string;
-  result: ToolResultMessage | undefined;
-}) {
+/** Copy the command a shell call ran (W10 item 8). Its output has the block's own copy button. */
+function ShellCopyBar({ command }: { command: string }) {
   return (
     <div className="flex flex-wrap gap-1">
       <CopyButton label="Copy command" showLabel copy={() => copyText(command)} />
-      {result === undefined ? null : (
-        <CopyButton label="Copy output" showLabel copy={() => copyText(toolResultText(result))} />
-      )}
     </div>
   );
 }
@@ -244,23 +270,28 @@ function ToolDetails({
 }) {
   const patch = state.kind === "done" ? editPatch(result) : undefined;
   if (patch !== undefined) return <UnifiedDiff diff={patch} />;
+  const failed = isFailure(state);
+  const args = JSON.stringify(call.arguments, null, 2);
+  const output = result === undefined ? "" : toolResultText(result);
   return (
     <>
-      {command === undefined ? null : <ShellCopyBar command={command} result={result} />}
+      {command === undefined ? null : <ShellCopyBar command={command} />}
       {command === undefined && !isKnownTool(call.name) ? (
-        <pre className={OUTPUT_CLASS} aria-label="Arguments">
-          {JSON.stringify(call.arguments, null, 2)}
-        </pre>
+        <CopyablePre label="Arguments" copyLabel="Copy arguments" text={args}>
+          {args}
+        </CopyablePre>
       ) : null}
       {result === undefined ? (
         <LiveToolOutput callId={call.id} />
       ) : (
-        <pre
-          className={cn(OUTPUT_CLASS, isFailure(state) && FAILED_OUTPUT_CLASS)}
-          aria-label="Result"
+        <CopyablePre
+          label="Result"
+          copyLabel={failed ? "Copy error" : "Copy output"}
+          text={output}
+          className={cn(failed && FAILED_OUTPUT_CLASS)}
         >
-          {toolResultText(result) || "(no text output)"}
-        </pre>
+          {output || "(no text output)"}
+        </CopyablePre>
       )}
     </>
   );

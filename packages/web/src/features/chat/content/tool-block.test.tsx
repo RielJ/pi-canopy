@@ -111,7 +111,8 @@ describe("ToolBlock copy (W10 item 8)", () => {
     expect(writeText).toHaveBeenLastCalledWith("abc123 first\ndef456 second");
   });
 
-  it("has no copy buttons on a non-shell call", async () => {
+  it("has no Copy command button on a non-shell call, but copies its output", async () => {
+    const writeText = stubClipboard();
     render(
       <ThreadStoreContext value={createThreadSync("t1").store}>
         <ToolBlock call={call("grep", { pattern: "auth" })} result={result("auth.ts:1")} />
@@ -119,5 +120,38 @@ describe("ToolBlock copy (W10 item 8)", () => {
     );
     await userEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy output" }));
+    expect(writeText).toHaveBeenLastCalledWith("auth.ts:1");
+  });
+
+  it("copies an unknown tool's arguments and its error from the corner of each block", async () => {
+    const writeText = stubClipboard();
+    render(
+      <ThreadStoreContext value={createThreadSync("t1").store}>
+        <ToolBlock
+          call={call("run_check", { command: "pnpm test", timeoutSeconds: 300 })}
+          result={{ ...result("fail: pnpm test"), isError: true }}
+        />
+      </ThreadStoreContext>,
+    );
+    // A failed call starts open.
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy arguments" }));
+    expect(writeText).toHaveBeenLastCalledWith(
+      JSON.stringify({ command: "pnpm test", timeoutSeconds: 300 }, null, 2),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Copy error" }));
+    expect(writeText).toHaveBeenLastCalledWith("fail: pnpm test");
+    expect(screen.queryByRole("button", { name: "Copy output" })).not.toBeInTheDocument();
   });
 });
+
+function stubClipboard() {
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+  return writeText;
+}
