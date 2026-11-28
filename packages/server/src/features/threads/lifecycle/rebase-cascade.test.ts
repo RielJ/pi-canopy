@@ -101,6 +101,29 @@ describe("reopen cascade (thread-structure FR-R3, AC-B6)", () => {
     expect(sent[0]?.threadId).toBe(waiter);
   });
 
+  // Tree 841: README (872) shared CLI's (860) chain branch and was woken to `git merge` it, its own
+  // branch. The fix is already on that branch, so there is nothing to merge and no wake.
+  it("does not wake a waiter on the blocker's own chain branch", async () => {
+    const booted = await boot();
+    const { blocker, waiter } = await doneChain(booted);
+    const chain = { branch: "pi-canopy/chain-000001", worktree: "/w/chain", startSha: "a" };
+    await booted.server.harness.commit(async (tx) => {
+      for (const id of [blocker, waiter]) {
+        (await tx.doc(ThreadDocs, id, docOf(booted, id))).build = { ...chain };
+      }
+    }, ctx);
+    const { sent, autoStart } = watch(booted);
+
+    await post(booted, `/threads/${blocker}/reopen`, {});
+    await autoStart.settled();
+    await complete(booted, blocker);
+    await vi.waitFor(() => expect(docOf(booted, waiter).rebaseOn).toBeUndefined());
+    await autoStart.settled();
+    autoStart.stop();
+    expect(sent).toEqual([]);
+    expect(docOf(booted, waiter).lifecycle).toBe("completed");
+  });
+
   it("forgets the mark when the blocker is dropped instead", async () => {
     const booted = await boot();
     const { blocker, waiter } = await doneChain(booted);

@@ -77,6 +77,23 @@ function live(doc: ThreadDoc): boolean {
   return !isRetired(doc) && !doc.archived;
 }
 
+/**
+ * The live blockers whose fix the waiter has to merge. U6: a blocker on the waiter's own chain
+ * branch committed its fix onto that branch, so there is nothing to merge from it.
+ */
+function mergeableBlockers(
+  projection: Projection,
+  waiter: ThreadDoc,
+  ids: readonly string[],
+): ProjectedThread[] {
+  const ownBranch = waiter.build?.branch;
+  return ids.flatMap((id) => {
+    const blocker = projection.thread(id);
+    if (blocker === undefined || isRetired(blocker.doc)) return [];
+    return ownBranch !== undefined && blocker.doc.build?.branch === ownBranch ? [] : [blocker];
+  });
+}
+
 export function createRebaseStep({
   harness,
   projection,
@@ -259,10 +276,7 @@ export function createRebaseStep({
       await deliver(thread);
       return true;
     }
-    const blockers = doc.rebaseOn.flatMap((id) => {
-      const blocker = projection.thread(id);
-      return blocker === undefined || isRetired(blocker.doc) ? [] : [blocker];
-    });
+    const blockers = mergeableBlockers(projection, doc, doc.rebaseOn);
     // FR-R3: wait until every reopened blocker is Done again.
     if (blockers.some((blocker) => isBlockingDependency(blocker.doc))) return false;
     if (blockers.length === 0) {
