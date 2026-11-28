@@ -63,6 +63,8 @@
  *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
+import { defaultGit } from "@/features/feature-roots/merge/feature-git";
+import { fastForwardToTree } from "@/features/feature-roots/merge/reopen-forward";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -459,6 +461,23 @@ export function createBuildRuns({
       log.warn({ threadId: item.threadId, files: conflict.files }, "a build start conflicted");
       changed(item.threadId);
       return { kind: "removed" };
+    }
+
+    // Step 2c (tree workflow U5): a node that already landed is being rebuilt after a reopen.
+    // Fast-forward its old branch to the tree tip; a diverged branch is left for `tree_sync`.
+    const treeBranch = rootDoc?.featureBranch;
+    if (
+      thread.doc.landing?.sha !== undefined &&
+      treeBranch !== undefined &&
+      treeBranch !== location.branch
+    ) {
+      const forward = await fastForwardToTree({
+        worktree: ready.path,
+        treeBranch,
+        git: defaultGit(context),
+      });
+      if (forward === "forwarded")
+        log.info({ threadId: item.threadId }, "fast-forwarded to the tree tip");
     }
 
     // Step 2b: a new worktree gets the lockfile's dependencies.

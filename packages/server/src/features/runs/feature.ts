@@ -88,6 +88,10 @@ import { createAskUserTools } from "./ask-user";
 import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
 import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
 import { createRippleRerun, rippleReads } from "@/features/threads/lifecycle/ripple-rerun";
+import {
+  type RegressionWatch,
+  watchRegressions,
+} from "@/features/threads/lifecycle/regressions/regression-watch";
 import { createTreeUpkeepService } from "@/features/feature-roots/merge/tree-upkeep-service";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension } from "./build-tools";
@@ -317,6 +321,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let agentResolve: AgentResolve | undefined;
   let unsubscribe: (() => void) | undefined;
   let stopAutoStart: (() => void) | undefined;
+  // U5: regression checks; tree upkeep queues a tree check after a base merge.
+  let regressions: RegressionWatch | undefined;
   let sendWith: RunsFeature["send"] | undefined;
   let stopWith: RunsFeature["stop"] | undefined;
   // Set by `harness`, read by `routes`.
@@ -583,6 +589,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         journal: () => journal,
         locks: landingLocks,
         log: (message) => log.warn(message),
+        queueReruns: (rootId) => regressions?.queueTree(rootId),
         context,
       });
       const runTracker = createRunTracker({
@@ -854,6 +861,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         },
       });
       stopAutoStart = autoStart.stop;
+      // `harness()` ran first (create-server), so the check worktree exists when Build is on.
+      if (treeCheck !== undefined) {
+        regressions = watchRegressions({
+          harness,
+          projection,
+          treeCheck,
+          acceptOf: rippleReads(harness, context).acceptOf,
+          log,
+          context,
+        });
+      }
       api.post(
         apiRoutes.startThread.path,
         zValidator("param", apiRoutes.startThread.params, (result) =>
@@ -935,6 +953,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     },
     async close() {
       stopAutoStart?.();
+      regressions?.stop();
       unsubscribe?.();
       builds?.stop();
       tracker?.stop();

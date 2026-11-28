@@ -300,6 +300,17 @@ export const ThreadDocSchema = z.object({
    * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
    */
   closed: TreeClosedSchema.optional(),
+  /**
+   * Tree workflow U5, area sub-heads and feature roots: the latest regression check of the scope.
+   * `key` names the landings it covered, so a restart does not rerun it and a new landing does.
+   */
+  regressionCheck: z
+    .strictObject({
+      key: z.string().min(1),
+      result: z.enum(["pass", "fail", "none"]),
+      at: z.number(),
+    })
+    .optional(),
   /** Drivers: the feature root created by their first Launch (FR-I6). Absent before it. */
   featureRootId: z.string().min(1).optional(),
   /** Drivers: Launches since your last message (FR-I7, FR-I10). Absent reads as `0`. */
