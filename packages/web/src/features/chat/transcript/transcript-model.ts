@@ -84,12 +84,19 @@ export type TranscriptRow =
 /**
  * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice:
  * `merge_conflict` (M4.2) lists the conflicted files under its line; `skill_missing` (FR-S7) and
- * `extension_failed` (FR-E10) and `sign_off` (tree workflow K8) show the server's `text`; `reopen_stopped` (thread-structure FR-R1,
+ * `extension_failed` (FR-E10), `sign_off` (tree workflow K8) and `budget_reached` (K10) show the
+ * server's `text`; `reopen_stopped` (thread-structure FR-R1,
  * FR-R2) lists the parent's verdicts under its line.
  */
 export type Notice =
   | {
-      readonly notice: "compaction" | "reset" | "skill_missing" | "extension_failed" | "sign_off";
+      readonly notice:
+        | "compaction"
+        | "reset"
+        | "skill_missing"
+        | "extension_failed"
+        | "sign_off"
+        | "budget_reached";
       readonly text: string;
     }
   | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] }
@@ -125,6 +132,7 @@ const NOTICE_KINDS: Readonly<Record<string, (entry: EntryRecord) => Notice | und
       case "skill_missing":
       case "extension_failed":
       case "sign_off":
+      case "budget_reached":
         return { notice: data.cause, text: data.text };
       case "reopen_stopped":
         return { notice: data.cause, text: data.text, verdicts: data.verdicts };

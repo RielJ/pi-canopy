@@ -46,6 +46,7 @@ import {
   UpdatePreviewSchema,
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
+import { TreeBudgetSchema } from "../tree-metrics/tree-budget";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import { GateLogResponseSchema } from "../gate/gate";
 import {
@@ -438,6 +439,19 @@ export type ReopenTreeRequest = z.infer<typeof ReopenTreeRequestSchema>;
 
 export const ReopenTreeResponseSchema = z.object({ rootId: z.string().min(1) });
 export type ReopenTreeResponse = z.infer<typeof ReopenTreeResponseSchema>;
+
+/**
+ * PUT /roots/:id/budget (tree workflow K10): set a feature root's spend budget. A budget above the
+ * spend resumes a paused tree. 404 when the thread is not a feature root.
+ */
+export const SetTreeBudgetRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  usd: z.number().positive().max(100_000),
+});
+export type SetTreeBudgetRequest = z.infer<typeof SetTreeBudgetRequestSchema>;
+
+export const SetTreeBudgetResponseSchema = z.object({ budget: TreeBudgetSchema });
+export type SetTreeBudgetResponse = z.infer<typeof SetTreeBudgetResponseSchema>;
 
 // ---- feature roots (FR-I11, FR-M3, FR-M4) ----
 
@@ -1779,6 +1793,14 @@ export const apiRoutes = {
     path: "/roots/:id/metrics",
     params: ThreadParamsSchema,
     response: TreeMetricsSchema,
+  },
+  setTreeBudget: {
+    milestone: "later",
+    method: "PUT",
+    path: "/roots/:id/budget",
+    params: ThreadParamsSchema,
+    body: SetTreeBudgetRequestSchema,
+    response: SetTreeBudgetResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

@@ -8,14 +8,8 @@
  * wraps the runtime with `service().wrapRuntime(...)`, so an integration conflict shows Needs you
  * (`merge_conflict`).
  */
-import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-  defineExtension,
-  defineTool,
-  type Extension,
-  type Harness,
-} from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type {
@@ -30,11 +24,6 @@ import {
   MERGE_FEATURE_TOOL_NAME,
   MergeFeatureArgsSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
-import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import {
-  CANOPY_NOTICE_KIND,
-  type CanopyNoticeData,
-} from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -43,7 +32,7 @@ import { toolParameters } from "@/features/runs/tools/schema";
 import type { PlanStore } from "@/features/plans/plan-store";
 import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import type { ThreadProjection } from "@/features/threads/views/projection";
-import { ThreadDocs } from "@/features/threads/thread-docs";
+import { appendNotice, harnessThreadWriter } from "@/features/threads/thread-writes";
 import { late } from "@/lib/late";
 import {
   createFeatureMerge,
@@ -53,21 +42,6 @@ import {
 } from "./feature-merge";
 
 export const FEATURE_MERGE_EXTENSION = "canopy-feature-merge";
-
-/** `updateThread` for {@link createFeatureMerge}: one harness commit per change. */
-export function harnessThreadWriter(
-  harness: Pick<Harness, "commit">,
-  projection: Pick<FeatureMergeProjection, "thread">,
-  context: Context = BACKGROUND_CONTEXT,
-): (threadId: string, patch: (row: ThreadDoc) => void) => Promise<void> {
-  return async (threadId, patch) => {
-    const thread = projection.thread(threadId);
-    if (thread === undefined) return;
-    await harness.commit(async (tx) => {
-      patch(await tx.doc(ThreadDocs, threadId, thread.doc));
-    }, context);
-  };
-}
 
 function failureResponse(failure: FeatureMergeFailure): Response {
   if (failure.kind === "not_found")
@@ -104,27 +78,6 @@ function failureText(failure: FeatureMergeFailure): string {
   return failure.kind === "refused" && failure.files !== undefined && failure.files.length > 0
     ? `${failure.message} Files: ${failure.files.join(", ")}`
     : failure.message;
-}
-
-/** Appends a `canopy.notice` to a thread's transcript (display only, no model message). */
-async function appendNotice({
-  harness,
-  projection,
-  threadId,
-  data,
-}: {
-  harness: Pick<Harness, "commit" | "conversation">;
-  projection: Pick<FeatureMergeProjection, "thread">;
-  threadId: string;
-  data: CanopyNoticeData;
-}): Promise<void> {
-  const thread = projection.thread(threadId);
-  if (thread === undefined) return;
-  const conversation = await harness.conversation(thread.conversationId, BACKGROUND_CONTEXT);
-  if (conversation === undefined) return;
-  await harness.commit(async (tx) => {
-    await conversation.submit(tx, { type: "write", entry: { kind: CANOPY_NOTICE_KIND, data } });
-  }, BACKGROUND_CONTEXT);
 }
 
 /**

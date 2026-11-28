@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { createServer, type CanopyServer } from "@/app/create-server";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
+import { harnessThreadWriter } from "@/features/threads/thread-writes";
 import { DriverWakeMarks } from "@/features/improve/driver/driver-wake";
 import { HANDOFF } from "@/features/improve/driver/testing/driver-server";
 import { createTestProject } from "@/features/projects/testing/create-test-project";

@@ -110,7 +110,7 @@ function schedulerOn(
         threadId,
         offQueue: options.offQueueRuns?.has(threadId) ?? false,
       })),
-    canStart: (threadId) => !(options.busy?.has(threadId) ?? false),
+    canStart: (item) => !(options.busy?.has(item.threadId) ?? false),
     launch: async (queued, removeInTx): Promise<LaunchOutcome> => {
       await harness.commit((tx) => removeInTx(tx), ctx);
       started.push(queued.threadId);

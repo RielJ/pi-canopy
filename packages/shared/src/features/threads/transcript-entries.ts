@@ -47,6 +47,13 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     text: z.string(),
     bars: z.array(z.string()).min(1),
   }),
+  /** Tree workflow K10: the tree's spend reached its budget; automatic turns are paused. */
+  z.object({
+    cause: z.literal("budget_reached"),
+    text: z.string(),
+    budgetUsd: z.number(),
+    spentUsd: z.number(),
+  }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;
 

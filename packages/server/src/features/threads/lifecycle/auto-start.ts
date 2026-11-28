@@ -33,7 +33,7 @@ import type { BranchService } from "../forks/branches";
 import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { RippleRerun } from "./ripple-rerun";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
-import { closedTreeMessage, closedTreeOf, isArchivedInTree } from "../views/views";
+import { budgetPausedOf, closedTreeMessage, closedTreeOf, isArchivedInTree } from "../views/views";
 
 /** Request-id prefix of a node's auto-start input (tree metrics read it). */
 export const AUTO_START_REQUEST_PREFIX = "autostart:";
@@ -207,8 +207,10 @@ export function createAutoStart({
   async function check(): Promise<void> {
     for (const thread of projection.threads()) {
       if (stopped) return;
-      // A closed tree is frozen: no feedback, cascade or auto-start until Reopen.
+      // A closed tree is frozen: no feedback, cascade or auto-start until Reopen. A tree at its
+      // spend budget (K10) is paused the same way until the budget is raised.
       if (closedTreeOf(projection, thread) !== undefined) continue;
+      if (budgetPausedOf(projection, thread) !== undefined) continue;
       const feedback = pendingFeedback(thread.doc);
       if (feedback !== undefined) {
         try {

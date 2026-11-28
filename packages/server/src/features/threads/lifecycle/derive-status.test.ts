@@ -315,6 +315,23 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
       });
     });
   });
+  it("a feature root at its spend budget needs you (tree workflow K10)", () => {
+    const root = {
+      kind: "head",
+      lifecycle: "active",
+      budget: { usd: 10, spentUsd: 11, overAt: 5 },
+    } as const;
+    expect(status(root)).toEqual({ kind: "needs_you", cause: "budget_reached" });
+    // An approval or a run's own Needs-you cause comes first.
+    expect(status(root, { needsYou: "turn_finished" })).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+    expect(status({ ...root, budget: { usd: 20, spentUsd: 11 } })).not.toEqual({
+      kind: "needs_you",
+      cause: "budget_reached",
+    });
+  });
   it("merged beats a finished turn's Needs you and a failed run", () => {
     const merged = { kind: "head", featureBranch: "canopy/feat-x", mergeState: "merged" } as const;
     expect(status(merged, { needsYou: "turn_finished" })).toEqual({ kind: "merged" });

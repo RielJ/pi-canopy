@@ -209,11 +209,18 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
   needs_you: ({ thread, runtime }) => {
     const cause =
-      runtime.approvals.length > 0 ? "approval" : (runtime.needsYou ?? reopenStop(thread.verdicts));
+      runtime.approvals.length > 0
+        ? "approval"
+        : (runtime.needsYou ?? reopenStop(thread.verdicts) ?? budgetStop(thread));
     return cause === null ? null : { kind: "needs_you", cause };
   },
   idle: () => ({ kind: "idle" }),
 };
+
+/** Tree workflow K10: a feature root whose spend reached its budget needs you. */
+function budgetStop(thread: Pick<ThreadDoc, "budget">): "budget_reached" | null {
+  return thread.budget?.overAt === undefined ? null : "budget_reached";
+}
 
 /** FR-12: the first status in `THREAD_STATUS_PRECEDENCE` whose condition holds. Pure. */
 export function deriveStatus(

@@ -24,6 +24,7 @@ import {
 } from "../threads/thread-doc";
 import { TagSchema } from "../threads/tags";
 import { TreeHealthSchema } from "../threads/thread-doc";
+import { TreeBudgetSchema } from "../tree-metrics/tree-budget";
 
 /** A model from auth.json credentials (§6.5). No credential data, ever (§8). */
 export const ModelInfoSchema = z.object({
@@ -107,6 +108,8 @@ export const FeatureRootViewSchema = z.object({
    * this one. Absent: nothing found.
    */
   health: TreeHealthSchema.optional(),
+  /** Tree workflow K10: the tree's spend budget and its spend. Absent: no cap. */
+  budget: TreeBudgetSchema.optional(),
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
 

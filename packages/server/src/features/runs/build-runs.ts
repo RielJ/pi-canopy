@@ -104,7 +104,7 @@ import {
 import { buildDiff, isAncestor } from "@/features/build/history";
 import { isRetired, type ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { isArchivedInTree } from "@/features/threads/views/views";
+import { budgetPausedOf, isArchivedInTree } from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { prefixUserInput } from "@/features/skills/send-skills";
 import { isCommitSha } from "@/lib/git/commit-sha";
@@ -670,6 +670,17 @@ export function createBuildRuns({
     return thread !== undefined && isArchivedInTree(projection, thread);
   }
 
+  /**
+   * K10: in a tree at its spend budget, a build queued before the budget was reached waits until
+   * it is raised. A build queued after it came from you (automatic sends are paused), so it runs.
+   */
+  function heldByBudget(item: BuildQueueItem): boolean {
+    const thread = projection.thread(item.threadId);
+    if (thread === undefined) return false;
+    const overAt = budgetPausedOf(projection, thread)?.doc.budget?.overAt;
+    return overAt !== undefined && item.enqueuedAt < overAt;
+  }
+
   const scheduler = createBuildScheduler({
     harness,
     context,
@@ -677,7 +688,8 @@ export function createBuildRuns({
     ...(limits === undefined ? {} : { limits }),
     ...(projectOf === undefined ? {} : { projectOf }),
     runningBuilds,
-    canStart: (threadId) => !isRunActive(threadId) && !heldByArchive(threadId),
+    canStart: (item) =>
+      !isRunActive(item.threadId) && !heldByArchive(item.threadId) && !heldByBudget(item),
     launch,
     positionsChanged: (threadIds) => {
       for (const threadId of threadIds) changed(threadId);

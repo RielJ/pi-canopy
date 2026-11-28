@@ -12,6 +12,7 @@ import {
   ListThreadsResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -20,6 +21,7 @@ import {
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
 import { BuildQueue } from "@/features/build/queue";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import { PendingBuilds } from "./build-runs";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
@@ -240,5 +242,30 @@ describe("queued build message (W7.2)", { timeout: 20_000 }, () => {
     expect((await patch(false)).status).toBe(200);
     await vi.waitFor(() => expect(provider.requests.length).toBe(2), { timeout: 10_000 });
     await vi.waitFor(async () => expect(await userTexts(booted, b)).toEqual(["build beta"]));
+  });
+
+  it("a build queued before its tree hit its budget waits until the budget is raised (K10)", async () => {
+    const booted = await boot();
+    const { b, gate } = await queueBehindRunning(booted);
+    const setBudget = (budget: ThreadDoc["budget"]) =>
+      booted.server.harness.commit(async (tx) => {
+        const thread = booted.threads.projection().thread(b);
+        if (thread === undefined) throw new Error("no thread");
+        const row = await tx.doc(ThreadDocs, b, thread.doc);
+        if (budget === undefined) delete row.budget;
+        else row.budget = budget;
+      }, ctx);
+    await setBudget({ usd: 10, spentUsd: 11, overAt: Date.now() + 1 });
+
+    // A's slot frees; B was queued before the pause, so it is held.
+    gate.release();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(provider.requests).toHaveLength(1);
+    const queue = await booted.server.harness.snapshot(BuildQueue, ctx);
+    expect(queue?.items.map((item) => item.threadId)).toEqual([b]);
+
+    provider.enqueue(answer("beta done"));
+    await setBudget({ usd: 20, spentUsd: 11 });
+    await vi.waitFor(() => expect(provider.requests.length).toBe(2), { timeout: 10_000 });
   });
 });

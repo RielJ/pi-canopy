@@ -18,6 +18,7 @@ import type { Harness, Tx } from "@earendil-works/pi-durable";
 import { featureBranchName } from "@pi-canopy/shared/feature-roots/feature-root";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { launchBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { describeFailure, runGit } from "@/features/build/git";
 import { threadSlug } from "@/features/build/naming";
 import type { ProjectService } from "@/features/projects/project-service";
@@ -210,6 +211,7 @@ export function createFeatureLauncher({
             featureBranch,
             featureBase: baseBranch,
             lead: "head",
+            budget: launchBudget(plan.branches.length),
             ...(brief.handoff === undefined
               ? {}
               : {

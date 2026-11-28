@@ -94,8 +94,8 @@ export function createBuildScheduler({
    * slot.
    */
   runningBuilds: () => Iterable<{ readonly threadId: string; readonly offQueue: boolean }>;
-  /** False while the thread's conversation is busy: its item waits without losing its place. */
-  canStart: (threadId: string) => boolean;
+  /** False while the item cannot start yet (its conversation is busy): it keeps its place. */
+  canStart: (item: BuildQueueItem) => boolean;
   /** Start one item. Must call `removeInTx` in the commit that submits the run. */
   launch: (item: BuildQueueItem, removeInTx: (tx: Tx) => Promise<void>) => Promise<LaunchOutcome>;
   /** Threads whose `Queued #n` position changed (added, moved, or removed). */
@@ -146,7 +146,7 @@ export function createBuildScheduler({
       limits: limits(),
       active: slotHolders(),
       projectOf,
-      canStart: (item) => !holding.has(item.threadId) && canStart(item.threadId),
+      canStart: (item) => !holding.has(item.threadId) && canStart(item),
     });
     for (const item of picked) {
       holding.set(item.threadId, item.offQueue === true);

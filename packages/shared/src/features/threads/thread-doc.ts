@@ -5,6 +5,7 @@ import { TaskClosedSchema } from "../tasks/task";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { RunSettingsOverridesSchema } from "./run-settings";
 import { TagListSchema, TagSchema } from "./tags";
+import { TreeBudgetSchema } from "../tree-metrics/tree-budget";
 
 /** Thread metadata stored in the `canopy.threads` document family (spec §5.2). */
 /** Merge of a feature branch into the project's base branch (loop factory FR-M3, §6.3). */
@@ -311,6 +312,8 @@ export const ThreadDocSchema = z.object({
    * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
    */
   closed: TreeClosedSchema.optional(),
+  /** Tree workflow K10, feature roots: the tree's spend cap and its spend. Absent: no cap. */
+  budget: TreeBudgetSchema.optional(),
   /** Tree workflow K9: the plan node's model size, stamped at launch. Absent: the role's. */
   modelTier: ModelTierSchema.optional(),
   /**

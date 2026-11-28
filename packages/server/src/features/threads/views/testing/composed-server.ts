@@ -16,7 +16,7 @@ import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { composeFeatures } from "@/app/run-server";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { harnessThreadWriter } from "@/features/feature-roots/merge/feature";
+import { harnessThreadWriter } from "@/features/threads/thread-writes";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { callApi } from "@/features/runs/testing/runs-server";
 import type { ScriptedProvider } from "@/lib/durable/testing/scripted-provider";

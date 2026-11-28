@@ -14,6 +14,7 @@ import {
   RepeatIcon,
   RotateCcwIcon,
   SignatureIcon,
+  WalletIcon,
   UnplugIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -396,6 +397,7 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   extension_failed: PuzzleIcon,
   reopen_stopped: RepeatIcon,
   sign_off: SignatureIcon,
+  budget_reached: WalletIcon,
 };
 
 /**

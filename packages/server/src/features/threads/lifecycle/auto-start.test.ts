@@ -3,9 +3,10 @@
  * gets the verdict as its next message, once, and a stopped node gets nothing.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Verdict } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadDoc, Verdict } from "@pi-canopy/shared/threads/thread-doc";
 import pino from "pino";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ThreadDocs } from "../thread-docs";
 import { createAutoStart, feedbackText, pendingFeedback, type StartSend } from "./auto-start";
 import { apiOf, type Booted, complete, headLedTesting } from "./head-led-testing";
 import { createJudge } from "./judge";
@@ -82,6 +83,33 @@ describe("reopen feedback delivery (thread-structure FR-R1)", () => {
     expect(sent).toHaveLength(1);
     const doc = booted.threads.projection().thread(child)?.doc;
     expect(doc?.verdicts?.[0]?.delivered).toBeUndefined();
+  });
+});
+
+describe("a tree at its spend budget (tree workflow K10)", () => {
+  async function setBudget(booted: Booted, rootId: string, budget: ThreadDoc["budget"]) {
+    const projection = booted.threads.projection();
+    await booted.server.harness.commit(async (tx) => {
+      const root = projection.thread(rootId);
+      if (root === undefined) throw new Error("no root");
+      const row = await tx.doc(ThreadDocs, rootId, root.doc);
+      if (budget === undefined) delete row.budget;
+      else row.budget = budget;
+    }, ctx);
+  }
+
+  it("holds reopen feedback while paused and delivers it once the budget is raised", async () => {
+    const booted = await boot();
+    const { rootId, area, child } = await feature(booted);
+    await setBudget(booted, rootId, { usd: 10, spentUsd: 12, overAt: 1 });
+    await reopen(booted, area, child, "call-1");
+    const { sent, autoStart } = watch(booted);
+    await autoStart.settled();
+    expect(sent).toEqual([]);
+
+    await setBudget(booted, rootId, { usd: 20, spentUsd: 12 });
+    await vi.waitFor(() => expect(sent.map((s) => s.threadId)).toEqual([child]));
+    autoStart.stop();
   });
 });
 

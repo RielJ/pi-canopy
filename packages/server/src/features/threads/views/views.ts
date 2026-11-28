@@ -74,6 +74,18 @@ export function closedTreeOf(
   return undefined;
 }
 
+/**
+ * Tree workflow K10: the root of `thread`'s tree when its spend reached its budget, else undefined.
+ * The server starts no automatic turn in such a tree; a user message still sends.
+ */
+export function budgetPausedOf(
+  projection: Pick<ThreadProjection, "thread">,
+  thread: Pick<ProjectedThread, "doc">,
+): ProjectedThread | undefined {
+  const root = projection.thread(thread.doc.rootId);
+  return root?.doc.budget?.overAt === undefined ? undefined : root;
+}
+
 /** Why nothing in a closed tree runs, starts, wakes or takes a message: names the tree. */
 export function closedTreeMessage({ root }: ClosedTree): string {
   const noun = isFeatureRoot(root.doc) ? "feature" : "tree";
@@ -291,6 +303,7 @@ function featureRootView(
     ...(doc.lead === undefined ? {} : { lead: doc.lead }),
     ...(doc.featureDone === undefined ? {} : { doneSummary: doc.featureDone.summary }),
     ...(doc.treeHealth === undefined ? {} : { health: doc.treeHealth }),
+    ...(doc.budget === undefined ? {} : { budget: doc.budget }),
     progress,
   };
 }
