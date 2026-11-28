@@ -80,10 +80,18 @@ function ownerLines(owners: readonly ConflictOwner[]): string {
 }
 
 /** The `finish` result for a conflict the node resolves itself. */
-export function conflictText(record: LandingRecord, owners: readonly ConflictOwner[]): string {
+export function conflictText(
+  record: LandingRecord,
+  owners: readonly ConflictOwner[],
+  /** U4b: why the server did not settle a dependency-only conflict itself. */
+  reason?: string,
+): string {
   const left = MAX_LANDING_RESOLUTIONS + 1 - record.conflicts;
   return (
     `Merging the latest ${record.branch} into your worktree conflicted in: ${record.files.join(", ")}.` +
+    (reason === undefined
+      ? ""
+      : `\nThe server merges dependency changes itself, but not here: ${reason}.`) +
     ownerLines(owners) +
     "\nThe merge is open in your worktree. Resolve those files, then call finish again; the server " +
     `commits the merge. This does not use your gate retries (${left} ${left === 1 ? "try" : "tries"} left).`

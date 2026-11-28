@@ -247,7 +247,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
       const target: LandingTarget | undefined =
         root?.success === true ? landingTargetOf(thread, root.data) : undefined;
       /** U4a: a conflict the node resolves, or the parent's landing record past the budget. */
-      const onConflict = async (files: readonly string[]) => {
+      const onConflict = async (files: readonly string[], reason?: string) => {
         const record = conflictLanding({
           prior: thread.landing,
           requestId,
@@ -273,7 +273,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
             return doc.success ? doc.data.title : undefined;
           },
         });
-        return { record, result: failed(conflictText(record, owners)) };
+        return { record, result: failed(conflictText(record, owners, reason)) };
       };
       let landing: LandingRecord | undefined;
       let mergedTip: string | undefined;
@@ -311,7 +311,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           ...stepGit,
         });
         if (merged.kind === "conflict") {
-          const conflict = await onConflict(merged.files);
+          const conflict = await onConflict(merged.files, merged.reason);
           if (conflict.result !== undefined) return conflict.result;
           landing = conflict.record;
         } else if (merged.kind === "merged") {
@@ -399,7 +399,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         } else if (landed.kind === "checked_out") {
           landing = { ...base, toParent: false, skipped: true };
         } else if (landed.kind === "conflict") {
-          const conflict = await onConflict(landed.files);
+          const conflict = await onConflict(landed.files, landed.reason);
           if (conflict.result !== undefined) return conflict.result;
           landing = conflict.record;
         } else if (landed.kind === "regate_failed") {

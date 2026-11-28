@@ -37,6 +37,7 @@ import {
   unmergedFiles,
   worktrees,
 } from "./feature-git";
+import { type LockfileInstall, resolveDependencyConflict } from "./dependency-merge";
 import { describeFailure } from "@/features/build/git";
 
 /** Where a node lands: the repo and its parent branch. */
@@ -90,8 +91,16 @@ export function createLandingLocks(): LandingLocks {
 export type TipMerge =
   /** The worktree now contains `tip` (merged, or it already did). */
   | { readonly kind: "merged"; readonly tip: string }
-  /** The worktree is mid-merge; `files` are repo-relative. */
-  | { readonly kind: "conflict"; readonly tip: string; readonly files: readonly string[] };
+  /**
+   * The worktree is mid-merge; `files` are repo-relative. `reason`: why the server left a
+   * dependency-only conflict to the node (U4b).
+   */
+  | {
+      readonly kind: "conflict";
+      readonly tip: string;
+      readonly files: readonly string[];
+      readonly reason?: string;
+    };
 
 async function tipOf(git: Git, target: LandingTarget): Promise<string> {
   return (
@@ -107,6 +116,7 @@ async function mergeInto(
     readonly target: LandingTarget;
     readonly tip: string;
     readonly identity: GitIdentity;
+    readonly install: LockfileInstall | undefined;
   },
 ): Promise<TipMerge> {
   const { worktree, target, tip } = input;
@@ -139,7 +149,25 @@ async function mergeInto(
   const files = await unmergedFiles(git, worktree);
   if (files.length === 0)
     throw new StepStop({ kind: "failed", message: describeFailure(args, merge) });
-  return { kind: "conflict", tip, files };
+  // U4b: a conflict in only package.json and pnpm-lock.yaml is settled with no model call.
+  const settled = await resolveDependencyConflict({
+    git,
+    worktree,
+    files,
+    ...(input.install === undefined ? {} : { install: input.install }),
+  });
+  if (settled.kind === "unresolved") {
+    return settled.reason === undefined
+      ? { kind: "conflict", tip, files }
+      : { kind: "conflict", tip, files, reason: settled.reason };
+  }
+  await must(
+    git,
+    worktree,
+    ["commit", "--no-edit", "--no-verify", "--no-gpg-sign"],
+    identityEnv(input.identity),
+  );
+  return { kind: "merged", tip };
 }
 
 /** Step 1: merge the parent branch's current tip into the node's worktree. */
@@ -148,6 +176,8 @@ export function mergeTip(input: {
   readonly target: LandingTarget;
   readonly identity?: GitIdentity;
   readonly git?: Git;
+  /** U4b: regenerates a lockfile after a dependency-only conflict. Default: pnpm. */
+  readonly install?: LockfileInstall;
 }): Promise<TipMerge | StepFailure> {
   const git = input.git ?? defaultGit();
   return guarded(async () =>
@@ -156,6 +186,7 @@ export function mergeTip(input: {
       target: input.target,
       tip: await tipOf(git, input.target),
       identity: input.identity ?? DEFAULT_MERGE_IDENTITY,
+      install: input.install,
     }),
   );
 }
@@ -195,7 +226,7 @@ export type Regate<R> = { readonly ok: boolean; readonly record: R };
 export type LandResult<R> =
   /** The parent branch now points at `sha`. `regate` is set when the tip had moved. */
   | { readonly kind: "landed"; readonly sha: string; readonly regate?: R }
-  | { readonly kind: "conflict"; readonly tip: string; readonly files: readonly string[] }
+  | Extract<TipMerge, { readonly kind: "conflict" }>
   | { readonly kind: "regate_failed"; readonly record: R }
   /** The parent branch is checked out at `path`; nothing moved. */
   | { readonly kind: "checked_out"; readonly path: string };
@@ -211,6 +242,7 @@ export function landNode<R>(input: {
   readonly regate: () => Promise<Regate<R>>;
   readonly identity?: GitIdentity;
   readonly git?: Git;
+  readonly install?: LockfileInstall;
 }): Promise<LandResult<R> | StepFailure> {
   const git = input.git ?? defaultGit();
   const { worktree, target } = input;
@@ -228,6 +260,7 @@ export function landNode<R>(input: {
           target,
           tip,
           identity: input.identity ?? DEFAULT_MERGE_IDENTITY,
+          install: input.install,
         });
         if (merged.kind === "conflict") return merged;
         const rerun = await input.regate();
