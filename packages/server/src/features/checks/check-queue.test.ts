@@ -34,7 +34,8 @@ async function worktrees(...names: string[]): Promise<void> {
   await Promise.all(names.map((name) => mkdir(join(dir, name), { recursive: true })));
 }
 
-describe("createCheckQueue", () => {
+// Each test spawns real node processes; under the full parallel suite they need more than 5 s.
+describe("createCheckQueue", { timeout: 20_000 }, () => {
   it("passes, fails, keeps the first lines and writes the full log", async () => {
     await worktrees("a", "b");
     const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 2 });
