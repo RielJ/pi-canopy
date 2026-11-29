@@ -147,6 +147,63 @@ describe("ToolBlock copy (W10 item 8)", () => {
   });
 });
 
+describe("ToolBlock edit preview", () => {
+  const EDIT = call("edit", { path: "src/app.ts" });
+  const PATCH = [
+    "--- src/app.ts",
+    "+++ src/app.ts",
+    "@@ -10,4 +10,10 @@",
+    " const rows = useRows();",
+    "-return rows;",
+    ...Array.from({ length: 7 }, (_, i) => `+added ${i}`),
+    " }",
+    "",
+  ].join("\n");
+
+  function edited(isError = false): ToolResultMessage {
+    return {
+      role: "toolResult",
+      toolCallId: "edit-1",
+      toolName: "edit",
+      content: [{ type: "text", text: isError ? "oldText not found" : "ok" }],
+      details: isError ? undefined : { patch: PATCH },
+      isError,
+      timestamp: 0,
+    };
+  }
+
+  function renderEdit(result: ToolResultMessage | undefined) {
+    render(
+      <ThreadStoreContext value={createThreadSync("t1").store}>
+        <ToolBlock call={EDIT} result={result} />
+      </ThreadStoreContext>,
+    );
+  }
+
+  it("shows the first changed lines under a closed edit, numbered", () => {
+    renderEdit(edited());
+    const preview = screen.getByRole("figure", { name: "Changes in src/app.ts" });
+    expect(preview).toHaveTextContent("10");
+    expect(preview).toHaveTextContent("return rows;");
+    expect(preview).toHaveTextContent("added 2");
+    expect(preview).not.toHaveTextContent("added 3");
+    expect(screen.getByRole("button", { expanded: false, name: /^Edited/ })).toBeInTheDocument();
+  });
+
+  it("opens the full diff from Show N more lines, and hides the preview", async () => {
+    renderEdit(edited());
+    await userEvent.click(screen.getByRole("button", { name: "Show 5 more lines" }));
+    expect(screen.queryByRole("figure", { name: /^Changes in/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Changes")).toHaveTextContent("+added 6");
+  });
+
+  it("has no preview while the edit runs or when it failed", () => {
+    renderEdit(undefined);
+    renderEdit(edited(true));
+    expect(screen.queryByRole("figure", { name: /^Changes in/ })).not.toBeInTheDocument();
+  });
+});
+
 function stubClipboard() {
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

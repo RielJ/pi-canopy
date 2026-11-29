@@ -5,10 +5,11 @@ import { FileLink } from "@/features/files/file-link";
 import { useFileViewer } from "@/features/files/file-viewer-context";
 import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
-import { CheckIcon, CircleAlertIcon, CircleDashedIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CircleAlertIcon, CircleDashedIcon, XIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { UnifiedDiff } from "@/features/settings/installs/manage/unified-diff";
 import { InlineImages } from "./inline-images";
+import { patchPreview, type PatchPreview, type PreviewLine } from "./patch-preview";
 import { commandLabel } from "./shell-read";
 import { STEP_GRID, StepIcon } from "../transcript/step";
 import { diffStat, editPatch, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
@@ -297,6 +298,75 @@ function ToolDetails({
   );
 }
 
+const PREVIEW_LINE_CLASS = {
+  add: "bg-status-done/15 text-foreground",
+  remove: "bg-destructive/10 text-destructive",
+  context: "text-muted-foreground",
+} as const satisfies Record<PreviewLine["kind"], string>;
+
+const PREVIEW_SIGN = { add: "+", remove: "−", context: " " } as const satisfies Record<
+  PreviewLine["kind"],
+  string
+>;
+
+/**
+ * The start of an edit's change under its closed row: numbered lines, the last one fading when
+ * more follow, and a footer that opens the full diff.
+ */
+function EditPreview({
+  preview,
+  path,
+  onShowMore,
+}: {
+  preview: PatchPreview;
+  path: string;
+  onShowMore: () => void;
+}) {
+  const { lines, hidden } = preview;
+  return (
+    <figure
+      aria-label={`Changes in ${path}`}
+      className="mt-0.5 mb-2 overflow-hidden rounded-md border bg-muted/30 font-mono text-xs leading-5"
+    >
+      <div
+        className={cn(
+          "py-1",
+          hidden > 0 &&
+            "[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]",
+        )}
+      >
+        {lines.map((line, index) => (
+          <div
+            data-change={line.kind}
+            // A preview can repeat a line verbatim; its position is its identity.
+            // oxlint-disable-next-line react/no-array-index-key
+            key={index}
+            className={cn("flex gap-3 px-2", PREVIEW_LINE_CLASS[line.kind])}
+          >
+            <span className="w-8 shrink-0 text-right text-muted-foreground/70 tabular-nums select-none">
+              {line.number}
+            </span>
+            <span aria-hidden className="shrink-0 select-none">
+              {PREVIEW_SIGN[line.kind]}
+            </span>
+            <span className="min-w-0 truncate whitespace-pre">{line.text || " "}</span>
+          </div>
+        ))}
+      </div>
+      {hidden === 0 ? null : (
+        <button
+          type="button"
+          onClick={onShowMore}
+          className="flex w-full items-center gap-1.5 border-t px-2 py-1 font-sans text-xs text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          <ChevronDownIcon aria-hidden className="size-3.5" />
+          Show {formatCount(hidden)} more {hidden === 1 ? "line" : "lines"}
+        </button>
+      )}
+    </figure>
+  );
+}
+
 /** The line's hover and focus box; `-mx-1.5` keeps the text on the step column's left edge. */
 const LINE_CLASS =
   "-mx-1.5 flex min-h-8 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/60";
@@ -347,6 +417,9 @@ export function ToolBlock({
   const fileRef = toolFileRef(call);
   const stat = diffStat(call, result);
   const { verb } = toolVerb(call.name);
+  // A closed, finished edit previews its first change; opened, the full diff replaces it.
+  const patch = state.kind === "done" ? editPatch(result) : undefined;
+  const preview = open || patch === undefined ? undefined : patchPreview(patch);
 
   return (
     <Collapsible
@@ -409,6 +482,13 @@ export function ToolBlock({
           <div className="pt-1 pb-2">
             <InlineImages images={images} label={`from ${call.name}`} />
           </div>
+        )}
+        {preview === undefined ? null : (
+          <EditPreview
+            preview={preview}
+            path={fileRef?.path ?? summarizeArguments(call.arguments)}
+            onShowMore={() => setChosen(true)}
+          />
         )}
         <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2">
           <ToolDetails call={call} result={result} state={state} command={command} />
