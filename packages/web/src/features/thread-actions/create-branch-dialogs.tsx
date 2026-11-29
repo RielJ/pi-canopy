@@ -66,7 +66,7 @@ function FormDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <form
           noValidate
           className="flex flex-col gap-6"
