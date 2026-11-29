@@ -1,3 +1,4 @@
+import { NO_REPOSITORY } from "./read-tools";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { toolResultTexts } from "@/lib/durable/testing/scripted-provider";
@@ -53,7 +54,7 @@ describe("createDiscussTools on a harness", () => {
     ]);
   });
 
-  it("refuses when the conversation is not a discuss thread", async () => {
+  it("refuses every read tool when the thread has no repository (tree-roles FR-T7)", async () => {
     tools = await openToolHarness({
       dir,
       tools: createDiscussTools({
@@ -63,9 +64,19 @@ describe("createDiscussTools on a harness", () => {
     });
     const read = await tools.call("read", { path: "a.ts" });
     expect(read.isError).toBe(true);
-    expect(resultText(read)).toContain("only available in discuss threads");
-    const run = await tools.call("run", { argv: ["git", "status"] });
-    expect(run.isError).toBe(true);
+    expect(resultText(read)).toBe(NO_REPOSITORY);
+    for (const [name, args] of [
+      ["ls", { path: "." }],
+      ["grep", { pattern: "x" }],
+      ["run", { argv: ["git", "status"] }],
+    ] as const) {
+      const result = await tools.call(name, args);
+      expect({ name, isError: result.isError, text: resultText(result) }).toEqual({
+        name,
+        isError: true,
+        text: NO_REPOSITORY,
+      });
+    }
   });
 
   it("validates arguments against the schema", async () => {

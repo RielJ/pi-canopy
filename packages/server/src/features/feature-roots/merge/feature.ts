@@ -133,7 +133,7 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
       defineTool({
         name: MERGE_FEATURE_TOOL_NAME,
         description:
-          "Merge this feature's branch into the project's base branch. Never pushes. Refuses, " +
+          "HEADs only: merge this feature's branch into the project's base branch. Never pushes. Refuses, " +
           "naming the unfinished nodes, until every node of the feature is Done; then it asks " +
           "the user with an approval card and merges on Approve. Also refuses a dirty main " +
           "checkout or a base checked out in another worktree.",
@@ -150,7 +150,7 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
       defineTool({
         name: MARK_FEATURE_DONE_TOOL_NAME,
         description:
-          "HEAD-led features: mark the feature done once it meets its acceptance bar, with the " +
+          "HEADs only: mark a HEAD-led feature done once it meets its acceptance bar, with the " +
           "feature summary. Nothing merges: the user clicks Merge into base or asks you to call " +
           "merge_feature, and their feedback starts another round.",
         parameters: toolParameters(MarkFeatureDoneArgsSchema),
@@ -171,7 +171,7 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
       defineTool({
         name: CLEANUP_FEATURE_TOOL_NAME,
         description:
-          "After the feature is merged: remove its worktrees and delete its merged branches " +
+          "HEADs only: once the feature is merged, remove its worktrees and delete its merged branches " +
           "(never unmerged ones), after the user approves. keep: true only hides the offer.",
         parameters: toolParameters(CleanupFeatureArgsSchema),
         replay: "safe",

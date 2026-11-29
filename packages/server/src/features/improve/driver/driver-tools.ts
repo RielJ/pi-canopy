@@ -182,7 +182,7 @@ export function createDriverTools({
   const launchPlan = defineTool({
     name: LAUNCH_PLAN_TOOL_NAME,
     description:
-      "Launch a plan you proposed with propose_threads. Drivers only. Call it only after the " +
+      "Drivers only: launch a plan you proposed with propose_threads. Call it only after the " +
       "user replied to your proposal with a clear yes; a reply asking for changes is not a yes.",
     parameters: parameters(LaunchPlanArgsSchema),
     // A rerun repeats the launch's requestId, which `launch` answers with the launched plan.

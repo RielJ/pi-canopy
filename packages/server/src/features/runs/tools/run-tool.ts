@@ -7,6 +7,7 @@
  * `beforeTool`, and `execute` runs the argv as given once the approval is in the call's task.
  * An empty argv or a NUL byte never runs.
  */
+import { NO_REPOSITORY } from "./read-tools";
 import { lstat, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
@@ -240,7 +241,7 @@ export function createRunTool(input: {
       const args = RunArgs.safeParse(rawArgs);
       if (!args.success) return fail(z.prettifyError(args.error));
       const target = await input.resolveTarget({ conversationId: api.conversationId, context });
-      if (target === undefined) return fail("run is only available in discuss threads.");
+      if (target === undefined) return fail(NO_REPOSITORY);
       const checked = checkRunArgv(args.data.argv, target.allowlist);
       let decision: Extract<ArgvDecision, { ok: true }>;
       if (checked.ok) {

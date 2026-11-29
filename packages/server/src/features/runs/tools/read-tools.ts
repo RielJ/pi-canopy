@@ -222,6 +222,12 @@ function renderFile(file: FileBytes, input: FileWindow): Output {
   return ok([{ type: "text", text }], more);
 }
 
+/**
+ * The refusal of `read`, `ls`, `grep`, `branch_read` and `run` when the thread's root has no
+ * repository (tree-roles FR-T7). Build runs never see these tools, so a mode is not the reason.
+ */
+export const NO_REPOSITORY = "This thread has no repository to read.";
+
 export function createReadTools(input: {
   readonly resolveTree: ResolveTree;
   /** Absent: outside paths are refused. */
@@ -237,7 +243,7 @@ export function createReadTools(input: {
     retain: "head",
   } as const;
 
-  const notDiscuss = (): Output => fail("This tool is only available in discuss threads.");
+  const notDiscuss = (): Output => fail(NO_REPOSITORY);
   const treeFor = (
     api: { readonly conversationId: ConversationId },
     context: Context,

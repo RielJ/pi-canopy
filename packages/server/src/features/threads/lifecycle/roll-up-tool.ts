@@ -29,7 +29,7 @@ export function createRollUpTool(handle: () => RollUpHandler): ToolRegistration 
   return defineTool({
     name: ROLL_UP_TOOL_NAME,
     description:
-      "Send your area's summary to your parent and mark this thread Done. Use it only when your " +
+      "HEAD and sub-heads only: send your area's summary to your parent and mark this thread Done. Use it only when your " +
       "children's results meet your area's acceptance bar.",
     parameters: parameters(),
     deferred: true,

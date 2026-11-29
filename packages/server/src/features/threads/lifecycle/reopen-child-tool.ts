@@ -20,7 +20,7 @@ export function createReopenChildTool(handle: () => ReopenChildHandler): ToolReg
   return defineTool({
     name: REOPEN_CHILD_TOOL_NAME,
     description:
-      "Reopen a Done Build node below you that fails your judgment, with one failure tag and " +
+      "HEAD and sub-heads only: reopen a Done Build node below you that fails your judgment, with one failure tag and " +
       `feedback it can act on. A node is reopened at most ${MAX_REOPENS} times; the next failure, ` +
       "or the same tag twice, stops it for the user instead.",
     parameters: parameters(),

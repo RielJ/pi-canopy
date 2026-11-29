@@ -75,7 +75,7 @@ export function createTreeSyncTool(options: { readonly git?: Git } = {}): ToolRe
   return defineTool({
     name: TREE_SYNC_TOOL_NAME,
     description:
-      "Merge the latest tree branch into your worktree now, for example when you need code " +
+      "Feature Build nodes only: merge the latest tree branch into your worktree now, for example when you need code " +
       "another node landed. Optional: finish merges it anyway. Commit or stash your work first.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     replay: "safe",

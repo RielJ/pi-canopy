@@ -46,7 +46,7 @@ export function createTreeEditTools(edits: () => TreeEdits): ToolRegistration[] 
     defineTool({
       name: LIST_NODES_TOOL_NAME,
       description:
-        "List the nodes below you as a tree: id, title, mode, status and what each waits for. " +
+        "HEAD and sub-heads only: list the nodes below you as a tree: id, title, mode, status and what each waits for. " +
         "Call it before editing the tree.",
       parameters: parameters(ListNodesArgsSchema),
       replay: "safe",
@@ -59,7 +59,7 @@ export function createTreeEditTools(edits: () => TreeEdits): ToolRegistration[] 
     defineTool({
       name: REMOVE_NODE_TOOL_NAME,
       description:
-        "Remove a node below you that is not Done, with every node below it; their runs stop. " +
+        "HEAD and sub-heads only: remove a node below you that is not Done, with every node below it; their runs stop. " +
         "To keep a child, move_node it first. Removing a node that started waits for the user.",
       parameters: parameters(RemoveNodeArgsSchema),
       replay: "safe",
@@ -78,7 +78,7 @@ export function createTreeEditTools(edits: () => TreeEdits): ToolRegistration[] 
     defineTool({
       name: MOVE_NODE_TOOL_NAME,
       description:
-        "Move a node below you that is not Done, with its subtree, under a new parent: you or " +
+        "HEAD and sub-heads only: move a node below you that is not Done, with its subtree, under a new parent: you or " +
         "another node below you. The new parent judges it. A draft moved under a Build node " +
         "waits for it and builds on its branch; a started node keeps its branch.",
       parameters: parameters(MoveNodeArgsSchema),
@@ -99,7 +99,7 @@ export function createTreeEditTools(edits: () => TreeEdits): ToolRegistration[] 
     defineTool({
       name: UPDATE_NODE_TOOL_NAME,
       description:
-        "Change a node below you that is not Done: its title, its brief, or what a draft waits " +
+        "HEAD and sub-heads only: change a node below you that is not Done: its title, its brief, or what a draft waits " +
         "for. A started node gets the new brief as its next message.",
       parameters: parameters(UpdateNodeArgsSchema),
       replay: "safe",
