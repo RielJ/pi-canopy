@@ -154,6 +154,25 @@ describe("Discuss edits on a plain root", () => {
     expect(await readFile(join(headWorktree, "child.md"), "utf8")).toBe("from the child\n");
   }, 60_000);
 
+  it("notes once when the edits grow past a small fix (FR-DE8)", async () => {
+    const branchId = await addBranch(booted, rootId, { title: "Growing", mode: "discuss" });
+    const big = Array.from({ length: 250 }, (_, i) => `line ${i}`).join("\n");
+    provider.enqueue(callTools(toolCall("write", { path: "small.md", content: "small\n" })));
+    provider.enqueue(callTools(toolCall("write", { path: "big.md", content: `${big}\n` })));
+    provider.enqueue(callTools(toolCall("write", { path: "more.md", content: "more\n" })));
+    provider.enqueue(answer("done"));
+    await turn("write three files", branchId);
+    await waitIdle(booted, provider, branchId);
+
+    const last = provider.requests.at(-1);
+    if (last === undefined) throw new Error("no request");
+    const results = toolResultTexts(last);
+    const noted = results.map((text) => text.includes("growing past a small fix"));
+    expect(noted.slice(-3)).toEqual([false, true, false]);
+    const feature = threadOf(booted, rootId).doc.featureBranch;
+    await vi.waitFor(() => expect(git(repoPath, "show", `${feature}:more.md`)).toBe("more"));
+  }, 60_000);
+
   it("retries once when the quick checks fail, then needs you", async () => {
     // A failing typecheck script on the feature branch, written by the HEAD (lands in place).
     provider.enqueue(

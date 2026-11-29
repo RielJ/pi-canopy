@@ -8,7 +8,8 @@
  * - Each tool runs pi-durable's own implementation with an environment rooted at the worktree. A
  *   Discuss conversation has no agent `cwd`, so the host builds none for it.
  * - `bash` gets the Build shell's lockdown (`lockDownShell`).
- * - `ToolTask.afterTool` warns when a bash call left the edit branch.
+ * - `ToolTask.afterTool` warns when a bash call left the edit branch, and adds the FR-DE8 size note
+ *   to the result whose edits crossed the size limit.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -28,6 +29,7 @@ import { checkBuildToolCall, offBranchWarning } from "@/features/runs/build-guar
 import { lockDownShell } from "@/features/runs/build-tools";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import type { DiscussEditRecord, EditWorktrees } from "./edit-worktree";
+import { createSizeNotes, measureEdits, SIZE_NOTE } from "./size-note";
 
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);
 
@@ -63,6 +65,7 @@ export function createDiscussEditExtension({
   /** Tree-roles FR-S1: config dir, data dir, `auth.json`; read per call. */
   protectedPaths?: () => readonly string[];
 }): Extension {
+  const sizeNotes = createSizeNotes();
   const bash = createBashTool({
     prepare: async (execution) => {
       await lockDownShell(execution, log, serverContext);
@@ -101,16 +104,30 @@ export function createDiscussEditExtension({
             context,
           );
         },
-        afterTool: async (call, result, api) => {
-          if (call.name !== "bash") return undefined;
-          const edit = edits.current(String(api.conversationId));
+        afterTool: async (call, result, api, context) => {
+          if (!EDIT_TOOLS.has(call.name)) return undefined;
+          const threadId = String(api.conversationId);
+          const edit = edits.current(threadId);
           if (edit === undefined) return undefined;
-          const warning = await offBranchWarning({
+          const warning =
+            call.name === "bash"
+              ? await offBranchWarning({ worktree: edit.worktree, nodeBranch: edit.branch })
+              : undefined;
+          const size = await measureEdits({
             worktree: edit.worktree,
-            nodeBranch: edit.branch,
+            target: edit.target,
+            context,
           });
-          if (warning === undefined) return undefined;
-          return { ...result, output: [{ type: "text", text: warning }, ...(result.output ?? [])] };
+          const note = size !== undefined && sizeNotes.crossed(threadId, size);
+          if (warning === undefined && !note) return undefined;
+          return {
+            ...result,
+            output: [
+              ...(warning === undefined ? [] : [{ type: "text" as const, text: warning }]),
+              ...(result.output ?? []),
+              ...(note ? [{ type: "text" as const, text: SIZE_NOTE }] : []),
+            ],
+          };
         },
       }),
     ],
