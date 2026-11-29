@@ -70,6 +70,9 @@ export function createRootPromoter({
     const doc = lookup(rootId);
     if (doc === undefined || doc.deletedAt !== undefined || doc.parentId !== null) return undefined;
     if (threadRole(doc, lookup) !== "plain_root") return undefined;
+    // A chained root shares one worktree and branch with the rest of its chain (U6); its own
+    // feature branch would split the chain (tree-roles FR-R2a).
+    if (doc.chain !== undefined) return undefined;
     const repo = doc.repo;
     return repo === undefined ? undefined : { ...doc, repo };
   }

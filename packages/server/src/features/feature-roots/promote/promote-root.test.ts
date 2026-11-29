@@ -12,6 +12,7 @@ import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
 import { createRootService } from "@/features/threads/roots";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { createTestRepo, type TestRepo } from "@/features/threads/testing";
 import { createRootPromoter, type RootPromoter } from "./promote-root";
@@ -36,6 +37,7 @@ type Setup = {
   threads: ThreadsFeature;
   promote: RootPromoter;
   root: (title: string, withRepo?: boolean) => Promise<string>;
+  edit: (threadId: string, patch: (row: ThreadDoc) => void) => Promise<void>;
 };
 
 async function setup(): Promise<Setup> {
@@ -69,6 +71,12 @@ async function setup(): Promise<Setup> {
         }, ctx);
       }
       return rootId;
+    },
+    async edit(threadId, patch) {
+      const current = projection.thread(threadId)!.doc;
+      await server.harness.commit(async (tx) => {
+        patch(await tx.doc(ThreadDocs, threadId, current));
+      }, ctx);
     },
   };
 }
@@ -130,5 +138,16 @@ describe("createRootPromoter (tree-roles FR-R2 to FR-R5)", () => {
     const rootId = await s.root("Just talk", false);
     expect(await s.promote(rootId)).toEqual({ kind: "unchanged" });
     expect(s.threads.projection().thread(rootId)!.doc.lead).toBeUndefined();
+  });
+
+  it("never promotes a chained root, so its chain keeps one worktree (FR-R2a)", async () => {
+    const s = await setup();
+    const rootId = await s.root("Chain one");
+    await s.edit(rootId, (row) => {
+      row.chain = { firstId: rootId, index: 0, length: 2 };
+    });
+    expect(await s.promote(rootId)).toEqual({ kind: "unchanged" });
+    expect(s.threads.projection().thread(rootId)!.doc.lead).toBeUndefined();
+    expect(await branchExists("canopy/feat-chain-one")).toBe(false);
   });
 });
