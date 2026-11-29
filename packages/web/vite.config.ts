@@ -49,8 +49,11 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
-    // Serves mockServiceWorker.js for `VITE_MSW=1` in dev only; never part of the build.
-    { ...msw({ mode: "worker-only" }), apply: "serve" },
+    // Serves mockServiceWorker.js for `VITE_MSW=1` in dev, and emits it only in the demo build.
+    {
+      ...msw({ mode: "worker-only" }),
+      apply: (_config, env) => env.command === "serve" || env.mode === "demo",
+    },
     chunkSizeLimit(),
     // Test runs only: stops a subagent that runs more than 30 test files.
     scopeGuard(),

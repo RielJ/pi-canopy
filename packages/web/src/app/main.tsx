@@ -3,9 +3,13 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app/App";
 import "@/app/index.css";
 
-/** `just mock` (`VITE_MSW=1`) serves the API from msw handlers (the server API is not live yet). */
+/**
+ * `just mock` (`VITE_MSW=1`) serves the API from msw handlers. `just demo-build` (`--mode demo`)
+ * bakes the same mocks into a static build for the public demo; a normal build drops them.
+ */
 async function enableMocks(): Promise<void> {
-  if (!import.meta.env.DEV || import.meta.env.VITE_MSW !== "1") return;
+  const mockable = import.meta.env.DEV || import.meta.env.MODE === "demo";
+  if (!mockable || import.meta.env.VITE_MSW !== "1") return;
   const { startMockWorker } = await import("@/mocks/browser");
   await startMockWorker();
 }

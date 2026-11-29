@@ -35,6 +35,10 @@ web:
 mock:
     VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
+# Static public demo: the mock app as a build in packages/web/dist-demo. No server.
+demo-build:
+    cd packages/web && VITE_MSW=1 pnpm exec vite build --mode demo --outDir dist-demo
+
 # folder-size only warns (exit 0).
 # Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
 check: typecheck lint fmt-check no-barrels folder-size
