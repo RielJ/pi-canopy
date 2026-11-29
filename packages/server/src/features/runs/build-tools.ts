@@ -30,6 +30,7 @@ import {
   type DocumentReader,
   type Extension,
   hook,
+  type PromptSection,
   ToolTask,
 } from "@earendil-works/pi-durable";
 import {
@@ -99,6 +100,7 @@ export function createBuildExtension({
   landing,
   upkeep,
   done,
+  sections = [],
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -122,6 +124,8 @@ export function createBuildExtension({
   upkeep?: () => TreeUpkeep | undefined;
   /** K1b: `finish` sets Done through this once the gate passed and the node landed. */
   done?: () => WriteSummaryHandler | undefined;
+  /** Sections after the build context, such as `project_context` (AGENTS.md at the worktree). */
+  sections?: readonly PromptSection[];
 }): Extension {
   const ownsGuard = createOwnsGuard({
     owns,
@@ -190,7 +194,7 @@ export function createBuildExtension({
       createTreeRecallTool(journal),
       ...(messaging === undefined ? [] : createMessagingTools(messaging)),
     ],
-    sections: [createCanopyContextSection(graph, "build")],
+    sections: [createCanopyContextSection(graph, "build"), ...sections],
     hooks: [
       hook(ToolTask, {
         beforeTool: async (call, api, context) => {

@@ -486,6 +486,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
             threadId,
           ),
       );
+      // AGENTS.md for discuss and build alike: a build node reads it at its worktree's commit.
+      const projectContext =
+        options.projectContextAgentDir === false
+          ? []
+          : [
+              createProjectContextSection(
+                options.projectContextAgentDir === undefined
+                  ? {}
+                  : { agentDir: options.projectContextAgentDir },
+              ),
+            ];
       const canopy = defineExtension({
         name: CANOPY_EXTENSION,
         tools: [
@@ -496,18 +507,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           ...createMessagingTools(messagingService),
         ],
         // The projection exists once `routes` ran; sections render only after that.
-        sections: [
-          createCanopyContextSection(graph),
-          ...(options.projectContextAgentDir === false
-            ? []
-            : [
-                createProjectContextSection(
-                  options.projectContextAgentDir === undefined
-                    ? {}
-                    : { agentDir: options.projectContextAgentDir },
-                ),
-              ]),
-        ],
+        sections: [createCanopyContextSection(graph), ...projectContext],
         hooks: createDiscussHooks(resolveTarget),
       });
       const checks = createCheckQueue({ logDir: join(paths.dataDir, CHECK_LOG_DIR) });
@@ -526,6 +526,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         landing: landingLocks,
         upkeep: () => treeUpkeep,
         done: () => options.threads.finishDone,
+        sections: projectContext,
       });
       replyExtension = defineExtension({
         name: REPLY_EXTENSION,

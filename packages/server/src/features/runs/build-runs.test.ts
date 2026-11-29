@@ -160,6 +160,25 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(provider.pending()).toBe(0);
   });
 
+  it("puts the worktree's AGENTS.md in the build run's project_context (FR-P9)", async () => {
+    await repo.write("AGENTS.md", "Commit one slice at a time.\n");
+    repo.commit("rules");
+    const agentDir = join(dir, "agent");
+    await mkdir(agentDir, { recursive: true });
+    const booted = await boot({ runs: { projectContextAgentDir: agentDir } });
+    const threadId = await createRoot(booted);
+    provider.enqueue(answer("done"));
+    await sendBuild(booted, threadId, "build it");
+    const build = await waitBuildDone(booted, threadId);
+    const sections = provider.requests[0]!.messages.flatMap((m) =>
+      m.role === "system" && m.sections !== undefined ? [m.sections["project_context"]] : [],
+    );
+    expect(sections.join("\n")).toContain(
+      `<project_instructions path="${join(build.worktree, "AGENTS.md")}">`,
+    );
+    expect(sections.join("\n")).toContain("Commit one slice at a time.");
+  });
+
   it("installs dependencies in a new build worktree and tells the agent the outcome", async () => {
     await writeFile(join(repo.path, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
     await writeFile(join(repo.path, "package.json"), "{}\n");
