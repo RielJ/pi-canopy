@@ -42,7 +42,7 @@ export function ApprovalCard({
       <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
         <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 wrap-anywhere">
-          Allow <code className="font-mono text-[0.9em]">{approval.tool}</code>? {approval.reason}
+          Allow <code className="inline-code">{approval.tool}</code>? {approval.reason}
         </span>
       </p>
       {approval.detail === undefined ? null : (

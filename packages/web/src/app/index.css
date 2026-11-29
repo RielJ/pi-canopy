@@ -96,6 +96,11 @@
   @apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
 }
 
+/* Inline code: the transcript's chip, also used by file links and the attention cards. */
+@utility inline-code {
+  @apply rounded-sm bg-foreground/9 px-[0.35em] py-[0.1em] font-mono text-[0.875em] box-decoration-clone;
+}
+
 /* A page's title: the app shell's section name and the project pages' h1. */
 @utility page-title {
   @apply text-lg font-semibold tracking-tight;
@@ -318,10 +323,7 @@
   color: var(--muted-foreground);
 }
 .chat-markdown [data-streamdown="inline-code"] {
-  border-radius: 0.3125rem;
-  background: color-mix(in oklch, var(--foreground) 9%, transparent);
-  padding: 0.1em 0.35em;
-  font-size: 0.875em;
+  @apply inline-code;
 }
 .chat-markdown [data-streamdown="strong"] {
   font-weight: 600;

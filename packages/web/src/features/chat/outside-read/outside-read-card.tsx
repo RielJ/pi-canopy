@@ -44,7 +44,7 @@ function useDecideOutsideRead({
 
 /** A path on its own line: mono, and free to break anywhere so it never scrolls sideways. */
 function PathText({ children }: { children: string }) {
-  return <code className="font-mono text-[0.9em] wrap-anywhere">{children}</code>;
+  return <code className="inline-code wrap-anywhere">{children}</code>;
 }
 
 function DecidedLine({ decision, dir }: { decision: OutsideReadDecision; dir: string }) {
