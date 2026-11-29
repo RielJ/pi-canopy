@@ -24,9 +24,13 @@ import { Transcript } from "./transcript";
 const markdownRenders = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("../content/markdown", () => ({
-  Markdown: ({ text }: { text: string }) => {
+  Markdown: ({ text, variant }: { text: string; variant?: string }) => {
     markdownRenders.set(text, (markdownRenders.get(text) ?? 0) + 1);
-    return <div data-testid="markdown">{text}</div>;
+    return (
+      <div data-testid="markdown" data-variant={variant}>
+        {text}
+      </div>
+    );
   },
 }));
 
@@ -486,6 +490,8 @@ describe("Transcript", () => {
     );
     expect(screen.getByText("and then?")).toBeInTheDocument();
     expect(screen.getByText("Queued follow-up")).toBeInTheDocument();
+    // A queued message is drawn like the sent one it becomes, so the bubble keeps its size.
+    expect(screen.getByText("and then?")).toHaveAttribute("data-variant", "transcript");
   });
 
   it("puts Retry on a failed thread's last error reply only (§Error handling)", async () => {

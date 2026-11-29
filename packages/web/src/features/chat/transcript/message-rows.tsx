@@ -448,11 +448,15 @@ function NoticeRow({ notice }: { notice: Notice }) {
   );
 }
 
+/**
+ * A message waiting for its turn. It is drawn like the UserRow it becomes, so the bubble keeps its
+ * size when it is sent; the dashed border and muted colour mark it as queued.
+ */
 function QueuedRow({ mode, text }: { mode: "followUp" | "steer"; text: string }) {
   return (
     <div className="flex flex-col items-end gap-1" data-role="queued">
-      <div className="max-w-[85%] min-w-0 rounded-2xl border border-dashed px-4 py-2.5 text-sm whitespace-pre-wrap text-muted-foreground">
-        {text}
+      <div className="max-w-[85%] min-w-0 rounded-2xl border border-dashed px-4 py-2.5 text-muted-foreground">
+        <Markdown text={text} typed variant="transcript" />
       </div>
       <span className="flex items-center gap-1 text-xs text-muted-foreground">
         <ClockIcon aria-hidden className="size-3" />
