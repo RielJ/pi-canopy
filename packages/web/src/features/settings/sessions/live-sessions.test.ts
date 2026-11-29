@@ -1,6 +1,7 @@
+import { PAIRING_SESSION_MS } from "@pi-canopy/shared/auth/pair-link";
 import { describe, expect, it } from "vitest";
 import type { DeviceSession } from "./device-sessions-api";
-import { liveDeviceRows, PAIRING_SESSION_MS } from "./live-sessions";
+import { liveDeviceRows } from "./live-sessions";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const MINUTE = 60_000;
@@ -23,11 +24,14 @@ function session(
 const ids = (rows: ReturnType<typeof liveDeviceRows>) => rows.map((row) => row.session.id);
 
 describe("liveDeviceRows", () => {
-  it("drops the 10-minute session an unused pair link leaves, while it is still live", () => {
+  it("drops the PAIRING_SESSION_MS session an unused pair link leaves, while it is still live", () => {
     const rows = liveDeviceRows({
       sessions: [
         session("phone", { createdAgo: DAY, expiresIn: 29 * DAY }),
-        session("unused-link", { createdAgo: 2 * MINUTE, expiresIn: 8 * MINUTE }),
+        session("unused-link", {
+          createdAgo: 2 * MINUTE,
+          expiresIn: PAIRING_SESSION_MS - 2 * MINUTE,
+        }),
         session("just-minted", { createdAgo: 0, expiresIn: PAIRING_SESSION_MS }),
       ],
       currentId: null,

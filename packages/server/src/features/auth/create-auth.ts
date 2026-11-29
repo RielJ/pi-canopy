@@ -13,6 +13,7 @@ import { betterAuth, type Auth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { bearer } from "better-auth/plugins/bearer";
 import { oneTimeToken } from "better-auth/plugins/one-time-token";
+import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import type { Logger } from "pino";
 import { preparePrivateSqliteFile } from "@/lib/private-sqlite-file";
 import type { AuthSecret } from "./secret";
@@ -21,9 +22,6 @@ import { tailscaleSignIn } from "./tailscale/tailscale-plugin";
 
 /** better-auth routes live under this path; `/api/*` session checks skip it. */
 export const AUTH_BASE_PATH = "/api/auth";
-
-/** Pairing OTT lifetime, in minutes (`OneTimeTokenOptions.expiresIn`, `one-time-token/index.d.mts:14-18`). */
-export const PAIRING_TOKEN_MINUTES = 5;
 
 /** A device session after pairing: 30 days, refreshed when older than 1 day (better-auth's rolling refresh). */
 export const SESSION_EXPIRES_IN_SECONDS = 30 * 24 * 60 * 60;

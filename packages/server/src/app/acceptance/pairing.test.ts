@@ -72,8 +72,8 @@ describe("pairing with the printed link", () => {
     expect(threads.status).toBe(200);
     ListThreadsResponseSchema.parse(threads.json);
 
-    // The web's AuthGate reads get-session on load; that turns the 10-minute pairing session
-    // into a full one (owner.ts header comment).
+    // The web's AuthGate reads get-session on load; that turns the short pairing session
+    // (PAIRING_SESSION_MS) into a full one (owner.ts header comment).
     const res = await fetch(`${booted.origin}/api/auth/get-session`, {
       headers: { cookie: verified.cookie ?? "", origin: booted.origin },
     });

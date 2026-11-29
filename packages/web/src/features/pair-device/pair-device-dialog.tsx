@@ -99,7 +99,7 @@ function PairLink({ link, onNewLink }: { link: CreatePairLinkResponse; onNewLink
           </p>
         </div>
       ) : (
-        <UnreachableWarning />
+        <UnreachableWarning localOrigin={link.localOrigin} />
       )}
       <div className="flex flex-col gap-1.5">
         <label htmlFor={inputId} className="text-sm font-medium">
@@ -136,7 +136,8 @@ function PairLink({ link, onNewLink }: { link: CreatePairLinkResponse; onNewLink
 const codeClassName =
   "rounded bg-muted px-1 py-0.5 font-mono text-xs wrap-anywhere text-foreground";
 
-function UnreachableWarning() {
+/** `localOrigin` is where the server listens, from the mint response: what the proxy forwards to. */
+function UnreachableWarning({ localOrigin }: { localOrigin: string }) {
   return (
     <Alert>
       <TriangleAlertIcon aria-hidden />
@@ -144,7 +145,7 @@ function UnreachableWarning() {
       <AlertDescription className="flex flex-col gap-2 text-pretty md:text-pretty">
         <ol className="flex list-decimal flex-col gap-1.5 pl-4">
           <li>
-            Run <code className={codeClassName}>tailscale serve --bg http://127.0.0.1:7420</code>
+            Run <code className={codeClassName}>tailscale serve --bg {localOrigin}</code>
           </li>
           <li>
             Set <code className={codeClassName}>publicUrl</code> in{" "}

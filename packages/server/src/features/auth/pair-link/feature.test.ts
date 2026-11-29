@@ -10,6 +10,7 @@ import { ApiErrorSchema } from "@pi-canopy/shared/api/endpoints";
 import {
   type CreatePairLinkResponse,
   CreatePairLinkResponseSchema,
+  PAIRING_TOKEN_MINUTES,
 } from "@pi-canopy/shared/auth/pair-link";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,12 +18,11 @@ import type { CanopyServer } from "@/app/create-server";
 import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
-import { PAIRING_TOKEN_MINUTES } from "../create-auth";
 import { createPairLinkFeature, type MintPairLink } from "./feature";
 import { mintPairLink } from "./pair-link";
 
 const PUBLIC_URL = "https://box.tail.ts.net";
-const FIVE_MINUTES_MS = PAIRING_TOKEN_MINUTES * 60 * 1000;
+const PAIRING_TOKEN_MS = PAIRING_TOKEN_MINUTES * 60 * 1000;
 
 let dir: string;
 let logLines: string[];
@@ -101,7 +101,7 @@ describe("POST /api/pair-links", () => {
     expect(ApiErrorSchema.parse(await res.json()).error.code).toBe("unauthorized");
   });
 
-  it("mints a single-use link at the configured origin, not cached, expiring in 5 minutes", async () => {
+  it("mints a single-use link at the configured origin, not cached, expiring after PAIRING_TOKEN_MINUTES", async () => {
     const server = await boot();
     const before = Date.now();
     const { res, link } = await mintOverApi(server);
@@ -109,10 +109,11 @@ describe("POST /api/pair-links", () => {
 
     expect(link.url.startsWith(`${TEST_ORIGIN}/pair#ott=`)).toBe(true);
     const expiresAt = Date.parse(link.expiresAt);
-    expect(expiresAt).toBeGreaterThanOrEqual(before + FIVE_MINUTES_MS);
-    expect(expiresAt).toBeLessThanOrEqual(after + FIVE_MINUTES_MS);
+    expect(expiresAt).toBeGreaterThanOrEqual(before + PAIRING_TOKEN_MS);
+    expect(expiresAt).toBeLessThanOrEqual(after + PAIRING_TOKEN_MS);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(link.reachable).toBe(false);
+    expect(link.localOrigin).toBe(TEST_ORIGIN);
 
     // The link pairs another device, once.
     const verify = (token: string) =>
@@ -145,7 +146,22 @@ describe("POST /api/pair-links", () => {
     const { link } = await mintOverApi(server);
     expect(link.url.startsWith(`${PUBLIC_URL}/pair#ott=`)).toBe(true);
     expect(link.reachable).toBe(true);
+    // The proxy forwards to the server's own origin, not to publicUrl.
+    expect(link.localOrigin).toBe(TEST_ORIGIN);
     expectNotLogged(link.url);
+  });
+
+  it("names the server's own origin on a non-default port", async () => {
+    const { link } = await mintOverApi(await boot({ port: 7555 }));
+    expect(link.localOrigin).toBe("http://127.0.0.1:7555");
+  });
+
+  it("names the server's own origin, not a loopback publicUrl's proxy", async () => {
+    const { link } = await mintOverApi(
+      await boot({ port: 7555, publicUrl: "http://localhost:8080" }),
+    );
+    expect(link.url.startsWith("http://localhost:8080/pair#ott=")).toBe(true);
+    expect(link.localOrigin).toBe("http://127.0.0.1:7555");
   });
 
   it("uses the port the server listens on when config.json asks for port 0", async () => {
@@ -160,6 +176,7 @@ describe("POST /api/pair-links", () => {
     expect(res.status).toBe(200);
     const link = CreatePairLinkResponseSchema.parse(await res.json());
     expect(link.url.startsWith(`http://127.0.0.1:${port}/pair#ott=`)).toBe(true);
+    expect(link.localOrigin).toBe(`http://127.0.0.1:${port}`);
   });
 
   it("logs neither the link nor its token when the request fails after minting", async () => {

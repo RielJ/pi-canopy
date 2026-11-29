@@ -1,22 +1,26 @@
+import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import { type AnyHandler } from "msw";
 import { mockError, mockRoute } from "./mock-route";
 
-/** How long a minted link lives, like the server's one-time-token plugin (5 minutes). */
-const PAIR_LINK_TTL_MS = 5 * 60_000;
+/** How long a minted link lives: the server's OTT lifetime. */
+const PAIR_LINK_TTL_MS = PAIRING_TOKEN_MINUTES * 60_000;
 
 export interface PairLinkMockOptions {
   /** `reachable` in every mint. Default true, so the dev app shows the QR code. */
   reachable?: boolean;
-  /** How long each link lives. Default 5 minutes. */
+  /** How long each link lives. Default {@link PAIRING_TOKEN_MINUTES}. */
   ttlMs?: number;
   /** How many of the next mints answer 500, to show the error state. Default 0. */
   failures?: number;
+  /** `localOrigin` in every mint: where the server listens. Default the page's origin. */
+  localOrigin?: string;
 }
 
 export interface PairLinkMockState {
   reachable: boolean;
   ttlMs: number;
   failures: number;
+  localOrigin: string | undefined;
   /** How many links were minted (`POST /api/pair-links` calls that succeeded). */
   mints: number;
 }
@@ -26,6 +30,7 @@ export function pairLinkMockState(options: PairLinkMockOptions = {}): PairLinkMo
     reachable: options.reachable ?? true,
     ttlMs: options.ttlMs ?? PAIR_LINK_TTL_MS,
     failures: options.failures ?? 0,
+    localOrigin: options.localOrigin,
     mints: 0,
   };
 }
@@ -57,6 +62,7 @@ export function pairLinkHandlers({
         url: `${window.location.origin}/pair#ott=mock-pair-${state.mints}`,
         expiresAt: new Date(Date.now() + state.ttlMs).toISOString(),
         reachable: state.reachable,
+        localOrigin: state.localOrigin ?? window.location.origin,
       };
     }),
   ];

@@ -1,3 +1,4 @@
+import { PAIRING_SESSION_MS } from "@pi-canopy/shared/auth/pair-link";
 import type { DeviceSession } from "./device-sessions-api";
 
 export type DeviceRow = {
@@ -6,17 +7,11 @@ export type DeviceRow = {
 };
 
 /**
- * The longest session an unused pairing link leaves: the server's `PAIRING_SESSION_MS`
- * (`server/src/features/auth/owner.ts`). Every mint creates one; a used link turns it into a
- * full-length session on its first `get-session`, so a row this short was never opened.
- */
-export const PAIRING_SESSION_MS = 10 * 60_000;
-
-/**
  * The rows the Devices section shows: sessions not yet expired at `now` that outlive a pairing
  * session, this device first, then the most recently active. `list-sessions` already drops
  * expired sessions on the server, but a cached list ages in the client. Each pairing link, used
- * or not, leaves a 10-minute session; an unused one is not a device and never shows.
+ * or not, leaves a session of {@link PAIRING_SESSION_MS}; a used link turns it into a full-length
+ * session on its first `get-session`, so an unused one is not a device and never shows.
  */
 export function liveDeviceRows({
   sessions,

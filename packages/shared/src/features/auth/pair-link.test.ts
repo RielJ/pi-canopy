@@ -14,6 +14,7 @@ describe("createPairLink", () => {
       url: "https://box.tail.ts.net/pair#ott=abc",
       expiresAt: "2026-12-01T10:05:00.000Z",
       reachable: true,
+      localOrigin: "http://127.0.0.1:7420",
     };
     expect(CreatePairLinkResponseSchema.parse(link)).toEqual(link);
     expect(CreatePairLinkResponseSchema.safeParse({ ...link, expiresAt: "soon" }).success).toBe(
@@ -22,5 +23,20 @@ describe("createPairLink", () => {
     expect(CreatePairLinkResponseSchema.safeParse({ ...link, url: "not a url" }).success).toBe(
       false,
     );
+  });
+
+  it("requires the server's own origin as a URL", () => {
+    const link = {
+      url: "https://box.tail.ts.net/pair#ott=abc",
+      expiresAt: "2026-12-01T10:05:00.000Z",
+      reachable: true,
+      localOrigin: "http://127.0.0.1:7555",
+    };
+    expect(CreatePairLinkResponseSchema.parse(link).localOrigin).toBe("http://127.0.0.1:7555");
+    const { localOrigin: _, ...withoutLocalOrigin } = link;
+    expect(CreatePairLinkResponseSchema.safeParse(withoutLocalOrigin).success).toBe(false);
+    expect(
+      CreatePairLinkResponseSchema.safeParse({ ...link, localOrigin: "127.0.0.1:7555" }).success,
+    ).toBe(false);
   });
 });

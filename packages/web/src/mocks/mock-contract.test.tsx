@@ -30,6 +30,8 @@ describe("the mock's handler list", () => {
     const outside = handlers.filter((handler) => !isMockRouteHandler(handler)).map(keyOf);
     expect(outside).toEqual([
       "GET /api/auth/get-session",
+      // better-auth's tailscale plugin route (`features/auth/tailscale` on the server).
+      "POST /api/auth/tailscale/sign-in",
       "POST /api/auth/one-time-token/verify",
       "all /api/*",
       // better-auth's session routes for Settings > Devices (`./device-sessions-mock`).

@@ -53,7 +53,8 @@ Steps:
 
 - `open-dialog` ⋯ → Pair a device opens the dialog, and its field holds `$ORIGIN/pair#ott=…`.
 - `loopback-warning` the faux instance listens on `127.0.0.1`, so the dialog shows the warning
-  with `tailscale serve --bg http://127.0.0.1:7420`, no QR, and keeps the link with Copy.
+  with `tailscale serve --bg $ORIGIN` (the server's own origin, `localOrigin` in the mint
+  response), no QR, and keeps the link with Copy.
 - `qr-visible` the QR `svg[role=img][aria-label="QR code for the pairing link"]` is at least
   150px square, with "Expires in m:ss" and "Works once. Scan with the phone's camera." A loopback
   server never answers `reachable: true`, so this step wraps `window.fetch` in the page and flips

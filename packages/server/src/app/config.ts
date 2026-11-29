@@ -286,6 +286,23 @@ export function appOrigin({
   return network.publicOrigin ?? `http://${network.bind}:${port}`;
 }
 
+/**
+ * The origin the server itself listens on, `http://<bind>:<port>`, whatever `publicOrigin` says:
+ * what a reverse proxy such as `tailscale serve --bg` must forward to. A wildcard bind (`0.0.0.0`)
+ * answers on loopback too, so it maps to `127.0.0.1`. `port` overrides `network.port`, for a
+ * server that listened on port 0.
+ */
+export function localOrigin({
+  network,
+  port = network.port,
+}: {
+  network: Pick<NetworkConfig, "bind" | "port">;
+  port?: number;
+}): string {
+  const host = network.bind === "0.0.0.0" ? DEFAULT_BIND : network.bind;
+  return `http://${host}:${port}`;
+}
+
 /** The `config.json` key that holds the global settings (FR-P9). Other keys belong to other features. */
 export const GLOBAL_SETTINGS_KEY = "settings";
 

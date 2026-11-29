@@ -2,7 +2,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appOrigin, loadNetworkConfig, networkConfigFor, ServerConfigError } from "./config";
+import {
+  appOrigin,
+  loadNetworkConfig,
+  localOrigin,
+  networkConfigFor,
+  ServerConfigError,
+} from "./config";
 
 let dir: string;
 
@@ -140,4 +146,21 @@ describe("tailscaleSignIn", () => {
       ).rejects.toThrow(/tailscaleSignIn/);
     },
   );
+});
+
+describe("localOrigin", () => {
+  it("is http://<bind>:<port>, even behind a publicUrl", () => {
+    const network = networkConfigFor({ port: 7555, publicUrl: "https://box.tail.ts.net" });
+    expect(localOrigin({ network })).toBe("http://127.0.0.1:7555");
+    expect(localOrigin({ network, port: 50_123 })).toBe("http://127.0.0.1:50123");
+  });
+
+  it("keeps a specific bind and maps the 0.0.0.0 wildcard to loopback", () => {
+    expect(localOrigin({ network: networkConfigFor({ bind: "100.64.0.1", port: 7555 }) })).toBe(
+      "http://100.64.0.1:7555",
+    );
+    expect(localOrigin({ network: networkConfigFor({ bind: "0.0.0.0", port: 7555 }) })).toBe(
+      "http://127.0.0.1:7555",
+    );
+  });
 });

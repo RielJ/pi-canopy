@@ -7,10 +7,11 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAIRING_SESSION_MS, PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ensureOwner, mintPairingLink, PAIRING_SESSION_MS } from "./owner";
+import { ensureOwner, mintPairingLink } from "./owner";
 import { loadOrCreateAuthSecret } from "./secret";
-import { type OpenedAuth, PAIRING_TOKEN_MINUTES, SESSION_EXPIRES_IN_SECONDS } from "./create-auth";
+import { type OpenedAuth, SESSION_EXPIRES_IN_SECONDS } from "./create-auth";
 import {
   AUTH_TEST_ORIGIN as ORIGIN,
   authRows,

@@ -1,9 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type OpenedAuth, openAuth, PAIRING_TOKEN_MINUTES } from "../create-auth";
+import { type OpenedAuth, openAuth } from "../create-auth";
 import { OWNER_EMAIL } from "../owner-email";
 import { loadOrCreateAuthSecret } from "../secret";
 import { mintPairLink, renderPairLinkForTerminal, writePairQr } from "./pair-link";

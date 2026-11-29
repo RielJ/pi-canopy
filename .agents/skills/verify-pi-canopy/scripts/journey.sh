@@ -989,8 +989,8 @@ journey_pair_dialog() {
   fi
   shot 01-open-dialog
   if need open-dialog loopback-warning; then
-    if wait_jsf "const d = $PAIR_DIALOG; return txt(d).includes(\"Your phone can't reach this server yet.\") && txt(d).includes('tailscale serve --bg http://127.0.0.1:7420') && !d.querySelector('svg[role=img]') && all('button', d).some((b) => txt(b) === 'Copy');" 5; then
-      record loopback-warning PASS "warning with the tailscale serve step, no QR, link and Copy kept"
+    if wait_jsf "const d = $PAIR_DIALOG; return txt(d).includes(\"Your phone can't reach this server yet.\") && txt(d).includes('tailscale serve --bg $ORIGIN') && !d.querySelector('svg[role=img]') && all('button', d).some((b) => txt(b) === 'Copy');" 5; then
+      record loopback-warning PASS "warning with tailscale serve --bg $ORIGIN, no QR, link and Copy kept"
     else
       record loopback-warning FAIL "dialog: $(jsf "return txt($PAIR_DIALOG).replace(/\\s+/g, ' ').slice(0, 300);" 2>/dev/null)"
     fi

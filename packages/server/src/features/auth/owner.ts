@@ -24,17 +24,15 @@
  * A pairing session starts short ({@link PAIRING_SESSION_MS}). An unused link's session expires
  * with it. A used one becomes a full-length session on the first `getSession` after verify:
  * better-auth refreshes any session whose `expiresAt - expiresIn + updateAge <= now`
- * (`dist/api/routes/session.mjs:180-210`), which a 10-minute session always meets.
+ * (`dist/api/routes/session.mjs:180-210`), which a session of {@link PAIRING_SESSION_MS} always
+ * meets.
  */
+import { PAIRING_SESSION_MS, PAIRING_TOKEN_MINUTES } from "@pi-canopy/shared/auth/pair-link";
 import type { CanopyAuth } from "./create-auth";
-import { PAIRING_TOKEN_MINUTES } from "./create-auth";
 import { OWNER_EMAIL } from "./owner-email";
 
 /** The owner's id in `auth.sqlite`. */
 export type OwnerId = string & { readonly __brand: "OwnerId" };
-
-/** A pairing session outlives its OTT by 5 minutes so a slow verify still finds it. */
-export const PAIRING_SESSION_MS = (PAIRING_TOKEN_MINUTES + 5) * 60 * 1000;
 
 /** True for a non-empty id. Only ids better-auth returned for the owner row are passed in. */
 function isOwnerId(id: string): id is OwnerId {

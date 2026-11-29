@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer, type SetupServer } from "msw/node";
+import { PAIRING_SESSION_MS } from "@pi-canopy/shared/auth/pair-link";
 import { afterEach, describe, expect, it } from "vitest";
 import { DevicesSection } from "./devices-section";
 
@@ -133,10 +134,10 @@ describe("DevicesSection", () => {
     }
   });
 
-  it("hides expired sessions, like the 10-minute session an unused pair link leaves", async () => {
+  it("hides expired sessions, like the PAIRING_SESSION_MS session an unused pair link leaves", async () => {
     const lapsedPairing = session("s-pair", UA.windows, {
-      createdAgo: 11 * MINUTE,
-      activeAgo: 11 * MINUTE,
+      createdAgo: PAIRING_SESSION_MS + MINUTE,
+      activeAgo: PAIRING_SESSION_MS + MINUTE,
       expiresIn: -MINUTE,
     });
     // Serve the raw list, expired row included, to prove the client filters too.
@@ -201,13 +202,13 @@ describe("DevicesSection", () => {
     expect(state.pairLink.mints).toBe(1);
 
     // A phone opens the link while the dialog shows it: its session becomes a 30-day one. Another
-    // mint's session was never used and stays at 10 minutes.
+    // mint's session was never used and stays at PAIRING_SESSION_MS.
     state.deviceSessions.push(
       session("s-new-phone", UA.android, { createdAgo: MINUTE, activeAgo: 0, expiresIn: 30 * DAY }),
       session("s-unused", UA.windows, {
         createdAgo: MINUTE,
         activeAgo: MINUTE,
-        expiresIn: 9 * MINUTE,
+        expiresIn: PAIRING_SESSION_MS - MINUTE,
       }),
     );
     const before = listCalls();

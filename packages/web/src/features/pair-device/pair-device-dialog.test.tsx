@@ -75,11 +75,11 @@ describe("PairDeviceDialog", () => {
   });
 
   it("warns instead of showing a QR code when the phone cannot reach the server", async () => {
-    renderDialog({ pairLink: { reachable: false } });
+    renderDialog({ pairLink: { reachable: false, localOrigin: "http://127.0.0.1:7555" } });
     const dialog = await open();
     const warning = await within(dialog).findByRole("alert");
     expect(warning).toHaveTextContent("Your phone can't reach this server yet.");
-    expect(warning).toHaveTextContent("tailscale serve --bg http://127.0.0.1:7420");
+    expect(warning).toHaveTextContent("tailscale serve --bg http://127.0.0.1:7555");
     expect(warning).toHaveTextContent(
       "Set publicUrl in ~/.config/pi-canopy/config.json and restart.",
     );

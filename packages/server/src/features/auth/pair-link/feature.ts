@@ -9,7 +9,7 @@
  */
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type { CreatePairLinkResponse } from "@pi-canopy/shared/auth/pair-link";
-import { appOrigin } from "@/app/config";
+import { appOrigin, localOrigin } from "@/app/config";
 import type { ServerFeature } from "@/app/feature";
 import type { CanopyAuth } from "../create-auth";
 import type { PairingLink } from "../owner";
@@ -36,15 +36,15 @@ export function createPairLinkFeature(options: PairLinkFeatureOptions = {}): Ser
     name: "pair-link",
     routes({ api, auth, network }) {
       api.post(apiRoutes.createPairLink.path, async (c) => {
-        const origin = appOrigin({
-          network,
-          ...(listenedPort === undefined ? {} : { port: listenedPort }),
-        });
+        const port = listenedPort === undefined ? {} : { port: listenedPort };
+        const origin = appOrigin({ network, ...port });
         const link = await mint({ auth, origin });
         const body = {
           url: link.url,
           expiresAt: link.expiresAt.toISOString(),
           reachable: isReachableOrigin(origin),
+          // Not the link's origin: behind a loopback `publicUrl` that is the proxy, not the server.
+          localOrigin: localOrigin({ network, ...port }),
         } satisfies CreatePairLinkResponse;
         return c.json(body, 200, { "Cache-Control": "no-store" });
       });
