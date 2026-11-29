@@ -46,6 +46,7 @@ import {
   UpdatePreviewSchema,
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
+import { CreatePairLinkRequestSchema, CreatePairLinkResponseSchema } from "../auth/pair-link";
 import { TreeBudgetSchema } from "../tree-metrics/tree-budget";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import { GateLogResponseSchema } from "../gate/gate";
@@ -1625,6 +1626,14 @@ export const apiRoutes = {
     path: "/installs/uninstall",
     body: UninstallRequestSchema,
     response: UninstallResponseSchema,
+  },
+  /** A fresh single-use pairing link for the Pair a device QR code (`auth/pair-link.ts`). */
+  createPairLink: {
+    milestone: "later",
+    method: "POST",
+    path: "/pair-links",
+    body: CreatePairLinkRequestSchema,
+    response: CreatePairLinkResponseSchema,
   },
   restartStatus: {
     milestone: "later",

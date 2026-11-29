@@ -27,6 +27,7 @@ export async function bootTestServer({
   port = 7420,
   webDistDir = join(dir, "web-dist"),
   log = pino({ level: "silent" }),
+  publicUrl,
 }: {
   dir: string;
   features?: readonly ServerFeature[];
@@ -34,6 +35,8 @@ export async function bootTestServer({
   /** Default: `<dir>/web-dist`, which does not exist, so tests never read the real web build. */
   webDistDir?: string;
   log?: Logger;
+  /** `config.json` `publicUrl`: the pairing-link origin and better-auth `baseURL`. */
+  publicUrl?: string;
 }): Promise<CanopyServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -45,7 +48,7 @@ export async function bootTestServer({
       settingsJson: join(agentDir, "settings.json"),
       canopyConfigJson: paths.configJson,
     },
-    network: networkConfigFor({ port }),
+    network: networkConfigFor({ port, ...(publicUrl === undefined ? {} : { publicUrl }) }),
     features,
     log,
     authContext: EMPTY_AUTH_CONTEXT,

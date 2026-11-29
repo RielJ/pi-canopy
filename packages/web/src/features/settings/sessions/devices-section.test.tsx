@@ -174,6 +174,32 @@ describe("DevicesSection", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens Pair a device from the header and refetches the list when it closes", async () => {
+    const { state, listCalls } = renderSection(SESSIONS);
+    await rows();
+    await userEvent.click(screen.getByRole("button", { name: "Pair a device" }));
+    const dialog = await screen.findByRole("dialog", { name: "Pair a device" });
+    await within(dialog).findByRole("img", { name: "QR code for the pairing link" });
+    expect(state.pairLink.mints).toBe(1);
+
+    // A phone opens the link while the dialog shows it: its session becomes a 30-day one. Another
+    // mint's session was never used and stays at 10 minutes.
+    state.deviceSessions.push(
+      session("s-new-phone", UA.android, { createdAgo: MINUTE, activeAgo: 0, expiresIn: 30 * DAY }),
+      session("s-unused", UA.windows, {
+        createdAgo: MINUTE,
+        activeAgo: MINUTE,
+        expiresIn: 9 * MINUTE,
+      }),
+    );
+    const before = listCalls();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    await waitFor(async () => expect(await rows()).toHaveLength(4));
+    expect(screen.queryByText(/Firefox on Windows/)).not.toBeInTheDocument();
+  });
+
   it("explains the 403 better-auth sends once this session is older than a day", async () => {
     const stale = http.get("/api/auth/list-sessions", () =>
       HttpResponse.json(

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
+import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { BuildLimits } from "@/features/build/queue";
@@ -341,6 +342,8 @@ export function composeFeatures({
       enabledExtensions,
       tasks: () => tasks.service(),
     }),
+    // Pair a device: a signed-in client mints a pairing link for its QR code.
+    createPairLinkFeature(),
     // Install spec FR-1, FR-2: skills.sh and npm search.
     createCatalogsFeature(),
     // Install spec FR-7–FR-31: preview, install, update and uninstall. The projects service and

@@ -135,6 +135,9 @@ You need Tailscale on this machine and on the phone, signed in to the same tailn
    Single use; expires 2026-05-04T09:12:00.000Z.
    ```
 
+   Or open the app menu → Pair a device, in a browser already signed in at `publicUrl`. The
+   dialog shows a new link as a QR code, with a Copy button and the time it has left.
+
 6. Scan the QR code with the phone's camera and open the link. The link works once and expires
    after 5 minutes, so run `pnpm canopy pair` again for each device.
 

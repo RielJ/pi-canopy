@@ -86,6 +86,12 @@ import {
   type UpdateMockOptions,
   type UpdateMockState,
 } from "./update-mock";
+import {
+  pairLinkHandlers,
+  pairLinkMockState,
+  type PairLinkMockOptions,
+  type PairLinkMockState,
+} from "./pair-link-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -145,6 +151,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   tasks?: Task[];
   /** The ⋯ menu's update row (`GET`/`POST /api/server/update`), served by `./update-mock`. */
   update?: UpdateMockOptions;
+  /** `POST /api/pair-links` for the Pair a device dialog, served by `./pair-link-mock`. */
+  pairLink?: PairLinkMockOptions;
 }
 
 /** Two models, the first the default, for the Run settings model picker. */
@@ -253,6 +261,8 @@ export interface MockApi {
       threadPlans: Record<string, PlanView[]>;
       /** The ⋯ menu's update row. */
       update: UpdateMockState;
+      /** Pair a device: what each mint answers, and how many links were minted. */
+      pairLink: PairLinkMockState;
     };
   /** Push `next.rows` to every graph topic, as the server does when a row changes. */
   pushNextRows(): void;
@@ -334,6 +344,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     summaries: { ...options.summaries },
     pulls: [],
     update: updateMockState(options.update),
+    pairLink: pairLinkMockState(options.pairLink),
     ...projectsMockState(options),
     ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
@@ -962,6 +973,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
     ...settingsHandlers(state.settings),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
+    ...pairLinkHandlers({ state: state.pairLink, wait }),
     // The update swaps the release `/api/status` reports, as the restarted server would.
     ...updateHandlers({
       state: state.update,

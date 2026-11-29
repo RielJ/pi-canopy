@@ -11,9 +11,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useSession } from "@/features/auth/session";
+import { PairDeviceDialog } from "@/features/pair-device/pair-device-dialog";
+import { usePairDevice } from "@/features/pair-device/use-pair-device";
 import { formatRelativeTime } from "@/features/chat-list/relative-time";
 import { useNow } from "@/features/chat-list/use-now";
 import { ApiRequestError, errorMessage } from "@/lib/api/errors";
+import { SmartphoneIcon } from "lucide-react";
 import { useState } from "react";
 import { SettingsSection } from "../settings-section";
 import { deviceLabel } from "./device-label";
@@ -44,13 +47,26 @@ function isNotFresh(error: unknown): boolean {
  * "Sign out all other devices". This device is marked and cannot be revoked here.
  */
 export function DevicesSection() {
+  const pairDevice = usePairDevice();
   return (
     <SettingsSection
       id="devices"
       title="Devices"
       description="Browsers paired with this server. A revoked device must pair again to get back in."
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 md:h-9"
+          onClick={(event) => pairDevice.openFrom(event.currentTarget)}
+        >
+          <SmartphoneIcon aria-hidden />
+          Pair a device
+        </Button>
+      }
     >
       <DeviceList />
+      <PairDeviceDialog pair={pairDevice} />
     </SettingsSection>
   );
 }

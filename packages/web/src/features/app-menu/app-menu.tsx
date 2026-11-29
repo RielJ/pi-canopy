@@ -3,6 +3,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { PairDeviceDialog } from "@/features/pair-device/pair-device-dialog";
+import { usePairDevice } from "@/features/pair-device/use-pair-device";
 import { AddProjectDialog } from "@/features/projects/add-project-dialog";
 import { useProject, useStatus } from "@/features/projects/queries";
 import { ProjectSwitcher } from "@/features/projects/project-switcher";
@@ -19,8 +21,9 @@ import {
   ChevronDownIcon,
   EllipsisIcon,
   SettingsIcon,
+  SmartphoneIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StatusCard } from "./status-card";
 import { switchTarget } from "./switch-target";
 import { useReloadOnSwap, useStartUpdate, useUpdateStatus } from "./update-queries";
@@ -47,6 +50,8 @@ export function AppMenu({
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<MenuView>("actions");
   const [adding, setAdding] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pairDevice = usePairDevice();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const inProject = projectId !== undefined;
@@ -68,6 +73,11 @@ export function AppMenu({
     setAdding(true);
   }
 
+  function openPairDevice() {
+    setMenuOpen(false);
+    pairDevice.openFrom(trigger.current);
+  }
+
   function pickProject(id: string) {
     setMenuOpen(false);
     if (id !== projectId) void navigate({ to: switchTarget(pathname), params: { projectId: id } });
@@ -78,6 +88,7 @@ export function AppMenu({
       <Popover open={open} onOpenChange={setMenuOpen}>
         <PopoverTrigger asChild>
           <Button
+            ref={trigger}
             type="button"
             variant="ghost"
             size="icon-lg"
@@ -152,6 +163,10 @@ export function AppMenu({
                   <MenuRowText title="Project settings" subtitle="Name, models, limits" />
                 </Link>
               ) : null}
+              <MenuRow onClick={openPairDevice}>
+                <SmartphoneIcon aria-hidden />
+                <MenuRowText title="Pair a device" subtitle="Show a QR code for your phone" />
+              </MenuRow>
               {inProject ? (
                 <Link
                   to="/p/$projectId/chats"
@@ -176,6 +191,7 @@ export function AppMenu({
         onOpenChange={setAdding}
         onAdded={(id) => void navigate({ to: "/p/$projectId", params: { projectId: id } })}
       />
+      <PairDeviceDialog pair={pairDevice} />
     </>
   );
 }

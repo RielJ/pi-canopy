@@ -123,8 +123,40 @@ describe("the ⋯ menu (FR-U1)", () => {
       [...actions.querySelectorAll("a, button")].map(
         (row) => row.querySelector(".font-medium")?.textContent,
       ),
-    ).toEqual(["Switch project", "Project settings", "Closed & archived"]);
+    ).toEqual(["Switch project", "Project settings", "Pair a device", "Closed & archived"]);
     expect(within(actions).queryByText("Project config")).toBeNull();
+  });
+
+  it("opens Pair a device with a fresh link each time", async () => {
+    const user = userEvent.setup();
+    const { mock } = openApp("/p/p-canopy/next");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    const menu = await screen.findByRole("dialog", { name: "Menu" });
+    // Rendering the menu mints nothing; only the row does.
+    expect(mock.state.pairLink.mints).toBe(0);
+    await user.click(within(menu).getByRole("button", { name: /Pair a device/ }));
+    let dialog = await screen.findByRole("dialog", { name: "Pair a device" });
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(
+      await within(dialog).findByRole("img", { name: "QR code for the pairing link" }),
+    ).toBeTruthy();
+    expect(mock.state.pairLink.mints).toBe(1);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Pair a device" })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Menu" })).getByRole("button", {
+        name: /Pair a device/,
+      }),
+    );
+    dialog = await screen.findByRole("dialog", { name: "Pair a device" });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("textbox")).toHaveValue(
+        `${window.location.origin}/pair#ott=mock-pair-2`,
+      ),
+    );
+    expect(mock.state.pairLink.mints).toBe(2);
   });
 
   it("closes on Escape", async () => {

@@ -15,6 +15,8 @@
 #                open in graph
 #   file-viewer  W10.7: a path in a reply is a link, the viewer shows the file with the selected
 #                lines, Escape closes it and returns focus, a missing file, the phone sheet
+#   pair-dialog  ⋯ → Pair a device: the loopback warning, the QR code, a fresh link per open, the
+#                minted link pairs a new browser, the dialog fits a 375px phone
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -36,7 +38,7 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer"
+JOURNEYS="core fork lineage file-viewer pair-dialog"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
@@ -937,6 +939,122 @@ return !!r && r.width >= innerWidth - 1 && r.height >= innerHeight - 1;' 10; the
     fi
     shot 05-phone-sheet
     ab press Escape >/dev/null
+    ab set viewport 1280 900 >/dev/null
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+# pair-dialog: ⋯ → Pair a device (features/pairing.md, "Pair a device dialog").
+
+# By its title: the ⋯ menu is a role=dialog popover that also contains the words "Pair a device".
+PAIR_DIALOG='all("[role=dialog]").find((d) => d.querySelector("h2")?.textContent === "Pair a device")'
+PAIR_QR='[role=dialog] svg[role=img][aria-label="QR code for the pairing link"]'
+# The link in the dialog's read-only field. A credential: compared and opened, never printed.
+PAIR_LINK_VALUE='document.querySelector("[role=dialog] input[readonly]")?.value ?? ""'
+
+# open_pair_dialog: ⋯ → Pair a device; 0 once the dialog shows its link (or its error).
+open_pair_dialog() {
+  click_el 'return document.querySelector("button[aria-label=More]");' || return 1
+  wait_jsf 'return all("[role=dialog] nav[aria-label=\"Menu actions\"] button").some((b) => txt(b).startsWith("Pair a device"));' 5 || return 1
+  click_el 'return all("[role=dialog] nav[aria-label=\"Menu actions\"] button").find((b) => txt(b).startsWith("Pair a device"));' || return 1
+  wait_jsf "const d = $PAIR_DIALOG; return !!d && (!!d.querySelector('input[readonly]')?.value || txt(d).includes(\"Couldn't make a pairing link\"));" 10
+}
+
+close_pair_dialog() {
+  ab press Escape >/dev/null
+  wait_jsf "return !$PAIR_DIALOG;" 5
+}
+
+journey_pair_dialog() {
+  local first_link="" link=""
+  ensure_paired
+  ensure_project
+
+  # 1. The ⋯ menu lists Pair a device, and the row opens the dialog with a fresh link. The faux
+  #    instance listens on 127.0.0.1, so the server answers reachable: false and the dialog warns.
+  if need add-project open-dialog; then
+    ab open "$ORIGIN/p/$PROJECT_ID/chats" >/dev/null
+    wait_js '!!document.querySelector("button[aria-label=More]")' 15 || true
+    if open_pair_dialog; then
+      first_link="$(js "$PAIR_LINK_VALUE")"
+      [[ "$first_link" == "$ORIGIN/pair#ott="* ]] &&
+        record open-dialog PASS "⋯ → Pair a device opened the dialog; its link is on $ORIGIN/pair#ott=…" ||
+        record open-dialog FAIL "dialog: $(jsf "return txt($PAIR_DIALOG).slice(0, 200);" 2>/dev/null)"
+    else
+      record open-dialog FAIL "no Pair a device dialog with a link; at $(js 'location.href' 2>/dev/null)"
+    fi
+  fi
+  shot 01-open-dialog
+  if need open-dialog loopback-warning; then
+    if wait_jsf "const d = $PAIR_DIALOG; return txt(d).includes(\"Your phone can't reach this server yet.\") && txt(d).includes('tailscale serve --bg http://127.0.0.1:7420') && !d.querySelector('svg[role=img]') && all('button', d).some((b) => txt(b) === 'Copy');" 5; then
+      record loopback-warning PASS "warning with the tailscale serve step, no QR, link and Copy kept"
+    else
+      record loopback-warning FAIL "dialog: $(jsf "return txt($PAIR_DIALOG).replace(/\\s+/g, ' ').slice(0, 300);" 2>/dev/null)"
+    fi
+    close_pair_dialog || true
+  fi
+
+  # 2. The QR code. A loopback server never answers reachable: true, so a page-side fetch wrapper
+  #    flips that one flag on /api/pair-links responses; the link itself is the server's.
+  if need open-dialog qr-visible; then
+    jsf 'if (!window.__pairReachable) {
+  window.__pairReachable = true;
+  const real = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const response = await real(input, init);
+    const url = typeof input === "string" ? input : input.url;
+    if (!url.includes("/api/pair-links") || !response.ok) return response;
+    const body = await response.json();
+    return new Response(JSON.stringify({ ...body, reachable: true }), { status: response.status, headers: response.headers });
+  };
+}
+return true;' >/dev/null
+    if open_pair_dialog && wait_jsf "const qr = document.querySelector('$PAIR_QR');
+const r = qr?.getBoundingClientRect();
+return !!r && r.width >= 150 && r.height >= 150 && /Expires in [0-9]:[0-9]{2}/.test(txt($PAIR_DIALOG)) && txt($PAIR_DIALOG).includes(\"Works once. Scan with the phone's camera.\");" 10; then
+      record qr-visible PASS "QR $(jsf "const r = document.querySelector('$PAIR_QR').getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height);") with $(jsf "return (txt($PAIR_DIALOG).match(/Expires in [0-9]:[0-9]{2}/) ?? [''])[0];")"
+    else
+      record qr-visible FAIL "dialog: $(jsf "return txt($PAIR_DIALOG).replace(/\\s+/g, ' ').slice(0, 300);" 2>/dev/null)"
+    fi
+    shot 02-qr-visible
+  fi
+
+  # 3. Each open mints a new link.
+  if need qr-visible fresh-link; then
+    link="$(js "$PAIR_LINK_VALUE")"
+    [[ "$link" == "$ORIGIN/pair#ott="* && "$link" != "$first_link" ]] &&
+      record fresh-link PASS "the second open shows a different link than the first" ||
+      record fresh-link FAIL "second link is the same as the first, or missing"
+  fi
+
+  # 4. The minted link pairs a browser with no cookie.
+  if need fresh-link link-pairs; then
+    close_pair_dialog || true
+    (
+      export AGENT_BROWSER_SESSION="$BROWSER_SESSION-pair-dialog"
+      ab open "$link" >/dev/null
+      ok=1
+      wait_js "$LANDED" 15 && session_paired && ok=0
+      ab close >/dev/null 2>&1
+      exit "$ok"
+    ) && record link-pairs PASS "a fresh browser session opened the dialog's link and GET /api/threads is 200" ||
+      record link-pairs FAIL "the dialog's link did not pair a fresh browser session"
+  fi
+
+  # 5. On a 375px phone the dialog is a bottom sheet that fits the width: no sideways scroll.
+  if need qr-visible phone-fit; then
+    ab set viewport 375 812 >/dev/null
+    sleep 0.5
+    if open_pair_dialog && wait_jsf "const d = $PAIR_DIALOG;
+const r = d?.getBoundingClientRect();
+const qr = document.querySelector('$PAIR_QR')?.getBoundingClientRect();
+return !!r && !!qr && r.left >= 0 && r.right <= innerWidth + 0.5 && d.scrollWidth <= d.clientWidth && qr.right <= innerWidth;" 10; then
+      record phone-fit PASS "sheet $(jsf "const r = $PAIR_DIALOG.getBoundingClientRect(); return Math.round(r.width) + 'px wide';") in a 375px viewport, no sideways scroll"
+    else
+      record phone-fit FAIL "box: $(jsf "const d = $PAIR_DIALOG; return JSON.stringify({ rect: d?.getBoundingClientRect(), scrollWidth: d?.scrollWidth, clientWidth: d?.clientWidth });" 2>/dev/null)"
+    fi
+    shot 03-phone-fit
+    close_pair_dialog || true
     ab set viewport 1280 900 >/dev/null
   fi
 }
