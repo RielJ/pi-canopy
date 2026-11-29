@@ -58,7 +58,7 @@ import type { ModelConfig } from "@/features/models/model-config";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { CavemanMode } from "@/features/context-economy/sections";
 import { createContextEconomy } from "@/features/context-economy/context-economy";
-import { createCheckQueue } from "@/features/checks/check-queue";
+import { type CheckQueue, createCheckQueue } from "@/features/checks/check-queue";
 import { createGateProgressTracker } from "@/features/checks/gate-progress";
 import { createModelReviewer, type ReviewManual } from "@/features/checks/manual-review";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
@@ -123,6 +123,7 @@ import {
   type EditWorktreeDeps,
   worktreeSnapshot,
 } from "@/features/discuss-edit/edit-worktree";
+import { createEditLanding, type EditLandingDeps } from "@/features/discuss-edit/edit-landing";
 import { readRepoScripts } from "./tools/repo-scripts";
 import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
@@ -381,6 +382,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   // Set by `harness` from the server paths.
   let protectedPaths: readonly string[] = [];
   /** Tree-roles §4.4: set in `routes`, once the projection and the promoter exist. */
+  let checkQueue: CheckQueue | undefined;
+  let landingDeps: EditLandingDeps | undefined;
+  // Tree-roles FR-DE5: a Discuss node's edits land when its run ends.
+  const editLanding = createEditLanding(() => landingDeps);
   let editDeps: EditWorktreeDeps | undefined;
   const editWorktrees = createEditWorktrees(() => {
     if (editDeps === undefined) throw new Error("runs: a Discuss edit before routes");
@@ -509,6 +514,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         return messaging;
       };
       const checks = createCheckQueue({ logDir: join(paths.dataDir, CHECK_LOG_DIR) });
+      checkQueue = checks;
       const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees, checks });
       const graph = threadGraphFromProjection(
         () => options.threads.projection(),
@@ -676,6 +682,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           piExtensions?.runEnded(threadId);
           agentResolve?.runEnded(threadId);
           for (const participant of participants) participant.runEnded(threadId);
+          void editLanding.runEnded(threadId);
           options.runEnded?.(threadId);
         },
         log,
@@ -761,6 +768,18 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");
       const promote = createRootPromoter({ harness, projection, context });
       editDeps = { harness, projection, promote, dataDir, context };
+      if (checkQueue === undefined) throw new Error("runs: routes ran before harness");
+      landingDeps = {
+        harness,
+        projection,
+        checks: checkQueue,
+        locks: landingLocks,
+        inPlace: (path) => landsInPlace?.(path) === true,
+        progress: gateProgress.reporter,
+        afterLanding: (rootId) => void treeUpkeep?.afterLanding(rootId),
+        log,
+        context,
+      };
       const buildRuns = createBuildRuns({
         harness,
         projection,

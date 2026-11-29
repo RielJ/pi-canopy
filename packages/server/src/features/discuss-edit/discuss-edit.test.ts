@@ -1,20 +1,27 @@
 /**
- * Tree-roles AC (FR-DE1..FR-DE3): a plain root in Discuss mode writes a file. The first edit
+ * Tree-roles AC (FR-DE1..FR-DE7): a plain root in Discuss mode writes a file. The first edit
  * promotes the root, creates the root's edit worktree on its feature branch, and later reads see
- * the uncommitted file. Runs on the production composition (`composeFeatures`).
+ * the edit. A Discuss branch's edits land on the feature branch when its run ends; failed checks
+ * get one automatic turn, then the node needs you. Runs on the production composition.
  */
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  CANOPY_NOTICE_KIND,
+  CanopyNoticeDataSchema,
+} from "@pi-canopy/shared/threads/transcript-entries";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import {
+  addBranch,
   addProject,
   bootComposed,
   type ComposedServer,
   createRoot,
   threadOf,
+  waitIdle,
 } from "@/features/threads/views/testing/composed-server";
 import {
   answer,
@@ -47,14 +54,30 @@ afterAll(async () => {
   await removeDir(dir);
 });
 
-async function turn(content: string): Promise<void> {
+async function turn(content: string, threadId = rootId): Promise<void> {
   const conversation = await booted.server.harness.conversation(
-    threadOf(booted, rootId).conversationId,
+    threadOf(booted, threadId).conversationId,
     ctx,
   );
-  if (conversation === undefined) throw new Error("no root conversation");
+  if (conversation === undefined) throw new Error("no conversation");
   const submission = await conversation.submit({ type: "input", content }, ctx);
   await submission.wait(ctx);
+}
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd }).toString().trim();
+
+async function noticeTexts(threadId: string): Promise<string[]> {
+  const conversation = await booted.server.harness.conversation(
+    threadOf(booted, threadId).conversationId,
+    ctx,
+  );
+  if (conversation === undefined) throw new Error("no conversation");
+  const list = await conversation.entries({ order: "ascending" }, 500, undefined, ctx);
+  return list.items
+    .filter((entry) => entry.kind === CANOPY_NOTICE_KIND)
+    .map((entry) => CanopyNoticeDataSchema.parse(entry.data))
+    .flatMap((data) => (data.cause === "edit_landing" ? [data.text] : []));
 }
 
 describe("Discuss edits on a plain root", () => {
@@ -97,4 +120,77 @@ describe("Discuss edits on a plain root", () => {
     expect(results.at(-1)).toMatch(/push/i);
     expect(threadOf(booted, rootId).doc.discussEdit).toEqual(edit);
   }, 60_000);
+
+  it("commits the HEAD's edits on its feature branch when its run ends", async () => {
+    const edit = threadOf(booted, rootId).doc.discussEdit;
+    if (edit === undefined) throw new Error("no edit record");
+    await vi.waitFor(() => {
+      expect(git(edit.worktree, "status", "--porcelain")).toBe("");
+      expect(git(repoPath, "show", `${edit.branch}:notes.md`)).toBe("hello from discuss");
+    });
+  }, 60_000);
+
+  it("lands a Discuss branch's edits on the feature branch when its run ends", async () => {
+    const branchId = await addBranch(booted, rootId, { title: "Child", mode: "discuss" });
+    provider.enqueue(
+      callTools(toolCall("write", { path: "child.md", content: "from the child\n" })),
+    );
+    provider.enqueue(answer("done"));
+    await turn("write a child note", branchId);
+    await waitIdle(booted, provider, branchId);
+
+    const feature = threadOf(booted, rootId).doc.featureBranch;
+    if (feature === undefined) throw new Error("no feature branch");
+    const edit = threadOf(booted, branchId).doc.discussEdit;
+    expect(edit?.target).toBe(feature);
+    expect(edit?.branch).not.toBe(feature);
+    await vi.waitFor(async () => {
+      expect(git(repoPath, "show", `${feature}:child.md`)).toBe("from the child");
+      expect((await noticeTexts(branchId)).at(-1)).toMatch(/landed on .* No quick checks ran/);
+    });
+    // The HEAD's worktree holds the feature branch and moved with the landing (O2).
+    const headWorktree = threadOf(booted, rootId).doc.discussEdit?.worktree;
+    if (headWorktree === undefined) throw new Error("no HEAD worktree");
+    expect(await readFile(join(headWorktree, "child.md"), "utf8")).toBe("from the child\n");
+  }, 60_000);
+
+  it("retries once when the quick checks fail, then needs you", async () => {
+    // A failing typecheck script on the feature branch, written by the HEAD (lands in place).
+    provider.enqueue(
+      callTools(
+        toolCall("write", {
+          path: "package.json",
+          content: JSON.stringify({ scripts: { typecheck: "node -e process.exit(3)" } }),
+        }),
+      ),
+    );
+    provider.enqueue(answer("done"));
+    await turn("add a typecheck script");
+    const feature = threadOf(booted, rootId).doc.featureBranch;
+    if (feature === undefined) throw new Error("no feature branch");
+    await vi.waitFor(() =>
+      expect(git(repoPath, "show", `${feature}:package.json`)).toContain("typecheck"),
+    );
+
+    const branchId = await addBranch(booted, rootId, { title: "Broken", mode: "discuss" });
+    provider.enqueue(callTools(toolCall("write", { path: "broken.md", content: "x\n" })));
+    provider.enqueue(answer("done"));
+    // FR-DE6: the automatic turn after the first failure.
+    provider.enqueue(answer("I could not fix it"));
+    await turn("write something", branchId);
+
+    await vi.waitFor(
+      () => {
+        const doc = threadOf(booted, branchId).doc;
+        expect(doc.discussEdit?.retried).toBe(true);
+        expect(doc.discussEdit?.blocked).toContain("typecheck");
+      },
+      { timeout: 30_000 },
+    );
+    expect(provider.pending()).toBe(0);
+    const retryPrompt = JSON.stringify(provider.requests.at(-1));
+    expect(retryPrompt).toContain("did not land");
+    expect(() => git(repoPath, "show", `${feature}:broken.md`)).toThrow(/broken\.md/);
+    expect((await noticeTexts(branchId)).at(-1)).toMatch(/did not land/);
+  }, 90_000);
 });

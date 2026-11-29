@@ -110,7 +110,8 @@ export function scriptAllowlist(input: {
   return { commands };
 }
 
-const LOCKFILE_NAMES = [
+/** Lockfiles that pick the package manager. */
+export const LOCKFILE_NAMES = [
   "pnpm-lock.yaml",
   "yarn.lock",
   "bun.lock",

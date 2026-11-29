@@ -75,6 +75,8 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
    * - `merge_conflict`: a stacked dependency merge conflicted (FR-24, §12.4).
    * - `budget_reached`: a feature root's spend reached its budget; automatic turns in the tree
    *   are paused until you raise it (tree workflow K10).
+   * - `edit_blocked`: a Discuss node's edits failed the quick checks or conflicted twice, so they
+   *   did not land (tree-roles FR-DE6).
    */
   z.object({
     kind: z.literal("needs_you"),
@@ -86,6 +88,7 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
       "looping",
       "reopen_cap",
       "budget_reached",
+      "edit_blocked",
     ]),
   }),
   /** §12.3: active and idle, and not `needs_you`. */

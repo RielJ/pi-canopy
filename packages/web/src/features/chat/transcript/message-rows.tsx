@@ -398,6 +398,7 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   reopen_stopped: RepeatIcon,
   sign_off: SignatureIcon,
   budget_reached: WalletIcon,
+  edit_landing: GitMergeIcon,
 };
 
 /**

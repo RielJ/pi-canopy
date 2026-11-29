@@ -332,6 +332,25 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
       cause: "budget_reached",
     });
   });
+  it("a Discuss node whose edits stopped landing needs you (tree-roles FR-DE6)", () => {
+    const discussEdit = {
+      worktree: "/w",
+      branch: "edit",
+      target: "feature",
+      forkSha: "abc",
+      retried: true,
+      blocked: "`npm run typecheck` exited with 1",
+    };
+    expect(status({ lifecycle: "active", discussEdit })).toEqual({
+      kind: "needs_you",
+      cause: "edit_blocked",
+    });
+    const { blocked: _cleared, ...landed } = discussEdit;
+    expect(status({ lifecycle: "active", discussEdit: landed })).not.toEqual({
+      kind: "needs_you",
+      cause: "edit_blocked",
+    });
+  });
   it("merged beats a finished turn's Needs you and a failed run", () => {
     const merged = { kind: "head", featureBranch: "canopy/feat-x", mergeState: "merged" } as const;
     expect(status(merged, { needsYou: "turn_finished" })).toEqual({ kind: "merged" });

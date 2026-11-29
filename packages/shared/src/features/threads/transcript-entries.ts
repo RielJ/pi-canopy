@@ -53,6 +53,10 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     text: z.string(),
     budgetUsd: z.number(),
     spentUsd: z.number(),
+  }) /** Tree-roles FR-DE5, FR-DE6: a Discuss node's edits landed, wait to land, or are stopped. */,
+  z.object({
+    cause: z.literal("edit_landing"),
+    text: z.string(),
   }),
 ]);
 export type CanopyNoticeData = z.infer<typeof CanopyNoticeDataSchema>;
