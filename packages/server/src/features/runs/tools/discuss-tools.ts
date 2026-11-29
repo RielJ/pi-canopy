@@ -38,6 +38,8 @@ export type DiscussTarget = {
   readonly rootId: string;
   readonly threadId: string;
   readonly allowlist: RunAllowlist;
+  /** Tree-roles FR-DE3: the node's edit worktree; `run` runs there instead of a scratch one. */
+  readonly worktree?: string;
 };
 
 export type ResolveDiscussTarget = (input: {
@@ -58,6 +60,7 @@ function runTarget(resolveTarget: ResolveDiscussTarget): ResolveRunTarget {
         commit: target.commit,
       },
       allowlist: target.allowlist,
+      ...(target.worktree === undefined ? {} : { worktree: target.worktree }),
     };
   };
 }

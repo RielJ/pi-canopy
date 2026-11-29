@@ -152,7 +152,7 @@ describe("agentRole (tree-roles FR-DE1, FR-DE10)", () => {
     }
   });
 
-  it("offers none to Build nodes, Improve-tree nodes, or a tree with no repository", () => {
+  it("offers none to Build nodes, Improve-tree nodes, chained roots, or a tree with no repository", () => {
     const improve = head("i", { system: "improve", repo });
     const driver = node("d", improve, { kind: "side_quest", projectId: "p1" });
     const driverFork = node("df", driver);
@@ -160,6 +160,9 @@ describe("agentRole (tree-roles FR-DE1, FR-DE10)", () => {
     const build = node("b", plain, { mode: "build" });
     const bare = head("n");
     const bareFork = node("nf", bare);
+    // FR-R2a: a chained root is never promoted, so its edits would have no feature branch.
+    const chained = head("c", { repo, chain: { firstId: "c", index: 0, length: 2 } });
+    const chainedFork = node("cf", chained);
     for (const [doc, rows] of [
       [improve, [improve]],
       [driver, [improve, driver]],
@@ -167,6 +170,8 @@ describe("agentRole (tree-roles FR-DE1, FR-DE10)", () => {
       [build, [plain, build]],
       [bare, [bare]],
       [bareFork, [bare, bareFork]],
+      [chained, [chained]],
+      [chainedFork, [chained, chainedFork]],
     ] as const) {
       expect({ id: doc.id, edits: edits(doc, rows) }).toEqual({ id: doc.id, edits: false });
     }

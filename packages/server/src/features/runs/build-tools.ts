@@ -86,6 +86,30 @@ export async function buildGuardTarget(
   return { worktree, baseBranch, nodeBranch: branch };
 }
 
+/**
+ * A shell an agent edits through: the scrubbed environment only, and no `git push`. Shared by the
+ * Build `bash` and the Discuss edit `bash` (tree-roles FR-DE1).
+ */
+export async function lockDownShell(
+  execution: { cwd: string; env: Record<string, string>; inheritEnv?: boolean },
+  log: Pick<Logger, "warn">,
+  context: Context,
+): Promise<void> {
+  const remotes = await listRemotes({ repoPath: execution.cwd, context });
+  if (remotes.kind === "failed") log.warn({ message: remotes.message }, "git remote failed");
+  // No server secrets reach the shell: only the scrubbed allowlist, as the `run` tool gets.
+  // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
+  execution.inheritEnv = false;
+  // PI_CANOPY_BUILD tells the repo's own tooling that an agent runs this shell (pi-canopy's
+  // vitest scope guard lets it run the full suite, as it has no test coordinator).
+  execution.env = {
+    ...scrubbedEnv(),
+    ...execution.env,
+    PI_CANOPY_BUILD: "1",
+    ...noPushGitEnv({ remotes: remotes.kind === "ok" ? remotes.remotes : [] }),
+  };
+}
+
 export function createBuildExtension({
   graph,
   log,
@@ -154,19 +178,7 @@ export function createBuildExtension({
           worktree: target.worktree,
         });
       }
-      const remotes = await listRemotes({ repoPath: execution.cwd, context });
-      if (remotes.kind === "failed") log.warn({ message: remotes.message }, "git remote failed");
-      // No server secrets reach the shell: only the scrubbed allowlist, as the `run` tool gets.
-      // The push block goes last, so it replaces any GIT_CONFIG_* entry before it.
-      execution.inheritEnv = false;
-      // PI_CANOPY_BUILD tells the repo's own tooling that an agent runs this shell (pi-canopy's
-      // vitest scope guard lets it run the full suite, as it has no test coordinator).
-      execution.env = {
-        ...scrubbedEnv(),
-        ...execution.env,
-        PI_CANOPY_BUILD: "1",
-        ...noPushGitEnv({ remotes: remotes.kind === "ok" ? remotes.remotes : [] }),
-      };
+      await lockDownShell(execution, log, context);
     },
   });
   return defineExtension({

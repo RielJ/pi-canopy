@@ -171,6 +171,26 @@ export const ThreadDocSchema = z.object({
     .optional(),
   /** W13.1: set on the one Improve root (heads only). */
   system: z.literal("improve").optional(),
+  /**
+   * Tree-roles FR-DE2: where a Discuss node's edits go, set by its first `write`, `edit` or `bash`.
+   * `branch` equals `target` for a feature HEAD, which edits the feature branch in place (FR-R6).
+   */
+  discussEdit: z
+    .object({
+      worktree: z.string(),
+      branch: z.string(),
+      /** The branch the edits land into (FR-DE4). */
+      target: z.string(),
+      /** The commit the edit branch started from; the size note (FR-DE8) diffs against it. */
+      forkSha: z.string(),
+      /** FR-DE6: the one automatic turn after failed quick checks was used. */
+      retried: z.boolean().optional(),
+      /** FR-DE6: why the last landing stopped and the node needs you. */
+      blocked: z.string().optional(),
+      /** Tree-roles O2: the target branch is checked out by a running node; lands when it idles. */
+      waiting: z.boolean().optional(),
+    })
+    .optional(),
   build: z
     .object({
       branch: z.string(),

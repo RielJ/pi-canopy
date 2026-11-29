@@ -63,7 +63,15 @@ export const DEFAULT_RUN_LIMITS: RunLimits = {
 export type ResolveRunTarget = (input: {
   readonly conversationId: ConversationId;
   readonly context: Context;
-}) => Promise<{ readonly scratch: ScratchTarget; readonly allowlist: RunAllowlist } | undefined>;
+}) => Promise<
+  | {
+      readonly scratch: ScratchTarget;
+      readonly allowlist: RunAllowlist;
+      /** Tree-roles FR-DE3: run here, the node's edit worktree, instead of a scratch worktree. */
+      readonly worktree?: string;
+    }
+  | undefined
+>;
 
 const NO_OUTSIDE_ARGS: OutsideArgs = { args: [], optionsAt: 0 };
 
@@ -274,7 +282,10 @@ export function createRunTool(input: {
         repoPath: target.scratch.repoPath,
       });
       if (resolved.kind === "done") return resolved.output;
-      const worktree = await input.worktrees.ensure(target.scratch, context);
+      const worktree =
+        target.worktree === undefined
+          ? await input.worktrees.ensure(target.scratch, context)
+          : { ok: true as const, path: target.worktree, notice: undefined };
       if (!worktree.ok) return fail(worktree.reason);
       if (worktree.notice !== undefined) api.output(`${worktree.notice}\n`);
       const escaped = await checkRealPaths(worktree.path, decision.pathArgs);

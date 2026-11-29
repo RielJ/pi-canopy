@@ -117,6 +117,12 @@ import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
+import { createDiscussEditExtension } from "@/features/discuss-edit/discuss-edit-tools";
+import {
+  createEditWorktrees,
+  type EditWorktreeDeps,
+  worktreeSnapshot,
+} from "@/features/discuss-edit/edit-worktree";
 import { readRepoScripts } from "./tools/repo-scripts";
 import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
@@ -374,6 +380,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let reviewer: ReviewManual | undefined;
   // Set by `harness` from the server paths.
   let protectedPaths: readonly string[] = [];
+  /** Tree-roles §4.4: set in `routes`, once the projection and the promoter exist. */
+  let editDeps: EditWorktreeDeps | undefined;
+  const editWorktrees = createEditWorktrees(() => {
+    if (editDeps === undefined) throw new Error("runs: a Discuss edit before routes");
+    return editDeps;
+  });
 
   // Roots store `baseSha` short (`git rev-parse --short`); the tools need the full id. A root's
   // repo never changes, so each lookup runs git once.
@@ -404,6 +416,25 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     const root = projection.thread(thread.doc.rootId)?.doc;
     const repo = root?.repo;
     if (repo === undefined) return undefined;
+    // Tree-roles FR-DE3: a node with an edit worktree reads (and runs in) that worktree.
+    const edit = thread.doc.discussEdit;
+    if (edit !== undefined) {
+      const snapshot = await worktreeSnapshot(edit.worktree, context);
+      if (snapshot !== undefined) {
+        return {
+          repoPath: repo.path,
+          commit: snapshot,
+          worktree: edit.worktree,
+          rootId: thread.doc.rootId,
+          threadId: thread.id,
+          allowlist: await allowlistFor({
+            rootId: thread.doc.rootId,
+            repoPath: repo.path,
+            commit: snapshot,
+          }),
+        };
+      }
+    }
     const source = discussSource({ thread: thread.doc, root });
     // A build branch has no fallback; a deleted feature or base branch falls back to the base commit.
     const branchHead =
@@ -516,6 +547,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         hooks: createDiscussHooks(resolveTarget),
       });
       treeCheck = createTreeCheck({ worktrees, queue: checks });
+      const discussEdit = createDiscussEditExtension({
+        edits: editWorktrees,
+        log,
+        context,
+        protectedPaths: () => protectedPaths,
+      });
       const build = createBuildExtension({
         graph,
         log,
@@ -596,7 +633,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           ...features.map((participant) => participant.extension),
           canopy,
         ],
-        optionalExtensions: [build, createFeatureBuildExtension(), replyExtension],
+        optionalExtensions: [build, createFeatureBuildExtension(), replyExtension, discussEdit],
         // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
         // thread's worktree). Discuss conversations have none, so they get no environment.
         env: (target) =>
@@ -645,15 +682,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         context,
       });
       landsInPlace = (path) =>
-        projection
-          .threads()
-          .some(
-            (t) =>
-              t.doc.kind === "head" &&
-              t.doc.deletedAt === undefined &&
-              t.doc.build?.worktree === path &&
-              runTracker.runtime(t.id).run !== "active",
-          );
+        projection.threads().some(
+          (t) =>
+            t.doc.kind === "head" &&
+            t.doc.deletedAt === undefined &&
+            // FR-DE2: a HEAD's Discuss edits use the same feature worktree as its builds.
+            (t.doc.build?.worktree === path || t.doc.discussEdit?.worktree === path) &&
+            runTracker.runtime(t.id).run !== "active",
+        );
       tracker = runTracker;
       const approvals = createApprovalTracker({
         harness,
@@ -723,10 +759,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       });
 
       if (extensionsFor === undefined) throw new Error("runs: routes ran before harness");
+      const promote = createRootPromoter({ harness, projection, context });
+      editDeps = { harness, projection, promote, dataDir, context };
       const buildRuns = createBuildRuns({
         harness,
         projection,
-        promote: createRootPromoter({ harness, projection, context }),
+        promote,
         messages,
         dataDir,
         buildExtension: extensionsFor.build,

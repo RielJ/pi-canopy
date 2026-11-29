@@ -54,6 +54,7 @@ export type RoleDoc = Pick<
   | "featureOf"
   | "featureBranch"
   | "repo"
+  | "chain"
 >;
 
 /** Reads a row by id; the projection's `thread(id)?.doc` on the server. */
@@ -126,12 +127,18 @@ const EDIT_ROLES: ReadonlySet<ThreadRole> = new Set<ThreadRole>([
   "plain_discuss",
 ]);
 
-/** {@link threadRole} plus FR-DE10: no edit tools under the Improve root or without a repository. */
+/**
+ * {@link threadRole} plus FR-DE10: no edit tools under the Improve root or without a repository.
+ * A chained root is never promoted (FR-R2a), so its tree has no feature branch for edits to land in.
+ */
 export function agentRole(doc: RoleDoc, lookup: RoleLookup): AgentRole {
   const role = threadRole(doc, lookup);
   const root = doc.kind === "head" ? doc : lookup(doc.rootId);
   const edits =
-    EDIT_ROLES.has(role) && root?.repo !== undefined && rootRole(root) !== "improve_head";
+    EDIT_ROLES.has(role) &&
+    root?.repo !== undefined &&
+    root.chain === undefined &&
+    rootRole(root) !== "improve_head";
   return { role, edits };
 }
 

@@ -150,8 +150,8 @@ const BUILD = ["read", "write", "edit", "bash", "run_check", "finish", "ask_user
 const TREE_LEAD = ["list_nodes", "remove_node", "move_node", "update_node", "reopen_child"];
 const FEATURE_HEAD = ["mark_feature_done", "merge_feature", "cleanup_feature"];
 const DRIVER = ["launch_plan", "propose_complete"];
-/** FR-DE1. Empty until G9 registers `canopy-discuss-edit`; G9 sets `write`, `edit`, `bash`. */
-const DISCUSS_EDIT: readonly string[] = [];
+/** FR-DE1: `canopy-discuss-edit`. */
+const DISCUSS_EDIT = ["write", "edit", "bash"];
 
 const EVERY_RUN = [...MESSAGING, ...THREADS, ...TASKS, ...ECONOMY];
 const DISCUSS = [...CANOPY, ...EVERY_RUN];
