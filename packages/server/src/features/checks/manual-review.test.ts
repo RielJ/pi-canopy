@@ -81,12 +81,12 @@ describe("withReview", () => {
     const review = { verdict: "fix" as const, feedback: "Bar 1 is unmet.", needsYou: [] };
     const first = withReview(passed, review, 0);
     expect(first).toMatchObject({ result: "fail", failures: 1, toParent: false });
-    expect(gateFailureText(first, 0)).toBe(
+    expect(gateFailureText(first, 0, "parent")).toBe(
       "A reviewer checked your manual bars: Bar 1 is unmet.\nFix it, commit, and call finish again (2 retries left).",
     );
     const last = withReview({ ...passed, failures: 2 }, review, 0);
     expect(last.toParent).toBe(true);
-    expect(gateFailureText(last, 0)).toContain("Your retries are used up");
+    expect(gateFailureText(last, 0, "parent")).toContain("Your retries are used up");
   });
 
   it("leaves an errored review passed, for the parent to judge", () => {

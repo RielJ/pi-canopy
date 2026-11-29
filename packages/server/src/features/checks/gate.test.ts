@@ -169,11 +169,27 @@ describe("gateFailureText", () => {
       manual: 0,
       at: 1,
     });
-    const text = gateFailureText(gate, 0);
+    const text = gateFailureText(gate, 0, "parent");
     expect(text).toContain("`pnpm test` exited 1");
     expect(text).toContain("boom");
     expect(text).toContain("/l.log");
     expect(text).toContain("2 retries left");
-    expect(gateFailureText({ ...gate, failures: 2 }, 0)).toContain("1 retry left");
+    expect(gateFailureText({ ...gate, failures: 2 }, 0, "parent")).toContain("1 retry left");
+  });
+
+  it("names the user as the judge of a node with no judging parent (tree-roles FR-P4)", () => {
+    const none = gateRecord({
+      run: { result: "none", passed: [], failed: [] },
+      requestId: "r",
+      prior: undefined,
+      reopens: 0,
+      filesOutsideOwns: [],
+      manual: 0,
+      at: 1,
+    });
+    expect(gateFailureText(none, 0, "parent")).toContain("Your parent judges the work.");
+    const text = gateFailureText(none, 0, "user");
+    expect(text).toContain("The user judges the work.");
+    expect(text).not.toContain("parent");
   });
 });

@@ -123,16 +123,27 @@ export function retriesLeft(record: GateRecord, reopens: number): number {
   return Math.max(0, MAX_REOPENS + 1 - record.failures - reopens);
 }
 
+/**
+ * Who decides once the node stops. Tree-roles FR-P4: only a `feature_build` node has a parent
+ * that judges it (with `reopen_child`); any other Build node is judged by the user.
+ */
+export type Judge = "parent" | "user";
+
+function upper(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 /** The `finish` tool's text for a gate that did not pass. */
-export function gateFailureText(record: GateRecord, reopens: number): string {
+export function gateFailureText(record: GateRecord, reopens: number, judge: Judge): string {
+  const who = judge === "parent" ? "your parent" : "the user";
   const [first] = record.failed;
   if (record.result === "none") {
-    return "This node has no accept commands or manual bars in the plan, so the server cannot check it. Your parent judges the work. Stop here.";
+    return `This node has no accept commands or manual bars in the plan, so the server cannot check it. ${upper(who)} judges the work. Stop here.`;
   }
   if (record.review?.verdict === "fix") {
     const said = `A reviewer checked your manual bars: ${record.review.feedback}`;
     if (record.toParent) {
-      return `${said}\nYour retries are used up, so your parent decides. Stop here.`;
+      return `${said}\nYour retries are used up, so ${who} decides. Stop here.`;
     }
     const left = retriesLeft(record, reopens);
     return `${said}\nFix it, commit, and call finish again (${left} ${left === 1 ? "retry" : "retries"} left).`;
@@ -145,10 +156,10 @@ export function gateFailureText(record: GateRecord, reopens: number): string {
   const head = first.head.trim() === "" ? "" : `\nFirst lines:\n${first.head.trimEnd()}`;
   const log = first.logPath === "" ? "" : `\nFull log: ${first.logPath}`;
   if (record.result === "env") {
-    return `The gate could not run: ${what}. This looks like an environment problem, not your code, so your parent decides. Stop here.${head}${log}`;
+    return `The gate could not run: ${what}. This looks like an environment problem, not your code, so ${who} decides. Stop here.${head}${log}`;
   }
   if (record.toParent) {
-    return `The gate failed again: ${what}. Your retries are used up, so your parent decides. Stop here.${head}${log}`;
+    return `The gate failed again: ${what}. Your retries are used up, so ${who} decides. Stop here.${head}${log}`;
   }
   const left = retriesLeft(record, reopens);
   return `The gate failed: ${what}.${head}${log}\nFix it, commit, and call finish again (${left} ${left === 1 ? "retry" : "retries"} left).`;

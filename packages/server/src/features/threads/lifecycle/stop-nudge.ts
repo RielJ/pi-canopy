@@ -10,6 +10,7 @@
  * open ask. Its run resumes when they answer, and the next stop is judged then.
  */
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { ThreadRuntime } from "./derive-status";
 
 /** The request id prefix of a nudge input; the launch's `requestId` follows it. */
@@ -26,7 +27,7 @@ export const STOP_NUDGE_TEXT =
  *   not read: it can lag the settled input, and the service rechecks that the launch settled.)
  * - `nudge`: the one nudge of this launch.
  * - `complete`: the auto-complete path, as before K2. The launch called `finish`, was already
- *   nudged, or the thread is not a Build node launched from a plan. A hand-made branch has no
+ *   nudged, or the thread is not a `feature_build` node launched from a plan. A hand-made branch has no
  *   gate, so `finish` cannot make it Done (K1b) and a nudge would only add a turn.
  */
 export type StopAction = "wait" | "nudge" | "complete";
@@ -45,12 +46,15 @@ export function waitsOnSomeone(
 
 export function stopAction(input: {
   readonly doc: ThreadDoc;
+  /** The node's role. Tree-roles FR-P4: only a `feature_build` node has a judging parent. */
+  readonly role: ThreadRole | undefined;
   /** {@link waitsOnSomeone} of the node's runtime. */
   readonly waiting: boolean;
 }): StopAction {
   const { doc } = input;
   const launch = doc.build?.requestId;
   if (
+    input.role !== "feature_build" ||
     doc.kind === "head" ||
     doc.lifecycle !== "active" ||
     doc.planId === undefined ||

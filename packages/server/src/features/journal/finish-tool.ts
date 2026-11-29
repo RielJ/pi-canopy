@@ -36,7 +36,8 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { z } from "zod";
 import type { CheckQueue } from "@/features/checks/check-queue";
-import { gateFailureText, gateRecord, runGate } from "@/features/checks/gate";
+import { gateFailureText, gateRecord, type Judge, runGate } from "@/features/checks/gate";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import { cutDiff, type ReviewManual, splitBars, withReview } from "@/features/checks/manual-review";
 import type { GateProgressTracker } from "@/features/checks/gate-progress";
 import { type TakeDigest, withDigest } from "./digest";
@@ -255,12 +256,19 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
       const reopens = reopenCount(thread.verdicts);
       const requestId = build.requestId ?? build.startSha;
       const landingOptions = options.landing;
-      const root =
-        landingOptions === undefined
-          ? undefined
-          : ThreadDocSchema.safeParse(await api.snapshot(ThreadDocs, thread.rootId, context));
+      const root = ThreadDocSchema.safeParse(
+        await api.snapshot(ThreadDocs, thread.rootId, context),
+      );
+      const rootDoc = root.success ? root.data : undefined;
       const target: LandingTarget | undefined =
-        root?.success === true ? landingTargetOf(thread, root.data) : undefined;
+        landingOptions === undefined || rootDoc === undefined
+          ? undefined
+          : landingTargetOf(thread, rootDoc);
+      // Tree-roles FR-P4: only a HEAD-led tree's Build node has a parent that judges it.
+      const judge: Judge =
+        threadRole(thread, (id) => (id === thread.rootId ? rootDoc : undefined)) === "feature_build"
+          ? "parent"
+          : "user";
       /** U4a: a conflict the node resolves, or the parent's landing record past the budget. */
       const onConflict = async (files: readonly string[], reason?: string) => {
         const record = conflictLanding({
@@ -382,7 +390,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         }, context);
         const tail = (await options.digest?.(threadId)) ?? "";
         return {
-          ...failed(withDigest(gateFailureText(failedGate, reopens), tail)),
+          ...failed(withDigest(gateFailureText(failedGate, reopens, judge), tail)),
           details: { gate: failedGate },
         };
       };
@@ -469,7 +477,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           ? ""
           : gate.result === "pass"
             ? ` The gate passed.${reviewText(gate.review)}`
-            : `\n${gateFailureText(gate, reopens)}`;
+            : `\n${gateFailureText(gate, reopens, judge)}`;
       const landingText =
         landing === undefined
           ? ""

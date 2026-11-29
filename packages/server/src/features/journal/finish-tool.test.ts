@@ -61,7 +61,7 @@ function threadDoc(fields: Partial<ThreadDoc>): ThreadDoc {
 
 async function setUp(
   fields: (input: { worktree: string; startSha: string }) => Partial<ThreadDoc>,
-  options: { tool?: ToolRegistration; branch?: Partial<PlanBranch> } = {},
+  options: { tool?: ToolRegistration; branch?: Partial<PlanBranch>; headLed?: boolean } = {},
 ) {
   dir = await tempDir("finish-tool-");
   const repo = await createFixture(join(dir, "repo"));
@@ -95,10 +95,26 @@ async function setUp(
     createdAt: 1,
     updatedAt: 1,
   } satisfies Plan;
-  const doc = threadDoc(fields({ worktree: repo.path, startSha }));
+  // Tree-roles FR-P4: a HEAD-led tree's node sits under its own HEAD root.
+  const under = options.headLed === true ? { rootId: "head", parentId: "head" } : {};
+  const doc = threadDoc({ ...fields({ worktree: repo.path, startSha }), ...under });
   await h.harness.commit(async (tx) => {
     await tx.doc(ThreadDocs, threadId, doc);
     await tx.doc(PlanDocs, plan.id, { plan });
+    if (options.headLed === true) {
+      await tx.doc(
+        ThreadDocs,
+        "head",
+        threadDoc({
+          kind: "head",
+          title: "Head",
+          rootId: "head",
+          parentId: null,
+          mode: "discuss",
+          lead: "head",
+        }),
+      );
+    }
   }, ctx);
   return { h, threadId };
 }
@@ -248,6 +264,7 @@ describe("finish with the code gate (K4)", () => {
     const { h, threadId } = await setUp(launched, {
       tool: createFinishTool({ checks }),
       branch: { accept: ["pnpm test src/a"] },
+      headLed: true,
     });
     await h.call("finish", ARGS);
     await h.call("finish", ARGS);
@@ -256,6 +273,20 @@ describe("finish with the code gate (K4)", () => {
     const doc = await row(threadId);
     expect(doc.gate).toMatchObject({ result: "fail", failures: 3, toParent: true });
     expect(doc.summary).toContain("Added the parser");
+  });
+
+  // Tree-roles FR-P4: outside a HEAD-led tree no parent judges with reopen_child.
+  it("hands the third failure to the user in a tree with no judging parent", async () => {
+    const checks = fakeChecks([1, 1, 1]);
+    const { h } = await setUp(launched, {
+      tool: createFinishTool({ checks }),
+      branch: { accept: ["pnpm test src/a"] },
+    });
+    await h.call("finish", ARGS);
+    await h.call("finish", ARGS);
+    const text = resultText(await h.call("finish", ARGS));
+    expect(text).toContain("so the user decides");
+    expect(text).not.toContain("parent");
   });
 
   it("sends an environment failure to the parent at once", async () => {

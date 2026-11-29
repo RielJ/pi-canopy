@@ -15,9 +15,14 @@ type AutoComplete = LifecycleService["autoComplete"];
 /** The harness surface the watch uses: no commits arrive in these tests. */
 const harness = { observeCommits: () => ({ detach: () => undefined }) };
 
+/** The HEAD-led root of 881's tree: only its Build nodes have a judging parent (FR-P4). */
+const head = fakeThread("1", { kind: "head", parentId: null, rootId: "1", lead: "head" });
+
 /** A plan node whose launch `launch-1` settled without `finish`, as 881 was before the restart. */
 const parked = fakeThread("7", {
   mode: "build",
+  rootId: "1",
+  parentId: "1",
   planId: "p1",
   build: { branch: "b", worktree: "/w", startSha: "a", requestId: "launch-1" },
 });
@@ -33,7 +38,7 @@ describe("watchAutoComplete boot sweep", () => {
     });
     const waiting: ThreadRuntime = { ...IDLE_RUNTIME, needsYou: "ask_user" };
     const projection = {
-      ...fakeProjection([parked]),
+      ...fakeProjection([head, parked]),
       runtime: () => (loaded ? waiting : IDLE_RUNTIME),
       runtimeReady: () => runtimeLoaded,
     };
@@ -58,7 +63,7 @@ describe("watchAutoComplete boot sweep", () => {
   });
 
   it("nudges a silent stop once the run state is loaded", async () => {
-    const projection = { ...fakeProjection([parked]), runtimeReady: async () => undefined };
+    const projection = { ...fakeProjection([head, parked]), runtimeReady: async () => undefined };
     const stopNudge = vi.fn<StopNudge>();
     const watch = watchAutoComplete({
       harness,

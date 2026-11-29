@@ -16,6 +16,7 @@
  */
 import type { Harness } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { LifecycleService } from "./lifecycle-service";
 import type { ThreadProjection } from "../views/projection";
 import { NUDGE_REQUEST_PREFIX, stopAction, waitsOnSomeone } from "./stop-nudge";
@@ -53,7 +54,12 @@ export function watchAutoComplete({
       ) {
         return;
       }
-      const action = stopAction({ doc, waiting: waitsOnSomeone(projection.runtime(threadId)) });
+      const role = threadRole(doc, (id) => projection.thread(id)?.doc);
+      const action = stopAction({
+        doc,
+        role,
+        waiting: waitsOnSomeone(projection.runtime(threadId)),
+      });
       if (action === "wait") return;
       if (action === "nudge") {
         await lifecycle.stopNudge({ threadId });
