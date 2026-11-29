@@ -36,7 +36,7 @@ import { NodeMessageRow } from "../node-messages/node-message-row";
 import { askedArgs } from "../ask-user/ask-user-answers";
 import { OutsideReadCard } from "../outside-read/outside-read-card";
 import { outsideReadRequest } from "../outside-read/outside-read";
-import { railLine, Step, STEP_GRID, StepIcon, type RailEnds } from "./step";
+import { Step, STEP_GRID, StepIcon, type RailEnds } from "./step";
 import type { TurnWork } from "./turn-work";
 import { WorkedDivider } from "./worked-divider";
 import {
@@ -102,7 +102,7 @@ function Thinking({
         <LightbulbIcon />
       </StepIcon>
       <div className="min-w-0">
-        <CollapsibleTrigger className="group -mx-1.5 flex min-h-8 max-w-[calc(100%+0.75rem)] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
+        <CollapsibleTrigger className="group -mx-1.5 flex min-h-7 max-w-[calc(100%+0.75rem)] min-w-0 items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
           <span className="min-w-0 truncate">{label}</span>
           {time === undefined || title === "Thinking" ? null : (
             <span className="shrink-0 tabular-nums" title={`The response took ${time}`}>
@@ -333,7 +333,7 @@ export const AssistantRow = memo(function AssistantRow({
       data-role="assistant"
     >
       {rail?.mode === "answer" ? (
-        <div className={railLine(rail, "none")}>
+        <div>
           <AssistantParts
             content={content.slice(0, split)}
             results={results}

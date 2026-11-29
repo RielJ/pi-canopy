@@ -194,7 +194,19 @@ describe("ToolBlock edit preview", () => {
     renderEdit(edited());
     await userEvent.click(screen.getByRole("button", { name: "Show 5 more lines" }));
     expect(screen.queryByRole("figure", { name: /^Changes in/ })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Changes")).toHaveTextContent("+added 6");
+    const full = screen.getByRole("figure", { name: "All changes in src/app.ts" });
+    expect(full).toHaveTextContent("added 6");
+    // Numbered like the preview, without the patch's file and hunk headers.
+    expect(full).toHaveTextContent("16");
+    expect(full).not.toHaveTextContent("@@");
+  });
+
+  it("collapses the full diff back to the preview with Show less", async () => {
+    renderEdit(edited());
+    await userEvent.click(screen.getByRole("button", { name: "Show 5 more lines" }));
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByRole("figure", { name: /^All changes in/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Changes in src/app.ts" })).toBeInTheDocument();
   });
 
   it("has no preview while the edit runs or when it failed", () => {

@@ -23,7 +23,6 @@ import { PendingPlans, PlansProvider } from "@/features/plans/plans-context";
 import { AskUserContext, openQuestionId, questionAnswers } from "../ask-user/ask-user";
 import { OutsideReadContext } from "../outside-read/outside-read-card";
 import { outsideReadDecisions } from "../outside-read/outside-read";
-import { railLine } from "./step";
 import type { TurnWork } from "./turn-work";
 
 function itemKey(_index: number, item: ListItem): string {
@@ -164,7 +163,7 @@ function RowBody({
   work: TurnWork | undefined;
   running: boolean;
 }) {
-  if (row.kind === "live") return <LiveRow quiet={quietLive} rail={rail} />;
+  if (row.kind === "live") return <LiveRow quiet={quietLive} />;
   if (row.kind === "user" || row.kind === "assistant") {
     return (
       <MessageRow
@@ -193,8 +192,7 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
       <div
         className={cn(
           "mx-auto w-full max-w-3xl px-4",
-          item.turnEnd || item.rail.end ? "pt-1 pb-3" : "py-1",
-          railLine(item.rail, "item"),
+          item.turnEnd || item.rail.end ? "pb-3" : undefined,
         )}
         data-row-key={item.key}
         data-row-index={item.rowIndex}
@@ -213,10 +211,9 @@ function renderItem(_index: number, item: ListItem, context: ListContext) {
     <div
       className={cn(
         "mx-auto w-full max-w-3xl px-4",
-        // Steps on a turn's rail sit tight against each other, as one run of work; the rail runs
-        // through the gaps. A row off the rail keeps its space.
-        rail === undefined ? "py-3" : rail.mode === "answer" || rail.end ? "pt-1 pb-3" : "py-1",
-        rail?.mode === "steps" && railLine(rail, "item"),
+        // Steps in a turn's run of work sit tight against each other, so the run reads as one
+        // block. A row outside a run keeps its space.
+        rail === undefined ? "py-3" : rail.mode === "answer" || rail.end ? "pb-3" : undefined,
       )}
       data-row-key={row.key}
       data-row-index={item.rowIndex}

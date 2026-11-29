@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { patchPreview } from "./patch-preview";
+import { patchHunks, patchPreview } from "./patch-preview";
 
 /** A patch the way pi-durable's edit tool writes it: `createTwoFilesPatch` with 4 context lines. */
 function patch(...hunks: string[][]): string {
@@ -68,5 +68,17 @@ describe("patchPreview", () => {
   it("has nothing to show for a patch with no changed lines", () => {
     expect(patchPreview(patch())).toBeUndefined();
     expect(patchPreview("not a patch")).toBeUndefined();
+  });
+});
+
+describe("patchHunks", () => {
+  it("numbers every line of every hunk and drops the headers", () => {
+    const hunks = patchHunks(
+      patch(["@@ -1,2 +1,2 @@", " a", "-b", "+B"], ["@@ -90,2 +90,2 @@", " y", "-z", "+Z"]),
+    );
+    expect(hunks.map((hunk) => hunk.map((line) => `${line.number}${line.text}`))).toEqual([
+      ["1a", "2b", "2B"],
+      ["90y", "91z", "91Z"],
+    ]);
   });
 });

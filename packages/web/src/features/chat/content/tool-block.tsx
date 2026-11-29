@@ -5,11 +5,23 @@ import { FileLink } from "@/features/files/file-link";
 import { useFileViewer } from "@/features/files/file-viewer-context";
 import type { FileRef } from "@/features/files/parse-file-ref";
 import { cn } from "@/lib/utils";
-import { CheckIcon, ChevronDownIcon, CircleAlertIcon, CircleDashedIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CircleAlertIcon,
+  CircleDashedIcon,
+  XIcon,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { UnifiedDiff } from "@/features/settings/installs/manage/unified-diff";
 import { InlineImages } from "./inline-images";
-import { patchPreview, type PatchPreview, type PreviewLine } from "./patch-preview";
+import {
+  patchHunks,
+  patchPreview,
+  type Hunk,
+  type PatchPreview,
+  type PreviewLine,
+} from "./patch-preview";
 import { commandLabel } from "./shell-read";
 import { STEP_GRID, StepIcon } from "../transcript/step";
 import { diffStat, editPatch, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
@@ -163,24 +175,30 @@ const OUTPUT_CLASS =
   "max-h-80 overflow-auto rounded-md bg-code px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre";
 
 /** A failed call's output: the destructive tint, so the failure reads without opening anything. */
-const FAILED_OUTPUT_CLASS = "border border-destructive/30 bg-destructive/10 text-destructive";
+const FAILED_OUTPUT_CLASS = "bg-destructive/10 text-destructive";
+
+/** A corner copy button: shown on hover or focus with a mouse, always on touch. */
+const CORNER_COPY_CLASS =
+  "bg-background/85 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/copy:opacity-100 data-[copied=true]:opacity-100";
 
 /**
- * An output block with a copy button in its top-right corner. With a mouse the button shows while
- * the block is hovered or has focus; on touch, where there is no hover, it always shows. The button
- * sits outside the scrolling `<pre>`, so it stays in the corner while the text scrolls. No button
- * when `text` is empty.
+ * An output block with copy buttons in its top-right corner: the output itself, and the command
+ * when the call ran one. With a mouse the buttons show while the block is hovered or has focus; on
+ * touch, where there is no hover, they always show. They sit outside the scrolling `<pre>`, so they
+ * stay in the corner while the text scrolls. No output button when `text` is empty.
  */
 function CopyablePre({
   label,
   copyLabel,
   text,
+  command,
   className,
   children,
 }: {
   label: string;
   copyLabel: string;
   text: string;
+  command?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -189,13 +207,18 @@ function CopyablePre({
       <pre className={cn(OUTPUT_CLASS, className)} aria-label={label}>
         {children}
       </pre>
-      {text === "" ? null : (
-        <CopyButton
-          label={copyLabel}
-          copy={() => copyText(text)}
-          className="absolute top-1 right-1 bg-background/85 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within/copy:opacity-100 pointer-coarse:opacity-100 pointer-fine:group-hover/copy:opacity-100 data-[copied=true]:opacity-100"
-        />
-      )}
+      <div className="absolute top-1 right-1 flex gap-1">
+        {command === undefined ? null : (
+          <CopyButton
+            label="Copy command"
+            copy={() => copyText(command)}
+            className={CORNER_COPY_CLASS}
+          />
+        )}
+        {text === "" ? null : (
+          <CopyButton label={copyLabel} copy={() => copyText(text)} className={CORNER_COPY_CLASS} />
+        )}
+      </div>
     </div>
   );
 }
@@ -225,7 +248,7 @@ function LiveToolOutput({ callId }: { callId: string }) {
   );
 }
 
-/** Copy the command a shell call ran (W10 item 8). Its output has the block's own copy button. */
+/** Copy the command a running shell call runs (W10 item 8); once done, the output's corner has it. */
 function ShellCopyBar({ command }: { command: string }) {
   return (
     <div className="flex flex-wrap gap-1">
@@ -257,26 +280,42 @@ function StateColumn({
   );
 }
 
-/** What the call did, opened: the copy bar, a diff, the arguments of an unknown tool, the output. */
+/**
+ * What the call did, opened: an edit's whole diff, or the arguments of an unknown tool and the
+ * output. A running shell call has its copy bar above the output so far.
+ */
 function ToolDetails({
   call,
   result,
   state,
   command,
+  path,
+  onCollapse,
 }: {
   call: ToolCallPart;
   result: ToolResultMessage | undefined;
   state: ToolState;
   command: string | undefined;
+  path: string;
+  onCollapse: () => void;
 }) {
   const patch = state.kind === "done" ? editPatch(result) : undefined;
-  if (patch !== undefined) return <UnifiedDiff diff={patch} />;
+  if (patch !== undefined) {
+    return (
+      <DiffBox
+        label={`All changes in ${path}`}
+        hunks={patchHunks(patch)}
+        full
+        footer={<DiffFooter icon={ChevronUpIcon} label="Show less" onClick={onCollapse} />}
+      />
+    );
+  }
   const failed = isFailure(state);
   const args = JSON.stringify(call.arguments, null, 2);
   const output = result === undefined ? "" : toolResultText(result);
   return (
     <>
-      {command === undefined ? null : <ShellCopyBar command={command} />}
+      {command === undefined || result !== undefined ? null : <ShellCopyBar command={command} />}
       {command === undefined && !isKnownTool(call.name) ? (
         <CopyablePre label="Arguments" copyLabel="Copy arguments" text={args}>
           {args}
@@ -289,6 +328,7 @@ function ToolDetails({
           label="Result"
           copyLabel={failed ? "Copy error" : "Copy output"}
           text={output}
+          command={command}
           className={cn(failed && FAILED_OUTPUT_CLASS)}
         >
           {output || "(no text output)"}
@@ -309,10 +349,7 @@ const PREVIEW_SIGN = { add: "+", remove: "−", context: " " } as const satisfie
   string
 >;
 
-/**
- * The start of an edit's change under its closed row: numbered lines, the last one fading when
- * more follow, and a footer that opens the full diff.
- */
+/** The start of an edit's change under its closed row; Show N more lines opens the full diff. */
 function EditPreview({
   preview,
   path,
@@ -324,52 +361,118 @@ function EditPreview({
 }) {
   const { lines, hidden } = preview;
   return (
+    <DiffBox
+      label={`Changes in ${path}`}
+      hunks={[lines]}
+      fade={hidden > 0}
+      footer={
+        hidden === 0 ? undefined : (
+          <DiffFooter
+            icon={ChevronDownIcon}
+            label={`Show ${formatCount(hidden)} more ${hidden === 1 ? "line" : "lines"}`}
+            onClick={onShowMore}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** The footer under an edit's lines: Show N more lines on the preview, Show less on the full diff. */
+function DiffFooter({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: typeof ChevronDownIcon;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-1.5 border-t px-2 py-1 font-sans text-xs text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+    >
+      <Icon aria-hidden className="size-3.5" />
+      {label}
+    </button>
+  );
+}
+
+/**
+ * An edit's lines, numbered: the preview under its closed row (`fade` when more follow) or, `full`,
+ * every hunk with a gap between them, wrapping and scrolling inside a fixed height.
+ */
+function DiffBox({
+  label,
+  hunks,
+  fade = false,
+  full = false,
+  footer,
+}: {
+  label: string;
+  hunks: readonly Hunk[];
+  fade?: boolean;
+  full?: boolean;
+  footer?: ReactNode;
+}) {
+  return (
     <figure
-      aria-label={`Changes in ${path}`}
+      aria-label={label}
       className="mt-0.5 mb-2 overflow-hidden rounded-md border bg-muted/30 font-mono text-xs leading-5"
     >
       <div
         className={cn(
           "py-1",
-          hidden > 0 &&
-            "[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]",
+          full && "max-h-[50dvh] overflow-auto",
+          fade && "[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]",
         )}
       >
-        {lines.map((line, index) => (
-          <div
-            data-change={line.kind}
-            // A preview can repeat a line verbatim; its position is its identity.
-            // oxlint-disable-next-line react/no-array-index-key
-            key={index}
-            className={cn("flex gap-3 px-2", PREVIEW_LINE_CLASS[line.kind])}
-          >
-            <span className="w-8 shrink-0 text-right text-muted-foreground/70 tabular-nums select-none">
-              {line.number}
-            </span>
-            <span aria-hidden className="shrink-0 select-none">
-              {PREVIEW_SIGN[line.kind]}
-            </span>
-            <span className="min-w-0 truncate whitespace-pre">{line.text || " "}</span>
+        {hunks.map((hunk, hunkIndex) => (
+          // Hunks never reorder; their position is their identity.
+          // oxlint-disable-next-line react/no-array-index-key
+          <div key={hunkIndex}>
+            {hunkIndex === 0 ? null : (
+              <div aria-hidden className="px-2 text-muted-foreground/60 select-none">
+                ⋯
+              </div>
+            )}
+            {hunk.map((line, index) => (
+              <div
+                data-change={line.kind}
+                // A diff can repeat a line verbatim; its position is its identity.
+                // oxlint-disable-next-line react/no-array-index-key
+                key={index}
+                className={cn("flex gap-3 px-2", PREVIEW_LINE_CLASS[line.kind])}
+              >
+                <span className="w-8 shrink-0 text-right text-muted-foreground/70 tabular-nums select-none">
+                  {line.number}
+                </span>
+                <span aria-hidden className="shrink-0 select-none">
+                  {PREVIEW_SIGN[line.kind]}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0",
+                    full ? "whitespace-pre-wrap wrap-anywhere" : "truncate whitespace-pre",
+                  )}
+                >
+                  {line.text || " "}
+                </span>
+              </div>
+            ))}
           </div>
         ))}
       </div>
-      {hidden === 0 ? null : (
-        <button
-          type="button"
-          onClick={onShowMore}
-          className="flex w-full items-center gap-1.5 border-t px-2 py-1 font-sans text-xs text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ChevronDownIcon aria-hidden className="size-3.5" />
-          Show {formatCount(hidden)} more {hidden === 1 ? "line" : "lines"}
-        </button>
-      )}
+      {footer}
     </figure>
   );
 }
 
 /** The line's hover and focus box; `-mx-1.5` keeps the text on the step column's left edge. */
 const LINE_CLASS =
-  "-mx-1.5 flex min-h-8 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted/60";
+  "-mx-1.5 flex min-h-7 items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-sm hover:bg-muted/60";
 
 /**
  * The step's gutter icon: a spinner while the call runs; for a shell command a check on exit 0
@@ -420,6 +523,7 @@ export function ToolBlock({
   // A closed, finished edit previews its first change; opened, the full diff replaces it.
   const patch = state.kind === "done" ? editPatch(result) : undefined;
   const preview = open || patch === undefined ? undefined : patchPreview(patch);
+  const path = fileRef?.path ?? summarizeArguments(call.arguments);
 
   return (
     <Collapsible
@@ -484,14 +588,17 @@ export function ToolBlock({
           </div>
         )}
         {preview === undefined ? null : (
-          <EditPreview
-            preview={preview}
-            path={fileRef?.path ?? summarizeArguments(call.arguments)}
-            onShowMore={() => setChosen(true)}
-          />
+          <EditPreview preview={preview} path={path} onShowMore={() => setChosen(true)} />
         )}
         <CollapsibleContent className="flex flex-col gap-2 pt-1 pb-2">
-          <ToolDetails call={call} result={result} state={state} command={command} />
+          <ToolDetails
+            call={call}
+            result={result}
+            state={state}
+            command={command}
+            path={path}
+            onCollapse={() => setChosen(false)}
+          />
         </CollapsibleContent>
       </div>
     </Collapsible>

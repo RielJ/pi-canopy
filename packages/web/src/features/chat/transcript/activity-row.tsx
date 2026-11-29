@@ -62,7 +62,7 @@ export function ActivityRow({
       <Collapsible open={open} onOpenChange={onOpenChange} className={STEP_GRID}>
         <StepIcon>{item.runningCount === undefined ? <SearchIcon /> : <Spinner />}</StepIcon>
         <div className="min-w-0">
-          <CollapsibleTrigger className="group -mx-1.5 flex min-h-8 w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
+          <CollapsibleTrigger className="group -mx-1.5 flex min-h-7 w-[calc(100%+0.75rem)] min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-sm text-muted-foreground outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50">
             <span className="min-w-0 truncate" data-testid="activity-summary">
               {activityCounts(item.calls)}
             </span>

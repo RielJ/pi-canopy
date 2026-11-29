@@ -1,23 +1,20 @@
 import { Spinner } from "@/components/ui/spinner";
 import { RotateCwIcon } from "lucide-react";
 import { AssistantParts, answerStart } from "./message-rows";
-import { railLine, Step, type RailEnds } from "./step";
+import { Step } from "./step";
 import { useLiveGeneration } from "../thread-context";
 import type { ToolResultMessage } from "./transcript-model";
 
 const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
 
-/** Ends of a rail that starts and stops in this row: the live row off any rail. */
-const OWN_RAIL: RailEnds = { start: true, end: true };
-
 /**
- * The run in flight: its thinking and calls as the rail's last steps, then the text streaming at
+ * The run in flight: its thinking and calls as the run's last steps, then the text streaming at
  * full width, where the answer will stay; a retry notice; or a working step. It is the only row
  * that reads `pi.live.generation`, so a token re-renders this row alone. `quiet` hides the visible
  * "Working…" step: the running activity group above already spins and counts the run's calls, and
  * one spinner is enough. Screen readers still hear the status.
  */
-export function LiveRow({ quiet = false, rail = OWN_RAIL }: { quiet?: boolean; rail?: RailEnds }) {
+export function LiveRow({ quiet = false }: { quiet?: boolean }) {
   const generation = useLiveGeneration();
   const content = generation?.message?.content ?? [];
   const retry = generation?.retry;
@@ -30,23 +27,19 @@ export function LiveRow({ quiet = false, rail = OWN_RAIL }: { quiet?: boolean; r
     </p>
   ) : (
     <Step icon={<Spinner />} role="status" aria-busy="true">
-      <p className="flex min-h-8 items-center text-sm text-muted-foreground">Working…</p>
+      <p className="flex min-h-7 items-center text-sm text-muted-foreground">Working…</p>
     </Step>
   );
 
   // Nothing generated yet (a tool runs, or the request is in flight): the working step alone.
   if (content.length === 0 && retry === undefined) {
-    return (
-      <div className={quiet ? undefined : railLine(rail, "none")} data-role="assistant">
-        {working}
-      </div>
-    );
+    return <div data-role="assistant">{working}</div>;
   }
 
   return (
     <article className="flex min-w-0 flex-col gap-3" data-role="assistant" aria-busy="true">
       {split === 0 && streamingText ? null : (
-        <div className={railLine(rail, "none")}>
+        <div>
           <AssistantParts
             content={content.slice(0, split)}
             results={NO_RESULTS}

@@ -16,14 +16,14 @@ export type PatchPreview = {
   readonly hidden: number;
 };
 
-type Hunk = PreviewLine[];
+export type Hunk = readonly PreviewLine[];
 
 const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
 /** The body lines of each hunk in a unified patch, numbered. File headers and `\` markers drop. */
-function parseHunks(patch: string): Hunk[] {
-  const hunks: Hunk[] = [];
-  let current: Hunk | undefined;
+export function patchHunks(patch: string): Hunk[] {
+  const hunks: PreviewLine[][] = [];
+  let current: PreviewLine[] | undefined;
   let oldLine = 0;
   let newLine = 0;
   for (const line of patch.split("\n")) {
@@ -58,7 +58,7 @@ function parseHunks(patch: string): Hunk[] {
  * Undefined when the patch changes nothing.
  */
 export function patchPreview(patch: string, max = 5): PatchPreview | undefined {
-  const hunks = parseHunks(patch);
+  const hunks = patchHunks(patch);
   const first = hunks[0];
   if (first === undefined) return undefined;
   const firstChange = first.findIndex((line) => line.kind !== "context");
