@@ -216,6 +216,8 @@ const branchRow = (title) => branchLink(title)?.closest("li");
 const panelSection = (title) =>
   all("[role=dialog] section").find((s) => (s.querySelector("h3")?.textContent ?? "").startsWith(title));
 const crumbs = () => document.querySelector("nav[aria-label=\"Thread path\"]");
+// The open thread: the crumbs list ancestors only (W10.1), so its title is the header h1.
+const openThreadIs = (title) => all("h1").some((h) => txt(h) === title);
 '
 # jsf BODY: run a function body (with JSLIB in scope) and print its JSON-decoded return value.
 jsf() { js "(() => { $JSLIB
@@ -364,12 +366,13 @@ close_dialogs() {
   wait_js '!document.querySelector("[role=dialog]")' 3
 }
 
-# open_branch TITLE: open TITLE from a fork card on this page; true once its crumbs show it.
+# open_branch TITLE: open TITLE from a fork card on this page; true once the chat header's title
+# shows it. The crumbs list ancestors only (W10.1), so the open thread is the h1 below them.
 open_branch() {
   local title
   title="$(json "$1")"
   click_el "return branchLink($title);" || return 1
-  wait_jsf "return txt(crumbs()?.querySelector('[aria-current=page]')) === $title;" 15
+  wait_jsf "return !!crumbs() && openThreadIs($title);" 15
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -755,7 +758,7 @@ journey_lineage() {
   # 5. A sibling chip opens that branch.
   if need lineage-panel sibling-chip; then
     if click_el 'return all("a", panelSection("Siblings")).find((a) => txt(a).startsWith("Faux part 1"));' &&
-      wait_jsf 'return txt(crumbs()?.querySelector("[aria-current=page]")) === "Faux part 1";' 15; then
+      wait_jsf 'return openThreadIs("Faux part 1");' 15; then
       record sibling-chip PASS "chip opened Faux part 1 ($(js 'location.pathname'))"
     else
       record sibling-chip FAIL "still at $(js 'location.href' 2>/dev/null)"
