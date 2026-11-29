@@ -251,9 +251,9 @@ export const ThreadDocSchema = z.object({
   /** Feature-root heads: what tree upkeep (tree workflow U4b) found after a landing. */
   treeHealth: TreeHealthSchema.optional(),
   /**
-   * Feature-root heads launched since thread-structure B1: the HEAD leads the feature (FR-C1).
-   * Absent: driver-led, with today's `driver-wake`, the FR-I9 silent settle and the driver's
-   * `propose_complete`. Never migrated.
+   * The HEAD leads the tree (thread-structure FR-C1): set by an Improve launch and by promotion
+   * (tree-roles FR-R2). Absent on a plain root. An older feature root with `featureOf` and
+   * `featureBranch` but no `lead` reads as HEAD-led (`isHeadLed`, tree-roles FR-R7).
    */
   lead: z.literal("head").optional(),
   /**
