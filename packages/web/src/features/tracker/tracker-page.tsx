@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { GroupHeader } from "@/components/ui/group-header";
 import {
   Empty,
   EmptyContent,
@@ -182,16 +183,16 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       ) : (
         <div className="flex flex-col gap-4">
           {view.groups.map((group) => (
-            <section key={group.kind} aria-labelledby={`tracker-group-${group.kind}`}>
-              <h2
+            <section
+              key={group.kind}
+              aria-labelledby={`tracker-group-${group.kind}`}
+              className="flex flex-col gap-2"
+            >
+              <GroupHeader
                 id={`tracker-group-${group.kind}`}
-                className="mb-1 flex items-baseline gap-2 px-1 text-sm font-semibold"
-              >
-                {group.label}
-                <span className="font-normal text-muted-foreground tabular-nums">
-                  {group.rows.length}
-                </span>
-              </h2>
+                label={group.label}
+                count={group.rows.length}
+              />
               <ul
                 aria-label={group.label}
                 className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"

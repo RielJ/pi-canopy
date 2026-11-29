@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { GroupHeader } from "@/components/ui/group-header";
 import {
   Empty,
   EmptyContent,
@@ -62,15 +63,11 @@ export function NextPage() {
             aria-labelledby={`next-${section.group}`}
             className="flex flex-col gap-2"
           >
-            <h2
+            <GroupHeader
               id={`next-${section.group}`}
-              className="flex items-baseline gap-2 px-1 text-sm font-semibold tracking-tight"
-            >
-              {section.label}
-              <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                {section.rows.length}
-              </span>
-            </h2>
+              label={section.label}
+              count={section.rows.length}
+            />
             <ul className="flex flex-col gap-px rounded-xl border p-1.5">
               {section.rows.map((row) => (
                 <NextRowItem key={nextRowKey(row)} row={row} />
