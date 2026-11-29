@@ -71,6 +71,11 @@ const STATUSES: readonly ThreadStatus[] = [
 // `join`, not `new URL`: under jsdom the global URL is jsdom's, which `fs` does not accept.
 const CSS = readFileSync(join(import.meta.dirname, "../../../app/index.css"), "utf8");
 
+// The app's own type sizes (`--text-small: …` under `@theme`): `text-small` is a size, not a colour.
+for (const { groups } of CSS.matchAll(/--text-(?<name>\w+):/g)) {
+  if (groups?.name !== undefined) NOT_COLOUR.add(groups.name);
+}
+
 const EMPHASES: readonly Emphasis[] = ["normal", "lit", "dim"];
 
 /** Every colour class on every element of cards in every status and emphasis. */

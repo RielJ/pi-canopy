@@ -1,4 +1,5 @@
 import { DemoBanner, IS_DEMO } from "@/app/demo-banner";
+import { CountBadge } from "@/components/ui/count-badge";
 import { AppMenu } from "@/features/app-menu/app-menu";
 import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
@@ -49,9 +50,6 @@ function useNeedsYouCount(): number {
   return threads === undefined ? 0 : chatsNeedsYouCount(threads, improveRootId);
 }
 
-const BADGE_CLASS =
-  "flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums";
-
 function NavItem({
   to,
   projectId,
@@ -93,18 +91,10 @@ function NavItem({
           covers the first letter. */}
       <span className="relative flex">
         <Icon aria-hidden className="size-4" />
-        {badge > 0 ? (
-          <span aria-hidden className={cn(BADGE_CLASS, "absolute -top-2 -right-2.5 sm:hidden")}>
-            {badge > 99 ? "99+" : badge}
-          </span>
-        ) : null}
+        <CountBadge count={badge} className="absolute -top-2 -right-2.5 sm:hidden" />
       </span>
       <span className="max-sm:sr-only">{label}</span>
-      {badge > 0 ? (
-        <span aria-hidden className={cn(BADGE_CLASS, "-ml-1 max-sm:hidden")}>
-          {badge > 99 ? "99+" : badge}
-        </span>
-      ) : null}
+      <CountBadge count={badge} className="-ml-1 max-sm:hidden" />
       {badge > 0 && badgeLabel !== undefined ? (
         <span className="sr-only">, {badgeLabel}</span>
       ) : null}

@@ -205,7 +205,7 @@ export function ThreadCard({
         focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
     >
-      <span className="flex h-4 items-center justify-between gap-2 text-[10px] leading-4">
+      <span className="flex h-4 items-center justify-between gap-2 text-micro">
         <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
           <span className="font-semibold tracking-wider">{node.label}</span>
           {task === undefined || KindIcon === null ? null : (
@@ -229,10 +229,7 @@ export function ThreadCard({
         {node.title}
       </span>
       {node.goal === undefined ? null : (
-        <span
-          dir="auto"
-          className="truncate text-start text-[11px] leading-4 text-muted-foreground"
-        >
+        <span dir="auto" className="truncate text-start text-micro text-muted-foreground">
           {node.goal}
         </span>
       )}
@@ -274,7 +271,7 @@ function CardFooter({
   unblocks: number;
 }) {
   return (
-    <span className="mt-auto flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
+    <span className="mt-auto flex items-center justify-between gap-2 text-micro text-muted-foreground">
       <span className="truncate">{threadFooter(node)}</span>
       <span className="flex shrink-0 items-center gap-2">
         {needsYou > 0 ? (

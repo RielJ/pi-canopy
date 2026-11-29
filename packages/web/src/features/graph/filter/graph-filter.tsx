@@ -2,6 +2,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CountBadge } from "@/components/ui/count-badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -61,14 +62,7 @@ export function GraphFilter({
             className="relative size-10 shrink-0 bg-card"
           >
             <SlidersHorizontalIcon />
-            {count === 0 ? null : (
-              <span
-                aria-hidden
-                className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[0.7rem] font-semibold text-primary-foreground tabular-nums"
-              >
-                {count}
-              </span>
-            )}
+            <CountBadge count={count} className="absolute -top-1 -right-1" />
           </Button>
         </PopoverTrigger>
       </ToolbarTooltip>

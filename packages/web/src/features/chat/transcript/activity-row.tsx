@@ -83,15 +83,13 @@ export function ActivityRow({
               {chips.map((chip) => (
                 <li
                   key={chip}
-                  className="max-w-full truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.71875rem] text-muted-foreground"
+                  className="max-w-full truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
                 >
                   {chip}
                 </li>
               ))}
               {rest === 0 ? null : (
-                <li className="px-1 py-0.5 font-mono text-[0.71875rem] text-muted-foreground">
-                  +{rest}
-                </li>
+                <li className="px-1 py-0.5 font-mono text-xs text-muted-foreground">+{rest}</li>
               )}
             </ul>
           )}
