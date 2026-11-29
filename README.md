@@ -28,8 +28,10 @@ Everything runs on one local server built on
 survives a crash or a restart, and every open browser tab sees the same live state. It uses the
 credentials and default model of your existing `pi` CLI login.
 
-pi-canopy is a personal, single-user project. Its design is modelled on teej_dv's Ship studio
-(`.pi/plans/research/reference-app.md`).
+pi-canopy is a personal, single-user project. Its design is modelled on teej_dv's Ship studio.
+
+Try the [live demo](https://canopy.rielj.xyz): the web app with sample data and a mock API. No
+agents run there.
 
 ## What you can do
 

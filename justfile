@@ -38,6 +38,11 @@ mock:
 # Static public demo: the mock app as a build in packages/web/dist-demo. No server.
 demo-build:
     cd packages/web && VITE_MSW=1 pnpm exec vite build --mode demo --outDir dist-demo
+    cp packages/web/demo/vercel.json packages/web/dist-demo/vercel.json
+
+# Build the demo and deploy it to canopy.rielj.xyz (Vercel project pi-canopy-demo).
+demo-deploy: demo-build
+    cd packages/web/dist-demo && vercel link --yes --project pi-canopy-demo && vercel deploy --prod --yes
 
 # folder-size only warns (exit 0).
 # Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
