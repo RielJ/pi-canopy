@@ -216,7 +216,7 @@ function SkillCard({
       ) : null}
 
       <Disclosure label="SKILL.md" defaultOpen={!many}>
-        <div className="max-h-80 overflow-y-auto overscroll-contain rounded-md bg-muted/40 p-3 text-sm">
+        <div className="max-h-80 overflow-y-auto overscroll-contain rounded-md bg-muted/40 p-3">
           <Markdown text={skillMdBody(item.skillMd)} />
         </div>
       </Disclosure>

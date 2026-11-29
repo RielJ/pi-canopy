@@ -212,9 +212,7 @@ function BranchList({
           className="flex min-w-0 flex-col gap-1.5 border-t pt-3 first:border-t-0 first:pt-0"
         >
           <h3 className="text-sm font-semibold text-pretty break-words">{branch.title}</h3>
-          <div className="text-sm">
-            <Markdown text={branch.brief} />
-          </div>
+          <Markdown text={branch.brief} />
           <BranchMeta branch={branch} branches={branches} />
           <BranchSetup branch={branch} branches={branches} threads={threads} />
         </li>

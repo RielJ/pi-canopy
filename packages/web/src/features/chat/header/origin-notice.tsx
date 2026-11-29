@@ -86,7 +86,7 @@ function BranchBrief({ state, parentTitle }: { state: BriefState; parentTitle: s
       </h2>
       {state.kind === "text" ? (
         <div className="mt-1">
-          <Markdown text={state.text} compact />
+          <Markdown text={state.text} />
         </div>
       ) : (
         <p role="status" className="mt-1 flex items-center gap-2 text-muted-foreground">

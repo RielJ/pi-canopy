@@ -522,7 +522,7 @@ function BranchRow({
             Summary
           </summary>
           <div className="mt-1.5 text-foreground/90">
-            <Markdown text={summary} compact />
+            <Markdown text={summary} />
           </div>
         </details>
       )}

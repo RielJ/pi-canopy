@@ -26,7 +26,7 @@ export function NodeMessageRow({ message }: { message: NodeMessage }) {
           Text
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="mt-2 flex flex-col gap-2 border-t pt-2 text-sm text-foreground/90">
+      <CollapsibleContent className="mt-2 flex flex-col gap-2 border-t pt-2 text-foreground/90">
         <Markdown text={message.text} />
         {message.answer === undefined ? null : (
           <div className="border-t pt-2">

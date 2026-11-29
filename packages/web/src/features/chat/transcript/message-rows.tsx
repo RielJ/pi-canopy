@@ -62,7 +62,7 @@ export const UserRow = memo(function UserRow({ message }: { message: UserMessage
       <InlineImages images={userImages(message.content)} label="from you" />
       {text === "" ? null : (
         <div className="max-w-[85%] min-w-0 rounded-2xl bg-secondary px-4 py-2.5 text-secondary-foreground">
-          <Markdown text={text} typed />
+          <Markdown text={text} typed variant="transcript" />
         </div>
       )}
     </div>
@@ -118,8 +118,8 @@ function Thinking({
           )}
         </CollapsibleTrigger>
         {body === "" ? null : (
-          <CollapsibleContent className="pt-0.5 pb-2 text-sm" data-testid="thinking-body">
-            <Markdown text={body} muted />
+          <CollapsibleContent className="pt-0.5 pb-2" data-testid="thinking-body">
+            <Markdown text={body} variant="muted" />
           </CollapsibleContent>
         )}
       </div>
@@ -166,7 +166,12 @@ export function AssistantParts({
       case "text": {
         if (part.text === "") return null;
         const text = (
-          <Markdown key={index} text={part.text} streaming={streaming && index === lastText} />
+          <Markdown
+            key={index}
+            text={part.text}
+            streaming={streaming && index === lastText}
+            variant="transcript"
+          />
         );
         return layout === "steps" ? (
           <Step key={index} icon={<MessageSquareTextIcon />} className="py-1">
@@ -504,7 +509,7 @@ function SynthesisRow({ branches, text }: { branches: readonly SynthesisBranch[]
           })}
         </ul>
       )}
-      <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">
+      <CollapsibleContent className="mt-2 border-t pt-2 text-foreground/90">
         <Markdown text={text} />
       </CollapsibleContent>
     </Collapsible>
@@ -551,7 +556,7 @@ function PulledSummaryRow({
           {via === "question" || via === "answer" || via === "message" ? "Text" : "Summary"}
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="mt-2 border-t pt-2 text-sm text-foreground/90">
+      <CollapsibleContent className="mt-2 border-t pt-2 text-foreground/90">
         <Markdown text={summary} />
       </CollapsibleContent>
     </Collapsible>

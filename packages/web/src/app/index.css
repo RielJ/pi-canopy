@@ -248,19 +248,20 @@
 
 /* Transcript markdown (FR-30), sized and spaced to the reference. Unlayered on purpose: streamdown
    styles its blocks with Tailwind utilities, and unlayered rules win over every layer. */
-.chat-markdown {
+/* Message rows in the transcript: 15px, the reading size. */
+.chat-markdown-transcript {
   font-size: 0.9375rem;
   line-height: 1.7;
+}
+/* Text inside cards, sheets and collapsibles: the card's 14px, so it never outgrows its title. */
+.chat-markdown-card {
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 /* Secondary markdown (thinking): smaller, muted, and its bold no brighter than the text around it. */
 .chat-markdown-muted {
   color: var(--muted-foreground);
   font-size: 0.8125rem;
-  line-height: 1.6;
-}
-/* Model text inside a card (summaries, briefs, asks): the card's 14px, a little tighter. */
-.chat-markdown-compact {
-  font-size: 0.875rem;
   line-height: 1.6;
 }
 .chat-markdown

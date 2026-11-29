@@ -153,28 +153,36 @@ const MODEL_COMPONENTS: Components = {
 };
 
 /**
+ * Where markdown sits, which sets its size. `card` (14px, the default) is for text inside cards,
+ * sheets and collapsibles, so it never outgrows the 14px title above it. `transcript` (15px) is
+ * only for message rows. `muted` (13px, muted colour) is for secondary text such as thinking.
+ */
+export type MarkdownVariant = "card" | "transcript" | "muted";
+
+const VARIANT_CLASS = {
+  card: "chat-markdown-card",
+  transcript: "chat-markdown-transcript",
+  muted: "chat-markdown-muted",
+} as const satisfies Record<MarkdownVariant, string>;
+
+/**
  * Markdown with GFM and Shiki (FR-30). `streaming` repairs unclosed syntax as tokens arrive.
  * `typed` marks text the user typed, where GFM's bare-email autolinks are almost always wrong.
- * `muted` sets it smaller and in the muted colour, for secondary text such as thinking.
- * `compact` sets it at card size (14px), for model text inside cards: summaries, briefs, asks.
  */
 export function Markdown({
   text,
   streaming = false,
   typed = false,
-  muted = false,
-  compact = false,
+  variant = "card",
 }: {
   text: string;
   streaming?: boolean;
   typed?: boolean;
-  muted?: boolean;
-  compact?: boolean;
+  variant?: MarkdownVariant;
 }) {
-  const size = muted ? " chat-markdown-muted" : compact ? " chat-markdown-compact" : "";
   return (
     <Streamdown
-      className={`chat-markdown${size} min-w-0 break-words`}
+      className={`chat-markdown ${VARIANT_CLASS[variant]} min-w-0 break-words`}
       mode={streaming ? "streaming" : "static"}
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}

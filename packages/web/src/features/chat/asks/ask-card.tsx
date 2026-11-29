@@ -47,7 +47,7 @@ export function AskCard({ threadId, ask }: { threadId: string; ask: OpenAskView 
         <span className="min-w-0 wrap-anywhere">Waiting on {ask.toTitle}</span>
       </p>
       <div className="pl-5.5">
-        <Markdown text={ask.question} compact />
+        <Markdown text={ask.question} />
       </div>
       <form
         className="flex min-w-0 flex-col gap-2 pl-5.5"

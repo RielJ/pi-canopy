@@ -19,6 +19,15 @@ const STORE_PATH =
   "node_modules/.pnpm/@earendil-works+pi-durable@1.6.0_@types+node@24.3.0_typescript@5.9.3/dist";
 
 describe("Markdown", () => {
+  it("sets card size unless a transcript row asks for the reading size", () => {
+    const card = render(<Markdown text="brief" />).container.firstElementChild;
+    expect(card).toHaveClass("chat-markdown", "chat-markdown-card");
+    expect(card).not.toHaveClass("chat-markdown-transcript");
+    const row = render(<Markdown text="reply" variant="transcript" />).container.firstElementChild;
+    expect(row).toHaveClass("chat-markdown", "chat-markdown-transcript");
+    expect(row).not.toHaveClass("chat-markdown-card");
+  });
+
   it("renders an empty header cell as a plain cell, so no <th> is empty (axe empty-table-header)", async () => {
     const { container } = render(
       <Markdown text={"| | Router A | Router B |\n|---|---|---|\n| Typed | Yes | No |\n"} />,

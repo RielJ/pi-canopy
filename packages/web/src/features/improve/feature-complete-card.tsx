@@ -98,7 +98,7 @@ export function FeatureCompleteCard({
       <div className="col-start-2 flex flex-col items-start gap-3">
         {/* Long summaries scroll in place, so Confirm stays next to them. */}
         <div className="max-h-48 w-full overflow-y-auto overscroll-contain">
-          <Markdown text={summary} compact />
+          <Markdown text={summary} />
         </div>
         <Button
           type="button"

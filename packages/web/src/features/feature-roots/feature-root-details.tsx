@@ -261,7 +261,7 @@ function HeadLedReady({ summary }: { summary: string | undefined }) {
     <>
       <p className="font-medium">The HEAD marked the feature done.</p>
       <div data-feature-summary dir="auto">
-        <Markdown text={summary} compact />
+        <Markdown text={summary} />
       </div>
     </>
   );
