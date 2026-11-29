@@ -166,6 +166,18 @@ describe("an ask_user call in the transcript (design review finding 2)", () => {
     expect(screen.queryByText("ask_user", { selector: "[data-row-key] button *" })).toBeNull();
   });
 
+  it("renders a free-form question's markdown: inline code and a list", async () => {
+    const asked = "Accept the `run_check` result?\n\n- 8 pass, 0 fail\n- log in `check-logs/1.log`";
+    openThread([userEntry(1, "Build the dialog."), ...askEntries(2, "c1", asked)]);
+    const code = await screen.findByText("run_check", { selector: "[data-role=question] code" });
+    const block = code.closest("[data-role=question]");
+    expect(block).not.toBeNull();
+    if (!(block instanceof HTMLElement)) return;
+    expect(block.querySelectorAll("ul > li")).toHaveLength(2);
+    // No raw markdown left in the text.
+    expect(block).not.toHaveTextContent("`");
+  });
+
   it("keeps an answered question but drops the pointer to the composer", async () => {
     openThread([
       userEntry(1, "Set up the docs site."),

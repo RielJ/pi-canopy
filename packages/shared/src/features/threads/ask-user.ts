@@ -114,7 +114,10 @@ const AskUserInputSchema = z.strictObject({
     .trim()
     .min(1, "The question cannot be empty.")
     .optional()
-    .describe("A single free-text question. Use `questions` instead when the answer is a choice."),
+    .describe(
+      "A single free-text question, in markdown: the question in one sentence first, then short " +
+        "context bullets. Use `questions` instead when the answer is a choice.",
+    ),
   questions: z
     .array(AskUserQuestionSchema)
     .min(1, `Pass 1-${ASK_USER_MAX_QUESTIONS} questions.`)

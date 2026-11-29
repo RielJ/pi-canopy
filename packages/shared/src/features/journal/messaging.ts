@@ -41,7 +41,10 @@ export const AskArgsSchema = z.strictObject({
     "brief: what your task means. code: how something another node built works. product, " +
       "secret, permission: always go to the user.",
   ),
-  question: MessageText.describe("One complete question, with the context the answerer needs."),
+  question: MessageText.describe(
+    "Markdown. First line: the question in one sentence. Then only the context the answerer " +
+      "needs, as a few short bullets; paths, commands and ids in `code`.",
+  ),
   escalate: z
     .boolean()
     .optional()

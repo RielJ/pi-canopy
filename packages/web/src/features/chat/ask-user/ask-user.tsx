@@ -3,7 +3,7 @@
  * (or `ask_user_question`, the same tool; `server/src/features/runs/ask-user.ts`). The transcript
  * draws that call as the question itself, not as a collapsed tool row.
  *
- * A legacy `{ question }` is body text; the newest unanswered one points to the composer. A call
+ * A legacy `{ question }` (also an `ask` routed to the user) is model-written markdown; the newest unanswered one points to the composer. A call
  * with `questions` shows one answer button per option, a note per question, and steps through the
  * questions when there are several (`answer-form.tsx`). The answer goes out as a normal user
  * message (`ask-user-answers.ts` has the format); a message typed in the composer answers every
@@ -18,10 +18,11 @@ import {
 import { CheckIcon } from "lucide-react";
 import { createContext, use, useId, type ReactNode } from "react";
 import type { TranscriptRow } from "../transcript/transcript-model";
+import { Markdown } from "../content/markdown";
 import { userAskOf } from "../node-messages/node-message";
 import { AnswerForm } from "./answer-form";
 import { parseAnswers, type Answer } from "./ask-user-answers";
-import { QuestionCard, QuestionHead, QuestionText } from "./question-parts";
+import { QuestionCard, QuestionHead } from "./question-parts";
 
 /** The open thread's questions: which one waits for an answer, and how each was answered. */
 export type AskUserState = {
@@ -158,7 +159,7 @@ export function AskUserQuestion({ callId, asked }: { callId: string; asked: AskU
   if ("question" in asked) {
     return (
       <QuestionCard labelId={labelId} open={open} title="Question for you">
-        <QuestionText>{asked.question}</QuestionText>
+        <Markdown text={asked.question} />
         {open ? (
           <p className="text-xs text-muted-foreground">Answer in the message box below.</p>
         ) : null}
