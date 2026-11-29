@@ -26,7 +26,7 @@ import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "../feature";
 import {
   CANCELLED_DROP_REASON,
-  ROLL_UP_HINT,
+  rollUpHint,
   ROLL_UP_NOT_SUB_HEAD,
   ROLL_UP_OPEN_CHILDREN,
   rollUpInTx,
@@ -337,6 +337,7 @@ describe("fork groups in a feature root (FR-I9)", () => {
       row.featureOf = "driver";
       row.featureBranch = "canopy/feat-x";
       row.lead = "head";
+      row.handoff = { goal: "Dark mode", acceptanceBar: "AA contrast in both themes." };
       const areaRow = await tx.doc(ThreadDocs, areaThread.id, areaThread.doc);
       areaRow.mode = "discuss";
       areaRow.planId = "plan-area";
@@ -378,7 +379,9 @@ describe("fork groups in a feature root (FR-I9)", () => {
     expect((await call(booted, `/threads/${childId}/complete`, done)).status).toBe(200);
     const settle = await inputsStartingWith(harness, areaConversation, SYNTH);
     expect(settle).toHaveLength(1);
-    expect(settle[0]).toContain(ROLL_UP_HINT);
+    // Tree-roles I11: the root has a handoff doc, so the sub-head checks the acceptance bar.
+    expect(settle[0]).toContain(rollUpHint(true));
+    expect(settle[0]).toContain("your area's acceptance bar");
 
     expect(await rollUp("Area result")).toEqual({ kind: "changed" });
     expect(await rollUp("Area result")).toEqual({ kind: "unchanged" });
@@ -810,7 +813,9 @@ describe("tree workflow K5 and K6: the parent runs only for nodes that need it",
     ).toBe(200);
     const settle = await inputsStartingWith(harness, areaConversation, SYNTH);
     expect(settle).toHaveLength(1);
-    expect(settle[0]).toContain(ROLL_UP_HINT);
+    // Tree-roles I11: no handoff doc on the root, so no acceptance bar to name.
+    expect(settle[0]).toContain(rollUpHint(false));
+    expect(settle[0]).not.toContain("acceptance bar");
     expect(booted.threads.projection().thread(area)?.doc.lifecycle).toBe("active");
   });
 });

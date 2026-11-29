@@ -53,7 +53,13 @@ import {
 } from "../thread-docs";
 import { needsParent } from "./roll-up/needs-parent";
 import { headWake } from "./roll-up/head-wake";
-import { type FinishedNode, treeDoneNote, treeDoneRequestId, treeDoneText } from "./tree-done";
+import {
+  type FinishedNode,
+  type FinishedTree,
+  treeDoneNote,
+  treeDoneRequestId,
+  treeDoneText,
+} from "./tree-done";
 
 /** Request-id prefix of a settled fork group's synthesis input (tree metrics read it). */
 export const SYNTHESIS_REQUEST_PREFIX = "synth:";
@@ -410,7 +416,8 @@ export async function settleInTx(
     withIds: headLed,
     ...(only === undefined ? {} : { only }),
   });
-  const tail = [subHead ? ROLL_UP_HINT : undefined, input.note].filter(
+  const barred = subHead && (await readRow(tx, input.known, parent.rootId))?.handoff !== undefined;
+  const tail = [subHead ? rollUpHint(barred) : undefined, input.note].filter(
     (part) => part !== undefined,
   );
   await input.parent.submit(tx, {
@@ -431,9 +438,16 @@ export function isHeadLedSubHead(row: ThreadDoc, known: Known): boolean {
   return threadRole(row, (id) => known(id)?.doc) === "sub_head";
 }
 
-export const ROLL_UP_HINT =
-  "You lead this area. If these results meet your area's acceptance bar, call roll_up with one " +
-  "summary for your parent. If they do not, say what is missing.";
+/**
+ * A sub-head's next step once its children settle. Tree-roles I11: without a handoff doc on the
+ * root there is no acceptance bar, so the sub-head checks against its brief.
+ */
+export function rollUpHint(barred: boolean): string {
+  return (
+    `You lead this area. If these results meet ${barred ? "your area's acceptance bar" : "your brief"}, ` +
+    "call roll_up with one summary for your parent. If they do not, say what is missing."
+  );
+}
 
 /** The Improve root's HEAD (FR-I1). */
 function isImproveHead(row: ThreadDoc): boolean {
@@ -644,7 +658,7 @@ async function finishedTree(
   tx: Tx,
   deps: LifecycleDeps,
   rootId: string,
-): Promise<FinishedNode[] | undefined> {
+): Promise<FinishedTree | undefined> {
   const root = await readRow(tx, deps.known, rootId);
   if (root === undefined || root.deletedAt !== undefined || !isHeadLed(root)) return undefined;
   const nodes: FinishedNode[] = [];
@@ -654,7 +668,7 @@ async function finishedTree(
     if (!isSettledLifecycle(row.lifecycle)) return undefined;
     nodes.push({ id, row });
   }
-  return nodes.length === 0 ? undefined : nodes;
+  return nodes.length === 0 ? undefined : { nodes, barred: root.handoff !== undefined };
 }
 
 /** The HEAD's own fork group settles with `row`: its synthesis carries the tree-done note. */
@@ -693,7 +707,7 @@ export async function treeDoneInTx(
   const row = await readRow(tx, input.deps.known, input.threadId);
   if (row === undefined || settlesIntoRoot(row)) return false;
   const tree = await finishedTree(tx, input.deps, row.rootId);
-  const last = tree?.find(({ id }) => id === input.threadId);
+  const last = tree?.nodes.find(({ id }) => id === input.threadId);
   if (tree === undefined || last === undefined) return false;
   await input.root.submit(tx, {
     type: "input",

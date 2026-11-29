@@ -324,6 +324,17 @@ describe("feature bar for sub-heads (thread-structure FR-H3)", () => {
       expect(text).not.toContain("Feature goal:");
     }
   });
+
+  it("judges against the brief when a UI-card launch left no handoff doc (tree-roles I11)", () => {
+    const cardRoot = { ...ledRoot, doc: { ...ledRoot.doc, handoff: undefined } };
+    const head = render(cardRoot, []);
+    expect(head).toContain("judge it against its brief");
+    expect(head).toContain("once its results meet your brief");
+    expect(head).not.toContain("acceptance bar;");
+    const barred = render(ledRoot, []);
+    expect(barred).toContain("judge it against the acceptance bar");
+    expect(barred).toContain("once its results meet the acceptance bar");
+  });
 });
 
 describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {

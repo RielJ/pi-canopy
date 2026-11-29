@@ -343,6 +343,9 @@ function escalationLines(
   leads: boolean,
 ): string[] {
   if (!isHeadLed(root.doc)) return [];
+  // Tree-roles I11: a feature launched from a UI card has no handoff doc, so no acceptance bar;
+  // its nodes are judged against their briefs instead.
+  const barred = root.doc.handoff !== undefined;
   const lines: string[] = [];
   if (depth > 0) {
     lines.push(
@@ -369,8 +372,9 @@ function escalationLines(
         `${up} first, quoting the question and naming the child.`,
     );
     lines.push(
-      "When a Build child under you finishes, judge it against the acceptance bar; if it falls " +
-        "short, call reopen_child with a tag and the feedback it needs.",
+      "When a Build child under you finishes, judge it against " +
+        `${barred ? "the acceptance bar" : "its brief"}; if it falls short, call reopen_child ` +
+        "with a tag and the feedback it needs.",
     );
     lines.push(
       "When the plan below you changes, edit it: list_nodes, then remove_node, move_node or " +
@@ -379,8 +383,9 @@ function escalationLines(
   }
   if (depth === 0) {
     lines.push(
-      "You decide when the feature is done: once its results meet the acceptance bar, call " +
-        "mark_feature_done with the feature summary. Merge only when the user asks (merge_feature).",
+      "You decide when the feature is done: once its results meet " +
+        `${barred ? "the acceptance bar" : "your brief"}, call mark_feature_done with the ` +
+        "feature summary. Merge only when the user asks (merge_feature).",
     );
   }
   return lines;

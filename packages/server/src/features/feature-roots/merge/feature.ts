@@ -150,8 +150,8 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
       defineTool({
         name: MARK_FEATURE_DONE_TOOL_NAME,
         description:
-          "HEADs only: mark a HEAD-led feature done once it meets its acceptance bar, with the " +
-          "feature summary. Nothing merges: the user clicks Merge into base or asks you to call " +
+          "HEADs only: mark a HEAD-led feature done once it meets its acceptance bar (its brief " +
+          "when it has none), with the feature summary. Nothing merges: the user clicks Merge into base or asks you to call " +
           "merge_feature, and their feedback starts another round.",
         parameters: toolParameters(MarkFeatureDoneArgsSchema),
         replay: "safe",
