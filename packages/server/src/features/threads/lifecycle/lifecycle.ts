@@ -26,7 +26,6 @@ import { withDigest } from "@/features/journal/digest";
 import {
   type ConversationHandle,
   type ConversationId,
-  configure,
   type SubmissionDraft,
   type SubmissionRecord,
   type ToolRegistration,
@@ -35,6 +34,7 @@ import {
 import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed, threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { applyAgentFor, type DeferredRoleTool } from "@/features/runs/agent-for";
 import {
   type PulledSummaryEntryData,
   ROLL_UP_ENTRY_KIND,
@@ -228,7 +228,10 @@ export async function startCompletionInTx(
   }
   delete completions.failed?.[input.threadId];
   completions.active[input.threadId] = input.requestId;
-  await configure(tx, input.branch.id, { modelTools: { add: [input.deps.writeSummaryTool] } });
+  await applyAgentFor(tx, input.branch.id, {
+    role: threadRole(row, (id) => input.deps.known(id)?.doc),
+    offer: ["write_summary"],
+  });
   const children = await childStatesLine(tx, input.deps.known, input.branch.id);
   const prompt = completionPrompt(input.deps.known, row);
   await input.branch.submit(tx, {
@@ -263,14 +266,27 @@ async function childStatesLine(tx: Tx, known: Known, conversation: ConversationI
 }
 
 /** End a completion turn of `thread` in this commit, if one is in progress, and clear a failed one. */
-async function endCompletion(tx: Tx, thread: KnownThread): Promise<void> {
+async function endCompletion(tx: Tx, known: Known, thread: KnownThread): Promise<void> {
   const completions = await tx.doc(Completions);
   if (completions.failed !== undefined && thread.id in completions.failed) {
     delete completions.failed[thread.id];
   }
   if (!(thread.id in completions.active)) return;
   delete completions.active[thread.id];
-  await configure(tx, thread.conversationId, { modelTools: null });
+  await retractDeferred(tx, known, thread, ["write_summary"]);
+}
+
+/** Tree-roles FR-T4: withdraw deferred tools through `agentFor`, keeping the role's selection. */
+async function retractDeferred(
+  tx: Tx,
+  known: Known,
+  thread: KnownThread,
+  retract: readonly DeferredRoleTool[] | "all",
+): Promise<void> {
+  await applyAgentFor(tx, thread.conversationId, {
+    role: threadRole(thread.doc, (id) => known(id)?.doc),
+    retract,
+  });
 }
 
 export const NO_SUMMARY_ERROR = "The completion turn ended without calling write_summary.";
@@ -305,7 +321,7 @@ export function completionFailure(submission: SubmissionRecord | undefined): str
  */
 export async function failCompletionInTx(
   tx: Tx,
-  input: { readonly thread: KnownThread; readonly requestId: string },
+  input: { readonly thread: KnownThread; readonly requestId: string; readonly known: Known },
 ): Promise<LifecycleOutcome> {
   const { thread, requestId } = input;
   const completions = await tx.doc(Completions);
@@ -316,7 +332,7 @@ export async function failCompletionInTx(
   const failure: CompletionFailureDoc = { requestId, error };
   if (completions.failed === undefined) completions.failed = { [thread.id]: failure };
   else completions.failed[thread.id] = failure;
-  await configure(tx, thread.conversationId, { modelTools: null });
+  await retractDeferred(tx, input.known, thread, ["write_summary"]);
   return { kind: "changed" };
 }
 
@@ -385,7 +401,10 @@ export async function settleInTx(
     return true;
   }
   if (subHead && input.rollUpTool !== undefined) {
-    await configure(tx, input.parent.id, { modelTools: { add: [input.rollUpTool] } });
+    await applyAgentFor(tx, input.parent.id, {
+      role: threadRole(parent, (id) => input.known(id)?.doc),
+      offer: ["roll_up"],
+    });
   }
   const synthesis = synthesisText(group, rowOf, new Set(parent?.pulledFrom ?? []), {
     withIds: headLed,
@@ -732,7 +751,7 @@ export async function completeInTx(
       now: input.deps.now,
     });
   }
-  await endCompletion(tx, thread);
+  await endCompletion(tx, input.deps.known, thread);
   await settleAfter(tx, input, row);
   return { kind: "changed" };
 }
@@ -776,8 +795,8 @@ export async function rollUpInTx(
     event: "completed",
     now: input.deps.now,
   });
-  await endCompletion(tx, thread);
-  await configure(tx, thread.conversationId, { modelTools: null });
+  await endCompletion(tx, input.deps.known, thread);
+  await retractDeferred(tx, input.deps.known, thread, "all");
   if (await settleAfter(tx, input, row)) return { kind: "changed" };
   // K7: a roll-up to the HEAD waits for the tree-done input, which lists it.
   if (row.parentId === row.rootId && headWake("roll_up") === "queue") return { kind: "changed" };
@@ -825,7 +844,7 @@ export async function dropInTx(
     event: "dropped",
     now: input.deps.now,
   });
-  await endCompletion(tx, thread);
+  await endCompletion(tx, input.deps.known, thread);
   await settleAfter(tx, input, row);
   return { kind: "changed" };
 }
@@ -903,7 +922,7 @@ export async function cancelGroupInTx(
       event: "dropped",
       now: Date.now(),
     });
-    await endCompletion(tx, thread);
+    await endCompletion(tx, input.known, thread);
   }
   group.state = "cancelled";
   const splitWriterId = await stopSplit(tx, { parentThreadId: input.parentThreadId, group });
@@ -959,7 +978,7 @@ export async function removeSubtreeInTx(
       event: "dropped",
       now: input.deps.now,
     });
-    await endCompletion(tx, thread);
+    await endCompletion(tx, input.deps.known, thread);
     dropped.push(id);
   }
   await settleAfter(tx, input, target);

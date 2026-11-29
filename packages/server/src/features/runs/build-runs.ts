@@ -63,6 +63,8 @@
  *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
+import { applyAgentFor } from "./agent-for";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
 import { integrationPath } from "@/features/feature-roots/merge/feature-git";
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
@@ -241,7 +243,6 @@ export function createBuildRuns({
   messages,
   dataDir,
   buildExtension,
-  discussExtension,
   limits,
   projectOf,
   activeRuns,
@@ -258,8 +259,6 @@ export function createBuildRuns({
   messages: MessageService;
   dataDir: string;
   buildExtension: Extension;
-  /** The extension the build extension replaces (`canopy`, the discuss tools). */
-  discussExtension: Extension;
   /** Slot limits, read at every pump (FR-Q1, FR-Q2). Default: cap 2, no project limits. */
   limits?: () => BuildLimits;
   /** The project of a thread, for its project limit. Default: none, so every build shares one bucket. */
@@ -558,7 +557,6 @@ export function createBuildRuns({
       (await messages.agentChange(item.threadId, conversation)) ?? {};
     const settings: AgentChange = {
       ...runSettings,
-      extensions: { add: [buildExtension], remove: [discussExtension] },
       cwd: ready.path,
       maxTurns: null,
     };
@@ -576,6 +574,11 @@ export function createBuildRuns({
       if (item.offQueue === true) row.build.offQueue = true;
       else delete row.build.offQueue;
       await configure(tx, conversation.id, settings);
+      // Tree-roles FR-T3: the role's extensions plus Build tools, in one write.
+      await applyAgentFor(tx, conversation.id, {
+        role: threadRole(row, (id) => projection.thread(id)?.doc),
+        run: "build",
+      });
       await conversation.submit(
         tx,
         content === undefined
@@ -903,10 +906,10 @@ export function createBuildRuns({
       return {
         kind: "ok",
         within: async (tx, target) => {
-          await configure(tx, target.id, {
-            extensions: null,
-            cwd: null,
-            maxTurns: DISCUSS_TURNS_AFTER_BUILD,
+          await configure(tx, target.id, { cwd: null, maxTurns: DISCUSS_TURNS_AFTER_BUILD });
+          await applyAgentFor(tx, target.id, {
+            role: threadRole(thread.doc, (id) => projection.thread(id)?.doc),
+            run: "discuss",
           });
         },
       };

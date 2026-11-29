@@ -10,13 +10,15 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import { pino } from "pino";
 import { expect, vi } from "vitest";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
 import { type CanopyServer, createServer } from "@/app/create-server";
 import { composeFeatures } from "@/app/run-server";
 import { EMPTY_AUTH_CONTEXT, pair, writeJson } from "@/app/testing";
-import { harnessThreadWriter } from "@/features/threads/thread-writes";
+import { applyAgentFor } from "@/features/runs/agent-for";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import { createTestProject } from "@/features/projects/testing/create-test-project";
 import { callApi } from "@/features/runs/testing/runs-server";
 import type { ScriptedProvider } from "@/lib/durable/testing/scripted-provider";
@@ -137,11 +139,24 @@ export async function addBranch(
   return CreatedThreadResponseSchema.parse(res.json).threadId;
 }
 
-/** Changes the thread's `canopy.threads` row in one commit. */
-export function writeThread(
+/**
+ * Changes the thread's `canopy.threads` row in one commit, and re-derives its role's tools in that
+ * commit, as every production write of a role field does (tree-roles FR-T3). A fixture that turns a
+ * root into a feature HEAD gets the HEAD's tools.
+ */
+export async function writeThread(
   booted: ComposedServer,
   threadId: string,
   patch: (row: ThreadDoc) => void,
 ): Promise<void> {
-  return harnessThreadWriter(booted.server.harness, booted.threads.projection())(threadId, patch);
+  const projection = booted.threads.projection();
+  const thread = projection.thread(threadId);
+  if (thread === undefined) return;
+  await booted.server.harness.commit(async (tx) => {
+    const row = await tx.doc(ThreadDocs, threadId, thread.doc);
+    patch(row);
+    await applyAgentFor(tx, thread.conversationId, {
+      role: threadRole(row, (id) => (id === threadId ? row : projection.thread(id)?.doc)),
+    });
+  }, BACKGROUND_CONTEXT);
 }

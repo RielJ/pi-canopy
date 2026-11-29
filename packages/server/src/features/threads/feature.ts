@@ -60,6 +60,7 @@ import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { ThreadDocs } from "./thread-docs";
+import { TREE_LEAD_EXTENSION } from "@/features/runs/agent-for";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
 import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
@@ -210,14 +211,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [
-              writeSummaryTool,
-              rollUpTool,
-              reopenChildTool,
-              ...treeEditTools,
-              proposeThreadsTool,
-              suggestTagsTool,
-            ],
+            tools: [writeSummaryTool, proposeThreadsTool, suggestTagsTool],
+          }),
+          // Tree-roles FR-T1: only HEADs and sub-heads select it (`agentFor`).
+          defineExtension({
+            name: TREE_LEAD_EXTENSION,
+            tools: [rollUpTool, reopenChildTool, ...treeEditTools],
             hooks: [treeEditGate],
           }),
         ],

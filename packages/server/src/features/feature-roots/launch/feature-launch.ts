@@ -13,6 +13,8 @@
  * driver's own `launch_plan` tool call, and `write_summary` on a driver completes it (W6). A
  * model-written brief therefore has to come in as a `launch_plan` argument (F3).
  */
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
@@ -205,6 +207,9 @@ export function createFeatureLauncher({
                 }),
           };
           await tx.doc(ThreadDocs, rootId, row);
+          await applyAgentFor(tx, conversationId, {
+            role: threadRole(row, (id) => (id === rootId ? row : projection.thread(id)?.doc)),
+          });
           await tx.doc(RootRequests, featureRootRequestId(plan.id), { threadId: rootId });
           await tx.appendEntry(conversationId, {
             kind: FEATURE_BRIEF_ENTRY,

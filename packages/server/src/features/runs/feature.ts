@@ -135,8 +135,8 @@ import {
   slotHoldingRuns,
 } from "./messaging/node-messaging";
 import type { RunAllowlist } from "./tools/argv-policy";
+import { CANOPY_EXTENSION } from "./agent-for";
 
-export const CANOPY_EXTENSION = "canopy";
 /** C5b: the only extension a Done node's reply fork selects. */
 const REPLY_EXTENSION = "canopy-reply";
 
@@ -730,7 +730,6 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         messages,
         dataDir,
         buildExtension: extensionsFor.build,
-        discussExtension: extensionsFor.canopy,
         limits:
           options.buildLimits ??
           (() => ({
@@ -821,7 +820,6 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         projection,
         ...(options.integration === undefined ? {} : { integration: options.integration }),
         buildExtension: extensionsFor.build,
-        discussExtension: extensionsFor.canopy,
         isRunActive: (threadId) => runTracker.runtime(threadId).run === "active",
         log,
         context,

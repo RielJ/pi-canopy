@@ -48,8 +48,7 @@ import {
   type FeatureMerge,
   type FeatureMergeFailure,
 } from "./feature-merge";
-
-export const FEATURE_MERGE_EXTENSION = "canopy-feature-merge";
+import { FEATURE_HEAD_EXTENSION } from "@/features/runs/agent-for";
 
 function failureResponse(failure: FeatureMergeFailure): Response {
   if (failure.kind === "not_found")
@@ -106,7 +105,7 @@ function gatedTool(name: string, args: unknown): "merge" | "cleanup" | undefined
 export function createFeatureMergeExtension(service: () => FeatureMerge): Extension {
   const text = (value: string) => [{ type: "text" as const, text: value }];
   return defineExtension({
-    name: FEATURE_MERGE_EXTENSION,
+    name: FEATURE_HEAD_EXTENSION,
     hooks: [
       // Tree-roles FR-T8: a merge or a cleanup that would run parks an approval card at the end
       // of the output; one the tree's state refuses gets no card.

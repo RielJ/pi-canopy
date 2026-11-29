@@ -16,10 +16,10 @@ import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";
+import { DRIVER_EXTENSION } from "@/features/runs/agent-for";
 
 /** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
 export const DRIVER_SECTION_KEY = "feature_driver";
-export const DRIVER_EXTENSION = "canopy-improve-driver";
 
 /**
  * The driver's instructions. Field rules (what a brief holds, `owns`, `parent` nesting, the

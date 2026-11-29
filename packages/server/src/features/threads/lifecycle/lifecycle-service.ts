@@ -454,7 +454,7 @@ export function createLifecycleService({
     async failCompletion({ threadId, requestId }) {
       const thread = projection.thread(threadId);
       if (thread === undefined) return NO_THREAD;
-      return harness.commit((tx) => failCompletionInTx(tx, { thread, requestId }), context);
+      return harness.commit((tx) => failCompletionInTx(tx, { thread, requestId, known }), context);
     },
 
     async rollUp({ threadId, summary, api }) {

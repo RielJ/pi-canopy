@@ -11,6 +11,8 @@
  * - Update changes the title, the dependencies of a draft, or the brief. A draft starts from the new
  *   brief; a started node gets it as its next message.
  */
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import type {
   SubmissionDraft,
@@ -249,6 +251,13 @@ export function createTreeEdits({
         row.parentId = to.id;
         row.forkGroupId = group.id;
         row.dependsOn = [...dependsOn];
+        // Tree-roles FR-T3: a move can make the node and its subtree sub-heads or helpers.
+        const moved = (id: string) => (id === node.id ? row : projection.thread(id)?.doc);
+        for (const each of [node, ...descendantsOf(projection, node.id)]) {
+          const doc = moved(each.id);
+          if (doc === undefined) continue;
+          await applyAgentFor(tx, each.conversationId, { role: threadRole(doc, moved) });
+        }
         if (fromHandle !== undefined && oldGroupId !== null) {
           // The node was the old group's last open branch: the group settles as a drop would.
           await settleInTx(tx, {

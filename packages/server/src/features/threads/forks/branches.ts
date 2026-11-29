@@ -19,9 +19,12 @@
  *   the parent's root (FR-11, `checkDependsOn`); the dialog offers siblings only. A new branch has
  *   no descendants and nothing depends on it yet, so it cannot close a cycle.
  */
+import { type RoleLookup, threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type Conversation,
+  type ConversationId,
   type EntryId,
   type Harness,
   ProviderDoc,
@@ -195,6 +198,9 @@ export async function writeBranch(
   input: {
     parent: ProjectedThread;
     branchId: string;
+    conversationId: ConversationId;
+    /** The tree's other rows, for the new branch's role (tree-roles FR-T3). */
+    lookup: RoleLookup;
     latestEntryId: EntryId;
     now: number;
     /** Joins no fork group: the row gets `forkGroupId: null` and the parent's forks doc is untouched. */
@@ -203,7 +209,7 @@ export async function writeBranch(
   },
 ): Promise<string | null> {
   if (input.standalone === true) {
-    await tx.doc(ThreadDocs, input.branchId, input.row(null));
+    await writeRow(tx, input, input.row(null));
     return null;
   }
   const forks = await tx.doc(ForksDocs, input.parent.conversationId);
@@ -213,8 +219,25 @@ export async function writeBranch(
     latestEntryId: String(input.latestEntryId),
     now: input.now,
   });
-  await tx.doc(ThreadDocs, input.branchId, input.row(group.id));
+  await writeRow(tx, input, input.row(group.id));
   return group.id;
+}
+
+/**
+ * The branch row and its role's agent selection, in one commit: a fork copies its parent's agent
+ * state, so without this a fork of a HEAD or driver would keep their tools (tree-roles FR-T10).
+ */
+async function writeRow(
+  tx: Tx,
+  input: { branchId: string; conversationId: ConversationId; lookup: RoleLookup },
+  row: StoredThreadDoc,
+): Promise<void> {
+  await tx.doc(ThreadDocs, input.branchId, row);
+  await applyAgentFor(tx, input.conversationId, {
+    role: threadRole(row, (id) => (id === input.branchId ? row : input.lookup(id))),
+    run: "discuss",
+    retract: "all",
+  });
 }
 
 /** Thrown inside `addBranch`'s create commit to roll it back when its split has stopped. */
@@ -284,6 +307,8 @@ export function createBranchService({
         init: async (tx, conversationId) => {
           const branchId = String(conversationId);
           await writeBranch(tx, {
+            conversationId,
+            lookup: (id) => projection.thread(id)?.doc,
             parent: parent.thread,
             branchId,
             latestEntryId: parent.latestEntryId,
@@ -329,6 +354,8 @@ export function createBranchService({
         init: async (tx, conversationId) => {
           const branchId = String(conversationId);
           await writeBranch(tx, {
+            conversationId,
+            lookup: (id) => projection.thread(id)?.doc,
             parent: parent.thread,
             branchId,
             latestEntryId: parent.latestEntryId,
@@ -396,6 +423,8 @@ export function createBranchService({
             if (!splitStillRuns(forks, split)) throw new SplitStopped();
           }
           await writeBranch(tx, {
+            conversationId,
+            lookup: (id) => projection.thread(id)?.doc,
             parent: parent.thread,
             branchId,
             latestEntryId: parent.latestEntryId,

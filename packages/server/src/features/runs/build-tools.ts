@@ -60,8 +60,7 @@ import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 import { createOwnsGuard, type NodeOwns } from "./owns-guard";
-
-export const BUILD_EXTENSION = "canopy-build";
+import { BUILD_EXTENSION } from "./agent-for";
 
 /**
  * The worktree and base branch of the thread behind `conversationId`, read from committed docs.

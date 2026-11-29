@@ -13,6 +13,8 @@
  *   they were before the run.
  * - Idempotent by request id (`canopy.agentResolveRequests`): a retried request starts nothing.
  */
+import { applyAgentFor } from "./agent-for";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -110,7 +112,6 @@ export function createAgentResolve(options: {
   /** Absent (no feature merge wired): no node has an integration conflict. */
   readonly integration?: () => AgentResolveIntegration;
   readonly buildExtension: Extension;
-  readonly discussExtension: Extension;
   readonly isRunActive: (threadId: string) => boolean;
   readonly log: Pick<Logger, "info" | "warn" | "error">;
   readonly context: Context;
@@ -129,12 +130,14 @@ export function createAgentResolve(options: {
     await harness.commit(async (tx) => {
       await tx.retireDoc(AgentResolves, threadId);
       if (conversationId === undefined) return;
-      await configure(tx, conversationId, {
-        cwd: marker.restore.cwd,
-        extensions: marker.restore.build
-          ? { add: [options.buildExtension], remove: [options.discussExtension] }
-          : null,
-      });
+      await configure(tx, conversationId, { cwd: marker.restore.cwd });
+      const row = projection.thread(threadId)?.doc;
+      if (row !== undefined) {
+        await applyAgentFor(tx, conversationId, {
+          role: threadRole(row, (id) => projection.thread(id)?.doc),
+          run: marker.restore.build ? "build" : "discuss",
+        });
+      }
     }, context);
   }
 
@@ -173,7 +176,6 @@ export function createAgentResolve(options: {
         },
       };
       const settings: AgentChange = {
-        extensions: { add: [options.buildExtension], remove: [options.discussExtension] },
         cwd: conflict.path,
         maxTurns: AGENT_RESOLVE_MAX_TURNS,
       };
@@ -187,6 +189,13 @@ export function createAgentResolve(options: {
         await tx.doc(AgentResolveRequests, requestId, { threadId: nodeId });
         await tx.doc(AgentResolves, nodeId, marker);
         await configure(tx, conversation.id, settings);
+        const row = projection.thread(nodeId)?.doc;
+        if (row !== undefined) {
+          await applyAgentFor(tx, conversation.id, {
+            role: threadRole(row, (id) => projection.thread(id)?.doc),
+            run: "build",
+          });
+        }
         await conversation.submit(tx, { type: "input", content, requestId });
       }, context);
       log.info({ threadId: nodeId, path: conflict.path }, "agent resolve started");

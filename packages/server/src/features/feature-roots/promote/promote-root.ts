@@ -12,6 +12,7 @@
  * triggers racing promote once. A root without a repository is never promoted (FR-R4). Promotions
  * of one repository run one at a time, so two roots with one title never take one branch name.
  */
+import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -109,6 +110,11 @@ export function createRootPromoter({
         row.featureBase = base;
         row.budget = budget;
         row.repo = check.repo;
+        const conversationId = projection.thread(rootId)?.conversationId;
+        if (conversationId !== undefined) {
+          // Tree-roles FR-T3: the root's tools become the HEAD's in the same commit.
+          await applyAgentFor(tx, conversationId, { role: threadRole(row, lookup) });
+        }
         promoted = true;
       }, context);
       return promoted ? { kind: "promoted", featureBranch } : { kind: "unchanged" };

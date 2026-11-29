@@ -26,7 +26,7 @@ import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
 import { STOP_NUDGE_TEXT } from "@/features/threads/lifecycle/stop-nudge";
 import { Completions, ThreadDocs } from "@/features/threads/thread-docs";
 import { integrationPath } from "@/features/feature-roots/merge/feature-git";
-import { BUILD_EXTENSION } from "./build-tools";
+import { BUILD_EXTENSION } from "./agent-for";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
