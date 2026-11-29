@@ -52,6 +52,8 @@ export async function bootComposed({
   const { features, ...composed } = composeFeatures({
     homeDir: join(dir, "home"),
     modelTitles: false,
+    // Checks start at once: a full test run loads the machine past its cores (K5 load wait).
+    checkLoadAverage: () => 0,
   });
   const server = await createServer({
     paths,

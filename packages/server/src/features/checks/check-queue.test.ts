@@ -38,7 +38,11 @@ async function worktrees(...names: string[]): Promise<void> {
 describe("createCheckQueue", { timeout: 20_000 }, () => {
   it("passes, fails, keeps the first lines and writes the full log", async () => {
     await worktrees("a", "b");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 2 });
+    const queue = createCheckQueue({
+      logDir: join(dir, "logs"),
+      concurrency: 2,
+      loadAverage: () => 0,
+    });
     const many = `for (let i = 0; i < ${HEAD_LINES + 5}; i++) console.log("line " + i)`;
     const [pass, fail] = await Promise.all([
       queue.run(job("a", many)),
@@ -54,7 +58,11 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("runs jobs of one priority in submit order under the cap", async () => {
     await worktrees("a", "b", "c");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 1 });
+    const queue = createCheckQueue({
+      logDir: join(dir, "logs"),
+      concurrency: 1,
+      loadAverage: () => 0,
+    });
     const started: string[] = [];
     const runs = ["a", "b", "c"].map((name) =>
       queue.run(job(name, "setTimeout(() => {}, 30)", { onStart: () => started.push(name) })),
@@ -66,7 +74,11 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("starts gates before reruns that were queued earlier", async () => {
     await worktrees("busy", "rerun", "gate");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 1 });
+    const queue = createCheckQueue({
+      logDir: join(dir, "logs"),
+      concurrency: 1,
+      loadAverage: () => 0,
+    });
     const started: string[] = [];
     const record = (name: string) => () => started.push(name);
     const busy = queue.run(job("busy", "setTimeout(() => {}, 50)", { onStart: record("busy") }));
@@ -80,7 +92,11 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("runs one job per worktree at a time", async () => {
     await worktrees("shared");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 4 });
+    const queue = createCheckQueue({
+      logDir: join(dir, "logs"),
+      concurrency: 4,
+      loadAverage: () => 0,
+    });
     const marker = join(dir, "shared", "marker");
     // Each job fails if the marker exists (another job is inside), then creates and removes it.
     const script = `const fs = require("fs");
@@ -93,14 +109,18 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("times out a command and reports it as a failure", async () => {
     await worktrees("a");
-    const queue = createCheckQueue({ logDir: join(dir, "logs") });
+    const queue = createCheckQueue({ logDir: join(dir, "logs"), loadAverage: () => 0 });
     const result = await queue.run(job("a", "setInterval(() => {}, 1000)", { timeoutSeconds: 1 }));
     expect(result).toMatchObject({ outcome: "fail", timedOut: true, exitCode: null });
   });
 
   it("classifies a missing program and a missing module as env", async () => {
     await worktrees("a", "b");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), concurrency: 2 });
+    const queue = createCheckQueue({
+      logDir: join(dir, "logs"),
+      concurrency: 2,
+      loadAverage: () => 0,
+    });
     const [missingProgram, missingModule] = await Promise.all([
       queue.run({ argv: ["pi-canopy-no-such-program"], cwd: join(dir, "a"), priority: "gate" }),
       queue.run(job("b", "require('pi-canopy-no-such-module')")),
@@ -111,7 +131,7 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("classifies pnpm refusing a symlinked node_modules as env", async () => {
     await worktrees("a");
-    const queue = createCheckQueue({ logDir: join(dir, "logs") });
+    const queue = createCheckQueue({ logDir: join(dir, "logs"), loadAverage: () => 0 });
     // pnpm's real output in a scratch worktree whose node_modules was a symlink (thread 850).
     const refusal = queue.run(
       job("a", "console.error('Error: ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH'); process.exit(1)"),
