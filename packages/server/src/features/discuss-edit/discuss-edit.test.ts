@@ -13,6 +13,7 @@ import {
   CanopyNoticeDataSchema,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import {
   addBranch,
@@ -20,6 +21,7 @@ import {
   bootComposed,
   type ComposedServer,
   createRoot,
+  nextRequestId,
   threadOf,
   waitIdle,
 } from "@/features/threads/views/testing/composed-server";
@@ -65,7 +67,9 @@ async function turn(content: string, threadId = rootId): Promise<void> {
 }
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd }).toString().trim();
+  execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
+    .toString()
+    .trim();
 
 async function noticeTexts(threadId: string): Promise<string[]> {
   const conversation = await booted.server.harness.conversation(
@@ -103,6 +107,22 @@ describe("Discuss edits on a plain root", () => {
     if (last === undefined || provider.requests.length <= start) throw new Error("no request");
     const results = toolResultTexts(last);
     expect(results.at(-1)).toContain("hello from discuss");
+  }, 60_000);
+
+  it("keeps no turn cap on later Discuss sends once the node edits (FR-DE3)", async () => {
+    provider.enqueue(answer("ok"));
+    const sent = await callApi(booted, "POST", `/threads/${rootId}/messages`, {
+      requestId: nextRequestId(),
+      text: "anything else?",
+      mode: "discuss",
+    });
+    expect(sent.status).toBe(202);
+    await waitIdle(booted, provider, rootId);
+    const conversation = await booted.server.harness.conversation(
+      threadOf(booted, rootId).conversationId,
+      ctx,
+    );
+    expect((await conversation?.agent(ctx))?.maxTurns).toBeUndefined();
   }, 60_000);
 
   it("runs bash in the edit worktree and blocks git push", async () => {

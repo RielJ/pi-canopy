@@ -211,7 +211,9 @@ export function createMessageService({
       const instructions = effective.extraInstructions ?? undefined;
       if (stored.instructions !== instructions) change.instructions = instructions ?? null;
     }
-    if (stored.maxTurns === undefined && defaults.maxTurns != null) {
+    // Tree-roles FR-DE3: a node with an edit worktree has no turn cap.
+    const edits = projection.thread(threadId)?.doc.discussEdit !== undefined;
+    if (stored.maxTurns === undefined && defaults.maxTurns != null && !edits) {
       change.maxTurns = defaults.maxTurns;
     }
     return Object.keys(change).length === 0 ? undefined : change;
