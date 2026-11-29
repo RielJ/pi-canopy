@@ -92,7 +92,7 @@ export function FeatureCompleteCard({
       )}
     >
       <FlagIcon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
-      <h2 id={titleId} className="font-medium">
+      <h2 id={titleId} className="text-sm font-semibold">
         Feature ready to confirm
       </h2>
       <div className="col-start-2 flex flex-col items-start gap-3">

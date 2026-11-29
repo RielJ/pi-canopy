@@ -84,7 +84,7 @@ function PlanFrame({
       className="my-3 flex scroll-mt-24 flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground"
     >
       {/* h2 under the thread's h1; branch titles are h3 (axe heading-order). */}
-      <h2 className="flex items-center gap-2 text-sm font-medium">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
         <ListTreeIcon aria-hidden className="size-4 text-muted-foreground" />
         {heading}
       </h2>
@@ -211,7 +211,7 @@ function BranchList({
           key={branch.key}
           className="flex min-w-0 flex-col gap-1.5 border-t pt-3 first:border-t-0 first:pt-0"
         >
-          <h3 className="text-sm font-semibold text-pretty break-words">{branch.title}</h3>
+          <h3 className="text-sm font-medium text-pretty break-words">{branch.title}</h3>
           <Markdown text={branch.brief} />
           <BranchMeta branch={branch} branches={branches} />
           <BranchSetup branch={branch} branches={branches} threads={threads} />
