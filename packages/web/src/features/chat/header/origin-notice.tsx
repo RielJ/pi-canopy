@@ -81,7 +81,7 @@ function BranchBrief({ state, parentTitle }: { state: BriefState; parentTitle: s
       aria-labelledby={headingId}
       className="mt-3 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm"
     >
-      <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
+      <h2 id={headingId} className="section-label">
         Brief
       </h2>
       {state.kind === "text" ? (

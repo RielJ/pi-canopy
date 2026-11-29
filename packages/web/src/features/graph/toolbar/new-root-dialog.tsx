@@ -157,7 +157,7 @@ function NewRootForm({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span id={kindLabelId} className="text-xs font-medium text-muted-foreground">
+        <span id={kindLabelId} className="section-label">
           Task type
         </span>
         <ToggleGroup

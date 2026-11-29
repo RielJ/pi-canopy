@@ -402,7 +402,7 @@ function SideQuestForm({
 
 function SectionLabel({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <span id={id} className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+    <span id={id} className="section-label">
       {children}
     </span>
   );

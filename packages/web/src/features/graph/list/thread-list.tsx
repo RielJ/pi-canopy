@@ -166,7 +166,7 @@ export function ThreadList({
                 ) : null}
                 <span aria-hidden className="flex min-w-0 items-start gap-2">
                   {/* Fixed width, so HEAD, THREAD and DRAFT rows start their titles in line. */}
-                  <span className="w-14 shrink-0 truncate pt-0.5 text-xs leading-4 font-semibold tracking-wide text-muted-foreground">
+                  <span className="w-14 shrink-0 truncate pt-0.5 text-xs leading-4 font-medium tracking-wide text-muted-foreground">
                     {node.label}
                   </span>
                   {/* Two lines, as on the canvas; `dir="auto"` clamps a right-to-left title

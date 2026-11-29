@@ -81,6 +81,12 @@
   --color-code: var(--code);
 }
 
+/* Type roles. Use these instead of restating the classes, so one role looks the same everywhere. */
+/* A small muted label over a group of rows or fields ("Threads", "Blocked by", "Run settings"). */
+@utility section-label {
+  @apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
+}
+
 /* The sticky app header's height: its 3.5rem bar, plus the 2rem demo banner in the public demo. */
 :root {
   --app-header-h: 3.5rem;

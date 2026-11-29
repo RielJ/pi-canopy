@@ -26,10 +26,7 @@ export function QuestionCard({
       className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/40 px-3.5 py-3 data-open:border-primary/50"
     >
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <p
-          id={labelId}
-          className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-        >
+        <p id={labelId} className="section-label flex items-center gap-1.5">
           <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0" />
           {title}
         </p>

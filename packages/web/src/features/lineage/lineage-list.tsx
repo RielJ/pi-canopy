@@ -96,10 +96,7 @@ function Group({
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-1">
-      <h3
-        id={id}
-        className="flex items-baseline justify-between gap-2 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-      >
+      <h3 id={id} className="section-label flex items-baseline justify-between gap-2 px-2">
         {title}{" "}
         {count === undefined ? null : (
           <span className="font-mono tracking-normal normal-case tabular-nums">

@@ -146,7 +146,7 @@ function TaskSheetBody({
         <TaskLinks title="Blocks" tasks={blocks} onOpenTask={onOpenTask} />
         {task.takenBy === null && past.length === 0 ? null : (
           <section className="flex flex-col gap-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">Threads</h3>
+            <h3 className="section-label">Threads</h3>
             <ul className="flex flex-col gap-1 text-sm">
               {task.takenBy === null ? null : (
                 <li>
@@ -244,7 +244,7 @@ function TaskLinks({
   if (tasks.length === 0) return null;
   return (
     <section className="flex flex-col gap-1.5">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="section-label">{title}</h3>
       <ul aria-label={title} className="flex flex-col gap-0.5">
         {tasks.map((t) => {
           const Icon = KIND_ICONS[t.kind];
