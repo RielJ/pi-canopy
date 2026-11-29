@@ -547,11 +547,16 @@ export async function reopenInTx(
   return { kind: "changed" };
 }
 
-/** FR-R3: each live Done waiter of the reopened `blockerId` waits for its fix. */
-/** The fields a fresh branch takes from the waiter it replaces (FR-R4, §11 Q3). */
+/**
+ * The fields a fresh branch takes from the waiter it replaces (FR-R4, §11 Q3), tree-roles FR-SH2:
+ * what a launch stamped, so the fresh branch runs as the waiter did. `settings`
+ * carries its build execution. Not `chain`: the chain's shared worktree holds the commits that
+ * conflicted, so the fresh branch builds outside it.
+ */
 const ReplacedFieldsSchema = ThreadDocSchema.pick({
   skills: true,
   extensions: true,
+  modelTier: true,
   askUser: true,
   settings: true,
   autoStart: true,
@@ -583,9 +588,9 @@ export async function replaceInTx(
     return { kind: "conflict", message: "Only a Done waiter is replaced" };
   }
   // A plain copy: `structuredClone` cannot copy the transaction's doc proxies.
-  const { skills, extensions, askUser, settings, autoStart } = old;
+  const { skills, extensions, modelTier, askUser, settings, autoStart } = old;
   const copied = ReplacedFieldsSchema.parse(
-    JSON.parse(JSON.stringify({ skills, extensions, askUser, settings, autoStart })),
+    JSON.parse(JSON.stringify({ skills, extensions, modelTier, askUser, settings, autoStart })),
   );
   Object.assign(fresh, copied);
   fresh.replaces = input.oldId;
@@ -605,6 +610,7 @@ export async function replaceInTx(
   return { kind: "changed" };
 }
 
+/** FR-R3: each live Done waiter of the reopened `blockerId` waits for its fix. */
 async function markWaitersInTx(
   tx: Tx,
   known: Known,

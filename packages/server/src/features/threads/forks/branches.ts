@@ -166,6 +166,14 @@ export function branchRow(input: {
   extensions?: readonly string[] | undefined;
 }): ThreadDoc {
   const tags = [...(input.tags ?? threadTags(input.parent))];
+  // Tree-roles FR-SH1 (I14): a Build branch of a Build node builds on the parent's work, so it
+  // waits on the parent, as `launchDependsOn` does for a plan launch. A HEAD is never waited on.
+  const onBuildParent =
+    input.mode === "build" &&
+    input.parent.kind !== "head" &&
+    input.parent.mode === "build" &&
+    !input.dependsOn.includes(input.parentId);
+  const dependsOn = onBuildParent ? [input.parentId, ...input.dependsOn] : input.dependsOn;
   return {
     kind: input.kind,
     title: input.title,
@@ -177,7 +185,7 @@ export function branchRow(input: {
     mode: input.mode,
     lifecycle: input.lifecycle,
     archived: false,
-    dependsOn: input.dependsOn,
+    dependsOn,
     summary: null,
     dropReason: null,
     createdAt: input.now,

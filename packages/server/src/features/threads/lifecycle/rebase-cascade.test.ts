@@ -219,6 +219,12 @@ describe("fresh branch on a rebase conflict (thread-structure FR-R4, AC-B6)", ()
       const doc = await tx.doc(ThreadDocs, waiter, docOf(booted, waiter));
       doc.brief = "Wire the waiter.";
       doc.skills = { picked: ["design"], runFirst: [] };
+      // Tree-roles FR-SH2: the rest of what a launch stamps.
+      doc.extensions = ["pi-lens"];
+      doc.modelTier = "large";
+      doc.askUser = ["the palette"];
+      doc.settings = { buildExecution: "off_queue" };
+      doc.chain = { firstId: blocker, index: 1, length: 2 };
     }, ctx);
     const { sent, autoStart } = watch(booted, { kind: "conflicts", paths: ["src/a.ts"] });
 
@@ -242,7 +248,13 @@ describe("fresh branch on a rebase conflict (thread-structure FR-R4, AC-B6)", ()
       dependsOn: [blocker],
       replaces: waiter,
       skills: { picked: ["design"], runFirst: [] },
+      extensions: ["pi-lens"],
+      modelTier: "large",
+      askUser: ["the palette"],
+      settings: { buildExecution: "off_queue" },
     });
+    // Not the chain: its shared worktree holds the commits that conflicted (tree-roles FR-SH2).
+    expect(fresh.chain).toBeUndefined();
     // A thread built on the old waiter now waits on the fresh branch, and merges it once Done.
     expect(docOf(booted, later)).toMatchObject({ dependsOn: [freshId], rebaseOn: [freshId] });
     expect(sent.some((input) => input.threadId === waiter)).toBe(false);

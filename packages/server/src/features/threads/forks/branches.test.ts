@@ -280,6 +280,52 @@ describe("mode on fork and side quest", () => {
   });
 });
 
+// Tree-roles FR-SH1 (I14): a Build branch of a Build node builds on the parent's work, as a plan
+// launch does, so it waits on the parent. A Discuss helper under it can talk at once.
+describe("Build branches of a Build node depend on it", () => {
+  it("adds the parent to dependsOn for a Build fork, side quest or added branch", async () => {
+    const booted = await boot();
+    const { rootId } = await rootWithEntries(booted);
+    const projection = booted.threads.projection();
+    const dependsOnOf = (id: string) => projection.thread(id)?.doc.dependsOn;
+    const builder = await created(booted, `/threads/${rootId}/fork`, {
+      requestId: "sh-build",
+      title: "Builder",
+      mode: "build",
+    });
+    // The root is a HEAD, so its Build child depends on nothing, as in a plan launch.
+    expect(dependsOnOf(builder)).toEqual([]);
+
+    const fork = await created(booted, `/threads/${builder}/fork`, {
+      requestId: "sh-fork",
+      title: "Fork",
+    });
+    const quest = await created(booted, `/threads/${builder}/side-quest`, {
+      requestId: "sh-quest",
+      title: "Quest",
+      mode: "build",
+      brief: "Build a check.",
+    });
+    const added = await created(booted, `/threads/${builder}/branches`, {
+      requestId: "sh-added",
+      title: "Added",
+      brief: "Build more.",
+      mode: "build",
+    });
+    const helper = await created(booted, `/threads/${builder}/side-quest`, {
+      requestId: "sh-helper",
+      title: "Helper",
+      mode: "discuss",
+    });
+    expect([fork, quest, added, helper].map(dependsOnOf)).toEqual([
+      [builder],
+      [builder],
+      [builder],
+      [],
+    ]);
+  });
+});
+
 describe("POST /threads/:id/side-quest (W4)", () => {
   it("creates a fresh draft branch in the open group and asks for its brief", async () => {
     const booted = await boot();
