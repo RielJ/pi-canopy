@@ -27,7 +27,7 @@ function ImproveBody({ improve }: { improve: ReturnType<typeof useImproveRoot> }
   const { projectId } = useActiveProject();
   const composerRef = useRef<HTMLTextAreaElement>(null);
   if (improve.isPending) {
-    return <Skeleton aria-label="Loading Improve" className="h-36 w-full rounded-[14px]" />;
+    return <Skeleton aria-label="Loading Improve" className="h-36 w-full rounded-xl" />;
   }
   if (improve.isError) {
     return (

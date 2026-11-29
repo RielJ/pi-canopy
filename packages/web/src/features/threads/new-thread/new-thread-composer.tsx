@@ -151,7 +151,7 @@ export function NewThreadComposer({
       <div
         {...getRootProps({
           className: cn(
-            "@container relative flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30",
+            "@container relative flex flex-col rounded-xl border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30",
             isDragActive && "border-primary ring-3 ring-primary/30",
           ),
         })}
@@ -211,7 +211,7 @@ export function NewThreadComposer({
         {isDragActive ? (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[14px] bg-background/80 text-sm font-medium text-primary"
+            className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-background/80 text-sm font-medium text-primary"
           >
             Drop images to attach
           </div>

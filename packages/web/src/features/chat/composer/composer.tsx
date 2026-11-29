@@ -422,7 +422,7 @@ function Composer({
           </p>
         )}
         {picker.list}
-        <div className="@container flex flex-col rounded-[14px] border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
+        <div className="@container flex flex-col rounded-xl border bg-card focus-within:border-ring/60 focus-within:ring-3 focus-within:ring-ring/30">
           <TextareaAutosize
             ref={textbox}
             id={COMPOSER_TEXTBOX_ID}

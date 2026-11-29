@@ -366,7 +366,7 @@ function SplitLine({
       );
     case "failed":
       return (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-status-failed/30 bg-status-failed/5 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-status-failed/30 bg-status-failed/5 px-3 py-2">
           <p role="alert" className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
             <span className="font-medium text-status-failed">Split failed:</span> {split.error}
           </p>
@@ -424,7 +424,7 @@ function BranchRow({
   return (
     <li
       data-branch={branch.id}
-      className="flex min-w-0 flex-col gap-1.5 rounded-[10px] border bg-card-inner px-3 py-2.5 sm:px-4"
+      className="flex min-w-0 flex-col gap-1.5 rounded-lg border bg-card-inner px-3 py-2.5 sm:px-4"
     >
       {/* Narrow cards stack the title over the chip and actions; wide ones share a line. */}
       <div className="flex flex-col gap-2 @md:flex-row @md:items-center @md:gap-3">
