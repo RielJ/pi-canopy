@@ -35,7 +35,7 @@ function LatestButton({ nav, onNavigate }: { nav: TranscriptNav; onNavigate: Nav
   return (
     <button
       type="button"
-      className={cn(ITEM_CLASS, "mt-3 gap-1.5 pl-2 text-[0.8125rem] text-muted-foreground")}
+      className={cn(ITEM_CLASS, "mt-3 gap-1.5 pl-2 text-small text-muted-foreground")}
       onClick={() => onNavigate(nav.scrollToLatest)}
     >
       <ArrowDownIcon aria-hidden className="size-3.5 shrink-0" />
@@ -131,7 +131,7 @@ export function Outline({
                       ITEM_CLASS,
                       indentOf(item.depth),
                       user
-                        ? "text-[0.8125rem] leading-snug text-foreground/90"
+                        ? "text-small leading-snug text-foreground/90"
                         : "min-h-6 text-xs text-muted-foreground",
                       active && "text-primary",
                     )}

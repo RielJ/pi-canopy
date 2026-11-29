@@ -33,7 +33,7 @@ export function FiledTaskCard({ result }: { result: FileTaskResult }) {
       <FiledRow kind={match.kind}>
         <span className="text-muted-foreground">Matched existing </span>
         <TaskLink task={match}>
-          <code className="font-mono text-[0.8125rem]">{match.slug}</code>
+          <code className="font-mono text-small">{match.slug}</code>
         </TaskLink>
       </FiledRow>
     );

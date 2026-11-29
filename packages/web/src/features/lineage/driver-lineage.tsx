@@ -9,7 +9,7 @@ import { LINK } from "./link-style";
 export function DriverLineage({ driver }: { driver: DriverView }) {
   const featureRootId = driver.featureRootId;
   return (
-    <section aria-label="Feature" className="flex flex-col gap-1 px-2 text-[0.8125rem]">
+    <section aria-label="Feature" className="flex flex-col gap-1 px-2 text-small">
       {featureRootId === undefined ? (
         <p className="text-muted-foreground">Not launched yet</p>
       ) : (

@@ -221,7 +221,7 @@ export function ThreadCard({
       <span
         dir="auto"
         className={cn(
-          "min-h-0 text-start text-[13px] leading-[18px] font-semibold",
+          "min-h-0 text-start text-small font-semibold",
           node.goal === undefined ? "line-clamp-2" : "line-clamp-1",
           emphasis === "dim" ? "text-muted-foreground" : "text-foreground",
         )}

@@ -168,7 +168,7 @@ function Candidates({
           <li key={candidate}>
             <button
               type="button"
-              className="w-full rounded-md px-2 py-2.5 text-left font-mono text-[0.8125rem] break-all text-primary outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="w-full rounded-md px-2 py-2.5 text-left font-mono text-small break-all text-primary outline-none hover:bg-muted hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
               onClick={() => onPick(candidate)}
             >
               {candidate}
@@ -291,7 +291,7 @@ function CodeLines({
   const total = rows.length;
   const gutter = `${String(total).length + 1}ch`;
   return (
-    <pre className="min-w-max py-2 font-mono text-[0.8125rem] leading-5">
+    <pre className="min-w-max py-2 font-mono text-small leading-5">
       <code>
         {rows.map((tokens, index) => {
           const number = index + 1;

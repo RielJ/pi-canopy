@@ -27,6 +27,15 @@
   }
 }
 
+/* Type sizes between Tailwind's steps, named by role. `small` (13px) is for secondary lists, paths
+   and code; `micro` (11px) is for graph-card text and count badges. Nothing goes below 11px. */
+@theme static {
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", sans-serif;
@@ -267,7 +276,7 @@
 /* Secondary markdown (thinking): smaller, muted, and its bold no brighter than the text around it. */
 .chat-markdown-muted {
   color: var(--muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--text-small);
   line-height: 1.6;
 }
 .chat-markdown
@@ -375,6 +384,6 @@
   border-radius: 0 0 0.75rem 0.75rem;
   background: transparent;
   padding: 0.75rem 1rem 1rem;
-  font-size: 0.8125rem;
+  font-size: var(--text-small);
   line-height: 1.65;
 }

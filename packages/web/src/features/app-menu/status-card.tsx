@@ -48,7 +48,7 @@ function Dotted({ value }: { value: StatusValue }) {
 
 function Mono({ children, title }: { children: ReactNode; title?: string | undefined }) {
   return (
-    <span title={title} className="truncate font-mono text-[0.8125rem]">
+    <span title={title} className="truncate font-mono text-small">
       {children}
     </span>
   );

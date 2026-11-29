@@ -57,7 +57,7 @@ export function StatusDot({ node }: { node: GraphNode }) {
 }
 
 const ROW =
-  "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-[0.8125rem] outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
+  "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-small outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
 
 /** One thread as a list row: a lead (dot or arrow), the title, and the status for screen readers. */
 function NodeRow({ node, lead, current }: { node: GraphNode; lead: ReactNode; current: boolean }) {
