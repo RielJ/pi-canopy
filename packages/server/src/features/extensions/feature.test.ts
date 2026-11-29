@@ -294,12 +294,24 @@ describe("runs with pi extensions", () => {
     });
     await vi.waitFor(() => expect(provider.requests).toHaveLength(4));
     await waitIdle(booted, offThread);
+    // The dispatcher refuses, or Pi Durable does once FR-T5 has hidden the tool (I23).
     expect(toolResultTexts(provider.requests[3]!)).toEqual([
-      "Tool fixture_count is not available: no extension enabled in this thread provides it.",
+      expect.stringContaining("Tool fixture_count is not available"),
     ]);
     await vi.waitFor(() =>
       expect(booted.threads.projection().thread(offThread)?.doc.extensions).toEqual([]),
     );
+    expect(provider.requests[1]!.toolNames).toContain("fixture_count");
+    // FR-T5: after its first run the thread is never offered a tool it did not enable.
+    provider.enqueue(answer("ok"));
+    await booted.runs.send(offThread, {
+      mode: "discuss",
+      requestId: nextRequestId(),
+      text: "again",
+    });
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(5));
+    await waitIdle(booted, offThread);
+    expect(provider.requests[4]!.toolNames).not.toContain("fixture_count");
   });
 
   it("runs a discuss thread's extensions in its scratch worktree, the commit its read tools see", async () => {

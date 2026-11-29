@@ -43,6 +43,7 @@ import {
 import type { Message } from "@earendil-works/pi-ai";
 import { adaptExtension, type AdaptedExtension, type PostSystemEntry } from "../adapter/adapt";
 import { createFreshLoader, type FreshLoader } from "./fresh-load";
+import { hiddenTools } from "./offered-tools";
 
 /** The dispatcher's pi-durable extension name and its prompt section key. */
 export const EXTENSIONS_DISPATCHER = "pi-extensions";
@@ -88,6 +89,15 @@ export type CreateExtensionInstancesInput = {
   readonly postSystemEntry: PostSystemEntry;
   /** How long an instance outlives its last run. Default ten minutes. */
   readonly idleMs?: number;
+  /**
+   * FR-T5 (I23): called when a run opens a new instance, with the dispatcher's tool names and the
+   * ones this thread did not enable. The caller stores them in the thread's `modelTools.remove`
+   * outside the hook; hooks cannot commit.
+   */
+  hideTools?(
+    conversationId: ConversationId,
+    tools: { readonly dispatcherTools: ReadonlySet<string>; readonly hidden: readonly string[] },
+  ): void;
 };
 
 export type ThreadInstance = {
@@ -239,11 +249,21 @@ export async function createExtensionInstances(
   }
 
   /** The instance for a new run: `previous` when the enabled set is unchanged, else a new one. */
-  async function open(threadId: string, previous: Instance | undefined): Promise<Instance> {
+  async function open(
+    conversationId: ConversationId,
+    previous: Instance | undefined,
+  ): Promise<Instance> {
+    const threadId = String(conversationId);
     try {
       const wanted = await enabledFor(threadId);
       const key = keyOf(wanted);
       if (previous?.key === key) return previous;
+      // A refused instance (no scratch worktree) keeps its tools offered: their call says why.
+      const enabled = new Set(wanted?.extensions.map((ref) => ref.id) ?? []);
+      input.hideTools?.(conversationId, {
+        dispatcherTools: dispatcherTools(),
+        hidden: hiddenTools(providerIds, enabled),
+      });
       await previous?.shutdown();
       if (wanted === undefined || wanted.extensions.length === 0) return EMPTY;
       if (wanted.cwd === undefined) return { ...EMPTY, key, refused: NO_SCRATCH };
@@ -262,8 +282,8 @@ export async function createExtensionInstances(
       const pending = retiring.get(threadId);
       const current =
         pending === undefined
-          ? open(threadId, undefined)
-          : pending.then(() => open(threadId, undefined));
+          ? open(conversationId, undefined)
+          : pending.then(() => open(conversationId, undefined));
       const created: Slot = { conversationId, running: true, current };
       slots.set(threadId, created);
       return created.current;
@@ -272,7 +292,7 @@ export async function createExtensionInstances(
       slot.running = true;
       clearTimeout(slot.timer);
       slot.timer = undefined;
-      slot.current = slot.current.then((previous) => open(threadId, previous));
+      slot.current = slot.current.then((previous) => open(conversationId, previous));
     }
     return slot.current;
   }
@@ -390,6 +410,10 @@ export async function createExtensionInstances(
   const tools = new Map<string, ToolRegistration>();
   // Names an extension asked for that canopy provides; they never need a restart to appear.
   const droppedNames = new Set<string>();
+  // FR-T5: every catalog extension that provides each registered name, duplicates included: a
+  // thread that enabled the second provider runs the name from its own instance.
+  const providerIds = new Map<string, Set<string>>();
+  const dispatcherTools = () => new Set(providerIds.keys());
   for (const ref of catalog) {
     const templates = await loadAdapted({
       loader,
@@ -406,6 +430,8 @@ export async function createExtensionInstances(
         droppedNames.add(name);
         continue;
       }
+      const ids = providerIds.get(name) ?? new Set<string>();
+      providerIds.set(name, ids.add(ref.id));
       if (tools.has(name)) {
         log.warn(`extension ${ref.id}: tool ${name} is already registered by another extension`);
         continue;

@@ -25,6 +25,7 @@ import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import type { EffectiveSettings } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import { applyHiddenTools } from "@/features/runs/agent-for";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import { projectIdOf } from "@/features/threads/views/views";
 import { isDirectory } from "@/lib/is-directory";
@@ -157,6 +158,25 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     return { cwd, extensions };
   }
 
+  /**
+   * FR-T5 (I23): store the dispatcher tools this thread did not enable in its `modelTools.remove`,
+   * outside the hook that asked. No commit when the list already matches.
+   */
+  function hideTools(
+    conversationId: ConversationId,
+    tools: { readonly dispatcherTools: ReadonlySet<string>; readonly hidden: readonly string[] },
+  ): void {
+    ready
+      .then(({ harness }) =>
+        harness.commit(async (tx) => {
+          await applyHiddenTools(tx, conversationId, tools);
+        }, context),
+      )
+      .catch((err: unknown) =>
+        log?.error({ err, conversationId }, "could not hide extension tools"),
+      );
+  }
+
   /** FR-E10: a `canopy.notice` in the thread. Not awaited: hooks and tools cannot commit. */
   function postSystemEntry(entry: {
     readonly conversationId: ConversationId;
@@ -211,6 +231,7 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
           debug: (line) => input.log.debug(line),
         },
         postSystemEntry,
+        hideTools,
         ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       });
       // A reserved name never becomes an extension tool, so it never needs a restart either.

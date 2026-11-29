@@ -162,3 +162,44 @@ export async function applyAgentFor(
     };
   return agent;
 }
+
+/**
+ * `modelTools` with its dispatcher entries in `remove` replaced by `hidden`; other names (role
+ * filters, Pi Durable's own) are kept. `undefined` when nothing changes. An exact list (a hidden
+ * writer fork) is left alone: it already names every tool it offers.
+ */
+export function withHiddenTools(
+  modelTools: AgentState["modelTools"],
+  input: { readonly dispatcherTools: ReadonlySet<string>; readonly hidden: readonly string[] },
+): { readonly next: AgentState["modelTools"] } | undefined {
+  if (Array.isArray(modelTools)) return undefined;
+  const current = modelTools?.remove ?? [];
+  const others = current.filter((name) => !input.dispatcherTools.has(name));
+  const remove = [...others, ...input.hidden];
+  const same = remove.length === current.length && remove.every((name, i) => name === current[i]);
+  if (same) return undefined;
+  const add = modelTools?.add ?? [];
+  if (remove.length === 0 && add.length === 0) return { next: undefined };
+  return {
+    next: {
+      ...(remove.length === 0 ? {} : { remove }),
+      ...(add.length === 0 ? {} : { add: [...add] }),
+    },
+  };
+}
+
+/**
+ * FR-T5 (I23): store the pi-extension tools a thread did not enable in its `modelTools.remove`.
+ * `applyAgentFor` keeps `remove` as it is, so the two writers never erase each other.
+ */
+export async function applyHiddenTools(
+  tx: Tx,
+  conversationId: ConversationId,
+  input: { readonly dispatcherTools: ReadonlySet<string>; readonly hidden: readonly string[] },
+): Promise<void> {
+  const state = await tx.doc(AgentDoc, conversationId);
+  const change = withHiddenTools(state.modelTools, input);
+  if (change === undefined) return;
+  if (change.next === undefined) delete state.modelTools;
+  else state.modelTools = change.next;
+}

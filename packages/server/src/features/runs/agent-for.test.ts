@@ -9,6 +9,7 @@ import {
   FEATURE_BUILD_EXTENSION,
   FEATURE_HEAD_EXTENSION,
   TREE_LEAD_EXTENSION,
+  withHiddenTools,
 } from "./agent-for";
 
 describe("agentFor (tree-roles FR-T2)", () => {
@@ -62,5 +63,37 @@ describe("agentFor (tree-roles FR-T2)", () => {
     expect(agentFor({ role: "helper", edits: false, run: "discuss", deferred }).deferred).toEqual([
       "write_summary",
     ]);
+  });
+});
+
+describe("withHiddenTools (tree-roles FR-T5, I23)", () => {
+  const dispatcherTools = new Set(["fff_find", "lint_file", "notes"]);
+  it("writes the hidden names into remove, keeping add", () => {
+    expect(
+      withHiddenTools({ add: ["write_summary"] }, { dispatcherTools, hidden: ["notes"] }),
+    ).toEqual({ next: { remove: ["notes"], add: ["write_summary"] } });
+  });
+
+  it("replaces only the dispatcher's entries in remove", () => {
+    const stored = { remove: ["web_fetch", "fff_find"] };
+    expect(withHiddenTools(stored, { dispatcherTools, hidden: ["lint_file"] })).toEqual({
+      next: { remove: ["web_fetch", "lint_file"] },
+    });
+  });
+
+  it("changes nothing when the stored list already matches", () => {
+    const stored = { remove: ["web_fetch", "lint_file"], add: ["roll_up"] };
+    expect(withHiddenTools(stored, { dispatcherTools, hidden: ["lint_file"] })).toBeUndefined();
+  });
+
+  it("clears the filter when nothing is left", () => {
+    expect(withHiddenTools({ remove: ["notes"] }, { dispatcherTools, hidden: [] })).toEqual({
+      next: undefined,
+    });
+    expect(withHiddenTools(undefined, { dispatcherTools, hidden: [] })).toBeUndefined();
+  });
+
+  it("leaves an exact list alone", () => {
+    expect(withHiddenTools(["read"], { dispatcherTools, hidden: ["notes"] })).toBeUndefined();
   });
 });

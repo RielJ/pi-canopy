@@ -83,6 +83,7 @@ async function setup(
     readonly reservedToolNames?: ReadonlySet<string>;
     /** The thread's working directory; default `dir`. Undefined: no scratch worktree. */
     readonly cwd?: (threadId: string) => string | undefined;
+    readonly hideTools?: Parameters<typeof createExtensionInstances>[0]["hideTools"];
   } = {},
 ): Promise<Setup> {
   const logs: string[] = [];
@@ -99,6 +100,7 @@ async function setup(
       debug: (line) => logs.push(`debug: ${line}`),
     },
     postSystemEntry: () => undefined,
+    ...(more.hideTools === undefined ? {} : { hideTools: more.hideTools }),
     ...(idleMs === undefined ? {} : { idleMs }),
   });
   created.push(instances);
@@ -202,6 +204,23 @@ describe("createExtensionInstances", () => {
       "Tool fixture_count is not available: no extension enabled in this thread provides it.",
       "module count=1",
     ]);
+  });
+
+  it("reports the catalog tools a thread did not enable, once per new instance (FR-T5)", async () => {
+    const reports: { thread: string; all: string[]; hidden: readonly string[] }[] = [];
+    const s = await setup((threadId) => (threadId === "1" ? [SUPPORTED] : [LIFECYCLE]), undefined, {
+      hideTools: (id, tools) =>
+        reports.push({ thread: String(id), all: [...tools.dispatcherTools], hidden: tools.hidden }),
+    });
+    const a = await s.harness.root(ctx, { agent: { model: s.provider.model } });
+
+    await run(s, a, ["fixture_count"]);
+    await run(s, a, []);
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.all).toEqual(expect.arrayContaining(["fixture_count", "lifecycle_count"]));
+    expect(reports[0]?.hidden).toContain("lifecycle_count");
+    expect(reports[0]?.hidden).not.toContain("fixture_count");
   });
 
   it("refuses every tool when the thread has no scratch worktree, never the live folder (FR-S4)", async () => {
