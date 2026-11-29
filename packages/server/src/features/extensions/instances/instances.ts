@@ -54,7 +54,11 @@ export type ExtensionRef = { readonly id: string; readonly path: string };
 
 /** What a thread runs with: its worktree (or repo path) and its enabled extensions, in order. */
 export type ThreadExtensions = {
-  readonly cwd: string;
+  /**
+   * The working directory the thread's extensions run in. Undefined: the discuss scratch worktree
+   * could not be made, so no extension loads and its tools refuse (tree-roles FR-S4).
+   */
+  readonly cwd: string | undefined;
   readonly extensions: readonly ExtensionRef[];
 };
 
@@ -112,6 +116,8 @@ export type ExtensionInstances = {
 type Instance = ThreadInstance & {
   /** The enabled set it was built from, to tell whether the next run can reuse it. */
   readonly key: string;
+  /** Why every tool call refuses (FR-S4: no scratch worktree); undefined when tools run. */
+  readonly refused?: string;
   readonly tools: ReadonlyMap<string, ToolRegistration>;
   shutdown(): Promise<void>;
 };
@@ -162,6 +168,9 @@ function keyOf(wanted: ThreadExtensions | undefined): string {
   return JSON.stringify(wanted === undefined ? [] : [wanted.cwd, wanted.extensions]);
 }
 
+/** FR-S4: an extension tool never falls back to the live project folder. */
+export const NO_SCRATCH = "No scratch worktree; try again.";
+
 const EMPTY: Instance = {
   key: keyOf(undefined),
   adapted: [],
@@ -206,7 +215,10 @@ export async function createExtensionInstances(
   const loader = createFreshLoader();
   let closed = false;
 
-  async function createInstance(wanted: ThreadExtensions, key: string): Promise<Instance> {
+  async function createInstance(
+    wanted: { readonly cwd: string; readonly extensions: readonly ExtensionRef[] },
+    key: string,
+  ): Promise<Instance> {
     const adapted: AdaptedExtension[] = [];
     for (const ref of wanted.extensions) {
       adapted.push(...(await loadAdapted({ loader, ref, cwd: wanted.cwd, log, postSystemEntry })));
@@ -234,7 +246,8 @@ export async function createExtensionInstances(
       if (previous?.key === key) return previous;
       await previous?.shutdown();
       if (wanted === undefined || wanted.extensions.length === 0) return EMPTY;
-      return await createInstance(wanted, key);
+      if (wanted.cwd === undefined) return { ...EMPTY, key, refused: NO_SCRATCH };
+      return await createInstance({ cwd: wanted.cwd, extensions: wanted.extensions }, key);
     } catch (error) {
       log.warn(`extensions for thread ${threadId}: ${errorText(error)}`);
       return EMPTY;
@@ -406,7 +419,11 @@ export async function createExtensionInstances(
           parameters: template.parameters,
           replay: "unsafe",
           execute: async (args, api, context) => {
-            const own = (await forThread(api.conversationId))?.tools.get(name);
+            const instance = await forThread(api.conversationId);
+            if (instance?.refused !== undefined) {
+              return { output: [{ type: "text", text: instance.refused }], isError: true };
+            }
+            const own = instance?.tools.get(name);
             if (own === undefined) {
               return {
                 output: [

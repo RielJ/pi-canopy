@@ -37,6 +37,37 @@ describe("checkBuildToolCall heavy test commands", () => {
   });
 });
 
+describe("checkBuildToolCall protected paths (tree-roles FR-S1, FR-S2, AC-10)", () => {
+  const data = "/tmp/canopy-data";
+  const inData = { worktree: `${data}/worktrees/r1/node`, baseBranch: "main" };
+  const protectedPaths = ["/tmp/canopy-config", data, "/tmp/agent/auth.json"];
+  const decide = (name: string, args: Record<string, unknown>) =>
+    checkBuildToolCall({ name, args, target: inData, protectedPaths });
+
+  it("refuses read, write and edit of auth.json and the data dir", async () => {
+    expect((await decide("read", { path: "/tmp/agent/auth.json" })).kind).toBe("blocked");
+    expect((await decide("write", { path: `${data}/harness.sqlite` })).kind).toBe("blocked");
+    expect((await decide("edit", { path: "/tmp/canopy-config/models.json" })).kind).toBe("blocked");
+  });
+
+  it("refuses a bash command that names a protected path", async () => {
+    const cat = await decide("bash", { command: "cat /tmp/agent/auth.json" });
+    expect(cat.kind).toBe("blocked");
+    expect(cat.kind === "blocked" ? cat.reason : "").toContain("protected path");
+    expect((await decide("bash", { command: `ls '${data}/worktrees'` })).kind).toBe("blocked");
+  });
+
+  it("allows the node's own worktree, though it lives in the data dir", async () => {
+    expect(await decide("read", { path: "src/a.ts" })).toEqual({ kind: "allowed" });
+    expect(await decide("write", { path: `${inData.worktree}/src/a.ts` })).toEqual({
+      kind: "allowed",
+    });
+    expect(await decide("bash", { command: `ls ${inData.worktree}/src && pnpm lint` })).toEqual({
+      kind: "allowed",
+    });
+  });
+});
+
 describe("offBranchWarning", () => {
   const input = { worktree: "/tmp/wt", nodeBranch: "canopy/parser" };
 

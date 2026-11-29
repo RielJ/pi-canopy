@@ -20,6 +20,7 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import {
   createExtensionInstances,
+  NO_SCRATCH,
   type ExtensionInstances,
   type ExtensionRef,
   type ThreadExtensions,
@@ -80,13 +81,18 @@ async function setup(
   more: {
     readonly catalog?: readonly ExtensionRef[];
     readonly reservedToolNames?: ReadonlySet<string>;
+    /** The thread's working directory; default `dir`. Undefined: no scratch worktree. */
+    readonly cwd?: (threadId: string) => string | undefined;
   } = {},
 ): Promise<Setup> {
   const logs: string[] = [];
   const instances = await createExtensionInstances({
     catalog: more.catalog ?? [SUPPORTED, LIFECYCLE],
     ...(more.reservedToolNames === undefined ? {} : { reservedToolNames: more.reservedToolNames }),
-    enabledFor: (threadId): ThreadExtensions => ({ cwd: dir, extensions: enabledFor(threadId) }),
+    enabledFor: (threadId): ThreadExtensions => ({
+      cwd: more.cwd === undefined ? dir : more.cwd(threadId),
+      extensions: enabledFor(threadId),
+    }),
     log: {
       info: (line) => logs.push(`info: ${line}`),
       warn: (line) => logs.push(`warn: ${line}`),
@@ -196,6 +202,13 @@ describe("createExtensionInstances", () => {
       "Tool fixture_count is not available: no extension enabled in this thread provides it.",
       "module count=1",
     ]);
+  });
+
+  it("refuses every tool when the thread has no scratch worktree, never the live folder (FR-S4)", async () => {
+    const s = await setup(() => [SUPPORTED], undefined, { cwd: () => undefined });
+    const a = await s.harness.root(ctx, { agent: { model: s.provider.model } });
+    await run(s, a, ["fixture_count"]);
+    expect(await results(a)).toEqual([NO_SCRATCH]);
   });
 
   it("disposes an instance after 10 minutes with no run and creates it again on the next run", async () => {

@@ -129,9 +129,11 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
     const nodeWorktree = threadOf(booted, second).doc.build?.worktree;
     expect(nodeWorktree).toBeDefined();
     provider.enqueue(
-      // The guard: outside the integration worktree (here the node's own worktree) waits for
-      // approval, and the user denies it.
+      // Tree-roles FR-S1: the node's own worktree sits in the data dir, so it is refused outright.
       callTools(toolCall("write", { path: join(nodeWorktree ?? "", "x.txt"), content: "x" })),
+      // The guard: elsewhere outside the integration worktree waits for approval, and the user
+      // denies it.
+      callTools(toolCall("write", { path: join(dir, "elsewhere", "x.txt"), content: "x" })),
       // Inside it (a relative path resolves against the run's cwd, the integration worktree).
       callTools(toolCall("write", { path: "shared.txt", content: "one\ntwo\n" })),
       callTools(toolCall("bash", { command: "git add shared.txt" })),
@@ -153,6 +155,7 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
     );
     const parked = booted.threads.projection().runtime(second).approvals[0];
     expect(parked?.reason).toContain(`outside the worktree ${path}`);
+    expect(toolResults().join("\n")).toContain("protected path");
     const denied = await callApi(booted, "POST", `/threads/${second}/approvals`, {
       requestId: nextRequestId(),
       taskId: parked?.taskId,
@@ -164,7 +167,7 @@ describe("POST /threads/:id/agent-resolve-integration (FR-M2)", { timeout: 40_00
       () => expect(booted.threads.projection().status(second)).toEqual({ kind: "done" }),
       { timeout: 15_000 },
     );
-    expect(provider.requests.length - before).toBe(4);
+    expect(provider.requests.length - before).toBe(5);
     expect(provider.pending()).toBe(0);
     const prompt = agentResolvePrompt({
       path,

@@ -150,10 +150,10 @@ export function createExtensionsFeature(options: ExtensionsFeatureOptions): Exte
     // not the user's checkout. The scratch worktree is created only when some extension is on.
     // A Done build's worktree is removed (its branch stays), so it counts only while on disk.
     const worktree = thread.doc.build?.worktree;
+    // Tree-roles FR-S4: never the live project folder. No scratch worktree: the tools refuse.
     const cwd =
       (worktree !== undefined && (await isDirectory(worktree)) ? worktree : undefined) ??
-      (extensions.length === 0 ? undefined : await discussCwd?.(threadId)) ??
-      project.path;
+      (extensions.length === 0 ? undefined : await discussCwd?.(threadId));
     return { cwd, extensions };
   }
 

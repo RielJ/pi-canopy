@@ -6,6 +6,7 @@
  * (harness/types.d.ts:355, `agent.tools` at :551-556), so the factory takes a resolver that maps
  * the calling conversation (`ToolExecutionApi.conversationId`, :233) to its discuss target.
  */
+import type { CheckQueue } from "@/features/checks/check-queue";
 import type { Context } from "@earendil-works/chord/context";
 import type {
   ConversationId,
@@ -73,6 +74,8 @@ export function createDiscussTools(input: {
   readonly worktrees: ScratchWorktrees;
   readonly readLimits?: ReadLimits;
   readonly runLimits?: RunLimits;
+  /** Heavy test commands from `run` wait their turn here (tree-roles FR-S3). */
+  readonly checks?: CheckQueue;
 }): ToolRegistration[] {
   const readTools = createReadTools({
     resolveTree: async (request) => {
@@ -89,6 +92,7 @@ export function createDiscussTools(input: {
     ...(input.resolveOutside === undefined ? {} : { resolveOutside: input.resolveOutside }),
     worktrees: input.worktrees,
     limits: input.runLimits ?? DEFAULT_RUN_LIMITS,
+    ...(input.checks === undefined ? {} : { checks: input.checks }),
   });
   return [...readTools, run];
 }

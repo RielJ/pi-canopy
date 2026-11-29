@@ -89,6 +89,52 @@ export async function checkWritePath(input: {
   return ALLOWED;
 }
 
+/**
+ * Tree-roles FR-S1: why `target` is protected (the config dir, the data dir, `auth.json`), or
+ * undefined. The thread's own worktree is never protected, though it lives in the data dir.
+ */
+export async function protectedPathReason(input: {
+  readonly target: string;
+  readonly worktree: string;
+  readonly protectedPaths: readonly string[];
+}): Promise<string | undefined> {
+  if (input.protectedPaths.length === 0) return undefined;
+  const real = await realTarget(input.target);
+  const worktree = await realTarget(input.worktree);
+  if (real === worktree || inside(worktree, real)) return undefined;
+  for (const path of input.protectedPaths) {
+    for (const root of new Set([resolve(path), await realTarget(path)])) {
+      if (real === root || inside(root, real)) {
+        return `"${input.target}" is a protected path (pi-canopy's config, data or credentials) and is never touched.`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Absolute and `~/` paths a bash command names: a best-effort scan (FR-S2). */
+const COMMAND_PATHS = /(?:^|[\s'"=:(])((?:~|\/)[^\s'"`;|&<>()]*)/g;
+
+async function protectedCommandReason(
+  command: string,
+  worktree: string,
+  protectedPaths: readonly string[],
+): Promise<string | undefined> {
+  for (const match of command.matchAll(COMMAND_PATHS)) {
+    const raw = match[1];
+    if (raw === undefined || (raw.startsWith("~") && raw !== "~" && !raw.startsWith("~/"))) {
+      continue;
+    }
+    const reason = await protectedPathReason({
+      target: toolTargetPath(worktree, raw),
+      worktree,
+      protectedPaths,
+    });
+    if (reason !== undefined) return reason;
+  }
+  return undefined;
+}
+
 /** What the hook knows about the calling thread. */
 export type BuildGuardTarget = {
   readonly worktree: string;
@@ -125,14 +171,29 @@ export async function checkBuildToolCall(input: {
   readonly target: BuildGuardTarget | undefined;
   /** Default `DEFAULT_HEAVY_COMMANDS`. */
   readonly heavyCommands?: readonly HeavyCommandPattern[];
+  /** Tree-roles FR-S1: paths no tool touches outside the worktree. Default: none. */
+  readonly protectedPaths?: readonly string[];
 }): Promise<GuardDecision> {
   const { name, args, target } = input;
+  const protectedPaths = input.protectedPaths ?? [];
+  if (name === "read") {
+    const path = typeof args.path === "string" ? args.path : "";
+    if (target === undefined || path === "") return ALLOWED;
+    const reason = await protectedPathReason({
+      target: toolTargetPath(target.worktree, path),
+      worktree: target.worktree,
+      protectedPaths,
+    });
+    return reason === undefined ? ALLOWED : { kind: "blocked", reason };
+  }
   if (name !== "bash" && name !== "write" && name !== "edit") return ALLOWED;
   if (target === undefined) {
     return { kind: "blocked", reason: "This thread has no build worktree." };
   }
   if (name === "bash") {
     const command = typeof args.command === "string" ? args.command : "";
+    const secret = await protectedCommandReason(command, target.worktree, protectedPaths);
+    if (secret !== undefined) return { kind: "blocked", reason: secret };
     const check = checkBuildCommand(command, {
       baseBranch: target.baseBranch,
       ...(target.nodeBranch === undefined ? {} : { nodeBranch: target.nodeBranch }),
@@ -150,5 +211,11 @@ export async function checkBuildToolCall(input: {
     return check;
   }
   const path = typeof args.path === "string" ? args.path : "";
+  const secret = await protectedPathReason({
+    target: toolTargetPath(target.worktree, path),
+    worktree: target.worktree,
+    protectedPaths,
+  });
+  if (secret !== undefined) return { kind: "blocked", reason: secret };
   return checkWritePath({ worktree: target.worktree, path });
 }

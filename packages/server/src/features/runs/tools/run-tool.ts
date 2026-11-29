@@ -20,6 +20,9 @@ import { hook, type HookRegistration, ToolTask } from "@earendil-works/pi-durabl
 import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
 import { APPROVAL_DETAIL_MAX, type ApprovalRequest } from "@pi-canopy/shared/threads/approval";
 import { z } from "zod";
+import type { CheckQueue } from "@/features/checks/check-queue";
+import { findHeavyCommand } from "@/features/checks/heavy-command";
+import { checkResultText } from "@/features/checks/run-check-tool";
 import { approvalAnswer, approvalGate } from "../approvals/approval-gate";
 import {
   type ArgvDecision,
@@ -210,6 +213,8 @@ export function createRunTool(input: {
   readonly resolveOutside?: ResolveOutsideAccess;
   readonly worktrees: ScratchWorktrees;
   readonly limits?: RunLimits;
+  /** Tree-roles FR-S3: heavy test commands wait their turn here. Absent: they run at once. */
+  readonly checks?: CheckQueue;
 }): ToolRegistration {
   const limits = input.limits ?? DEFAULT_RUN_LIMITS;
   return defineTool({
@@ -220,7 +225,9 @@ export function createRunTool(input: {
       "repository's root package.json scripts and justfile recipes named test, typecheck, lint, " +
       "check, ci, build or *:check (e.g. `pnpm test path/to/a.test.ts`, `just ci`). Package " +
       "scripts take extra arguments; just recipes do not. Any other command waits for the " +
-      "user's approval. argv runs without a shell. rg may also search absolute or ~/ folders " +
+      "user's approval. argv runs without a shell. Test runs (vitest, pnpm test, tsc -b, ...) " +
+      "wait their turn with other threads' checks and return pass, fail or env with the first " +
+      "lines and a log path. rg may also search absolute or ~/ folders " +
       "the user allowed. " +
       `Output keeps the last ${limits.maxLines} lines; timeout ${limits.timeoutSeconds} s.`,
     parameters: toolParameters(RunArgs),
@@ -271,6 +278,24 @@ export function createRunTool(input: {
       if (worktree.notice !== undefined) api.output(`${worktree.notice}\n`);
       const escaped = await checkRealPaths(worktree.path, decision.pathArgs);
       if (escaped !== undefined) return fail(escaped);
+      const [program, ...rest] = resolved.exec;
+      if (
+        input.checks !== undefined &&
+        program !== undefined &&
+        findHeavyCommand(resolved.exec.join(" ")) !== undefined
+      ) {
+        const checked = await input.checks.run({
+          argv: [program, ...rest],
+          cwd: worktree.path,
+          priority: "gate",
+          context,
+        });
+        api.output(checkResultText(checked));
+        return {
+          isError: checked.outcome !== "pass",
+          details: { exitCode: checked.exitCode, cwd: worktree.path },
+        };
+      }
 
       const result = await stream({
         argv: resolved.exec,

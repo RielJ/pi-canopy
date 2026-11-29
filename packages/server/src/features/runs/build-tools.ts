@@ -101,6 +101,7 @@ export function createBuildExtension({
   upkeep,
   done,
   sections = [],
+  protectedPaths = () => [],
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -126,6 +127,8 @@ export function createBuildExtension({
   done?: () => WriteSummaryHandler | undefined;
   /** Sections after the build context, such as `project_context` (AGENTS.md at the worktree). */
   sections?: readonly PromptSection[];
+  /** Tree-roles FR-S1: config dir, data dir, `auth.json`; read per call. Default: none. */
+  protectedPaths?: () => readonly string[];
 }): Extension {
   const ownsGuard = createOwnsGuard({
     owns,
@@ -139,6 +142,7 @@ export function createBuildExtension({
         name: "bash",
         args: { command: execution.command },
         target,
+        protectedPaths: protectedPaths(),
       });
       if (decision.kind === "blocked") throw new Error(decision.reason);
       if (target?.nodeBranch !== undefined) {
@@ -202,6 +206,7 @@ export function createBuildExtension({
             name: call.name,
             args: call.arguments,
             target: await buildGuardTarget(api, api.conversationId, context),
+            protectedPaths: protectedPaths(),
           });
           if (decision.kind === "allowed") return undefined;
           if (decision.kind === "blocked") return { block: decision.reason };

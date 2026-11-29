@@ -473,7 +473,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         if (messaging === undefined) throw new Error("runs: messaging before routes");
         return messaging;
       };
-      const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees });
+      const checks = createCheckQueue({ logDir: join(paths.dataDir, CHECK_LOG_DIR) });
+      const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees, checks });
       const graph = threadGraphFromProjection(
         () => options.threads.projection(),
         (threadId) =>
@@ -510,11 +511,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         sections: [createCanopyContextSection(graph), ...projectContext],
         hooks: createDiscussHooks(resolveTarget),
       });
-      const checks = createCheckQueue({ logDir: join(paths.dataDir, CHECK_LOG_DIR) });
       treeCheck = createTreeCheck({ worktrees, queue: checks });
       const build = createBuildExtension({
         graph,
         log,
+        protectedPaths: () => protectedPaths,
         checks,
         gateProgress,
         review: () => reviewer,
@@ -575,7 +576,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           if (target === undefined) return undefined;
           const worktree = await worktrees.ensure(target, context);
           if (worktree.ok) return worktree.path;
-          log.warn({ threadId, reason: worktree.reason }, "extensions run in the project folder");
+          log.warn(
+            { threadId, reason: worktree.reason },
+            "no scratch worktree: extension tools refuse",
+          );
           return undefined;
         },
       });
