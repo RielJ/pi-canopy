@@ -98,6 +98,7 @@ export function createBuildExtension({
   owns = () => undefined,
   messaging,
   landing,
+  inPlace,
   upkeep,
   done,
   sections = [],
@@ -121,6 +122,8 @@ export function createBuildExtension({
   messaging?: () => Messaging;
   /** U4a: the per-branch locks a feature tree's node lands under at `finish`. Absent: no landing. */
   landing?: LandingLocks;
+  /** Tree-roles O2: a worktree holding the tree branch that may move with a landing. */
+  inPlace?: (path: string) => boolean;
   /** U4b: tree upkeep after a landing, read per landing (set once the harness exists). */
   upkeep?: () => TreeUpkeep | undefined;
   /** K1b: `finish` sets Done through this once the gate passed and the node landed. */
@@ -186,6 +189,7 @@ export function createBuildExtension({
               landing: {
                 locks: landing,
                 journal,
+                ...(inPlace === undefined ? {} : { inPlace }),
                 afterLanding: (rootId: string) => void upkeep?.()?.afterLanding(rootId),
               },
             }),

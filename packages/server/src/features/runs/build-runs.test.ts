@@ -25,6 +25,7 @@ import { ensureWorktree } from "@/features/build/worktrees";
 import { COMPLETION_PROMPT } from "@/features/threads/lifecycle/lifecycle";
 import { STOP_NUDGE_TEXT } from "@/features/threads/lifecycle/stop-nudge";
 import { Completions, ThreadDocs } from "@/features/threads/thread-docs";
+import { integrationPath } from "@/features/feature-roots/merge/feature-git";
 import { BUILD_EXTENSION } from "./build-tools";
 import { BUILD_NOTICE_KIND, BuildConflicts, PendingBuilds } from "./build-runs";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
@@ -77,6 +78,36 @@ async function createRoot(booted: RunsServer, title = "Add login"): Promise<stri
   return CreateRootResponseSchema.parse(res.json).root.id;
 }
 
+/**
+ * A Build child under a fresh root, through the add-branch route. Per-node build mechanics are
+ * tested on a child: a root sent in Build mode builds on its feature branch (tree-roles FR-R6).
+ */
+async function createChild(
+  booted: RunsServer,
+  title = "Add login",
+  rootId?: string,
+): Promise<string> {
+  const parentId = rootId ?? (await createRoot(booted, "Tree"));
+  // The add-branch route needs an anchor: give the root one entry.
+  const conversation = thread(booted, parentId).conversationId;
+  if (rootId === undefined) {
+    await booted.server.harness.commit(async (tx) => {
+      await tx.appendEntry(conversation, {
+        kind: "canopy.test.message",
+        model: [{ role: "user", content: "plan", timestamp: 1 }],
+      });
+    }, ctx);
+  }
+  const branch = await callApi(booted, "POST", `/threads/${parentId}/branches`, {
+    requestId: nextRequestId(),
+    title,
+    brief: `${title}.`,
+    mode: "build",
+  });
+  expect(branch.status).toBe(201);
+  return CreatedThreadResponseSchema.parse(branch.json).threadId;
+}
+
 async function sendBuild(booted: RunsServer, threadId: string, text: string) {
   return callApi(booted, "POST", `/threads/${threadId}/messages`, {
     requestId: nextRequestId(),
@@ -126,7 +157,7 @@ async function exists(path: string): Promise<boolean> {
 describe("POST /threads/:id/messages mode build", () => {
   it("creates the worktree, records it on the thread and runs with coding tools in it", async () => {
     const booted = await boot();
-    const threadId = await createRoot(booted);
+    const threadId = await createChild(booted);
     provider.enqueue(
       callTools(toolCall("write", { path: "feature.txt", content: "built\n" })),
       answer("done"),
@@ -137,7 +168,8 @@ describe("POST /threads/:id/messages mode build", () => {
 
     expect(thread(booted, threadId).doc.mode).toBe("build");
     expect(build.branch).toMatch(/^pi-canopy\/add-login-/);
-    expect(build.startSha).toBe(repo.git("rev-parse", "HEAD").trim());
+    // The start is the tree's feature branch, cut from main when the build promoted the root.
+    expect(build.startSha).toBe(repo.git("rev-parse", "main").trim());
     expect(await readFile(join(build.worktree, "feature.txt"), "utf8")).toBe("built\n");
     expect(await exists(join(repo.path, "feature.txt"))).toBe(false);
 
@@ -158,6 +190,36 @@ describe("POST /threads/:id/messages mode build", () => {
     );
     expect(context.join("\n")).toContain("Never push");
     expect(provider.pending()).toBe(0);
+  });
+
+  it("a root sent in Build mode is promoted and builds on its feature branch (tree-roles FR-R2, FR-R6)", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    const baseHead = repo.git("rev-parse", "main").trim();
+    const commit =
+      "git add login.ts && git -c user.name=Agent -c user.email=agent@example.com commit --no-gpg-sign -q -m 'Add login form'";
+    provider.enqueue(
+      callTools(toolCall("write", { path: "login.ts", content: "export const login = 1;\n" })),
+      callTools(toolCall("bash", { command: commit })),
+      answer("committed"),
+    );
+    expect((await sendBuild(booted, rootId, "add a login form")).status).toBe(202);
+    const build = await waitBuildDone(booted, rootId);
+
+    const doc = thread(booted, rootId).doc;
+    expect(doc.lead).toBe("head");
+    expect(doc.featureBranch).toBe("canopy/feat-add-login");
+    expect(doc.featureBase).toBe("main");
+    expect(build.branch).toBe("canopy/feat-add-login");
+    expect(build.worktree).toBe(
+      integrationPath({ dataDir: booted.dataDir, rootId, featureBranch: build.branch }),
+    );
+    // The commit is on the feature branch itself: nothing lands, and base stays.
+    expect(repo.git("log", "-1", "--format=%s", "canopy/feat-add-login").trim()).toBe(
+      "Add login form",
+    );
+    expect(repo.git("rev-parse", "main").trim()).toBe(baseHead);
+    expect(doc.landing).toBeUndefined();
   });
 
   it("puts the worktree's AGENTS.md in the build run's project_context (FR-P9)", async () => {
@@ -726,7 +788,7 @@ describe("build launch recovery", () => {
     // First boot without the runs feature: nothing launches. Write the state a crash after
     // launch step 2 leaves: the queue item, the pending build with its location, the worktree.
     const first = await boot({ withRuns: false });
-    const threadId = await createRoot(first);
+    const threadId = await createChild(first);
     const doc = thread(first, threadId).doc;
     const location = buildLocation({
       dataDir: first.dataDir,
@@ -739,6 +801,8 @@ describe("build launch recovery", () => {
     await first.server.harness.commit(async (tx) => {
       const row = await tx.doc(ThreadDocs, threadId, doc);
       row.mode = "build";
+      // The send that queued the build activated the drafted branch.
+      row.lifecycle = "active";
       // A rename after the location was chosen: the launch must keep the stored path and branch.
       row.title = "Renamed login";
       const queue = await tx.doc(BuildQueue);
@@ -785,7 +849,7 @@ function gitOk(...args: string[]): boolean {
 describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
   it("AC-6: a build commits on its pi-canopy branch, the thread records it, the base stays", async () => {
     const booted = await boot();
-    const threadId = await createRoot(booted);
+    const threadId = await createChild(booted);
     const baseHead = repo.git("rev-parse", "main").trim();
     const commit =
       "git add login.ts && git -c user.name=Agent -c user.email=agent@example.com commit --no-gpg-sign -q -m 'Add login form'";
@@ -993,8 +1057,8 @@ describe("GET /threads/:id/diff and Behind dep (§12.4)", () => {
     repo.git("checkout", "-q", "main");
 
     const booted = await boot();
-    const depId = await createRoot(booted, "Dependency");
-    const threadId = await createRoot(booted, "Stacked");
+    const depId = await createChild(booted, "Dependency");
+    const threadId = await createChild(booted, "Stacked", thread(booted, depId).doc.rootId);
     await booted.server.harness.commit(async (tx) => {
       const dep = await tx.doc(ThreadDocs, depId, thread(booted, depId).doc);
       dep.mode = "build";

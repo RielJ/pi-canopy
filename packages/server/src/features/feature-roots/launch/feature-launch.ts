@@ -15,13 +15,11 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, Tx } from "@earendil-works/pi-durable";
-import { featureBranchName } from "@pi-canopy/shared/feature-roots/feature-root";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { launchBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
-import { describeFailure, runGit } from "@/features/build/git";
 import { isFeatureRoot, isTreeNode } from "@/features/feature-roots/is-feature-root";
-import { threadSlug } from "@/features/build/naming";
+import { ensureGitBranch, freeBranchName } from "../feature-branch";
 import type { ProjectService } from "@/features/projects/project-service";
 import { resolveRepo } from "@/features/threads/repo";
 import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
@@ -143,37 +141,6 @@ export function createFeatureLauncher({
     return root?.doc.system === "improve" ? root : undefined;
   }
 
-  /** `canopy/feat-<slug>`, with `-2`, `-3`… when a live feature root of the repo has the name. */
-  function freeBranchName(repoPath: string, title: string): string {
-    const taken = new Set(
-      projection
-        .threads()
-        .filter((t) => t.doc.deletedAt === undefined && t.doc.repo?.path === repoPath)
-        .flatMap((t) => (t.doc.featureBranch === undefined ? [] : [t.doc.featureBranch])),
-    );
-    const slug = threadSlug(title);
-    let name = featureBranchName(slug);
-    for (let n = 2; taken.has(name); n += 1) name = featureBranchName(`${slug}-${n}`);
-    return name;
-  }
-
-  /** Create `branch` from `base` unless it exists (a retry after a crash finds it). */
-  async function ensureGitBranch(
-    cwd: string,
-    branch: string,
-    base: string,
-  ): Promise<string | null> {
-    const exists = await runGit({
-      cwd,
-      args: ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`],
-      context,
-    });
-    if (exists.kind === "ok") return null;
-    const args = ["branch", "--no-track", "--", branch, `refs/heads/${base}`];
-    const created = await runGit({ cwd, args, context });
-    return created.kind === "ok" ? null : describeFailure(args, created);
-  }
-
   async function createRoot(input: {
     driver: ProjectedThread;
     improve: ProjectedThread;
@@ -188,8 +155,17 @@ export function createFeatureLauncher({
     const baseBranch = project?.baseBranch ?? repo.baseBranch;
 
     const brief = input.brief ?? (await writeBrief({ driver, plan }));
-    const featureBranch = freeBranchName(repo.path, brief.title);
-    const gitProblem = await ensureGitBranch(repo.path, featureBranch, baseBranch);
+    const featureBranch = freeBranchName({
+      threads: projection.threads(),
+      repoPath: repo.path,
+      title: brief.title,
+    });
+    const gitProblem = await ensureGitBranch({
+      cwd: repo.path,
+      branch: featureBranch,
+      base: baseBranch,
+      context,
+    });
     if (gitProblem !== null) return { kind: "conflict", message: gitProblem };
     const check = await resolveRepo({ repoPath: repo.path, baseBranch: featureBranch });
     if (check.kind === "invalid") return { kind: "conflict", message: check.message };

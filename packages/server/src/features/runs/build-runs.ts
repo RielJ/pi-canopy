@@ -63,6 +63,8 @@
  *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
+import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
+import { integrationPath } from "@/features/feature-roots/merge/feature-git";
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
 import { fastForwardToTree } from "@/features/feature-roots/merge/reopen-forward";
 import { createKeyedLock } from "@/lib/keyed-lock";
@@ -249,6 +251,7 @@ export function createBuildRuns({
   context,
   runInstall,
   removeWorktree = removeBuildWorktree,
+  promote,
 }: {
   harness: Harness;
   projection: ThreadProjection;
@@ -276,6 +279,8 @@ export function createBuildRuns({
    * already loaded.
    */
   removeWorktree?: typeof removeBuildWorktree;
+  /** Tree-roles FR-R2: a build starting in a plain root's tree promotes the root first. */
+  promote?: RootPromoter;
 }): BuildRuns {
   const failures = new Map<string, string>();
   const conflicts = new Map<string, BuildConflict>();
@@ -395,6 +400,14 @@ export function createBuildRuns({
       fail(item.threadId, closed.message);
       return { kind: "removed" };
     }
+    if (promote !== undefined) {
+      const promoted = await promote(thread.doc.rootId);
+      if (promoted.kind === "failed") {
+        await drop(item, removeInTx, pending);
+        fail(item.threadId, `Could not create the feature branch: ${promoted.message}`);
+        return { kind: "removed" };
+      }
+    }
     const rootDoc = projection.thread(thread.doc.rootId)?.doc;
     const repo = rootDoc?.repo;
     const conversation = await harness.conversation(thread.conversationId, context);
@@ -408,9 +421,21 @@ export function createBuildRuns({
     // U6: a later chain node takes the chain's worktree and branch.
     const shared =
       thread.doc.build === undefined ? chainLocation(projection, thread.doc) : undefined;
-    let location = thread.doc.build
-      ? { path: thread.doc.build.worktree, branch: thread.doc.build.branch }
-      : (shared ?? pending.location ?? conflicts.get(item.threadId)?.location);
+    // Tree-roles FR-R6: a HEAD-led root builds on its feature branch, in the feature's one
+    // worktree (the integration worktree), with no branch of its own and nothing to land.
+    const featureBranch = rootDoc?.featureBranch;
+    const ownTree =
+      thread.id === thread.doc.rootId && featureBranch !== undefined
+        ? {
+            path: integrationPath({ dataDir, rootId: thread.id, featureBranch }),
+            branch: featureBranch,
+          }
+        : undefined;
+    let location =
+      ownTree ??
+      (thread.doc.build
+        ? { path: thread.doc.build.worktree, branch: thread.doc.build.branch }
+        : (shared ?? pending.location ?? conflicts.get(item.threadId)?.location));
     if (location === undefined) {
       const named = buildLocation({
         dataDir,

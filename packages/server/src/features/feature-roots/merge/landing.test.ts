@@ -207,4 +207,43 @@ describe("U4a landing", () => {
     expect(landed).toEqual({ kind: "checked_out", path: repo.path });
     expect(tip()).toBe(before);
   });
+
+  // Tree-roles O2: an idle HEAD building on its feature branch holds it in its own worktree.
+  async function headWorktree(): Promise<Fixture> {
+    const path = join(root, "worktrees", "head");
+    repo.git("worktree", "add", "--quiet", path, FEATURE);
+    return createFixture(path, { existing: true });
+  }
+
+  async function finishInPlace(worktree: Fixture, holder: string) {
+    const merged = await mergeTip({ worktree: worktree.path, target });
+    if (merged.kind !== "merged") throw new Error(`merge: ${merged.kind}`);
+    return landNode({
+      worktree: worktree.path,
+      target,
+      mergedTip: merged.tip,
+      locks,
+      regate: passes,
+      inPlace: (path) => path === holder,
+    });
+  }
+
+  it("lands into a clean worktree named in inPlace with a fast-forward, so its files follow", async () => {
+    const head = await headWorktree();
+    const a = await node("a", "a.txt", "a\n");
+    const landed = await finishInPlace(a, head.path);
+    expect(landed).toEqual({ kind: "landed", sha: a.git("rev-parse", "HEAD").trim() });
+    expect(tip()).toBe(a.git("rev-parse", "HEAD").trim());
+    expect(head.git("status", "--porcelain")).toBe("");
+    expect(head.git("show", "HEAD:a.txt")).toBe("a\n");
+  });
+
+  it("refuses while the inPlace worktree has uncommitted changes", async () => {
+    const head = await headWorktree();
+    await head.write("wip.txt", "wip\n");
+    const a = await node("a", "a.txt", "a\n");
+    const before = tip();
+    expect(await finishInPlace(a, head.path)).toEqual({ kind: "checked_out", path: head.path });
+    expect(tip()).toBe(before);
+  });
 });

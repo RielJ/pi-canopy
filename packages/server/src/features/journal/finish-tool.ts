@@ -218,6 +218,8 @@ export type FinishToolOptions = {
      * Started in the background; `finish` does not wait for it.
      */
     readonly afterLanding?: (rootId: string) => void;
+    /** Tree-roles O2: a worktree holding the parent branch that may move with the landing. */
+    readonly inPlace?: (path: string) => boolean;
   };
   /**
    * K1b: sets Done once the gate passed and the node landed, read per call. Absent, or no gate:
@@ -399,6 +401,7 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
           target,
           mergedTip,
           locks: landingOptions.locks,
+          ...(landingOptions.inPlace === undefined ? {} : { inPlace: landingOptions.inPlace }),
           regate: async () => {
             const rerun = reviewed(await runCommands(passed));
             return { ok: rerun === undefined || rerun.result === "pass", record: rerun };

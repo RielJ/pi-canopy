@@ -42,7 +42,7 @@ export type EnsureWorktreeInput = {
   readonly repoPath: string;
   /** From `buildLocation`. */
   readonly path: string;
-  /** From `buildLocation`; must start with `pi-canopy/`. */
+  /** From `buildLocation`; starts with `pi-canopy/`, or is `base` for a root building itself. */
   readonly branch: string;
   /**
    * The branch builds start from: the root's base branch (`main`), or a feature root's feature
@@ -284,7 +284,8 @@ async function conflictedFiles(git: Git, path: string): Promise<string[]> {
  */
 export async function ensureWorktree(input: EnsureWorktreeInput): Promise<EnsureWorktreeResult> {
   const git = gitIn(input.context ?? BACKGROUND_CONTEXT);
-  if (!input.branch.startsWith(BRANCH_PREFIX))
+  // Tree-roles FR-R6: a HEAD-led root builds on its feature branch itself, which is its base.
+  if (!input.branch.startsWith(BRANCH_PREFIX) && input.branch !== input.base)
     return {
       kind: "failed",
       message: `Build branch "${input.branch}" must start with ${BRANCH_PREFIX}.`,

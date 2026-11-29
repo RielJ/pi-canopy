@@ -32,6 +32,7 @@
  * Routes: `POST /threads/:id/messages`, `POST /threads/:id/abort` (spec §5.4), and
  * `POST /threads/:id/retry` (§Error handling: Retry on a failed model turn).
  */
+import { createRootPromoter } from "@/features/feature-roots/promote/promote-root";
 import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -364,6 +365,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   const landingLocks = createLandingLocks();
   // Set by `routes`, read per landing.
   let treeUpkeep: TreeUpkeep | undefined;
+  // Tree-roles O2: whether a worktree holding a tree branch may move with a landing (an idle
+  // HEAD's own build worktree). Set by `routes`, read per landing.
+  let landsInPlace: ((path: string) => boolean) | undefined;
   // U5: the per-tree check worktree, set with the check queue; `routes` hands it to the ripple.
   let treeCheck: TreeCheck | undefined;
   // K8: reviews `acceptManual` bars on the node's own model until K9 adds a review role.
@@ -525,6 +529,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           nodeOwns(ownsViewOf(options.threads.projection(), options.threads.plans?.()), threadId),
         messaging: messagingService,
         landing: landingLocks,
+        inPlace: (path) => landsInPlace?.(path) === true,
         upkeep: () => treeUpkeep,
         done: () => options.threads.finishDone,
         sections: projectContext,
@@ -639,6 +644,16 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         log,
         context,
       });
+      landsInPlace = (path) =>
+        projection
+          .threads()
+          .some(
+            (t) =>
+              t.doc.kind === "head" &&
+              t.doc.deletedAt === undefined &&
+              t.doc.build?.worktree === path &&
+              runTracker.runtime(t.id).run !== "active",
+          );
       tracker = runTracker;
       const approvals = createApprovalTracker({
         harness,
@@ -711,6 +726,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const buildRuns = createBuildRuns({
         harness,
         projection,
+        promote: createRootPromoter({ harness, projection, context }),
         messages,
         dataDir,
         buildExtension: extensionsFor.build,

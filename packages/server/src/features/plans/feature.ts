@@ -18,6 +18,7 @@ import {
   createFeatureLauncher,
   type EnabledExtensions,
 } from "@/features/feature-roots/launch/feature-launch";
+import { createRootPromoter } from "@/features/feature-roots/promote/promote-root";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createPlanService, type PlanResult, type PlanService } from "./plan-service";
@@ -93,6 +94,7 @@ export function createPlansFeature({
         projection,
         branches: threads.branches(),
         features,
+        promote: createRootPromoter({ harness, projection, context: BACKGROUND_CONTEXT }),
       });
       built = service;
 

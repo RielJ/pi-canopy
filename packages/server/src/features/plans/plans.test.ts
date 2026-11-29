@@ -356,6 +356,30 @@ describe("POST /plans/:id/launch (W12.2)", () => {
     expect(projection.threads()).toHaveLength(3);
   });
 
+  it("a launch in a plain root promotes it and stamps every node (tree-roles FR-R2, FR-R8)", async () => {
+    const booted = await boot();
+    const rootId = await root(booted, "Fix login");
+    await seedPlan(booted, rootId, [
+      branch("b1", { model: "small", skills: ["tdd"] }),
+      branch("b2", { mode: "discuss" }),
+    ]);
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(res.status).toBe(200);
+    const projection = booted.threads.projection();
+    expect(projection.thread(rootId)?.doc).toMatchObject({
+      lead: "head",
+      featureBranch: "canopy/feat-fix-login",
+    });
+    const launched = booted.threads.plans().get("plan-1");
+    if (launched?.state !== "launched") throw new Error("plan not launched");
+    const [b1, b2] = ["b1", "b2"].map(
+      (key) => projection.thread(launched.launched.threadIds[key] ?? "")?.doc,
+    );
+    expect(b1).toMatchObject({ autoStart: true, modelTier: "small" });
+    expect(b1?.skills?.picked).toEqual(["tdd"]);
+    expect(b2?.skills).toBeDefined();
+  });
+
   it("nests branches under their parent; a build parent becomes the dependency (thread-structure FR-P1)", async () => {
     const booted = await boot();
     const rootId = await root(booted);

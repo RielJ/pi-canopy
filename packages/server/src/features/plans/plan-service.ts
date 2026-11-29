@@ -15,6 +15,7 @@
 import { type Plan, type PlanBranch, planBranchParent } from "@pi-canopy/shared/threads/plan";
 import { buildChains } from "@pi-canopy/shared/threads/plan-structure";
 import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
+import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
 import type { BranchService } from "@/features/threads/forks/branches";
 import { threadParentProblem, withParentTitles } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
@@ -131,6 +132,7 @@ export function createPlanService({
   projection,
   branches,
   features,
+  promote,
   now = Date.now,
 }: {
   plans: PlanStore;
@@ -138,6 +140,11 @@ export function createPlanService({
   branches: Pick<BranchService, "addBranch">;
   /** Feature roots for drivers' plans (FR-I6). Without it every plan launches into its own root. */
   features?: FeatureLauncher | undefined;
+  /**
+   * Tree-roles FR-R2: a plan launching in a plain root's tree promotes the root first, so its
+   * nodes are stamped and chained like a feature's (FR-R8). Without it plain trees stay plain.
+   */
+  promote?: RootPromoter | undefined;
   now?: () => number;
 }): PlanService {
   /** The root a plan's thread references point into: a driver's feature root, else the plan's. */
@@ -193,6 +200,13 @@ export function createPlanService({
     brief: FeatureBrief | undefined,
   ): Promise<FeatureTarget | { readonly message: string } | undefined> {
     if (features === undefined) return undefined;
+    const rootId = projection.thread(plan.threadId)?.doc.rootId;
+    if (promote !== undefined && rootId !== undefined) {
+      const promoted = await promote(rootId);
+      if (promoted.kind === "failed") {
+        return { message: `Could not create the feature branch: ${promoted.message}` };
+      }
+    }
     const tree = features.treeOf(plan.threadId);
     if (tree !== undefined) {
       const problem = threadDependencyProblem(tree.rootId, plan.branches);

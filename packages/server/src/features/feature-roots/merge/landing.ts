@@ -16,7 +16,9 @@
  *
  * Landing refuses (`checked_out`) when the parent branch is checked out in any worktree, such as
  * the user's main checkout or an old integration worktree: moving it with `update-ref` would leave
- * that checkout stale. The node then integrates the old way, after it is Done (FR-M2).
+ * that checkout stale. The node then integrates the old way, after it is Done (FR-M2). The one
+ * exception is a clean worktree the caller names in `inPlace` (an idle HEAD building on its
+ * feature branch, tree-roles O2): there the branch moves with `merge --ff-only`.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -260,6 +262,12 @@ export function landNode<R>(input: {
   readonly identity?: GitIdentity;
   readonly git?: Git;
   readonly install?: LockfileInstall;
+  /**
+   * Tree-roles O2: true for a worktree that holds the parent branch and may move with it, such
+   * as an idle HEAD's feature worktree (FR-R6). A clean one lands with `merge --ff-only` there,
+   * so its files follow the branch. Default: none, so any checkout refuses.
+   */
+  readonly inPlace?: (path: string) => boolean;
 }): Promise<LandResult<R> | StepFailure> {
   const git = input.git ?? defaultGit();
   const { worktree, target } = input;
@@ -268,7 +276,15 @@ export function landNode<R>(input: {
       const checkedOut = (await worktrees(git, target.repoPath)).find(
         (each) => each.branch === target.branch,
       );
-      if (checkedOut !== undefined) return { kind: "checked_out", path: checkedOut.path };
+      const holder =
+        checkedOut !== undefined &&
+        input.inPlace?.(checkedOut.path) === true &&
+        (await must(git, checkedOut.path, ["status", "--porcelain"])).trim() === ""
+          ? checkedOut.path
+          : undefined;
+      if (checkedOut !== undefined && holder === undefined) {
+        return { kind: "checked_out", path: checkedOut.path };
+      }
       const tip = await tipOf(git, target);
       let regate: R | undefined;
       if (tip !== input.mergedTip) {
@@ -290,6 +306,10 @@ export function landNode<R>(input: {
           kind: "failed",
           message: `This node's commit ${sha} does not contain ${target.branch} at ${tip}.`,
         });
+      }
+      if (holder !== undefined) {
+        await must(git, holder, ["merge", "--ff-only", "--quiet", sha]);
+        return regate === undefined ? { kind: "landed", sha } : { kind: "landed", sha, regate };
       }
       await must(git, target.repoPath, [
         "update-ref",
