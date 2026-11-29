@@ -87,7 +87,7 @@ export function FeatureCompleteCard({
     <section
       aria-labelledby={titleId}
       className={cn(
-        "relative z-10 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 rounded-lg bg-muted/60 px-3 py-2.5 text-sm",
+        "relative z-10 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 rounded-lg bg-muted/60 px-3 py-2 text-sm",
         className,
       )}
     >

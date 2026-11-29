@@ -81,7 +81,7 @@ function PlanFrame({
       id={planAnchorId(plan.id)}
       aria-label="Plan"
       data-plan-state={plan.state}
-      className="my-3 flex scroll-mt-24 flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground"
+      className="my-3 flex scroll-mt-24 flex-col gap-3 rounded-xl border bg-card p-3 text-card-foreground sm:p-4"
     >
       {/* h2 under the thread's h1; branch titles are h3 (axe heading-order). */}
       <h2 className="flex items-center gap-2 text-sm font-semibold">
