@@ -6,7 +6,13 @@
  */
 import type { ModelTier } from "@pi-canopy/shared/threads/model-tier";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import {
+  type RoleLookup,
+  type ThreadRole,
+  threadRole,
+} from "@pi-canopy/shared/threads/thread-role";
 
 export type RoleModels = Partial<Record<ModelTier, ModelRef>>;
 
@@ -44,4 +50,14 @@ export function roleModel(input: {
 }): ModelRef | undefined {
   const tier = roleTier(input.role, input.modelTier);
   return tier === undefined ? undefined : input.models?.[tier];
+}
+
+/**
+ * Tree-roles FR-SH3: switch the row's mode. `modelTier` is the size the node's plan picked for its
+ * role, so when the new mode changes the role it is dropped and the new role's size applies.
+ */
+export function setMode(row: ThreadDoc, mode: ThreadMode, lookup: RoleLookup): void {
+  const before = threadRole(row, lookup);
+  row.mode = mode;
+  if (threadRole(row, lookup) !== before) delete row.modelTier;
 }

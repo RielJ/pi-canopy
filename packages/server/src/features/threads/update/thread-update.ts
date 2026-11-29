@@ -23,6 +23,7 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { checkDependsOn, dependsOnRejection } from "../dependencies";
 import { acceptTag, dismissTag, editTags, type TagChange } from "../tags/tag-edits";
+import { setMode } from "../role-model";
 import { ThreadDocs } from "../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import { closedTreeMessage, closedTreeOf } from "../views/views";
@@ -174,7 +175,7 @@ export function createThreadUpdates({
       // The row exists, so the seed is never used to create one.
       const doc = await tx.doc(ThreadDocs, threadId, thread.doc);
       if (modeChange !== undefined) {
-        doc.mode = modeChange.to;
+        setMode(doc, modeChange.to, (id) => projection.thread(id)?.doc);
         // The Phase line in the transcript (FR-4); the model does not see it.
         await conversation?.submit(tx, {
           type: "write",

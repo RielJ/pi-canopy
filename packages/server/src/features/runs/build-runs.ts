@@ -63,6 +63,7 @@
  *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
+import { setMode } from "@/features/threads/role-model";
 import { applyAgentFor } from "./agent-for";
 import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
@@ -796,7 +797,7 @@ export function createBuildRuns({
       },
       async (tx) => {
         const row = await tx.doc(ThreadDocs, threadId, thread.doc);
-        row.mode = "build";
+        setMode(row, "build", (id) => projection.thread(id)?.doc);
         // W5.1: a build sent to a draft activates it in the queueing commit.
         if (row.lifecycle === "draft") row.lifecycle = "active";
         await tx.doc(BuildRequests, pending.requestId, { threadId });

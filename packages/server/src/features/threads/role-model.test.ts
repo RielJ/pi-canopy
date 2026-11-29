@@ -2,7 +2,7 @@ import type { ModelRef, RunSettingsView } from "@pi-canopy/shared/threads/run-se
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
 import { describe, expect, it } from "vitest";
-import { roleModel, roleTier } from "./role-model";
+import { roleModel, roleTier, setMode } from "./role-model";
 import { effectiveSettings, runSettingsDefaults } from "./run-settings";
 
 const ROOT = "root";
@@ -94,5 +94,25 @@ describe("effectiveSettings with role models", () => {
   it("leaves a thread outside a feature tree on the project's default", () => {
     const plainRoot = doc({ kind: "head", parentId: null, mode: "discuss" });
     expect(settingsOf(doc({}), plainRoot).model).toEqual(projectDefault);
+  });
+});
+
+describe("setMode (tree-roles FR-SH3)", () => {
+  const head = doc({ kind: "head", parentId: null, mode: "discuss", lead: "head" });
+  const lookup = (id: string) => (id === ROOT ? head : undefined);
+
+  it("drops the plan's model size when the new mode changes the role", () => {
+    // A plan-launched Build node picked "small"; as a sub-head it plans and judges.
+    const row = doc({ planId: "p1", modelTier: "small" });
+    setMode(row, "discuss", lookup);
+    expect(row.mode).toBe("discuss");
+    expect(row.modelTier).toBeUndefined();
+    expect(roleTier("sub_head", row.modelTier)).toBe("large");
+  });
+
+  it("keeps it when the role stays the same", () => {
+    const row = doc({ mode: "build", modelTier: "small" });
+    setMode(row, "build", lookup);
+    expect(row.modelTier).toBe("small");
   });
 });

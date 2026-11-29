@@ -149,6 +149,22 @@ describe("thread updates: PATCH rules", () => {
     expect(changes).toEqual([{ from: "discuss", to: "build" }]);
   });
 
+  // Tree-roles FR-SH3 (I16): the plan's size was for the old role.
+  it("drops the plan's model size when a mode change changes the role", async () => {
+    const head = await thread({ lead: "head" });
+    const node = await thread({
+      kind: "fork",
+      rootId: head.id,
+      parentId: head.id,
+      mode: "build",
+      planId: "p1",
+      modelTier: "small",
+    });
+    await updates.update({ threadId: node.id, patch: patch({ mode: "discuss" }) });
+    expect(doc(node.id)).toMatchObject({ mode: "discuss" });
+    expect(doc(node.id).modelTier).toBeUndefined();
+  });
+
   it("clears auto-start when it archives a thread", async () => {
     const root = await thread({ autoStart: true });
     const result = await updates.update({
