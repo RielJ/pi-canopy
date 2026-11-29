@@ -28,12 +28,10 @@
  */
 import type { CanopyAuth } from "./create-auth";
 import { PAIRING_TOKEN_MINUTES } from "./create-auth";
+import { OWNER_EMAIL } from "./owner-email";
 
 /** The owner's id in `auth.sqlite`. */
 export type OwnerId = string & { readonly __brand: "OwnerId" };
-
-/** Fixed, never mailed: email login is disabled, so this is only a lookup key. */
-export const OWNER_EMAIL = "owner@pi-canopy.local";
 
 /** A pairing session outlives its OTT by 5 minutes so a slow verify still finds it. */
 export const PAIRING_SESSION_MS = (PAIRING_TOKEN_MINUTES + 5) * 60 * 1000;

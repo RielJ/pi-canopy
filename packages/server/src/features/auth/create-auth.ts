@@ -16,6 +16,8 @@ import { oneTimeToken } from "better-auth/plugins/one-time-token";
 import type { Logger } from "pino";
 import { preparePrivateSqliteFile } from "@/lib/private-sqlite-file";
 import type { AuthSecret } from "./secret";
+import type { TailscaleSignInPolicy } from "./tailscale/caller";
+import { tailscaleSignIn } from "./tailscale/tailscale-plugin";
 
 /** better-auth routes live under this path; `/api/*` session checks skip it. */
 export const AUTH_BASE_PATH = "/api/auth";
@@ -35,6 +37,8 @@ type AuthOptionsInput = {
   /** Origins the web app is served from; better-auth rejects cross-origin state-changing requests from others. */
   readonly trustedOrigins: readonly string[];
   readonly log: Logger;
+  /** Sign in with Tailscale (`config.json` `tailscaleSignIn`); absent means off. */
+  readonly tailscaleSignIn?: TailscaleSignInPolicy | undefined;
 };
 
 function authOptions(input: AuthOptionsInput) {
@@ -83,6 +87,11 @@ function authOptions(input: AuthOptionsInput) {
         // only the server mints pairing links.
         disableClientRequest: true,
         storeToken: "hashed",
+      }),
+      tailscaleSignIn({
+        database: input.database,
+        policy: input.tailscaleSignIn,
+        log: input.log.child({ source: "tailscale-sign-in" }),
       }),
     ],
   } satisfies BetterAuthOptions;

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AuthContext } from "@earendil-works/pi-ai";
 import { type Logger, pino } from "pino";
+import type { TailscaleLookups } from "@/features/auth/tailscale/policy";
 import { networkConfigFor, serverPathsFor } from "./config";
 import { type CanopyServer, createServer } from "./create-server";
 import type { ServerFeature } from "./feature";
@@ -28,6 +29,8 @@ export async function bootTestServer({
   webDistDir = join(dir, "web-dist"),
   log = pino({ level: "silent" }),
   publicUrl,
+  tailscaleSignIn,
+  tailscale,
 }: {
   dir: string;
   features?: readonly ServerFeature[];
@@ -37,6 +40,10 @@ export async function bootTestServer({
   log?: Logger;
   /** `config.json` `publicUrl`: the pairing-link origin and better-auth `baseURL`. */
   publicUrl?: string;
+  /** `config.json` `tailscaleSignIn`; needs `publicUrl`. */
+  tailscaleSignIn?: Parameters<typeof networkConfigFor>[0]["tailscaleSignIn"];
+  /** Fake Tailscale lookups. */
+  tailscale?: TailscaleLookups;
 }): Promise<CanopyServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -48,11 +55,16 @@ export async function bootTestServer({
       settingsJson: join(agentDir, "settings.json"),
       canopyConfigJson: paths.configJson,
     },
-    network: networkConfigFor({ port, ...(publicUrl === undefined ? {} : { publicUrl }) }),
+    network: networkConfigFor({
+      port,
+      ...(publicUrl === undefined ? {} : { publicUrl }),
+      ...(tailscaleSignIn === undefined ? {} : { tailscaleSignIn }),
+    }),
     features,
     log,
     authContext: EMPTY_AUTH_CONTEXT,
     webDistDir,
+    ...(tailscale === undefined ? {} : { tailscale }),
   });
 }
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type OpenedAuth, openAuth, PAIRING_TOKEN_MINUTES } from "../create-auth";
-import { OWNER_EMAIL } from "../owner";
+import { OWNER_EMAIL } from "../owner-email";
 import { loadOrCreateAuthSecret } from "../secret";
 import { mintPairLink, renderPairLinkForTerminal, writePairQr } from "./pair-link";
 

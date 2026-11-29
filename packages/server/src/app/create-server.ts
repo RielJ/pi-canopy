@@ -20,6 +20,11 @@ import { type CanopyAuth, type OpenedAuth, openAuth } from "@/features/auth/crea
 import { ensureOwner, type OwnerId, type PairingLink } from "@/features/auth/owner";
 import { mintPairLink } from "@/features/auth/pair-link/pair-link";
 import { loadOrCreateAuthSecret } from "@/features/auth/secret";
+import {
+  cliTailscaleLookups,
+  resolveTailscaleSignInPolicy,
+  type TailscaleLookups,
+} from "@/features/auth/tailscale/policy";
 import { createAuthFileCredentialStore } from "@/features/models/auth-file-store";
 import { createCappedModels } from "@/features/models/capped-models";
 import { loadModelConfig, type ModelConfig } from "@/features/models/model-config";
@@ -49,6 +54,8 @@ export type CreateServerInput = {
   readonly context?: Context;
   /** The built web app to serve. Default: {@link DEFAULT_WEB_DIST_DIR} (`packages/web/dist`). */
   readonly webDistDir?: string;
+  /** Tailscale lookups for `tailscaleSignIn`. Default: the `tailscale` CLI. Read only when it is on. */
+  readonly tailscale?: TailscaleLookups;
 };
 
 export type CanopyServer = {
@@ -200,6 +207,11 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
     baseURL: origin,
     trustedOrigins: network.trustedOrigins,
     log: log.child({ feature: "auth" }),
+    tailscaleSignIn: await resolveTailscaleSignInPolicy({
+      config: network.tailscaleSignIn,
+      lookups: input.tailscale ?? cliTailscaleLookups(),
+      log: log.child({ feature: "auth" }),
+    }),
   });
   const cleanups: (() => Promise<void> | void)[] = [() => openedAuth.close()];
   const runCleanups = async (): Promise<void> => {

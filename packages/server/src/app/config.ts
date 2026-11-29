@@ -108,9 +108,32 @@ export type NetworkConfig = {
    * see {@link appOrigin}.
    */
   readonly publicOrigin: string | null;
+  readonly tailscaleSignIn: TailscaleSignInConfig;
 };
 
+/**
+ * `config.json` `tailscaleSignIn`: devices that open `publicUrl` through `tailscale serve` sign in
+ * without a pairing link. `true` allows the login this machine is signed in to Tailscale with;
+ * `{ "logins": [...] }` names the allowed logins.
+ */
+export type TailscaleSignInConfig =
+  | { readonly kind: "off" }
+  | {
+      readonly kind: "on";
+      /** `publicUrl`'s host (`box.tailnet.ts.net`, with `:port` when not the default). */
+      readonly host: string;
+      readonly allowed:
+        | { readonly kind: "this-machine-login" }
+        | { readonly kind: "logins"; readonly logins: readonly string[] };
+    };
+
+const TailscaleSignInFileSchema = z.union([
+  z.boolean(),
+  z.strictObject({ logins: z.array(z.string().trim().min(1)).min(1) }),
+]);
+
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost"] as const;
+const LOOPBACK_BINDS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
 
 /** The pi-canopy fields of `config.json` this module reads. Other keys belong to other features. */
 const NetworkFileSchema = z.looseObject({
@@ -125,6 +148,7 @@ const NetworkFileSchema = z.looseObject({
    * {@link PublicUrlSchema} in {@link networkConfigFor}, so the error names the reason.
    */
   publicUrl: z.string().optional(),
+  tailscaleSignIn: TailscaleSignInFileSchema.optional(),
 });
 
 export class ServerConfigError extends Error {
@@ -151,15 +175,15 @@ export const PublicUrlSchema = z.url({ protocol: /^https?$/ }).refine(
   { message: "must be an origin: no path, query, fragment or credentials" },
 );
 
-/** The origin and hostname of a `publicUrl`; throws {@link ServerConfigError} when it is not one. */
-function parsePublicUrl(publicUrl: string): { origin: string; hostname: string } {
+/** The origin, host and hostname of a `publicUrl`; throws {@link ServerConfigError} when it is not one. */
+function parsePublicUrl(publicUrl: string): { origin: string; host: string; hostname: string } {
   const parsed = PublicUrlSchema.safeParse(publicUrl);
   if (!parsed.success) {
     const reason = parsed.error.issues.map((issue) => issue.message).join("; ");
     throw new ServerConfigError(`publicUrl "${publicUrl}" is invalid: ${reason}`);
   }
   const url = new URL(parsed.data);
-  return { origin: url.origin, hostname: url.hostname };
+  return { origin: url.origin, host: url.host, hostname: url.hostname };
 }
 
 async function readNetworkFile(path: string): Promise<z.infer<typeof NetworkFileSchema>> {
@@ -191,6 +215,7 @@ export function networkConfigFor({
   allowedHosts = [],
   trustedOrigins = [],
   publicUrl,
+  tailscaleSignIn = false,
 }: {
   bind?: string;
   port?: number;
@@ -198,6 +223,8 @@ export function networkConfigFor({
   trustedOrigins?: readonly string[];
   /** See {@link NetworkConfig.publicOrigin}. Throws {@link ServerConfigError} when it is not an origin. */
   publicUrl?: string;
+  /** See {@link TailscaleSignInConfig}. Throws {@link ServerConfigError} without `publicUrl` or with a non-loopback `bind`. */
+  tailscaleSignIn?: z.infer<typeof TailscaleSignInFileSchema>;
 }): NetworkConfig {
   const hosts = [...new Set([...LOOPBACK_HOSTS, bind, ...allowedHosts])];
   const served = hosts.map((host) => `http://${host}:${port}`);
@@ -211,6 +238,37 @@ export function networkConfigFor({
       ...new Set([...served, ...trustedOrigins, ...(pub === null ? [] : [pub.origin])]),
     ],
     publicOrigin: pub?.origin ?? null,
+    tailscaleSignIn: tailscaleSignInFor({ setting: tailscaleSignIn, bind, publicHost: pub?.host }),
+  };
+}
+
+function tailscaleSignInFor({
+  setting,
+  bind,
+  publicHost,
+}: {
+  setting: z.infer<typeof TailscaleSignInFileSchema>;
+  bind: string;
+  publicHost: string | undefined;
+}): TailscaleSignInConfig {
+  if (setting === false) return { kind: "off" };
+  if (publicHost === undefined) {
+    throw new ServerConfigError("tailscaleSignIn needs publicUrl: the tailscale serve URL");
+  }
+  // Serve's identity headers can be forged by anyone who reaches the port directly. Bound to
+  // loopback, only processes on this machine can; on any other address, the whole network could.
+  if (!LOOPBACK_BINDS.has(bind)) {
+    throw new ServerConfigError(
+      `tailscaleSignIn needs bind 127.0.0.1 (now "${bind}"): other devices could forge the Tailscale login`,
+    );
+  }
+  return {
+    kind: "on",
+    host: publicHost.toLowerCase(),
+    allowed:
+      setting === true
+        ? { kind: "this-machine-login" }
+        : { kind: "logins", logins: setting.logins.map((login) => login.toLowerCase()) },
   };
 }
 
@@ -324,5 +382,6 @@ export async function loadNetworkConfig({
     ...(file.allowedHosts === undefined ? {} : { allowedHosts: file.allowedHosts }),
     ...(file.trustedOrigins === undefined ? {} : { trustedOrigins: file.trustedOrigins }),
     ...(file.publicUrl === undefined ? {} : { publicUrl: file.publicUrl }),
+    ...(file.tailscaleSignIn === undefined ? {} : { tailscaleSignIn: file.tailscaleSignIn }),
   });
 }

@@ -29,6 +29,7 @@ describe("network config without publicUrl", () => {
       allowedHosts: ["127.0.0.1", "localhost"],
       trustedOrigins: ["http://127.0.0.1:7420", "http://localhost:7420"],
       publicOrigin: null,
+      tailscaleSignIn: { kind: "off" },
     });
     expect(appOrigin({ network })).toBe("http://127.0.0.1:7420");
     expect(appOrigin({ network, port: 50_123 })).toBe("http://127.0.0.1:50123");
@@ -67,6 +68,7 @@ describe("network config with publicUrl", () => {
       allowedHosts: ["127.0.0.1", "localhost", "box.tail.ts.net"],
       trustedOrigins: ["http://127.0.0.1:7420", "http://localhost:7420", "https://box.tail.ts.net"],
       publicOrigin: "https://box.tail.ts.net",
+      tailscaleSignIn: { kind: "off" },
     });
     // The listening port does not move the public origin: the proxy owns it.
     expect(appOrigin({ network, port: 50_123 })).toBe("https://box.tail.ts.net");
@@ -96,4 +98,46 @@ describe("network config with publicUrl", () => {
       /config\.json has an invalid publicUrl/,
     );
   });
+});
+
+describe("tailscaleSignIn", () => {
+  it("true allows this machine's Tailscale login at publicUrl's host", async () => {
+    const network = await loadWith({ publicUrl: "https://Box.tail.ts.net", tailscaleSignIn: true });
+    expect(network.tailscaleSignIn).toEqual({
+      kind: "on",
+      host: "box.tail.ts.net",
+      allowed: { kind: "this-machine-login" },
+    });
+  });
+
+  it("keeps a non-default port in the host and lowercases the logins", async () => {
+    const network = await loadWith({
+      publicUrl: "https://box.tail.ts.net:8443",
+      tailscaleSignIn: { logins: ["Me@Example.com"] },
+    });
+    expect(network.tailscaleSignIn).toEqual({
+      kind: "on",
+      host: "box.tail.ts.net:8443",
+      allowed: { kind: "logins", logins: ["me@example.com"] },
+    });
+  });
+
+  it("is refused without publicUrl", async () => {
+    await expect(loadWith({ tailscaleSignIn: true })).rejects.toThrow(/needs publicUrl/);
+  });
+
+  it("is refused when the server binds beyond loopback, where anyone could forge the login", async () => {
+    await expect(
+      loadWith({ bind: "0.0.0.0", publicUrl: "https://box.tail.ts.net", tailscaleSignIn: true }),
+    ).rejects.toThrow(/needs bind 127\.0\.0\.1/);
+  });
+
+  it.each([[{ logins: [] }], [{ logins: ["a@b.c"], extra: 1 }], ["yes"]])(
+    "rejects %j",
+    async (tailscaleSignIn) => {
+      await expect(
+        loadWith({ publicUrl: "https://box.tail.ts.net", tailscaleSignIn }),
+      ).rejects.toThrow(/tailscaleSignIn/);
+    },
+  );
 });
