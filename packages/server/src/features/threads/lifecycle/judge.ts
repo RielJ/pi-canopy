@@ -22,7 +22,7 @@ import {
   type Verdict,
   type VerdictTag,
 } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed, leadsTree, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import {
   CANOPY_NOTICE_KIND,
   type CanopyNoticeData,
@@ -61,8 +61,11 @@ export function nearestJudge(
   node: ProjectedThread,
   thread: (id: string) => ProjectedThread | undefined,
 ): ProjectedThread | undefined {
+  const lookup = (id: string) => thread(id)?.doc;
+  // Tree-roles FR-RL1: only the HEAD and sub-heads judge. A Build node under a helper is judged by
+  // the lead above that helper.
   let at = node.doc.parentId === null ? undefined : thread(node.doc.parentId);
-  while (at !== undefined && at.doc.kind !== "head" && at.doc.mode === "build") {
+  while (at !== undefined && at.doc.kind !== "head" && !leadsTree(threadRole(at.doc, lookup))) {
     at = at.doc.parentId === null ? undefined : thread(at.doc.parentId);
   }
   return at;
@@ -82,7 +85,7 @@ function judgeRefusal(
     return `"${node.doc.title}" is not a Build node; only Build nodes are judged.`;
   }
   if (nearestJudge(node, projection.thread)?.id !== judge.id) {
-    return `You do not judge "${node.doc.title}": its nearest Discuss ancestor does.`;
+    return `You do not judge "${node.doc.title}": the nearest HEAD or sub-head above it does.`;
   }
   return null;
 }

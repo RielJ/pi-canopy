@@ -6,7 +6,7 @@
  * - It edits nodes strictly below it that are neither Done nor dropped.
  * - A move keeps the node inside the editor's subtree and never under itself.
  */
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { leadsTree, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 
 export type TreeView = Pick<ThreadProjection, "thread" | "threads">;
@@ -46,17 +46,16 @@ export function descendantsOf(view: TreeView, rootId: string): ProjectedThread[]
 export function treeEditor(view: TreeView, threadId: string): Scoped<ProjectedThread> {
   const editor = live(view.thread(threadId));
   if (editor === undefined) return { ok: false, message: "No such thread" };
-  const root = live(view.thread(editor.doc.rootId));
-  if (root === undefined || !isHeadLed(root.doc)) {
-    return {
-      ok: false,
-      message: "Only the HEAD of a feature and its Discuss nodes edit the tree.",
-    };
-  }
-  if (editor.doc.kind !== "head" && editor.doc.mode !== "discuss") {
+  // Tree-roles FR-RL1: the HEAD and sub-heads edit; helpers and Build nodes ask their lead.
+  const role = threadRole(editor.doc, (id) => view.thread(id)?.doc);
+  if (leadsTree(role)) return { ok: true, value: editor };
+  if (role === "feature_build") {
     return { ok: false, message: "Build nodes do not edit the tree; ask your parent." };
   }
-  return { ok: true, value: editor };
+  return {
+    ok: false,
+    message: "Only the HEAD of a feature and its sub-heads edit the tree.",
+  };
 }
 
 /**

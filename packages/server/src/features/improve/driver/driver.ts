@@ -12,7 +12,7 @@ import { defineExtension, GenerationTask, hook, section } from "@earendil-works/
 import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-snapshots";
 import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";

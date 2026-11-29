@@ -75,10 +75,10 @@ describe("reopen_child (thread-structure FR-R1, AC-B5)", () => {
     });
   });
 
-  it("refuses a node it does not judge, a Discuss node, a node not Done, and driver-led nodes", async () => {
+  it("refuses a node it does not judge, a Discuss node, a node not Done, and plain-root nodes", async () => {
     const booted = await boot();
     const led = await feature(booted);
-    const driverLed = await feature(booted, { headLed: false });
+    const plain = await feature(booted, { headLed: false });
     const judge = judgeOf(booted);
 
     expect(await judge(led.area, led.child, "tests", "c-active")).toEqual({
@@ -88,14 +88,14 @@ describe("reopen_child (thread-structure FR-R1, AC-B5)", () => {
     await complete(booted, led.child);
     expect(await judge(led.rootId, led.child, "tests", "c-head")).toEqual({
       ok: false,
-      message: 'You do not judge "Child": its nearest Discuss ancestor does.',
+      message: 'You do not judge "Child": the nearest HEAD or sub-head above it does.',
     });
     expect(await judge(led.rootId, led.area, "tests", "c-area")).toEqual({
       ok: false,
       message: '"Area" is not a Build node; only Build nodes are judged.',
     });
-    await complete(booted, driverLed.child);
-    expect(await judge(driverLed.area, driverLed.child, "tests", "c-driver")).toEqual({
+    await complete(booted, plain.child);
+    expect(await judge(plain.area, plain.child, "tests", "c-plain")).toEqual({
       ok: false,
       message: "Only nodes of a HEAD-led feature are judged with reopen_child.",
     });

@@ -9,8 +9,8 @@ import type {
   RootSummary,
 } from "@pi-canopy/shared/api/views";
 import type { ThreadDoc, TreeClosed } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import {
-  isHeadLed,
   threadAutoStart,
   threadSuggestedTags,
   threadTags,
@@ -300,7 +300,7 @@ function featureRootView(
     mergeState,
     ...(mergeConflictFiles === undefined ? {} : { conflictFiles: mergeConflictFiles }),
     ...(cleanup === undefined ? {} : { cleanup }),
-    ...(doc.lead === undefined ? {} : { lead: doc.lead }),
+    ...(isHeadLed(doc) ? { lead: "head" as const } : {}),
     ...(doc.featureDone === undefined ? {} : { doneSummary: doc.featureDone.summary }),
     ...(doc.treeHealth === undefined ? {} : { health: doc.treeHealth }),
     ...(doc.budget === undefined ? {} : { budget: doc.budget }),

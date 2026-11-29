@@ -11,7 +11,12 @@ import {
 
 // HEAD 1 > area 2 (discuss) > { build 3, build 4 > build 5 }; HEAD 1 > build 6 (Done).
 const head = fakeThread("1", { kind: "head", parentId: null, lead: "head", mode: "discuss" });
-const area = fakeThread("2", { kind: "side_quest", parentId: "1", createdAt: 1 });
+const area = fakeThread("2", {
+  kind: "side_quest",
+  parentId: "1",
+  planId: "plan-area",
+  createdAt: 1,
+});
 const a = fakeThread("3", { kind: "side_quest", parentId: "2", mode: "build", createdAt: 2 });
 const b = fakeThread("4", { kind: "side_quest", parentId: "2", mode: "build", createdAt: 3 });
 const bChild = fakeThread("5", { kind: "side_quest", parentId: "4", mode: "build", createdAt: 4 });
@@ -39,14 +44,16 @@ describe("tree edits: scope", () => {
     expect(descendantsOf(view, "2").map(({ id }) => id)).toEqual(["3", "4", "5"]);
   });
 
-  it("lets the HEAD and Discuss nodes of a HEAD-led feature edit, not Build nodes", () => {
+  it("lets the HEAD and sub-heads of a HEAD-led feature edit, not helpers or Build nodes", () => {
     expect(value(treeEditor(view, "1")).id).toBe("1");
     expect(value(treeEditor(view, "2")).id).toBe("2");
     expect(message(treeEditor(view, "3"))).toBe(
       "Build nodes do not edit the tree; ask your parent.",
     );
-    const driverLed = fakeProjection([fakeThread("1", { kind: "head", parentId: null })]);
-    expect(message(treeEditor(driverLed, "1"))).toContain("Only the HEAD");
+    const helper = fakeThread("7", { kind: "fork", parentId: "1", mode: "discuss" });
+    expect(message(treeEditor(fakeProjection([head, helper]), "7"))).toContain("Only the HEAD");
+    const plain = fakeProjection([fakeThread("1", { kind: "head", parentId: null })]);
+    expect(message(treeEditor(plain, "1"))).toContain("Only the HEAD");
   });
 
   it("resolves thread:<id>, full ids and unique prefixes", () => {

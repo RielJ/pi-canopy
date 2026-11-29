@@ -2,7 +2,7 @@ import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,

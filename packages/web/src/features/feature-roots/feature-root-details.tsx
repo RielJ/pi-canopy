@@ -62,7 +62,7 @@ export function FeatureRootDetails({
             {feature.branch}
           </code>
         </span>
-        <DriverLink driverId={feature.of} />
+        {feature.of === undefined ? null : <DriverLink driverId={feature.of} />}
       </div>
       <MergeStateBody feature={feature} actions={actions} />
       <TreeHealthNotes feature={feature} />

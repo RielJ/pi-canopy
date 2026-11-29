@@ -93,6 +93,8 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
         base: "main",
         mergeState: "none",
         progress: { done: 0, total: 0, needsYou: 0 },
+        // A root with featureOf and a branch reads as HEAD-led (tree-roles FR-R7).
+        lead: "head",
       }),
     );
     expect((await roots()).find((r) => r.id === plain)).not.toHaveProperty("feature");
@@ -112,6 +114,7 @@ describe("feature on a feature root (FR-I6, FR-M3)", { timeout: 30_000 }, () => 
         conflictFiles: ["a.txt"],
         cleanup: "offered",
         progress: { done: 0, total: 0, needsYou: 0 },
+        lead: "head",
       }),
     );
   });

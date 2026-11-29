@@ -1,22 +1,21 @@
 /**
- * The one test for "this thread is a feature root" (FR-I6). Launch writes `featureOf` and
- * `featureBranch` on the HEAD in one commit, so a feature root has both: the merge steps need the
- * branch, and the driver that gets each node's summary (FR-I9) is `featureOf`.
+ * The one test for "this thread is a feature root" (FR-I6, tree-roles FR-R7): a HEAD-led root
+ * with a feature branch. An Improve launch writes `featureOf` too; a promoted root has none.
  */
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 
 export type FeatureRootDoc = ThreadDoc & {
   readonly kind: "head";
-  readonly featureOf: string;
   readonly featureBranch: string;
 };
 
 export function isFeatureRoot(doc: ThreadDoc): doc is FeatureRootDoc {
-  return doc.kind === "head" && doc.featureOf !== undefined && doc.featureBranch !== undefined;
+  return doc.kind === "head" && doc.featureBranch !== undefined && isHeadLed(doc);
 }
 
 /**
- * Tree workflow U7: true when `threadId` is a live node below the HEAD of a feature tree. Its
+ * A live non-root node of a feature root's tree: its plan's nodes are placed under it, and its
  * proposals spawn nodes into that tree.
  */
 export function isTreeNode(

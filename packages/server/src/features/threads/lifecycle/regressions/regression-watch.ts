@@ -14,7 +14,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
-import { isAreaLead } from "@pi-canopy/shared/threads/thread-fields";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { Logger } from "pino";
 import type { TreeCheck } from "@/features/checks/tree-check";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
@@ -49,10 +49,12 @@ function landingKey(threads: readonly ScopeThread[]): string {
 /** A tree's due scopes, areas first, from its live threads (root included). */
 export function dueScopes(rootId: string, threads: readonly ScopeThread[]): DueScope[] {
   const due: DueScope[] = [];
+  const lookup = (id: string) => threads.find((thread) => thread.id === id)?.doc;
   const root = threads.find(({ id }) => id === rootId);
   for (const area of threads) {
     const { doc } = area;
-    if (!isAreaLead(doc, root?.doc) || doc.lifecycle !== "completed" || doc.archived) continue;
+    const subHead = threadRole(doc, lookup) === "sub_head";
+    if (!subHead || doc.lifecycle !== "completed" || doc.archived) continue;
     const key = landingKey(inArea(threads, area.id));
     if (key === "" || doc.regressionCheck?.key === key) continue;
     due.push({ rowId: area.id, scope: { kind: "area", areaId: area.id }, key });

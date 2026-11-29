@@ -172,18 +172,8 @@ describe("a HEAD-led feature sends its driver nothing (thread-structure FR-D1, A
   const verdict = (requestId: string) =>
     ({ tag: "tests", feedback: "Tests fail.", at: 1, requestId }) as const;
 
-  it("posts a driver-led node's Done to its driver", async () => {
-    const run = await featureNode(false);
-    const before = await run.entries();
-    await run.step((node) => {
-      node.lifecycle = "completed";
-      node.summary = "Tokens shipped.";
-    }, "done");
-    expect(await run.entries()).toBeGreaterThan(before);
-  }, 30_000);
-
   it("posts nothing and wakes nothing for a closed feature", async () => {
-    const run = await featureNode(false, true);
+    const run = await featureNode(true, true);
     const before = await run.entries();
     const requests = provider.requests.length;
     await run.step((node) => {

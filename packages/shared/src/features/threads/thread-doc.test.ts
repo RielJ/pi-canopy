@@ -7,8 +7,8 @@ import {
   type Verdict,
   type VerdictTag,
 } from "./thread-doc";
+import { isHeadLed } from "./thread-role";
 import {
-  isHeadLed,
   threadAutoStart,
   threadDismissedTags,
   threadSuggestedTags,
@@ -50,7 +50,7 @@ describe("ThreadDocSchema", () => {
     expect(threadAutoStart(parsed)).toBe(false);
   });
 
-  it("reads a root without lead as driver-led and lead: head as head-led (FR-C1)", () => {
+  it("reads a root without lead as plain and lead: head as head-led (FR-C1)", () => {
     expect(isHeadLed(ThreadDocSchema.parse(head))).toBe(false);
     const led = ThreadDocSchema.parse({ ...head, lead: "head" });
     expect(isHeadLed(led)).toBe(true);

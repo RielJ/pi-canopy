@@ -34,7 +34,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
-import { isAreaLead, isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import {
   type PulledSummaryEntryData,
   ROLL_UP_ENTRY_KIND,
@@ -42,7 +42,6 @@ import {
   type SynthesisEntryData,
   TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
-import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { branchesToCancel, shouldSettle } from "../forks/fork-groups";
 import {
@@ -105,10 +104,8 @@ export const DRIVER_COMPLETION_PROMPT = [
 
 /** The completion input for `row`: a driver (FR-I3) summarises its feature, any other branch itself. */
 function completionPrompt(known: Known, row: ThreadDoc): string {
-  if (row.kind === "head") return COMPLETION_PROMPT;
-  const root = known(row.rootId)?.doc;
-  const driver = root?.system === "improve" && root.projectId !== undefined;
-  return driver ? DRIVER_COMPLETION_PROMPT : COMPLETION_PROMPT;
+  const role = threadRole(row, (id) => known(id)?.doc);
+  return role === "driver" ? DRIVER_COMPLETION_PROMPT : COMPLETION_PROMPT;
 }
 
 /**
@@ -364,11 +361,9 @@ export async function settleInTx(
   group.state = "settled";
   group.settledAt = input.now;
   const parent = await parentRow(tx, input.known, rows);
-  // FR-I9: a driver-led feature root's HEAD gets no synthesis turn; its driver gets each node's
-  // summary. A head-led one (thread-structure FR-L1) does: the HEAD leads the feature. An Improve
-  // root's HEAD gets none either: drivers are standalone, and a group left from before that
-  // settles silently instead of running a turn over unrelated features.
-  if (parent !== undefined && (silentFeatureRoot(parent) || isImproveHead(parent))) {
+  // An Improve root's HEAD gets no synthesis turn: drivers are standalone, and a group left from
+  // before that settles silently instead of running a turn over unrelated features.
+  if (parent !== undefined && isImproveHead(parent)) {
     delete group.reopened;
     return true;
   }
@@ -414,21 +409,16 @@ export async function settleInTx(
  * offers it `roll_up`, which sends one summary to its parent.
  */
 export function isHeadLedSubHead(row: ThreadDoc, known: Known): boolean {
-  return isAreaLead(row, known(row.rootId)?.doc);
+  return threadRole(row, (id) => known(id)?.doc) === "sub_head";
 }
 
 export const ROLL_UP_HINT =
   "You lead this area. If these results meet your area's acceptance bar, call roll_up with one " +
   "summary for your parent. If they do not, say what is missing.";
 
-/** A driver-led feature root (FR-I9): its settles post no synthesis. */
-function silentFeatureRoot(row: ThreadDoc): boolean {
-  return isFeatureRoot(row) && !isHeadLed(row);
-}
-
 /** The Improve root's HEAD (FR-I1). */
 function isImproveHead(row: ThreadDoc): boolean {
-  return row.kind === "head" && row.system === "improve";
+  return threadRole(row, () => undefined) === "improve_head";
 }
 
 /** The group parent's row, read in the commit; every branch row names the same parent. */

@@ -69,9 +69,9 @@ describe("driver progress with several drivers (FR-I12, F41)", () => {
       system: "improve",
       projectId: "p",
     }),
-    fakeThread("2", { rootId: "1", parentId: "1", featureRootId: "10" }),
-    fakeThread("3", { rootId: "1", parentId: "1", featureRootId: "10" }),
-    fakeThread("4", { rootId: "1", parentId: "1", featureRootId: "20" }),
+    fakeThread("2", { kind: "side_quest", rootId: "1", parentId: "1", featureRootId: "10" }),
+    fakeThread("3", { kind: "side_quest", rootId: "1", parentId: "1", featureRootId: "10" }),
+    fakeThread("4", { kind: "side_quest", rootId: "1", parentId: "1", featureRootId: "20" }),
     fakeThread("10", { kind: "head", rootId: "10", parentId: null }),
     fakeThread("11", { rootId: "10", parentId: "10" }),
     fakeThread("12", { rootId: "10", parentId: "10" }),
@@ -122,7 +122,12 @@ describe("a HEAD-led feature's status on its driver row (thread-structure FR-D1)
     system: "improve",
     projectId: "p",
   });
-  const driver = fakeThread("2", { rootId: "1", parentId: "1", featureRootId: "10" });
+  const driver = fakeThread("2", {
+    kind: "side_quest",
+    rootId: "1",
+    parentId: "1",
+    featureRootId: "10",
+  });
   const node = fakeThread("11", { rootId: "10", parentId: "10" });
 
   function statusOf(

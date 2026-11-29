@@ -7,7 +7,7 @@
  */
 import type { Note } from "@pi-canopy/shared/journal/journal";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { isAreaLead } from "@pi-canopy/shared/threads/thread-fields";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
 import { needsParent } from "./needs-parent";
@@ -35,7 +35,7 @@ function childIds(view: RollUpView, threadId: string): string[] {
 export function rollUpReady(view: RollUpView, threadId: string): boolean {
   const row = view.thread(threadId)?.doc;
   if (row === undefined || row.deletedAt !== undefined || row.lifecycle !== "active") return false;
-  if (!isAreaLead(row, view.thread(row.rootId)?.doc)) return false;
+  if (threadRole(row, (id) => view.thread(id)?.doc) !== "sub_head") return false;
   const status = view.status(threadId)?.kind;
   if (status === undefined || !IDLE_KINDS.has(status)) return false;
   const groups = view.forkGroups(threadId);

@@ -27,7 +27,7 @@ import {
   type MergeFeatureResult,
 } from "@pi-canopy/shared/feature-roots/feature-root";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import type { Logger } from "pino";
 import type { TreeOwner } from "@/features/runs/owns-guard";
 import type { WakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";

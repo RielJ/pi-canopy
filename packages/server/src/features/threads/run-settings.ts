@@ -3,6 +3,7 @@ import {
   type RunSettingsView,
   resolveRunSettings,
 } from "@pi-canopy/shared/threads/run-settings";
+import { threadRole } from "@pi-canopy/shared/threads/thread-role";
 import { type RoleModels, roleModel } from "./role-model";
 import type { ProjectedThread } from "./views/projection";
 
@@ -57,8 +58,8 @@ export function effectiveSettings(
 ): RunSettingsView {
   const root = projection.thread(thread.doc.rootId);
   const byRole = roleModel({
-    thread: thread.doc,
-    root: root?.doc,
+    role: threadRole(thread.doc, (id) => projection.thread(id)?.doc),
+    modelTier: thread.doc.modelTier,
     models: defaults.roleModels?.(),
   });
   const rootSettings =

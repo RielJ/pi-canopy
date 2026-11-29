@@ -9,6 +9,7 @@
  * gets no synthesis from it. Tracker FR-I2: Start files no task. A request's `taskId` is taken in
  * the driver's creating commit; otherwise the driver takes or files one during the discussion.
  */
+import { threadRoleById } from "@pi-canopy/shared/threads/thread-role";
 import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
@@ -93,12 +94,12 @@ function improveRootId(projection: ThreadProjection, projectId: string): string 
   return root?.id ?? null;
 }
 
-/** A driver (FR-I2) is a non-HEAD thread under a live project's Improve root. */
+/**
+ * A driver (FR-I2) is a Discuss side quest directly under a project's Improve root (tree-roles
+ * FR-RL1). A fork of a driver is a plain Discuss thread, not a second driver.
+ */
 export function isDriver(projection: Pick<ThreadProjection, "thread">, threadId: string): boolean {
-  const thread = projection.thread(threadId);
-  if (thread === undefined || thread.doc.kind === "head") return false;
-  const root = projection.thread(thread.doc.rootId);
-  return root?.doc.system === "improve" && root.doc.projectId !== undefined;
+  return threadRoleById(threadId, (id) => projection.thread(id)?.doc) === "driver";
 }
 
 /** The passive entry that gives a fresh Improve root an entry to branch from. */

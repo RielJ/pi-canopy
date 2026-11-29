@@ -131,8 +131,7 @@ async function feature(booted: ComposedServer) {
   await writeThread(booted, active, (doc) => {
     doc.lifecycle = "active";
   });
-  // The Done node's Needs you posts into the driver and wakes it once (FR-I8).
-  provider.enqueue(answer("I will look."));
+  // A feature root reads as HEAD-led (tree-roles FR-R7): its nodes' Needs you wakes no driver.
   await writeThread(booted, done, (doc) => {
     doc.lifecycle = "completed";
     doc.verdicts = LOOPING;

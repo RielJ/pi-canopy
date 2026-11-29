@@ -115,7 +115,7 @@ describe("tree edits", () => {
   it("removes a node with its unsettled subtree, and keeps Done nodes Done", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);
-    const area = await node(booted, rootId, "Sub", { mode: "discuss" });
+    const area = await node(booted, rootId, "Sub", { mode: "discuss", planId: "plan-sub" });
     const below = await node(booted, area, "Below");
     const finished = await node(booted, area, "Finished", { lifecycle: "completed" });
     const keep = await node(booted, rootId, "Keep");
@@ -143,7 +143,7 @@ describe("tree edits", () => {
   it("parks removing a started node until the user answers", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);
-    const area = await node(booted, rootId, "Sub", { mode: "discuss" });
+    const area = await node(booted, rootId, "Sub", { mode: "discuss", planId: "plan-sub" });
     await node(booted, area, "Running", { lifecycle: "active" });
     const edits = editsOf(booted);
     const call = { id: "c1", name: "remove_node", arguments: { threadId: area, reason: "x" } };
@@ -166,7 +166,7 @@ describe("tree edits", () => {
   it("moves a node into the new parent's fork group, and waits for a Build parent", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);
-    const sub = await node(booted, rootId, "Sub", { mode: "discuss" });
+    const sub = await node(booted, rootId, "Sub", { mode: "discuss", planId: "plan-sub" });
     const base = await node(booted, rootId, "Base");
     const moved = await node(booted, rootId, "Moved");
     const edits = editsOf(booted);
@@ -195,7 +195,7 @@ describe("tree edits", () => {
   it("refuses moves that loop or would make a node wait for its own descendant", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);
-    const sub = await node(booted, rootId, "Sub", { mode: "discuss" });
+    const sub = await node(booted, rootId, "Sub", { mode: "discuss", planId: "plan-sub" });
     const inner = await node(booted, sub, "Inner");
     const waiter = await node(booted, rootId, "Waiter", { mode: "discuss", dependsOn: [inner] });
     const edits = editsOf(booted);
@@ -215,7 +215,11 @@ describe("tree edits", () => {
   it("settles the old group when the moved node was its last open branch", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);
-    const sub = await node(booted, rootId, "Sub", { mode: "discuss", lifecycle: "active" });
+    const sub = await node(booted, rootId, "Sub", {
+      mode: "discuss",
+      planId: "plan-sub",
+      lifecycle: "active",
+    });
     await node(booted, sub, "Finished", { lifecycle: "completed", summary: "Did it" });
     const open = await node(booted, sub, "Open");
     const edits = editsOf(booted);

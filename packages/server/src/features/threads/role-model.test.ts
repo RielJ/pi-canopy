@@ -27,30 +27,27 @@ function doc(fields: Partial<ThreadDoc>): ThreadDoc {
   });
 }
 
-const feature = { featureOf: "driver" };
-const headLed = { featureOf: "driver", lead: "head" as const };
-
-describe("roleTier (K9)", () => {
-  it("gives heads the large size and Build nodes the mid size", () => {
-    expect(roleTier({ kind: "head", mode: "discuss" }, feature)).toBe("large");
-    expect(roleTier({ kind: "fork", mode: "build" }, feature)).toBe("mid");
+describe("roleTier (K9, tree-roles FR-RL1)", () => {
+  it("gives the HEAD the large size and Build nodes the mid size", () => {
+    expect(roleTier("feature_head", undefined)).toBe("large");
+    expect(roleTier("feature_build", undefined)).toBe("mid");
   });
 
   it("lets the plan node pick a Build node's size", () => {
-    expect(roleTier({ kind: "fork", mode: "build", modelTier: "large" }, feature)).toBe("large");
-    expect(roleTier({ kind: "fork", mode: "build", modelTier: "small" }, feature)).toBe("small");
+    expect(roleTier("feature_build", "large")).toBe("large");
+    expect(roleTier("feature_build", "small")).toBe("small");
   });
 
-  it("gives a HEAD-led tree's area sub-head the large size, other Discuss nodes none", () => {
-    expect(roleTier({ kind: "fork", mode: "discuss" }, headLed)).toBe("large");
-    // A launched plan's Discuss node is a side quest, and it leads its area all the same.
-    expect(roleTier({ kind: "side_quest", mode: "discuss" }, headLed)).toBe("large");
-    expect(roleTier({ kind: "fork", mode: "discuss" }, feature)).toBeUndefined();
+  it("gives a sub-head the large size and a helper only its plan's size", () => {
+    expect(roleTier("sub_head", undefined)).toBe("large");
+    expect(roleTier("helper", undefined)).toBeUndefined();
+    expect(roleTier("helper", "small")).toBe("small");
   });
 
-  it("has no role outside a feature tree", () => {
-    expect(roleTier({ kind: "head", mode: "discuss" }, {})).toBeUndefined();
-    expect(roleTier({ kind: "fork", mode: "build" }, undefined)).toBeUndefined();
+  it("has no size outside a HEAD-led tree", () => {
+    expect(roleTier("plain_root", undefined)).toBeUndefined();
+    expect(roleTier("plain_build", "large")).toBeUndefined();
+    expect(roleTier("driver", undefined)).toBeUndefined();
   });
 });
 
@@ -60,9 +57,9 @@ const projectDefault: ModelRef = { provider: "p", id: "default" };
 
 describe("roleModel", () => {
   it("keeps the usual settings for a size that is not configured", () => {
-    const thread = { kind: "fork" as const, mode: "build" as const };
-    expect(roleModel({ thread, root: feature, models: { large } })).toBeUndefined();
-    expect(roleModel({ thread, root: feature, models: { mid } })).toEqual(mid);
+    const input = { role: "feature_build" as const, modelTier: undefined };
+    expect(roleModel({ ...input, models: { large } })).toBeUndefined();
+    expect(roleModel({ ...input, models: { mid } })).toEqual(mid);
   });
 });
 
@@ -82,7 +79,7 @@ describe("effectiveSettings with role models", () => {
     return effectiveSettings({ thread: (id) => docs.get(id) }, { doc: node }, defaults);
   }
 
-  const root = doc({ kind: "head", parentId: null, mode: "discuss", featureOf: "driver" });
+  const root = doc({ kind: "head", parentId: null, mode: "discuss", lead: "head" });
 
   it("puts the role's model above the root's and the project's", () => {
     const rootWithModel = { ...root, settings: { model: { provider: "p", id: "root" } } };

@@ -79,8 +79,8 @@ export type DriverProgress = z.infer<typeof DriverProgressSchema>;
 
 /** A feature root's feature (loop factory FR-I6, FR-M3, FR-M4), on its `RootSummary`. */
 export const FeatureRootViewSchema = z.object({
-  /** The driver thread whose first Launch created the root. */
-  of: z.string().min(1),
+  /** The driver thread whose first Launch created the root. Absent on a promoted root (tree-roles FR-R3). */
+  of: z.string().min(1).optional(),
   /** `canopy/feat-<slug>`. */
   branch: z.string().min(1),
   /** The branch Merge into base targets, e.g. `main`. Absent: none other than `branch` is known. */

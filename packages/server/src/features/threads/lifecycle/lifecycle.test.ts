@@ -292,40 +292,6 @@ async function reopenAndSettle(
 }
 
 describe("fork groups in a feature root (FR-I9)", () => {
-  it("a HEAD-level group settles with no synthesis turn; a deeper group keeps it", async () => {
-    const booted = await boot();
-    const { harness } = booted.server;
-    const { rootId, rootConversation, branchIds, groupId } = await groupOf(booted, ["Node"]);
-    const [node] = branchIds;
-    const root = booted.threads.projection().thread(rootId);
-    if (root === undefined || node === undefined) throw new Error("no root");
-    await harness.commit(async (tx) => {
-      const row = await tx.doc(ThreadDocs, rootId, root.doc);
-      row.featureOf = "driver";
-      row.featureBranch = "canopy/feat-x";
-    }, ctx);
-
-    // A deeper group: forks of the node, whose parent is not the HEAD.
-    const nodeConversation = await conversationIdOf(harness, node);
-    await appendUserMessage({
-      harness,
-      conversationId: nodeConversation,
-      text: "n0",
-      timestamp: 2,
-    });
-    const deeper = await call(booted, `/threads/${node}/fork`, { requestId: rid(), title: "Deep" });
-    expect(deeper.status).toBe(201);
-    const deepId = CreatedThreadResponseSchema.parse(deeper.json).threadId;
-    const deep = { requestId: rid(), summary: "Deep done" };
-    expect((await call(booted, `/threads/${deepId}/complete`, deep)).status).toBe(200);
-    expect(await inputsStartingWith(harness, nodeConversation, SYNTH)).toHaveLength(1);
-
-    const done = { requestId: rid(), summary: "Node done" };
-    expect((await call(booted, `/threads/${node}/complete`, done)).status).toBe(200);
-    expect((await group(harness, rootConversation, groupId))?.state).toBe("settled");
-    expect(await inputsStartingWith(harness, rootConversation, SYNTH)).toEqual([]);
-  });
-
   it("a head-led HEAD (lead: head) gets one synthesis turn per group settle, none per Done (AC-B3)", async () => {
     const booted = await boot();
     const { harness } = booted.server;
@@ -371,7 +337,9 @@ describe("fork groups in a feature root (FR-I9)", () => {
       row.featureOf = "driver";
       row.featureBranch = "canopy/feat-x";
       row.lead = "head";
-      (await tx.doc(ThreadDocs, areaThread.id, areaThread.doc)).mode = "discuss";
+      const areaRow = await tx.doc(ThreadDocs, areaThread.id, areaThread.doc);
+      areaRow.mode = "discuss";
+      areaRow.planId = "plan-area";
     }, ctx);
     const deps = {
       known: (id: string) => booted.threads.projection().thread(id),
@@ -643,7 +611,10 @@ async function headLed(
     row.lead = "head";
     for (const id of discuss) {
       const thread = projection.thread(id);
-      if (thread !== undefined) (await tx.doc(ThreadDocs, id, thread.doc)).mode = "discuss";
+      if (thread === undefined) continue;
+      const discussRow = await tx.doc(ThreadDocs, id, thread.doc);
+      discussRow.mode = "discuss";
+      discussRow.planId = "plan-area";
     }
     for (const [id, gate] of Object.entries(gates)) {
       const thread = projection.thread(id);

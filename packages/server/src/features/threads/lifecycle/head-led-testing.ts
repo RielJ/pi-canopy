@@ -107,11 +107,17 @@ export function headLedTesting(prefix: string) {
       if (root === undefined || areaThread === undefined || childThread === undefined) {
         throw new Error("no threads");
       }
-      const row = await tx.doc(ThreadDocs, rootId, root.doc);
-      row.featureOf = "driver";
-      row.featureBranch = "canopy/feat-x";
-      if (headLed) row.lead = "head";
-      (await tx.doc(ThreadDocs, area, areaThread.doc)).mode = "discuss";
+      // A plan-launched Discuss node is a sub-head (tree-roles FR-RL1); without headLed the root
+      // is a plain root, so the same shape has no HEAD, sub-head or judge.
+      if (headLed) {
+        const row = await tx.doc(ThreadDocs, rootId, root.doc);
+        row.featureOf = "driver";
+        row.featureBranch = "canopy/feat-x";
+        row.lead = "head";
+      }
+      const areaRow = await tx.doc(ThreadDocs, area, areaThread.doc);
+      areaRow.mode = "discuss";
+      areaRow.planId = "plan-area";
       (await tx.doc(ThreadDocs, child, childThread.doc)).mode = "build";
     }, ctx);
     return { rootId, area, child };

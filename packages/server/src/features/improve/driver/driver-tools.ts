@@ -31,7 +31,7 @@ import {
   ProposeCompleteResultSchema,
 } from "@pi-canopy/shared/threads/agent-tools";
 import { type HandoffDoc, renderHandoff } from "@pi-canopy/shared/threads/handoff";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-fields";
+import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
