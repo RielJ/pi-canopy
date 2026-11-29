@@ -3,8 +3,11 @@
  * Improve line (W13.7). The section wiring is covered by `runs.test.ts` and `propose-runs.test.ts`.
  */
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createChangedFiles, renderCanopyContext } from "./canopy-context";
+import { createChangedFiles, createOwnSource, renderCanopyContext } from "./canopy-context";
 
 function doc(overrides: Partial<ThreadDoc> = {}): ThreadDoc {
   return {
@@ -212,6 +215,13 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).not.toContain("flakiness");
   });
+  it("says finish runs accept commands only to a node whose plan has them (FR-P6)", () => {
+    const base = { thread: root, lineage: [], siblings: [], shortId, tools: "build" } as const;
+    expect(renderCanopyContext({ ...base, accept: true })).toContain(
+      "finish runs your plan's accept commands",
+    );
+    expect(renderCanopyContext(base)).not.toContain("accept commands");
+  });
   it("tells a feature tree's Build node that finish merges the tree branch first (U4a)", () => {
     const head = {
       id: "root-0001",
@@ -260,7 +270,7 @@ describe("Improve driver context (FR-I2)", () => {
       lineage: [improveRoot],
       siblings: [{ id: "sib-cccc", title: "Sib", status: "Active", summary: null }],
       shortId,
-      improve: true,
+      ownSource: true,
       driver: { featureRoot: undefined },
     });
     expect(text).not.toContain("Lineage:");
@@ -428,7 +438,12 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
 
 describe("Improve root context (W13.7)", () => {
   it("says the repository is pi-canopy's own source, and nothing by default", () => {
-    const improve = renderCanopyContext({ thread: root, lineage: [], siblings: [], improve: true });
+    const improve = renderCanopyContext({
+      thread: root,
+      lineage: [],
+      siblings: [],
+      ownSource: true,
+    });
     expect(improve).toContain("This repository is pi-canopy's own source code.");
     const plain = renderCanopyContext({ thread: root, lineage: [], siblings: [] });
     expect(plain).not.toContain("pi-canopy's own source");
@@ -463,6 +478,32 @@ describe("prompt review fixes", () => {
     for (const tools of ["discuss", "build"] as const) {
       const text = renderCanopyContext({ thread: leaf, lineage: [ledRoot], siblings: [], tools });
       expect(text).not.toContain("handoff doc");
+    }
+  });
+});
+
+describe("createOwnSource (tree-roles FR-P1)", () => {
+  it("is true only for a repository whose package.json is named pi-canopy", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "own-source-"));
+    try {
+      const own = join(dir, "own");
+      const other = join(dir, "other");
+      const broken = join(dir, "broken");
+      for (const [path, text] of [
+        [own, JSON.stringify({ name: "pi-canopy" })],
+        [other, JSON.stringify({ name: "web-shop" })],
+        [broken, "{"],
+      ] as const) {
+        await mkdir(path);
+        await writeFile(join(path, "package.json"), text);
+      }
+      const ownSource = createOwnSource();
+      expect(await ownSource(own)).toBe(true);
+      expect(await ownSource(other)).toBe(false);
+      expect(await ownSource(broken)).toBe(false);
+      expect(await ownSource(join(dir, "missing"))).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

@@ -15,7 +15,9 @@ import {
   type ThreadRole,
 } from "@pi-canopy/shared/threads/thread-role";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { isDriver } from "@/features/improve/start";
+import { PlanDocs } from "@/features/plans/plan-docs";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { treeEditor } from "@/features/threads/tree-edit/tree-scope";
 import {
@@ -93,6 +95,11 @@ afterAll(async () => {
 async function offered(role: ThreadRole, run: AgentRun): Promise<CapturedRequest> {
   const threadId = fixtures.get(role);
   if (threadId === undefined) throw new Error(`no fixture for ${role}`);
+  return turnOf(threadId, run);
+}
+
+/** Stores the thread's agent state for `run`, runs one turn, and returns the request it sent. */
+async function turnOf(threadId: string, run: AgentRun): Promise<CapturedRequest> {
   const projection = booted.threads.projection();
   const thread = threadOf(booted, threadId);
   await booted.server.harness.commit(async (tx) => {
@@ -102,13 +109,13 @@ async function offered(role: ThreadRole, run: AgentRun): Promise<CapturedRequest
     });
   }, ctx);
   const conversation = await booted.server.harness.conversation(thread.conversationId, ctx);
-  if (conversation === undefined) throw new Error(`no conversation for ${role}`);
+  if (conversation === undefined) throw new Error(`no conversation for ${threadId}`);
   const before = provider.requests.length;
   provider.enqueue(answer("ok"));
   const submission = await conversation.submit({ type: "input", content: "go" }, ctx);
   await submission.wait(ctx);
   const request = provider.requests[before];
-  if (request === undefined) throw new Error(`${role} sent no request`);
+  if (request === undefined) throw new Error(`${threadId} sent no request`);
   return request;
 }
 
@@ -227,4 +234,57 @@ describe("role matrix (tree-roles AC-2)", () => {
       });
     },
   );
+});
+
+/** Tree-roles G6: the prompt text each role gets matches what it may do. */
+describe("prompt text per role (tree-roles FR-P1..FR-P8)", () => {
+  const promptOf = async (role: ThreadRole, run: "discuss" | "build" = "discuss") =>
+    canopyContext((await offered(role, run)).messages);
+
+  it("says finish runs accept commands only to a Build node whose plan has them (FR-P6)", async () => {
+    const head = fixtures.get("feature_head") ?? "";
+    const planned = await addBranch(booted, head, { title: "Planned", mode: "build" });
+    await writeThread(booted, planned, (row) => {
+      row.planId = "plan-accept";
+    });
+    await booted.server.harness.commit(async (tx) => {
+      await tx.doc(PlanDocs, "plan-accept", {
+        plan: {
+          id: "plan-accept",
+          threadId: head,
+          toolCallId: "call-0",
+          taskId: "task-0",
+          state: "launched",
+          branches: [
+            {
+              key: "b1",
+              title: "Planned",
+              brief: "Build it.",
+              mode: "build",
+              dependsOn: [],
+              tags: [],
+              owns: [],
+              accept: ["pnpm test"],
+            },
+          ],
+          launched: { requestId: "r1", threadIds: { b1: planned } },
+          createdAt: 1,
+          updatedAt: 1,
+        } satisfies Plan,
+      });
+    }, ctx);
+    expect(canopyContext((await turnOf(planned, "build")).messages)).toContain(
+      "finish runs your plan's accept commands",
+    );
+    expect(await promptOf("feature_build", "build")).not.toContain("accept commands");
+  });
+
+  it("tells no role on another repository that it is pi-canopy's source (FR-P1)", async () => {
+    for (const role of ["driver", "improve_head", "feature_head"] as const) {
+      expect({ role, prompt: await promptOf(role) }).not.toEqual({
+        role,
+        prompt: expect.stringContaining("own source code"),
+      });
+    }
+  });
 });

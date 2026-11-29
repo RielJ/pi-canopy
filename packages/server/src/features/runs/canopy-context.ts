@@ -19,13 +19,16 @@
  * so the agent can link it. A short id lengthens only when a new thread shares its prefix, which
  * changes the text; that is rare and expected.
  *
- * Improve (W13.7): when the root has `system: "improve"`, the section says the repository is
- * pi-canopy's own source. Its AGENTS.md reaches the model through `project_context`.
+ * Own source (W13.7, tree-roles FR-P1): when the root's repository is pi-canopy itself (its
+ * `package.json` is named `pi-canopy`), the section says so. Its AGENTS.md reaches the model
+ * through `project_context`.
  *
  * Improve drivers (FR-I2) are standalone discussions: the section names neither the Improve HEAD
  * as their root nor a lineage or siblings. It says this is an Improve discussion on the project's
  * repository and, once launched, names the feature root ({@link CanopyContextInput.driver}).
  */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 import type { Note } from "@pi-canopy/shared/journal/journal";
 import { noteText } from "@pi-canopy/shared/journal/recall";
@@ -39,6 +42,7 @@ import type { ThreadProjection } from "@/features/threads/views/projection";
 import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { ThreadDocs } from "@/features/threads/thread-docs";
+import { planBranchOf } from "@/features/plans/plan-docs";
 import { discussSource } from "./tools/discuss-source";
 
 /**
@@ -94,6 +98,8 @@ export type ThreadGraph = {
   }): Promise<readonly string[] | undefined>;
   /** C5a: the live nodes of the thread's tree, the thread itself left out. Absent: no roster. */
   roster?(threadId: string): readonly RosterEntry[];
+  /** FR-P1: whether the repository at `repoPath` is pi-canopy's own source. Absent: never. */
+  ownSource?(repoPath: string): Promise<boolean>;
 };
 
 /** One node of the tree roster (tree workflow C5a): the names `ask` and `send` take. */
@@ -120,8 +126,10 @@ export type CanopyContextInput = {
   readonly roster?: readonly RosterEntry[];
   /** Default: every thread's short id is its id. */
   readonly shortId?: (id: string) => string;
-  /** W13.7: set when the root is the Improve root. */
-  readonly improve?: true;
+  /** FR-P1: set when the root's repository is pi-canopy's own source. */
+  readonly ownSource?: true;
+  /** FR-P6: set when the node's plan branch has accept commands for `finish` to run. */
+  readonly accept?: true;
   /**
    * FR-I2: set when the thread is an Improve driver. The lineage's root only supplies the
    * repository; the root, lineage and sibling lines are left out.
@@ -168,6 +176,7 @@ function modeLine(input: {
   readonly thread: ContextThread;
   readonly root: ContextThread;
   readonly tools: ContextTools;
+  readonly accept: boolean;
 }): string {
   const { thread, root, tools } = input;
   const build = thread.doc.build;
@@ -187,8 +196,12 @@ function modeLine(input: {
       "test runners. Never rerun passing tests to look for flakiness; run the whole " +
       "suite only when asked. When the work is committed and checked, call finish once with your " +
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
-      "left, and how to verify it. finish runs your plan's accept commands; if one fails, fix " +
-      "it, commit, and call finish again." +
+      "left, and how to verify it." +
+      // Tree-roles FR-P6: only a node whose plan branch has accept commands runs them.
+      (input.accept === true
+        ? " finish runs your plan's accept commands; if one fails, fix it, commit, and call " +
+          "finish again."
+        : "") +
       // A `feature_build` node: the root building in place has no tree branch of its own to merge.
       (thread.id !== root.id && isFeatureRoot(root.doc)
         ? " In this feature tree, finish first merges the tree branch's latest commit into " +
@@ -239,7 +252,7 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Thread ${named(thread)}${role}.${where === "" ? "" : ` ${upper(where)}.`}`);
     if (lineage.length > 0) lines.push(`Lineage: ${[...lineage, thread].map(named).join(" > ")}.`);
   }
-  if (input.improve !== undefined) lines.push("This repository is pi-canopy's own source code.");
+  if (input.ownSource !== undefined) lines.push("This repository is pi-canopy's own source code.");
   if (thread.doc.brief !== null) lines.push(`Brief: ${thread.doc.brief}`);
   const bar = featureBar(root, thread, lineage.length);
   if (bar !== undefined) {
@@ -268,7 +281,9 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       lines.push(`- "${sibling.title}" (${ref(sibling.id)}, ${sibling.status})${summary}`);
     }
   }
-  lines.push(modeLine({ thread, root, tools: input.tools ?? "discuss" }));
+  lines.push(
+    modeLine({ thread, root, tools: input.tools ?? "discuss", accept: input.accept === true }),
+  );
   lines.push(REPLY_LINE);
   return lines.join("\n");
 }
@@ -455,6 +470,41 @@ export function threadGraphFromProjection(
     siblings: (threadId, thread) => siblingsFromProjection(projection(), threadId, thread),
     shortId: (id) => shortIdOf(liveShortIds(projection()), id),
     changedFiles: createChangedFiles(),
+    ownSource: createOwnSource(),
+  };
+}
+
+/** The `name` pi-canopy's root `package.json` has. */
+const OWN_PACKAGE_NAME = "pi-canopy";
+
+/**
+ * FR-P1: whether a repository is pi-canopy's own source, read from its root `package.json` once
+ * per path. A fork keeps the name and counts too.
+ */
+export function createOwnSource(): (repoPath: string) => Promise<boolean> {
+  const known = new Map<string, Promise<boolean>>();
+  return (repoPath) => {
+    let found = known.get(repoPath);
+    if (found === undefined) {
+      found = readFile(join(repoPath, "package.json"), "utf8").then(
+        (text) => {
+          try {
+            const parsed: unknown = JSON.parse(text);
+            return (
+              typeof parsed === "object" &&
+              parsed !== null &&
+              "name" in parsed &&
+              parsed.name === OWN_PACKAGE_NAME
+            );
+          } catch {
+            return false;
+          }
+        },
+        () => false,
+      );
+      known.set(repoPath, found);
+    }
+    return found;
   };
 }
 
@@ -522,6 +572,12 @@ export function createCanopyContextSection(
       });
     }
     const improve = (lineage[0]?.doc ?? doc).system === "improve";
+    const ownSource = repoPath !== undefined && (await graph.ownSource?.(repoPath)) === true;
+    const planBranch =
+      tools === "build"
+        ? await planBranchOf(input.read, { threadId, thread: doc }, context)
+        : undefined;
+    const accept = (planBranch?.accept?.length ?? 0) > 0;
     let driver: CanopyContextInput["driver"];
     if (improve && doc.kind !== "head") {
       const rootId = doc.featureRootId;
@@ -543,7 +599,8 @@ export function createCanopyContextSection(
       ...(graph.roster === undefined ? {} : { roster: graph.roster(threadId) }),
       shortId: graph.shortId,
       tools,
-      ...(improve ? { improve } : {}),
+      ...(ownSource ? { ownSource } : {}),
+      ...(accept ? { accept } : {}),
     });
   });
 }
