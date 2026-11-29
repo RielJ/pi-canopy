@@ -72,6 +72,11 @@ export type FeatureMergeOptions = {
   readonly owners?: (rootId: string) => readonly TreeOwner[];
   /** U8: reopens the conflict's resolver with its message. Absent: the conflict stays with you. */
   readonly wake?: WakeWithMessage;
+  /**
+   * Tree-roles FR-TK1, FR-TK3: the merge into base closes the task the root took and, for an
+   * Improve feature, the driver's task. Idempotent; called after every merged mark.
+   */
+  readonly closeTasks?: (rootId: string) => Promise<void>;
 };
 
 /** A refusal or failure: the route answers 409 (refused) or 500, the tool fails with `message`. */
@@ -411,17 +416,18 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       const git = options.git === undefined ? {} : { git: options.git };
       const markMerged = async (squash?: { commit: string; branches: Record<string, string> }) => {
         if (
-          squash === undefined &&
-          root.doc.mergeState === "merged" &&
-          root.doc.mergeConflictFiles === undefined
-        )
-          return;
-        await options.updateThread(rootId, (row) => {
-          row.mergeState = "merged";
-          delete row.mergeConflictFiles;
-          row.cleanup ??= "offered";
-          if (squash !== undefined) row.squash = squash;
-        });
+          squash !== undefined ||
+          root.doc.mergeState !== "merged" ||
+          root.doc.mergeConflictFiles !== undefined
+        ) {
+          await options.updateThread(rootId, (row) => {
+            row.mergeState = "merged";
+            delete row.mergeConflictFiles;
+            row.cleanup ??= "offered";
+            if (squash !== undefined) row.squash = squash;
+          });
+        }
+        await options.closeTasks?.(rootId);
       };
       const { squash } = root.doc;
       if (

@@ -130,6 +130,27 @@ describe("a task follows its thread (FR-T4)", { timeout: 30_000 }, () => {
     ]);
   });
 
+  it("stays taken when a promoted root completes; the feature merge closes it (tree-roles FR-TK1)", async () => {
+    const booted = await bootTasksServer({ dir, provider: createScriptedProvider() });
+    open.push(booted);
+    const project = await addProject(booted, dir);
+    const rootId = await createRoot(booted, project);
+    await booted.server.harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, rootId, threadOf(booted, rootId).doc);
+      row.lead = "head";
+      row.featureBranch = "canopy/feat-login";
+    }, BACKGROUND_CONTEXT);
+    const task = await createTask(booted, project.id, "Finish the login flow");
+    await booted.tasks.service().takeTask({ taskId: task.id, threadId: rootId });
+
+    const completed = await callApi(booted, "POST", `/threads/${rootId}/complete`, {
+      requestId: nextRequestId(),
+      summary: "Done.",
+    });
+    expect(completed.status).toBe(200);
+    expect(booted.tasks.store().get(task.id)).toMatchObject({ closed: null, takenBy: rootId });
+  });
+
   it("leaves a task alone when another thread holds it or the thread has none", async () => {
     const booted = await bootTasksServer({ dir, provider: createScriptedProvider() });
     open.push(booted);

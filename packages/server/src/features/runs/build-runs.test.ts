@@ -222,6 +222,24 @@ describe("POST /threads/:id/messages mode build", () => {
     expect(doc.landing).toBeUndefined();
   });
 
+  it("a root that only talks in Discuss stays plain, with no feature branch (tree-roles FR-R2)", async () => {
+    const booted = await boot();
+    const rootId = await createRoot(booted);
+    provider.enqueue(answer("Here is how login works."));
+    const sent = await callApi(booted, "POST", `/threads/${rootId}/messages`, {
+      requestId: nextRequestId(),
+      text: "how does login work?",
+      mode: "discuss",
+    });
+    expect(sent.status).toBe(202);
+    await (await conversationOf(booted, rootId)).waitForIdle(ctx);
+
+    const doc = thread(booted, rootId).doc;
+    expect(doc.lead).toBeUndefined();
+    expect(doc.featureBranch).toBeUndefined();
+    expect(repo.git("branch", "--list", "canopy/*").trim()).toBe("");
+  });
+
   it("puts the worktree's AGENTS.md in the build run's project_context (FR-P9)", async () => {
     await repo.write("AGENTS.md", "Commit one slice at a time.\n");
     repo.commit("rules");

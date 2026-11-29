@@ -4,7 +4,8 @@
  * root that is not a feature root, 409 on a refusal, 500 on a git failure, and both tools run.
  */
 import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ApiErrorSchema,
@@ -20,8 +21,11 @@ import {
   MARK_FEATURE_DONE_TOOL_NAME,
   MERGE_FEATURE_TOOL_NAME,
 } from "@pi-canopy/shared/threads/agent-tools";
+import type { Task } from "@pi-canopy/shared/tasks/task";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callApi } from "@/features/runs/testing/runs-server";
+import { TaskDocs, TaskIndex } from "@/features/tasks/task-docs";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import {
   answer,
@@ -114,6 +118,47 @@ async function setup({
     }
   }
   return { booted, repoPath, rootId };
+}
+
+/**
+ * A task `ownerId` (default: the root) took, as a tracker Start writes it. Answers the task's
+ * `closed` on each call.
+ */
+async function seedTask(
+  s: Setup,
+  ownerId = s.rootId,
+): Promise<() => Promise<Task["closed"] | undefined>> {
+  const at = 1;
+  const task: Task = {
+    id: `task-${ownerId}`,
+    projectId: threadOf(s.booted, s.rootId).doc.projectId ?? "p",
+    slug: "login",
+    title: "Login",
+    body: "",
+    kind: "feature",
+    tags: [],
+    blockedBy: [],
+    takenBy: ownerId,
+    threads: [ownerId],
+    closed: null,
+    filedBy: { kind: "user" },
+    createdAt: at,
+    updatedAt: at,
+  };
+  await s.booted.server.harness.commit(async (tx) => {
+    const index = await tx.doc(TaskIndex);
+    index.projects[task.projectId] = [...(index.projects[task.projectId] ?? []), task.id];
+    await tx.doc(TaskDocs, task.id, task);
+    const owner = await tx.doc(ThreadDocs, ownerId, threadOf(s.booted, ownerId).doc);
+    owner.taskId = task.id;
+  }, BACKGROUND_CONTEXT);
+  return async () => {
+    let closed: Task["closed"] | undefined;
+    await s.booted.server.harness.commit(async (tx) => {
+      closed = (await tx.doc(TaskDocs, task.id, null)).task?.closed;
+    }, BACKGROUND_CONTEXT);
+    return closed;
+  };
 }
 
 const merge = ({ booted, rootId }: Setup) =>
@@ -225,6 +270,34 @@ describe(
         deletedBranches: expect.arrayContaining([FEATURE]),
       });
       expect(git(s.repoPath, ["branch", "--list", FEATURE])).toBe("");
+    });
+
+    it("the merge into base closes the task the root took, a refused merge does not (tree-roles FR-TK1)", async () => {
+      const s = await setup({ feature: true });
+      const closedOf = await seedTask(s);
+
+      await writeFile(join(s.repoPath, "scratch.txt"), "wip\n");
+      expect((await merge(s)).status).toBe(409);
+      expect(await closedOf()).toBeNull();
+
+      await rm(join(s.repoPath, "scratch.txt"));
+      expect((await merge(s)).status).toBe(200);
+      expect(await closedOf()).toBe("done");
+    });
+
+    it("an Improve feature's merge closes the driver's task too (tree-roles FR-TK3)", async () => {
+      const s = await setup({ feature: true });
+      const driverId = await addBranch(s.booted, s.rootId, { title: "Driver", mode: "discuss" });
+      await writeThread(s.booted, driverId, (row) => {
+        row.lifecycle = "completed";
+      });
+      await writeThread(s.booted, s.rootId, (row) => {
+        row.featureOf = driverId;
+      });
+      const driverClosed = await seedTask(s, driverId);
+
+      expect((await merge(s)).status).toBe(200);
+      expect(await driverClosed()).toBe("done");
     });
   },
 );
@@ -385,7 +458,10 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
 
   it("marking done does not merge; the user's Merge into base does", async () => {
     const s = await headLed();
+    const closedOf = await seedTask(s);
     await markDone(s);
+    // Tree-roles FR-TK1: Done alone leaves the task open; the merge closes it.
+    expect(await closedOf()).toBeNull();
 
     expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
       "The feature is marked done. The user confirms the merge or sends feedback.",
@@ -405,6 +481,7 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     expectSquashed(s.repoPath);
     // U8: the squash commit's message is the tree-done summary.
     expect(git(s.repoPath, ["log", "-1", "--format=%B"])).toBe(SUMMARY);
+    expect(await closedOf()).toBe("done");
   });
 
   it("feedback starts a HEAD turn and leaves the feature open", async () => {

@@ -722,13 +722,16 @@ export async function completeInTx(
   }
   row.lifecycle = "completed";
   row.summary = input.summary;
-  // FR-T4: the task this branch took is Done with it.
-  await taskFollowsThreadInTx(tx, {
-    threadId: input.threadId,
-    taskId: row.taskId,
-    event: "completed",
-    now: input.deps.now,
-  });
+  // FR-T4: the task this branch took is Done with it. A HEAD-led root's task waits for the
+  // feature's merge into base instead (tree-roles FR-TK1).
+  if (row.parentId !== null || !isHeadLed(row)) {
+    await taskFollowsThreadInTx(tx, {
+      threadId: input.threadId,
+      taskId: row.taskId,
+      event: "completed",
+      now: input.deps.now,
+    });
+  }
   await endCompletion(tx, thread);
   await settleAfter(tx, input, row);
   return { kind: "changed" };

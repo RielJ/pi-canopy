@@ -37,6 +37,7 @@ import { approvalGate } from "@/features/runs/approvals/approval-gate";
 import { ownsViewOf, treeOwners } from "@/features/runs/owns-guard";
 import { toolParameters } from "@/features/runs/tools/schema";
 import type { PlanStore } from "@/features/plans/plan-store";
+import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { appendNotice, harnessThreadWriter } from "@/features/threads/thread-writes";
@@ -233,6 +234,21 @@ export function createFeatureMergeFeature({
         projection: live,
         dataDir: paths.dataDir,
         updateThread: harnessThreadWriter(harness, live),
+        closeTasks: async (rootId) => {
+          const root = live.thread(rootId)?.doc;
+          if (root === undefined) return;
+          const owners = [rootId, ...(root.featureOf === undefined ? [] : [root.featureOf])];
+          await harness.commit(async (tx) => {
+            for (const threadId of owners) {
+              await taskFollowsThreadInTx(tx, {
+                threadId,
+                taskId: live.thread(threadId)?.doc.taskId,
+                event: "completed",
+                now: Date.now(),
+              });
+            }
+          }, BACKGROUND_CONTEXT);
+        },
         notice: (threadId, data) => appendNotice({ harness, projection: live, threadId, data }),
         log,
         owners: (rootId) => treeOwners(ownsViewOf(live, plans?.()), rootId),
