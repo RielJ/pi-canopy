@@ -151,7 +151,9 @@ function DeviceItem({
   onRevoke: () => void;
 }) {
   const { session, current } = row;
-  const label = deviceLabel(session.userAgent);
+  const browser = deviceLabel(session.userAgent);
+  const label =
+    session.tailscaleDeviceName == null ? browser : `${session.tailscaleDeviceName} · ${browser}`;
   const lastActive = formatRelativeTime(session.updatedAt.getTime(), now);
   return (
     <li className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">

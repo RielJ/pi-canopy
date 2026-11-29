@@ -24,10 +24,16 @@ function session(
   id: string,
   userAgent: string,
   {
-    createdAgo,
-    activeAgo,
-    expiresIn,
-  }: { createdAgo: number; activeAgo: number; expiresIn: number },
+    createdAgo = 60_000,
+    activeAgo = 60_000,
+    expiresIn = 24 * 60 * 60 * 1000,
+    tailscaleDeviceName = null,
+  }: {
+    createdAgo?: number;
+    activeAgo?: number;
+    expiresIn?: number;
+    tailscaleDeviceName?: string | null;
+  } = {},
 ): MockDeviceSession {
   const now = Date.now();
   return {
@@ -39,6 +45,7 @@ function session(
     expiresAt: new Date(now + expiresIn).toISOString(),
     userAgent,
     ipAddress: null,
+    tailscaleDeviceName,
   };
 }
 
@@ -102,6 +109,17 @@ describe("DevicesSection", () => {
     expect(items[1]).toHaveTextContent("Active 2h ago");
     expect(items[2]).toHaveTextContent("Active 3d ago");
     expect(items[1]).toHaveTextContent(/Signed in \w+/);
+  });
+
+  it("leads with the Tailscale device name of a session from Tailscale sign-in", async () => {
+    renderSection([
+      session(MOCK_CURRENT_SESSION_ID, UA.mac),
+      session("s-phone", UA.iphone, { tailscaleDeviceName: "riel-iphone" }),
+    ]);
+    const items = await rows();
+    expect(items[1]?.querySelector(".font-medium")?.textContent).toBe(
+      "riel-iphone · Safari on iPhone",
+    );
   });
 
   it("marks the current session and offers no Revoke on it", async () => {

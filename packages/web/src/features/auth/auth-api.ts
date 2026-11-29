@@ -39,3 +39,50 @@ export function readOneTimeToken(hash: string): string | null {
   const token = new URLSearchParams(hash.replace(/^#/, "")).get("ott");
   return token && token.length > 0 ? token : null;
 }
+
+/** What `POST /api/auth/tailscale/sign-in` decided for this device. */
+export type TailscaleSignInResult =
+  /** Signed in; the session cookie is set. */
+  | { readonly kind: "signed-in" }
+  /** A tailnet device whose session was revoked or signed out: it must pair again. */
+  | { readonly kind: "device-signed-out" }
+  /** Off, refused, or not opened through `tailscale serve`: pair with a link. */
+  | { readonly kind: "unavailable" };
+
+const BetterAuthErrorSchema = z.object({ code: z.string() });
+
+/**
+ * `POST /api/auth/tailscale/sign-in`: sign in without a pairing link when this device opened
+ * pi-canopy through `tailscale serve` as the owner's tailnet login. better-auth answers errors as
+ * `{ message, code }`, not the app's error shape, so this reads the code itself. Any failure, network
+ * included, is `unavailable`: the pair screen still works.
+ */
+export async function signInWithTailscale(signal?: AbortSignal): Promise<TailscaleSignInResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${AUTH_BASE}/tailscale/sign-in`, {
+      method: "POST",
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { kind: "unavailable" };
+  }
+  if (response.ok) return { kind: "signed-in" };
+  return (await errorCode(response)) === "TAILSCALE_DEVICE_SIGNED_OUT"
+    ? { kind: "device-signed-out" }
+    : { kind: "unavailable" };
+}
+
+async function errorCode(response: Response): Promise<string | null> {
+  let json: unknown;
+  try {
+    json = await response.json();
+  } catch {
+    return null;
+  }
+  const body = BetterAuthErrorSchema.safeParse(json);
+  return body.success ? body.data.code : null;
+}

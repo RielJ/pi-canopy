@@ -11,6 +11,8 @@ export interface MockDeviceSession {
   expiresAt: string;
   userAgent: string | null;
   ipAddress: string | null;
+  /** Set by Tailscale sign-in: the device's Tailscale name. */
+  tailscaleDeviceName?: string | null;
 }
 
 export interface DeviceSessionsMockState {
@@ -49,6 +51,7 @@ export function defaultDeviceSessions(now = Date.now()): MockDeviceSession[] {
       userAgent:
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
       ipAddress: "100.64.0.2",
+      tailscaleDeviceName: "iphone",
     },
   ];
 }

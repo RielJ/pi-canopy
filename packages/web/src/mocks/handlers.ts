@@ -113,6 +113,11 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
    */
   managedInstalls?: boolean;
   signedIn?: boolean;
+  /**
+   * What `POST /api/auth/tailscale/sign-in` answers. Default `refused`: the device did not come
+   * through `tailscale serve`, like a plain dev server.
+   */
+  tailscaleSignIn?: "signs-in" | "device-signed-out" | "refused";
   /** Valid one-time tokens. Each works once. */
   oneTimeTokens?: string[];
   roots?: RootSummary[];
@@ -215,6 +220,9 @@ export interface MockApi {
     TasksMockState &
     DeviceSessionsMockState & {
       signedIn: boolean;
+      tailscaleSignIn: NonNullable<MockApiOptions["tailscaleSignIn"]>;
+      /** How many times the app called `POST /api/auth/tailscale/sign-in`. */
+      tailscaleSignInCalls: number;
       oneTimeTokens: Set<string>;
       roots: RootSummary[];
       threads: ChatListItem[];
@@ -311,6 +319,8 @@ const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
 export function createMockApi(options: MockApiOptions = {}): MockApi {
   const state: MockApi["state"] = {
     signedIn: options.signedIn ?? false,
+    tailscaleSignIn: options.tailscaleSignIn ?? "refused",
+    tailscaleSignInCalls: 0,
     oneTimeTokens: new Set(options.oneTimeTokens ?? []),
     roots: [...(options.roots ?? [])],
     threads: [...(options.threads ?? [])],
@@ -570,6 +580,30 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     http.get("/api/auth/get-session", async () => {
       await wait();
       return HttpResponse.json(state.signedIn ? MOCK_SESSION : null);
+    }),
+
+    http.post("/api/auth/tailscale/sign-in", async () => {
+      await wait();
+      state.tailscaleSignInCalls += 1;
+      switch (state.tailscaleSignIn) {
+        case "signs-in":
+          state.signedIn = true;
+          return HttpResponse.json(MOCK_SESSION);
+        case "device-signed-out":
+          return HttpResponse.json(
+            { code: "TAILSCALE_DEVICE_SIGNED_OUT", message: "This device was signed out" },
+            { status: 403 },
+          );
+        case "refused":
+          return HttpResponse.json(
+            { code: "TAILSCALE_SIGN_IN_REFUSED", message: "Not available" },
+            { status: 403 },
+          );
+        default: {
+          const _exhaustive: never = state.tailscaleSignIn;
+          return _exhaustive;
+        }
+      }
     }),
 
     http.post("/api/auth/one-time-token/verify", async ({ request }) => {

@@ -75,6 +75,40 @@ describe("pair flow", () => {
     expect(screen.queryByRole("heading", { name: "Chats" })).not.toBeInTheDocument();
   });
 
+  it("signs in through Tailscale without the pair screen", async () => {
+    const app = renderApp({
+      path: "/chats",
+      api: { signedIn: false, tailscaleSignIn: "signs-in", ...sampleData(Date.now()) },
+    });
+    server = app.server;
+
+    expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(screen.queryByText("Pair this device")).not.toBeInTheDocument();
+    expect(app.mock.state.tailscaleSignInCalls).toBe(1);
+  });
+
+  it("tells a signed-out Tailscale device to pair again", async () => {
+    const app = renderApp({
+      path: "/chats",
+      api: { signedIn: false, tailscaleSignIn: "device-signed-out" },
+    });
+    server = app.server;
+
+    expect(await screen.findByText(/This device was signed out\./)).toBeInTheDocument();
+    expect(screen.getByText("Pair this device")).toBeInTheDocument();
+  });
+
+  it("does not try Tailscale when the device already has a session", async () => {
+    const app = renderApp({
+      path: "/chats",
+      api: { signedIn: true, tailscaleSignIn: "signs-in", ...sampleData(Date.now()) },
+    });
+    server = app.server;
+
+    expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(app.mock.state.tailscaleSignInCalls).toBe(0);
+  });
+
   it("shows the pair screen after a 401 from the API", async () => {
     const app = renderApp({ path: "/chats", api: { signedIn: true } });
     server = app.server;

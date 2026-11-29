@@ -25,6 +25,8 @@ export const DeviceSessionSchema = z.object({
   updatedAt: z.coerce.date(),
   expiresAt: z.coerce.date(),
   userAgent: z.string().nullish(),
+  /** The Tailscale device name when the session came from Tailscale sign-in. */
+  tailscaleDeviceName: z.string().nullish(),
 });
 export type DeviceSession = z.infer<typeof DeviceSessionSchema>;
 
