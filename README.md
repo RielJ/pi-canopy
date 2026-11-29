@@ -1,5 +1,11 @@
 # pi-canopy
 
+> [!WARNING]
+> pi-canopy agents run real tools on this machine. They run shell commands and edit files with your
+> user's permissions, and anyone with a paired device can make them run commands. Keep `bind` on
+> `127.0.0.1` unless another device needs to connect. Never expose the port to the internet. If you
+> lose a paired device, [revoke it](#revoke-a-device) at once.
+
 pi-canopy is a web app for running many Pi coding agents on
 your own machine, and for keeping track of what they are doing.
 
@@ -76,9 +82,129 @@ To run pi-canopy from the working tree:
 
 To try the UI without a server, run `just mock`. It serves the web app against mock data.
 
-The server listens on `127.0.0.1` only. To use it from another device on your LAN or tailnet, set
-`bind` and `allowedHosts` in `~/.config/pi-canopy/config.json`, then pair that device with a new
-link.
+The server listens on `127.0.0.1` by default. To use it from another device, follow
+[Use pi-canopy from your phone](#use-pi-canopy-from-your-phone).
+
+## Use pi-canopy from your phone
+
+These steps connect a phone, or any other device, to the release server that `just canopy` runs
+on port 7420. Tailscale is the recommended path. The server stays on loopback, and the phone
+reaches it over HTTPS inside your tailnet. A plain LAN connection also works, but it sends
+everything unencrypted.
+
+### Connect through Tailscale
+
+You need Tailscale on this machine and on the phone, signed in to the same tailnet.
+
+1. Keep `bind` on loopback. Leave it out of `~/.config/pi-canopy/config.json`, or set it to
+   `127.0.0.1`.
+2. Proxy your machine's tailnet name to the server port.
+
+   ```sh
+   tailscale serve --bg http://127.0.0.1:7420
+   ```
+
+   Tailscale Serve now answers at `https://<machine>.<tailnet>.ts.net` and forwards each request to
+   port 7420. With `--bg`, it keeps running after you close the terminal and after a reboot. If
+   HTTPS certificates are off in your tailnet, the command prints a link to turn them on.
+   `tailscale serve status` shows the URL. The syntax comes from Tailscale's
+   [`tailscale serve` command reference](https://tailscale.com/docs/reference/tailscale-cli/serve).
+
+3. Set `publicUrl` in `~/.config/pi-canopy/config.json` to that URL, and keep the file's other
+   keys.
+
+   ```json
+   {
+     "publicUrl": "https://<machine>.<tailnet>.ts.net"
+   }
+   ```
+
+4. Restart `just canopy`. The server logs
+   `publicUrl is set: open the app at https://<machine>.<tailnet>.ts.net, not http://127.0.0.1:7420`.
+5. From the repo, print a pairing link.
+
+   ```sh
+   pnpm canopy pair
+   ```
+
+   In a terminal, the command prints the link, its expiry time, and a QR code:
+
+   ```text
+   Pair a device: open this link, or scan the QR code with the phone's camera.
+   https://<machine>.<tailnet>.ts.net/pair#ott=<token>
+   Single use; expires 2026-05-04T09:12:00.000Z.
+   ```
+
+6. Scan the QR code with the phone's camera and open the link. The link works once and expires
+   after 5 minutes, so run `pnpm canopy pair` again for each device.
+
+The browser on this machine must pair again too. With an `https` `publicUrl`, the server renames
+its session cookie, so the session from `http://127.0.0.1:7420` no longer signs you in. Open the
+app at `publicUrl` and pair it with a new link.
+
+`pnpm canopy pair` mints links for the server that uses `~/.local/share/pi-canopy`, the release's
+data dir. Set `PI_CANOPY_DATA_DIR` to pick another one. The command works whether the server is
+running or stopped. When you pipe it, it prints only the URL, so `pnpm canopy pair | pbcopy`
+copies the link.
+
+### Connect over plain HTTP
+
+Use this path only when Tailscale Serve is not an option. The session cookie is not `Secure`, and
+the traffic is plain HTTP. On a LAN, anyone on the network can read it, the session cookie
+included. A tailnet IP is safer than a LAN IP, because Tailscale encrypts traffic between devices.
+
+1. Remove `publicUrl` from `~/.config/pi-canopy/config.json`. When it is set, pairing links point
+   at it.
+2. Set `bind` to an address of this machine that the phone can reach: a LAN IP, or the tailnet IP
+   that `tailscale ip -4` prints.
+
+   ```json
+   {
+     "bind": "192.168.1.20"
+   }
+   ```
+
+3. Restart `just canopy`. The server now listens only on that address, so open the app at
+   `http://192.168.1.20:7420` on this machine too.
+4. Run `pnpm canopy pair`, and scan the QR code with the phone. The link points at
+   `http://192.168.1.20:7420`.
+
+To reach the server by a name instead of the IP, such as the machine's MagicDNS name, add the name
+to `allowedHosts`.
+
+### Revoke a device
+
+To sign out one device, open **Settings** and revoke its session in the **Devices** section.
+
+To sign out every device from the terminal, run:
+
+```sh
+pnpm canopy sessions revoke --all
+```
+
+It prints `Revoked 3 device sessions. Every device must pair again.` and works whether the server
+is running or stopped. A revoked device gets a 401 on its next request, and its live connection
+closes at the next heartbeat. Unused pairing links stop working too. The command also signs out
+the browser on this machine, so pair it again with `pnpm canopy pair`.
+
+To stop proxying, run `tailscale serve reset`. It removes every Tailscale Serve setting on this
+machine.
+
+## Network settings in config.json
+
+`~/.config/pi-canopy/config.json` holds the network keys below. The server reads them at startup,
+so restart it after a change. `pnpm canopy pair` and `pnpm canopy sessions revoke --all` read them
+too. If a value is invalid, the server refuses to start and names the key.
+
+| Key              | Default       | What it does                                                                                                                                                                                                                                                                                                 |
+| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bind`           | `"127.0.0.1"` | The address the server listens on. It is always an allowed host.                                                                                                                                                                                                                                             |
+| `port`           | `7420`        | The port the server listens on. `PI_CANOPY_PORT` overrides it.                                                                                                                                                                                                                                               |
+| `publicUrl`      | unset         | The origin that `tailscale serve` or another reverse proxy exposes the server at, such as `https://box.tailnet.ts.net`. It must be an `http` or `https` origin with no path. Pairing links use it, its hostname is an allowed host, and its origin is trusted. With `https`, the session cookie is `Secure`. |
+| `allowedHosts`   | `[]`          | Extra `Host` header names the server answers to, such as a MagicDNS name. `127.0.0.1`, `localhost`, and `bind` are always allowed.                                                                                                                                                                           |
+| `trustedOrigins` | `[]`          | Extra origins that may sign in and open the sync socket, for example the Vite dev server `http://127.0.0.1:5173`. The server always trusts `http://<host>:<port>` for every allowed host.                                                                                                                    |
+
+The app writes the `settings` key of the same file from **Settings**.
 
 ## Using pi-canopy on this repo
 
@@ -106,9 +232,10 @@ one and any release a running process uses.
 just canopy
 ```
 
-`just canopy` runs the `current` release on `127.0.0.1:7420` against `~/.local/share/pi-canopy`
-with `NODE_ENV=production`. It refuses to start until a release exists. At startup it prints the
-release and a pairing link: open the link to pair your browser. Only one server can use a data dir
+`just canopy` runs the `current` release on port 7420 against `~/.local/share/pi-canopy` with
+`NODE_ENV=production`. It listens on `127.0.0.1` unless you set `bind`. It refuses to start until a
+release exists. At startup it prints the release and a pairing link: open the link to pair your
+browser. Only one server can use a data dir
 at a time; a second one exits with `another pi-canopy server (pid N, port P) is using <dir>`.
 
 ### Update
@@ -141,7 +268,9 @@ A rollback is a new release of an older commit, and it updates the same way.
 `<repo>/.pi/dev-data` on port 7421, so they never share the release's data or port. Set
 `PI_CANOPY_DATA_DIR` or `PI_CANOPY_PORT` to override. The dev data dir starts empty: pair the
 browser again and add your projects once. Both servers read the same `~/.config/pi-canopy`
-(`config.json`, project settings, the auth secret).
+(`config.json`, project settings, the auth secret). A `publicUrl` applies to the dev server too, so
+its pairing links point at the release behind `tailscale serve`. To pair a dev server, remove
+`publicUrl` and restart the dev server.
 
 ## Develop
 

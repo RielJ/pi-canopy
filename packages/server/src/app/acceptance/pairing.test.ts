@@ -9,6 +9,7 @@
  * "already used, expired, or not a pi-canopy link" text (`features/auth/pair-error.ts`).
  */
 import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ListThreadsResponseSchema } from "@pi-canopy/shared/api/endpoints";
@@ -19,6 +20,7 @@ import {
   type AcceptanceServer,
   api,
   bootAcceptanceServer,
+  connectWs,
   FAKE_INDEX_HTML,
   ottOf,
   verifyToken,
@@ -103,4 +105,83 @@ describe("pairing with the printed link", () => {
   // No foreign-origin case here: better-auth skips its origin check whenever NODE_ENV is "test"
   // (`better-auth/dist/context/create-context.mjs:211`), and vitest sets it. The browser run in
   // the verify-pi-canopy skill covers the real server instead.
+});
+
+/**
+ * Behind `tailscale serve` (or any https reverse proxy): the server still listens on loopback, the
+ * phone's page is on `publicUrl`. Requests here go straight to the loopback port carrying the
+ * Host and Origin the proxied browser request carries.
+ */
+/** GET `path` on the loopback port with this Host header (fetch does not let a caller set Host). */
+function statusWithHost(port: number, host: string, path: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.once("error", reject);
+    req.end();
+  });
+}
+
+describe("pairing behind an https publicUrl", () => {
+  const PUBLIC_URL = "https://box.tail.ts.net";
+  let publicDir: string;
+  let proxied: AcceptanceServer;
+
+  beforeAll(async () => {
+    publicDir = await mkdtemp(join(tmpdir(), "pi-canopy-acc-pair-public-"));
+    proxied = await bootAcceptanceServer({
+      dir: publicDir,
+      provider: createScriptedProvider().provider,
+      publicUrl: PUBLIC_URL,
+    });
+  });
+
+  afterAll(async () => {
+    await proxied.server.close();
+    await rm(publicDir, { recursive: true, force: true });
+  });
+
+  it("links to publicUrl, verifies from its Origin, and sets a Secure session cookie that /api and /ws accept", async () => {
+    const link = await proxied.server.mintPairingLink({ port: proxied.port });
+    const url = new URL(link.url);
+    expect(url.origin).toBe(PUBLIC_URL);
+    expect(url.pathname).toBe("/pair");
+
+    // The proxy forwards the phone's Host; the server answers to it.
+    expect(await statusWithHost(proxied.port, "box.tail.ts.net", "/pair")).toBe(200);
+
+    const verified = await verifyToken(proxied.origin, ottOf(link.url), { pageOrigin: PUBLIC_URL });
+    expect(verified.status).toBe(200);
+    WebSessionSchema.parse(verified.json);
+    // better-auth picks the `__Secure-` prefix and `Secure` from the https baseURL
+    // (create-server.ts cites the dist lines).
+    const attributes = (verified.setCookie ?? "").split(";").map((part) => part.trim());
+    expect(verified.cookie).toMatch(/^__Secure-better-auth\.session_token=/);
+    expect(attributes).toContain("Secure");
+    expect(attributes).toContain("HttpOnly");
+    expect(attributes).toContain("SameSite=Strict");
+
+    const cookie = verified.cookie ?? "";
+    const threads = await api(proxied, cookie, "GET", "/threads");
+    expect(threads.status).toBe(200);
+    // What the web's AuthGate reads on load, from the public origin.
+    const session = await fetch(`${proxied.origin}/api/auth/get-session`, {
+      headers: { cookie, origin: PUBLIC_URL },
+    });
+    expect(session.status).toBe(200);
+    expect(WebSessionSchema.parse(await session.json()).user.id).toMatch(/.+/);
+
+    // The sync WS checks Origin against trustedOrigins, then reads the prefixed cookie.
+    const ws = await connectWs({ port: proxied.port, origin: PUBLIC_URL, cookie });
+    expect(ws.kind).toBe("open");
+    if (ws.kind === "open") await ws.client.close();
+    const foreign = await connectWs({ port: proxied.port, origin: "https://evil.example", cookie });
+    expect(foreign).toEqual({ kind: "refused", status: 403 });
+  });
+
+  it("refuses a Host that is neither loopback nor the publicUrl host", async () => {
+    expect(await statusWithHost(proxied.port, "evil.example", "/pair")).toBe(403);
+  });
 });

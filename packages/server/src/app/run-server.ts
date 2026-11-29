@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Provider } from "@earendil-works/pi-ai/models";
 import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
+import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { BuildLimits } from "@/features/build/queue";
 import { detectExtensions } from "@/features/extensions/detect";
@@ -140,9 +141,23 @@ export async function runServer({
 
   const { port } = await server.listen();
   log.info({ host: network.bind, port, dataDir: paths.dataDir }, "server listening");
+  if (network.publicOrigin !== null) {
+    // Pair links point at publicUrl, so a device pairs there. An https publicUrl also renames the
+    // session cookie to `__Secure-…` (create-server.ts): a session set earlier on
+    // http://<bind>:<port> is no longer read. Headless Chrome 151 on http://127.0.0.1 does keep the
+    // Secure cookie (checked by hand: verify, get-session and /api/threads all 200 with an https
+    // baseURL), but nothing mints a loopback link and not every browser treats loopback http as
+    // secure, so the rule is one origin: publicUrl.
+    log.info(
+      { publicUrl: network.publicOrigin },
+      `publicUrl is set: open the app at ${network.publicOrigin}, not http://${network.bind}:${port}`,
+    );
+  }
   const link = await server.mintPairingLink({ port });
-  // The one place a pairing token is printed (spec §8). It is single use and expires.
+  // The one place a pairing token is logged (spec §8). It is single use and expires.
   log.info({ pairUrl: link.url, expiresAt: link.expiresAt.toISOString() }, "pair a device");
+  // The same link as a QR code for a phone camera: straight to the terminal, never into the log.
+  await writePairQr({ url: link.url, out: process.stdout });
 }
 
 /**

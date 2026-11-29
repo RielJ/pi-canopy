@@ -1,0 +1,187 @@
+import { createMockApi, type MockApi } from "@/mocks/handlers";
+import { MOCK_CURRENT_SESSION_ID, type MockDeviceSession } from "@/mocks/device-sessions-mock";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { setupServer, type SetupServer } from "msw/node";
+import { afterEach, describe, expect, it } from "vitest";
+import { DevicesSection } from "./devices-section";
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+const UA = {
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+  iphone:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+  android:
+    "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36",
+  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+};
+
+function session(
+  id: string,
+  userAgent: string,
+  {
+    createdAgo,
+    activeAgo,
+    expiresIn,
+  }: { createdAgo: number; activeAgo: number; expiresIn: number },
+): MockDeviceSession {
+  const now = Date.now();
+  return {
+    id,
+    token: `token-${id}`,
+    userId: "owner",
+    createdAt: new Date(now - createdAgo).toISOString(),
+    updatedAt: new Date(now - activeAgo).toISOString(),
+    expiresAt: new Date(now + expiresIn).toISOString(),
+    userAgent,
+    ipAddress: null,
+  };
+}
+
+const SESSIONS: MockDeviceSession[] = [
+  session("s-phone", UA.iphone, {
+    createdAgo: 10 * DAY,
+    activeAgo: 2 * 60 * MINUTE,
+    expiresIn: 20 * DAY,
+  }),
+  session(MOCK_CURRENT_SESSION_ID, UA.mac, {
+    createdAgo: 3 * DAY,
+    activeAgo: MINUTE,
+    expiresIn: 27 * DAY,
+  }),
+  session("s-android", UA.android, {
+    createdAgo: 5 * DAY,
+    activeAgo: 3 * DAY,
+    expiresIn: 25 * DAY,
+  }),
+];
+
+let server: SetupServer | undefined;
+afterEach(() => {
+  server?.close();
+  server = undefined;
+});
+
+/** Every request to `/api/auth/list-sessions`, counted so a refetch is visible. */
+function renderSection(sessions: MockDeviceSession[], extra: ReturnType<typeof http.get>[] = []) {
+  const api: MockApi = createMockApi({ signedIn: true, deviceSessions: sessions });
+  let listCalls = 0;
+  server = setupServer(...extra, ...api.handlers);
+  server.events.on("request:start", ({ request }) => {
+    if (new URL(request.url).pathname === "/api/auth/list-sessions") listCalls += 1;
+  });
+  server.listen({ onUnhandledFrame: "error" });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <DevicesSection />
+    </QueryClientProvider>,
+  );
+  return { state: api.state, listCalls: () => listCalls };
+}
+
+async function rows() {
+  const list = await screen.findByRole("list", { name: "Devices" });
+  return within(list).getAllByRole("listitem");
+}
+
+describe("DevicesSection", () => {
+  it("renders one row per session, this device first, then by last activity", async () => {
+    renderSection(SESSIONS);
+    const items = await rows();
+    expect(items.map((item) => item.querySelector(".font-medium")?.textContent)).toEqual([
+      "Chrome on Mac",
+      "Safari on iPhone",
+      "Chrome on Android phone",
+    ]);
+    expect(items[1]).toHaveTextContent("Active 2h ago");
+    expect(items[2]).toHaveTextContent("Active 3d ago");
+    expect(items[1]).toHaveTextContent(/Signed in \w+/);
+  });
+
+  it("marks the current session and offers no Revoke on it", async () => {
+    renderSection(SESSIONS);
+    const [current, ...others] = await rows();
+    expect(within(current!).getByText("This device")).toBeInTheDocument();
+    expect(within(current!).queryByRole("button", { name: /Revoke/ })).not.toBeInTheDocument();
+    for (const row of others) {
+      expect(within(row).queryByText("This device")).not.toBeInTheDocument();
+      expect(within(row).getByRole("button", { name: /Revoke/ })).toBeInTheDocument();
+    }
+  });
+
+  it("hides expired sessions, like the 10-minute session an unused pair link leaves", async () => {
+    const lapsedPairing = session("s-pair", UA.windows, {
+      createdAgo: 11 * MINUTE,
+      activeAgo: 11 * MINUTE,
+      expiresIn: -MINUTE,
+    });
+    // Serve the raw list, expired row included, to prove the client filters too.
+    const raw = http.get("/api/auth/list-sessions", () =>
+      HttpResponse.json([...SESSIONS, lapsedPairing]),
+    );
+    renderSection(SESSIONS, [raw]);
+    const items = await rows();
+    expect(items).toHaveLength(3);
+    expect(screen.queryByText(/Firefox on Windows/)).not.toBeInTheDocument();
+  });
+
+  it("revokes another device through revoke-session with its token, then refetches", async () => {
+    const { state, listCalls } = renderSection(SESSIONS);
+    await rows();
+    const before = listCalls();
+    await userEvent.click(screen.getByRole("button", { name: "Revoke Safari on iPhone" }));
+    await waitFor(() => expect(screen.queryByText("Safari on iPhone")).not.toBeInTheDocument());
+    expect(state.deviceSessionRevokes).toEqual([
+      { route: "revoke-session", token: "token-s-phone" },
+    ]);
+    expect(listCalls()).toBeGreaterThan(before);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("asks to confirm before signing out all other devices", async () => {
+    const { state, listCalls } = renderSection(SESSIONS);
+    await rows();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out all other devices" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("2 other devices will need to pair again.");
+    expect(state.deviceSessionRevokes).toEqual([]);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.deviceSessionRevokes).toEqual([]);
+
+    const before = listCalls();
+    await userEvent.click(screen.getByRole("button", { name: "Sign out all other devices" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Sign out others",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.deviceSessionRevokes).toEqual([{ route: "revoke-other-sessions" }]);
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(before));
+    const remaining = await rows();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toHaveTextContent("This device");
+    expect(
+      screen.queryByRole("button", { name: "Sign out all other devices" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains the 403 better-auth sends once this session is older than a day", async () => {
+    const stale = http.get("/api/auth/list-sessions", () =>
+      HttpResponse.json(
+        { code: "SESSION_NOT_FRESH", message: "Session is not fresh" },
+        { status: 403 },
+      ),
+    );
+    renderSection(SESSIONS, [stale]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Pair this device again/);
+  });
+});

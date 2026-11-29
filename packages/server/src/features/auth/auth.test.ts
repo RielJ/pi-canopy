@@ -6,21 +6,19 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { pino } from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureOwner, mintPairingLink, PAIRING_SESSION_MS } from "./owner";
 import { loadOrCreateAuthSecret } from "./secret";
+import { type OpenedAuth, PAIRING_TOKEN_MINUTES, SESSION_EXPIRES_IN_SECONDS } from "./create-auth";
 import {
-  type OpenedAuth,
-  openAuth,
-  PAIRING_TOKEN_MINUTES,
-  SESSION_EXPIRES_IN_SECONDS,
-} from "./create-auth";
-
-const ORIGIN = "http://127.0.0.1:7420";
-const log = pino({ level: "silent" });
+  AUTH_TEST_ORIGIN as ORIGIN,
+  authRows,
+  bootTestAuth,
+  ottFrom,
+  pairedSession,
+  verifyPairingToken as verify,
+} from "./testing";
 
 let dir: string;
 const opened: OpenedAuth[] = [];
@@ -36,56 +34,18 @@ afterEach(async () => {
 });
 
 async function boot(): Promise<OpenedAuth> {
-  const secret = await loadOrCreateAuthSecret({ path: join(dir, "config", "auth-secret") });
-  const result = await openAuth({
-    path: join(dir, "auth.sqlite"),
-    secret,
-    baseURL: ORIGIN,
-    trustedOrigins: [ORIGIN],
-    log,
-  });
+  const result = await bootTestAuth(dir);
   opened.push(result);
   return result;
 }
 
-function ottFrom(url: string): string {
-  const hash = new URL(url).hash;
-  const token = new URLSearchParams(hash.slice(1)).get("ott");
-  if (token === null) throw new Error(`no ott in ${url}`);
-  return token;
-}
-
-function verify(auth: OpenedAuth["auth"], token: string): Promise<Response> {
-  return auth.handler(
-    new Request(`${ORIGIN}/api/auth/one-time-token/verify`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: ORIGIN },
-      body: JSON.stringify({ token }),
-    }),
-  );
-}
-
 function rows(sql: string): Record<string, unknown>[] {
-  const db = new DatabaseSync(join(dir, "auth.sqlite"), { readOnly: true });
-  try {
-    return db.prepare(sql).all();
-  } finally {
-    db.close();
-  }
+  return authRows(dir, sql);
 }
 
 function asDate(value: unknown): Date {
   if (typeof value === "string" || typeof value === "number") return new Date(value);
   throw new Error(`not a stored date: ${String(value)}`);
-}
-
-async function pairedSession(auth: OpenedAuth["auth"]): Promise<{ token: string; res: Response }> {
-  const owner = await ensureOwner(auth);
-  const link = await mintPairingLink({ auth, owner, origin: ORIGIN });
-  const res = await verify(auth, ottFrom(link.url));
-  const token = res.headers.get("set-auth-token");
-  if (res.status !== 200 || token === null) throw new Error(`verify failed: ${res.status}`);
-  return { token, res };
 }
 
 describe("auth secret", () => {

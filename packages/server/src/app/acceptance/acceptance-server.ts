@@ -30,7 +30,10 @@ import { TEST_GIT_ENV } from "@/lib/git/test-git-env";
 export type AcceptanceServer = {
   readonly server: CanopyServer;
   readonly threads: ThreadsFeature;
-  /** `http://127.0.0.1:<port>`: the origin the pair link points at and the web app is served from. */
+  /**
+   * `http://127.0.0.1:<port>`: where requests go. Also the origin the pair link points at and the
+   * web app is served from, unless the server was booted with a `publicUrl`.
+   */
   readonly origin: string;
   readonly port: number;
 };
@@ -72,10 +75,13 @@ export async function bootAcceptanceServer({
   dir,
   provider,
   port,
+  publicUrl,
 }: {
   dir: string;
   provider: Provider;
   port?: number;
+  /** `config.json` `publicUrl`: the origin a reverse proxy such as `tailscale serve` exposes. */
+  publicUrl?: string;
 }): Promise<AcceptanceServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -104,7 +110,10 @@ export async function bootAcceptanceServer({
       settingsJson: join(agentDir, "settings.json"),
       canopyConfigJson: paths.configJson,
     },
-    network: networkConfigFor({ port: listenPort }),
+    network: networkConfigFor({
+      port: listenPort,
+      ...(publicUrl === undefined ? {} : { publicUrl }),
+    }),
     // Same list and order as `main.ts`; caveman off so `~/.config` is never read.
     features: [
       modelsFeature,
@@ -136,22 +145,45 @@ export type VerifyResult = {
   readonly json: unknown;
   /** `name=value` of the session cookie, or null when none was set. */
   readonly cookie: string | null;
+  /** The whole `Set-Cookie` header of the session cookie (with its attributes), or null. */
+  readonly setCookie: string | null;
 };
 
-/** What the web's pair page does with `#ott=<token>`: POST it from the server's origin. */
-export async function verifyToken(origin: string, token: string): Promise<VerifyResult> {
+/**
+ * The session cookie's name: `better-auth.session_token`, with better-auth's `__Secure-` prefix
+ * when its `baseURL` is https.
+ */
+const SESSION_COOKIE = /^(__Secure-)?better-auth\.session_token=/;
+
+/**
+ * What the web's pair page does with `#ott=<token>`: POST it from the page's origin. `origin` is
+ * where the request goes and, unless `pageOrigin` is given, the Origin it sends. A page behind a
+ * reverse proxy sends the proxy's origin while the request still reaches the loopback port.
+ */
+export async function verifyToken(
+  origin: string,
+  token: string,
+  { pageOrigin = origin }: { pageOrigin?: string } = {},
+): Promise<VerifyResult> {
   const res = await fetch(`${origin}/api/auth/one-time-token/verify`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json", origin },
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      origin: pageOrigin,
+    },
     body: JSON.stringify({ token }),
   });
   const text = await res.text();
-  const cookie =
-    res.headers
-      .getSetCookie()
-      .map((header) => header.split(";")[0] ?? "")
-      .find((pair) => pair.startsWith("better-auth.session_token=")) ?? null;
-  return { status: res.status, json: text === "" ? undefined : JSON.parse(text), cookie };
+  const setCookie =
+    res.headers.getSetCookie().find((header) => SESSION_COOKIE.test(header)) ?? null;
+  const cookie = setCookie === null ? null : (setCookie.split(";")[0] ?? null);
+  return {
+    status: res.status,
+    json: text === "" ? undefined : JSON.parse(text),
+    cookie,
+    setCookie,
+  };
 }
 
 /** The `ott` in a pair link's fragment. */

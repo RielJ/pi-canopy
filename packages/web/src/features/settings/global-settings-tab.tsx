@@ -17,6 +17,7 @@ import { INHERIT, modelKey } from "./project-general";
 import { SaveRow, TabStatus } from "./project-settings-tab";
 import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
 import { SettingsSection } from "./settings-section";
+import { DevicesSection } from "./sessions/devices-section";
 import { ExtensionsSection } from "./switches/extensions-section";
 import { SkillsSection } from "./switches/skills-section";
 
@@ -76,8 +77,8 @@ function applyGlobalDraft(
 }
 
 /**
- * The Global tab (FR-P9, FR-U3): build cap, defaults, browse roots, skill and extension switches
- * and the raw config. `projectId` picks whose project skills and extensions the lists add.
+ * The Global tab (FR-P9, FR-U3): build cap, defaults, browse roots, skill and extension switches,
+ * paired devices (spec §8) and the raw config. `projectId` picks whose project skills and extensions the lists add.
  */
 export function GlobalSettingsTab({
   projectId,
@@ -119,6 +120,7 @@ export function GlobalSettingsTab({
         onSet={setSwitch.set}
         error={setSwitch.error}
       />
+      <DevicesSection />
       <SettingsSection
         id="config"
         title="Global config"

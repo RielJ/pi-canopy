@@ -47,6 +47,13 @@ import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import { outsideReadHandlers, type OutsideReadCall } from "./outside-read-mock";
 import { settingsHandlers } from "./settings-mock";
 import {
+  deviceSessionsHandlers,
+  deviceSessionsMockState,
+  MOCK_CURRENT_SESSION_ID,
+  type DeviceSessionsMockState,
+  type MockDeviceSession,
+} from "./device-sessions-mock";
+import {
   MOCK_PROJECT_ID,
   MOCK_ROOT_PROJECTS,
   projectsHandlers,
@@ -87,6 +94,8 @@ export interface MockSession {
 }
 
 export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions {
+  /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
+  deviceSessions?: MockDeviceSession[];
   /**
    * Root id to project id. A root not listed belongs to {@link MOCK_PROJECT_ID}. Default:
    * {@link MOCK_ROOT_PROJECTS}, which gives `p-ship` the sample `root-docs`.
@@ -195,7 +204,8 @@ export interface MockApi {
   state: ForkMockState &
     ProjectsMockState &
     LineageMockState &
-    TasksMockState & {
+    TasksMockState &
+    DeviceSessionsMockState & {
       signedIn: boolean;
       oneTimeTokens: Set<string>;
       roots: RootSummary[];
@@ -256,7 +266,7 @@ export interface MockApi {
 
 const MOCK_SESSION: MockSession = {
   session: {
-    id: "session-1",
+    id: MOCK_CURRENT_SESSION_ID,
     userId: "owner",
     expiresAt: new Date(Date.UTC(2030, 0, 1)).toISOString(),
   },
@@ -325,6 +335,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     pulls: [],
     update: updateMockState(options.update),
     ...projectsMockState(options),
+    ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
   };
   if (options.managedInstalls === true) addManagedFixtures(state.settings);
@@ -950,6 +961,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       }),
     }),
     ...settingsHandlers(state.settings),
+    ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     // The update swaps the release `/api/status` reports, as the restarted server would.
     ...updateHandlers({
       state: state.update,

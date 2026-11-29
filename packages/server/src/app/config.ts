@@ -102,6 +102,12 @@ export type NetworkConfig = {
   readonly allowedHosts: readonly string[];
   /** Origins the web app is served from (better-auth `trustedOrigins`, WS Origin check). */
   readonly trustedOrigins: readonly string[];
+  /**
+   * The origin of `config.json` `publicUrl` (e.g. `https://box.tailnet.ts.net` behind `tailscale
+   * serve`), or null when unset. When set it is better-auth's `baseURL` and the pairing-link origin;
+   * see {@link appOrigin}.
+   */
+  readonly publicOrigin: string | null;
 };
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "localhost"] as const;
@@ -114,10 +120,46 @@ const NetworkFileSchema = z.looseObject({
   allowedHosts: z.array(z.string().min(1)).optional(),
   /** Extra origins, e.g. the Vite dev server `http://127.0.0.1:5173`. */
   trustedOrigins: z.array(z.url()).optional(),
+  /**
+   * The origin a reverse proxy such as `tailscale serve` exposes this server at. Checked by
+   * {@link PublicUrlSchema} in {@link networkConfigFor}, so the error names the reason.
+   */
+  publicUrl: z.string().optional(),
 });
 
 export class ServerConfigError extends Error {
   override readonly name = "ServerConfigError";
+}
+
+/**
+ * `config.json` `publicUrl`: an http(s) URL with no path, query, fragment or credentials. A
+ * trailing `/` is allowed (`https://box.ts.net/` is the same origin).
+ */
+export const PublicUrlSchema = z.url({ protocol: /^https?$/ }).refine(
+  (value) => {
+    // zod 4 runs a refine even when `z.url` failed, so this can see an unparsable string.
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "" &&
+      url.username === "" &&
+      url.password === ""
+    );
+  },
+  { message: "must be an origin: no path, query, fragment or credentials" },
+);
+
+/** The origin and hostname of a `publicUrl`; throws {@link ServerConfigError} when it is not one. */
+function parsePublicUrl(publicUrl: string): { origin: string; hostname: string } {
+  const parsed = PublicUrlSchema.safeParse(publicUrl);
+  if (!parsed.success) {
+    const reason = parsed.error.issues.map((issue) => issue.message).join("; ");
+    throw new ServerConfigError(`publicUrl "${publicUrl}" is invalid: ${reason}`);
+  }
+  const url = new URL(parsed.data);
+  return { origin: url.origin, hostname: url.hostname };
 }
 
 async function readNetworkFile(path: string): Promise<z.infer<typeof NetworkFileSchema>> {
@@ -148,20 +190,42 @@ export function networkConfigFor({
   port = DEFAULT_PORT,
   allowedHosts = [],
   trustedOrigins = [],
+  publicUrl,
 }: {
   bind?: string;
   port?: number;
   allowedHosts?: readonly string[];
   trustedOrigins?: readonly string[];
+  /** See {@link NetworkConfig.publicOrigin}. Throws {@link ServerConfigError} when it is not an origin. */
+  publicUrl?: string;
 }): NetworkConfig {
   const hosts = [...new Set([...LOOPBACK_HOSTS, bind, ...allowedHosts])];
   const served = hosts.map((host) => `http://${host}:${port}`);
+  // The proxy's host and origin join the lists; the server itself still binds `bind:port`.
+  const pub = publicUrl === undefined ? null : parsePublicUrl(publicUrl);
   return {
     bind,
     port,
-    allowedHosts: hosts,
-    trustedOrigins: [...new Set([...served, ...trustedOrigins])],
+    allowedHosts: pub === null ? hosts : [...new Set([...hosts, pub.hostname])],
+    trustedOrigins: [
+      ...new Set([...served, ...trustedOrigins, ...(pub === null ? [] : [pub.origin])]),
+    ],
+    publicOrigin: pub?.origin ?? null,
   };
+}
+
+/**
+ * The origin the web app is opened at: `publicOrigin` when set, else `http://<bind>:<port>`.
+ * `port` overrides `network.port`, for a server that listened on port 0.
+ */
+export function appOrigin({
+  network,
+  port = network.port,
+}: {
+  network: Pick<NetworkConfig, "bind" | "port" | "publicOrigin">;
+  port?: number;
+}): string {
+  return network.publicOrigin ?? `http://${network.bind}:${port}`;
 }
 
 /** The `config.json` key that holds the global settings (FR-P9). Other keys belong to other features. */
@@ -249,10 +313,16 @@ export async function loadNetworkConfig({
   if (port !== undefined && (!Number.isInteger(port) || port < 0 || port > 65_535)) {
     throw new ServerConfigError(`PI_CANOPY_PORT is not a port number`);
   }
+  if (file.publicUrl !== undefined && !PublicUrlSchema.safeParse(file.publicUrl).success) {
+    throw new ServerConfigError(
+      `${paths.configJson} has an invalid publicUrl: it must be an http(s) origin with no path, query or fragment`,
+    );
+  }
   return networkConfigFor({
     ...(file.bind === undefined ? {} : { bind: file.bind }),
     ...(port === undefined ? {} : { port }),
     ...(file.allowedHosts === undefined ? {} : { allowedHosts: file.allowedHosts }),
     ...(file.trustedOrigins === undefined ? {} : { trustedOrigins: file.trustedOrigins }),
+    ...(file.publicUrl === undefined ? {} : { publicUrl: file.publicUrl }),
   });
 }

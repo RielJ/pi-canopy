@@ -51,6 +51,13 @@ function authOptions(input: AuthOptionsInput) {
     session: {
       expiresIn: SESSION_EXPIRES_IN_SECONDS,
       updateAge: SESSION_UPDATE_AGE_SECONDS,
+      // No freshness gate. better-auth's default (1 day) makes `GET /list-sessions` answer 403
+      // SESSION_NOT_FRESH for any session created more than a day ago, and a refresh never moves
+      // `createdAt`, so a phone paired 2 days ago could not list or revoke devices in Settings. The
+      // gate protects nothing here: there is one owner, every paired device is that owner, and there
+      // is no password to re-enter. freshAge also gates better-auth's update-user and delete-user
+      // routes, which pi-canopy does not expose to the UI.
+      freshAge: 0,
     },
     // F50: better-auth turns its rate limit on when NODE_ENV=production and keys it by a client IP
     // read from `x-forwarded-for` (`@better-auth/core/dist/utils/ip.mjs:217-233`). pi-canopy binds
@@ -90,13 +97,26 @@ export type OpenedAuth = {
   readonly close: () => void;
 };
 
-/** Open `auth.sqlite` at `path` (owner-only, 0600), run better-auth's migrations, and build the auth instance. */
+/**
+ * How long a connection waits for another one's write lock before failing with SQLITE_BUSY. The
+ * server and the CLI (`pnpm canopy pair`, `sessions revoke --all`) open `auth.sqlite` at the same
+ * time; each write is one short statement, so a few seconds is plenty.
+ */
+export const AUTH_DB_BUSY_TIMEOUT_MS = 5_000;
+
+/**
+ * Open `auth.sqlite` at `path` (owner-only, 0600), run better-auth's migrations, and build the auth
+ * instance. The database is in WAL mode with a busy timeout, so more than one process can hold it
+ * open: readers never wait for the writer, and writers wait their turn instead of failing.
+ */
 export async function openAuth(
   input: Omit<AuthOptionsInput, "database"> & { readonly path: string },
 ): Promise<OpenedAuth> {
   await preparePrivateSqliteFile(input.path);
-  const database = new DatabaseSync(input.path);
+  const database = new DatabaseSync(input.path, { timeout: AUTH_DB_BUSY_TIMEOUT_MS });
   try {
+    // Persistent once set; a no-op on a database that is already in WAL mode.
+    database.exec("PRAGMA journal_mode = WAL");
     const options = authOptions({ ...input, database });
     const { runMigrations } = await getMigrations(options);
     await runMigrations();

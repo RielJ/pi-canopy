@@ -15,6 +15,11 @@
  * - `internalAdapter.createSession(userId, dontRememberMe, override, overrideAll)` — `context.d.mts:88`.
  *   `overrideAll` must be true: without it `createSession` overwrites `override.expiresAt` with the
  *   default expiry (`dist/db/internal-adapter.mjs:296-308`).
+ * - `internalAdapter.listSessions(userId, { onlyActiveSessions })` — `context.d.mts:79`. With no
+ *   secondary storage it reads the `session` table (`dist/db/internal-adapter.mjs:234-244`).
+ * - `internalAdapter.deleteUserSessions(userId)` — `context.d.mts:121`. With no secondary storage it
+ *   deletes every `session` row of the user (`dist/db/internal-adapter.mjs:534-541`). The public
+ *   `revokeSessions` route needs a session of its own, which the CLI does not have.
  *
  * A pairing session starts short ({@link PAIRING_SESSION_MS}). An unused link's session expires
  * with it. A used one becomes a full-length session on the first `getSession` after verify:
@@ -53,6 +58,22 @@ export async function ensureOwner(auth: CanopyAuth): Promise<OwnerId> {
     { method: "pi-canopy-owner" },
   );
   return asOwnerId(created.id);
+}
+
+/**
+ * Sign out every device: delete all of the owner's sessions, including unused pairing sessions
+ * (their links stop working too). Returns how many unexpired sessions there were. Every `/api`
+ * request reads the session row (no cookie cache), so the next one with a deleted session gets 401,
+ * and an open WebSocket is closed at its next heartbeat. Creates no owner when there is none.
+ */
+export async function revokeAllOwnerSessions(auth: CanopyAuth): Promise<number> {
+  const { internalAdapter } = await auth.$context;
+  const owner = await internalAdapter.findUserByEmail(OWNER_EMAIL);
+  if (owner === null) return 0;
+  const userId = owner.user.id;
+  const active = await internalAdapter.listSessions(userId, { onlyActiveSessions: true });
+  await internalAdapter.deleteUserSessions(userId);
+  return active.length;
 }
 
 export type PairingLink = {

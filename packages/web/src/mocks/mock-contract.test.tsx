@@ -32,6 +32,10 @@ describe("the mock's handler list", () => {
       "GET /api/auth/get-session",
       "POST /api/auth/one-time-token/verify",
       "all /api/*",
+      // better-auth's session routes for Settings > Devices (`./device-sessions-mock`).
+      "GET /api/auth/list-sessions",
+      "POST /api/auth/revoke-session",
+      "POST /api/auth/revoke-other-sessions",
     ]);
   });
 

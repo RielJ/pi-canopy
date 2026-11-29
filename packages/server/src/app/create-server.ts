@@ -17,12 +17,8 @@ import { getRequestListener } from "@hono/node-server";
 import type { Hono } from "hono";
 import type { Logger } from "pino";
 import { type CanopyAuth, type OpenedAuth, openAuth } from "@/features/auth/create-auth";
-import {
-  ensureOwner,
-  mintPairingLink,
-  type OwnerId,
-  type PairingLink,
-} from "@/features/auth/owner";
+import { ensureOwner, type OwnerId, type PairingLink } from "@/features/auth/owner";
+import { mintPairLink } from "@/features/auth/pair-link/pair-link";
 import { loadOrCreateAuthSecret } from "@/features/auth/secret";
 import { createAuthFileCredentialStore } from "@/features/models/auth-file-store";
 import { createCappedModels } from "@/features/models/capped-models";
@@ -30,6 +26,7 @@ import { loadModelConfig, type ModelConfig } from "@/features/models/model-confi
 import type { ModelsPaths } from "@/features/models/paths";
 import { openSqliteHarness } from "@/lib/durable/open-harness";
 import {
+  appOrigin,
   DEFAULT_WEB_DIST_DIR,
   ensureServerDirs,
   type NetworkConfig,
@@ -60,7 +57,10 @@ export type CanopyServer = {
   readonly harness: Harness;
   readonly models: Models;
   readonly owner: OwnerId;
-  /** A fresh single-use pairing link for `http://<bind>:<port>`. The caller prints it; nothing else may. */
+  /**
+   * A fresh single-use pairing link at {@link appOrigin}: `network.publicOrigin` when set, else
+   * `http://<bind>:<port>` (`port` defaults to `network.port`). The caller prints it; nothing else may.
+   */
   mintPairingLink(input?: { port?: number }): Promise<PairingLink>;
   /** Start listening on `network.bind:network.port` (0 picks a free port). */
   listen(): Promise<{ readonly server: Server; readonly port: number }>;
@@ -186,7 +186,13 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
   checkFeatureOrder(input.features);
 
   await ensureServerDirs(paths);
-  const origin = `http://${network.bind}:${network.port}`;
+  // With `publicUrl` https, better-auth names the session cookie `__Secure-better-auth.session_token`
+  // and sets `Secure` on it: `createCookieGetter` picks the prefix from `baseURL.startsWith("https://")`
+  // and sets `secure: !!secureCookiePrefix` (`better-auth/dist/cookies/index.mjs:23`, `:32-34`).
+  // Every read goes through the same `authCookies.sessionToken.name`
+  // (`dist/api/routes/session.mjs:42`), so the pair page, the web's get-session and the WS session
+  // checks find it under the prefixed name. A plain-http `baseURL` keeps today's unprefixed cookie.
+  const origin = appOrigin({ network });
   const secret = await loadOrCreateAuthSecret({ path: paths.authSecret });
   const openedAuth: OpenedAuth = await openAuth({
     path: paths.authDb,
@@ -267,10 +273,9 @@ export async function createServer(input: CreateServerInput): Promise<CanopyServ
       models,
       owner,
       mintPairingLink: ({ port } = {}) =>
-        mintPairingLink({
-          auth,
-          owner,
-          origin: `http://${network.bind}:${port ?? network.port}`,
+        mintPairLink({
+          opened: openedAuth,
+          origin: appOrigin({ network, ...(port === undefined ? {} : { port }) }),
         }),
       async listen() {
         if (server !== undefined) throw new Error("server is already listening");
