@@ -149,10 +149,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               "flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] has-[[data-header-slot]:not(:empty)]:pb-2 sm:gap-x-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
             )}
           >
-            <span
-              id={titleId}
-              className="flex h-14 shrink-0 items-center text-lg font-semibold tracking-tight"
-            >
+            <span id={titleId} className="page-title flex h-14 shrink-0 items-center">
               {SECTION_TITLE[section]}
             </span>
             <HeaderSlotTarget className="order-last min-w-0 basis-full empty:hidden" />

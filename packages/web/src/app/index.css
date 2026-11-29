@@ -96,6 +96,11 @@
   @apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
 }
 
+/* A page's title: the app shell's section name and the project pages' h1. */
+@utility page-title {
+  @apply text-lg font-semibold tracking-tight;
+}
+
 /* The sticky app header's height: its 3.5rem bar, plus the 2rem demo banner in the public demo. */
 :root {
   --app-header-h: 3.5rem;

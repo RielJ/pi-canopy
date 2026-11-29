@@ -53,7 +53,7 @@ export function ProjectRedirect() {
   if (projects.isError) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <h1 className="text-lg font-semibold">Could not load projects</h1>
+        <h1 className="page-title">Could not load projects</h1>
         <p role="alert" className="max-w-sm text-sm text-pretty break-words text-muted-foreground">
           {projects.error.message}
         </p>
@@ -65,7 +65,7 @@ export function ProjectRedirect() {
   // No project yet (F1 step 4): Add project is the only way forward.
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <h1 className="text-lg font-semibold">Add your first project</h1>
+      <h1 className="page-title">Add your first project</h1>
       <p className="max-w-sm text-sm text-pretty text-muted-foreground">
         A project is a git repository on this machine. Every chat and build runs inside one.
       </p>
@@ -106,7 +106,7 @@ export function ProjectLayout() {
 function NotFound({ title }: { title: string }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <h1 className="text-lg font-semibold">{title}</h1>
+      <h1 className="page-title">{title}</h1>
       <p className="max-w-sm text-sm text-pretty text-muted-foreground">
         It was removed, or the link points to another server.
       </p>
