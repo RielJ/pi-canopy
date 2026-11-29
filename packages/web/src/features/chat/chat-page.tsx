@@ -129,11 +129,11 @@ const EMPTY_IDS: readonly string[] = [];
 const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden py-4";
 
 /**
- * From lg up the page does not scroll: the frame is the viewport under the app header (3.5rem bar
- * plus its 1px border), and the chat column scrolls inside it.
+ * From lg up the page does not scroll: the frame is the viewport under the app header
+ * (`--app-header-h` plus its 1px border), and the chat column scrolls inside it.
  */
 const FRAME_HEIGHT =
-  "lg:h-[calc(100dvh-3.5rem-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
+  "lg:h-[calc(100dvh-var(--app-header-h)-1px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:flex-none";
 
 /**
  * Keyed by thread, so a switch drops the draft, the list's scroll and the outline position.

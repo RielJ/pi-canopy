@@ -81,6 +81,14 @@
   --color-code: var(--code);
 }
 
+/* The sticky app header's height: its 3.5rem bar, plus the 2rem demo banner in the public demo. */
+:root {
+  --app-header-h: 3.5rem;
+}
+:root[data-demo] {
+  --app-header-h: 5.5rem;
+}
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);

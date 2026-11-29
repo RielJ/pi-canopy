@@ -100,7 +100,7 @@ function Viewer({
       ref={panel}
       tabIndex={-1}
       aria-label="File viewer"
-      className="fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none md:sticky md:inset-auto md:top-[calc(3.5rem+env(safe-area-inset-top))] md:z-auto md:h-[calc(100dvh-3.5rem-env(safe-area-inset-top))] md:w-[min(640px,45vw)] md:shrink-0 md:self-start md:border-l md:border-border md:pt-0 md:pb-0"
+      className="fixed inset-0 z-50 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] outline-none md:sticky md:inset-auto md:top-[calc(var(--app-header-h)+env(safe-area-inset-top))] md:z-auto md:h-[calc(100dvh-var(--app-header-h)-env(safe-area-inset-top))] md:w-[min(640px,45vw)] md:shrink-0 md:self-start md:border-l md:border-border md:pt-0 md:pb-0"
     >
       <FileViewerPanel threadId={threadId} fileRef={fileRef} onOpen={onOpen} onClose={onClose} />
     </aside>

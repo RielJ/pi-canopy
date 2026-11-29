@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/app/App";
+import { IS_DEMO } from "@/app/demo-banner";
 import "@/app/index.css";
 
 /**
@@ -17,6 +18,8 @@ async function enableMocks(): Promise<void> {
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Missing #root element");
 const root = rootElement;
+// The demo banner makes the app header taller; `:root[data-demo]` in index.css accounts for it.
+if (IS_DEMO) document.documentElement.dataset.demo = "";
 
 void enableMocks().then(() => {
   createRoot(root).render(

@@ -28,7 +28,7 @@ export function SettingsSection({
     <section
       id={id}
       aria-labelledby={headingId}
-      className="flex scroll-mt-[calc(3.5rem+env(safe-area-inset-top)+1rem)] flex-col gap-4 border-t py-6 first-of-type:border-t-0 first-of-type:pt-2"
+      className="flex scroll-mt-[calc(var(--app-header-h)+env(safe-area-inset-top)+1rem)] flex-col gap-4 border-t py-6 first-of-type:border-t-0 first-of-type:pt-2"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 flex-col gap-1">

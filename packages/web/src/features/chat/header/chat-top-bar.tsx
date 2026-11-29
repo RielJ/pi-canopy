@@ -93,7 +93,7 @@ export function ChatTopBar({
   return (
     <div
       {...TOP_BAR}
-      className="sticky top-[calc(3.5rem+1px+env(safe-area-inset-top))] z-10 bg-background lg:top-0"
+      className="sticky top-[calc(var(--app-header-h)+1px+env(safe-area-inset-top))] z-10 bg-background lg:top-0"
     >
       {/* The rule spans the chat column's content edges, the same as the messages and the
           composer. */}

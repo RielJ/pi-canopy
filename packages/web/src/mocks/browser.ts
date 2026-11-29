@@ -11,6 +11,7 @@ import { worstCase } from "./worst-case";
 import { createMockApi } from "./handlers";
 import { seedFeatureRoots } from "./feature-roots-mock";
 import { seedImprove } from "./improve-mock";
+import { toDemoData } from "./demo-data";
 
 /**
  * Dev-only mock of the server API (`just mock`, which sets `VITE_MSW=1`). Starts signed in with
@@ -60,6 +61,8 @@ export async function startMockWorker(): Promise<void> {
   const featureSeedsItself =
     new URLSearchParams(window.location.search).get("feature") === "sample";
   if (scenarios.feature === "sample" && !featureSeedsItself) seedFeatureRoots(data, now);
+  // The public demo (`just demo-build`) shows one deep tree instead of the dev-only roots.
+  const seeded = import.meta.env.MODE === "demo" ? toDemoData(data, now) : data;
   const mock = createMockApi({
     signedIn: true,
     oneTimeTokens: ["dev"],
@@ -68,7 +71,7 @@ export async function startMockWorker(): Promise<void> {
     fakeReplies: { stepMs: 60 },
     // Long enough to see a build's queued bubble (W7.2) before it starts.
     buildQueueMs: 8_000,
-    ...data,
+    ...seeded,
     threadPlans: plans.threadPlans,
     improve,
   });

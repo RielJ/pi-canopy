@@ -1,3 +1,4 @@
+import { DemoBanner, IS_DEMO } from "@/app/demo-banner";
 import { AppMenu } from "@/features/app-menu/app-menu";
 import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
@@ -149,6 +150,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           aria-labelledby={titleId}
           className="sticky top-0 z-10 border-b bg-background pt-[env(safe-area-inset-top)]"
         >
+          {IS_DEMO ? <DemoBanner /> : null}
           {/* The page frame, so the title and the last control line up with the chat page's outer
             columns; the bottom rule stays full width. */}
           <div
