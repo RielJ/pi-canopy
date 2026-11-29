@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isHeadLed, threadRoleById, type RoleDoc, type ThreadRole } from "./thread-role";
+import { agentRole, isHeadLed, threadRoleById, type RoleDoc, type ThreadRole } from "./thread-role";
 
 type Row = RoleDoc & { readonly id: string };
 
@@ -127,5 +127,48 @@ describe("threadRole (tree-roles FR-RL1)", () => {
 
   it("isHeadLed is false for a non-root row", () => {
     expect(isHeadLed({ kind: "fork", lead: "head" })).toBe(false);
+  });
+});
+
+describe("agentRole (tree-roles FR-DE1, FR-DE10)", () => {
+  const repo = { path: "/repo", baseBranch: "main", baseSha: "a".repeat(40) };
+  const edits = (doc: Row, rows: readonly Row[]) =>
+    agentRole(doc, (id) => rows.find((row) => row.id === id)).edits;
+
+  it("offers edits to Discuss nodes of a plain or HEAD-led tree with a repository", () => {
+    const plain = head("p", { repo });
+    const fork = node("f", plain);
+    const led = head("h", { repo, lead: "head", featureBranch: "canopy/feat-x" });
+    const sub = node("s", led, { planId: "plan" });
+    const helper = node("x", led);
+    for (const [doc, rows] of [
+      [plain, [plain]],
+      [fork, [plain, fork]],
+      [led, [led]],
+      [sub, [led, sub]],
+      [helper, [led, helper]],
+    ] as const) {
+      expect({ id: doc.id, edits: edits(doc, rows) }).toEqual({ id: doc.id, edits: true });
+    }
+  });
+
+  it("offers none to Build nodes, Improve-tree nodes, or a tree with no repository", () => {
+    const improve = head("i", { system: "improve", repo });
+    const driver = node("d", improve, { kind: "side_quest", projectId: "p1" });
+    const driverFork = node("df", driver);
+    const plain = head("p", { repo });
+    const build = node("b", plain, { mode: "build" });
+    const bare = head("n");
+    const bareFork = node("nf", bare);
+    for (const [doc, rows] of [
+      [improve, [improve]],
+      [driver, [improve, driver]],
+      [driverFork, [improve, driver, driverFork]],
+      [build, [plain, build]],
+      [bare, [bare]],
+      [bareFork, [bare, bareFork]],
+    ] as const) {
+      expect({ id: doc.id, edits: edits(doc, rows) }).toEqual({ id: doc.id, edits: false });
+    }
   });
 });

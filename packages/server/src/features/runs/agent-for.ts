@@ -15,7 +15,7 @@ import {
   type ConversationId,
   type Tx,
 } from "@earendil-works/pi-durable";
-import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
+import type { AgentRole, ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 
 /** The Discuss tools (`read`, `ls`, `grep`, `run`, …). In the host default selection. */
 export const CANOPY_EXTENSION = "canopy";
@@ -27,6 +27,9 @@ export const TREE_LEAD_EXTENSION = "canopy-tree-lead";
 export const FEATURE_HEAD_EXTENSION = "canopy-feature-merge";
 /** `launch_plan`, `propose_complete`. The Improve driver. */
 export const DRIVER_EXTENSION = "canopy-improve-driver";
+
+/** `write`, `edit`, `bash` in a Discuss run (FR-DE1). Optional: added for roles with `edits`. */
+export const DISCUSS_EDIT_EXTENSION = "canopy-discuss-edit";
 
 /** The deferred tools a lifecycle step offers for one turn (FR-T4). */
 export const DEFERRED_ROLE_TOOLS = ["write_summary", "roll_up"] as const;
@@ -73,11 +76,14 @@ export type RoleAgent = {
  */
 export function agentFor(input: {
   readonly role: ThreadRole;
+  /** FR-DE1: a Discuss run adds `discuss-edit`. Build runs have their own write tools. */
+  readonly edits: boolean;
   readonly run: AgentRun;
   readonly deferred?: readonly DeferredRoleTool[];
 }): RoleAgent {
   const roleExtensions: readonly string[] = ROLE_EXTENSIONS[input.role];
-  const add = input.run === "build" ? [BUILD_EXTENSION] : [];
+  const add =
+    input.run === "build" ? [BUILD_EXTENSION] : input.edits ? [DISCUSS_EDIT_EXTENSION] : [];
   const remove = [
     ...(input.run === "build" ? [CANOPY_EXTENSION] : []),
     ...ROLE_EXTENSION_NAMES.filter((name) => !roleExtensions.includes(name)),
@@ -110,8 +116,7 @@ function storedDeferred(state: AgentState): DeferredRoleTool[] {
 export async function applyAgentFor(
   tx: Tx,
   conversationId: ConversationId,
-  input: {
-    readonly role: ThreadRole;
+  input: AgentRole & {
     readonly run?: AgentRun;
     readonly offer?: readonly DeferredRoleTool[];
     readonly retract?: readonly DeferredRoleTool[] | "all";
@@ -122,7 +127,12 @@ export async function applyAgentFor(
   const deferred = [...storedDeferred(state), ...(input.offer ?? [])].filter(
     (tool) => !retracted.includes(tool),
   );
-  const agent = agentFor({ role: input.role, run: input.run ?? storedRun(state), deferred });
+  const agent = agentFor({
+    role: input.role,
+    edits: input.edits,
+    run: input.run ?? storedRun(state),
+    deferred,
+  });
   state.extensions = {
     ...(agent.extensions.add.length === 0 ? {} : { add: [...agent.extensions.add] }),
     ...(agent.extensions.remove.length === 0 ? {} : { remove: [...agent.extensions.remove] }),

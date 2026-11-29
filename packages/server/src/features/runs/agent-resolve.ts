@@ -14,7 +14,7 @@
  * - Idempotent by request id (`canopy.agentResolveRequests`): a retried request starts nothing.
  */
 import { applyAgentFor } from "./agent-for";
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import type { Context } from "@earendil-works/chord/context";
 import {
   type AgentChange,
@@ -134,7 +134,7 @@ export function createAgentResolve(options: {
       const row = projection.thread(threadId)?.doc;
       if (row !== undefined) {
         await applyAgentFor(tx, conversationId, {
-          role: threadRole(row, (id) => projection.thread(id)?.doc),
+          ...agentRole(row, (id) => projection.thread(id)?.doc),
           run: marker.restore.build ? "build" : "discuss",
         });
       }
@@ -192,7 +192,7 @@ export function createAgentResolve(options: {
         const row = projection.thread(nodeId)?.doc;
         if (row !== undefined) {
           await applyAgentFor(tx, conversation.id, {
-            role: threadRole(row, (id) => projection.thread(id)?.doc),
+            ...agentRole(row, (id) => projection.thread(id)?.doc),
             run: "build",
           });
         }

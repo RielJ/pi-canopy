@@ -19,7 +19,7 @@
  *   the parent's root (FR-11, `checkDependsOn`); the dialog offers siblings only. A new branch has
  *   no descendants and nothing depends on it yet, so it cannot close a cycle.
  */
-import { type RoleLookup, threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { type RoleLookup, agentRole } from "@pi-canopy/shared/threads/thread-role";
 import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -234,7 +234,7 @@ async function writeRow(
 ): Promise<void> {
   await tx.doc(ThreadDocs, input.branchId, row);
   await applyAgentFor(tx, input.conversationId, {
-    role: threadRole(row, (id) => (id === input.branchId ? row : input.lookup(id))),
+    ...agentRole(row, (id) => (id === input.branchId ? row : input.lookup(id))),
     run: "discuss",
     retract: "all",
   });

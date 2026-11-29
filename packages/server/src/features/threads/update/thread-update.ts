@@ -7,7 +7,7 @@
  * close a cycle between them (FR-11). A commit resolves after the thread projection saw it, so the
  * next update in the queue checks against the new rows.
  */
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
@@ -185,7 +185,7 @@ export function createThreadUpdates({
       if (modeChange !== undefined) {
         // Tree-roles FR-T3 (G7 I16): a mode change can change the role's tools.
         await applyAgentFor(tx, thread.conversationId, {
-          role: threadRole(doc, (id) => (id === threadId ? doc : projection.thread(id)?.doc)),
+          ...agentRole(doc, (id) => (id === threadId ? doc : projection.thread(id)?.doc)),
         });
       }
     }, context);

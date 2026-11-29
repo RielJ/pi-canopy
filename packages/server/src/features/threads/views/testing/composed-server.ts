@@ -10,7 +10,7 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import { pino } from "pino";
 import { expect, vi } from "vitest";
 import { networkConfigFor, serverPathsFor } from "@/app/config";
@@ -156,7 +156,7 @@ export async function writeThread(
     const row = await tx.doc(ThreadDocs, threadId, thread.doc);
     patch(row);
     await applyAgentFor(tx, thread.conversationId, {
-      role: threadRole(row, (id) => (id === threadId ? row : projection.thread(id)?.doc)),
+      ...agentRole(row, (id) => (id === threadId ? row : projection.thread(id)?.doc)),
     });
   }, BACKGROUND_CONTEXT);
 }

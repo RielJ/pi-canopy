@@ -53,6 +53,7 @@ export type RoleDoc = Pick<
   | "projectId"
   | "featureOf"
   | "featureBranch"
+  | "repo"
 >;
 
 /** Reads a row by id; the projection's `thread(id)?.doc` on the server. */
@@ -108,6 +109,30 @@ function isSubHead(doc: RoleDoc, lookup: RoleLookup, depth: number): boolean {
 export function threadRoleById(threadId: string, lookup: RoleLookup): ThreadRole | undefined {
   const doc = lookup(threadId);
   return doc === undefined ? undefined : threadRole(doc, lookup);
+}
+
+/**
+ * A node's role and whether its Discuss runs get `write`, `edit` and `bash` (tree-roles FR-DE1,
+ * FR-DE10). `agentFor` needs both; the role alone cannot tell a `plain_discuss` under a plain root
+ * (edits) from one under the Improve root (none).
+ */
+export type AgentRole = { readonly role: ThreadRole; readonly edits: boolean };
+
+const EDIT_ROLES: ReadonlySet<ThreadRole> = new Set<ThreadRole>([
+  "feature_head",
+  "plain_root",
+  "sub_head",
+  "helper",
+  "plain_discuss",
+]);
+
+/** {@link threadRole} plus FR-DE10: no edit tools under the Improve root or without a repository. */
+export function agentRole(doc: RoleDoc, lookup: RoleLookup): AgentRole {
+  const role = threadRole(doc, lookup);
+  const root = doc.kind === "head" ? doc : lookup(doc.rootId);
+  const edits =
+    EDIT_ROLES.has(role) && root?.repo !== undefined && rootRole(root) !== "improve_head";
+  return { role, edits };
 }
 
 /** Roles that lead part of a HEAD-led tree: they edit it and judge their children (FR-L2). */

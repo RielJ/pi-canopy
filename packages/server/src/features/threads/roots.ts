@@ -3,7 +3,7 @@
  * also writes its `canopy.threads` row, the `requestId` record, and the optional first message
  * (`Harness.createConversation` with `init`, `pi-durable/dist/harness/types.d.ts:577-583`).
  */
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import { applyAgentFor } from "@/features/runs/agent-for";
 import { realpath } from "node:fs/promises";
 import type { Context } from "@earendil-works/chord/context";
@@ -234,7 +234,7 @@ export function createRootService({
           await tx.doc(ThreadDocs, threadId, row);
           // Tree-roles FR-T3: a new root selects its role's tools from the first request.
           await applyAgentFor(tx, conversationId, {
-            role: threadRole(row, (id) => (id === threadId ? row : undefined)),
+            ...agentRole(row, (id) => (id === threadId ? row : undefined)),
           });
           await tx.doc(RootRequests, input.requestId, { threadId });
           await first.onCreate?.(tx, threadId);

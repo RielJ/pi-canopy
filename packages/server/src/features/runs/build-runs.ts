@@ -64,7 +64,7 @@
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
  */
 import { applyAgentFor } from "./agent-for";
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
 import { integrationPath } from "@/features/feature-roots/merge/feature-git";
 import { defaultGit } from "@/features/feature-roots/merge/feature-git";
@@ -576,7 +576,7 @@ export function createBuildRuns({
       await configure(tx, conversation.id, settings);
       // Tree-roles FR-T3: the role's extensions plus Build tools, in one write.
       await applyAgentFor(tx, conversation.id, {
-        role: threadRole(row, (id) => projection.thread(id)?.doc),
+        ...agentRole(row, (id) => projection.thread(id)?.doc),
         run: "build",
       });
       await conversation.submit(
@@ -908,7 +908,7 @@ export function createBuildRuns({
         within: async (tx, target) => {
           await configure(tx, target.id, { cwd: null, maxTurns: DISCUSS_TURNS_AFTER_BUILD });
           await applyAgentFor(tx, target.id, {
-            role: threadRole(thread.doc, (id) => projection.thread(id)?.doc),
+            ...agentRole(thread.doc, (id) => projection.thread(id)?.doc),
             run: "discuss",
           });
         },

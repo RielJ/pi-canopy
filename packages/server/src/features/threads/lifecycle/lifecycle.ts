@@ -33,7 +33,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { type ForkGroup, isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed, threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { isHeadLed, agentRole, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import { applyAgentFor, type DeferredRoleTool } from "@/features/runs/agent-for";
 import {
   type PulledSummaryEntryData,
@@ -229,7 +229,7 @@ export async function startCompletionInTx(
   delete completions.failed?.[input.threadId];
   completions.active[input.threadId] = input.requestId;
   await applyAgentFor(tx, input.branch.id, {
-    role: threadRole(row, (id) => input.deps.known(id)?.doc),
+    ...agentRole(row, (id) => input.deps.known(id)?.doc),
     offer: ["write_summary"],
   });
   const children = await childStatesLine(tx, input.deps.known, input.branch.id);
@@ -284,7 +284,7 @@ async function retractDeferred(
   retract: readonly DeferredRoleTool[] | "all",
 ): Promise<void> {
   await applyAgentFor(tx, thread.conversationId, {
-    role: threadRole(thread.doc, (id) => known(id)?.doc),
+    ...agentRole(thread.doc, (id) => known(id)?.doc),
     retract,
   });
 }
@@ -402,7 +402,7 @@ export async function settleInTx(
   }
   if (subHead && input.rollUpTool !== undefined) {
     await applyAgentFor(tx, input.parent.id, {
-      role: threadRole(parent, (id) => input.known(id)?.doc),
+      ...agentRole(parent, (id) => input.known(id)?.doc),
       offer: ["roll_up"],
     });
   }

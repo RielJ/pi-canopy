@@ -16,7 +16,7 @@ import { applyAgentFor } from "@/features/runs/agent-for";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import { launchBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { resolveRepo } from "@/features/threads/repo";
 import { ThreadDocs } from "@/features/threads/thread-docs";
@@ -113,7 +113,7 @@ export function createRootPromoter({
         const conversationId = projection.thread(rootId)?.conversationId;
         if (conversationId !== undefined) {
           // Tree-roles FR-T3: the root's tools become the HEAD's in the same commit.
-          await applyAgentFor(tx, conversationId, { role: threadRole(row, lookup) });
+          await applyAgentFor(tx, conversationId, { ...agentRole(row, lookup) });
         }
         promoted = true;
       }, context);

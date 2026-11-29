@@ -60,10 +60,15 @@ describe("applyAgentFor on stored state (tree-roles FR-T4, AC-12)", () => {
     };
 
     await harness.commit(async (tx) => {
-      await applyAgentFor(tx, id, { role: "sub_head", run: "discuss", offer: ["write_summary"] });
+      await applyAgentFor(tx, id, {
+        role: "sub_head",
+        edits: true,
+        run: "discuss",
+        offer: ["write_summary"],
+      });
     }, ctx);
     await harness.commit(async (tx) => {
-      await applyAgentFor(tx, id, { role: "sub_head", offer: ["roll_up"] });
+      await applyAgentFor(tx, id, { role: "sub_head", edits: true, offer: ["roll_up"] });
     }, ctx);
     const both = await stored();
     expect(both.modelTools).toEqual({ add: expect.arrayContaining(["write_summary", "roll_up"]) });
@@ -73,7 +78,7 @@ describe("applyAgentFor on stored state (tree-roles FR-T4, AC-12)", () => {
 
     // The completion ends: write_summary goes, roll_up stays.
     await harness.commit(async (tx) => {
-      await applyAgentFor(tx, id, { role: "sub_head", retract: ["write_summary"] });
+      await applyAgentFor(tx, id, { role: "sub_head", edits: true, retract: ["write_summary"] });
     }, ctx);
     expect((await stored()).modelTools).toEqual({ add: ["roll_up"] });
   });
