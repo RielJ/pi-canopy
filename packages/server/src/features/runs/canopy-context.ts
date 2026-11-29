@@ -34,7 +34,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
+import { isHeadLed, leadsTree, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
@@ -246,7 +246,9 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Feature goal: ${bar.goal}`);
     lines.push(`Feature acceptance bar: ${bar.acceptanceBar}`);
   }
-  lines.push(...escalationLines(root, thread, lineage.length));
+  // The lineage holds every ancestor, which is all `threadRole` looks up.
+  const role = threadRole(thread.doc, (id) => [...lineage, thread].find((t) => t.id === id)?.doc);
+  lines.push(...escalationLines(root, thread, lineage.length, leadsTree(role)));
   if (driver === undefined && isHeadLed(root.doc)) {
     lines.push(...rosterLines(input.roster ?? [], ref));
     if (lineage.length === 0 && (input.roster ?? []).length > 0) lines.push(HEAD_FEEDBACK_LINE);
@@ -319,7 +321,12 @@ function featureBar(
  * topics its plan sends to the user. The HEAD has no parent; it asks the user. The tools' own
  * descriptions carry the details (reopen limits, merge preconditions).
  */
-function escalationLines(root: ContextThread, thread: ContextThread, depth: number): string[] {
+function escalationLines(
+  root: ContextThread,
+  thread: ContextThread,
+  depth: number,
+  leads: boolean,
+): string[] {
   if (!isHeadLed(root.doc)) return [];
   const lines: string[] = [];
   if (depth > 0) {
@@ -337,7 +344,9 @@ function escalationLines(root: ContextThread, thread: ContextThread, depth: numb
     "A question from another node arrives as [Question from ..., ask id ...]: answer it with " +
       "reply({ askId, answer }), from what you know or have read.",
   );
-  if (depth === 0 || thread.doc.mode === "discuss") {
+  // Tree-roles I22: only the HEAD and sub-heads judge children and edit the plan; a helper (a
+  // manual fork or side quest) is not offered those tools.
+  if (leads) {
     const up =
       depth === 0 ? 'the user (ask with to: "you")' : 'your parent (ask with to: "parent")';
     lines.push(

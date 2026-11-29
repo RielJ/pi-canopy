@@ -320,7 +320,13 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
   const ledRoot = { id: "root-0001", doc: doc({ repo, lead: "head" }) };
   const subHead = {
     id: "fork-aaaa",
-    doc: doc({ kind: "fork", title: "UI area", parentId: "root-0001", mode: "discuss" }),
+    doc: doc({
+      kind: "fork",
+      title: "UI area",
+      parentId: "root-0001",
+      mode: "discuss",
+      planId: "plan-1",
+    }),
   };
   const leaf = {
     id: "fork-bbbb",
@@ -354,6 +360,17 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(head).toContain("list_nodes, then remove_node, move_node or update_node");
     expect(head).toContain('ask the user (ask with to: "you") first');
     expect(head).not.toContain('to: "parent"');
+  });
+
+  it("gives a helper no judging or plan-editing lines (tree-roles I22)", () => {
+    const helper = {
+      id: "fork-dddd",
+      doc: doc({ kind: "fork", title: "Ad hoc", parentId: "root-0001", mode: "discuss" }),
+    };
+    const text = render(helper, [ledRoot]);
+    expect(text).toContain("answer it with reply({ askId, answer })");
+    expect(text).not.toContain("reopen_child");
+    expect(text).not.toContain("list_nodes");
   });
 
   it("tells only the HEAD that it marks the feature done (FR-L4)", () => {
