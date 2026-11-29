@@ -140,6 +140,31 @@ describe("tree edits", () => {
     );
   });
 
+  // Tree-roles FR-SH4 (I29): removing every child settles the sub-head's group, and the server
+  // rolls it up (K6) the same way as after a normal settle.
+  it("rolls up a sub-head whose children are all removed", async () => {
+    const booted = await testing.boot();
+    const { rootId } = await testing.feature(booted);
+    const area = await node(booted, rootId, "Sub", {
+      mode: "discuss",
+      planId: "plan-sub",
+      lifecycle: "active",
+    });
+    const a = await node(booted, area, "A");
+    const b = await node(booted, area, "B");
+    const edits = editsOf(booted);
+
+    await edits.remove({ editorId: area, ref: a, reason: "Not needed" });
+    expect((await groupsOf(booted, area)).map(({ state }) => state)).toEqual(["open"]);
+    expect(docOf(booted, area).lifecycle).toBe("active");
+    await edits.remove({ editorId: area, ref: b, reason: "Not needed" });
+
+    expect((await groupsOf(booted, area)).map(({ state }) => state)).toEqual(["settled"]);
+    await expect.poll(() => docOf(booted, area).rolledUp).toBe("server");
+    expect(docOf(booted, area)).toMatchObject({ lifecycle: "completed" });
+    expect(docOf(booted, area).summary).toContain("all 2 nodes dropped, nothing landed");
+  });
+
   it("parks removing a started node until the user answers", async () => {
     const booted = await testing.boot();
     const { rootId } = await testing.feature(booted);

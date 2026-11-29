@@ -58,7 +58,13 @@ export function serverRollUpText(input: {
   readonly review?: AreaReview | undefined;
 }): string {
   const done = input.children.filter((child) => child.outcome === "done").length;
-  const head = `${input.title}: ${done} of ${input.children.length} ${input.children.length === 1 ? "node" : "nodes"} done, every code gate passed. Written by the server from the nodes' notes.`;
+  const count = `${input.children.length} ${input.children.length === 1 ? "node" : "nodes"}`;
+  // FR-SH4: a sub-head whose children were all removed ran no gate; say so instead.
+  const outcome =
+    done === 0
+      ? `all ${count} dropped, nothing landed`
+      : `${done} of ${count} done, every code gate passed`;
+  const head = `${input.title}: ${outcome}. Written by the server from the nodes' notes.`;
   return [head, ...reviewLines(input.review), "", ...input.children.flatMap(childLines)].join("\n");
 }
 

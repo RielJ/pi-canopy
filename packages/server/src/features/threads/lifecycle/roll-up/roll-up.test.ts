@@ -108,6 +108,19 @@ describe("serverRollUpText (K6)", () => {
     `);
   });
 
+  it("does not claim gates passed when every child was dropped", () => {
+    const text = serverRollUpText({
+      title: "Sub",
+      children: [
+        { title: "A", outcome: "dropped", note: undefined, summary: null, dropReason: "x" },
+        { title: "B", outcome: "dropped", note: undefined, summary: null, dropReason: "y" },
+      ],
+    });
+    expect(text.split("\n")[0]).toBe(
+      "Sub: all 2 nodes dropped, nothing landed. Written by the server from the nodes' notes.",
+    );
+  });
+
   it("firstSentence stops at the first sentence end and caps length", () => {
     expect(firstSentence("Version 1.2 shipped. Then more.")).toBe("Version 1.2 shipped.");
     expect(firstSentence("x".repeat(300))).toHaveLength(240);
