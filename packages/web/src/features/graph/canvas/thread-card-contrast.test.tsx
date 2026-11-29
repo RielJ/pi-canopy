@@ -15,14 +15,19 @@ import { ThreadCard } from "./thread-card";
 
 /** The `--name: value;` custom properties declared directly in one top-level block. */
 function themeTokens(selector: string): ReadonlyMap<string, string> {
-  const start = CSS.indexOf(`\n${selector} {`);
-  if (start === -1) throw new Error(`no ${selector} block in index.css`);
-  const body = CSS.slice(start, CSS.indexOf("\n}", start));
+  // index.css may split one selector over several blocks (the app header height has its own
+  // `:root` block), so read every block that opens with exactly this selector.
   const tokens = new Map<string, string>();
-  for (const { groups } of body.matchAll(/--(?<name>[\w-]+):\s*(?<value>[^;]+);/g)) {
-    if (groups?.name !== undefined && groups.value !== undefined) {
-      tokens.set(groups.name, groups.value.trim());
+  let start = CSS.indexOf(`\n${selector} {`);
+  if (start === -1) throw new Error(`no ${selector} block in index.css`);
+  while (start !== -1) {
+    const body = CSS.slice(start, CSS.indexOf("\n}", start));
+    for (const { groups } of body.matchAll(/--(?<name>[\w-]+):\s*(?<value>[^;]+);/g)) {
+      if (groups?.name !== undefined && groups.value !== undefined) {
+        tokens.set(groups.name, groups.value.trim());
+      }
     }
+    start = CSS.indexOf(`\n${selector} {`, start + 1);
   }
   return tokens;
 }
