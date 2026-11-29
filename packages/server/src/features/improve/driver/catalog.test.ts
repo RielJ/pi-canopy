@@ -107,6 +107,11 @@ describe("driverCatalog", () => {
     expect(renderDriverSection({ skills: [], extensions: [] })).not.toContain("leads it now");
     const section = renderDriverSection({ skills: [], extensions: [] }, { headId: "1874" });
     expect(section).toContain("Your plan launched. Its HEAD (thread:1874) leads it now");
+    // Tree-roles FR-P2: both tools refuse once the HEAD leads, so the text no longer asks for them.
+    expect(section).toContain("watch its progress");
+    expect(section).not.toContain("launch_plan");
+    expect(section).not.toContain("propose_complete");
+    expect(section).not.toContain("propose_threads");
   });
 
   it("tells the driver to file the bugs and questions it finds as tasks (tracker FR-I3)", () => {

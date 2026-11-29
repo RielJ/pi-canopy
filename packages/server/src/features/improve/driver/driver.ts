@@ -25,7 +25,7 @@ export const DRIVER_SECTION_KEY = "feature_driver";
  * The driver's instructions. Field rules (what a brief holds, `owns`, `parent` nesting, the
  * handoff doc's parts, `askUser`) live in the tool schemas; this text keeps the reasoning.
  */
-export const DRIVER_INSTRUCTIONS = [
+const DISCUSSION_LINES = [
   "You are a feature driver and the user's thinking partner. The discussion comes first.",
   "Each turn, answer the user's question in your first sentence, give your opinion and why, name",
   "the trade-offs, ask the one or two questions that matter most next, and end your turn.",
@@ -35,6 +35,10 @@ export const DRIVER_INSTRUCTIONS = [
   "with what you know and say what you have not checked.",
   "Use ask_user only to choose between concrete options, after giving your reasoning in prose.",
   "Ask open questions in prose.",
+];
+
+/** Drafting, launching and completing the feature: only until its HEAD leads it (FR-P2). */
+const PLANNING_LINES = [
   "Once the discussion settles on a concrete piece of work, search_tasks for a matching task and",
   "take_task it, or file_task one with take: true, before your first launch_plan.",
   "When the feature is clear, ask: Want me to draft the plan? After a yes, call propose_threads",
@@ -59,9 +63,25 @@ export const DRIVER_INSTRUCTIONS = [
   "On a plan's first launch, pass launch_plan a brief: the handoff doc. It is all the feature's",
   "HEAD learns from this discussion, so write it from what you and the user decided.",
   "When every part has shipped, call propose_complete.",
+];
+
+const FILING_LINES = [
   "When you find a bug, or a question outside this feature, search_tasks first; if nothing",
   "matches, file it with file_task (kind bug or question) and keep driving the feature.",
-].join("\n");
+];
+
+/**
+ * Tree-roles FR-P2: once the HEAD leads, `launch_plan` and `propose_complete` refuse for this
+ * feature (`HEAD_LEADS_FEATURE`, `HEAD_MARKS_DONE`), so the text stops asking for them.
+ */
+function ledLines(headId: string): string[] {
+  return [
+    `Your plan launched. Its HEAD (thread:${headId}) leads it now: the work in the tree, its ` +
+      "edits, its checks and marking it done go through the HEAD. Answer the user's questions " +
+      "about the feature and watch its progress; point the user to the HEAD for changes. Work " +
+      "outside this feature needs a new driver.",
+  ];
+}
 
 /**
  * Pure: the driver section text (FR-I3). `headId`: the HEAD that leads the driver's launched
@@ -82,22 +102,27 @@ export function renderDriverSection(
       : catalog.extensions.map(({ id, description }) =>
           description === undefined ? `- ${id}` : `- ${id}: ${description}`,
         );
+  // The skill and extension lists are for drafting a plan, which ends once the HEAD leads.
+  if (headId !== undefined) {
+    return [
+      "<feature_driver>",
+      ...DISCUSSION_LINES,
+      ...ledLines(headId),
+      ...FILING_LINES,
+      "</feature_driver>",
+    ].join("\n");
+  }
   return [
     "<feature_driver>",
-    DRIVER_INSTRUCTIONS,
+    ...DISCUSSION_LINES,
+    ...PLANNING_LINES,
+    ...FILING_LINES,
     "",
     "Skills enabled for this project:",
     ...skills,
     "",
     "Extensions enabled for this project:",
     ...extensions,
-    ...(headId === undefined
-      ? []
-      : [
-          "",
-          `Your plan launched. Its HEAD (thread:${headId}) leads it now: the work in the tree, ` +
-            "its edits and its checks go through the HEAD. Point the user there.",
-        ]),
     "</feature_driver>",
   ].join("\n");
 }
