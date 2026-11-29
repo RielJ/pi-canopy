@@ -152,6 +152,42 @@ data dir. Set `PI_CANOPY_DATA_DIR` to pick another one. The command works whethe
 running or stopped. When you pipe it, it prints only the URL, so `pnpm canopy pair | pbcopy`
 copies the link.
 
+### Sign in with Tailscale instead of a pairing link
+
+With `tailscaleSignIn` on, a device that opens `publicUrl` through `tailscale serve` signs in
+without a pairing link. The server asks Tailscale which device and login made the request
+(`tailscale whois`), and signs the device in only when the login is allowed and the device is not
+tagged. By default the allowed login is the one this machine is signed in to Tailscale with, so
+your own phone and laptop sign in and devices shared with you from other accounts do not.
+
+1. Set `tailscaleSignIn` next to `publicUrl` in `~/.config/pi-canopy/config.json`:
+
+   ```json
+   {
+     "publicUrl": "https://<machine>.<tailnet>.ts.net",
+     "tailscaleSignIn": true
+   }
+   ```
+
+   To allow other logins, list them instead: `"tailscaleSignIn": { "logins": ["you@example.com"] }`.
+
+2. Restart `just canopy`. The server logs `tailscale sign-in is on` with the number of allowed logins.
+3. Open `publicUrl` on the phone. The app opens without the pair screen. **Settings** → **Devices**
+   shows the session under the device's Tailscale name.
+
+Requests to `http://127.0.0.1:7420` never sign in this way, because they did not come through
+Serve. To sign out a device, revoke its session in **Settings**. The device then gets the pair
+screen, and it can sign in again only with a pairing link. A session that expires does not block
+the device.
+
+Know these limits before you turn it on:
+
+- Any program on this Mac can open `publicUrl` and be signed in as you, including programs run by
+  other accounts on the Mac. This is how Tailscale Serve works: it sends your login with every
+  request it proxies. Turn the setting off on a Mac you share with people you do not trust.
+- `bind` must stay `127.0.0.1` (or `localhost`, `::1`). The server refuses to start otherwise,
+  because a device that could reach the server directly could forge the headers Serve adds.
+
 ### Connect over plain HTTP
 
 Use this path only when Tailscale Serve is not an option. The session cookie is not `Secure`, and
@@ -201,13 +237,14 @@ machine.
 so restart it after a change. `pnpm canopy pair` and `pnpm canopy sessions revoke --all` read them
 too. If a value is invalid, the server refuses to start and names the key.
 
-| Key              | Default       | What it does                                                                                                                                                                                                                                                                                                 |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `bind`           | `"127.0.0.1"` | The address the server listens on. It is always an allowed host.                                                                                                                                                                                                                                             |
-| `port`           | `7420`        | The port the server listens on. `PI_CANOPY_PORT` overrides it.                                                                                                                                                                                                                                               |
-| `publicUrl`      | unset         | The origin that `tailscale serve` or another reverse proxy exposes the server at, such as `https://box.tailnet.ts.net`. It must be an `http` or `https` origin with no path. Pairing links use it, its hostname is an allowed host, and its origin is trusted. With `https`, the session cookie is `Secure`. |
-| `allowedHosts`   | `[]`          | Extra `Host` header names the server answers to, such as a MagicDNS name. `127.0.0.1`, `localhost`, and `bind` are always allowed.                                                                                                                                                                           |
-| `trustedOrigins` | `[]`          | Extra origins that may sign in and open the sync socket, for example the Vite dev server `http://127.0.0.1:5173`. The server always trusts `http://<host>:<port>` for every allowed host.                                                                                                                    |
+| Key               | Default       | What it does                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bind`            | `"127.0.0.1"` | The address the server listens on. It is always an allowed host.                                                                                                                                                                                                                                             |
+| `port`            | `7420`        | The port the server listens on. `PI_CANOPY_PORT` overrides it.                                                                                                                                                                                                                                               |
+| `publicUrl`       | unset         | The origin that `tailscale serve` or another reverse proxy exposes the server at, such as `https://box.tailnet.ts.net`. It must be an `http` or `https` origin with no path. Pairing links use it, its hostname is an allowed host, and its origin is trusted. With `https`, the session cookie is `Secure`. |
+| `allowedHosts`    | `[]`          | Extra `Host` header names the server answers to, such as a MagicDNS name. `127.0.0.1`, `localhost`, and `bind` are always allowed.                                                                                                                                                                           |
+| `tailscaleSignIn` | `false`       | `true` signs in devices of this machine's Tailscale login that open `publicUrl` through `tailscale serve`; `{ "logins": [...] }` names the allowed logins. Needs `publicUrl` and a loopback `bind`. See [Sign in with Tailscale](#sign-in-with-tailscale-instead-of-a-pairing-link).                         |
+| `trustedOrigins`  | `[]`          | Extra origins that may sign in and open the sync socket, for example the Vite dev server `http://127.0.0.1:5173`. The server always trusts `http://<host>:<port>` for every allowed host.                                                                                                                    |
 
 The app writes the `settings` key of the same file from **Settings**.
 
