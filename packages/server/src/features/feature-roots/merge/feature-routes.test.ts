@@ -229,17 +229,34 @@ describe(
   },
 );
 
+/** Answers the approval card the root's next parked call shows (tree-roles FR-T8). */
+async function decide(s: Setup, approve: boolean, tool: string): Promise<void> {
+  const projection = s.booted.threads.projection();
+  const parkedFor = () => projection.runtime(s.rootId).approvals.find((a) => a.tool === tool);
+  await vi.waitFor(() => expect(parkedFor()).toBeDefined(), { timeout: 10_000 });
+  const parked = parkedFor()!;
+  const res = await callApi(s.booted, "POST", `/threads/${s.rootId}/approvals`, {
+    requestId: nextRequestId(),
+    taskId: parked.taskId,
+    approve,
+  });
+  expect(res.status).toBe(202);
+}
+
+const sendShip = (s: Setup) =>
+  callApi(s.booted, "POST", `/threads/${s.rootId}/messages`, {
+    requestId: nextRequestId(),
+    text: "ship it",
+    mode: "discuss",
+  });
+
 describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30_000 }, () => {
   it("merge_feature names the dirty files to the model when it refuses (F55)", async () => {
     const s = await setup({ feature: true });
     await writeFile(join(s.repoPath, "scratch.txt"), "wip\n");
     provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("refused"));
-    const sent = await callApi(s.booted, "POST", `/threads/${s.rootId}/messages`, {
-      requestId: nextRequestId(),
-      text: "ship it",
-      mode: "discuss",
-    });
-    expect(sent.status).toBe(202);
+    expect((await sendShip(s)).status).toBe(202);
+    await decide(s, true, MERGE_FEATURE_TOOL_NAME);
     await waitIdle(s.booted, provider, s.rootId);
 
     expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
@@ -254,12 +271,9 @@ describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30
       callTools(toolCall(CLEANUP_FEATURE_TOOL_NAME, {})),
       answer("merged and cleaned"),
     );
-    const sent = await callApi(s.booted, "POST", `/threads/${s.rootId}/messages`, {
-      requestId: nextRequestId(),
-      text: "ship it",
-      mode: "discuss",
-    });
-    expect(sent.status).toBe(202);
+    expect((await sendShip(s)).status).toBe(202);
+    await decide(s, true, MERGE_FEATURE_TOOL_NAME);
+    await decide(s, true, CLEANUP_FEATURE_TOOL_NAME);
     await waitIdle(s.booted, provider, s.rootId);
 
     const results = toolResultTexts(provider.requests.at(-1)!);
@@ -275,6 +289,33 @@ describe("merge_feature and cleanup_feature tools (FR-M3, FR-M4)", { timeout: 30
         cleanup: "done",
       }),
     );
+  });
+
+  it("refuses with no card while a node is not Done, naming it (tree-roles AC-8)", async () => {
+    const s = await setup({ feature: true, node: "open" });
+    provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("waiting"));
+    expect((await sendShip(s)).status).toBe(202);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
+      expect.stringMatching(/Not done: "Login"\.$/),
+    ]);
+    expect(s.booted.threads.projection().runtime(s.rootId).approvals).toEqual([]);
+  });
+
+  it("leaves base unchanged when the user denies the merge card (tree-roles AC-8)", async () => {
+    const s = await setup({ feature: true });
+    const base = git(s.repoPath, ["rev-parse", "HEAD"]);
+    provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("not yet"));
+    expect((await sendShip(s)).status).toBe(202);
+    await decide(s, false, MERGE_FEATURE_TOOL_NAME);
+    await waitIdle(s.booted, provider, s.rootId);
+
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
+      expect.stringContaining("The user denied this call"),
+    ]);
+    expect(git(s.repoPath, ["rev-parse", "HEAD"])).toBe(base);
+    expect(threadOf(s.booted, s.rootId).doc.mergeState ?? "none").toBe("none");
   });
 });
 
@@ -316,6 +357,7 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     const s = await headLed();
     provider.enqueue(callTools(toolCall(MERGE_FEATURE_TOOL_NAME, {})), answer("merged"));
     expect((await send(s, "Merge it.")).status).toBe(202);
+    await decide(s, true, MERGE_FEATURE_TOOL_NAME);
     await waitIdle(s.booted, provider, s.rootId);
 
     expect(toolResultTexts(provider.requests.at(-1)!)[0]).toMatch(/^Merged/);
@@ -331,10 +373,12 @@ describe("a HEAD-led feature done (thread-structure FR-L4, AC-B7)", { timeout: 3
     expect((await send(s, "Merge it.")).status).toBe(202);
     await waitIdle(s.booted, provider, s.rootId);
 
-    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual(["0 of 1 node completed."]);
+    expect(toolResultTexts(provider.requests.at(-1)!)).toEqual([
+      '0 of 1 node completed. Not done: "Login".',
+    ]);
     const clicked = await merge(s);
     expect(clicked.status).toBe(409);
-    expect(errorOf(clicked.json).message).toBe("0 of 1 node completed.");
+    expect(errorOf(clicked.json).message).toBe('0 of 1 node completed. Not done: "Login".');
     expect(await featureView(s)).toMatchObject({ progress: { done: 0, total: 1, needsYou: 0 } });
     expect(git(s.repoPath, ["log", "--format=%s"])).not.toContain(`Merge ${FEATURE}`);
   });

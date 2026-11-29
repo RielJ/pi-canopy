@@ -9,7 +9,13 @@
  * (`merge_conflict`).
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
+import {
+  defineExtension,
+  defineTool,
+  type Extension,
+  hook,
+  ToolTask,
+} from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type {
@@ -27,6 +33,7 @@ import {
 import { z } from "zod";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
+import { approvalGate } from "@/features/runs/approvals/approval-gate";
 import { ownsViewOf, treeOwners } from "@/features/runs/owns-guard";
 import { toolParameters } from "@/features/runs/tools/schema";
 import type { PlanStore } from "@/features/plans/plan-store";
@@ -80,6 +87,17 @@ function failureText(failure: FeatureMergeFailure): string {
     : failure.message;
 }
 
+const MERGE_REASON = "merge this feature into the base branch";
+const CLEANUP_REASON = "remove this feature's worktrees and merged branches";
+
+/** The merge tool a call needs approval for; `cleanup_feature` with `keep: true` only hides. */
+function gatedTool(name: string, args: unknown): "merge" | "cleanup" | undefined {
+  if (name === MERGE_FEATURE_TOOL_NAME) return "merge";
+  if (name !== CLEANUP_FEATURE_TOOL_NAME) return undefined;
+  const parsed = CleanupFeatureArgsSchema.safeParse(args);
+  return parsed.success && parsed.data.keep === true ? undefined : "cleanup";
+}
+
 /**
  * `merge_feature` and `cleanup_feature`; they act on the calling conversation's feature root.
  * `service` is read per call: tools run after `routes` built it.
@@ -88,14 +106,37 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
   const text = (value: string) => [{ type: "text" as const, text: value }];
   return defineExtension({
     name: FEATURE_MERGE_EXTENSION,
+    hooks: [
+      // Tree-roles FR-T8: a merge or a cleanup that would run parks an approval card at the end
+      // of the output; one the tree's state refuses gets no card.
+      hook(ToolTask, {
+        beforeTool: async (call, api, context) => {
+          const tool = gatedTool(call.name, call.arguments);
+          if (tool === undefined) return undefined;
+          // A refused call runs: the tool returns the refusal as its own error, with no card.
+          const refusal = await service().refusal(String(api.conversationId), tool);
+          if (refusal !== undefined) return undefined;
+          return approvalGate(
+            api,
+            {
+              callId: call.id,
+              tool: call.name,
+              reason: tool === "merge" ? MERGE_REASON : CLEANUP_REASON,
+              detail: "",
+            },
+            context,
+          );
+        },
+      }),
+    ],
     tools: [
       defineTool({
         name: MERGE_FEATURE_TOOL_NAME,
         description:
-          "Merge this feature's branch into the project's base branch. Never pushes. Call it " +
-          "only when the user asks for the merge. Refuses until every node of the feature is " +
-          "completed and none needs the user, and refuses a dirty main checkout or a base " +
-          "checked out in another worktree.",
+          "Merge this feature's branch into the project's base branch. Never pushes. Refuses, " +
+          "naming the unfinished nodes, until every node of the feature is Done; then it asks " +
+          "the user with an approval card and merges on Approve. Also refuses a dirty main " +
+          "checkout or a base checked out in another worktree.",
         parameters: toolParameters(MergeFeatureArgsSchema),
         replay: "safe",
         execute: async (rawArgs, api) => {
@@ -131,7 +172,7 @@ export function createFeatureMergeExtension(service: () => FeatureMerge): Extens
         name: CLEANUP_FEATURE_TOOL_NAME,
         description:
           "After the feature is merged: remove its worktrees and delete its merged branches " +
-          "(never unmerged ones). keep: true only hides the offer.",
+          "(never unmerged ones), after the user approves. keep: true only hides the offer.",
         parameters: toolParameters(CleanupFeatureArgsSchema),
         replay: "safe",
         execute: async (rawArgs, api) => {

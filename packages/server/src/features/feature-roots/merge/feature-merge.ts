@@ -33,7 +33,7 @@ import type { TreeOwner } from "@/features/runs/owns-guard";
 import type { WakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import type { ThreadRuntime } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { featureProgress } from "@/features/threads/views/views";
+import { featureProgress, isLive } from "@/features/threads/views/views";
 import { featureBaseOf } from "../feature-base";
 import { isFeatureRoot } from "../is-feature-root";
 import {
@@ -97,6 +97,12 @@ export type FeatureMerge = {
    * node of the feature is completed and none needs the user (`featureMergeBlocker`).
    */
   mergeFeature(rootId: string): Promise<MergeFeatureResult | FeatureMergeFailure>;
+  /**
+   * Tree-roles FR-T8: why `merge_feature` or `cleanup_feature` would refuse now, before the
+   * approval card parks it; undefined when the call may ask the user. Checks only the tree's
+   * state, not git: a git refusal after Approve still reaches the model.
+   */
+  refusal(rootId: string, tool: "merge" | "cleanup"): Promise<string | undefined>;
   /**
    * FR-L4: the HEAD of a HEAD-led feature marks it done with its summary. Nothing merges. A second
    * call replaces the summary.
@@ -195,6 +201,26 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     return projection
       .threads()
       .filter((t) => t.id !== root.id && t.doc.rootId === root.id && t.doc.build !== undefined);
+  }
+
+  async function refusalOf(rootId: string, tool: "merge" | "cleanup"): Promise<string | undefined> {
+    await projection.ready();
+    const root = featureRoot(rootId);
+    if (root === undefined) return "Not a feature root.";
+    if (root.baseBranch === undefined) return UNKNOWN_BASE;
+    if (tool === "cleanup") {
+      return root.doc.mergeState === "merged"
+        ? undefined
+        : "Merge the feature into base before cleaning up.";
+    }
+    const blocker = featureMergeBlocker(featureProgress(projection, rootId));
+    if (blocker === undefined) return undefined;
+    const open = projection
+      .threads()
+      .filter((t) => t.doc.rootId === rootId && t.id !== rootId && isLive(t))
+      .filter((t) => projection.status(t.id)?.kind !== "done")
+      .map((t) => `"${t.doc.title}"`);
+    return open.length === 0 ? blocker : `${blocker} Not done: ${open.join(", ")}.`;
   }
 
   /** Conflicts already routed, by base and tip, so a repeat check does not route again. */
@@ -372,12 +398,14 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
       projection.runtimeChanged(nodeId);
       return { sha: result.sha };
     },
+    refusal: refusalOf,
+
     async mergeFeature(rootId) {
       await projection.ready();
       const root = featureRoot(rootId);
       if (root === undefined) return { kind: "not_found", message: "Not a feature root." };
-      const blocker = featureMergeBlocker(featureProgress(projection, rootId));
-      if (blocker !== undefined) return { kind: "refused", message: blocker };
+      const refused = await refusalOf(rootId, "merge");
+      if (refused !== undefined) return { kind: "refused", message: refused };
       if (root.baseBranch === undefined) return { kind: "refused", message: UNKNOWN_BASE };
       const base = root.baseBranch;
       const git = options.git === undefined ? {} : { git: options.git };
