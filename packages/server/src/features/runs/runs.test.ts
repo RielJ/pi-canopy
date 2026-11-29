@@ -491,6 +491,27 @@ describe("discuss tools", () => {
     expect(recall).toContain("git log");
     expect(answers(await entries(booted, threadId))).toEqual(["looked around"]);
   });
+
+  it("read and grep see a commit landed on the base branch after the root was created", async () => {
+    const booted = await boot();
+    const threadId = await createRoot(booted);
+    // A long-lived root (Improve, a project chat) outlives many merges into its base branch.
+    await repo.write("merged.ts", "export const pairLink = 1;\n");
+    repo.commit("merge a feature");
+    provider.enqueue(
+      callTools(
+        toolCall("read", { path: "merged.ts" }, "c-read"),
+        toolCall("grep", { pattern: "pairLink" }, "c-grep"),
+      ),
+      answer("saw the merge"),
+    );
+    await send(booted, threadId, "read the merged file");
+    await waitIdle(booted, threadId);
+
+    const [read, grep] = toolResultTexts(provider.requests[1]!);
+    expect(read).toContain("export const pairLink");
+    expect(grep).toContain("merged.ts");
+  });
 });
 
 describe("run settings (W10.3)", () => {

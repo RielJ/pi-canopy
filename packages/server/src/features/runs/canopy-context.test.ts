@@ -168,12 +168,12 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     const forChild = renderCanopyContext({ thread: fork, lineage: [head], siblings: [], shortId });
     for (const text of [forHead, forChild]) {
       expect(text).toContain("see the feature branch canopy/stale at its latest commit");
-      expect(text).not.toContain("the repository at the base commit");
+      expect(text).not.toContain("the base branch main at its latest commit");
       // HEAD verifies the merged work itself instead of proposing a verification thread.
       expect(text).toContain("other commands wait for the user's approval");
     }
     const unlaunched = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
-    expect(unlaunched).toContain("see the repository at the base commit");
+    expect(unlaunched).toContain("see the base branch main at its latest commit");
   });
 
   it("tells discuss threads how outside reads work, and build threads nothing about them", () => {

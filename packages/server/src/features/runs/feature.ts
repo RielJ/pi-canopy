@@ -401,9 +401,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     const repo = root?.repo;
     if (repo === undefined) return undefined;
     const source = discussSource({ thread: thread.doc, root });
-    // A build branch has no fallback; a deleted feature branch falls back to the base commit.
+    // A build branch has no fallback; a deleted feature or base branch falls back to the base commit.
     const branchHead =
-      source.kind === "base"
+      source.branch === undefined
         ? undefined
         : await resolveBranchHead(repo.path, source.branch, context);
     const commit =

@@ -41,8 +41,20 @@ describe("discussSource", () => {
     });
   });
 
-  it("reads the base commit when the tree was never launched as a feature", () => {
-    expect(discussSource({ thread: head, root: head })).toEqual({ kind: "base" });
-    expect(discussSource({ thread: child, root: undefined })).toEqual({ kind: "base" });
+  it("reads the base branch when the tree was never launched as a feature", () => {
+    const withRepo = { ...head, repo: { path: "/repo", baseBranch: "main", baseSha: "abc123" } };
+    expect(discussSource({ thread: child, root: withRepo })).toEqual({
+      kind: "base",
+      branch: "main",
+    });
+    // No repo to read a branch from: the resolver falls back to the base commit.
+    expect(discussSource({ thread: head, root: head })).toEqual({
+      kind: "base",
+      branch: undefined,
+    });
+    expect(discussSource({ thread: child, root: undefined })).toEqual({
+      kind: "base",
+      branch: undefined,
+    });
   });
 });

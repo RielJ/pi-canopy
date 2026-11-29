@@ -156,9 +156,11 @@ const RUN_LINE =
 /** What a non-build thread's discuss tools see. */
 function discussWhere(thread: ContextThread, root: ContextThread): string {
   const source = discussSource({ thread: thread.doc, root: root.doc });
-  return source.kind === "feature"
-    ? `the feature branch ${source.branch} at its latest commit, with every node merged into it so far`
-    : "the repository at the base commit";
+  if (source.kind === "feature")
+    return `the feature branch ${source.branch} at its latest commit, with every node merged into it so far`;
+  return source.branch === undefined
+    ? "the repository at the base commit"
+    : `the base branch ${source.branch} at its latest commit`;
 }
 
 /** The mode line: what this run's tools may do, and where. */
