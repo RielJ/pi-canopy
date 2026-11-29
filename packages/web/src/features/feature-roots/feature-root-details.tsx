@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { Markdown } from "@/features/chat/content/markdown";
 import { useThreads } from "@/features/chat-list/queries";
 import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
 import type { FeatureRootActions } from "./queries";
@@ -259,9 +260,9 @@ function HeadLedReady({ summary }: { summary: string | undefined }) {
   return (
     <>
       <p className="font-medium">The HEAD marked the feature done.</p>
-      <p data-feature-summary dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-        {summary}
-      </p>
+      <div data-feature-summary dir="auto">
+        <Markdown text={summary} compact />
+      </div>
     </>
   );
 }

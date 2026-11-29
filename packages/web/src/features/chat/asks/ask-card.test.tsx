@@ -37,6 +37,13 @@ async function card() {
 }
 
 describe("an open ask between nodes", () => {
+  it("renders the question's markdown", async () => {
+    open({ ...ASK, question: "Which tokens does `theme.css` use?\n\n- colors\n- spacing" });
+    const pending = await card();
+    expect(pending.getByText("theme.css", { selector: "code, button" })).toBeInTheDocument();
+    expect(pending.getAllByText(/^(colors|spacing)$/)).toHaveLength(2);
+  });
+
   it("shows who it waits on and the question", async () => {
     open(ASK);
     const pending = await card();

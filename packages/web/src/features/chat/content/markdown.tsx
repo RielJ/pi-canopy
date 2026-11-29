@@ -156,25 +156,25 @@ const MODEL_COMPONENTS: Components = {
  * Markdown with GFM and Shiki (FR-30). `streaming` repairs unclosed syntax as tokens arrive.
  * `typed` marks text the user typed, where GFM's bare-email autolinks are almost always wrong.
  * `muted` sets it smaller and in the muted colour, for secondary text such as thinking.
+ * `compact` sets it at card size (14px), for model text inside cards: summaries, briefs, asks.
  */
 export function Markdown({
   text,
   streaming = false,
   typed = false,
   muted = false,
+  compact = false,
 }: {
   text: string;
   streaming?: boolean;
   typed?: boolean;
   muted?: boolean;
+  compact?: boolean;
 }) {
+  const size = muted ? " chat-markdown-muted" : compact ? " chat-markdown-compact" : "";
   return (
     <Streamdown
-      className={
-        muted
-          ? "chat-markdown chat-markdown-muted min-w-0 break-words"
-          : "chat-markdown min-w-0 break-words"
-      }
+      className={`chat-markdown${size} min-w-0 break-words`}
       mode={streaming ? "streaming" : "static"}
       isAnimating={streaming}
       parseIncompleteMarkdown={streaming}

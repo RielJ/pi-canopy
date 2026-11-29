@@ -4,6 +4,7 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { Link } from "@tanstack/react-router";
 import { GitForkIcon, SignpostIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
+import { Markdown } from "../content/markdown";
 
 /**
  * What a draft branch shows of its brief (W5.1): the text, `pending` while the parent agent is
@@ -84,7 +85,9 @@ function BranchBrief({ state, parentTitle }: { state: BriefState; parentTitle: s
         Brief
       </h2>
       {state.kind === "text" ? (
-        <p className="mt-1 whitespace-pre-wrap text-pretty wrap-anywhere">{state.text}</p>
+        <div className="mt-1">
+          <Markdown text={state.text} compact />
+        </div>
       ) : (
         <p role="status" className="mt-1 flex items-center gap-2 text-muted-foreground">
           <Spinner aria-hidden role="presentation" className="size-3.5" />

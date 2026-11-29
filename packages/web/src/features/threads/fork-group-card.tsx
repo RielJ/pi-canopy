@@ -18,6 +18,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
+import { Markdown } from "@/features/chat/content/markdown";
 import { ThreadStatusChip } from "./status-chip";
 
 /** FR-8 state chip text; the reference app calls an open group "In progress". */
@@ -520,9 +521,9 @@ function BranchRow({
             />
             Summary
           </summary>
-          <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground/90 [overflow-wrap:anywhere]">
-            {summary}
-          </p>
+          <div className="mt-1.5 text-foreground/90">
+            <Markdown text={summary} compact />
+          </div>
         </details>
       )}
     </li>

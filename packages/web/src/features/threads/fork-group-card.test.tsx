@@ -155,6 +155,23 @@ describe("ForkGroupCard", () => {
     expect(within(rows[0]!).getByText("Router chosen.")).toBeVisible();
   });
 
+  it("renders a branch summary's markdown", async () => {
+    const group = forkGroup({
+      id: "gm",
+      anchorEntryId: "4",
+      branches: [
+        forkBranch("b1", {
+          title: "Pick a router",
+          status: { kind: "done" },
+          summary: "Router chosen: `wouter`.",
+        }),
+      ],
+    });
+    await renderInRouter(card(group));
+    await userEvent.click(screen.getByText("Summary"));
+    expect(screen.getByText("wouter", { selector: "code, button" })).toBeVisible();
+  });
+
   it("offers Reopen only on rows the server can reopen", async () => {
     const onReopen = vi.fn<(branch: ForkBranchView) => void>();
     const group = forkGroup({

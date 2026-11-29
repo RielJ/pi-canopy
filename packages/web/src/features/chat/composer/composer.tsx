@@ -429,7 +429,7 @@ function Composer({
             aria-label="Message text"
             {...picker.textboxProps}
             placeholder={running ? BUSY_PLACEHOLDER : placeholder}
-            className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+            className="max-h-[40vh] min-h-11 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 font-mono text-base leading-relaxed outline-none placeholder:text-muted-foreground sm:text-sm"
             minRows={1}
             value={text}
             onChange={(event) => setText(event.target.value)}

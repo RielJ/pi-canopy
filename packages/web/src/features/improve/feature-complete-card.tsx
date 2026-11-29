@@ -6,6 +6,7 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useMutation, useQueryClient, type Query } from "@tanstack/react-query";
+import { Markdown } from "@/features/chat/content/markdown";
 import { FlagIcon } from "lucide-react";
 import { useId } from "react";
 import { toast } from "sonner";
@@ -95,7 +96,10 @@ export function FeatureCompleteCard({
         Feature ready to confirm
       </h2>
       <div className="col-start-2 flex flex-col items-start gap-3">
-        <p className="line-clamp-6 whitespace-pre-wrap text-pretty wrap-break-word">{summary}</p>
+        {/* Long summaries scroll in place, so Confirm stays next to them. */}
+        <div className="max-h-48 w-full overflow-y-auto overscroll-contain">
+          <Markdown text={summary} compact />
+        </div>
         <Button
           type="button"
           size="sm"

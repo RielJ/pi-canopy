@@ -241,10 +241,23 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     openHeadLed({ doneSummary: SUMMARY });
     const bar = await strip();
     expect(await bar.findByText("The HEAD marked the feature done.")).toBeInTheDocument();
-    expect(bar.getByText(/Tooltips shipped\./)).toHaveTextContent(/abc1234 Add tooltips/);
+    expect(bar.getByText("Tooltips shipped.")).toBeInTheDocument();
+    expect(bar.getByText("canopy/feat-tooltips: abc1234 Add tooltips.")).toBeInTheDocument();
 
     await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
     expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
+  });
+
+  it("renders the HEAD's summary as markdown: headings, lists and inline code", async () => {
+    openHeadLed({
+      doneSummary: "## What shipped\n\n- `POST /api/pair-links` mints a link\n- a QR dialog",
+    });
+    const bar = await strip();
+    expect(await bar.findByRole("heading", { name: "What shipped" })).toBeInTheDocument();
+    const summary = document.querySelector("[data-feature-summary]");
+    expect(summary?.querySelectorAll("ul > li")).toHaveLength(2);
+    expect(summary?.querySelector("code")).toHaveTextContent("POST /api/pair-links");
+    expect(summary).not.toHaveTextContent("`");
   });
 });
 

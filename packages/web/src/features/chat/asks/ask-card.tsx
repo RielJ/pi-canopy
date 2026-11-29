@@ -7,6 +7,7 @@ import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import { useMutation } from "@tanstack/react-query";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import { useId, useState } from "react";
+import { Markdown } from "../content/markdown";
 
 /**
  * POST /threads/:id/ask-answer. The server answers 202 and the graph drops the card once the asker
@@ -45,7 +46,9 @@ export function AskCard({ threadId, ask }: { threadId: string; ask: OpenAskView 
         />
         <span className="min-w-0 wrap-anywhere">Waiting on {ask.toTitle}</span>
       </p>
-      <p className="pl-5.5 text-sm whitespace-pre-wrap wrap-anywhere">{ask.question}</p>
+      <div className="pl-5.5">
+        <Markdown text={ask.question} compact />
+      </div>
       <form
         className="flex min-w-0 flex-col gap-2 pl-5.5"
         onSubmit={(event) => {

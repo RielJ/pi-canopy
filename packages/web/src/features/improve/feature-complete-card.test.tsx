@@ -73,6 +73,15 @@ function cachedDriver(queryClient: QueryClient): ChatListItem | undefined {
 }
 
 describe("FeatureCompleteCard", () => {
+  it("renders the summary's markdown", async () => {
+    renderInProject(
+      <FeatureCompleteCard threadId="d-1" summary={"- shipped `pair-links`\n- a QR dialog"} />,
+    );
+    const section = await screen.findByRole("region", { name: "Feature ready to confirm" });
+    expect(section.querySelectorAll("ul > li")).toHaveLength(2);
+    expect(section.querySelector("code")).toHaveTextContent("pair-links");
+  });
+
   it("shows the summary and sends one confirm, disabled while it is pending", async () => {
     renderInProject(<FeatureCompleteCard threadId="d-1" summary={SUMMARY} />);
     const section = await screen.findByRole("region", { name: "Feature ready to confirm" });

@@ -166,7 +166,7 @@ export function NewThreadComposer({
           aria-describedby={hintId}
           {...picker.textboxProps}
           placeholder={placeholder}
-          className="max-h-[50vh] min-h-16 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          className="max-h-[50vh] min-h-16 w-full resize-none overflow-y-auto bg-transparent px-3.5 pt-3 pb-1 font-mono text-base leading-relaxed outline-none placeholder:text-muted-foreground sm:text-sm"
           minRows={2}
           value={text}
           onChange={(event) => setText(event.target.value)}
