@@ -37,7 +37,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { type DocumentReader, type PromptSection, section } from "@earendil-works/pi-durable";
 import type { HandoffBar } from "@pi-canopy/shared/threads/handoff";
 import { type ThreadDoc, ThreadDocSchema } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed, leadsTree, threadRole } from "@pi-canopy/shared/threads/thread-role";
+import { agentRole, isHeadLed, leadsTree, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { git } from "@/features/threads/repo";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
@@ -260,7 +260,8 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     lines.push(`Feature acceptance bar: ${bar.acceptanceBar}`);
   }
   // The lineage holds every ancestor, which is all `threadRole` looks up.
-  const role = threadRole(thread.doc, (id) => [...lineage, thread].find((t) => t.id === id)?.doc);
+  const lookup = (id: string) => [...lineage, thread].find((t) => t.id === id)?.doc;
+  const role = threadRole(thread.doc, lookup);
   lines.push(...escalationLines(root, thread, lineage.length, leadsTree(role)));
   if (driver === undefined && isHeadLed(root.doc)) {
     lines.push(...rosterLines(input.roster ?? [], ref));
@@ -281,12 +282,18 @@ export function renderCanopyContext(input: CanopyContextInput): string {
       lines.push(`- "${sibling.title}" (${ref(sibling.id)}, ${sibling.status})${summary}`);
     }
   }
-  lines.push(
-    modeLine({ thread, root, tools: input.tools ?? "discuss", accept: input.accept === true }),
-  );
+  const tools = input.tools ?? "discuss";
+  lines.push(modeLine({ thread, root, tools, accept: input.accept === true }));
+  // Tree-roles FR-P8: the same rule that adds the discuss-edit extension (FR-DE1, FR-DE10).
+  if (tools === "discuss" && agentRole(thread.doc, lookup).edits) lines.push(DISCUSS_EDIT_LINE);
   lines.push(REPLY_LINE);
   return lines.join("\n");
 }
+
+/** Tree-roles FR-P8: what a Discuss node may change itself, and when to hand off. */
+const DISCUSS_EDIT_LINE =
+  "You may make a small fix directly with write, edit and bash; it lands when your turn ends, " +
+  "after the quick checks. Propose a Build node for bigger work.";
 
 /**
  * Tree workflow U7: feedback the user sends the HEAD costs this one call, which routes it. Feedback
@@ -358,6 +365,10 @@ function escalationLines(
     const notes = thread.doc.askUser ?? [];
     if (notes.length > 0) lines.push(`Ask the user (to: "you") about: ${notes.join("; ")}.`);
   }
+  // Tree-roles FR-P7 (I32): ask_user sits beside ask here; questions route through ask (FR-E1).
+  lines.push(
+    "Use ask for questions to the tree. Use ask_user only for a question the user must answer.",
+  );
   lines.push(
     "A question from another node arrives as [Question from ..., ask id ...]: answer it with " +
       "reply({ askId, answer }), from what you know or have read.",

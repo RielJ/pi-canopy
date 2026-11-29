@@ -215,6 +215,17 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).not.toContain("flakiness");
   });
+  it("tells a Discuss node with edit tools that small fixes are its own (FR-P8)", () => {
+    const line = "You may make a small fix directly with write, edit and bash";
+    const base = { lineage: [], siblings: [], shortId } as const;
+    expect(renderCanopyContext({ ...base, thread: root })).toContain(line);
+    expect(renderCanopyContext({ ...base, thread: root, tools: "build" })).not.toContain(line);
+    const noRepo = { ...root, doc: { ...root.doc, repo: undefined } };
+    expect(renderCanopyContext({ ...base, thread: noRepo })).not.toContain(line);
+    const improve = { ...root, doc: { ...root.doc, system: "improve" as const } };
+    expect(renderCanopyContext({ ...base, thread: improve })).not.toContain(line);
+  });
+
   it("says finish runs accept commands only to a node whose plan has them (FR-P6)", () => {
     const base = { thread: root, lineage: [], siblings: [], shortId, tools: "build" } as const;
     expect(renderCanopyContext({ ...base, accept: true })).toContain(
@@ -368,9 +379,19 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(text).toContain('Ask the user (to: "you") about: the brand palette.');
     expect(text).toContain("answer it with reply({ askId, answer })");
     expect(text).not.toContain("answer_child");
-    expect(text).not.toContain("ask_user");
+    // Tree-roles FR-P7: ask_user is named only to say questions go through ask.
+    expect(text).toContain(
+      "Use ask for questions to the tree. Use ask_user only for a question the user must answer.",
+    );
     expect(text).not.toContain("reopen_child");
     expect(text).not.toContain("list_nodes");
+  });
+
+  it("names ask_user only in a HEAD-led tree (tree-roles FR-P7)", () => {
+    const plain = { ...root, doc: { ...root.doc, repo: undefined } };
+    expect(
+      renderCanopyContext({ thread: plain, lineage: [], siblings: [], shortId }),
+    ).not.toContain("ask_user");
   });
 
   it("tells a sub-head to answer children and pass up; the HEAD passes to the user", () => {
