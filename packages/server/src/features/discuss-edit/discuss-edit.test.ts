@@ -71,6 +71,16 @@ const git = (cwd: string, ...args: string[]) =>
     .toString()
     .trim();
 
+/** The HEAD writes `path` in a Discuss turn; its edits land in place (FR-R6). */
+async function headWrites(path: string, json: unknown): Promise<void> {
+  const content = JSON.stringify(json);
+  provider.enqueue(callTools(toolCall("write", { path, content })));
+  provider.enqueue(answer("done"));
+  await turn(`write ${path}`);
+  const feature = threadOf(booted, rootId).doc.featureBranch;
+  await vi.waitFor(() => expect(git(repoPath, "show", `${feature}:${path}`)).toBe(content));
+}
+
 async function noticeTexts(threadId: string): Promise<string[]> {
   const conversation = await booted.server.harness.conversation(
     threadOf(booted, threadId).conversationId,
@@ -193,23 +203,28 @@ describe("Discuss edits on a plain root", () => {
     await vi.waitFor(() => expect(git(repoPath, "show", `${feature}:more.md`)).toBe("more"));
   }, 60_000);
 
-  it("retries once when the quick checks fail, then needs you", async () => {
-    // A failing typecheck script on the feature branch, written by the HEAD (lands in place).
-    provider.enqueue(
-      callTools(
-        toolCall("write", {
-          path: "package.json",
-          content: JSON.stringify({ scripts: { typecheck: "node -e process.exit(3)" } }),
-        }),
-      ),
-    );
+  it("lands after the quick checks pass (AC-6)", async () => {
+    await headWrites("package.json", { scripts: { typecheck: "exit 0" } });
+    const feature = threadOf(booted, rootId).doc.featureBranch;
+    const branchId = await addBranch(booted, rootId, { title: "Checked", mode: "discuss" });
+    provider.enqueue(callTools(toolCall("write", { path: "checked.md", content: "ok\n" })));
     provider.enqueue(answer("done"));
-    await turn("add a typecheck script");
+    await turn("write a checked note", branchId);
+    await vi.waitFor(
+      async () => {
+        expect(git(repoPath, "show", `${feature}:checked.md`)).toBe("ok");
+        const notice = (await noticeTexts(branchId)).at(-1);
+        expect(notice).toMatch(/landed on/);
+        expect(notice).not.toMatch(/No quick checks ran/);
+      },
+      { timeout: 30_000 },
+    );
+  }, 60_000);
+
+  it("retries once when the quick checks fail, then needs you", async () => {
+    await headWrites("package.json", { scripts: { typecheck: "exit 3" } });
     const feature = threadOf(booted, rootId).doc.featureBranch;
     if (feature === undefined) throw new Error("no feature branch");
-    await vi.waitFor(() =>
-      expect(git(repoPath, "show", `${feature}:package.json`)).toContain("typecheck"),
-    );
 
     const branchId = await addBranch(booted, rootId, { title: "Broken", mode: "discuss" });
     provider.enqueue(callTools(toolCall("write", { path: "broken.md", content: "x\n" })));
@@ -222,7 +237,7 @@ describe("Discuss edits on a plain root", () => {
       () => {
         const doc = threadOf(booted, branchId).doc;
         expect(doc.discussEdit?.retried).toBe(true);
-        expect(doc.discussEdit?.blocked).toContain("typecheck");
+        expect(doc.discussEdit?.blocked).toContain("`npm run typecheck` exited with 3");
       },
       { timeout: 30_000 },
     );
