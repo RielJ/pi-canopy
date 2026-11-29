@@ -227,6 +227,15 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     });
     expect(inTree).toContain("finish first merges the tree branch's latest commit");
     expect(inTree).toContain("call tree_sync");
+    // I12: the feature root building in place has no tree branch to merge, and no tree_sync.
+    const inPlace = renderCanopyContext({
+      thread: head,
+      lineage: [],
+      siblings: [],
+      shortId,
+      tools: "build",
+    });
+    expect(inPlace).not.toContain("tree_sync");
     const plain = renderCanopyContext({
       thread: root,
       lineage: [],

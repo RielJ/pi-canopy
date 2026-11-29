@@ -189,7 +189,8 @@ function modeLine(input: {
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
       "left, and how to verify it. finish runs your plan's accept commands; if one fails, fix " +
       "it, commit, and call finish again." +
-      (isFeatureRoot(root.doc)
+      // A `feature_build` node: the root building in place has no tree branch of its own to merge.
+      (thread.id !== root.id && isFeatureRoot(root.doc)
         ? " In this feature tree, finish first merges the tree branch's latest commit into " +
           "your branch. If that conflicts, resolve the files it names, commit, and call finish again. " +
           "To get code another node landed before then, call tree_sync."

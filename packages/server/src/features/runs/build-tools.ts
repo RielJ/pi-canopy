@@ -60,7 +60,7 @@ import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 import { createOwnsGuard, type NodeOwns } from "./owns-guard";
-import { BUILD_EXTENSION } from "./agent-for";
+import { BUILD_EXTENSION, FEATURE_BUILD_EXTENSION } from "./agent-for";
 
 /**
  * The worktree and base branch of the thread behind `conversationId`, read from committed docs.
@@ -194,8 +194,6 @@ export function createBuildExtension({
             }),
         ...(done === undefined ? {} : { done }),
       }),
-      // U4b: only a feature tree's node has a tree branch to sync from.
-      ...(landing === undefined ? [] : [createTreeSyncTool()]),
       createRunCheckTool(checks),
       createRecordDecisionTool(),
       createTreeRecallTool(journal),
@@ -258,4 +256,12 @@ export function createBuildExtension({
       }),
     ],
   });
+}
+
+/**
+ * `tree_sync` (U4b), apart from the Build tools: only a feature tree's Build node has a tree
+ * branch to sync from, so `agentFor` adds this extension for `feature_build` alone (I12).
+ */
+export function createFeatureBuildExtension(): Extension {
+  return defineExtension({ name: FEATURE_BUILD_EXTENSION, tools: [createTreeSyncTool()] });
 }

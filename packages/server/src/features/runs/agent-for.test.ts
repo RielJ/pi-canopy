@@ -6,6 +6,7 @@ import {
   CANOPY_EXTENSION,
   DISCUSS_EDIT_EXTENSION,
   DRIVER_EXTENSION,
+  FEATURE_BUILD_EXTENSION,
   FEATURE_HEAD_EXTENSION,
   TREE_LEAD_EXTENSION,
 } from "./agent-for";
@@ -37,8 +38,9 @@ describe("agentFor (tree-roles FR-T2)", () => {
       add: [BUILD_EXTENSION],
       remove: [CANOPY_EXTENSION, DRIVER_EXTENSION],
     });
+    // I12: only a feature tree's Build node has a tree branch for tree_sync.
     expect(agentFor({ role: "feature_build", edits: false, run: "build" }).extensions).toEqual({
-      add: [BUILD_EXTENSION],
+      add: [BUILD_EXTENSION, FEATURE_BUILD_EXTENSION],
       remove: [CANOPY_EXTENSION, TREE_LEAD_EXTENSION, FEATURE_HEAD_EXTENSION, DRIVER_EXTENSION],
     });
   });

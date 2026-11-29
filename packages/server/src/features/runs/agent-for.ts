@@ -28,6 +28,9 @@ export const FEATURE_HEAD_EXTENSION = "canopy-feature-merge";
 /** `launch_plan`, `propose_complete`. The Improve driver. */
 export const DRIVER_EXTENSION = "canopy-improve-driver";
 
+/** `tree_sync`. Optional: added to a `feature_build` node's build run (FR-T2, I12). */
+export const FEATURE_BUILD_EXTENSION = "canopy-feature-build";
+
 /** `write`, `edit`, `bash` in a Discuss run (FR-DE1). Optional: added for roles with `edits`. */
 export const DISCUSS_EDIT_EXTENSION = "canopy-discuss-edit";
 
@@ -83,7 +86,11 @@ export function agentFor(input: {
 }): RoleAgent {
   const roleExtensions: readonly string[] = ROLE_EXTENSIONS[input.role];
   const add =
-    input.run === "build" ? [BUILD_EXTENSION] : input.edits ? [DISCUSS_EDIT_EXTENSION] : [];
+    input.run === "build"
+      ? [BUILD_EXTENSION, ...(input.role === "feature_build" ? [FEATURE_BUILD_EXTENSION] : [])]
+      : input.edits
+        ? [DISCUSS_EDIT_EXTENSION]
+        : [];
   const remove = [
     ...(input.run === "build" ? [CANOPY_EXTENSION] : []),
     ...ROLE_EXTENSION_NAMES.filter((name) => !roleExtensions.includes(name)),

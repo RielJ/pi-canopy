@@ -101,7 +101,7 @@ import {
 } from "@/features/threads/lifecycle/regressions/regression-watch";
 import { createTreeUpkeepService } from "@/features/feature-roots/merge/tree-upkeep-service";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
-import { createBuildExtension } from "./build-tools";
+import { createBuildExtension, createFeatureBuildExtension } from "./build-tools";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, threadGraphFromProjection } from "./canopy-context";
 import { createProjectContextSection } from "./project-context";
@@ -596,7 +596,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           ...features.map((participant) => participant.extension),
           canopy,
         ],
-        optionalExtensions: [build, replyExtension],
+        optionalExtensions: [build, createFeatureBuildExtension(), replyExtension],
         // The coding tools' environment: the agent `cwd`, which only a build launch sets (the
         // thread's worktree). Discuss conversations have none, so they get no environment.
         env: (target) =>
