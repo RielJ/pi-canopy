@@ -2,9 +2,11 @@ import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/
 import type { ProjectView } from "@pi-canopy/shared/projects/project";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import type { ThreadLifecycle } from "@pi-canopy/shared/threads/thread-fields";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { MockForkGroup } from "./fork-mock";
-import type { MockApi, MockApiOptions, MockScenario } from "./handlers";
+import type { MockApi, MockApiOptions, MockScenario, MockScenarioPush } from "./handlers";
 import {
   improveMockState,
   improveRootIdFor,
@@ -191,7 +193,7 @@ function featureTree(now: number) {
     },
   };
 
-  const threadViews: Record<string, unknown> = {
+  const threadViews: Record<string, DemoView> = {
     [DEMO_ROOT_ID]: threadView({
       entries: [
         userEntry(1, "Coordinate the source reliability work and keep the branches narrow."),
@@ -553,6 +555,166 @@ function tasks(now: number): Task[] {
   ];
 }
 
+type DemoView = ReturnType<typeof threadView>;
+type FeatureTree = ReturnType<typeof featureTree>;
+type LaunchedPlan = Extract<PlanView, { state: "launched" }>;
+
+/**
+ * Delay before each timed step after launch, in milliseconds. Real branches take minutes; the
+ * demo compresses that so a visitor sees the tree move.
+ */
+export const DEMO_PROGRESS_MS = [7_000, 3_000, 3_000] as const;
+
+interface NodeStage {
+  status: ThreadStatus;
+  lifecycle: ThreadLifecycle;
+  view: DemoView;
+}
+
+/** One step of the run: the nodes that change, each to a stage or to its finished fixture. */
+type TreeStep = Record<string, NodeStage | "final">;
+
+function demoSteps(tree: FeatureTree): TreeStep[] {
+  const view = (id: string, count: number) =>
+    threadView({ entries: (tree.threadViews[id]?.entries ?? []).slice(0, count) });
+  const headView = threadView({
+    entries: [
+      userEntry(1, "Coordinate the source reliability work and keep the branches narrow."),
+      assistantEntry(
+        2,
+        assistantMessage({
+          content: [
+            {
+              type: "text",
+              text: "Six branches launched. The source contract builds first; every other branch waits on the node it needs.",
+            },
+          ],
+        }),
+      ),
+    ],
+  });
+  const head = (settled: number): NodeStage => ({
+    status: { kind: "waiting", settled, total: 6 },
+    lifecycle: "active",
+    view: headView,
+  });
+  const building = (id: string, entries: number): NodeStage => ({
+    status: { kind: "building" },
+    lifecycle: "active",
+    view: view(id, entries),
+  });
+  const waiting = (id: string): NodeStage => ({
+    status: { kind: "waiting_on_sibling" },
+    lifecycle: "draft",
+    view: view(id, 1),
+  });
+  const ids = DEMO_THREAD_IDS;
+  return [
+    {
+      [DEMO_ROOT_ID]: head(0),
+      [ids.contract]: building(ids.contract, 1),
+      [ids.adapters]: waiting(ids.adapters),
+      [ids.display]: waiting(ids.display),
+      [ids.scheduler]: waiting(ids.scheduler),
+      [ids.fallback]: waiting(ids.fallback),
+      [ids.menu]: waiting(ids.menu),
+    },
+    { [DEMO_ROOT_ID]: head(1), [ids.contract]: "final", [ids.adapters]: building(ids.adapters, 2) },
+    {
+      [DEMO_ROOT_ID]: head(2),
+      [ids.adapters]: "final",
+      [ids.display]: building(ids.display, 2),
+      [ids.menu]: building(ids.menu, 1),
+    },
+    {
+      [DEMO_ROOT_ID]: "final",
+      [ids.display]: "final",
+      [ids.menu]: "final",
+      [ids.scheduler]: "final",
+      [ids.fallback]: "final",
+    },
+  ];
+}
+
+function countStatuses(threads: readonly ChatListItem[]): RootSummary["statusCounts"] {
+  const counts: RootSummary["statusCounts"] = {};
+  threads.forEach((thread) => {
+    counts[thread.status.kind] = (counts[thread.status.kind] ?? 0) + 1;
+  });
+  return counts;
+}
+
+/** Apply one step to the tree's nodes, transcripts, root counts, and the launched plan card. */
+function applyStep(state: MockApi["state"], tree: FeatureTree, step: TreeStep) {
+  const now = Date.now();
+  Object.entries(step).forEach(([id, stage]) => {
+    const final = tree.threads.find((thread) => thread.id === id);
+    if (final === undefined) return;
+    const next =
+      stage === "final"
+        ? { status: final.status, lifecycle: final.lifecycle, view: tree.threadViews[id] }
+        : stage;
+    replaceThread(state, id, (thread) => ({
+      ...thread,
+      status: structuredClone(next.status),
+      lifecycle: next.lifecycle,
+      messageCount: stage === "final" ? final.messageCount : stage.view.entries.length,
+      lastActivityAt: now,
+    }));
+    if (next.view !== undefined) state.threadViews[id] = structuredClone(next.view);
+  });
+  const nodes = state.threads.filter((thread) => thread.rootId === DEMO_ROOT_ID);
+  const root = state.roots.find((candidate) => candidate.id === DEMO_ROOT_ID);
+  if (root !== undefined) {
+    root.statusCounts = countStatuses(nodes);
+    root.lastActivityAt = now;
+  }
+  state.threadPlans[DEMO_DRIVER_ID]?.forEach((plan) => {
+    if (plan.id === DEMO_PLAN_ID && plan.state === "launched") syncPlanCard(plan, nodes);
+  });
+}
+
+/** Show each launched branch's current node status on the plan card. */
+function syncPlanCard(plan: LaunchedPlan, nodes: readonly ChatListItem[]) {
+  plan.branches.forEach((branch) => {
+    const node = nodes.find((candidate) => candidate.id === branch.thread?.id);
+    if (branch.thread === null || node === undefined) return;
+    branch.thread.rootId = node.rootId;
+    branch.thread.status = structuredClone(node.status);
+  });
+}
+
+/** Launch: the tree appears with every branch in its starting state. */
+function growTree(state: MockApi["state"], tree: FeatureTree, plan: LaunchedPlan) {
+  if (state.roots.some((root) => root.id === DEMO_ROOT_ID)) return;
+  state.roots.push(structuredClone(tree.root));
+  state.threads.push(...structuredClone(tree.threads));
+  state.forkGroups.push(...structuredClone(tree.forkGroups));
+  const [launch] = demoSteps(tree);
+  if (launch !== undefined) applyStep(state, tree, launch);
+  syncPlanCard(plan, state.threads);
+}
+
+/** A timed step after launch: branches finish, start, or stop to ask, and the app hears of it. */
+function advanceTree(
+  state: MockApi["state"],
+  tree: FeatureTree,
+  index: number,
+  push: MockScenarioPush,
+) {
+  const step = demoSteps(tree)[index];
+  if (step === undefined) return;
+  applyStep(state, tree, step);
+  Object.keys(step).forEach((id) => {
+    const view = state.threadViews[id];
+    state.sockets
+      .filter((socket) => socket.subscribed.has(id))
+      .forEach((socket) => socket.send({ type: "thread.value", id, value: view }));
+  });
+  push.plans(DEMO_DRIVER_ID);
+  push.rootGraph(DEMO_ROOT_ID);
+}
+
 function replaceThread(
   state: MockApi["state"],
   id: string,
@@ -569,15 +731,13 @@ function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
       threadId === DEMO_THREAD_IDS.display
         ? "Decision recorded. I kept rotation independent per display and sent that contract to the scheduler node."
         : undefined,
-    afterPlanLaunch: (plan) => {
+    afterPlanLaunch: (plan, state, push) => {
       if (plan.id !== DEMO_PLAN_ID || plan.state !== "launched") return;
-      plan.branches.forEach((branch) => {
-        if (branch.thread === null) return;
-        const thread = tree.threads.find((candidate) => candidate.id === branch.thread?.id);
-        if (thread !== undefined) {
-          branch.thread.rootId = thread.rootId;
-          branch.thread.status = thread.status;
-        }
+      growTree(state, tree, plan);
+      let at = 0;
+      DEMO_PROGRESS_MS.forEach((delay, index) => {
+        at += delay;
+        setTimeout(() => advanceTree(state, tree, index + 1, push), at);
       });
     },
     afterReply: (threadId, state) => {
@@ -662,17 +822,16 @@ export function kakemonoDemo(now: number): MockApiOptions {
   return {
     projects: [project(now)],
     rootProjects,
-    roots: [tree.root, improveRoot, apod.root, cache.root],
-    threads: [...tree.threads, improveHead, driver, apod.thread, cache.thread],
+    roots: [improveRoot, apod.root, cache.root],
+    threads: [improveHead, driver, apod.thread, cache.thread],
     threadViews: {
-      ...tree.threadViews,
       [improveId]: threadView({ entries: [] }),
       [DEMO_DRIVER_ID]: driverTranscript(plan),
       [apod.thread.id]: apod.view,
       [cache.thread.id]: cache.view,
     },
     threadPlans: { [DEMO_DRIVER_ID]: [plan] },
-    forkGroups: tree.forkGroups,
+    forkGroups: [],
     summaries: {},
     tasks: tasks(now),
     improve: improveMockState(),

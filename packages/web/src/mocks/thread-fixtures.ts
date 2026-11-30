@@ -47,7 +47,7 @@ export type WireAssistantPart =
 export function assistantMessage({
   content,
   usage = {},
-  model = "claude-test",
+  model = "claude-opus-5-5",
   provider = "anthropic",
   stopReason = "stop",
   errorMessage,

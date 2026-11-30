@@ -217,8 +217,19 @@ export interface MockScenario {
   replyText?: (threadId: string) => string | undefined;
   /** Mutate mock state after the streamed reply finishes. */
   afterReply?: (threadId: string, state: MockApi["state"]) => void;
-  /** Mutate mock state after the first successful launch of a pending plan. */
-  afterPlanLaunch?: (plan: PlanView, state: MockApi["state"]) => void;
+  /**
+   * Mutate mock state after the first successful launch of a pending plan. `push` lets a later,
+   * timed change reach open sockets the way server updates do.
+   */
+  afterPlanLaunch?: (plan: PlanView, state: MockApi["state"], push: MockScenarioPush) => void;
+}
+
+/** Socket pushes a scenario may call after it changes state outside a request. */
+export interface MockScenarioPush {
+  /** Resend a root's graph, next rows, and needs-you counts. */
+  rootGraph(rootId: string): void;
+  /** Resend a thread's plan cards. */
+  plans(threadId: string): void;
 }
 
 export interface MockApi {
@@ -480,7 +491,10 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     options.scenario?.afterPlanLaunch === undefined
       ? undefined
       : (plan: PlanView) => {
-          options.scenario?.afterPlanLaunch?.(plan, state);
+          options.scenario?.afterPlanLaunch?.(plan, state, {
+            rootGraph: pushRootGraph,
+            plans: pushPlans,
+          });
           pushNextRows();
           pushProjectsNeedsYou();
         };
