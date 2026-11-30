@@ -10,7 +10,7 @@ import { MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE } from "@pi-canopy/shared/api/i
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
@@ -74,6 +74,33 @@ describe("mock mode fake replies", () => {
     await inTranscript("ping");
     await inTranscript(/canned reply/);
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+  });
+
+  it("lets a deterministic demo scenario choose the reply and update mock state", async () => {
+    const afterReply = vi.fn<(threadId: string) => void>();
+    const user = userEvent.setup();
+    const app = renderApp({
+      path: PATH,
+      api: {
+        signedIn: true,
+        threadViews: { [THREAD]: threadView({ entries: [userEntry(1, "hi")] }) },
+        fakeReplies: { stepMs: 0 },
+        scenario: {
+          replyText: (threadId) =>
+            threadId === THREAD
+              ? "Mock decision recorded and shared with the scheduler."
+              : undefined,
+          afterReply,
+        },
+      },
+    });
+    server = app.server;
+    const textbox = await screen.findByRole("textbox", { name: "Message text" });
+    await inTranscript("hi");
+
+    await user.type(textbox, "Independent per display{Enter}");
+    await inTranscript("Mock decision recorded and shared with the scheduler.");
+    await waitFor(() => expect(afterReply).toHaveBeenCalledWith(THREAD, app.mock.state));
   });
 });
 

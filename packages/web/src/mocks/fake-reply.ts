@@ -5,7 +5,7 @@ import { assistantEntry, assistantMessage, userEntry } from "./thread-fixtures";
 
 const ViewSchema = z.looseObject({ entries: z.array(z.looseObject({ id: z.number() })) });
 
-const REPLY =
+const DEFAULT_REPLY =
   "Mock mode has no model, so this is a canned reply. It streams a few words at a time over the mock socket, the way a real run does.";
 
 /**
@@ -20,12 +20,15 @@ export async function streamFakeReply({
   message,
   broadcast,
   stepMs,
+  replyText = DEFAULT_REPLY,
 }: {
   views: Record<string, unknown>;
   threadId: string;
   message: Pick<SendMessageRequest, "text" | "images">;
   broadcast: (frame: unknown) => void;
   stepMs: number;
+  /** Deterministic scenario text. Defaults to the ordinary dev-mode explanation. */
+  replyText?: string;
 }): Promise<void> {
   const view = ViewSchema.safeParse(views[threadId]);
   if (!view.success) return;
@@ -47,13 +50,13 @@ export async function streamFakeReply({
       },
     ],
   ]);
-  for (const word of REPLY.split(/(?<= )/)) {
+  for (const word of replyText.split(/(?<= )/)) {
     await delay(stepMs);
     send([["a", ["docs", "pi.live", "generation", "message", "content", 0, "text"], word]]);
   }
   const reply = assistantEntry(
     id + 1,
-    assistantMessage({ content: [{ type: "text", text: REPLY }] }),
+    assistantMessage({ content: [{ type: "text", text: replyText }] }),
   );
   views[threadId] = { ...view.data, entries: [...entries, user, reply] };
   send([

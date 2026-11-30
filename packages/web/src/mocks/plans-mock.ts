@@ -88,10 +88,13 @@ export function plansHandlers({
   threadPlans,
   wait,
   pushPlans,
+  afterLaunch,
 }: {
   threadPlans: Record<string, PlanView[]>;
   wait: () => Promise<unknown>;
   pushPlans: (threadId: string) => void;
+  /** Optional deterministic demo effect, run only on the first successful launch. */
+  afterLaunch?: (plan: PlanView) => void;
 }): AnyHandler[] {
   const launches = new Map<string, string>();
   const find = (id: unknown): PlanView | undefined =>
@@ -139,7 +142,10 @@ export function plansHandlers({
         return launches.get(plan.id) === body.requestId ? { plan } : planLaunched();
       }
       launches.set(plan.id, body.requestId);
-      return replace(launchPlan(plan));
+      const launched = launchPlan(plan);
+      const response = replace(launched);
+      afterLaunch?.(launched);
+      return response;
     }),
     ...(
       [

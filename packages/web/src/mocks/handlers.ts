@@ -132,6 +132,8 @@ export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions 
   threadViews?: Record<string, unknown>;
   /** Answer each sent message with a canned reply streamed over `/ws`, one word per `stepMs`. */
   fakeReplies?: { stepMs: number };
+  /** Opt-in deterministic effects for an interactive mock-only demo. */
+  scenario?: MockScenario;
   /** Fork groups; each parent's are pushed as `thread.forks` (see `@/mocks/fork-mock`). */
   forkGroups?: MockForkGroup[];
   /** How long the mock splitter takes, in ms. Default 1500, so dev shows "Splitting…". */
@@ -208,6 +210,15 @@ export interface MockSocket {
   tasksTopics: Set<string>;
   send(message: unknown): void;
   close(code: number, reason?: string): void;
+}
+
+export interface MockScenario {
+  /** Choose mock model text for one thread; `undefined` keeps the ordinary canned reply. */
+  replyText?: (threadId: string) => string | undefined;
+  /** Mutate mock state after the streamed reply finishes. */
+  afterReply?: (threadId: string, state: MockApi["state"]) => void;
+  /** Mutate mock state after the first successful launch of a pending plan. */
+  afterPlanLaunch?: (plan: PlanView, state: MockApi["state"]) => void;
 }
 
 export interface MockApi {
@@ -448,15 +459,29 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     );
   }
 
-  const fakeReply = (threadId: string, message: QueuedSend, stepMs: number) =>
-    streamFakeReply({
+  const fakeReply = async (threadId: string, message: QueuedSend, stepMs: number) => {
+    await streamFakeReply({
       views: state.threadViews,
       threadId,
       message,
       stepMs,
+      replyText: options.scenario?.replyText?.(threadId),
       broadcast: (frame) =>
         state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
     });
+    if (options.scenario?.afterReply === undefined) return;
+    options.scenario.afterReply(threadId, state);
+    pushNextRows();
+    pushProjectsNeedsYou();
+  };
+  const afterPlanLaunch =
+    options.scenario?.afterPlanLaunch === undefined
+      ? undefined
+      : (plan: PlanView) => {
+          options.scenario?.afterPlanLaunch?.(plan, state);
+          pushNextRows();
+          pushProjectsNeedsYou();
+        };
   /**
    * A worktree is free: the queued build runs. Like the server, the message lands in the
    * transcript first, then the status leaves `queued`.
@@ -964,7 +989,12 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     }),
 
     // Plan Launch, Save, Discard and Restore (W12).
-    ...plansHandlers({ threadPlans: state.threadPlans, wait, pushPlans }),
+    ...plansHandlers({
+      threadPlans: state.threadPlans,
+      wait,
+      pushPlans,
+      afterLaunch: afterPlanLaunch,
+    }),
     // Allow or Deny on an outside-read request card.
     ...outsideReadHandlers({
       calls: state.outsideReads,

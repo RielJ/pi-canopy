@@ -1,7 +1,7 @@
 import { SyncProvider } from "@/features/sync/sync-provider";
 import { sampleData } from "@/mocks/fixtures";
 import { graphNode } from "@/mocks/graph-mock";
-import { createMockApi } from "@/mocks/handlers";
+import { createMockApi, type MockApiOptions } from "@/mocks/handlers";
 import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -30,8 +30,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function setup(plan: PlanView) {
-  const mock = createMockApi({ signedIn: true, threadPlans: { [plan.threadId]: [plan] } });
+function setup(plan: PlanView, options: Pick<MockApiOptions, "scenario"> = {}) {
+  const mock = createMockApi({
+    signedIn: true,
+    threadPlans: { [plan.threadId]: [plan] },
+    ...options,
+  });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   return mock;
@@ -87,6 +91,18 @@ describe("PlanCardWithActions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
     await waitFor(() => expect(current(mock)?.state).toBe("launched"));
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("runs a deterministic demo effect once when a pending plan launches", async () => {
+    const afterPlanLaunch = vi.fn<(plan: PlanView) => void>();
+    const plan = pendingPlan();
+    setup(plan, { scenario: { afterPlanLaunch } });
+    await renderCard(<PlanCardWithActions plan={plan} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
+
+    await waitFor(() => expect(afterPlanLaunch).toHaveBeenCalledTimes(1));
+    expect(afterPlanLaunch.mock.calls[0]?.[0].state).toBe("launched");
   });
 
   it("discards a pending plan", async () => {
