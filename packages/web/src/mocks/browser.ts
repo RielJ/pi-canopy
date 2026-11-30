@@ -61,8 +61,10 @@ function devMockOptions(now: number): MockApiOptions {
 export async function startMockWorker(): Promise<void> {
   const now = Date.now();
   const isDemo = import.meta.env.MODE === "demo";
-  if (isDemo && window.location.pathname === "/") {
-    window.history.replaceState(null, "", DEMO_ENTRY_PATH);
+  // BASE_URL is `/demo/` in the demo build; the bare `/demo` also counts as its home.
+  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+  if (isDemo && (window.location.pathname === `${base}/` || window.location.pathname === base)) {
+    window.history.replaceState(null, "", `${base}${DEMO_ENTRY_PATH}`);
   }
   const scenario = isDemo ? kakemonoDemo(now) : devMockOptions(now);
   const mock = createMockApi({
@@ -76,6 +78,8 @@ export async function startMockWorker(): Promise<void> {
     ...scenario,
   });
   await setupWorker(...mock.handlers, ...fileHandlers()).start({
+    // The worker is emitted next to index.html, so it lives under the base path too.
+    serviceWorker: { url: `${import.meta.env.BASE_URL}mockServiceWorker.js` },
     onUnhandledFrame: "bypass",
     quiet: true,
   });

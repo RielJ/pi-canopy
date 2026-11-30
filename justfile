@@ -35,12 +35,14 @@ web:
 mock:
     VITE_MSW=1 pnpm --filter @pi-canopy/web dev
 
-# Static public demo: the mock app as a build in packages/web/dist-demo. No server.
+# Static public demo: the mock app built with base `/demo/` into packages/web/dist-demo/demo. No server.
 demo-build:
-    cd packages/web && VITE_MSW=1 pnpm exec vite build --mode demo --outDir dist-demo
+    rm -rf packages/web/dist-demo
+    cd packages/web && VITE_MSW=1 pnpm exec vite build --mode demo --outDir dist-demo/demo
     cp packages/web/demo/vercel.json packages/web/dist-demo/vercel.json
 
-# Build the demo and deploy it to canopy.rielj.xyz (Vercel project pi-canopy-demo).
+# Build the demo and deploy it to Vercel project pi-canopy-demo. The docs site (repo
+# pi-canopy-docs) serves it at canopy.rielj.xyz/demo by proxying /demo/* to this project.
 demo-deploy: demo-build
     cd packages/web/dist-demo && vercel link --yes --project pi-canopy-demo && vercel deploy --prod --yes
 

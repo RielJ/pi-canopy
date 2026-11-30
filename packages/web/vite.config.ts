@@ -44,8 +44,20 @@ function chunkSizeLimit(): Plugin {
   };
 }
 
+/**
+ * The public demo is served at canopy.rielj.xyz/demo/, behind the docs site, so the demo build and
+ * the demo dev server use `/demo/` as the base. Every other mode keeps `/`.
+ */
+function demoBase(): Plugin {
+  return {
+    name: "pi-canopy:demo-base",
+    config: (_config, env) => (env.mode === "demo" ? { base: "/demo/" } : undefined),
+  };
+}
+
 export default defineConfig({
   plugins: [
+    demoBase(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
