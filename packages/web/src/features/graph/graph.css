@@ -107,6 +107,26 @@
   opacity: 0.2;
 }
 
+/* The tree-finished moment: the head folds in a touch and glows Done for about 300ms. */
+.thread-graph [data-finished="true"] {
+  animation: tree-finished 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes tree-finished {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--status-done) 0%, transparent);
+  }
+  40% {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--status-done) 35%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--status-done) 0%, transparent);
+  }
+}
+
 @keyframes thread-edge-report {
   to {
     stroke-dashoffset: 22;
@@ -134,7 +154,8 @@
   .thread-graph .thread-edge-taper,
   .thread-graph .thread-edge-subhead,
   .thread-graph .thread-edge-building,
-  .thread-graph .thread-edge-flow {
+  .thread-graph .thread-edge-flow,
+  .thread-graph [data-finished="true"] {
     animation: none;
     transition: none;
   }

@@ -1,7 +1,7 @@
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import type { KeyboardEvent, Ref } from "react";
-import { statusTone } from "@/features/threads/status-chip";
+import { useState, type KeyboardEvent, type Ref } from "react";
+import { StatusGlyph, statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
 import type { CardTask } from "./card-task";
@@ -179,6 +179,7 @@ export function ThreadCard({
 }) {
   const unblocks = unblocksCount(node, task);
   const tone = cardTone(node.status);
+  const finished = useTreeFinished(node);
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   return (
     <button
@@ -188,6 +189,8 @@ export function ThreadCard({
       aria-label={cardAriaLabel({ node, task, waitingOn, needsYou, unblocks })}
       data-emphasis={emphasis}
       aria-current={focused ? "true" : undefined}
+      // graph.css plays the tree-finished moment once when this appears.
+      data-finished={finished ? "true" : undefined}
       onClick={onOpen}
       onKeyDown={onKeyDown}
       onMouseEnter={() => onHighlight(true)}
@@ -238,6 +241,22 @@ export function ThreadCard({
   );
 }
 
+/**
+ * True once the head turns Done while the card is on screen: the tree just finished. A tree that
+ * was already done when the page opened stays false, so the moment never replays on a visit.
+ * State adjusted during render, React's pattern for reacting to a prop change without an effect.
+ */
+function useTreeFinished(node: Pick<GraphNode, "kind" | "status">): boolean {
+  const done = node.kind === "head" && node.status.kind === "done";
+  const [wasDone, setWasDone] = useState(done);
+  const [finished, setFinished] = useState(false);
+  if (done !== wasDone) {
+    setWasDone(done);
+    setFinished(done);
+  }
+  return finished;
+}
+
 /** The status chip: a filled pill in the tone's colour, FR-G10's Building dot, and Waiting n/m. */
 function StatusChip({ node, tone, wait }: { node: GraphNode; tone: CardTone; wait?: SiblingWait }) {
   return (
@@ -255,6 +274,7 @@ function StatusChip({ node, tone, wait }: { node: GraphNode; tone: CardTone; wai
           className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-building motion-reduce:animate-none"
         />
       ) : null}
+      {node.status.kind === "done" ? <StatusGlyph tone="done" /> : null}
       <span className="truncate">{cardStatusText(node, wait)}</span>
     </span>
   );

@@ -116,7 +116,8 @@ const GLYPH = {
   },
 } satisfies Record<StatusTone, { name: string; className: string; body: ReactNode }>;
 
-function StatusGlyph({ tone }: { tone: StatusTone }) {
+/** The tone's shape, so status reads without colour. Inherits the text colour. */
+export function StatusGlyph({ tone }: { tone: StatusTone }) {
   const glyph = GLYPH[tone];
   return (
     <svg

@@ -211,3 +211,45 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.queryByTestId("building-dot")).toBeNull();
   });
 });
+
+describe("ThreadCard: the tree-finished moment", () => {
+  function card(node: ReturnType<typeof graphNode>) {
+    return (
+      <ThreadCard
+        node={node}
+        emphasis="normal"
+        tabbable
+        onOpen={() => {}}
+        onKeyDown={() => {}}
+        onHighlight={() => {}}
+      />
+    );
+  }
+
+  it("marks a Done card's chip with a leaf", () => {
+    render(card(graphNode("n", { label: "THREAD", kind: "fork", status: { kind: "done" } })));
+    expect(screen.getByRole("button").querySelector("[data-glyph]")).toHaveAttribute(
+      "data-glyph",
+      "leaf",
+    );
+  });
+
+  it("plays when the head turns Done while it is on screen", () => {
+    const { rerender } = render(card(graphNode("n", { status: { kind: "discussing" } })));
+    expect(screen.getByRole("button")).not.toHaveAttribute("data-finished");
+    rerender(card(graphNode("n", { status: { kind: "done" } })));
+    expect(screen.getByRole("button")).toHaveAttribute("data-finished", "true");
+  });
+
+  it("does not replay for a tree that was already done when the page opened", () => {
+    render(card(graphNode("n", { status: { kind: "done" } })));
+    expect(screen.getByRole("button")).not.toHaveAttribute("data-finished");
+  });
+
+  it("is the head's moment only: a child turning Done does not play it", () => {
+    const child = { label: "THREAD", kind: "fork" } as const;
+    const { rerender } = render(card(graphNode("n", { ...child, status: { kind: "discussing" } })));
+    rerender(card(graphNode("n", { ...child, status: { kind: "done" } })));
+    expect(screen.getByRole("button")).not.toHaveAttribute("data-finished");
+  });
+});
