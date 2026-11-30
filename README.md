@@ -37,13 +37,13 @@ agents run there.
 
 The app has five pages, and each one answers a different question.
 
-| Page        | What it shows                                                                                                                                      |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Next**    | What needs you now: threads that ask you a question, failed runs, plans to review, and branches ready to start.                                    |
-| **Chats**   | Every conversation, newest first, as an inbox for getting back into one.                                                                           |
-| **Graph**   | Each root as a tree of threads, with statuses, dependencies, and the forks between them. Click a node to open its chat.                            |
-| **Tracker** | The project's tasks: bugs and questions that you or an agent filed, with their blockers. Start a thread on a task with one click.                  |
-| **Improve** | Conversations about changing a project. A driver agent talks a feature through with you, files a task, proposes a plan, and launches its branches. |
+| Page          | What it shows                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Your turn** | What needs you now: threads that ask you a question, failed runs, plans to review, and branches ready to start.                                    |
+| **Threads**   | Every conversation, newest first, as an inbox for getting back into one.                                                                           |
+| **Canopy**    | Each root as a tree of threads, with statuses, dependencies, and the forks between them. Click a node to open its chat.                            |
+| **Seeds**     | The project's tasks: bugs and questions that you or an agent filed, with their blockers. Start a thread on a task with one click.                  |
+| **Grow**      | Conversations about changing a project. A driver agent talks a feature through with you, files a task, proposes a plan, and launches its branches. |
 
 Inside a chat you can:
 
