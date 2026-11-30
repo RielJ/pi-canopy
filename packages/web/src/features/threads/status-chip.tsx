@@ -58,17 +58,77 @@ const chipVariants = cva("", {
   },
 });
 
-const dotVariants = cva("size-1.5 rounded-full", {
-  variants: {
-    tone: {
-      running: "bg-status-running motion-safe:animate-pulse",
-      attention: "bg-status-attention",
-      done: "bg-status-done",
-      failed: "bg-status-failed",
-      neutral: "bg-status-neutral",
-    },
+/**
+ * Each tone has its own shape so a chip reads without colour: a turning arc while running, a solid
+ * dot for your turn, a leaf when done, a cross on failure, an open ring while it waits.
+ */
+const GLYPH = {
+  running: {
+    name: "arc",
+    className: "motion-safe:animate-spin motion-safe:[animation-duration:1.6s]",
+    body: (
+      <path
+        d="M6 1.5a4.5 4.5 0 1 1-4.5 4.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+    ),
   },
-});
+  attention: {
+    name: "dot",
+    className: "",
+    body: <circle cx="6" cy="6" r="3.25" fill="currentColor" />,
+  },
+  done: {
+    name: "leaf",
+    className: "",
+    body: (
+      <path
+        d="M2 10c0-5 3-8 8-8 0 5-3 8-8 8Zm0 0 4-4"
+        fill="currentColor"
+        fillOpacity={0.35}
+        stroke="currentColor"
+        strokeWidth={1.4}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  failed: {
+    name: "cross",
+    className: "",
+    body: (
+      <path
+        d="M3 3l6 6M9 3 3 9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+    ),
+  },
+  neutral: {
+    name: "ring",
+    className: "",
+    body: <circle cx="6" cy="6" r="3.5" fill="none" stroke="currentColor" strokeWidth={1.5} />,
+  },
+} satisfies Record<StatusTone, { name: string; className: string; body: ReactNode }>;
+
+function StatusGlyph({ tone }: { tone: StatusTone }) {
+  const glyph = GLYPH[tone];
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+      data-glyph={glyph.name}
+      className={cn("size-2.5 shrink-0", glyph.className)}
+    >
+      {glyph.body}
+    </svg>
+  );
+}
 
 /**
  * The status chip used by the chat list, and later the chat header and graph cards. `label`
@@ -98,7 +158,7 @@ export function ThreadStatusChip({
       title={status.kind === "failed" ? status.reason : undefined}
       className={cn(chipVariants({ tone }), className)}
     >
-      <span aria-hidden className={dotVariants({ tone })} />
+      <StatusGlyph tone={tone} />
       {labelClassName === undefined ? (
         (label ?? formatThreadStatus(status))
       ) : (

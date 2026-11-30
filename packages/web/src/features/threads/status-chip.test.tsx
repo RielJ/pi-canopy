@@ -68,6 +68,27 @@ describe("ThreadStatusChip", () => {
     expect(statusTone(status)).toBe(EXPECTED_TONE[status.kind]);
   });
 
+  // Shape carries the status as well as colour, so it reads without colour vision.
+  it.each([
+    [SAMPLES.building, "arc"],
+    [SAMPLES.needs_you, "dot"],
+    [SAMPLES.done, "leaf"],
+    [SAMPLES.failed, "cross"],
+    [SAMPLES.waiting, "ring"],
+  ] as const)("draws %o with a %s glyph", (status, glyph) => {
+    render(<ThreadStatusChip status={status} />);
+    const chip = screen.getByText(formatThreadStatus(status));
+    const svg = chip.querySelector("svg[data-glyph]");
+    expect(svg).toHaveAttribute("data-glyph", glyph);
+    expect(svg).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("turns the running arc only when motion is allowed", () => {
+    render(<ThreadStatusChip status={SAMPLES.building} />);
+    const svg = screen.getByText(formatThreadStatus(SAMPLES.building)).querySelector("svg");
+    expect(svg).toHaveClass("motion-safe:animate-spin");
+  });
+
   it("shows the failure reason as a tooltip", () => {
     render(<ThreadStatusChip status={SAMPLES.failed} />);
     expect(screen.getByText(formatThreadStatus(SAMPLES.failed))).toHaveAttribute(
