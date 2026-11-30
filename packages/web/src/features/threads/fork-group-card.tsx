@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import type { ForkBranchView, ForkGroupView } from "@pi-canopy/shared/api/views";
 import type { ForkGroupState } from "@pi-canopy/shared/threads/fork-group";
 import { assertNever, type ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
 import {
   CheckIcon,
@@ -12,7 +13,6 @@ import {
   ChevronRightIcon,
   GitMergeIcon,
   Loader2Icon,
-  NetworkIcon,
   PlusIcon,
   RotateCcwIcon,
   XIcon,
@@ -246,7 +246,7 @@ export function ForkGroupCard({
           asChild
         >
           <Link from="/p/$projectId" to="/p/$projectId/r/$rootId" params={{ rootId }}>
-            <NetworkIcon data-icon="inline-start" />
+            <CanopyIcon data-icon="inline-start" />
             Canopy
           </Link>
         </Button>

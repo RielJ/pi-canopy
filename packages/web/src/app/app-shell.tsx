@@ -9,9 +9,16 @@ import { chatsNeedsYouCount } from "@/features/chat-list/chat-rows";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
 import { HeaderSlotProvider, HeaderSlotTarget } from "@/lib/header-slot";
+import {
+  CanopyIcon,
+  CanopyMark,
+  GrowIcon,
+  SeedIcon,
+  ThreadsIcon,
+  YourTurnIcon,
+} from "@/lib/icons/canopy-icons";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { InboxIcon, ListTodoIcon, MessagesSquareIcon, NetworkIcon, WrenchIcon } from "lucide-react";
 import { useId, type ComponentType, type ReactNode } from "react";
 
 type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
@@ -110,7 +117,7 @@ function TrackerNavItem({ projectId, active }: { projectId: string; active: bool
       projectId={projectId}
       to="/p/$projectId/tracker"
       label="Seeds"
-      icon={ListTodoIcon}
+      icon={SeedIcon}
       active={active}
       badge={ready}
       badgeLabel={`${ready} ready`}
@@ -149,8 +156,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               "flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] has-[[data-header-slot]:not(:empty)]:pb-2 sm:gap-x-4 sm:pr-[max(1rem,env(safe-area-inset-right))] lg:px-6",
             )}
           >
-            <span id={titleId} className="page-title flex h-14 shrink-0 items-center">
-              {SECTION_TITLE[section]}
+            <span className="flex h-14 shrink-0 items-center gap-2.5">
+              <CanopyMark className="size-6 shrink-0" />
+              <span id={titleId} className="page-title">
+                {SECTION_TITLE[section]}
+              </span>
             </span>
             <HeaderSlotTarget className="order-last min-w-0 basis-full empty:hidden" />
             {projectId === undefined ? (
@@ -164,7 +174,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   projectId={projectId}
                   to="/p/$projectId/next"
                   label="Your turn"
-                  icon={InboxIcon}
+                  icon={YourTurnIcon}
                   active={section === "next"}
                   badge={nextCount}
                   badgeLabel={`${nextCount} to do`}
@@ -173,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   projectId={projectId}
                   to="/p/$projectId/chats"
                   label="Threads"
-                  icon={MessagesSquareIcon}
+                  icon={ThreadsIcon}
                   active={section === "chats"}
                   badge={needsYou}
                   badgeLabel={`${needsYou} need${needsYou === 1 ? "s" : ""} you`}
@@ -182,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   projectId={projectId}
                   to="/p/$projectId"
                   label="Canopy"
-                  icon={NetworkIcon}
+                  icon={CanopyIcon}
                   active={section === "graph"}
                 />
                 <TrackerNavItem projectId={projectId} active={section === "tracker"} />
@@ -190,7 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   projectId={projectId}
                   to="/p/$projectId/improve"
                   label="Grow"
-                  icon={WrenchIcon}
+                  icon={GrowIcon}
                   active={section === "improve"}
                   badge={improveCount}
                   badgeLabel={`${improveCount} active`}

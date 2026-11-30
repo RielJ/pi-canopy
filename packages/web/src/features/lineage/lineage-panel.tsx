@@ -14,8 +14,9 @@ import { useRequestId } from "@/lib/use-request-id";
 import { cn } from "@/lib/utils";
 import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, LinkIcon, NetworkIcon, XIcon } from "lucide-react";
+import { CheckIcon, LinkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
 import { DriverLineage } from "./driver-lineage";
@@ -167,7 +168,7 @@ function LineageBody({
             params={{ rootId }}
             search={{ focus: threadId }}
           >
-            <NetworkIcon data-icon="inline-start" />
+            <CanopyIcon data-icon="inline-start" />
             Open in Canopy
           </Link>
         </Button>

@@ -6,13 +6,9 @@ import type { DriverView, GraphNode } from "@pi-canopy/shared/api/views";
 import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
-import {
-  CornerDownRightIcon,
-  NetworkIcon,
-  PanelLeftCloseIcon,
-  PanelRightCloseIcon,
-} from "lucide-react";
+import { CornerDownRightIcon, PanelLeftCloseIcon, PanelRightCloseIcon } from "lucide-react";
 import { useId, useMemo, type ReactNode } from "react";
 import { childrenOf, forkGroupOf, waitsOnOf, type Siblings } from "./lineage";
 
@@ -231,7 +227,7 @@ export function GraphSection({
                 aria-label="Open in Canopy"
                 title="Open in Canopy"
               >
-                <NetworkIcon />
+                <CanopyIcon />
               </Link>
             ) : driver.featureRootId === undefined ? null : (
               <Link
@@ -241,7 +237,7 @@ export function GraphSection({
                 aria-label="Open the feature in Canopy"
                 title="Open the feature in Canopy"
               >
-                <NetworkIcon />
+                <CanopyIcon />
               </Link>
             )}
           </Button>
