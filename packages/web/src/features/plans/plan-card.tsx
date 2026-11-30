@@ -8,7 +8,7 @@ import type {
   PlanView,
 } from "@pi-canopy/shared/api/views";
 import { planBranchParent, type PlanParent } from "@pi-canopy/shared/threads/plan";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ListTreeIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -221,7 +221,7 @@ function BranchList({
   );
 }
 
-function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; rootId: string }) {
+function LaunchedBranch({ branch }: { branch: LaunchedPlanBranchView }) {
   if (branch.thread === null) {
     return (
       <li className="flex min-h-9 items-center justify-between gap-2 text-sm text-muted-foreground">
@@ -235,7 +235,7 @@ function LaunchedBranch({ branch, rootId }: { branch: LaunchedPlanBranchView; ro
       <Link
         from="/p/$projectId"
         to="/p/$projectId/r/$rootId/t/$threadId"
-        params={{ rootId, threadId: branch.thread.id }}
+        params={{ rootId: branch.thread.rootId, threadId: branch.thread.id }}
         className="flex min-h-9 items-center justify-between gap-2 rounded-md px-2 -mx-2 text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span className="min-w-0 truncate">{branch.title}</span>
@@ -262,9 +262,6 @@ export function PlanCard({
   editor?: ReactNode;
   threads?: readonly NamedThread[];
 }) {
-  // A HEAD thread's id is its root's id (spec §5.2), the fallback outside a root route.
-  const params = useParams({ strict: false });
-  const rootId = params.rootId ?? plan.threadId;
   const count = branchCount(plan.branches.length);
   switch (plan.state) {
     case "pending":
@@ -292,7 +289,7 @@ export function PlanCard({
         <PlanFrame plan={plan} heading={`Launched ${count}`}>
           <ul className="flex flex-col">
             {plan.branches.map((branch) => (
-              <LaunchedBranch key={branch.key} branch={branch} rootId={rootId} />
+              <LaunchedBranch key={branch.key} branch={branch} />
             ))}
           </ul>
         </PlanFrame>

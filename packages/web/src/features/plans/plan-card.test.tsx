@@ -127,4 +127,18 @@ describe("PlanCard", () => {
     expect(links).toHaveLength(3);
     expect(links[0]?.getAttribute("href")).toBe(testThreadHref("thread-1", "plan-1-b1"));
   });
+
+  it("links an Improve plan branch through the feature root it launched", async () => {
+    const launched = launchPlan(pendingPlan());
+    if (launched.state !== "launched") throw new Error("plan did not launch");
+    const first = launched.branches[0];
+    if (first?.thread === null || first === undefined) throw new Error("branch thread missing");
+    first.thread.rootId = "feature-root";
+
+    const card = await renderInRouter(<PlanCard plan={launched} />);
+
+    expect(within(card).getAllByRole("link")[0]?.getAttribute("href")).toBe(
+      testThreadHref("feature-root", "plan-1-b1"),
+    );
+  });
 });

@@ -302,6 +302,7 @@ describe("POST /plans/:id/launch (W12.2)", () => {
     if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
     const [b1, b2] = plan.branches.map((b) => b.thread?.id);
     if (b1 === undefined || b2 === undefined) throw new Error("a branch has no thread");
+    expect(plan.branches.map((b) => b.thread?.rootId)).toEqual([rootId, rootId]);
     expect(plan.branches.map((b) => b.thread?.status.kind)).toEqual([
       "waiting_on_sibling",
       "ready",

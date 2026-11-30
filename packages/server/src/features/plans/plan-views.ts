@@ -45,11 +45,12 @@ function launchedThread(
   ids: ReadonlyMap<string, string>,
   threadId: string | undefined,
 ): LaunchedPlanBranchView["thread"] {
-  if (threadId === undefined || liveDoc(projection, threadId) === undefined) return null;
+  const doc = threadId === undefined ? undefined : liveDoc(projection, threadId);
+  if (threadId === undefined || doc === undefined) return null;
   const shortId = ids.get(threadId);
   const status = projection.status(threadId);
   if (shortId === undefined || status === undefined) return null;
-  return { id: threadId, shortId, status };
+  return { id: threadId, rootId: doc.rootId, shortId, status };
 }
 
 /** One plan's card. Pass `ids` from `liveShortIds` when rendering several plans. */

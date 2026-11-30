@@ -66,6 +66,7 @@ export function launchPlan(plan: PlanView): PlanView {
     ...branch,
     thread: {
       id: `${plan.id}-${branch.key}`,
+      rootId: plan.threadId,
       shortId: `${branch.key}aa`,
       status: { kind: "idle" },
     },
@@ -143,9 +144,8 @@ export function plansHandlers({
       }
       launches.set(plan.id, body.requestId);
       const launched = launchPlan(plan);
-      const response = replace(launched);
       afterLaunch?.(launched);
-      return response;
+      return replace(launched);
     }),
     ...(
       [

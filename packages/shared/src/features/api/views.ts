@@ -534,7 +534,12 @@ export type PlanBranchView = z.infer<typeof PlanBranchViewSchema>;
  */
 export const LaunchedPlanBranchViewSchema = PlanBranchViewSchema.extend({
   thread: z
-    .object({ id: z.string().min(1), shortId: ShortIdSchema, status: ThreadStatusSchema })
+    .object({
+      id: z.string().min(1),
+      rootId: z.string().min(1),
+      shortId: ShortIdSchema,
+      status: ThreadStatusSchema,
+    })
     .nullable(),
 });
 export type LaunchedPlanBranchView = z.infer<typeof LaunchedPlanBranchViewSchema>;
