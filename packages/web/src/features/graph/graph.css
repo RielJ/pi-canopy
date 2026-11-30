@@ -63,6 +63,12 @@
   animation: thread-edge-build 1.2s linear infinite;
 }
 
+/* A solid edge is a filled branch, thick at the parent and thin at the child. */
+.thread-graph .thread-edge-taper {
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
 /* FR-G7: a flow runs down the hovered lineage, drawn over its solid or dashed edge. */
 .thread-graph .thread-edge-flow {
   fill: none;
@@ -102,6 +108,7 @@
     transition: none;
   }
   .thread-graph .thread-edge,
+  .thread-graph .thread-edge-taper,
   .thread-graph .thread-edge-subhead,
   .thread-graph .thread-edge-building,
   .thread-graph .thread-edge-flow {

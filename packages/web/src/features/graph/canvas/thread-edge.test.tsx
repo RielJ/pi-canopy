@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { createGraphViewStore, GraphContext, type GraphContextValue } from "./graph-context";
-import { ThreadEdge } from "./thread-edge";
+import { taperOutline, ThreadEdge } from "./thread-edge";
 
 /** Renders the edge head → child, with `child` built from `overrides`. */
 function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<GraphNode> } = {}) {
@@ -100,5 +100,46 @@ describe("ThreadEdge", () => {
     expect(edge()).not.toHaveClass("thread-edge-lit");
     expect(edge()).not.toHaveClass("thread-edge-dim");
     expect(container.querySelector(".thread-edge-flow")).toBeNull();
+  });
+
+  it("draws a solid edge as a branch that tapers from parent to child", () => {
+    const { container } = renderEdge();
+    const taper = container.querySelector<SVGPathElement>("path.thread-edge-taper");
+    expect(taper?.getAttribute("d")).toMatch(/^M[\d.,-]+( L[\d.,-]+)+ Z$/);
+    expect(taper?.style.fill).not.toBe("");
+  });
+
+  it.each([
+    ["a sub-head", { mode: "discuss" } as const],
+    ["a Building child", { status: { kind: "building" } } as const],
+  ])("keeps a dashed stroke, not a taper, for %s", (_, child) => {
+    const { container } = renderEdge({ child });
+    expect(container.querySelector(".thread-edge-taper")).toBeNull();
+  });
+});
+
+describe("taperOutline", () => {
+  /** The outline's points, in order: down the left side, then back up the right. */
+  function points(d: string) {
+    return [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({
+      x: Number(m[1]),
+      y: Number(m[2]),
+    }));
+  }
+  const gap = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+
+  it("is `from` wide at the parent and `to` wide at the child", () => {
+    const p = points(taperOutline("M130,96 C130,132 430,132 430,168", { from: 5, to: 1 }));
+    const half = p.length / 2;
+    expect(gap(p[0]!, p.at(-1)!)).toBeCloseTo(5, 1);
+    expect(gap(p[half - 1]!, p[half]!)).toBeCloseTo(1, 1);
+    // Both ends sit on the curve's ends.
+    expect((p[0]!.x + p.at(-1)!.x) / 2).toBeCloseTo(130, 1);
+    expect((p[half - 1]!.y + p[half]!.y) / 2).toBeCloseTo(168, 1);
+  });
+
+  it("draws nothing for a path that is not one cubic", () => {
+    expect(taperOutline("M0,0 L10,10", { from: 5, to: 1 })).toBe("");
   });
 });
