@@ -54,7 +54,7 @@ describe("feature root bar on the HEAD chat", () => {
       inProject("/r/root-canopy/t/root-canopy"),
     );
 
-    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
     const refusal = await bar.findByRole("alert");
     expect(refusal).toHaveTextContent("uncommitted changes");
     // F42: the 409's `details.files` as a list, under the message.
@@ -66,7 +66,7 @@ describe("feature root bar on the HEAD chat", () => {
     // F55: the message does not name the files a second time.
     expect(refusal.textContent?.match(/README\.md/g)).toHaveLength(1);
 
-    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
     expect(await bar.findByRole("button", { name: "Clean up" })).toBeEnabled();
     expect(bar.getByRole("button", { name: "Keep" })).toBeEnabled();
     expect(bar.queryByRole("alert")).not.toBeInTheDocument();
@@ -82,7 +82,7 @@ describe("feature root bar on the HEAD chat", () => {
     ).toBeVisible();
     expect(bar.getByRole("button", { name: "Clean up" })).toBeEnabled();
     expect(bar.getByRole("button", { name: "Keep" })).toBeEnabled();
-    expect(bar.queryByRole("button", { name: "Merge into base" })).not.toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: "Graft into main" })).not.toBeInTheDocument();
   });
 
   it("cleans up and lists the branches it kept", async () => {
@@ -192,7 +192,7 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
     const app = openHeadLed();
     const bar = await strip();
     await bar.findByText(
-      "Every node is completed. Merge into base here, or ask the HEAD to merge.",
+      "Every node is completed. Graft into main here, or ask the HEAD to merge.",
     );
     const id = MOCK_FEATURE_ROOT_IDS.ready;
     await waitFor(() =>
@@ -234,17 +234,17 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
         `Not merged into main. Merge waits until every node is completed: ${blocker}`,
       ),
     ).toBeInTheDocument();
-    expect(bar.queryByRole("button", { name: "Merge into base" })).not.toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: "Graft into main" })).not.toBeInTheDocument();
   });
 
-  it("shows the HEAD's summary next to Merge into base once it is done", async () => {
+  it("shows the HEAD's summary next to Graft into main once it is done", async () => {
     openHeadLed({ doneSummary: SUMMARY });
     const bar = await strip();
     expect(await bar.findByText("The HEAD marked the feature done.")).toBeInTheDocument();
     expect(bar.getByText("Tooltips shipped.")).toBeInTheDocument();
     expect(bar.getByText("canopy/feat-tooltips: abc1234 Add tooltips.")).toBeInTheDocument();
 
-    await userEvent.click(bar.getByRole("button", { name: "Merge into base" }));
+    await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
     expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
   });
 

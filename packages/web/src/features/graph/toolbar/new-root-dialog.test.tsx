@@ -1,5 +1,5 @@
 /**
- * Tracker FR-G1, AC-G1: the graph's + New root dialog starts a root on a new task of a kind, or on
+ * Tracker FR-G1, AC-G1: the graph's Plant a root dialog starts a root on a new task of a kind, or on
  * a Ready or Waiting task picked from the Tracker.
  */
 import { inProject, renderApp } from "@/app/render-app";
@@ -48,8 +48,8 @@ async function openDialog() {
     api: { signedIn: true, tasks: sampleTasks(Date.now()) },
   });
   server = app.server;
-  await userEvent.click(await screen.findByRole("button", { name: "New root" }));
-  const dialog = await screen.findByRole("dialog", { name: "New root" });
+  await userEvent.click(await screen.findByRole("button", { name: "Plant a root" }));
+  const dialog = await screen.findByRole("dialog", { name: "Plant a root" });
   return { ...app, dialog };
 }
 
@@ -85,9 +85,9 @@ describe("New root dialog (FR-G1)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("From tracker lists only Ready and Waiting tasks, searches, and sends from:existing", async () => {
+  it("From Seeds lists only Ready and Waiting tasks, searches, and sends from:existing", async () => {
     const { dialog, mock } = await openDialog();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "From tracker" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "From Seeds" }));
     const list = await within(dialog).findByRole("list", { name: "Ready and Waiting tasks" });
     // task-1 is Ready, task-2 and task-3 wait; task-4 is taken, task-5 and task-6 are closed.
     expect(
@@ -118,7 +118,7 @@ describe("New root dialog (FR-G1)", () => {
 
   it("shows a task_taken refusal inline and keeps the dialog open", async () => {
     const { dialog, mock } = await openDialog();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "From tracker" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "From Seeds" }));
     await userEvent.click(
       await within(dialog).findByRole("button", { name: /^Sync socket drops/ }),
     );
@@ -127,7 +127,7 @@ describe("New root dialog (FR-G1)", () => {
     await send(dialog);
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/t-router has taken/);
-    expect(screen.getByRole("dialog", { name: "New root" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Plant a root" })).toBeVisible();
     expect(mock.state.roots).toHaveLength(0);
   });
 });

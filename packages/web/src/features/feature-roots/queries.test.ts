@@ -7,7 +7,7 @@ const child = graphNode("c1", { rootId: "r1", parentId: "r1", status: { kind: "b
 const nodes = (...list: ReturnType<typeof graphNode>[]) => new Map(list.map((n) => [n.id, n]));
 
 describe("rootsMayHaveChanged", () => {
-  it("refetches when a child node finishes, so Merge into base can appear", () => {
+  it("refetches when a child node finishes, so Graft into <base> can appear", () => {
     const before = nodes(root, child);
     const after = nodes(root, { ...child, status: { kind: "done" } });
     expect(rootsMayHaveChanged(after, before, "r1")).toBe(true);

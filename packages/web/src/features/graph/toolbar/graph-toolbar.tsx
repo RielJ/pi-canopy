@@ -52,7 +52,7 @@ export function GraphToolbar({
   rootMissing?: boolean;
   onSelectRoot(rootId: string | undefined): void;
   /**
-   * Called with the new root's id. Leave it out to hide **New root**, where the page has its own
+   * Called with the new root's id. Leave it out to hide **Plant a root**, where the page has its own
    * create button (Chats' **New chat**).
    */
   onRootCreated?: (rootId: string) => void;
@@ -130,11 +130,11 @@ export function GraphToolbar({
       <div className="ms-auto flex shrink-0 items-center gap-2">
         {children}
         {onRootCreated === undefined ? null : (
-          <ToolbarTooltip label="New root">
+          <ToolbarTooltip label="Plant a root">
             <Button
               type="button"
               size="icon-lg"
-              aria-label="New root"
+              aria-label="Plant a root"
               className="size-10 rounded-full"
               onClick={() => setCreating(true)}
             >

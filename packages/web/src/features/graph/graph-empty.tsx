@@ -22,7 +22,7 @@ export function NoThreadsYet({ onCreateRoot }: { onCreateRoot?: () => void }) {
       {onCreateRoot === undefined ? null : (
         <Button type="button" variant="outline" onClick={onCreateRoot}>
           <PlusIcon data-icon="inline-start" />
-          New root
+          Plant a root
         </Button>
       )}
     </Empty>

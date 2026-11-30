@@ -28,7 +28,7 @@ export function mergeStateLabel(feature: FeatureRootView): string {
   }
 }
 
-/** The branch Merge into base targets, e.g. `main`; "base" when the server doesn't know it. */
+/** The branch Graft into <base> targets, e.g. `main`; "base" when the server doesn't know it. */
 function baseName(feature: FeatureRootView): string {
   return feature.base ?? "base";
 }
@@ -205,13 +205,13 @@ function MergeStateBody({
       return (
         <>
           {feature.lead === "head" ? (
-            <HeadLedReady summary={feature.doneSummary} />
+            <HeadLedReady base={baseName(feature)} summary={feature.doneSummary} />
           ) : (
             <p className="text-muted-foreground">
               Every node is completed. Not merged into {baseName(feature)} yet.
             </p>
           )}
-          <Actions>{mergeButton("Merge into base")}</Actions>
+          <Actions>{mergeButton(`Graft into ${baseName(feature)}`)}</Actions>
           {mergeError}
         </>
       );
@@ -247,13 +247,13 @@ function MergeStateBody({
 
 /**
  * Thread-structure FR-L4: every node of a HEAD-led feature is completed. The HEAD's summary shows
- * once it marked the feature done; you click Merge into base or ask the HEAD to merge.
+ * once it marked the feature done; you click Graft into <base> or ask the HEAD to merge.
  */
-function HeadLedReady({ summary }: { summary: string | undefined }) {
+function HeadLedReady({ base, summary }: { base: string; summary: string | undefined }) {
   if (summary === undefined) {
     return (
       <p className="text-muted-foreground">
-        Every node is completed. Merge into base here, or ask the HEAD to merge.
+        Every node is completed. Graft into {base} here, or ask the HEAD to merge.
       </p>
     );
   }

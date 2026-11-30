@@ -40,8 +40,8 @@ const TabSchema = z.enum(["new", "tracker"]);
 type Tab = z.infer<typeof TabSchema>;
 
 /**
- * The graph's + New root (FR-G1): two tabs. **New root** is the shared composer plus a Task type
- * control; the root's first turn finds or files a task of that kind. **From tracker** picks a Ready
+ * The graph's Plant a root (FR-G1): two tabs. **New task** is the shared composer plus a Task type
+ * control; the root's first turn finds or files a task of that kind. **From Seeds** picks a Ready
  * or Waiting task, then Start's composer with the task chip (FR-R9). Either hands the new root to
  * `onCreated`. New chat on the Chats page keeps its composer-only dialog.
  */
@@ -58,7 +58,7 @@ export function NewRootDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>New root</DialogTitle>
+          <DialogTitle>Plant a root</DialogTitle>
           <DialogDescription className="sr-only">
             Start a root on a new task, or on a task from Seeds.
           </DialogDescription>
@@ -90,8 +90,8 @@ function NewRootTabs({
       className="min-w-0 gap-3"
     >
       <TabsList className="w-full pointer-coarse:h-10">
-        <TabsTrigger value="new">New root</TabsTrigger>
-        <TabsTrigger value="tracker">From tracker</TabsTrigger>
+        <TabsTrigger value="new">New task</TabsTrigger>
+        <TabsTrigger value="tracker">From Seeds</TabsTrigger>
       </TabsList>
       <TabsContent value="new" className="min-w-0">
         <NewRootForm onDone={onDone} onCreated={onCreated} />
@@ -187,7 +187,7 @@ function NewRootForm({
       </div>
       <NewThreadComposer
         projectId={projectId}
-        label="New root"
+        label="Plant a root"
         textboxLabel="First message"
         placeholder="What should this root work on?"
         hint={

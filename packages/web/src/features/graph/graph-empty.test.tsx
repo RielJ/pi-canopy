@@ -8,7 +8,7 @@ describe("NoThreadsYet", () => {
     const onCreateRoot = vi.fn<() => void>();
     const { rerender } = render(<NoThreadsYet onCreateRoot={onCreateRoot} />);
     expect(screen.getAllByRole("button")).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "New root" }));
+    await userEvent.click(screen.getByRole("button", { name: "Plant a root" }));
     expect(onCreateRoot).toHaveBeenCalledOnce();
 
     rerender(<NoThreadsYet />);

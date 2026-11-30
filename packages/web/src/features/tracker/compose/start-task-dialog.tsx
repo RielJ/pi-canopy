@@ -57,7 +57,7 @@ export function StartTaskButton({ task }: { task: TaskRow }) {
  * The shared new-thread composer with a removable `Task: <title>` chip. With the chip, Send may
  * be empty: the server puts the task's title and body in the first message and the root takes the
  * task. Without it, this is a plain New chat. After the create it opens the new HEAD chat, or
- * hands the root to `onCreated` instead (the graph's From tracker, FR-G1).
+ * hands the root to `onCreated` instead (the graph's From Seeds, FR-G1).
  */
 export function StartTaskForm({
   task,

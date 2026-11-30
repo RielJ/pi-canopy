@@ -21,7 +21,7 @@ Agents work in two modes:
 - **Discuss** answers, reads code, and proposes plans. It runs at once and never edits files.
 - **Build** writes code in its own git worktree, on its own branch, and commits there. Builds wait
   in a queue (2 at a time by default). pi-canopy never pushes, and a feature reaches your
-  base branch only through **Merge into base**.
+  base branch only when you click **Graft into** that branch (for example, **Graft into main**).
 
 Everything runs on one local server built on
 [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable), so every conversation

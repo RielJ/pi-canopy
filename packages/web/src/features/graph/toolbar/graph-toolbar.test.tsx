@@ -148,8 +148,8 @@ describe("GraphToolbar", () => {
   it("+ opens the create dialog and hands the new root's id back instead of opening its chat", async () => {
     const { props, ui } = toolbar();
     const { mock } = await renderInApp(ui);
-    await userEvent.click(screen.getByRole("button", { name: "New root" }));
-    const dialog = await screen.findByRole("dialog", { name: "New root" });
+    await userEvent.click(screen.getByRole("button", { name: "Plant a root" }));
+    const dialog = await screen.findByRole("dialog", { name: "Plant a root" });
     await userEvent.type(within(dialog).getByLabelText("First message"), "Fix login");
     const send = within(dialog).getByRole("button", { name: "Send" });
     // Send waits for the project record, which names the repo.
@@ -163,6 +163,6 @@ describe("GraphToolbar", () => {
   it("hides New root when the page has its own create button", async () => {
     const { ui } = toolbar({ onRootCreated: undefined });
     await renderInApp(ui);
-    expect(screen.queryByRole("button", { name: "New root" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plant a root" })).toBeNull();
   });
 });
