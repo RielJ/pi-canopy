@@ -3,11 +3,12 @@
 .thread-graph {
   /* FR-G9's default edge colour: quiet, but visible against the dot grid. */
   --graph-edge: color-mix(in oklab, var(--foreground) 32%, transparent);
-  --xy-background-color: var(--background);
-  /* A faint dot grid: the text colour at 11%. */
+  /* The pane is see-through so the dappled light below shows behind the dots. */
+  --xy-background-color: transparent;
+  /* A faint dot grid: the text colour at 12%. */
   --xy-background-pattern-dots-color-default: color-mix(
     in oklab,
-    var(--foreground) 14%,
+    var(--foreground) 12%,
     transparent
   );
   --xy-minimap-background-color: var(--background);
@@ -17,6 +18,28 @@
   --xy-controls-button-background-color-hover: var(--muted);
   --xy-controls-button-color: var(--foreground);
   --xy-controls-button-border-color: var(--border);
+}
+
+/* Dappled light: soft pools falling from the top of the canvas, as through leaves. They stay put
+   while the dots pan, so the light reads as coming from above the graph, not from inside it. */
+.thread-graph .react-flow {
+  background:
+    radial-gradient(
+      ellipse 38% 30% at 22% 0%,
+      color-mix(in oklab, var(--primary) 9%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 28% 24% at 64% 4%,
+      color-mix(in oklab, var(--foreground) 5%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 34% 26% at 92% 0%,
+      color-mix(in oklab, var(--primary) 6%, transparent),
+      transparent 70%
+    ),
+    var(--background);
 }
 
 .thread-graph .react-flow__minimap {
