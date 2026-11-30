@@ -11,6 +11,7 @@ import { seedImprove } from "./improve-mock";
 import { outsideReadTranscripts } from "./outside-read-mock";
 import { improvePlanTranscript, planTranscripts } from "./plan-transcripts";
 import { polyglotRoot } from "./polyglot-mock";
+import { reloadIfUncontrolled, removeStaleMockWorkers } from "./worker-guard";
 import { worstCase } from "./worst-case";
 
 function devMockOptions(now: number): MockApiOptions {
@@ -77,10 +78,14 @@ export async function startMockWorker(): Promise<void> {
     buildQueueMs: 8_000,
     ...scenario,
   });
+  // The worker is emitted next to index.html, so it lives under the base path too.
+  const workerPath = `${import.meta.env.BASE_URL}mockServiceWorker.js`;
+  const workerURL = new URL(workerPath, window.location.origin).href;
+  await removeStaleMockWorkers(workerURL);
   await setupWorker(...mock.handlers, ...fileHandlers()).start({
-    // The worker is emitted next to index.html, so it lives under the base path too.
-    serviceWorker: { url: `${import.meta.env.BASE_URL}mockServiceWorker.js` },
+    serviceWorker: { url: workerPath },
     onUnhandledFrame: "bypass",
     quiet: true,
   });
+  reloadIfUncontrolled(workerURL);
 }
