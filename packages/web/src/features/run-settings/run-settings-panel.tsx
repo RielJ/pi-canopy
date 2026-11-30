@@ -33,7 +33,7 @@ import { MAX_EXTRA_INSTRUCTIONS, draftOf, submitPlan, type RunSettingsDraft } fr
 const MODE_LABEL: Record<ThreadMode, string> = { discuss: "Discuss", build: "Build" };
 
 const PHASE_TEXT: Record<ThreadMode, string> = {
-  discuss: "Read-only: the agent reads files and plans without editing the repo.",
+  discuss: "The agent reads code and plans. Any edit goes to a separate edit worktree, not your checkout.",
   build: "The agent edits files in this thread's own worktree.",
 };
 

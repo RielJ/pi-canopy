@@ -18,7 +18,8 @@ branches of a fork finish, their summaries flow back into the parent conversatio
 
 Agents work in two modes:
 
-- **Discuss** answers, reads code, and proposes plans. It runs at once and never edits files.
+- **Discuss** answers, reads code, and proposes plans. It runs at once, without the build queue.
+  When it edits, the edits go to a separate edit worktree, never your checkout.
 - **Build** writes code in its own git worktree, on its own branch, and commits there. Builds wait
   in a queue (2 at a time by default). pi-canopy never pushes, and a feature reaches your
   base branch only when you click **Graft into** that branch (for example, **Graft into main**).
