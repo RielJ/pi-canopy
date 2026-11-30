@@ -9,6 +9,7 @@ import {
   kakemonoDemo,
 } from "./demo-data";
 import { createMockApi } from "./handlers";
+import { mockGraphPatch } from "./graph-mock";
 import { launchPlan } from "./plans-mock";
 
 const NOW = 1_800_000_000_000;
@@ -20,8 +21,10 @@ function launchedDemo() {
     (candidate) => candidate.id === DEMO_PLAN_ID,
   );
   if (plan === undefined) throw new Error("demo plan missing");
-  options.scenario?.afterPlanLaunch?.(launchPlan(plan), mock.state);
-  return { options, mock };
+  const launched = launchPlan(plan);
+  if (launched.state !== "launched") throw new Error("demo plan did not launch");
+  options.scenario?.afterPlanLaunch?.(launched, mock.state);
+  return { launched, options, mock };
 }
 
 function depth(threads: readonly ChatListItem[], id: string): number {
@@ -43,7 +46,7 @@ describe("kakemonoDemo", () => {
     expect(demo.threadPlans?.[DEMO_DRIVER_ID]).toEqual([
       expect.objectContaining({ id: DEMO_PLAN_ID, state: "pending" }),
     ]);
-    expect(demo.roots?.filter((root) => root.system === undefined)).toHaveLength(2);
+    expect(demo.roots?.filter((root) => root.system === undefined)).toHaveLength(3);
     expect(demo.tasks?.map((task) => task.title)).toEqual(
       expect.arrayContaining([
         "Add structured logging for source health changes",
@@ -52,8 +55,19 @@ describe("kakemonoDemo", () => {
     );
   });
 
-  it("launches one active feature tree that is deeper than it is wide", () => {
-    const { mock } = launchedDemo();
+  it("presents one active feature tree that is deeper than it is wide", () => {
+    const { launched, mock } = launchedDemo();
+    expect(launched.branches.map((branch) => branch.thread?.rootId)).toEqual(
+      Array.from({ length: 6 }, () => DEMO_ROOT_ID),
+    );
+    expect(launched.branches.map((branch) => branch.thread?.status.kind)).toEqual([
+      "done",
+      "done",
+      "needs_you",
+      "waiting_on_sibling",
+      "waiting_on_sibling",
+      "checking",
+    ]);
     const featureRoots = mock.state.roots.filter((root) => root.system === undefined);
     const active = featureRoots.filter((root) => root.id === DEMO_ROOT_ID);
     expect(active).toHaveLength(1);
@@ -65,6 +79,7 @@ describe("kakemonoDemo", () => {
     );
 
     const tree = mock.state.threads.filter((thread) => thread.rootId === DEMO_ROOT_ID);
+    expect(mockGraphPatch(DEMO_ROOT_ID, NOW, mock.state.threads).upsertNodes).toHaveLength(7);
     const maxDepth = Math.max(...tree.map((thread) => depth(tree, thread.id)));
     const maxChildren = Math.max(
       ...tree.map((node) => tree.filter((thread) => thread.parentId === node.id).length),
@@ -97,7 +112,7 @@ describe("kakemonoDemo", () => {
     const adapters = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.adapters]);
     expect(display).toContain("ask_user_question");
     expect(display).toContain("Independent per display");
-    expect(display).toContain("Source health layer");
+    expect(display).not.toContain("Source health layer");
     expect(adapters).toContain("canopy.node_message");
     expect(adapters).toContain("Lock the source contract");
   });
@@ -116,6 +131,11 @@ describe("kakemonoDemo", () => {
     expect(
       mock.state.threads.find((thread) => thread.id === DEMO_THREAD_IDS.scheduler)?.status,
     ).toEqual({ kind: "building" });
+    expect(mock.state.threads.find((thread) => thread.id === DEMO_ROOT_ID)?.status).toEqual({
+      kind: "waiting",
+      settled: 3,
+      total: 6,
+    });
     const scheduler = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.scheduler]);
     expect(scheduler).toContain("canopy.node_message");
     expect(scheduler).toContain("Route wallpapers per display");

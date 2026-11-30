@@ -69,21 +69,6 @@ const DISPLAY_QUESTIONS = [
     ],
     multiSelect: false,
   },
-  {
-    question: "Where should source fallback policy live?",
-    header: "Fallback",
-    options: [
-      {
-        label: "Source health layer",
-        description: "One policy handles retries and fallback for every adapter.",
-      },
-      {
-        label: "Inside each adapter",
-        description: "Each source decides its own retry and fallback behavior.",
-      },
-    ],
-    multiSelect: false,
-  },
 ] as const;
 
 function project(now: number): ProjectView {
@@ -582,24 +567,18 @@ function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
   return {
     replyText: (threadId) =>
       threadId === DEMO_THREAD_IDS.display
-        ? "Decision recorded. I kept rotation independent per display, centralized fallback in SourceHealth, and sent that contract to the scheduler node."
+        ? "Decision recorded. I kept rotation independent per display and sent that contract to the scheduler node."
         : undefined,
-    afterPlanLaunch: (plan, state) => {
-      if (plan.id !== DEMO_PLAN_ID || state.roots.some((root) => root.id === DEMO_ROOT_ID)) return;
-      state.roots.unshift(tree.root);
-      state.threads.push(...tree.threads);
-      Object.assign(state.threadViews, tree.threadViews);
-      state.forkGroups.push(...tree.forkGroups);
-      replaceThread(state, DEMO_DRIVER_ID, (thread) => ({
-        ...thread,
-        status: { kind: "building" },
-        driver: {
-          waves: 1,
-          autoWake: true,
-          featureRootId: DEMO_ROOT_ID,
-          progress: { done: 2, total: 6, needsYou: 1 },
-        },
-      }));
+    afterPlanLaunch: (plan) => {
+      if (plan.id !== DEMO_PLAN_ID || plan.state !== "launched") return;
+      plan.branches.forEach((branch) => {
+        if (branch.thread === null) return;
+        const thread = tree.threads.find((candidate) => candidate.id === branch.thread?.id);
+        if (thread !== undefined) {
+          branch.thread.rootId = thread.rootId;
+          branch.thread.status = thread.status;
+        }
+      });
     },
     afterReply: (threadId, state) => {
       if (threadId !== DEMO_THREAD_IDS.display) return;
@@ -615,13 +594,12 @@ function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
         lifecycle: "active",
         messageCount: 3,
       }));
-      replaceThread(state, DEMO_DRIVER_ID, (thread) => ({
+      replaceThread(state, DEMO_ROOT_ID, (thread) => ({
         ...thread,
-        driver:
-          thread.driver === undefined
-            ? undefined
-            : { ...thread.driver, progress: { done: 3, total: 6, needsYou: 0 } },
+        status: { kind: "waiting", settled: 3, total: 6 },
+        lastActivityAt: Date.now(),
       }));
+
       const root = state.roots.find((candidate) => candidate.id === DEMO_ROOT_ID);
       if (root !== undefined) {
         root.statusCounts = {
@@ -684,16 +662,17 @@ export function kakemonoDemo(now: number): MockApiOptions {
   return {
     projects: [project(now)],
     rootProjects,
-    roots: [improveRoot, apod.root, cache.root],
-    threads: [improveHead, driver, apod.thread, cache.thread],
+    roots: [tree.root, improveRoot, apod.root, cache.root],
+    threads: [...tree.threads, improveHead, driver, apod.thread, cache.thread],
     threadViews: {
+      ...tree.threadViews,
       [improveId]: threadView({ entries: [] }),
       [DEMO_DRIVER_ID]: driverTranscript(plan),
       [apod.thread.id]: apod.view,
       [cache.thread.id]: cache.view,
     },
     threadPlans: { [DEMO_DRIVER_ID]: [plan] },
-    forkGroups: [],
+    forkGroups: tree.forkGroups,
     summaries: {},
     tasks: tasks(now),
     improve: improveMockState(),

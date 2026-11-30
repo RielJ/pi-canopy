@@ -318,9 +318,11 @@ function graphTopicKey({ rootId, projectId }: { rootId?: string; projectId?: str
 /**
  * The mocked sync socket. Linked once per module: each `ws.link` adds a listener to msw's
  * module-level `BroadcastChannel` that is never removed, so linking per `createMockApi` passed
- * Node's limit of 10 listeners. `window.location.origin` is fixed for a page or test file.
+ * Node's limit of 10 listeners. The browser origin is fixed for a page; contract tests use the
+ * loopback fallback without opening a socket.
  */
-const sync = ws.link(`${window.location.origin.replace(/^http/, "ws")}/ws`);
+const mockOrigin = globalThis.location?.origin ?? "http://127.0.0.1";
+const sync = ws.link(`${mockOrigin.replace(/^http/, "ws")}/ws`);
 
 /**
  * msw handlers for `/api/auth/*` (better-auth) and the M1 `/api/*` routes, built from the shared

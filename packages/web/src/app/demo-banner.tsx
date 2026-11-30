@@ -16,9 +16,16 @@ export function DemoBanner() {
       className="flex h-8 items-center justify-center gap-x-3 border-b bg-primary/10 px-4 text-xs text-foreground"
     >
       <p className="min-w-0 truncate">
-        <span className="font-semibold text-primary">Demo</span>
-        <span className="max-sm:hidden"> · sample data, no agents run here</span>
-        <span className="sm:hidden"> · sample data</span>
+        <span className="font-semibold text-primary">Interactive demo</span>
+        <span className="sr-only"> · mock data, simulated responses, no provider calls</span>
+        <span aria-hidden className="max-sm:hidden">
+          {" "}
+          · mock data, simulated responses, no provider calls
+        </span>
+        <span aria-hidden className="sm:hidden">
+          {" "}
+          · no provider calls
+        </span>
       </p>
       <a
         href={REPO_URL}

@@ -214,7 +214,7 @@ describe("PlanViewSchema", () => {
   });
 
   it("requires the live thread on launched branches", () => {
-    const thread = { id: "t5", shortId: "t5ab", status: { kind: "ready" } };
+    const thread = { id: "t5", rootId: "t0", shortId: "t5ab", status: { kind: "ready" } };
     expect(
       PlanViewSchema.safeParse({
         ...planBase,

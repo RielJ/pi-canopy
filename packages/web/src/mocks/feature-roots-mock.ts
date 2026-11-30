@@ -174,7 +174,8 @@ export function featureRootsHandlers({
   wait: () => Promise<unknown>;
   onChanged: (rootId: string) => void;
 }): AnyHandler[] {
-  if (new URLSearchParams(window.location.search).get("feature") === "sample") {
+  const search = globalThis.location?.search ?? "";
+  if (new URLSearchParams(search).get("feature") === "sample") {
     seedFeatureRoots(state, Date.now());
   }
   const refused = new Set<string>();
