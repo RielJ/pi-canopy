@@ -137,6 +137,8 @@ const codeClassName =
   "rounded bg-muted px-1 py-0.5 font-mono text-xs wrap-anywhere text-foreground";
 
 /** `localOrigin` is where the server listens, from the mint response: what the proxy forwards to. */
+const TAILSCALE_DOCS_URL = "https://canopy.rielj.xyz/phone/tailscale/";
+
 function UnreachableWarning({ localOrigin }: { localOrigin: string }) {
   return (
     <Alert>
@@ -153,8 +155,16 @@ function UnreachableWarning({ localOrigin }: { localOrigin: string }) {
           </li>
         </ol>
         <p>
-          See <span className="font-medium text-foreground">Use pi-canopy from your phone</span> in
-          the README.
+          See{" "}
+          <a
+            href={TAILSCALE_DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-foreground underline underline-offset-2"
+          >
+            Connect over Tailscale
+          </a>{" "}
+          in the docs.
         </p>
       </AlertDescription>
     </Alert>

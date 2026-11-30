@@ -31,8 +31,8 @@ credentials and default model of your existing `pi` CLI login.
 
 pi-canopy is a personal, single-user project. Its design is modelled on teej_dv's Ship studio.
 
-Try the [live demo](https://canopy.rielj.xyz): the web app with sample data and a mock API. No
-agents run there.
+Read the [docs](https://canopy.rielj.xyz), or try the [live demo](https://canopy.rielj.xyz/demo/):
+the web app with sample data and a mock API. No agents run there.
 
 ## What you can do
 

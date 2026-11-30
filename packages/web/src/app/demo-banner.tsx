@@ -3,7 +3,7 @@ import { ArrowUpRightIcon } from "lucide-react";
 /** The public demo build (`just demo-build`) runs against mocks; a normal build never shows this. */
 export const IS_DEMO = import.meta.env.MODE === "demo";
 
-const REPO_URL = "https://github.com/RielJ/pi-canopy";
+const INSTALL_DOCS_URL = "https://canopy.rielj.xyz/start/install/";
 
 /**
  * A 2rem strip at the top of the app header in the public demo, so nobody mistakes the sample data
@@ -28,7 +28,7 @@ export function DemoBanner() {
         </span>
       </p>
       <a
-        href={REPO_URL}
+        href={INSTALL_DOCS_URL}
         target="_blank"
         rel="noreferrer"
         className="flex shrink-0 items-center gap-0.5 rounded-sm font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
