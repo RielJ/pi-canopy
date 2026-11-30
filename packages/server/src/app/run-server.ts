@@ -57,6 +57,7 @@ import { projectIdOf } from "@/features/threads/views/views";
 import { defaultServerPaths, ensureServerDirs, loadNetworkConfig, readReleaseSha } from "./config";
 import { createServer } from "./create-server";
 import { acquireDataDirLock, DataDirLockedError } from "./data-dir-lock";
+import { assertPortFree, PortUnavailableError, portUnavailable } from "./port-check";
 import { requiring, type ServerFeature } from "./feature";
 import { modelsFeature, shortNameOf } from "./models-feature";
 
@@ -107,6 +108,15 @@ export async function runServer({
     log.error(error.message);
     process.exit(1);
   });
+  // A taken port fails here in a second, before the harness and every feature start. Exit 1 ends
+  // the relaunch loop, as above.
+  const address = { bind: network.bind, port: network.port, configJson: paths.configJson };
+  await assertPortFree(address).catch(async (error: unknown) => {
+    if (!(error instanceof PortUnavailableError)) throw error;
+    log.error(error.message);
+    await dataDirLock.release();
+    process.exit(1);
+  });
   log.info({ release: release ?? "working tree" }, "pi-canopy release");
   // FR-29: POST /server/restart and SIGUSR2 (sent by `just release`) reuse the one graceful
   // shutdown below and exit 75, after the tool calls in flight finish. Under `tsx watch`
@@ -131,7 +141,9 @@ export async function runServer({
 
   const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
     restart.shuttingDown();
-    if (err !== undefined) log.error({ err }, "shutting down after an error");
+    // A port taken after the check above: its message says what to do, so no stack.
+    if (err instanceof PortUnavailableError) log.error(err.message);
+    else if (err !== undefined) log.error({ err }, "shutting down after an error");
     else if (restart.requested()) log.info("restarting");
     else log.info({ signal }, "shutting down");
     await server.close();
@@ -140,7 +152,9 @@ export async function runServer({
   });
   restart.attach(() => void grace.close());
 
-  const { port } = await server.listen();
+  const { port } = await server.listen().catch((error: unknown) => {
+    throw portUnavailable(error, address) ?? error;
+  });
   log.info({ host: network.bind, port, dataDir: paths.dataDir }, "server listening");
   if (network.publicOrigin !== null) {
     // Pair links point at publicUrl, so a device pairs there. An https publicUrl also renames the
