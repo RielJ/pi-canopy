@@ -167,9 +167,9 @@ export const MOCK_MODELS: ListModelsResponse = {
   models: [
     {
       provider: "anthropic",
-      id: "claude-opus-4-5",
-      name: "Claude Opus 4.5",
-      shortName: "opus-4.5",
+      id: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      shortName: "opus-5.5",
       contextWindow: 200_000,
       maxTokens: 64_000,
       reasoning: true,
@@ -184,7 +184,7 @@ export const MOCK_MODELS: ListModelsResponse = {
       reasoning: true,
     },
   ],
-  defaultModel: { provider: "anthropic", id: "claude-opus-4-5" },
+  defaultModel: { provider: "anthropic", id: "claude-opus-5-5" },
 };
 
 /** Three branches with `main` checked out, for the New chat branch picker. */
