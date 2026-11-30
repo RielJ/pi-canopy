@@ -41,13 +41,13 @@ function setup(plan: PlanView, options: Pick<MockApiOptions, "scenario"> = {}) {
   return mock;
 }
 
-async function renderCard(ui: ReactNode) {
+async function renderCard(ui: ReactNode, client = new QueryClient()) {
   const router = createRouter({
     routeTree: createRootRoute({ component: () => ui }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
@@ -91,6 +91,15 @@ describe("PlanCardWithActions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
     await waitFor(() => expect(current(mock)?.state).toBe("launched"));
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("refetches the roots list after a launch, which can promote a new root", async () => {
+    setup(pendingPlan());
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await renderCard(<PlanCardWithActions plan={pendingPlan()} />, client);
+    await userEvent.click(screen.getByRole("button", { name: "Launch 3 branches" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["roots"] }));
   });
 
   it("runs a deterministic demo effect once when a pending plan launches", async () => {

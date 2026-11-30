@@ -1,7 +1,7 @@
 import { apiRequest } from "@/lib/api/client";
 import { apiErrorCode, errorMessage } from "@/lib/api/errors";
 import type { PlanBranchInput } from "@pi-canopy/shared/threads/plan";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 /**
@@ -22,13 +22,16 @@ function failed(action: string) {
 
 /**
  * POST /plans/:id/launch. The caller keeps one `requestId` per card, so a retry of the same
- * Launch gets the first result.
+ * Launch gets the first result. Success refetches the roots list.
  */
 export function useLaunchPlan(planId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["launchPlan", planId],
     mutationFn: (requestId: string) =>
       apiRequest("launchPlan", { params: { id: planId }, body: {}, requestId }),
+    // Launch can promote the HEAD to a new root; no sync frame tells the roots list.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["roots"] }),
     onError: failed("launch the plan"),
   });
 }
