@@ -73,7 +73,7 @@ export function cardTone(status: GraphNode["status"]): CardTone {
 }
 
 /**
- * The card's outline by tone: primary with a glow for Needs you, a colour of its own for Building,
+ * The card's outline by tone: amber with a glow for Needs you (its own colour, never the brand's), a colour of its own for Building,
  * the other running statuses, Done and Failed, and a dashed line while it waits to start. Dimmed,
  * the outline fades to 40% and drops the glow.
  */
@@ -82,8 +82,8 @@ const OUTLINE: Record<
   { readonly full: string; readonly dim: string }
 > = {
   attention: {
-    full: "border-primary shadow-[0_0_0_1px_var(--primary)]",
-    dim: "border-primary/40",
+    full: "border-status-attention shadow-[0_0_0_1px_var(--status-attention)]",
+    dim: "border-status-attention/40",
   },
   building: { full: "border-status-building", dim: "border-status-building/40" },
   running: { full: "border-status-running", dim: "border-status-running/40" },
@@ -277,7 +277,7 @@ function CardFooter({
         {needsYou > 0 ? (
           // FR-G5. The dot carries the accent; the text stays a 4.5:1 token (FR-G11).
           <span className="flex items-center gap-1 font-semibold text-foreground">
-            <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+            <span aria-hidden className="size-1.5 rounded-full bg-status-attention" />
             {needsYou} need you
           </span>
         ) : null}

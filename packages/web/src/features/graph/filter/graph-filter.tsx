@@ -62,7 +62,7 @@ export function GraphFilter({
             className="relative size-10 shrink-0 bg-card"
           >
             <SlidersHorizontalIcon />
-            <CountBadge count={count} className="absolute -top-1 -right-1" />
+            <CountBadge count={count} tone="primary" className="absolute -top-1 -right-1" />
           </Button>
         </PopoverTrigger>
       </ToolbarTooltip>

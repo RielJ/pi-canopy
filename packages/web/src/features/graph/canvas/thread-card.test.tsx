@@ -46,7 +46,7 @@ describe("ThreadCard: a thread that has taken a task (tracker FR-G2)", () => {
   });
 });
 
-const GLOW = "shadow-[0_0_0_1px_var(--primary)]";
+const GLOW = "shadow-[0_0_0_1px_var(--status-attention)]";
 
 function needsYouCard(emphasis: Emphasis): HTMLElement {
   const node = graphNode("n", {
@@ -99,16 +99,16 @@ describe("ThreadCard: outline by status", () => {
 });
 
 describe("ThreadCard: a Needs-you card", () => {
-  it.each(["normal", "lit"] as const)("keeps the primary border and glow when %s", (emphasis) => {
+  it.each(["normal", "lit"] as const)("keeps the amber border and glow when %s", (emphasis) => {
     const card = needsYouCard(emphasis);
-    expect(card).toHaveClass("border-primary", GLOW);
-    expect(card).not.toHaveClass("border-primary/40");
+    expect(card).toHaveClass("border-status-attention", GLOW);
+    expect(card).not.toHaveClass("border-status-attention/40");
   });
 
-  it("dims only its border: no glow, the primary border at 40%, text stays opaque (FR-G11)", () => {
+  it("dims only its border: no glow, the amber border at 40%, text stays opaque (FR-G11)", () => {
     const card = needsYouCard("dim");
-    expect(card).toHaveClass("border-primary/40");
-    expect(card).not.toHaveClass("border-primary", GLOW, "border-border", "opacity-35");
+    expect(card).toHaveClass("border-status-attention/40");
+    expect(card).not.toHaveClass("border-status-attention", GLOW, "border-border", "opacity-35");
     expect(screen.getByText("Cookie sessions")).toHaveClass("text-muted-foreground");
   });
 });

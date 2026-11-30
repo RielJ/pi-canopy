@@ -82,6 +82,7 @@
   --color-status-running: var(--status-running);
   --color-status-building: var(--status-building);
   --color-status-attention: var(--status-attention);
+  --color-status-attention-foreground: var(--status-attention-foreground);
   --color-status-done: var(--status-done);
   --color-status-failed: var(--status-failed);
   --color-status-neutral: var(--status-neutral);
@@ -149,64 +150,67 @@
   --sidebar-ring: oklch(0.708 0 0);
   --status-running: oklch(0.55 0.16 250);
   --status-building: oklch(0.55 0.2 295);
-  --status-attention: oklch(0.62 0.2 42);
+  --status-attention: oklch(0.62 0.15 70);
+  --status-attention-foreground: oklch(0.99 0.01 70);
   --status-done: oklch(0.55 0.15 150);
   --status-failed: oklch(0.577 0.245 27.325);
   --status-neutral: oklch(0.556 0 0);
   --card-inner: oklch(0.97 0 0);
-  --accent-border: oklch(0.62 0.2 42 / 40%);
+  --accent-border: oklch(0.6 0.15 125 / 40%);
   --code: oklch(0.97 0 0);
 }
 
 .dark {
   color-scheme: dark;
-  /* Near-black neutrals with the orange accent (#ff6a1a family), spec §6.8. Values match the
-     reference screenshots (.pi/design-refs): page #080808, cards #0d0d0d, inner panels #131313. */
-  --background: oklch(0.135 0.002 60);
-  --foreground: oklch(0.95 0.003 60);
-  --card: oklch(0.158 0.002 60);
-  --card-foreground: oklch(0.95 0.003 60);
+  /* Understory: the forest floor under a canopy at night. Green-black neutrals (hue 170) and one
+     lichen accent (hue 122) that means action and selection only. "Your turn" has its own amber so
+     an urgent node never matches the brand. Previews: .pi/design-audit/palettes.html. */
+  --background: oklch(0.155 0.014 170);
+  --foreground: oklch(0.95 0.012 130);
+  --card: oklch(0.185 0.016 170);
+  --card-foreground: oklch(0.95 0.012 130);
   /* Panels inside a card (fork branch rows), one step lighter than the card. */
-  --card-inner: oklch(0.183 0.003 60);
-  /* Code blocks: one step darker than the card they sit in. */
-  --code: oklch(0.12 0.002 60);
-  --popover: oklch(0.2 0.003 60);
-  --popover-foreground: oklch(0.95 0.003 60);
-  --primary: oklch(0.7 0.2 42);
-  --primary-foreground: oklch(0.16 0.01 42);
-  --secondary: oklch(0.22 0.003 60);
-  --secondary-foreground: oklch(0.95 0.003 60);
-  --muted: oklch(0.22 0.003 60);
-  --muted-foreground: oklch(0.68 0.005 60);
-  --accent: oklch(0.22 0.004 60);
-  --accent-foreground: oklch(0.95 0.003 60);
+  --card-inner: oklch(0.215 0.017 170);
+  /* Code blocks: one step darker than the page. */
+  --code: oklch(0.13 0.012 170);
+  --popover: oklch(0.215 0.017 170);
+  --popover-foreground: oklch(0.95 0.012 130);
+  --primary: oklch(0.87 0.17 122);
+  --primary-foreground: oklch(0.22 0.05 125);
+  --secondary: oklch(0.24 0.018 170);
+  --secondary-foreground: oklch(0.95 0.012 130);
+  --muted: oklch(0.24 0.018 170);
+  --muted-foreground: oklch(0.72 0.022 160);
+  --accent: oklch(0.24 0.02 165);
+  --accent-foreground: oklch(0.95 0.012 130);
   /* A card that belongs to the accent (the fork group card). */
-  --accent-border: oklch(0.7 0.2 42 / 38%);
-  --destructive: oklch(0.7 0.19 22);
-  --border: oklch(1 0 0 / 8%);
-  --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.7 0.2 42);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.135 0.002 60);
-  --sidebar-foreground: oklch(0.95 0.003 60);
-  --sidebar-primary: oklch(0.7 0.2 42);
-  --sidebar-primary-foreground: oklch(0.16 0.01 42);
-  --sidebar-accent: oklch(0.22 0.004 60);
-  --sidebar-accent-foreground: oklch(0.95 0.003 60);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: oklch(0.7 0.2 42);
-  /* Status colours (spec §6.7 edges, AC-11): running blue, needs-you orange, done green. */
-  --status-running: oklch(0.72 0.14 250);
-  /* Building gets its own violet, apart from the blue of Discussing (thread-structure FR-G9a). */
-  --status-building: oklch(0.72 0.17 295);
-  --status-attention: oklch(0.74 0.19 48);
-  --status-done: oklch(0.74 0.16 150);
-  --status-failed: oklch(0.7 0.19 22);
-  --status-neutral: oklch(0.72 0.005 60);
+  --accent-border: oklch(0.87 0.17 122 / 34%);
+  --destructive: oklch(0.71 0.18 24);
+  --border: oklch(0.9 0.04 150 / 9%);
+  --input: oklch(0.9 0.04 150 / 14%);
+  --ring: oklch(0.87 0.17 122);
+  --chart-1: oklch(0.87 0.17 122);
+  --chart-2: oklch(0.76 0.12 158);
+  --chart-3: oklch(0.76 0.12 235);
+  --chart-4: oklch(0.75 0.14 300);
+  --chart-5: oklch(0.8 0.15 70);
+  --sidebar: oklch(0.155 0.014 170);
+  --sidebar-foreground: oklch(0.95 0.012 130);
+  --sidebar-primary: oklch(0.87 0.17 122);
+  --sidebar-primary-foreground: oklch(0.22 0.05 125);
+  --sidebar-accent: oklch(0.24 0.02 165);
+  --sidebar-accent-foreground: oklch(0.95 0.012 130);
+  --sidebar-border: oklch(0.9 0.04 150 / 9%);
+  --sidebar-ring: oklch(0.87 0.17 122);
+  /* Status colours (spec §6.7 edges, AC-11): running sky, building violet, your-turn amber,
+     done leaf green, failed red. Building stays apart from running (thread-structure FR-G9a). */
+  --status-running: oklch(0.76 0.12 235);
+  --status-building: oklch(0.75 0.14 300);
+  --status-attention: oklch(0.8 0.15 70);
+  --status-attention-foreground: oklch(0.22 0.05 70);
+  --status-done: oklch(0.76 0.12 158);
+  --status-failed: oklch(0.71 0.18 24);
+  --status-neutral: oklch(0.72 0.022 160);
 }
 
 @layer base {

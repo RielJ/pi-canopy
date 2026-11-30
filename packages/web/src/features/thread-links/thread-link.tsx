@@ -23,7 +23,7 @@ function useTargetRoot(target: ThreadLinkTarget): string | undefined {
 }
 
 /**
- * A Markdown link to a thread (W12.5): an orange in-app link with a chat icon before the text, so
+ * A Markdown link to a thread (W12.5): an accent-coloured in-app link with a chat icon before the text, so
  * it reads apart from external links, and the thread title as its tooltip. An unknown or deleted
  * thread is text with a dotted underline; a click or tap opens a popover with the reason, so touch
  * reaches it too. Until the graph loads it is plain text.

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
 /**
- * Status colour groups (spec §6.7, AC-11): running blue, needs-you orange, done green, failed red,
+ * Status colour groups (spec §6.7, AC-11): running blue, your-turn amber, done green, failed red,
  * the rest neutral. Text always carries the status too (§8 accessibility).
  */
 export type StatusTone = "running" | "attention" | "done" | "failed" | "neutral";
