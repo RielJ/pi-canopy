@@ -1,10 +1,10 @@
+import { Sapling } from "@/lib/icons/sapling";
 import type { ClosedTreeView, TrackerRow } from "@pi-canopy/shared/api/views";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  MessagesSquareIcon,
   NetworkIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -320,8 +320,8 @@ function NoChatsYet({ onNewChat }: { onNewChat(): void }) {
   return (
     <Empty className="py-12">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <MessagesSquareIcon />
+        <EmptyMedia>
+          <Sapling />
         </EmptyMedia>
         <EmptyTitle>No chats yet</EmptyTitle>
         <EmptyDescription>

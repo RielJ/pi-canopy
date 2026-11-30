@@ -1,7 +1,8 @@
+import { Sapling } from "@/lib/icons/sapling";
 import type { NextRow } from "@pi-canopy/shared/api/views";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CheckCheckIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
+import { ChevronRightIcon, PlayIcon } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -154,8 +155,8 @@ function NothingNeedsYou() {
   return (
     <Empty className="border">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <CheckCheckIcon />
+        <EmptyMedia>
+          <Sapling />
         </EmptyMedia>
         <EmptyTitle>Nothing needs you.</EmptyTitle>
         <EmptyDescription>

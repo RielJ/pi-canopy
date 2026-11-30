@@ -1,3 +1,4 @@
+import { Sapling } from "@/lib/icons/sapling";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { GroupHeader } from "@/components/ui/group-header";
@@ -14,7 +15,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { useNavigate } from "@tanstack/react-router";
-import { ListTodoIcon, SearchXIcon } from "lucide-react";
+import { SearchXIcon } from "lucide-react";
 import { useMemo } from "react";
 import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
@@ -251,8 +252,8 @@ function NoTasksYet({
   return (
     <Empty className="rounded-xl border py-12">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ListTodoIcon />
+        <EmptyMedia>
+          <Sapling />
         </EmptyMedia>
         <EmptyTitle>No tasks yet</EmptyTitle>
         <EmptyDescription>

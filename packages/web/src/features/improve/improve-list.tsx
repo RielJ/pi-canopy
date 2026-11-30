@@ -1,3 +1,4 @@
+import { Sapling } from "@/lib/icons/sapling";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api/errors";
-import { PencilLineIcon, WrenchIcon } from "lucide-react";
+import { PencilLineIcon } from "lucide-react";
 import { DriverRow } from "./driver-row";
 import { useImproveThreads } from "./queries";
 
@@ -48,8 +49,8 @@ export function ImproveList({
     return (
       <Empty className="border">
         <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <WrenchIcon />
+          <EmptyMedia>
+            <Sapling />
           </EmptyMedia>
           {/* W13.3's text, split into the title and its description. */}
           <EmptyTitle>Nothing to improve yet.</EmptyTitle>

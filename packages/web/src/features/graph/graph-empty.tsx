@@ -1,4 +1,5 @@
-import { NetworkIcon, PlusIcon, SearchXIcon, UnlinkIcon } from "lucide-react";
+import { Sapling } from "@/lib/icons/sapling";
+import { PlusIcon, SearchXIcon, UnlinkIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -13,8 +14,8 @@ export function NoThreadsYet({ onCreateRoot }: { onCreateRoot?: () => void }) {
   return (
     <Empty className="min-h-0 flex-1">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <NetworkIcon />
+        <EmptyMedia>
+          <Sapling />
         </EmptyMedia>
         <EmptyTitle>No threads yet</EmptyTitle>
         <EmptyDescription>Start a root; the threads you fork from it appear here.</EmptyDescription>
