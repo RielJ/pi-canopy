@@ -1,19 +1,27 @@
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
-import { DEMO_ROOT_ID, toDemoData } from "./demo-data";
-import { sampleData } from "./fixtures";
-import { POLYGLOT_ROOT_ID, polyglotRoot } from "./polyglot-mock";
-import { STATUS_GALLERY_ROOT_ID } from "./status-gallery";
+import {
+  DEMO_DRIVER_ID,
+  DEMO_PLAN_ID,
+  DEMO_PROJECT_ID,
+  DEMO_ROOT_ID,
+  DEMO_THREAD_IDS,
+  kakemonoDemo,
+} from "./demo-data";
+import { createMockApi } from "./handlers";
+import { launchPlan } from "./plans-mock";
 
 const NOW = 1_800_000_000_000;
 
-function demo() {
-  const data = sampleData(NOW);
-  const polyglot = polyglotRoot(NOW);
-  data.roots.push(polyglot.root);
-  data.threads.push(...polyglot.threads);
-  Object.assign(data.threadViews, polyglot.threadViews);
-  return toDemoData(data, NOW);
+function launchedDemo() {
+  const options = kakemonoDemo(NOW);
+  const mock = createMockApi({ signedIn: true, ...options });
+  const plan = mock.state.threadPlans[DEMO_DRIVER_ID]?.find(
+    (candidate) => candidate.id === DEMO_PLAN_ID,
+  );
+  if (plan === undefined) throw new Error("demo plan missing");
+  options.scenario?.afterPlanLaunch?.(launchPlan(plan), mock.state);
+  return { options, mock };
 }
 
 function depth(threads: readonly ChatListItem[], id: string): number {
@@ -21,64 +29,96 @@ function depth(threads: readonly ChatListItem[], id: string): number {
   return parent === null ? 0 : 1 + depth(threads, parent);
 }
 
-describe("toDemoData", () => {
-  it("drops the dev-only roots and puts the demo tree first", () => {
-    const data = demo();
-    const rootIds = data.roots.map((root) => root.id);
-    expect(rootIds[0]).toBe(DEMO_ROOT_ID);
-    expect(rootIds).not.toContain(STATUS_GALLERY_ROOT_ID);
-    expect(rootIds).not.toContain(POLYGLOT_ROOT_ID);
-    expect(data.threads.some((thread) => !rootIds.includes(thread.rootId))).toBe(false);
+function isAncestor(threads: readonly ChatListItem[], ancestor: string, id: string): boolean {
+  const parent = threads.find((thread) => thread.id === id)?.parentId ?? null;
+  return parent !== null && (parent === ancestor || isAncestor(threads, ancestor, parent));
+}
+
+describe("kakemonoDemo", () => {
+  it("opens on one Kakemono Grow plan with existing history and Seeds", () => {
+    const demo = kakemonoDemo(NOW);
+    expect(demo.projects).toEqual([
+      expect.objectContaining({ id: DEMO_PROJECT_ID, name: "Kakemono", baseBranch: "main" }),
+    ]);
+    expect(demo.threadPlans?.[DEMO_DRIVER_ID]).toEqual([
+      expect.objectContaining({ id: DEMO_PLAN_ID, state: "pending" }),
+    ]);
+    expect(demo.roots?.filter((root) => root.system === undefined)).toHaveLength(2);
+    expect(demo.tasks?.map((task) => task.title)).toEqual(
+      expect.arrayContaining([
+        "Add structured logging for source health changes",
+        "Pause wallpaper rotation on one display",
+      ]),
+    );
   });
 
-  it("builds a tree deeper than it is wide", () => {
-    const tree = demo().threads.filter((thread) => thread.rootId === DEMO_ROOT_ID);
+  it("launches one active feature tree that is deeper than it is wide", () => {
+    const { mock } = launchedDemo();
+    const featureRoots = mock.state.roots.filter((root) => root.system === undefined);
+    const active = featureRoots.filter((root) => root.id === DEMO_ROOT_ID);
+    expect(active).toHaveLength(1);
+    expect(featureRoots.filter((root) => root.id !== DEMO_ROOT_ID)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ statusCounts: { merged: 1 } }),
+        expect.objectContaining({ statusCounts: { merged: 1 } }),
+      ]),
+    );
+
+    const tree = mock.state.threads.filter((thread) => thread.rootId === DEMO_ROOT_ID);
     const maxDepth = Math.max(...tree.map((thread) => depth(tree, thread.id)));
     const maxChildren = Math.max(
       ...tree.map((node) => tree.filter((thread) => thread.parentId === node.id).length),
     );
-    expect(maxDepth).toBeGreaterThanOrEqual(4);
-    expect(maxChildren).toBeLessThanOrEqual(3);
+    expect(maxDepth).toBe(5);
+    expect(maxChildren).toBe(2);
+    expect(tree.every((thread) => thread.mode === "build")).toBe(true);
   });
 
-  it("gives every thread a transcript", () => {
-    const data = demo();
-    const missing = data.threads.filter((thread) => data.threadViews[thread.id] === undefined);
-    expect(missing.map((thread) => thread.id)).toEqual([]);
-  });
-
-  it("puts each waiter under the node it waits on", () => {
-    const { threads } = demo();
-    const byId = new Map(threads.map((thread) => [thread.id, thread]));
-    const isAncestor = (ancestor: string, id: string): boolean => {
-      const parent = byId.get(id)?.parentId ?? null;
-      return parent !== null && (parent === ancestor || isAncestor(ancestor, parent));
-    };
-    // A dependency on a settled node (t-theme is Done) no longer blocks, so only open ones count.
-    const open = threads.flatMap((thread) =>
+  it("puts every open dependency beneath the node it waits on", () => {
+    const { mock } = launchedDemo();
+    const tree = mock.state.threads.filter((thread) => thread.rootId === DEMO_ROOT_ID);
+    const openDependencies = tree.flatMap((thread) =>
       thread.dependsOn
-        .filter((dep) => byId.get(dep)?.status.kind !== "done")
-        .map((dep) => [dep, thread.id] as const),
+        .filter((dependency) =>
+          tree.some((candidate) => candidate.id === dependency && candidate.status.kind !== "done"),
+        )
+        .map((dependency) => [dependency, thread.id] as const),
     );
-    expect(open.filter(([dep, id]) => !isAncestor(dep, id))).toEqual([]);
+    expect(
+      openDependencies.filter(([dependency, threadId]) =>
+        isAncestor(tree, dependency, threadId) ? false : true,
+      ),
+    ).toEqual([]);
   });
 
-  it("keeps fork groups in line with each thread's parent", () => {
-    const { threads, forkGroups } = demo();
-    for (const group of forkGroups) {
-      for (const id of group.branchIds) {
-        expect(threads.find((thread) => thread.id === id)?.parentId).toBe(group.parentId);
-      }
-    }
+  it("shows an option-based mock question and node-to-node messages", () => {
+    const { mock } = launchedDemo();
+    const display = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.display]);
+    const adapters = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.adapters]);
+    expect(display).toContain("ask_user_question");
+    expect(display).toContain("Independent per display");
+    expect(display).toContain("Source health layer");
+    expect(adapters).toContain("canopy.node_message");
+    expect(adapters).toContain("Lock the source contract");
   });
 
-  it("shows tree nodes as Build nodes", () => {
-    const { threads } = demo();
-    const parents = new Set(threads.map((thread) => thread.parentId));
-    const discussInTree = threads.filter(
-      (thread) => thread.mode === "discuss" && (thread.parentId !== null || parents.has(thread.id)),
+  it("records the mock answer, advances the waiter, and sends its contract to that node", () => {
+    const { options, mock } = launchedDemo();
+    expect(options.scenario?.replyText?.(DEMO_THREAD_IDS.display)).toContain(
+      "sent that contract to the scheduler node",
     );
-    expect(discussInTree.map((thread) => thread.id)).toEqual([]);
-    expect(threads.some((thread) => thread.status.kind === "discussing")).toBe(false);
+
+    options.scenario?.afterReply?.(DEMO_THREAD_IDS.display, mock.state);
+
+    expect(
+      mock.state.threads.find((thread) => thread.id === DEMO_THREAD_IDS.display)?.status,
+    ).toEqual({ kind: "done" });
+    expect(
+      mock.state.threads.find((thread) => thread.id === DEMO_THREAD_IDS.scheduler)?.status,
+    ).toEqual({ kind: "building" });
+    const scheduler = JSON.stringify(mock.state.threadViews[DEMO_THREAD_IDS.scheduler]);
+    expect(scheduler).toContain("canopy.node_message");
+    expect(scheduler).toContain("Route wallpapers per display");
+    expect(scheduler).toContain("independent per-display queues");
   });
 });

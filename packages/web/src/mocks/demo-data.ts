@@ -1,412 +1,702 @@
-import type { ChatListItem, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ChatListItem, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
+import type { ProjectView } from "@pi-canopy/shared/projects/project";
+import type { Task } from "@pi-canopy/shared/tasks/task";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
-import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { MockForkGroup } from "./fork-mock";
-import { POLYGLOT_ROOT_ID } from "./polyglot-mock";
-import { STATUS_GALLERY_ROOT_ID } from "./status-gallery";
+import type { MockApi, MockApiOptions, MockScenario } from "./handlers";
+import {
+  improveMockState,
+  improveRootIdFor,
+  improveRootSummary,
+  improveThread,
+} from "./improve-mock";
+import { pendingPlan, planBranch } from "./plans-mock";
 import {
   assistantEntry,
   assistantMessage,
+  nodeMessageEntry,
   threadView,
   toolResultEntry,
   userEntry,
 } from "./thread-fixtures";
 
-const MINUTE = 60_000;
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const REPO = {
+  path: "/Users/rielj/personal/projects/kakemono",
+  baseBranch: "main",
+  baseSha: "4f9a8c2",
+} as const;
 
-/** The parts of the mock data the demo rewrites; `sampleData` returns a superset. */
-interface DemoMockData {
-  roots: RootSummary[];
-  threads: ChatListItem[];
-  threadViews: Record<string, unknown>;
-  forkGroups: MockForkGroup[];
+export const DEMO_PROJECT_ID = "p-kakemono";
+export const DEMO_DRIVER_ID = "kakemono-grow-driver";
+export const DEMO_ROOT_ID = "kakemono-source-reliability";
+export const DEMO_PLAN_ID = "kakemono-source-plan";
+export const DEMO_ENTRY_PATH = `/p/${DEMO_PROJECT_ID}/improve/t/${DEMO_DRIVER_ID}`;
+
+const branchId = (key: string) => `${DEMO_PLAN_ID}-${key}`;
+
+export const DEMO_THREAD_IDS = {
+  contract: branchId("contract"),
+  adapters: branchId("adapters"),
+  display: branchId("display"),
+  scheduler: branchId("scheduler"),
+  fallback: branchId("fallback"),
+  menu: branchId("menu"),
+} as const;
+
+const PLAN_CALL_ID = "kakemono-plan-call";
+const ASK_CALL_ID = "kakemono-display-question";
+
+const DISPLAY_QUESTIONS = [
+  {
+    question: "How should wallpaper rotation behave with multiple displays?",
+    header: "Rotation",
+    options: [
+      {
+        label: "Independent per display",
+        description: "Each display keeps its own source queue and refresh timer.",
+      },
+      {
+        label: "One shared wallpaper",
+        description: "Every display advances to the same image together.",
+      },
+      {
+        label: "Keep current behavior",
+        description: "Preserve the existing primary-display-led rotation.",
+      },
+    ],
+    multiSelect: false,
+  },
+  {
+    question: "Where should source fallback policy live?",
+    header: "Fallback",
+    options: [
+      {
+        label: "Source health layer",
+        description: "One policy handles retries and fallback for every adapter.",
+      },
+      {
+        label: "Inside each adapter",
+        description: "Each source decides its own retry and fallback behavior.",
+      },
+    ],
+    multiSelect: false,
+  },
+] as const;
+
+function project(now: number): ProjectView {
+  return {
+    id: DEMO_PROJECT_ID,
+    path: REPO.path,
+    name: "Kakemono",
+    baseBranch: REPO.baseBranch,
+    createdAt: now - 90 * DAY,
+    lastUsedAt: now,
+    branch: REPO.baseBranch,
+    shortSha: REPO.baseSha,
+    needsYou: 0,
+    pathMissing: false,
+  };
 }
 
-/** The demo's feature tree: `/r/e2a9f04b`, "Pair a phone with a QR code". */
-export const DEMO_ROOT_ID = "e2a9f04b";
-
-/** Dev-only roots the public demo leaves out: the status gallery and the syntax-highlight sample. */
-const DEV_ROOT_IDS: ReadonlySet<string> = new Set([STATUS_GALLERY_ROOT_ID, POLYGLOT_ROOT_ID]);
-
-/** The model the demo's replies name. */
-const MODEL = "claude-opus-4-5";
-
-/** A reply that is one text block. */
-function say(id: number, text: string) {
-  return assistantEntry(id, assistantMessage({ content: [{ type: "text", text }], model: MODEL }));
-}
-
-/** A reply that calls one tool, then the tool's result. */
-function tool(
-  id: number,
-  {
-    text,
-    name,
-    args,
-    result,
-  }: { text: string; name: string; args: Record<string, unknown>; result: string },
-) {
-  const callId = `call-${id}`;
-  return [
-    assistantEntry(
-      id,
-      assistantMessage({
-        content: [
-          { type: "text", text },
-          { type: "toolCall", id: callId, name, arguments: args },
-        ],
-        stopReason: "toolUse",
-        model: MODEL,
-      }),
-    ),
-    toolResultEntry(id + 1, { toolCallId: callId, toolName: name, text: result }),
-  ];
-}
-
-interface NodeSpec {
-  id: string;
-  parentId: string | null;
-  title: string;
-  status: ThreadStatus;
-  minutesAgo: number;
-  entries: readonly unknown[];
-  lifecycle?: ChatListItem["lifecycle"];
-  brief?: string;
-  completion?: ChatListItem["completion"];
-}
-
-const SCAN_QUESTION =
-  "After the scan, should the phone stay signed in for 30 days, or until you revoke it in Settings?";
-
-/**
- * Twelve nodes, five levels, at most three children each. A node that waits on another sits under
- * it, so the tree reads top to bottom: HEAD → sub-heads → build nodes.
- */
-const NODES: readonly NodeSpec[] = [
-  {
-    id: DEMO_ROOT_ID,
-    parentId: null,
-    title: "Pair a phone with a QR code",
-    status: { kind: "waiting", settled: 0, total: 2 },
-    minutesAgo: 1,
-    entries: [
-      userEntry(
-        1,
-        "Let me pair my phone with the desktop app: scan a QR code, get a session, no password.",
-      ),
-      say(
-        2,
-        "I split this into two sub-trees.\n\n- **Pairing protocol** owns the one-time token, the single-use redeem check and the device list.\n- **Pair dialog** owns the QR code, the scan flow on the phone and a journey test.\n\nThe device list needs the protocol, so it sits under it. Each sub-head reports back when its tree settles.",
-      ),
-    ],
-  },
-  {
-    id: "7b3c1e90",
-    parentId: DEMO_ROOT_ID,
-    title: "Pairing protocol",
-    status: { kind: "waiting", settled: 2, total: 3 },
-    minutesAgo: 2,
-    entries: [
-      userEntry(
-        1,
-        "Own the pairing protocol: a one-time token the QR code carries, redeemed once for a session cookie.",
-      ),
-      say(
-        2,
-        "Three build nodes: the token endpoint (with expiry as its own child), the single-use check on redeem, and the device list in Settings. The first two are merged; the device list is building.",
-      ),
-    ],
-  },
-  {
-    id: "1a6d8f23",
-    parentId: "7b3c1e90",
-    title: "One-time token endpoint",
-    status: { kind: "merged" },
-    minutesAgo: 48,
-    entries: [
-      userEntry(1, "Add POST /api/pair/token. It returns a random token the QR code carries."),
-      ...tool(2, {
-        text: "Adding the route and its test.",
-        name: "bash",
-        args: { command: "pnpm vitest run pair-token" },
-        result:
-          " ✓ pair-token.test.ts (4 tests) 38ms\n\n Test Files  1 passed (1)\n      Tests  4 passed (4)",
-      }),
-      say(4, "The endpoint returns a 32-byte token. Tests pass; merged into the feature branch."),
-    ],
-  },
-  {
-    id: "0c9e4b17",
-    parentId: "1a6d8f23",
-    title: "Expire tokens after 5 minutes",
-    status: { kind: "merged" },
-    minutesAgo: 41,
-    entries: [
-      userEntry(1, "A token older than 5 minutes must not redeem."),
-      say(2, "Tokens store their issue time; redeem rejects any older than 5 minutes. Merged."),
-    ],
-  },
-  {
-    id: "5f2a7d06",
-    parentId: "7b3c1e90",
-    title: "Single-use check on redeem",
-    status: { kind: "done" },
-    lifecycle: "completed",
-    minutesAgo: 35,
-    entries: [
-      userEntry(1, "A token redeems once. A second redeem gets 410 Gone."),
-      say(2, "Redeem deletes the token in the same transaction that creates the session. Done."),
-    ],
-  },
-  {
-    id: "c4e81b5a",
-    parentId: "7b3c1e90",
-    title: "Device list in Settings",
-    status: { kind: "building" },
-    minutesAgo: 2,
-    entries: [
-      userEntry(1, "List paired devices in Settings → Devices: name, paired date, last seen."),
-      ...tool(2, {
-        text: "Reading the settings page first.",
-        name: "read",
-        args: { path: "packages/web/src/features/settings/settings-page.tsx" },
-        result:
-          'export function SettingsPage() {\n  return (\n    <SettingsSection title="Account">…</SettingsSection>\n  );\n}',
-      }),
-      say(4, "Adding a Devices section under Account, fed by GET /api/devices."),
-    ],
-  },
-  {
-    id: "98d0f3c2",
-    parentId: "c4e81b5a",
-    title: "Revoke a device",
-    status: { kind: "queued", position: 1 },
-    minutesAgo: 3,
-    entries: [userEntry(1, "Add a Revoke button to each device row. Revoking ends its session.")],
-  },
-  {
-    id: "3e7a2c4d",
-    parentId: "98d0f3c2",
-    title: "Close the revoked phone's socket",
-    status: { kind: "behind_dep" },
-    lifecycle: "draft",
-    minutesAgo: 3,
-    brief:
-      "Goal: a revoked phone drops its live connection at once.\nContext: sessions map to sockets in sync/hub.ts.\nConstraints: no polling.",
-    entries: [],
-  },
-  {
-    id: "a81f5c39",
-    parentId: DEMO_ROOT_ID,
-    title: "Pair dialog",
-    status: { kind: "waiting", settled: 1, total: 3 },
-    minutesAgo: 1,
-    entries: [
-      userEntry(
-        1,
-        "Own the pair dialog: show the QR code on desktop and finish pairing on the phone.",
-      ),
-      say(
-        2,
-        "Three build nodes: render the QR code, the scan flow on the phone, and a journey test that runs once both land.",
-      ),
-    ],
-  },
-  {
-    id: "6b0e9a14",
-    parentId: "a81f5c39",
-    title: "Render the QR code",
-    status: { kind: "done" },
-    lifecycle: "completed",
-    minutesAgo: 22,
-    entries: [
-      userEntry(1, "Show the pairing URL as a QR code in a dialog, with a copy-link fallback."),
-      say(
-        2,
-        "The dialog renders the code with `qrcode` and refreshes it before the token expires. Done.",
-      ),
-    ],
-  },
-  {
-    id: "f6c32d88",
-    parentId: "a81f5c39",
-    title: "Scan flow on the phone",
-    status: { kind: "needs_you", cause: "ask_user" },
-    minutesAgo: 1,
-    entries: [
-      userEntry(1, "Open the pairing URL on the phone, redeem the token, land signed in."),
-      assistantEntry(
-        2,
-        assistantMessage({
-          content: [
-            { type: "text", text: "The redeem works. One decision before I set the cookie." },
-            {
-              type: "toolCall",
-              id: "ask-session-length",
-              name: "ask_user",
-              arguments: { question: SCAN_QUESTION },
-            },
-          ],
-          stopReason: "toolUse",
-          model: MODEL,
-        }),
-      ),
-      toolResultEntry(3, {
-        toolCallId: "ask-session-length",
-        toolName: "ask_user",
-        text: "The user sees your question. Stop here and do not answer it yourself; their reply arrives as the next message.",
-        details: { question: SCAN_QUESTION },
-      }),
-    ],
-  },
-  {
-    id: "2d5b8e71",
-    parentId: "f6c32d88",
-    title: "Camera permission fallback",
-    status: { kind: "checking" },
-    minutesAgo: 4,
-    entries: [
-      userEntry(1, "If the camera is blocked, let the user type the 6-character code instead."),
-      ...tool(2, {
-        text: "Running the checks.",
-        name: "bash",
-        args: { command: "pnpm vitest run pair-code-input" },
-        result: " ✓ pair-code-input.test.tsx (3 tests) 61ms",
-      }),
-    ],
-  },
-  {
-    id: "4c1f7a3b",
-    parentId: "a81f5c39",
-    title: "Pair-dialog journey test",
-    status: { kind: "waiting_on_sibling" },
-    lifecycle: "draft",
-    minutesAgo: 5,
-    brief:
-      "Goal: a browser journey that pairs a phone end to end.\nContext: runs after the QR code and scan flow land.\nConstraints: use the existing journey.sh harness.",
-    entries: [],
-  },
-];
-
-/** The demo tree's root, threads, transcripts and fork groups. */
-export function demoTree(now: number): DemoMockData {
-  const childrenOf = (id: string) => NODES.filter((node) => node.parentId === id);
-  const threads = NODES.map((node): ChatListItem => ({
-    id: node.id,
+function featureNode(
+  fields: Pick<ChatListItem, "id" | "parentId" | "title" | "status"> & Partial<ChatListItem>,
+): ChatListItem {
+  return {
     rootId: DEMO_ROOT_ID,
-    parentId: node.parentId,
-    kind: node.parentId === null ? "head" : "fork",
-    title: node.title,
+    kind: fields.parentId === null ? "head" : "side_quest",
     mode: "build",
-    lifecycle: node.lifecycle ?? "active",
+    lifecycle: "active",
     archived: false,
-    messageCount: node.entries.length,
-    status: node.status,
-    ...(node.completion === undefined ? {} : { completion: node.completion }),
-    ...(node.brief === undefined ? {} : { brief: node.brief }),
+    messageCount: 2,
     dependsOn: [],
     pulledFrom: [],
     settings: defaultRunSettingsView(),
-    lastActivityAt: now - node.minutesAgo * MINUTE,
-  }));
-  const threadViews = Object.fromEntries(
-    NODES.map((node) => [node.id, threadView({ entries: [...node.entries] })]),
-  );
-  const forkGroups = NODES.flatMap((node): MockForkGroup[] => {
-    const children = childrenOf(node.id);
-    if (children.length === 0) return [];
-    return [
-      {
-        id: `g-${node.id}`,
-        parentId: node.id,
-        anchorEntryId: String(node.entries.length),
-        state: "open",
-        branchIds: children.map((child) => child.id),
-      },
-    ];
-  });
-  const statusCounts: RootSummary["statusCounts"] = {};
-  for (const { status } of threads)
-    statusCounts[status.kind] = (statusCounts[status.kind] ?? 0) + 1;
+    lastActivityAt: Date.now(),
+    ...fields,
+  };
+}
+
+function featureTree(now: number) {
+  const threads: ChatListItem[] = [
+    featureNode({
+      id: DEMO_ROOT_ID,
+      parentId: null,
+      title: "Harden Kakemono source rotation",
+      status: { kind: "waiting", settled: 2, total: 6 },
+      messageCount: 3,
+      lastActivityAt: now,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.contract,
+      parentId: DEMO_ROOT_ID,
+      title: "Lock the source contract",
+      status: { kind: "done" },
+      lifecycle: "completed",
+      messageCount: 4,
+      lastActivityAt: now - 7 * 60_000,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.adapters,
+      parentId: DEMO_THREAD_IDS.contract,
+      title: "Unify source adapters",
+      status: { kind: "done" },
+      lifecycle: "completed",
+      dependsOn: [DEMO_THREAD_IDS.contract],
+      messageCount: 5,
+      lastActivityAt: now - 5 * 60_000,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.display,
+      parentId: DEMO_THREAD_IDS.adapters,
+      title: "Route wallpapers per display",
+      status: { kind: "needs_you", cause: "ask_user" },
+      dependsOn: [DEMO_THREAD_IDS.adapters],
+      messageCount: 4,
+      lastActivityAt: now - 2 * 60_000,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.scheduler,
+      parentId: DEMO_THREAD_IDS.display,
+      title: "Move refresh ownership into the scheduler",
+      status: { kind: "waiting_on_sibling" },
+      lifecycle: "draft",
+      dependsOn: [DEMO_THREAD_IDS.display],
+      messageCount: 2,
+      lastActivityAt: now - 90_000,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.fallback,
+      parentId: DEMO_THREAD_IDS.scheduler,
+      title: "Exercise retries and source fallback",
+      status: { kind: "waiting_on_sibling" },
+      lifecycle: "draft",
+      dependsOn: [DEMO_THREAD_IDS.scheduler],
+      messageCount: 1,
+      lastActivityAt: now - 60_000,
+    }),
+    featureNode({
+      id: DEMO_THREAD_IDS.menu,
+      parentId: DEMO_THREAD_IDS.adapters,
+      title: "Clarify source health in the menu",
+      status: { kind: "checking" },
+      dependsOn: [DEMO_THREAD_IDS.adapters],
+      messageCount: 3,
+      lastActivityAt: now - 30_000,
+    }),
+  ];
+
   const root: RootSummary = {
     id: DEMO_ROOT_ID,
-    title: "Pair a phone with a QR code",
-    repo: { path: "/Users/dev/code/pi-canopy", baseBranch: "main", baseSha: "8c41e2f" },
-    baseShortSha: "8c41e2f",
-    createdAt: now - 60 * MINUTE,
-    lastActivityAt: now - MINUTE,
+    title: "Harden Kakemono source rotation",
+    projectId: DEMO_PROJECT_ID,
+    repo: REPO,
+    baseShortSha: REPO.baseSha,
+    createdAt: now - 8 * 60_000,
+    lastActivityAt: now,
     threadCount: threads.length,
-    statusCounts,
-  };
-  return { roots: [root], threads, threadViews, forkGroups };
-}
-
-/**
- * Turns the dev mock data into the public demo's (`just demo-build`): drops the dev-only roots,
- * adds the demo tree first, moves the web shell's waiters under the router they wait on, and makes
- * tree nodes Build nodes, since Discuss is only for plain chats now.
- */
-export function toDemoData<T extends DemoMockData>(data: T, now: number): T {
-  const keep = (rootId: string) => !DEV_ROOT_IDS.has(rootId);
-  const tree = demoTree(now);
-  const threads = [
-    ...tree.threads,
-    ...data.threads.filter((thread) => keep(thread.rootId)).map(underRouter),
-  ];
-  const parents = new Set(threads.map((thread) => thread.parentId));
-  return {
-    ...data,
-    roots: [
-      ...tree.roots,
-      ...data.roots
-        .filter((root) => keep(root.id))
-        .map((root) => ({
-          ...root,
-          statusCounts: renameDiscussing(root.statusCounts),
-        })),
-    ],
-    threads: threads.map((thread) =>
-      thread.mode === "discuss" && (thread.parentId !== null || parents.has(thread.id))
-        ? {
-            ...thread,
-            mode: "build",
-            status: thread.status.kind === "discussing" ? { kind: "building" } : thread.status,
-          }
-        : thread,
-    ),
-    threadViews: {
-      ...Object.fromEntries(
-        Object.entries(data.threadViews).filter(([id]) => !DEV_ROOT_IDS.has(id)),
-      ),
-      ...tree.threadViews,
+    statusCounts: {
+      waiting: 1,
+      done: 2,
+      needs_you: 1,
+      waiting_on_sibling: 2,
+      checking: 1,
     },
-    forkGroups: [
-      ...tree.forkGroups,
-      ...data.forkGroups.filter((group) => keep(group.parentId)).map(regroupUnderRouter),
+  };
+
+  const threadViews: Record<string, unknown> = {
+    [DEMO_ROOT_ID]: threadView({
+      entries: [
+        userEntry(1, "Coordinate the source reliability work and keep the branches narrow."),
+        assistantEntry(
+          2,
+          assistantMessage({
+            content: [
+              {
+                type: "text",
+                text: "Two contracts are settled. One branch needs your decision before the scheduler and fallback tests can continue.",
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+    [DEMO_THREAD_IDS.contract]: threadView({
+      entries: [
+        userEntry(1, "Define one source result and health contract for every wallpaper provider."),
+        assistantEntry(
+          2,
+          assistantMessage({
+            content: [
+              {
+                type: "text",
+                text: "Done. Sources now return a common image result and typed health state. I sent the contract to the adapter node.",
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+    [DEMO_THREAD_IDS.adapters]: threadView({
+      entries: [
+        userEntry(1, "Move Unsplash, APOD, and local folders behind the common source contract."),
+        nodeMessageEntry(2, {
+          fromThreadId: DEMO_THREAD_IDS.contract,
+          title: "Lock the source contract",
+          summary:
+            "Use SourceResult for images and SourceHealth for retry state. Keep provider-specific errors inside adapters.",
+        }),
+        assistantEntry(
+          3,
+          assistantMessage({
+            content: [
+              {
+                type: "text",
+                text: "Adapters now share the contract. I sent display ownership constraints to the routing node.",
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+    [DEMO_THREAD_IDS.display]: threadView({
+      entries: [
+        userEntry(1, "Make rotation correct when Kakemono spans more than one display."),
+        nodeMessageEntry(2, {
+          fromThreadId: DEMO_THREAD_IDS.adapters,
+          title: "Unify source adapters",
+          summary:
+            "Adapters are stateless now. The routing layer must own display queues and tell the scheduler which queue advanced.",
+        }),
+        assistantEntry(
+          3,
+          assistantMessage({
+            stopReason: "toolUse",
+            content: [
+              {
+                type: "text",
+                text: "The adapter contract is clear. Two product choices determine the routing shape.",
+              },
+              {
+                type: "toolCall",
+                id: ASK_CALL_ID,
+                name: "ask_user_question",
+                arguments: { questions: DISPLAY_QUESTIONS },
+              },
+            ],
+          }),
+        ),
+        toolResultEntry(4, {
+          toolCallId: ASK_CALL_ID,
+          toolName: "ask_user_question",
+          text: "The user sees your question. Stop here and do not answer it yourself.",
+          details: { questions: DISPLAY_QUESTIONS },
+        }),
+      ],
+    }),
+    [DEMO_THREAD_IDS.scheduler]: schedulerView(false),
+    [DEMO_THREAD_IDS.fallback]: threadView({
+      entries: [
+        userEntry(1, "Cover source timeouts, retries, and fallback without network calls."),
+        assistantEntry(
+          2,
+          assistantMessage({
+            content: [
+              {
+                type: "text",
+                text: "Waiting for the scheduler contract. Fixtures are ready; all tests stay local and deterministic.",
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+    [DEMO_THREAD_IDS.menu]: threadView({
+      entries: [
+        userEntry(1, "Show source health and the next refresh in the menu without adding clutter."),
+        assistantEntry(
+          2,
+          assistantMessage({
+            content: [
+              {
+                type: "text",
+                text: "Labels are implemented. Running the focused UI checks now.",
+              },
+            ],
+          }),
+        ),
+      ],
+    }),
+  };
+
+  const parents = new Map<string, string[]>();
+  threads.forEach((thread) => {
+    if (thread.parentId === null) return;
+    parents.set(thread.parentId, [...(parents.get(thread.parentId) ?? []), thread.id]);
+  });
+  const forkGroups: MockForkGroup[] = [...parents].map(([parentId, branchIds]) => ({
+    id: `demo-group-${parentId}`,
+    parentId,
+    anchorEntryId: "2",
+    state: "open",
+    branchIds,
+  }));
+
+  return { root, threads, threadViews, forkGroups };
+}
+
+function schedulerView(answered: boolean) {
+  return threadView({
+    entries: [
+      userEntry(1, "Move timer ownership out of views and into one refresh scheduler."),
+      ...(answered
+        ? [
+            nodeMessageEntry(2, {
+              fromThreadId: DEMO_THREAD_IDS.display,
+              title: "Route wallpapers per display",
+              summary:
+                "Use independent per-display queues. SourceHealth owns fallback; the scheduler only advances healthy queues.",
+            }),
+            assistantEntry(
+              3,
+              assistantMessage({
+                content: [
+                  {
+                    type: "text",
+                    text: "Contract received from the display node. Scheduler work is running with one timer per display.",
+                  },
+                ],
+              }),
+            ),
+          ]
+        : [
+            assistantEntry(
+              2,
+              assistantMessage({
+                content: [
+                  {
+                    type: "text",
+                    text: "Waiting for the display node to choose queue and fallback ownership.",
+                  },
+                ],
+              }),
+            ),
+          ]),
     ],
+  });
+}
+
+function demoPlan(): PlanView {
+  return pendingPlan({
+    id: DEMO_PLAN_ID,
+    threadId: DEMO_DRIVER_ID,
+    toolCallId: PLAN_CALL_ID,
+    branches: [
+      planBranch({
+        key: "contract",
+        title: "Lock the source contract",
+        brief: "Define shared image results, health states, and adapter errors.",
+        owns: ["Kakemono/Models/SourceResult.swift", "Kakemono/Models/SourceHealth.swift"],
+        tags: ["core"],
+      }),
+      planBranch({
+        key: "adapters",
+        title: "Unify source adapters",
+        brief: "Move each provider behind the shared contract.",
+        parent: { kind: "branch", key: "contract" },
+        dependsOn: [{ kind: "branch", key: "contract" }],
+        owns: ["Kakemono/Sources"],
+        tags: ["sources"],
+      }),
+      planBranch({
+        key: "display",
+        title: "Route wallpapers per display",
+        brief: "Make queue ownership explicit for multi-display rotation.",
+        parent: { kind: "branch", key: "adapters" },
+        dependsOn: [{ kind: "branch", key: "adapters" }],
+        owns: ["Kakemono/Wallpaper/DisplayRouter.swift"],
+        tags: ["display"],
+      }),
+      planBranch({
+        key: "scheduler",
+        title: "Move refresh ownership into the scheduler",
+        brief: "Use the display decision to run one deterministic refresh loop.",
+        parent: { kind: "branch", key: "display" },
+        dependsOn: [{ kind: "branch", key: "display" }],
+        owns: ["Kakemono/Wallpaper/RefreshScheduler.swift"],
+        tags: ["scheduler"],
+      }),
+      planBranch({
+        key: "fallback",
+        title: "Exercise retries and source fallback",
+        brief: "Cover timeouts, retries, and fallback with local fixtures only.",
+        parent: { kind: "branch", key: "scheduler" },
+        dependsOn: [{ kind: "branch", key: "scheduler" }],
+        owns: ["KakemonoTests/SourceFallbackTests.swift"],
+        tags: ["tests"],
+      }),
+      planBranch({
+        key: "menu",
+        title: "Clarify source health in the menu",
+        brief: "Show health and next refresh without adding visual noise.",
+        parent: { kind: "branch", key: "adapters" },
+        dependsOn: [{ kind: "branch", key: "adapters" }],
+        owns: ["Kakemono/Menu"],
+        tags: ["ui"],
+      }),
+    ],
+  });
+}
+
+function driverTranscript(plan: PlanView) {
+  return threadView({
+    entries: [
+      userEntry(
+        1,
+        "Improve Kakemono's wallpaper source pipeline. Rotation should stay reliable across displays and recover cleanly when a source fails.",
+      ),
+      assistantEntry(
+        2,
+        assistantMessage({
+          stopReason: "toolUse",
+          content: [
+            {
+              type: "text",
+              text: "I mapped the source, display, and refresh boundaries. This tree keeps ownership narrow and puts every waiter beneath the node it needs.",
+            },
+            {
+              type: "toolCall",
+              id: plan.toolCallId,
+              name: PROPOSE_THREADS_TOOL_NAME,
+              arguments: { branches: plan.branches },
+            },
+          ],
+        }),
+      ),
+      toolResultEntry(3, {
+        toolCallId: plan.toolCallId,
+        toolName: PROPOSE_THREADS_TOOL_NAME,
+        text: "Plan proposed. The user reviews it before any thread starts.",
+      }),
+    ],
+  });
+}
+
+function historicalRoot(
+  now: number,
+  id: string,
+  title: string,
+  age: number,
+): { root: RootSummary; thread: ChatListItem; view: unknown } {
+  const root: RootSummary = {
+    id,
+    title,
+    projectId: DEMO_PROJECT_ID,
+    repo: REPO,
+    baseShortSha: REPO.baseSha,
+    createdAt: now - age,
+    lastActivityAt: now - age + HOUR,
+    threadCount: 1,
+    statusCounts: { merged: 1 },
+  };
+  return {
+    root,
+    thread: featureNode({
+      id,
+      rootId: id,
+      parentId: null,
+      title,
+      status: { kind: "merged" },
+      lifecycle: "completed",
+      archived: true,
+      lastActivityAt: root.lastActivityAt,
+    }),
+    view: threadView({
+      entries: [
+        userEntry(1, title),
+        assistantEntry(
+          2,
+          assistantMessage({ content: [{ type: "text", text: "Merged into main." }] }),
+        ),
+      ],
+    }),
   };
 }
 
-/** The web shell's nodes that wait on the router; the demo shows them as its children. */
-const ROUTER_ID = "t-router";
-const WAITS_ON_ROUTER: ReadonlySet<string> = new Set(["t-auth", "t-build-list"]);
-
-function underRouter(thread: ChatListItem): ChatListItem {
-  if (thread.id === "root-canopy") {
-    return { ...thread, status: { kind: "waiting", settled: 1, total: 2 } };
-  }
-  return WAITS_ON_ROUTER.has(thread.id) ? { ...thread, parentId: ROUTER_ID } : thread;
+function tasks(now: number): Task[] {
+  const task = (item: Pick<Task, "id" | "slug" | "title" | "kind"> & Partial<Task>): Task => ({
+    projectId: DEMO_PROJECT_ID,
+    body: "",
+    tags: [],
+    blockedBy: [],
+    takenBy: null,
+    threads: [],
+    closed: null,
+    filedBy: { kind: "user" },
+    createdAt: now - DAY,
+    updatedAt: now - DAY,
+    ...item,
+  });
+  return [
+    task({
+      id: "kakemono-task-source-logging",
+      slug: "source-health-logging",
+      title: "Add structured logging for source health changes",
+      kind: "feature",
+      tags: ["sources", "diagnostics"],
+    }),
+    task({
+      id: "kakemono-task-pause-display",
+      slug: "pause-one-display",
+      title: "Pause wallpaper rotation on one display",
+      kind: "feature",
+      blockedBy: ["kakemono-task-source-logging"],
+      tags: ["display"],
+    }),
+    task({
+      id: "kakemono-task-apod-timezone",
+      slug: "apod-timezone-rollover",
+      title: "APOD changes a day early near UTC rollover",
+      kind: "bug",
+      threads: ["kakemono-history-apod"],
+      closed: "done",
+      updatedAt: now - 4 * DAY,
+      tags: ["apod"],
+    }),
+  ];
 }
 
-function regroupUnderRouter(group: MockForkGroup): MockForkGroup {
-  if (group.parentId === ROUTER_ID) {
-    return { ...group, branchIds: [...group.branchIds, ...WAITS_ON_ROUTER] };
-  }
-  return { ...group, branchIds: group.branchIds.filter((id) => !WAITS_ON_ROUTER.has(id)) };
+function replaceThread(
+  state: MockApi["state"],
+  id: string,
+  update: (thread: ChatListItem) => ChatListItem,
+) {
+  const index = state.threads.findIndex((thread) => thread.id === id);
+  const thread = state.threads[index];
+  if (thread !== undefined) state.threads[index] = update(thread);
 }
 
-function renameDiscussing(counts: RootSummary["statusCounts"]): RootSummary["statusCounts"] {
-  const { discussing, ...rest } = counts;
-  if (discussing === undefined) return counts;
-  return { ...rest, building: (rest.building ?? 0) + discussing };
+function scenario(tree: ReturnType<typeof featureTree>): MockScenario {
+  return {
+    replyText: (threadId) =>
+      threadId === DEMO_THREAD_IDS.display
+        ? "Decision recorded. I kept rotation independent per display, centralized fallback in SourceHealth, and sent that contract to the scheduler node."
+        : undefined,
+    afterPlanLaunch: (plan, state) => {
+      if (plan.id !== DEMO_PLAN_ID || state.roots.some((root) => root.id === DEMO_ROOT_ID)) return;
+      state.roots.unshift(tree.root);
+      state.threads.push(...tree.threads);
+      Object.assign(state.threadViews, tree.threadViews);
+      state.forkGroups.push(...tree.forkGroups);
+      replaceThread(state, DEMO_DRIVER_ID, (thread) => ({
+        ...thread,
+        status: { kind: "building" },
+        driver: {
+          waves: 1,
+          autoWake: true,
+          featureRootId: DEMO_ROOT_ID,
+          progress: { done: 2, total: 6, needsYou: 1 },
+        },
+      }));
+    },
+    afterReply: (threadId, state) => {
+      if (threadId !== DEMO_THREAD_IDS.display) return;
+      replaceThread(state, DEMO_THREAD_IDS.display, (thread) => ({
+        ...thread,
+        status: { kind: "done" },
+        lifecycle: "completed",
+        messageCount: thread.messageCount + 2,
+      }));
+      replaceThread(state, DEMO_THREAD_IDS.scheduler, (thread) => ({
+        ...thread,
+        status: { kind: "building" },
+        lifecycle: "active",
+        messageCount: 3,
+      }));
+      replaceThread(state, DEMO_DRIVER_ID, (thread) => ({
+        ...thread,
+        driver:
+          thread.driver === undefined
+            ? undefined
+            : { ...thread.driver, progress: { done: 3, total: 6, needsYou: 0 } },
+      }));
+      const root = state.roots.find((candidate) => candidate.id === DEMO_ROOT_ID);
+      if (root !== undefined) {
+        root.statusCounts = {
+          waiting: 1,
+          done: 3,
+          building: 1,
+          waiting_on_sibling: 1,
+          checking: 1,
+        };
+        root.lastActivityAt = Date.now();
+      }
+      state.threadViews[DEMO_THREAD_IDS.scheduler] = schedulerView(true);
+    },
+  };
+}
+
+/** Public demo data and deterministic mock-model effects. No provider or network call is used. */
+export function kakemonoDemo(now: number): MockApiOptions {
+  const plan = demoPlan();
+  const tree = featureTree(now);
+  const improveId = improveRootIdFor(DEMO_PROJECT_ID);
+  const improveRoot: RootSummary = {
+    ...improveRootSummary(DEMO_PROJECT_ID, now),
+    repo: REPO,
+    baseShortSha: REPO.baseSha,
+    threadCount: 2,
+    statusCounts: { idle: 2 },
+  };
+  const improveHead = improveThread({
+    id: improveId,
+    rootId: improveId,
+    title: "Grow",
+    mode: "build",
+    status: { kind: "idle" },
+    lastActivityAt: now,
+  });
+  const driver = improveThread({
+    id: DEMO_DRIVER_ID,
+    rootId: improveId,
+    title: "Harden Kakemono source rotation",
+    mode: "build",
+    status: { kind: "idle" },
+    messageCount: 3,
+    lastActivityAt: now,
+  });
+  const apod = historicalRoot(now, "kakemono-history-apod", "Fix APOD day rollover", 12 * DAY);
+  const cache = historicalRoot(
+    now,
+    "kakemono-history-cache",
+    "Cache thumbnails between launches",
+    24 * DAY,
+  );
+  const rootProjects: Record<string, string> = {
+    [improveId]: DEMO_PROJECT_ID,
+    [DEMO_ROOT_ID]: DEMO_PROJECT_ID,
+    [apod.root.id]: DEMO_PROJECT_ID,
+    [cache.root.id]: DEMO_PROJECT_ID,
+  };
+
+  return {
+    projects: [project(now)],
+    rootProjects,
+    roots: [improveRoot, apod.root, cache.root],
+    threads: [improveHead, driver, apod.thread, cache.thread],
+    threadViews: {
+      [improveId]: threadView({ entries: [] }),
+      [DEMO_DRIVER_ID]: driverTranscript(plan),
+      [apod.thread.id]: apod.view,
+      [cache.thread.id]: cache.view,
+    },
+    threadPlans: { [DEMO_DRIVER_ID]: [plan] },
+    forkGroups: [],
+    summaries: {},
+    tasks: tasks(now),
+    improve: improveMockState(),
+    scenario: scenario(tree),
+  };
 }

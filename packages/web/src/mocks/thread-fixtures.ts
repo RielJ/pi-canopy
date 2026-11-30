@@ -1,6 +1,7 @@
 import {
   CANOPY_NOTICE_KIND,
   type CanopyNoticeData,
+  NODE_MESSAGE_ENTRY_KIND,
   PULLED_SUMMARY_ENTRY_KIND,
   type PulledSummaryEntryData,
   SYNTHESIS_ENTRY_KIND,
@@ -103,6 +104,15 @@ export function pulledSummaryEntry(id: number, data: PulledSummaryEntryData) {
         timestamp: 1_700_000_000_000 + id,
       },
     ],
+    data,
+  };
+}
+
+/** A message another mock node sent into this thread (tree workflow C5a). */
+export function nodeMessageEntry(id: number, data: PulledSummaryEntryData) {
+  return {
+    ...userEntry(id, data.summary),
+    kind: NODE_MESSAGE_ENTRY_KIND,
     data,
   };
 }
