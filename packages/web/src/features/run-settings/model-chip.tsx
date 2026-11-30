@@ -165,6 +165,10 @@ export function ModelPicker({
             Couldn't load the model list. Retry
           </DropdownMenuItem>
         ) : null}
+        {/* The server lists only providers pi has credentials for, so none means no login. */}
+        {models.isSuccess && models.data.models.length === 0 ? (
+          <NotLoggedIn onRetry={() => void models.refetch()} />
+        ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Thinking</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={thinkingLevel ?? MODEL_DEFAULT} onValueChange={pickThinking}>
@@ -181,6 +185,27 @@ export function ModelPicker({
         <p className="px-1.5 py-1 text-xs text-pretty text-muted-foreground">{note}</p>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The model menu's note when pi has no provider login, with a Retry for after `pi auth login`. */
+function NotLoggedIn({ onRetry }: { onRetry: () => void }) {
+  return (
+    <>
+      <p className="px-1.5 py-1 text-xs text-pretty text-destructive" role="status">
+        pi is not logged in to any model provider. Run <code>pi auth login &lt;provider&gt;</code>{" "}
+        on the machine running pi-canopy.
+      </p>
+      <DropdownMenuItem
+        className={ITEM_CLASS}
+        onSelect={(event) => {
+          event.preventDefault();
+          onRetry();
+        }}
+      >
+        Retry
+      </DropdownMenuItem>
+    </>
   );
 }
 

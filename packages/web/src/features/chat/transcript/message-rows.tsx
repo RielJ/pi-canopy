@@ -37,6 +37,7 @@ import { askedArgs } from "../ask-user/ask-user-answers";
 import { OutsideReadCard } from "../outside-read/outside-read-card";
 import { outsideReadRequest } from "../outside-read/outside-read";
 import { Step, STEP_GRID, StepIcon, type RailEnds } from "./step";
+import { modelFailureText } from "./model-failure";
 import type { TurnWork } from "./turn-work";
 import { WorkedDivider } from "./worked-divider";
 import {
@@ -270,9 +271,7 @@ export function UsageFooter({
     // Right padding clears the reply's ⋯ menu, which sits at the line's right end.
     <footer className="flex flex-col gap-1 pr-8 text-xs text-muted-foreground">
       {message.stopReason === "error" ? (
-        <FailureBox action={action}>
-          {`The model request failed. ${message.errorMessage ?? ""}`.trim()}
-        </FailureBox>
+        <FailureBox action={action}>{modelFailureText(message.errorMessage)}</FailureBox>
       ) : message.stopReason === "aborted" ? (
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />

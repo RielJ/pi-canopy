@@ -1,6 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { apiRequest } from "@/lib/api/client";
-import { createMockApi } from "@/mocks/handlers";
+import { createMockApi, MOCK_MODELS } from "@/mocks/handlers";
+import type { ListModelsResponse } from "@pi-canopy/shared/api/endpoints";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -73,8 +74,12 @@ function Harness() {
   return item === undefined ? null : <ModelChip thread={item} />;
 }
 
-async function renderChip(status: ThreadStatus) {
-  const mock = createMockApi({ signedIn: true, threads: [thread(status)] });
+async function renderChip(status: ThreadStatus, models?: ListModelsResponse) {
+  const mock = createMockApi({
+    signedIn: true,
+    threads: [thread(status)],
+    ...(models === undefined ? {} : { models }),
+  });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   render(
@@ -83,11 +88,28 @@ async function renderChip(status: ThreadStatus) {
       <Toaster />
     </QueryClientProvider>,
   );
-  const chip = await screen.findByRole("button", { name: "Model: opus-5.5. Change model" });
+  const chip = await screen.findByRole("button", { name: /^Model: .*\. Change model$/ });
   return { mock, chip };
 }
 
 describe("ModelChip", () => {
+  it("says pi is not logged in when the server lists no models, and refetches on Retry", async () => {
+    const { mock, chip } = await renderChip({ kind: "idle" }, { models: [], defaultModel: null });
+    await userEvent.click(chip);
+    const menu = await screen.findByRole("menu");
+    await waitFor(() =>
+      expect(menu).toHaveTextContent(
+        "pi is not logged in to any model provider. Run pi auth login <provider> on the machine running pi-canopy.",
+      ),
+    );
+    mock.state.models = MOCK_MODELS;
+    await userEvent.click(screen.getByRole("menuitem", { name: /Retry/ }));
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Claude Opus 5.5" }),
+    ).toBeInTheDocument();
+    expect(menu).not.toHaveTextContent("pi is not logged in");
+  });
+
   it("shows the thread's model and says a pick applies to next messages", async () => {
     const { chip } = await renderChip({ kind: "idle" });
     expect(chip).toHaveAttribute(
