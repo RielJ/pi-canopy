@@ -21,7 +21,7 @@ export const STATUS_GROUPS = [
 export type StatusGroup = (typeof STATUS_GROUPS)[number];
 
 export const STATUS_GROUP_LABEL: Record<StatusGroup, string> = {
-  needs_you: "Needs you",
+  needs_you: "Your turn",
   running: "Running",
   queued: "Queued",
   waiting: "Waiting",

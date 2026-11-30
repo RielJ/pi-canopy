@@ -33,7 +33,7 @@ export function TaskPicker({
   const rows = pickableTasks(tasks.data ?? [], query);
   const empty = (tasks.data ?? []).some((row) => row.state === "ready" || row.state === "waiting")
     ? "No tasks match."
-    : "No Ready or Waiting tasks. File one in the Tracker.";
+    : "No Ready or Waiting tasks. File one in Seeds.";
 
   return (
     <div className="flex min-h-0 flex-col gap-2">

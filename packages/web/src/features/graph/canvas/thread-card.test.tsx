@@ -93,7 +93,7 @@ describe("ThreadCard: outline by status", () => {
 
   it("shows the status as a filled chip, never grey text", () => {
     renderCard(graphNode("n", { status: { kind: "needs_you", cause: "turn_finished" } }));
-    const chip = screen.getByText("Needs you").parentElement;
+    const chip = screen.getByText("Your turn").parentElement;
     expect(chip).toHaveClass("rounded-full", "bg-muted", "text-foreground");
   });
 });

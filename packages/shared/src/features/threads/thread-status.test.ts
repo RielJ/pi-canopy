@@ -110,7 +110,7 @@ describe("formatThreadStatus", () => {
   it("formats counted statuses", () => {
     expect(formatThreadStatus({ kind: "queued", position: 3 })).toBe("Queued #3");
     expect(formatThreadStatus({ kind: "waiting", settled: 1, total: 2 })).toBe("Waiting 1/2");
-    expect(formatThreadStatus({ kind: "needs_you", cause: "merge_conflict" })).toBe("Needs you");
+    expect(formatThreadStatus({ kind: "needs_you", cause: "merge_conflict" })).toBe("Your turn");
     expect(formatThreadStatus({ kind: "needs_you", cause: "looping" })).toBe("Looping");
   });
 

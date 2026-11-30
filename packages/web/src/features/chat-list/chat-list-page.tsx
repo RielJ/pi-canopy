@@ -113,7 +113,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
       {/* The app bar shows the page name; screen readers still get a heading to land on. */}
-      <h1 className="sr-only">Chats</h1>
+      <h1 className="sr-only">Threads</h1>
       <div className="flex items-center gap-2">
         <SearchField
           value={search.q}
@@ -175,7 +175,7 @@ export function ChatListPage({ search }: { search: ChatsSearch }) {
             <NoChatsYet onNewChat={() => setCreating(true)} />
           )
         ) : (
-          <ul aria-label="Chats" className="flex flex-col gap-px p-1.5">
+          <ul aria-label="Threads" className="flex flex-col gap-px p-1.5">
             {rows.map((row) => {
               const meta = chatMeta(row, {
                 branches: row.kind === "head" ? branches.get(row.id) : undefined,

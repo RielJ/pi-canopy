@@ -60,7 +60,7 @@ export function NewRootDialog({
         <DialogHeader>
           <DialogTitle>New root</DialogTitle>
           <DialogDescription className="sr-only">
-            Start a root on a new task, or on a task from the Tracker.
+            Start a root on a new task, or on a task from Seeds.
           </DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so a closed dialog forgets the drafts, the pick and the error. */}

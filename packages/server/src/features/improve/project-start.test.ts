@@ -316,7 +316,7 @@ describe("POST /projects/:id/improve", () => {
     );
     expect(calls).toEqual([{ model, text: "Add dark mode\nto every page" }]);
     // The Improve root keeps its fixed title.
-    expect(booted.threads.projection().thread(started.rootId)?.doc.title).toBe("Improve");
+    expect(booted.threads.projection().thread(started.rootId)?.doc.title).toBe("Grow");
 
     expect(await start(booted, project.id, body, 200)).toEqual(started);
     expect(calls).toHaveLength(1);

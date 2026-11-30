@@ -64,6 +64,6 @@ describe("AC-P1 wrong-project redirect (F47)", () => {
     });
     server = app.server;
     holdAllRoots(app);
-    expect(await screen.findByRole("list", { name: "Chats" })).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Threads" })).toBeInTheDocument();
   });
 });

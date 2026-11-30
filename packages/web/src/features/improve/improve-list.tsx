@@ -32,7 +32,7 @@ export function ImproveList({
   if (threads.isError) {
     return (
       <Alert variant="destructive">
-        <AlertTitle>Can't load Improve threads</AlertTitle>
+        <AlertTitle>Can't load Grow threads</AlertTitle>
         <AlertDescription className="flex flex-col items-start gap-3">
           {errorMessage(threads.error)}
           <Button variant="outline" size="sm" onClick={() => void threads.refetch()}>
@@ -67,7 +67,7 @@ export function ImproveList({
 
   return (
     <ul
-      aria-label="Improve threads"
+      aria-label="Grow threads"
       className="flex flex-col divide-y overflow-hidden rounded-xl border"
     >
       {rows.map((thread) => (
@@ -82,7 +82,7 @@ export function ImproveList({
 function ImproveListSkeleton() {
   return (
     <ul
-      aria-label="Loading Improve threads"
+      aria-label="Loading Grow threads"
       aria-busy
       className="flex flex-col divide-y rounded-xl border"
     >

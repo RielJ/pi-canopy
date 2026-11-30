@@ -203,7 +203,7 @@ describe("Improve page", () => {
     });
     server = app.server;
 
-    const list = await screen.findByRole("list", { name: "Improve threads" });
+    const list = await screen.findByRole("list", { name: "Grow threads" });
     expect(
       within(list)
         .getAllByRole("listitem")
@@ -211,14 +211,14 @@ describe("Improve page", () => {
     ).toEqual([expect.stringContaining("Ship's driver")]);
   });
 
-  it("lists Improve threads open first, newest first, with Done and Dropped dimmed", async () => {
+  it("lists Grow threads open first, newest first, with Done and Dropped dimmed", async () => {
     const app = renderApp({
       path: "/improve",
       api: { signedIn: true, improve: improveMockState(), threads: THREADS, roots: ROOTS },
     });
     server = app.server;
 
-    const list = await screen.findByRole("list", { name: "Improve threads" });
+    const list = await screen.findByRole("list", { name: "Grow threads" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows.map((row) => within(row).getAllByRole("link")[0]?.textContent)).toEqual([
       "New open change",
@@ -260,7 +260,7 @@ describe("Improve page", () => {
 
     expect(await screen.findByText("All four nodes merged.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Confirm feature complete" }));
-    const list = screen.getByRole("list", { name: "Improve threads" });
+    const list = screen.getByRole("list", { name: "Grow threads" });
     await waitFor(() => expect(within(list).getByText("Done")).toBeInTheDocument());
     expect(improve.confirms).toEqual(["t-finish"]);
     expect(screen.queryByRole("button", { name: "Confirm feature complete" })).toBeNull();
@@ -312,7 +312,7 @@ describe("Improve chat and nav", () => {
     expect(await screen.findByTitle("Build")).toHaveTextContent(/^Build$/);
     expect(screen.queryByText("Build · Done")).toBeNull();
     const main = screen.getByRole("navigation", { name: "Main" });
-    expect(within(main).getByRole("link", { name: /^Improve/ })).toHaveAttribute(
+    expect(within(main).getByRole("link", { name: /^Grow/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -345,7 +345,7 @@ describe("Improve chat and nav", () => {
     server = app.server;
     const main = await screen.findByRole("navigation", { name: "Main" });
     // Building, Needs you and Queued; Done, Dropped, Idle and the HEAD don't count.
-    expect(await within(main).findByRole("link", { name: "Improve, 3 active" })).toHaveAttribute(
+    expect(await within(main).findByRole("link", { name: "Grow, 3 active" })).toHaveAttribute(
       "href",
       inProject("/improve"),
     );

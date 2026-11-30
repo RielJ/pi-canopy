@@ -35,7 +35,7 @@ export function NextPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:py-6">
-      <h1 className="sr-only">Next</h1>
+      <h1 className="sr-only">Your turn</h1>
       {error !== undefined && rows.length === 0 ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn't load what's next</AlertTitle>

@@ -17,11 +17,11 @@ import { useId, type ComponentType, type ReactNode } from "react";
 type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
 
 const SECTION_TITLE = {
-  next: "Next",
-  graph: "Graph",
-  tracker: "Tracker",
-  improve: "Improve",
-  chats: "Chats",
+  next: "Your turn",
+  graph: "Canopy",
+  tracker: "Seeds",
+  improve: "Grow",
+  chats: "Threads",
   settings: "Settings",
 } as const satisfies Record<Section, string>;
 
@@ -109,7 +109,7 @@ function TrackerNavItem({ projectId, active }: { projectId: string; active: bool
     <NavItem
       projectId={projectId}
       to="/p/$projectId/tracker"
-      label="Tracker"
+      label="Seeds"
       icon={ListTodoIcon}
       active={active}
       badge={ready}
@@ -163,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NavItem
                   projectId={projectId}
                   to="/p/$projectId/next"
-                  label="Next"
+                  label="Your turn"
                   icon={InboxIcon}
                   active={section === "next"}
                   badge={nextCount}
@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NavItem
                   projectId={projectId}
                   to="/p/$projectId/chats"
-                  label="Chats"
+                  label="Threads"
                   icon={MessagesSquareIcon}
                   active={section === "chats"}
                   badge={needsYou}
@@ -181,7 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NavItem
                   projectId={projectId}
                   to="/p/$projectId"
-                  label="Graph"
+                  label="Canopy"
                   icon={NetworkIcon}
                   active={section === "graph"}
                 />
@@ -189,7 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NavItem
                   projectId={projectId}
                   to="/p/$projectId/improve"
-                  label="Improve"
+                  label="Grow"
                   icon={WrenchIcon}
                   active={section === "improve"}
                   badge={improveCount}

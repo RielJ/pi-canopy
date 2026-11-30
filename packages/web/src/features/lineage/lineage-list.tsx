@@ -213,7 +213,7 @@ export function GraphSection({
     <nav aria-labelledby={titleId} className={cn("flex min-h-0 flex-col gap-3 text-sm", className)}>
       <div className="flex h-8 shrink-0 items-center justify-between gap-2 pl-2">
         <h2 id={titleId} className="text-sm text-muted-foreground">
-          Graph
+          Canopy
         </h2>
         <span className="flex items-center">
           <Button
@@ -228,8 +228,8 @@ export function GraphSection({
                 to="/p/$projectId/r/$rootId"
                 params={{ rootId }}
                 search={{ focus: threadId }}
-                aria-label="Open in graph"
-                title="Open in graph"
+                aria-label="Open in Canopy"
+                title="Open in Canopy"
               >
                 <NetworkIcon />
               </Link>
@@ -238,8 +238,8 @@ export function GraphSection({
                 from="/p/$projectId"
                 to="/p/$projectId/r/$rootId"
                 params={{ rootId: driver.featureRootId }}
-                aria-label="Open the feature in the graph"
-                title="Open the feature in the graph"
+                aria-label="Open the feature in Canopy"
+                title="Open the feature in Canopy"
               >
                 <NetworkIcon />
               </Link>

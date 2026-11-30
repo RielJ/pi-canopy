@@ -64,7 +64,7 @@ describe("DriverRow", () => {
         })}
       />,
     );
-    expect(await screen.findByText("Feature: Needs you")).toBeInTheDocument();
+    expect(await screen.findByText("Feature: Your turn")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "HEAD chat" })).toHaveAttribute(
       "href",
       `/p/${TEST_PROJECT_ID}/r/root-feat/t/root-feat`,
@@ -84,7 +84,7 @@ describe("DriverRow", () => {
       />,
     );
     expect(await screen.findByText("Confirm feature complete")).toBeInTheDocument();
-    expect(screen.getByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByText("Your turn")).toBeInTheDocument();
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();
   });
 

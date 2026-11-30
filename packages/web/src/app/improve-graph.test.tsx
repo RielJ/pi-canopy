@@ -151,7 +151,7 @@ describe("A driver's panel (FR-I2)", () => {
       title: "Speed up sync",
       driver: { waves: 1, autoWake: true, featureRootId: FEATURE.id },
     });
-    const links = await screen.findAllByRole("link", { name: /feature in the graph/i });
+    const links = await screen.findAllByRole("link", { name: /feature in Canopy/i });
     for (const link of links) {
       expect(link.getAttribute("href")).toBe(inProject(`/r/${FEATURE.id}`));
     }

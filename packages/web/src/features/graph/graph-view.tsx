@@ -150,7 +150,7 @@ export function GraphView({ rootId, search = {} }: GraphViewProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 py-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))]">
-      <h1 className="sr-only">Graph</h1>
+      <h1 className="sr-only">Canopy</h1>
       {/* The toolbar shares the app header's row (wraps to its own header row below `lg`). */}
       <HeaderSlot>
         <GraphToolbar

@@ -57,15 +57,15 @@ function openApp(path: string, { running = false }: { running?: boolean } = {}) 
   return app;
 }
 
-/** The nav's badge numbers, read from each link's spoken label (`Chats, 2 need you`). */
+/** The nav's badge numbers, read from each link's spoken label (`Threads, 2 need you`). */
 async function badges(): Promise<{ next: number; chats: number; improve: number }> {
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const count = (label: string) => {
     const name = within(nav).getByRole("link", { name: new RegExp(`^${label}\\b`) }).textContent;
-    // The spoken badge, after the label: `Chats, 2 need you`.
+    // The spoken badge, after the label: `Threads, 2 need you`.
     return Number(/, (\d+)/.exec(name)?.[1] ?? 0);
   };
-  return { next: count("Next"), chats: count("Chats"), improve: count("Improve") };
+  return { next: count("Your turn"), chats: count("Threads"), improve: count("Grow") };
 }
 
 async function expectBadges(expected: { next: number; chats: number; improve: number }) {
@@ -84,8 +84,8 @@ async function go(
 /** The Chats rows that need you: the rows the Chats badge counts. */
 async function chatsNeedsYouRows(app: App): Promise<number> {
   await go(app, "/p/$projectId/chats");
-  const list = await screen.findByRole("list", { name: "Chats" });
-  return within(list).queryAllByRole("link", { name: /Needs you/ }).length;
+  const list = await screen.findByRole("list", { name: "Threads" });
+  return within(list).queryAllByRole("link", { name: /Your turn/ }).length;
 }
 
 /** Every Next row: the Next badge counts them all. */
@@ -100,10 +100,10 @@ async function nextRows(app: App): Promise<number> {
 /** The Improve rows that are running, queued or need you: the rows the Improve badge counts. */
 async function improveActiveRows(app: App): Promise<number> {
   await go(app, "/p/$projectId/improve");
-  const list = await screen.findByRole("list", { name: "Improve threads" });
+  const list = await screen.findByRole("list", { name: "Grow threads" });
   return within(list)
     .queryAllByRole("listitem")
-    .filter((item) => /Needs you|Building|Discussing|Queued|Completing/.test(item.textContent))
+    .filter((item) => /Your turn|Building|Discussing|Queued|Completing/.test(item.textContent))
     .length;
 }
 
@@ -242,7 +242,7 @@ describe("Chats' Closed & archived", () => {
     await chooseThreadAction("Close feature…");
     await closeFromDialog("Done");
 
-    const list = await screen.findByRole("list", { name: "Chats" });
+    const list = await screen.findByRole("list", { name: "Threads" });
     await waitFor(() =>
       expect(within(list).queryByRole("link", { name: /^Paste screenshots/ })).toBeNull(),
     );
@@ -250,7 +250,7 @@ describe("Chats' Closed & archived", () => {
     expect(within(list).getByRole("link", { name: /^Plain question/ })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Closed & archived" }));
-    const closedList = await screen.findByRole("list", { name: "Chats" });
+    const closedList = await screen.findByRole("list", { name: "Threads" });
     expect(
       await within(closedList).findByRole("link", { name: /^Paste screenshots, Closed: Done/ }),
     ).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe("Chats' Closed & archived", () => {
       expect(app.mock.state.threads.find((t) => t.id === IDS.feature)?.closed).toBeUndefined(),
     );
     await go(app, "/p/$projectId/chats");
-    const reopened = await screen.findByRole("list", { name: "Chats" });
+    const reopened = await screen.findByRole("list", { name: "Threads" });
     expect(
       await within(reopened).findByRole("link", { name: /^Paste handler/ }),
     ).toBeInTheDocument();

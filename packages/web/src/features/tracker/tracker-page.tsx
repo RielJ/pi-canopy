@@ -86,7 +86,7 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
-      <h1 className="sr-only">Tracker</h1>
+      <h1 className="sr-only">Seeds</h1>
       <div className="flex items-center gap-2">
         <SearchField
           value={search.q}

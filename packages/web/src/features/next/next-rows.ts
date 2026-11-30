@@ -2,7 +2,7 @@ import { NEXT_GROUPS, type NextGroup, type NextRow } from "@pi-canopy/shared/api
 
 /** Group headings on `/next` (W11.2), in `NEXT_GROUPS` order. */
 const NEXT_GROUP_LABEL = {
-  "needs-you": "Needs you",
+  "needs-you": "Your turn",
   failed: "Failed",
   "behind-dep": "Behind dep",
   plan: "Plan to review",

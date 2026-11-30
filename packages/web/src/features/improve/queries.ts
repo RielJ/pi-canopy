@@ -39,7 +39,7 @@ export function useImproveRoot() {
 }
 
 /**
- * The Improve threads: the Improve root's chat-list rows, newest activity first. Kept live like
+ * The Grow threads: the Improve root's chat-list rows, newest activity first. Kept live like
  * Chats: a `graph.patch` on the root's graph topic (a status, title or mode change)
  * refetches. Disabled until the Improve root exists.
  */
@@ -121,7 +121,7 @@ export function improveBadgeCount(
 }
 
 /**
- * The nav badge (W13.5): Improve threads that are running, queued or need the user. Counted from
+ * The nav badge (W13.5): Grow threads that are running, queued or need the user. Counted from
  * the all-roots graph topic the shell already holds for the Next badge, so it adds no socket
  * subscription and no thread-list fetch; the project's roots query (cached, shared with the nav)
  * names the root. The selector returns a number, so the shell re-renders only when it changes.

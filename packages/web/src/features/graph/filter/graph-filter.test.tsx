@@ -46,7 +46,7 @@ describe("GraphFilter", () => {
     await user.type(screen.getByLabelText("Search titles"), "sync");
     expect(last()).toEqual({ q: "sync" });
     await user.click(screen.getByRole("button", { name: "Running" }));
-    await user.click(screen.getByRole("button", { name: "Needs you" }));
+    await user.click(screen.getByRole("button", { name: "Your turn" }));
     expect(last()?.status).toEqual(["needs_you", "running"]);
     expect(screen.getByRole("button", { name: "Running" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Build" }));

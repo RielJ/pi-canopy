@@ -56,16 +56,16 @@ async function currentNavLinks(path: string): Promise<string[]> {
 
 describe("the header nav", () => {
   it.each([
-    ["/", "Graph"],
-    ["/p/p-canopy", "Graph"],
-    ["/p/p-canopy/chats", "Chats"],
-    ["/?view=list", "Graph"],
-    ["/r/root-canopy?view=graph&focus=t-msw", "Graph"],
-    ["/r/root-canopy", "Graph"],
-    ["/next", "Next"],
-    ["/chats", "Chats"],
-    ["/chats?archived=true", "Chats"],
-    ["/r/root-canopy/t/t-router", "Chats"],
+    ["/", "Canopy"],
+    ["/p/p-canopy", "Canopy"],
+    ["/p/p-canopy/chats", "Threads"],
+    ["/?view=list", "Canopy"],
+    ["/r/root-canopy?view=graph&focus=t-msw", "Canopy"],
+    ["/r/root-canopy", "Canopy"],
+    ["/next", "Your turn"],
+    ["/chats", "Threads"],
+    ["/chats?archived=true", "Threads"],
+    ["/r/root-canopy/t/t-router", "Threads"],
   ])("marks only the current section's link on %s", async (path, label) => {
     expect(await currentNavLinks(path)).toEqual([label]);
   });
@@ -79,11 +79,11 @@ describe("the header nav", () => {
     server = app.server;
     const nav = await screen.findByRole("navigation", { name: "Main" });
     // task-1 is the one Ready fixture task.
-    const tracker = await within(nav).findByRole("link", { name: "Tracker, 1 ready" });
+    const tracker = await within(nav).findByRole("link", { name: "Seeds, 1 ready" });
     expect(tracker).toHaveTextContent("1");
     // A thread takes it: no Ready tasks left, so no badge.
     app.mock.takeTask("task-1", "t-router");
-    expect(await within(nav).findByRole("link", { name: "Tracker" })).not.toHaveTextContent(/\d/);
+    expect(await within(nav).findByRole("link", { name: "Seeds" })).not.toHaveTextContent(/\d/);
   });
 
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {

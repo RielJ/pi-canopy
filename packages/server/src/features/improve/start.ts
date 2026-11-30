@@ -28,7 +28,7 @@ import { BranchRequests, ThreadDocs } from "@/features/threads/thread-docs";
 import type { NameThread } from "@/features/threads/title/thread-namer";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
-export const IMPROVE_ROOT_TITLE = "Improve";
+export const IMPROVE_ROOT_TITLE = "Grow";
 
 type QuestResult = Awaited<ReturnType<BranchService["sideQuest"]>>;
 

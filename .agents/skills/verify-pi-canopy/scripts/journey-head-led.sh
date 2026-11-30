@@ -127,7 +127,7 @@ const conversation = () => txt(document.querySelector("section[aria-label=Conver
 const branchLink = (title) => all("section[data-fork-group] a").find((a) => txt(a) === title);
 const branchRow = (title) => branchLink(title)?.closest("li");
 const featureBar = () => document.querySelector("section[aria-label=\"Feature branch\"]");
-const driverRow = () => all("[aria-label=\"Improve threads\"] li").find((li) => txt(li).includes("Dark mode"));
+const driverRow = () => all("[aria-label=\"Grow threads\"] li").find((li) => txt(li).includes("Dark mode"));
 '
 jsf() { js "(() => { $JSLIB
 $1
@@ -217,7 +217,7 @@ send() {
 
 open_improve() {
   ab open "$ORIGIN/p/$PROJECT_ID/improve" >/dev/null
-  # The composer is there with or without drivers; the Improve threads list only with one.
+  # The composer is there with or without drivers; the Grow threads list only with one.
   wait_js '!!document.querySelector("textarea[aria-label=\"Change description\"]")' 15
 }
 
@@ -251,11 +251,11 @@ shot 01-compose
 HEAD_URL=""
 if need compose launch; then
   if send "yes" && open_improve &&
-    wait_jsf 'return /Feature: (Running|Needs you|Done)/.test(txt(driverRow())) && !!driverRow()?.querySelector("a[href*=\"/r/\"]") && all("a", driverRow()).some((a) => txt(a) === "HEAD chat");' 30; then
+    wait_jsf 'return /Feature: (Running|Your turn|Done)/.test(txt(driverRow())) && !!driverRow()?.querySelector("a[href*=\"/r/\"]") && all("a", driverRow()).some((a) => txt(a) === "HEAD chat");' 30; then
     HEAD_URL="$(jsf 'return all("a", driverRow()).find((a) => txt(a) === "HEAD chat").href;')"
-    record launch PASS "Improve row: $(jsf 'return flat(driverRow());')"
+    record launch PASS "Grow row: $(jsf 'return flat(driverRow());')"
   else
-    record launch FAIL "Improve row: $(jsf 'return flat(driverRow()) || "none";' 2>/dev/null)"
+    record launch FAIL "Grow row: $(jsf 'return flat(driverRow()) || "none";' 2>/dev/null)"
   fi
 fi
 shot 02-launch
@@ -298,7 +298,7 @@ if need judge merge; then
   if click_el 'return all("button", featureBar()).find((b) => txt(b) === "Merge into base");' &&
     wait_jsf 'return txt(featureBar()).includes("Merged into ");' 30 &&
     open_improve && wait_jsf 'return txt(driverRow()).includes("Feature: Merged");' 30; then
-    record merge PASS "Improve row: $(jsf 'return flat(driverRow());')"
+    record merge PASS "Grow row: $(jsf 'return flat(driverRow());')"
   else
     record merge FAIL "feature bar: $(jsf 'return flat(featureBar()) || "none";' 2>/dev/null); row: $(jsf 'return flat(driverRow()) || "none";' 2>/dev/null)"
   fi

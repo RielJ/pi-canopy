@@ -19,7 +19,7 @@ export function DriverLineage({ driver }: { driver: DriverView }) {
           params={{ rootId: featureRootId }}
           className={LINK}
         >
-          Open the feature in the graph
+          Open the feature in Canopy
         </Link>
       )}
     </section>

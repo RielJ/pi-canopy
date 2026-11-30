@@ -538,9 +538,9 @@ return b ? b.closest("[data-outline-key]").getAttribute("data-outline-key") : ""
 
   # 6b. The chat list shows the new chat. Its title is the first message's first line, or the
   # model-written title, which on the faux model echoes that message: match with includes.
-  ab find role link click --name "Chats" >/dev/null
-  if wait_js '[...document.querySelectorAll("ul[aria-label=Chats] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
-    record chat-listed PASS "Chats list has the chat: $(jsf 'return txt(all("ul[aria-label=Chats] li").find((li) => txt(li).includes("Verify chat"))).replace(/\s+/g, " ");')"
+  ab find role link click --name "Threads" >/dev/null
+  if wait_js '[...document.querySelectorAll("ul[aria-label=Threads] li")].some(li => li.innerText.includes("Verify chat"))' 10; then
+    record chat-listed PASS "Threads list has the chat: $(jsf 'return txt(all("ul[aria-label=Threads] li").find((li) => txt(li).includes("Verify chat"))).replace(/\s+/g, " ");')"
   else
     record chat-listed FAIL "no Verify chat in the Chats list"
   fi
@@ -827,11 +827,11 @@ journey_lineage() {
   fi
   shot 09-pull-summary
 
-  # 9. Open in graph, focused on this thread.
+  # 9. Open in Canopy, focused on this thread.
   if need lineage-panel open-graph; then
     if wait_jsf 'return !!dialog("Lineage & dependencies");' 2 || { menu_item "Lineage & graph" &&
       wait_jsf 'return !!dialog("Lineage & dependencies");' 10; }; then
-      if ab find role link click --name "Open in graph" >/dev/null &&
+      if ab find role link click --name "Open in Canopy" >/dev/null &&
         wait_js '/^\/p\/[^/]+\/r\//.test(location.pathname) && !location.pathname.includes("/t/") && new URLSearchParams(location.search).has("focus")' 10; then
         record open-graph PASS "at $(js 'location.pathname + location.search')"
       else

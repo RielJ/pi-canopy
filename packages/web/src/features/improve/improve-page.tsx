@@ -17,7 +17,7 @@ export function ImprovePage() {
   const improve = useImproveRoot();
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6">
-      <h1 className="sr-only">Improve</h1>
+      <h1 className="sr-only">Grow</h1>
       <ImproveBody improve={improve} />
     </div>
   );

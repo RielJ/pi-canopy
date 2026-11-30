@@ -168,7 +168,7 @@ function LineageBody({
             search={{ focus: threadId }}
           >
             <NetworkIcon data-icon="inline-start" />
-            Open in graph
+            Open in Canopy
           </Link>
         </Button>
       </div>

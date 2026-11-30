@@ -84,11 +84,11 @@ function openNext(api: { threads?: ChatListItem[]; nextPlanRows?: NextRow[] } = 
 describe("Next (W11.2)", () => {
   it("lists rows in groups and badges the nav with the row count", async () => {
     openNext();
-    const needsYou = await screen.findByRole("region", { name: /Needs you/ });
+    const needsYou = await screen.findByRole("region", { name: /Your turn/ });
     expect(within(needsYou).getByRole("link", { name: /^Cookie sessions/ })).toBeTruthy();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Needs you1", "Plan to review1", "Ready1"]);
-    expect(screen.getByRole("link", { name: /^Next, 3 to do/ })).toBeTruthy();
+    expect(headings).toEqual(["Your turn1", "Plan to review1", "Ready1"]);
+    expect(screen.getByRole("link", { name: /^Your turn, 3 to do/ })).toBeTruthy();
   });
 
   it("links a plan row to the plan card in the chat", async () => {

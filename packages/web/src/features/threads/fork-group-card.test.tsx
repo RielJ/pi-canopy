@@ -50,12 +50,12 @@ describe("ForkGroupCard", () => {
       "Try React Router",
       "Draft notes",
     ]);
-    expect(within(rows[1]!).getByText("Needs you")).toBeVisible();
+    expect(within(rows[1]!).getByText("Your turn")).toBeVisible();
     expect(within(rows[0]!).getByRole("link")).toHaveAttribute(
       "href",
       testThreadHref("root-1", "b1"),
     );
-    expect(within(region).getByRole("link", { name: "Graph" })).toHaveAttribute(
+    expect(within(region).getByRole("link", { name: "Canopy" })).toHaveAttribute(
       "href",
       `/p/${TEST_PROJECT_ID}/r/root-1`,
     );
@@ -420,7 +420,7 @@ describe("ForkGroupCard", () => {
       expect(screen.getByText(state === "settled" ? "Settled" : "Cancelled")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Add branch" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Cancel fork" })).toBeNull();
-      expect(screen.getByRole("link", { name: "Graph" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Canopy" })).toBeVisible();
     },
   );
 

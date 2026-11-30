@@ -173,7 +173,7 @@ describe("lineage panel", () => {
       inProject(`/r/${ROOT}/t/docs`),
     );
 
-    expect(panel.getByRole("link", { name: "Open in graph" })).toHaveAttribute(
+    expect(panel.getByRole("link", { name: "Open in Canopy" })).toHaveAttribute(
       "href",
       inProject(`/r/${ROOT}?focus=match`),
     );
@@ -243,16 +243,16 @@ describe("lineage panel", () => {
       removeEventListener: () => {},
     }));
     await open("match");
-    const graph = within(await screen.findByRole("navigation", { name: "Graph" }));
+    const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
     expect(
       within(graph.getByRole("region", { name: "Siblings 1/3 done" })).getAllByRole("link"),
     ).toHaveLength(3);
     expect(graph.getByRole("region", { name: "Ancestors" })).toBeInTheDocument();
     await userEvent.click(graph.getByRole("button", { name: "Hide graph" }));
-    expect(screen.queryByRole("navigation", { name: "Graph" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Canopy" })).toBeNull();
     const show = screen.getByRole("button", { name: "Show graph" });
     await userEvent.click(show);
-    expect(await screen.findByRole("navigation", { name: "Graph" })).toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "Canopy" })).toBeInTheDocument();
   });
 
   it("hides the composer's lineage chip while the Graph section is on screen", async () => {
@@ -269,7 +269,7 @@ describe("lineage panel", () => {
       groups: [forkGroup({ id: "g1", anchorEntryId: "1", branches: [forkBranch("match")] })],
     };
     act(() => app.mock.state.sockets.forEach((socket) => socket.send(message)));
-    const graph = await screen.findByRole("navigation", { name: "Graph" });
+    const graph = await screen.findByRole("navigation", { name: "Canopy" });
     expect(screen.queryByRole("button", { name: "1 open branch: show lineage" })).toBeNull();
     await userEvent.click(within(graph).getByRole("button", { name: "Hide graph" }));
     expect(

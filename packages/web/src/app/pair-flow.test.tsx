@@ -39,7 +39,7 @@ describe("pair flow", () => {
       }),
     );
 
-    expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
     expect(hashAtVerify).toEqual([""]);
     expect(window.location.href).not.toContain("secret-ott-123");
     expect(app.router.state.location.pathname).toBe(inProject("/chats"));
@@ -72,7 +72,7 @@ describe("pair flow", () => {
     server = app.server;
 
     expect(await screen.findByText("Pair this device")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Chats" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Threads" })).not.toBeInTheDocument();
   });
 
   it("signs in through Tailscale without the pair screen", async () => {
@@ -82,7 +82,7 @@ describe("pair flow", () => {
     });
     server = app.server;
 
-    expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
     expect(screen.queryByText("Pair this device")).not.toBeInTheDocument();
     expect(app.mock.state.tailscaleSignInCalls).toBe(1);
   });
@@ -105,7 +105,7 @@ describe("pair flow", () => {
     });
     server = app.server;
 
-    expect(await screen.findByRole("heading", { name: "Chats" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Threads" })).toBeInTheDocument();
     expect(app.mock.state.tailscaleSignInCalls).toBe(0);
   });
 
