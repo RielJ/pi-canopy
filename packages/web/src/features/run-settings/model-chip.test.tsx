@@ -54,7 +54,7 @@ function thread(status: ThreadStatus): ChatListItem {
     pulledFrom: [],
     settings: {
       ...defaultRunSettingsView(),
-      model: { provider: "anthropic", id: "claude-opus-4-5" },
+      model: { provider: "anthropic", id: "claude-opus-5-5" },
     },
     lastActivityAt: 1_700_000_000_000,
   };
@@ -83,7 +83,7 @@ async function renderChip(status: ThreadStatus) {
       <Toaster />
     </QueryClientProvider>,
   );
-  const chip = await screen.findByRole("button", { name: "Model: opus-4-5. Change model" });
+  const chip = await screen.findByRole("button", { name: "Model: opus-5.5. Change model" });
   return { mock, chip };
 }
 
@@ -97,7 +97,7 @@ describe("ModelChip", () => {
     await userEvent.click(chip);
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("Applies to this thread's next messages.");
-    expect(screen.getByRole("menuitemradio", { name: "Claude Opus 4.5" })).toBeChecked();
+    expect(screen.getByRole("menuitemradio", { name: "Claude Opus 5.5" })).toBeChecked();
     expect(screen.getByRole("menuitemradio", { name: "Model default" })).toBeChecked();
   });
 
