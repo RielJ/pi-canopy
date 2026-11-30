@@ -63,7 +63,10 @@ You need:
 
 - Node 24 (the repo uses [fnm](https://github.com/Schniz/fnm)) and pnpm,
 - [`just`](https://github.com/casey/just) and git,
-- a logged-in `pi` CLI. pi-canopy reads `~/.pi/agent/auth.json` and `~/.pi/agent/settings.json`.
+- a logged-in `pi` CLI (`pi auth login <provider>`, for example `pi auth login anthropic`).
+  pi-canopy reads `~/.pi/agent/auth.json` and `~/.pi/agent/settings.json`. Without a login, the
+  server warns at startup and each reply fails with the login command to run. A login takes effect
+  without a restart.
 
 To run pi-canopy from the working tree:
 
