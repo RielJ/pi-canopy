@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56">
-  <rect width="56" height="56" rx="12" fill="#070e0b"/>
-  <g fill="none" stroke="#99a9a0" stroke-width="3.4" stroke-linecap="round">
+  <rect width="56" height="56" rx="12" fill="#091018"/>
+  <g fill="none" stroke="#9fa9b4" stroke-width="3.4" stroke-linecap="round">
     <path d="M28 46C28 34 13 30 13 20"/>
     <path d="M28 46C28 34 28 26 28 14"/>
     <path d="M28 46C28 34 43 30 43 20"/>
   </g>
-  <circle cx="28" cy="46" r="4" fill="#070e0b" stroke="#ecf0e8" stroke-width="3.4"/>
-  <circle cx="13" cy="18" r="6" fill="#c2e559"/>
-  <circle cx="28" cy="11" r="6" fill="#c2e559"/>
-  <circle cx="43" cy="18" r="6" fill="#c2e559"/>
+  <circle cx="28" cy="46" r="4" fill="#091018" stroke="#efebe2" stroke-width="3.4"/>
+  <circle cx="13" cy="18" r="6" fill="#60ccc5"/>
+  <circle cx="28" cy="11" r="6" fill="#60ccc5"/>
+  <circle cx="43" cy="18" r="6" fill="#60ccc5"/>
 </svg>
