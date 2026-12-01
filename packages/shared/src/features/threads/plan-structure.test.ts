@@ -54,13 +54,27 @@ describe("parent rule (FR-P1, AC-A1)", () => {
     ).toEqual([]);
   });
 
-  it("rejects a discuss node under a build node, naming both", () => {
+  it("accepts a discuss node under a build node, at any depth: it waits for the build", () => {
+    // Tree 4428: decisions that need a build's output sit under that build, not under the HEAD
+    // with a brief that says "wait until it is Done".
+    expect(
+      messages([
+        build("p1", ["skills"]),
+        build("p2", ["research"], { parent: { kind: "branch", key: "p1" } }),
+        build("p3", ["mockups"], { parent: { kind: "branch", key: "p2" } }),
+        discuss("p4", { parent: { kind: "branch", key: "p3" } }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("rejects children of a discuss node that waits for a build, naming both", () => {
     const found = messages([
       build("api", ["server/api"]),
       discuss("talk", { parent: { kind: "branch", key: "api" } }),
+      build("ui", ["web/ui"], { parent: { kind: "branch", key: "talk" } }),
     ]);
     expect(found).toEqual([
-      expect.stringContaining('discuss node "talk" sits under build node "api"'),
+      expect.stringContaining('"ui" sits under discuss node "talk", which waits for a build node'),
     ]);
   });
 
@@ -74,14 +88,12 @@ describe("parent rule (FR-P1, AC-A1)", () => {
     ).toEqual([]);
   });
 
-  it("rejects a discuss node under a live build thread", () => {
+  it("accepts a discuss node under a live build thread", () => {
     const issues = planStructureIssues(
       [discuss("x", { parent: { kind: "thread", threadId: "t1" } })],
-      () => ({ head: false, mode: "build", depth: 1, buildChain: 1, title: "Job" }),
+      () => ({ head: false, mode: "build", depth: 3, buildChain: 1, title: "Job" }),
     );
-    expect(issues.map((i) => i.message)).toEqual([
-      expect.stringContaining('under build thread "Job"'),
-    ]);
+    expect(issues).toEqual([]);
   });
 
   it("treats a live HEAD thread parent as the HEAD", () => {
@@ -338,12 +350,21 @@ describe("plan schemas", () => {
         owns: ["x"],
         parent: { kind: "branch", key: "b0" },
       },
+      {
+        ...base,
+        key: "b3",
+        mode: "build",
+        dependsOn: [],
+        owns: ["y"],
+        accept: ["pnpm test"],
+        parent: { kind: "branch", key: "b2" },
+      },
     ];
     const result = PlanBranchesInputSchema.safeParse(edited);
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([
       [2, "owns"],
-      [2, "parent"],
+      [3, "parent"],
       [1, "owns"],
     ]);
   });

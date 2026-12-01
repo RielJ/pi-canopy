@@ -109,6 +109,8 @@ type ParentStanding = {
   readonly buildChain: number;
   /** Names the parent in errors: `build node "API"`, `discuss thread "Area"`, `the HEAD`. */
   readonly label: string;
+  /** A discuss node of this plan under a build node: it waits for that build (FR-P1). */
+  readonly waits?: boolean;
 };
 
 /** One broken rule. `path` starts at the branch index, as zod issue paths do. */
@@ -149,19 +151,24 @@ export function planStructureIssues(
     if (above === undefined) return;
     if (above.head && branch.mode === "build") buildUnderHead += 1;
     const chainAbove = above.mode === "build" ? above.buildChain : 0;
+    const waits = branch.mode === "discuss" && above.mode === "build";
     const standing: ParentStanding = {
       mode: branch.mode,
       head: false,
       depth: above.depth + 1,
       buildChain: branch.mode === "build" ? chainAbove + 1 : 0,
       label: `${branch.mode} node ${name(branch.key)}`,
+      waits,
     };
     standings.set(branch.key, standing);
-    if (branch.mode === "discuss" && above.mode === "build") {
+    if (above.waits) {
+      // Launch starts a discuss node's children at once, before the build it waits for is Done.
       issues.push({
         path: [i, "parent"],
-        message: `discuss node ${name(branch.key)} sits under ${above.label}; a build node's children are build nodes that start when it is done`,
+        message: `${name(branch.key)} sits under ${above.label}, which waits for a build node; it proposes its own children once it starts`,
       });
+    } else if (waits) {
+      // FR-P1: a discuss node under a build node waits for it, at any depth: no sub-head rule.
     } else if (branch.mode === "discuss" && standing.depth > MAX_DISCUSS_DEPTH) {
       issues.push({
         path: [i, "parent"],

@@ -117,7 +117,7 @@ import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import { createApprovalGrants } from "./approvals/approval-grants";
 import type { RunParticipant } from "./run-snapshots";
-import { discussSource } from "./tools/discuss-source";
+import { discussBranches, discussSource } from "./tools/discuss-source";
 import { createDiscussEditExtension } from "@/features/discuss-edit/discuss-edit-tools";
 import {
   createEditWorktrees,
@@ -452,16 +452,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         };
       }
     }
-    const source = discussSource({ thread: thread.doc, root });
-    // A build branch has no fallback; a deleted feature or base branch falls back to the base commit.
-    const branchHead =
-      source.branch === undefined
-        ? undefined
-        : await resolveBranchHead(repo.path, source.branch, context);
-    const commit =
-      source.kind === "build"
-        ? branchHead
-        : (branchHead ?? (await fullSha(repo.path, repo.baseSha)));
+    const parentId = thread.doc.parentId;
+    const parent = parentId === null ? undefined : projection.thread(parentId)?.doc;
+    const source = discussSource({ thread: thread.doc, root, parent });
+    // A parent's build branch is deleted at cleanup; a deleted branch falls through to the next.
+    const { branches, baseCommitFallback } = discussBranches(source);
+    let commit: CommitSha | undefined;
+    for (const branch of branches) {
+      commit = await resolveBranchHead(repo.path, branch, context);
+      if (commit !== undefined) break;
+    }
+    if (commit === undefined && baseCommitFallback) commit = await fullSha(repo.path, repo.baseSha);
     if (commit === undefined) return undefined;
     return {
       repoPath: repo.path,

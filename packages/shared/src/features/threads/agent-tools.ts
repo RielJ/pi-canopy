@@ -92,7 +92,9 @@ export const ProposedThreadSchema = z.strictObject({
   parent: ProposedParentSchema.optional().describe(
     "Where the node goes: head (default), an existing thread id, or the key of an earlier node " +
       "in this call. Order comes from nesting: a discuss node's children start at once; a build " +
-      "node's children are build nodes that start when it is done, on its branch.",
+      "node's children start when it is done. A build child continues on its branch; a discuss " +
+      "child (no children of its own) reads its branch. To make a node wait for another, nest " +
+      "it; never tell a node that starts at once to wait.",
   ),
   skills: z
     .array(SkillNameSchema)

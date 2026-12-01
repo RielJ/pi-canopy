@@ -269,6 +269,47 @@ describe("plan Launch to auto-start (W12.2, FR-12a)", () => {
     for (const text of ["Do schema.", "Do cache.", "Do api."]) expect(timesSent(text)).toBe(1);
   });
 
+  it("a discuss node under a build node waits for it, then starts when it is Done (FR-P1)", async () => {
+    const booted = await boot({ withPlans: true, needsYouMode: "text" });
+    const rootId = await root(booted);
+    await booted.threads.plans().create({
+      id: "plan-3",
+      threadId: rootId,
+      toolCallId: "call-plan-3",
+      taskId: "task-plan-3",
+      branches: [
+        branch("mockups", { mode: "build", owns: ["mockups"], accept: ["true"] }),
+        branch("decide", { parent: { kind: "branch", key: "mockups" } }),
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+      state: "pending",
+    });
+    provider.enqueue(answer("mockups answer"));
+    const res = await callApi(booted, "POST", "/plans/plan-3/launch", { requestId: rid() });
+    expect(res.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(res.json);
+    if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
+    const [buildId, decideId] = plan.branches.map((b) => b.thread?.id);
+    if (buildId === undefined || decideId === undefined) throw new Error("a branch has no thread");
+    const projection = booted.threads.projection();
+    expect(projection.thread(decideId)?.doc.parentId).toBe(buildId);
+    expect(projection.thread(decideId)?.doc.dependsOn).toEqual([buildId]);
+    await vi.waitFor(() => expect(requestsFor("Do mockups.")).toHaveLength(1), { timeout: 10_000 });
+    await waitIdle(booted, buildId);
+    await nudge(booted, decideId);
+    expect(projection.status(decideId)?.kind).toBe("waiting_on_sibling");
+    expect(requestsFor("Do decide.")).toHaveLength(0);
+
+    provider.enqueue(answer("decide answer"));
+    await commitRow(booted, buildId, (row) => {
+      row.lifecycle = "completed";
+    });
+    await vi.waitFor(() => expect(requestsFor("Do decide.")).toHaveLength(1), { timeout: 10_000 });
+    await waitIdle(booted, decideId);
+    expect(timesSent("Do decide.")).toBe(1);
+  });
+
   it("a waiting branch that answered an ask early still waits, then starts when its dependency is Done", async () => {
     // Tree 4428: another node's ask ran one turn in a draft whose dependency was still building.
     // The draft showed Needs you, and auto-start never sent its brief when the dependency finished.

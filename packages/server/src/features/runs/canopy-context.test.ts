@@ -179,6 +179,25 @@ describe("renderCanopyContext short ids (W12.5)", () => {
     expect(unlaunched).toContain("see the base branch main at its latest commit");
   });
 
+  it("tells a discuss node under a build node that it reads the parent's build branch (FR-P1)", () => {
+    const head = {
+      id: "root-0001",
+      doc: doc({ repo, featureOf: "driver", featureBranch: "canopy/stale" }),
+    };
+    const build = { branch: "canopy/stale-api", worktree: "/wt", startSha: "s0" };
+    const builder = { id: "fork-0002", doc: doc({ mode: "build", build }) };
+    const text = renderCanopyContext({
+      thread: { id: "fork-0003", doc: doc({}) },
+      lineage: [head, builder],
+      siblings: [],
+      shortId,
+    });
+    expect(text).toContain(
+      "see branch canopy/stale-api of your parent build node at its latest commit",
+    );
+    expect(text).not.toContain("see the feature branch");
+  });
+
   it("tells discuss threads how outside reads work, and build threads nothing about them", () => {
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).toContain("A path starting with / or ~/");

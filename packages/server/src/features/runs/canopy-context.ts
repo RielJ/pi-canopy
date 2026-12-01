@@ -162,8 +162,14 @@ const RUN_LINE =
   "Tools from enabled pi extensions run in the same checkout.";
 
 /** What a non-build thread's discuss tools see. */
-function discussWhere(thread: ContextThread, root: ContextThread): string {
-  const source = discussSource({ thread: thread.doc, root: root.doc });
+function discussWhere(
+  thread: ContextThread,
+  root: ContextThread,
+  parent: ContextThread | undefined,
+): string {
+  const source = discussSource({ thread: thread.doc, root: root.doc, parent: parent?.doc });
+  if (source.kind === "parent_build")
+    return `branch ${source.branch} of your parent build node at its latest commit, with all of its work`;
   if (source.kind === "feature")
     return `the feature branch ${source.branch} at its latest commit, with every node merged into it so far`;
   return source.branch === undefined
@@ -175,10 +181,11 @@ function discussWhere(thread: ContextThread, root: ContextThread): string {
 function modeLine(input: {
   readonly thread: ContextThread;
   readonly root: ContextThread;
+  readonly parent: ContextThread | undefined;
   readonly tools: ContextTools;
   readonly accept: boolean;
 }): string {
-  const { thread, root, tools } = input;
+  const { thread, root, parent, tools } = input;
   const build = thread.doc.build;
   if (tools === "build") {
     const where =
@@ -219,7 +226,7 @@ function modeLine(input: {
     );
   }
   return (
-    `Mode: discuss. Your tools change nothing. read, ls and grep see ${discussWhere(thread, root)}. ` +
+    `Mode: discuss. Your tools change nothing. read, ls and grep see ${discussWhere(thread, root, parent)}. ` +
     `${RUN_LINE} ${OUTSIDE_READS_LINE}`
   );
 }
@@ -283,7 +290,9 @@ export function renderCanopyContext(input: CanopyContextInput): string {
     }
   }
   const tools = input.tools ?? "discuss";
-  lines.push(modeLine({ thread, root, tools, accept: input.accept === true }));
+  lines.push(
+    modeLine({ thread, root, parent: lineage.at(-1), tools, accept: input.accept === true }),
+  );
   // Tree-roles FR-P8: the same rule that adds the discuss-edit extension (FR-DE1, FR-DE10).
   if (tools === "discuss" && agentRole(thread.doc, lookup).edits) lines.push(DISCUSS_EDIT_LINE);
   lines.push(REPLY_LINE);

@@ -240,10 +240,8 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
     expect(problem([node("A", "head"), node("B", "area"), node("C", "job")])).toBeNull();
   });
 
-  it("rejects a discuss node under a build thread, naming the node and the thread", () => {
-    expect(problem([node("A", "job", "discuss")])).toContain(
-      '"A": discuss node "A" sits under build thread "Job"',
-    );
+  it("accepts a discuss node under a build thread: it waits for the build", () => {
+    expect(problem([node("A", "job3", "discuss")])).toBeNull();
   });
 
   it("rejects a discuss node under a discuss sub-head", () => {

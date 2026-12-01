@@ -99,7 +99,8 @@ describe("driverCatalog", () => {
     const section = renderDriverSection({ skills: [], extensions: [] });
     expect(section).toContain("A node is one reviewable change");
     expect(section).toContain("own different paths");
-    expect(section).toContain("a discuss node never sits under a build node");
+    expect(section).toContain("A discuss node under a build node waits for it");
+    expect(section).toContain("never write a brief that starts at once and tells the node to wait");
     expect(section).toContain("group the nodes\n  of each area under a discuss sub-head");
   });
 
