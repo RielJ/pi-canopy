@@ -207,6 +207,33 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
     const done = graph({ threads: { c: { ...cousin, lifecycle: "completed" } } });
     expect(status({ lifecycle: "draft", dependsOn: ["c"] }, {}, done)).toEqual({ kind: "ready" });
   });
+  it("a draft that answered an ask before it started still waits on its dependency, then is Ready", () => {
+    // Tree 4428: an ask ran one turn in draft Phase 3 while Phase 2 built. Its finished turn is
+    // not the user's move, so it must not hide the wait or keep auto-start from firing.
+    const answered = { needsYou: "turn_finished" as const };
+    const building = graph({ threads: { p2: openDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["p2"] }, answered, building)).toEqual({
+      kind: "waiting_on_sibling",
+    });
+    const done = graph({ threads: { p2: doneDep } });
+    expect(status({ lifecycle: "draft", dependsOn: ["p2"] }, answered, done)).toEqual({
+      kind: "ready",
+    });
+  });
+  it("a draft still needs you when it asked you something", () => {
+    const g = graph({ threads: { p2: openDep } });
+    const draft = { lifecycle: "draft" as const, dependsOn: ["p2"] };
+    expect(status(draft, { needsYou: "ask_user" }, g)).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+  });
+  it("an active thread's finished turn still needs you", () => {
+    expect(status({ lifecycle: "active" }, { needsYou: "turn_finished" })).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+  });
   it("Ready: a dropped dependency no longer blocks (FR-12 note)", () => {
     const g = graph({ threads: { a: doc({ lifecycle: "dropped" }) } });
     expect(status({ lifecycle: "draft", dependsOn: ["a"] }, {}, g)).toEqual({ kind: "ready" });
@@ -416,9 +443,13 @@ describe("deriveStatus: precedence conflicts, first match wins", () => {
       kind: "needs_you",
       cause: "ask_user",
     });
-    expect(status({ lifecycle: "draft" }, { needsYou: "turn_finished" })).toEqual({
+    expect(status({ lifecycle: "draft" }, { needsYou: "ask_user" })).toEqual({
       kind: "needs_you",
-      cause: "turn_finished",
+      cause: "ask_user",
+    });
+    // A draft's finished side turn (an ask answered before it started) is not a Needs-you cause.
+    expect(status({ lifecycle: "draft" }, { needsYou: "turn_finished" })).toEqual({
+      kind: "ready",
     });
   });
   it("behind dep beats waiting on sibling", () => {

@@ -44,7 +44,9 @@ afterEach(async () => {
   await removeDir(dir);
 });
 
-async function boot(options: { withRuns?: boolean; withPlans?: boolean } = {}) {
+async function boot(
+  options: { withRuns?: boolean; withPlans?: boolean; needsYouMode?: "text" | "ask_user" } = {},
+) {
   const booted = await bootRunsServer({ dir, provider: provider.provider, ...options });
   open.push(booted);
   return booted;
@@ -265,5 +267,71 @@ describe("plan Launch to auto-start (W12.2, FR-12a)", () => {
     expect(requestsFor("Do cache.")).toHaveLength(1);
     expect(requestsFor("Do api.")).toHaveLength(1);
     for (const text of ["Do schema.", "Do cache.", "Do api."]) expect(timesSent(text)).toBe(1);
+  });
+
+  it("a waiting branch that answered an ask early still waits, then starts when its dependency is Done", async () => {
+    // Tree 4428: another node's ask ran one turn in a draft whose dependency was still building.
+    // The draft showed Needs you, and auto-start never sent its brief when the dependency finished.
+    // `text` is the app's default Needs-you mode: a finished turn sets `turn_finished`.
+    const booted = await boot({ withPlans: true, needsYouMode: "text" });
+    const rootId = await root(booted);
+    await booted.threads.plans().create({
+      id: "plan-2",
+      threadId: rootId,
+      toolCallId: "call-plan-2",
+      taskId: "task-plan-2",
+      branches: [
+        branch("schema"),
+        branch("api", { dependsOn: [{ kind: "branch", key: "schema" }] }),
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+      state: "pending",
+    });
+    provider.enqueue(answer("schema answer"));
+    const res = await callApi(booted, "POST", "/plans/plan-2/launch", { requestId: rid() });
+    expect(res.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(res.json);
+    if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
+    const [schemaId, apiId] = plan.branches.map((b) => b.thread?.id);
+    if (schemaId === undefined || apiId === undefined) throw new Error("a branch has no thread");
+    await vi.waitFor(() => expect(requestsFor("Do schema.")).toHaveLength(1), { timeout: 10_000 });
+    await waitIdle(booted, schemaId);
+    const projection = booted.threads.projection();
+
+    // An ask lands in the waiting draft the way `messaging.post` submits it, and runs one turn.
+    const api = projection.thread(apiId);
+    if (api === undefined) throw new Error("no api thread");
+    const conversation = await booted.server.harness.conversation(api.conversationId, ctx);
+    if (conversation === undefined) throw new Error("no api conversation");
+    provider.enqueue(answer("Holding the reply until my dependency is Done."));
+    await booted.server.harness.commit(async (tx) => {
+      await conversation.submit(tx, {
+        type: "input",
+        content: "[Question from a node] Which files did you write?",
+        whenBusy: "steer",
+        onAbort: "keep",
+        requestId: "ask:early",
+      });
+    }, ctx);
+    await vi.waitFor(
+      () =>
+        expect(requestsFor("[Question from a node] Which files did you write?")).toHaveLength(1),
+      { timeout: 10_000 },
+    );
+    await waitIdle(booted, apiId);
+    await nudge(booted, apiId);
+    expect(projection.thread(apiId)?.doc.lifecycle).toBe("draft");
+    expect(projection.status(apiId)?.kind).toBe("waiting_on_sibling");
+    expect(requestsFor("Do api.")).toHaveLength(0);
+
+    provider.enqueue(answer("api answer"));
+    await commitRow(booted, schemaId, (row) => {
+      row.lifecycle = "completed";
+    });
+    await vi.waitFor(() => expect(requestsFor("Do api.")).toHaveLength(1), { timeout: 10_000 });
+    await waitIdle(booted, apiId);
+    await vi.waitFor(() => expect(projection.thread(apiId)?.doc.autoStart).toBeUndefined());
+    expect(timesSent("Do api.")).toBe(1);
   });
 });

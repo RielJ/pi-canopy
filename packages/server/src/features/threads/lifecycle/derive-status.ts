@@ -233,7 +233,7 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
     const cause =
       runtime.approvals.length > 0
         ? "approval"
-        : (runtime.needsYou ??
+        : (runTurnCause(thread, runtime) ??
           reopenStop(thread.verdicts) ??
           budgetStop(thread) ??
           editStop(thread));
@@ -241,6 +241,19 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   },
   idle: () => ({ kind: "idle" }),
 };
+
+/**
+ * The run's own Needs-you cause. A draft has not started its brief: a turn it ran early (an ask
+ * from another node answered before its dependencies were Done) is not the user's move, so its
+ * finished turn neither hides Waiting on sibling nor keeps it from Ready and auto-start.
+ */
+function runTurnCause(
+  thread: Pick<ThreadDoc, "lifecycle">,
+  runtime: Pick<ThreadRuntime, "needsYou">,
+): NeedsYouCause | null {
+  if (thread.lifecycle === "draft" && runtime.needsYou === "turn_finished") return null;
+  return runtime.needsYou;
+}
 
 /** Tree workflow K10: a feature root whose spend reached its budget needs you. */
 function budgetStop(thread: Pick<ThreadDoc, "budget">): "budget_reached" | null {
