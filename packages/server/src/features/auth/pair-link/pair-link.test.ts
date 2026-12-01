@@ -46,7 +46,9 @@ const LINK = {
 describe("mintPairLink", () => {
   it("mints a /pair link at the origin, creating the owner on a fresh auth.sqlite", async () => {
     const auth = await boot();
-    const now = Date.parse("2026-12-01T10:00:00.000Z");
+    // The real clock: better-auth checks the one-time token against it, so a fixed past time
+    // makes the token expired.
+    const now = Date.now();
     const link = await mintPairLink({ opened: auth, origin: ORIGIN, now: () => now });
 
     const url = new URL(link.url);
