@@ -60,6 +60,28 @@ describe("a tool call waiting for approval", () => {
     );
   });
 
+  it.each([
+    { button: "Allow 15 min", grant: "15m" },
+    { button: "Allow until done", grant: "untilDone" },
+  ])("$button approves and posts a tree grant of $grant", async ({ button, grant }) => {
+    const app = open([PUSH]);
+    const pending = await card();
+    await userEvent.click(pending.getByRole("button", { name: button }));
+    await waitFor(() =>
+      expect(app.mock.state.approvalCalls).toEqual([
+        expect.objectContaining({ threadId: THREAD, taskId: 7, approve: true, grant }),
+      ]),
+    );
+  });
+
+  it("offers no grant for a one-off tool such as merge_feature", async () => {
+    open([{ ...PUSH, tool: "merge_feature" }]);
+    const pending = within(await screen.findByRole("region", { name: /Allow merge_feature\?/ }));
+    expect(pending.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(pending.queryByRole("button", { name: "Allow 15 min" })).not.toBeInTheDocument();
+    expect(pending.queryByRole("button", { name: "Allow until done" })).not.toBeInTheDocument();
+  });
+
   it("shows nothing when no call waits", async () => {
     open([]);
     await screen.findByRole("heading", { name: /Cookie sessions/ });

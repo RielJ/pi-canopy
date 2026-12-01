@@ -9,6 +9,7 @@ import type { TaskGraph } from "@earendil-works/pi-durable";
 import { approvalKey } from "@pi-canopy/shared/threads/approval";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApprovalSignal } from "../approvals/approval-gate";
+import { createApprovalGrants } from "../approvals/approval-grants";
 import { type ParkedCall, pendingApprovals } from "../approvals/approval-tracker";
 import type { RunAllowlist } from "./argv-policy";
 import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./discuss-tools";
@@ -25,6 +26,7 @@ let repo: TempRepo;
 let worktrees: ScratchWorktrees;
 let tools: ToolHarness;
 let scratchPath: string;
+const grants = createApprovalGrants({ thread: () => ({ rootId: "root-1" }) });
 
 beforeAll(async () => {
   dir = await tempDir("pi-canopy-run-approval-");
@@ -43,8 +45,8 @@ beforeAll(async () => {
   const resolveTarget = async (): Promise<DiscussTarget> => target;
   tools = await openToolHarness({
     dir,
-    tools: createDiscussTools({ resolveTarget, worktrees }),
-    hooks: createDiscussHooks(resolveTarget),
+    tools: createDiscussTools({ resolveTarget, worktrees, grants }),
+    hooks: createDiscussHooks(resolveTarget, grants),
   });
 });
 
@@ -118,5 +120,17 @@ describe("run off the allowlist", () => {
     expect(result.isError).toBe(true);
     expect(resultText(result)).toContain("The user denied this call");
     expect(existsSync(join(scratchPath, "x"))).toBe(true);
+  });
+});
+
+describe("run under a tree grant", () => {
+  it("runs an off-allowlist call without parking once the tree granted run", async () => {
+    grants.grant({ threadId: "thread-1", tool: "run", grant: "15m" });
+    const started = await tools.start("run", {
+      argv: ["node", "-e", "require('node:fs').writeFileSync('granted.txt', 'y')"],
+    });
+    const result = await started.result();
+    expect(resultText(result)).toContain("[exit code 0]");
+    expect(existsSync(join(scratchPath, "granted.txt"))).toBe(true);
   });
 });

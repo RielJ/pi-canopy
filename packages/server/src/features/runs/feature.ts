@@ -115,6 +115,7 @@ import { createRunTracker, type RunTracker } from "./run-tracker";
 import { registerApprovalRoute } from "./approvals/approval-route";
 import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
+import { createApprovalGrants } from "./approvals/approval-grants";
 import type { RunParticipant } from "./run-snapshots";
 import { discussSource } from "./tools/discuss-source";
 import { createDiscussEditExtension } from "@/features/discuss-edit/discuss-edit-tools";
@@ -353,6 +354,11 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   });
   let tracker: RunTracker | undefined;
   let approvalTracker: ApprovalTracker | undefined;
+  // Tree-wide grants of an approval ("15 min", "until done"), read by every approval gate and
+  // written by the approval route. The projection is read per call, so it may come later.
+  const grants = createApprovalGrants({
+    thread: (id) => options.threads.projection().thread(id)?.doc,
+  });
   /** Tree workflow C5a: open asks between nodes, and the service behind ask/reply/send. */
   let askTracker: AskTracker | undefined;
   let messaging: Messaging | undefined;
@@ -526,7 +532,13 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           : { loadAverage: options.checkLoadAverage }),
       });
       checkQueue = checks;
-      const discussTools = createDiscussTools({ resolveTarget, resolveOutside, worktrees, checks });
+      const discussTools = createDiscussTools({
+        resolveTarget,
+        resolveOutside,
+        worktrees,
+        checks,
+        grants,
+      });
       const graph = threadGraphFromProjection(
         () => options.threads.projection(),
         (threadId) =>
@@ -561,7 +573,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         ],
         // The projection exists once `routes` ran; sections render only after that.
         sections: [createCanopyContextSection(graph), ...projectContext],
-        hooks: createDiscussHooks(resolveTarget),
+        hooks: createDiscussHooks(resolveTarget, grants),
       });
       treeCheck = createTreeCheck({ worktrees, queue: checks });
       const discussEdit = createDiscussEditExtension({
@@ -569,6 +581,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         log,
         context,
         protectedPaths: () => protectedPaths,
+        grants,
       });
       const build = createBuildExtension({
         graph,
@@ -587,6 +600,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         upkeep: () => treeUpkeep,
         done: () => options.threads.finishDone,
         sections: projectContext,
+        grants,
       });
       replyExtension = defineExtension({
         name: REPLY_EXTENSION,
@@ -864,6 +878,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         harness,
         projection,
         approvals,
+        grants,
         invalid: badRequest,
         context,
       });

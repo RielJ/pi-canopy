@@ -2,10 +2,17 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { apiRequest } from "@/lib/api/client";
 import { errorMessage } from "@/lib/api/errors";
-import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
+import {
+  type ApprovalGrant,
+  isGrantableTool,
+  type PendingApproval,
+} from "@pi-canopy/shared/threads/approval";
 import { useMutation } from "@tanstack/react-query";
 import { ShieldAlertIcon } from "lucide-react";
 import { useId } from "react";
+
+/** One button's answer: deny, approve once, or approve with a tree-wide grant. */
+type Decision = { approve: false } | { approve: true; grant?: ApprovalGrant };
 
 /**
  * POST /threads/:id/approvals. The server answers 202 and the graph drops the card once the call
@@ -14,14 +21,27 @@ import { useId } from "react";
 function useDecideApproval(threadId: string, taskId: number) {
   return useMutation({
     mutationKey: ["decideApproval", threadId, taskId],
-    mutationFn: (approve: boolean) =>
-      apiRequest("decideApproval", { params: { id: threadId }, body: { taskId, approve } }),
+    mutationFn: (decision: Decision) =>
+      apiRequest("decideApproval", { params: { id: threadId }, body: { taskId, ...decision } }),
   });
 }
 
+/** Which button sent `decision`. */
+function buttonOf(decision: Decision): string {
+  return decision.approve ? (decision.grant ?? "approve") : "deny";
+}
+
+/** The grant buttons, after Approve. Each also approves the tree's other calls of the tool. */
+const GRANTS: readonly { grant: ApprovalGrant; label: string; title: string }[] = [
+  { grant: "15m", label: "Allow 15 min", title: "for the next 15 minutes" },
+  { grant: "untilDone", label: "Allow until done", title: "until this tree is done" },
+];
+
 /**
  * One tool call waiting for the user's approval: why it waits, what it would run or write, and
- * Approve or Deny. A denied call tells the agent to go another way.
+ * Approve or Deny. For `write`, `edit`, `bash` and `run`, two more buttons approve every call of
+ * that tool in the tree, for 15 minutes or until the tree is done. A denied call tells the agent
+ * to go another way.
  */
 export function ApprovalCard({
   threadId,
@@ -33,6 +53,9 @@ export function ApprovalCard({
   const labelId = useId();
   const decide = useDecideApproval(threadId, approval.taskId);
   const busy = decide.isPending || decide.isSuccess;
+  /** Whether `decision` is the answer in flight, for its button's spinner. */
+  const sending = (decision: Decision): boolean =>
+    busy && decide.variables !== undefined && buttonOf(decide.variables) === buttonOf(decision);
   return (
     <section
       aria-labelledby={labelId}
@@ -56,20 +79,37 @@ export function ApprovalCard({
           size="sm"
           disabled={busy}
           className="h-9 pointer-coarse:h-11"
-          onClick={() => decide.mutate(true)}
+          onClick={() => decide.mutate({ approve: true })}
         >
-          {busy && decide.variables === true ? <Spinner data-icon="inline-start" /> : null}
+          {sending({ approve: true }) ? <Spinner data-icon="inline-start" /> : null}
           Approve
         </Button>
+        {isGrantableTool(approval.tool)
+          ? GRANTS.map(({ grant, label, title }) => (
+              <Button
+                key={grant}
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                title={`Approve every ${approval.tool} call in this tree ${title}`}
+                className="h-9 pointer-coarse:h-11"
+                onClick={() => decide.mutate({ approve: true, grant })}
+              >
+                {sending({ approve: true, grant }) ? <Spinner data-icon="inline-start" /> : null}
+                {label}
+              </Button>
+            ))
+          : null}
         <Button
           type="button"
           size="sm"
           variant="outline"
           disabled={busy}
           className="h-9 pointer-coarse:h-11"
-          onClick={() => decide.mutate(false)}
+          onClick={() => decide.mutate({ approve: false })}
         >
-          {busy && decide.variables === false ? <Spinner data-icon="inline-start" /> : null}
+          {sending({ approve: false }) ? <Spinner data-icon="inline-start" /> : null}
           Deny
         </Button>
       </div>

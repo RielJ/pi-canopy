@@ -24,6 +24,7 @@ import { GlobalSettingsSchema, ProjectSettingsSchema } from "../projects/setting
 import { StatusViewSchema } from "../projects/status-view";
 import { DuplicateSkillSchema, SkillScopeSchema, SkillViewSchema } from "../skills/skill-view";
 import { SkillNameSchema } from "../threads/picks";
+import { ApprovalGrantSchema } from "../threads/approval";
 import { ExtensionViewSchema } from "../extensions/extension-view";
 import {
   ApplyUpdateRequestSchema,
@@ -971,12 +972,20 @@ export type DecideOutsideReadRequest = z.infer<typeof DecideOutsideReadRequestSc
  * POST /threads/:id/approvals: answer a tool call that waits for approval
  * (`threads/approval.ts`). `taskId` names the parked call's tool task, from the thread view's
  * `approvals`. A call that no longer waits (answered, aborted, or finished) is a 409.
+ * `grant` (only with `approve`, only for `isGrantableTool`) also approves the tree's other calls
+ * of the same tool, waiting now or made while the grant lasts.
  */
-export const DecideApprovalRequestSchema = z.object({
-  requestId: RequestIdSchema,
-  taskId: z.number().int().positive(),
-  approve: z.boolean(),
-});
+export const DecideApprovalRequestSchema = z
+  .object({
+    requestId: RequestIdSchema,
+    taskId: z.number().int().positive(),
+    approve: z.boolean(),
+    grant: ApprovalGrantSchema.optional(),
+  })
+  .refine((body) => body.approve || body.grant === undefined, {
+    message: "A denial cannot carry a grant",
+    path: ["grant"],
+  });
 export type DecideApprovalRequest = z.infer<typeof DecideApprovalRequestSchema>;
 
 /**

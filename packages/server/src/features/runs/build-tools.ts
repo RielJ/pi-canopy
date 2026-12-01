@@ -56,6 +56,7 @@ import { ThreadDocs } from "@/features/threads/thread-docs";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { AgentResolves } from "./agent-resolve";
 import { approvalGate } from "./approvals/approval-gate";
+import { type ApprovalGrants, grantCheck } from "./approvals/approval-grants";
 import { createAskUserTools } from "./ask-user";
 import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
@@ -126,6 +127,7 @@ export function createBuildExtension({
   done,
   sections = [],
   protectedPaths = () => [],
+  grants,
 }: {
   graph: ThreadGraph;
   log: Logger;
@@ -155,6 +157,8 @@ export function createBuildExtension({
   sections?: readonly PromptSection[];
   /** Tree-roles FR-S1: config dir, data dir, `auth.json`; read per call. Default: none. */
   protectedPaths?: () => readonly string[];
+  /** Approvals the user granted for the whole tree: a covered call does not ask. */
+  grants?: Pick<ApprovalGrants, "covers">;
 }): Extension {
   const ownsGuard = createOwnsGuard({
     owns,
@@ -233,6 +237,7 @@ export function createBuildExtension({
               detail: typeof subject === "string" ? subject : "",
             },
             context,
+            grantCheck(grants, String(api.conversationId)),
           );
         },
         // Section 5: a node stays on its branch, and a write into another node's `owns` warns.

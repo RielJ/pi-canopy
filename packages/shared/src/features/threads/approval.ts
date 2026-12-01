@@ -27,6 +27,24 @@ export const ApprovalRequestSchema = z.object({
 });
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
 
+/**
+ * How long an approval also covers the tree's later calls of the same tool, without asking:
+ * `15m` for fifteen minutes, `untilDone` until the tree's root is completed, dropped, archived or
+ * deleted. Grants live in memory, so a server restart ends both.
+ */
+export const ApprovalGrantSchema = z.enum(["15m", "untilDone"]);
+export type ApprovalGrant = z.infer<typeof ApprovalGrantSchema>;
+
+/**
+ * Tools whose approvals a grant may cover. `merge_feature`, `cleanup_feature` and `remove_node`
+ * are one-off steps, so each one asks.
+ */
+const GRANTABLE_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash", "run"]);
+
+export function isGrantableTool(tool: string): boolean {
+  return GRANTABLE_TOOLS.has(tool);
+}
+
 /** A parked call as thread views carry it: the request and the tool task to signal. */
 export const PendingApprovalSchema = ApprovalRequestSchema.extend({
   taskId: z.number().int().positive(),

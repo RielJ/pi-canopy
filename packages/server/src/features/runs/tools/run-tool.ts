@@ -25,6 +25,7 @@ import type { CheckQueue } from "@/features/checks/check-queue";
 import { findHeavyCommand } from "@/features/checks/heavy-command";
 import { checkResultText } from "@/features/checks/run-check-tool";
 import { approvalAnswer, approvalGate } from "../approvals/approval-gate";
+import { type ApprovalGrants, grantCheck } from "../approvals/approval-grants";
 import {
   type ArgvDecision,
   checkRunArgv,
@@ -119,7 +120,10 @@ export function runApprovalRequest(input: {
 }
 
 /** The `beforeTool` hook that parks a `run` call off the allowlist until the user answers. */
-export function createRunApprovalHook(resolveTarget: ResolveRunTarget): HookRegistration {
+export function createRunApprovalHook(
+  resolveTarget: ResolveRunTarget,
+  grants?: Pick<ApprovalGrants, "covers">,
+): HookRegistration {
   return hook(ToolTask, {
     beforeTool: async (call, api, context) => {
       if (call.name !== "run") return undefined;
@@ -132,7 +136,9 @@ export function createRunApprovalHook(resolveTarget: ResolveRunTarget): HookRegi
         argv: args.data.argv,
         allowlist: target.allowlist,
       });
-      return request === undefined ? undefined : approvalGate(api, request, context);
+      return request === undefined
+        ? undefined
+        : approvalGate(api, request, context, grantCheck(grants, String(api.conversationId)));
     },
   });
 }
@@ -224,6 +230,8 @@ export function createRunTool(input: {
   readonly limits?: RunLimits;
   /** Tree-roles FR-S3: heavy test commands wait their turn here. Absent: they run at once. */
   readonly checks?: CheckQueue;
+  /** Approvals the user granted for the whole tree; must match the approval hook's. */
+  readonly grants?: Pick<ApprovalGrants, "covers">;
 }): ToolRegistration {
   const limits = input.limits ?? DEFAULT_RUN_LIMITS;
   return defineTool({
@@ -261,7 +269,13 @@ export function createRunTool(input: {
           allowlist: target.allowlist,
         });
         const approved =
-          request !== undefined && (await approvalAnswer(api, request, context)) === true;
+          request !== undefined &&
+          (await approvalAnswer(
+            api,
+            request,
+            context,
+            grantCheck(input.grants, String(api.conversationId)),
+          )) === true;
         const [program, ...rest] = args.data.argv;
         if (!approved || program === undefined) {
           return fail(

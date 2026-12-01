@@ -25,6 +25,7 @@ import { createBashTool, createEditTool, createWriteTool } from "@earendil-works
 import type { Logger } from "pino";
 import { DISCUSS_EDIT_EXTENSION } from "@/features/runs/agent-for";
 import { approvalGate } from "@/features/runs/approvals/approval-gate";
+import { type ApprovalGrants, grantCheck } from "@/features/runs/approvals/approval-grants";
 import { checkBuildToolCall, offBranchWarning } from "@/features/runs/build-guard";
 import { lockDownShell } from "@/features/runs/build-tools";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
@@ -58,12 +59,15 @@ export function createDiscussEditExtension({
   log,
   context: serverContext,
   protectedPaths = () => [],
+  grants,
 }: {
   edits: EditWorktrees;
   log: Pick<Logger, "warn">;
   context: Context;
   /** Tree-roles FR-S1: config dir, data dir, `auth.json`; read per call. */
   protectedPaths?: () => readonly string[];
+  /** Approvals the user granted for the whole tree: a covered call does not ask. */
+  grants?: Pick<ApprovalGrants, "covers">;
 }): Extension {
   const sizeNotes = createSizeNotes();
   const bash = createBashTool({
@@ -102,6 +106,7 @@ export function createDiscussEditExtension({
               detail: typeof subject === "string" ? subject : "",
             },
             context,
+            grantCheck(grants, String(api.conversationId)),
           );
         },
         afterTool: async (call, result, api, context) => {

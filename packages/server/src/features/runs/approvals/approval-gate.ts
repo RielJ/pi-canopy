@@ -33,12 +33,17 @@ export function deniedText(reason: string): string {
   return `The user denied this call (${reason}). Do not retry it: continue another way, or ask_user if you are stuck.`;
 }
 
-/** Whether the user answered `request`: undefined while nobody has. */
+/** Whether a grant (`approval-grants.ts`) already approves `request`. */
+export type GrantCheck = (request: ApprovalRequest) => boolean;
+
+/** Whether the user answered `request`, by a grant or a signal: undefined while nobody has. */
 export async function approvalAnswer(
   api: Pick<HookApi, "readSignal">,
   request: ApprovalRequest,
   context: Context,
+  granted?: GrantCheck,
 ): Promise<boolean | undefined> {
+  if (granted?.(request) === true) return true;
   const state = await api.readSignal(ApprovalSignal, approvalKey(request), context);
   if (state === undefined) return undefined;
   // The gate sleeps without a deadline, so a key never expires; treat one that did as a denial.
@@ -50,8 +55,9 @@ export async function approvalGate(
   api: Pick<HookApi, "readSignal">,
   request: ApprovalRequest,
   context: Context,
+  granted?: GrantCheck,
 ): Promise<GateResult> {
-  const answer = await approvalAnswer(api, request, context);
+  const answer = await approvalAnswer(api, request, context, granted);
   if (answer === undefined)
     return { sleep: { signals: [ApprovalSignal.key(approvalKey(request))] } };
   return answer ? undefined : { block: deniedText(request.reason) };

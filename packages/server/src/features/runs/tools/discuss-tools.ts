@@ -7,6 +7,7 @@
  * the calling conversation (`ToolExecutionApi.conversationId`, :233) to its discuss target.
  */
 import type { CheckQueue } from "@/features/checks/check-queue";
+import type { ApprovalGrants } from "../approvals/approval-grants";
 import type { Context } from "@earendil-works/chord/context";
 import type {
   ConversationId,
@@ -66,8 +67,11 @@ function runTarget(resolveTarget: ResolveDiscussTarget): ResolveRunTarget {
 }
 
 /** The hooks the discuss tools need: `run` off the allowlist waits for the user's approval. */
-export function createDiscussHooks(resolveTarget: ResolveDiscussTarget): HookRegistration[] {
-  return [createRunApprovalHook(runTarget(resolveTarget))];
+export function createDiscussHooks(
+  resolveTarget: ResolveDiscussTarget,
+  grants?: Pick<ApprovalGrants, "covers">,
+): HookRegistration[] {
+  return [createRunApprovalHook(runTarget(resolveTarget), grants)];
 }
 
 export function createDiscussTools(input: {
@@ -79,6 +83,8 @@ export function createDiscussTools(input: {
   readonly runLimits?: RunLimits;
   /** Heavy test commands from `run` wait their turn here (tree-roles FR-S3). */
   readonly checks?: CheckQueue;
+  /** Approvals the user granted for the whole tree; pass the hooks' too. */
+  readonly grants?: Pick<ApprovalGrants, "covers">;
 }): ToolRegistration[] {
   const readTools = createReadTools({
     resolveTree: async (request) => {
@@ -96,6 +102,7 @@ export function createDiscussTools(input: {
     worktrees: input.worktrees,
     limits: input.runLimits ?? DEFAULT_RUN_LIMITS,
     ...(input.checks === undefined ? {} : { checks: input.checks }),
+    ...(input.grants === undefined ? {} : { grants: input.grants }),
   });
   return [...readTools, run];
 }
