@@ -141,6 +141,41 @@ describe("GET /threads/:id/files", () => {
     expect(fromRoot.json).toMatchObject({ content: "hello\n", source: "root" });
   });
 
+  it("reads an absolute path in the root's checkout for a build thread, with the same refusals", async () => {
+    const { get, rootId, worktree } = await bootWithBuild();
+    // An agent's notes in the checkout, e.g. a gitignored `.pi/plans/` the worktree lacks.
+    await mkdir(join(repo, ".pi/plans"), { recursive: true });
+    await writeFile(join(repo, ".pi/plans/report.md"), "notes\n");
+    await writeFile(join(repo, "server.pem"), "-----BEGIN-----\n");
+
+    const res = await get(file(rootId, join(repo, ".pi/plans/report.md")));
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({
+      path: ".pi/plans/report.md",
+      content: "notes\n",
+      source: "repo",
+    });
+    // A worktree path still reads the worktree, and the checkout's README stays the root's.
+    expect((await get(file(rootId, join(worktree, "README.md")))).json).toMatchObject({
+      content: "built\n",
+      source: "worktree",
+    });
+    expect((await get(file(rootId, join(repo, "README.md")))).json).toMatchObject({
+      content: "hello\n",
+      source: "repo",
+    });
+    expect((await get(file(rootId, join(repo, "server.pem")))).status).toBe(403);
+    expect((await get(file(rootId, join(repo, ".git/HEAD")))).status).toBe(400);
+    expect((await get(file(rootId, join(dir, "elsewhere.md")))).status).toBe(400);
+
+    // Once retired (worktree gone), the checkout path still reads the checkout.
+    git(repo, "worktree", "remove", "--force", worktree);
+    expect((await get(file(rootId, join(repo, ".pi/plans/report.md")))).json).toMatchObject({
+      content: "notes\n",
+      source: "repo",
+    });
+  });
+
   describe("a retired build thread (worktree removed, branch kept)", () => {
     async function retired() {
       const booted = await bootWithBuild();

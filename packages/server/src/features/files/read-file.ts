@@ -106,6 +106,13 @@ function inside(parent: string, child: string): string | undefined {
   return rel;
 }
 
+/** Whether absolute `path` lies inside `dir`, as given or as its real path (macOS `/var`). */
+export async function isInsideDir(dir: string, path: string): Promise<boolean> {
+  if (!isAbsolute(path)) return false;
+  const target = normalize(path);
+  return inside(dir, target) !== undefined || inside(await realOrSelf(dir), target) !== undefined;
+}
+
 function underGit(rel: string): boolean {
   return rel.split(sep).includes(".git");
 }
