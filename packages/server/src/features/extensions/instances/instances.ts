@@ -193,10 +193,12 @@ async function loadAdapted(input: {
   readonly loader: FreshLoader;
   readonly ref: ExtensionRef;
   readonly cwd: string;
+  /** `ctx.sessionManager.getSessionId()`: the thread id, so it is stable across calls. */
+  readonly sessionId: string;
   readonly log: ExtensionLog;
   readonly postSystemEntry: PostSystemEntry;
 }): Promise<AdaptedExtension[]> {
-  const { loader, ref, cwd, log, postSystemEntry } = input;
+  const { loader, ref, cwd, sessionId, log, postSystemEntry } = input;
   const loaded = await loader.load(ref.path);
   if (loaded.error !== undefined) {
     log.warn(`extension ${ref.id}: load failed: ${loaded.error}`);
@@ -207,6 +209,7 @@ async function loadAdapted(input: {
       extension,
       extensionId: index === 0 ? ref.id : `${ref.id}-${index}`,
       cwd,
+      sessionId,
       log: (line) => log.warn(line),
       debug: (line) => log.debug(line),
       postSystemEntry,
@@ -228,10 +231,20 @@ export async function createExtensionInstances(
   async function createInstance(
     wanted: { readonly cwd: string; readonly extensions: readonly ExtensionRef[] },
     key: string,
+    threadId: string,
   ): Promise<Instance> {
     const adapted: AdaptedExtension[] = [];
     for (const ref of wanted.extensions) {
-      adapted.push(...(await loadAdapted({ loader, ref, cwd: wanted.cwd, log, postSystemEntry })));
+      adapted.push(
+        ...(await loadAdapted({
+          loader,
+          ref,
+          cwd: wanted.cwd,
+          sessionId: `canopy-thread-${threadId}`,
+          log,
+          postSystemEntry,
+        })),
+      );
     }
     for (const one of adapted) await one.onSessionStart();
     const tools = new Map<string, ToolRegistration>();
@@ -267,7 +280,11 @@ export async function createExtensionInstances(
       await previous?.shutdown();
       if (wanted === undefined || wanted.extensions.length === 0) return EMPTY;
       if (wanted.cwd === undefined) return { ...EMPTY, key, refused: NO_SCRATCH };
-      return await createInstance({ cwd: wanted.cwd, extensions: wanted.extensions }, key);
+      return await createInstance(
+        { cwd: wanted.cwd, extensions: wanted.extensions },
+        key,
+        threadId,
+      );
     } catch (error) {
       log.warn(`extensions for thread ${threadId}: ${errorText(error)}`);
       return EMPTY;
@@ -419,6 +436,8 @@ export async function createExtensionInstances(
       loader,
       ref,
       cwd: process.cwd(),
+      // Catalog templates only list tools; they never fire session events or run a call.
+      sessionId: "canopy-catalog",
       log,
       postSystemEntry: () => undefined,
     });

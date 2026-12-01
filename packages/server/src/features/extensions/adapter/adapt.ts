@@ -20,6 +20,7 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Context } from "@earendil-works/chord/context";
 import {
   convertToLlm,
+  SessionManager,
   type BeforeAgentStartUserEvent,
   type ContextEvent,
   type CustomToolCallEvent,
@@ -66,6 +67,11 @@ export type AdaptExtensionInput = {
   readonly extensionId: string;
   /** The thread's worktree (or repo path): `ctx.cwd` for handlers and tools. */
   readonly cwd: string;
+  /**
+   * `ctx.sessionManager.getSessionId()` for every handler and tool call: the thread id. Stable per
+   * thread so state an extension keys on it (pi-agent-browser's browser) is reused, not leaked.
+   */
+  readonly sessionId: string;
   readonly log: (line: string) => void;
   /**
    * Where "skipped (not supported on the server)" lines go: one per skipped API, so debug level.
@@ -188,6 +194,10 @@ function sectionKey(extensionId: string): string {
 export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   const { extension: pi, extensionId, cwd, log, postSystemEntry } = input;
   const skip: SkipLog = createSkipLog({ extensionId, log: input.debug ?? log });
+  // An empty in-memory session: pi-canopy's transcript lives in Durable, not in pi's JSONL.
+  let sessionManager: SessionManager | undefined;
+  const session = (): SessionManager =>
+    (sessionManager ??= SessionManager.inMemory(cwd, { id: input.sessionId }));
   const skippedRegistrations = classify([pi]).skipped;
   for (const api of skippedRegistrations) skip(api);
 
@@ -223,6 +233,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     const ctx = createExtensionContext({
       cwd,
       skip,
+      session,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     try {
@@ -401,6 +412,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
         const ctx = createExtensionContext({
           cwd,
           skip,
+          session,
           ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
         });
         try {
@@ -459,7 +471,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   async function fireSession(event: SessionStartEvent | SessionShutdownEvent): Promise<void> {
     for (const handler of handlersOf(event.type)) {
       try {
-        await handler(event, createExtensionContext({ cwd, skip }));
+        await handler(event, createExtensionContext({ cwd, skip, session }));
       } catch (error) {
         log(`extension ${extensionId}: ${event.type} threw: ${errorText(error)}`);
       }

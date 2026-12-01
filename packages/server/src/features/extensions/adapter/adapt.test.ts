@@ -67,7 +67,7 @@ type Setup = {
   readonly storage: Storage;
 };
 
-async function setup(names: readonly string[]): Promise<Setup> {
+async function setup(names: readonly string[], sessionId = "thread-test"): Promise<Setup> {
   const logs: string[] = [];
   const posted: Posted[] = [];
   const provider = createScriptedProvider();
@@ -82,6 +82,7 @@ async function setup(names: readonly string[]): Promise<Setup> {
         extension,
         extensionId: name,
         cwd: dir,
+        sessionId,
         log: (line) => logs.push(line),
         postSystemEntry: (entry) => {
           posted.push(entry);
@@ -148,6 +149,25 @@ describe("adaptExtension", () => {
       ["c3", "count=2 text=b", false],
     ]);
     expect(s.posted).toEqual([]);
+  });
+
+  it("gives session_start and every tool call one session id: the thread's (session-id.js)", async () => {
+    // pi-agent-browser names its browser after this id and keeps it open; a new id per call
+    // started a new Chrome on every browser tool call.
+    const s = await setup(["session-id.js"], "thread-42");
+    const conversation = await start(s);
+    s.provider.enqueue(
+      callTools(toolCall("fixture_session_id", {}, "c1")),
+      callTools(toolCall("fixture_session_id", {}, "c2")),
+      answer("done"),
+    );
+    await run(conversation, "id");
+
+    const results = await toolResults(conversation);
+    expect(results.map(text)).toEqual([
+      "start=thread-42 call=thread-42",
+      "start=thread-42 call=thread-42",
+    ]);
   });
 
   it("denies ctx.ui.confirm, so the guard blocks without hanging (guard.js)", async () => {
@@ -231,6 +251,7 @@ describe("adaptExtension", () => {
       extension,
       extensionId: "supported.js",
       cwd: dir,
+      sessionId: "thread-test",
       log: () => {},
       postSystemEntry: () => {},
     });

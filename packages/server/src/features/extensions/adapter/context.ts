@@ -12,7 +12,7 @@
  * Extension code is untyped JavaScript, so this is a plain record behind a `Proxy`; handlers take
  * `unknown` arguments (pi's `HandlerFn`).
  */
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
 
 export type SkipLog = (api: string) => void;
 
@@ -82,10 +82,14 @@ function uiContext(skip: SkipLog): Readonly<Record<string, unknown>> {
 export function createExtensionContext(input: {
   readonly cwd: string;
   readonly skip: SkipLog;
+  /**
+   * The instance's one session. Shared by every call: extensions key state on its id
+   * (pi-agent-browser names a long-lived browser after it), so a new id per call leaks.
+   */
+  readonly session: () => SessionManager;
   readonly signal?: AbortSignal;
 }): Readonly<Record<string, unknown>> {
   const { skip } = input;
-  let sessionManager: SessionManager | undefined;
   const known: Record<string, unknown> = {
     ui: uiContext(skip),
     mode: "rpc",
@@ -112,11 +116,7 @@ export function createExtensionContext(input: {
   return new Proxy(known, {
     get: (target, property) => {
       if (typeof property !== "string" || property === "then") return undefined;
-      if (property === "sessionManager") {
-        // An empty in-memory session: pi-canopy's transcript lives in Durable, not in pi's JSONL.
-        sessionManager ??= SessionManager.inMemory(input.cwd);
-        return sessionManager;
-      }
+      if (property === "sessionManager") return input.session();
       if (property in target) return target[property];
       return inertFunction(skip, `ctx.${property}`);
     },
