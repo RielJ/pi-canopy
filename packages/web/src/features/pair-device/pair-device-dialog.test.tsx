@@ -83,9 +83,10 @@ describe("PairDeviceDialog", () => {
     expect(warning).toHaveTextContent(
       "Set publicUrl in ~/.config/pi-canopy/config.json and restart.",
     );
-    expect(
-      within(warning).getByRole("link", { name: "Connect over Tailscale" }),
-    ).toHaveAttribute("href", "https://canopy.rielj.xyz/phone/tailscale/");
+    expect(within(warning).getByRole("link", { name: "Connect over Tailscale" })).toHaveAttribute(
+      "href",
+      "https://canopy.rielj.xyz/phone/tailscale/",
+    );
     expect(within(dialog).queryByRole("img")).toBeNull();
     expect(within(dialog).getByLabelText("Link for a device on this network")).toHaveValue(link(1));
     expect(within(dialog).getByRole("button", { name: "Copy" })).toBeTruthy();
