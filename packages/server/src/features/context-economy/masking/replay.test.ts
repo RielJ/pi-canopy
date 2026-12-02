@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COMMAND_TOOLS } from "../command";
 import { assistantMessage } from "../compaction/vcc-fixtures";
 import { DEFAULT_MASK_POLICY, type MaskPolicy } from "./plan-mask";
-import { type MaskReplayEntry, activeRange, imageTokens, replayMasking } from "./replay";
+import { activeRange } from "./active-range";
+import { type MaskReplayEntry, imageTokens, replayMasking } from "./replay";
 
 function isEntryId(value: number): value is EntryId {
   return Number.isSafeInteger(value) && value > 0;

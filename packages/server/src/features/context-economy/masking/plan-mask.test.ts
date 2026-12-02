@@ -3,6 +3,7 @@ import type { JsonObject, Message, ToolCall } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COMMAND_TOOLS } from "../command";
 import { assistantMessage } from "../compaction/vcc-fixtures";
+import { activeRange } from "./active-range";
 import { toolResultText } from "../vendor/condensed-milk/recall";
 import { isPlaceholder } from "./mask-message";
 import {
@@ -221,12 +222,24 @@ describe("coldReason", () => {
     expect(coldReason({ entries: t.entries, now: 1_001 + ttlMs + 1, ttlMs })).toBe("ttl");
   });
 
-  it("is system after a system prompt change", () => {
+  it("is tools after a system patch that removes a tool", () => {
     const t = new Thread();
     t.user("go");
     t.answer("done");
-    t.add("pi.system", [{ role: "system", content: "new rules", timestamp: 3_000 }]);
-    expect(coldReason({ entries: t.entries, now: 3_001, ttlMs })).toBe("system");
+    t.add("pi.system", [
+      { role: "system", content: "", toolsRemoved: [{ name: "ffgrep" }], timestamp: 3_000 },
+    ]);
+    expect(coldReason({ entries: t.entries, now: 3_001, ttlMs })).toBe("tools");
+  });
+
+  it("is undefined after a patch that only changes sections: the cache survives it", () => {
+    const t = new Thread();
+    t.user("go");
+    t.answer("done");
+    t.add("pi.system", [
+      { role: "system", content: "", sections: { canopy_context: "<ctx/>" }, timestamp: 3_000 },
+    ]);
+    expect(coldReason({ entries: t.entries, now: 3_001, ttlMs })).toBeUndefined();
   });
 
   it("is compaction after a compaction", () => {
@@ -237,5 +250,23 @@ describe("coldReason", () => {
       head: entryId(4),
     });
     expect(coldReason({ entries: t.entries, now: 3_001, ttlMs })).toBe("compaction");
+  });
+
+  it("is compaction in Durable's range order, where the marker comes first", () => {
+    const t = new Thread();
+    t.user("go");
+    t.answer("old work");
+    const kept = t.user("next");
+    t.answer("kept answer");
+    const marker = t.add(
+      "pi.compaction",
+      [{ role: "user", content: "summary", timestamp: 3_000 }],
+      {
+        head: entryId(kept),
+      },
+    );
+    const range = activeRange(t.entries);
+    expect(range.map((entry) => entry.id)).toEqual([marker, kept, kept + 1]);
+    expect(coldReason({ entries: range, now: 3_001, ttlMs })).toBe("compaction");
   });
 });

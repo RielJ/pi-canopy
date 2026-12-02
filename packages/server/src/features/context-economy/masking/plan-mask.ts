@@ -227,13 +227,27 @@ export function planMask(input: {
   };
 }
 
+function changesTools(entry: MaskEntry): boolean {
+  if (entry.kind !== "pi.system") return false;
+  return (entry.model ?? []).some(
+    (message) =>
+      message.role === "system" &&
+      ((message.toolsAdded?.length ?? 0) > 0 || (message.toolsRemoved?.length ?? 0) > 0),
+  );
+}
+
 /** Why the next request writes the prompt cache from scratch anyway, or `undefined` when warm. */
-export type ColdReason = "first" | "system" | "compaction" | "ttl";
+export type ColdReason = "first" | "tools" | "compaction" | "ttl";
 
 /**
  * Whether the request about to go out finds no warm prompt cache, so a mask step costs nothing
- * extra: no answer yet in this range, a `pi.system` change or a compaction since the newest answer,
- * or more than one cache lifetime since it.
+ * extra: no answer yet in this range, a `pi.system` patch that adds or removes tools, or a
+ * compaction, since the newest answer, or more than one cache lifetime since it.
+ *
+ * A patch that only changes sections keeps the cache: pi-ai sends it as a mid-conversation system
+ * message. measured (`harness.sqlite`, next call within the TTL): sections-only patches kept the
+ * cache 20 of 20 times, patches that change tools broke it 29 of 32 times (the tool list comes
+ * first in the request).
  */
 export function coldReason(input: {
   readonly entries: readonly MaskEntry[];
@@ -245,12 +259,20 @@ export function coldReason(input: {
   for (; index >= 0; index--) {
     if (soleMessage(entries[index]?.model)?.role === "assistant") break;
   }
-  const newest = soleMessage(entries[index]?.model);
-  if (newest?.role !== "assistant") return "first";
-  const after = entries.slice(index + 1);
-  if (after.some((entry) => entry.head !== undefined || entry.kind === "pi.compaction"))
+  const newestEntry = entries[index];
+  const newest = soleMessage(newestEntry?.model);
+  if (newestEntry === undefined || newest?.role !== "assistant") return "first";
+  // By id, not position: Durable's range puts a compaction's marker first, before the kept
+  // entries it is newer than.
+  if (
+    entries.some(
+      (entry) =>
+        entry.id > newestEntry.id && (entry.head !== undefined || entry.kind === "pi.compaction"),
+    )
+  )
     return "compaction";
-  if (after.some((entry) => entry.kind === "pi.system")) return "system";
+  const after = entries.slice(index + 1);
+  if (after.some(changesTools)) return "tools";
   if (input.now - newest.timestamp > input.ttlMs) return "ttl";
   return undefined;
 }

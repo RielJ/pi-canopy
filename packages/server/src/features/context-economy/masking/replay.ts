@@ -12,6 +12,7 @@ import type { ContextEdit, EntryId } from "@earendil-works/pi-durable";
 import type { AssistantMessage, ImageContent, Message } from "@earendil-works/pi-ai";
 import { CompactionEntry } from "@earendil-works/pi-durable";
 import type { CommandTools } from "../command";
+import { activeRange } from "./active-range";
 import {
   type TokenPrices,
   isCacheBreak,
@@ -76,20 +77,6 @@ function usageOf(entry: MaskEntry): Usage | undefined {
 
 function promptTokens(usage: Usage): number {
   return usage.input + usage.cacheRead + usage.cacheWrite;
-}
-
-/**
- * The entries Durable builds the request from, given everything before it (oldest first): after a
- * compaction, its marker and the entries from its first kept one; before any, all of them.
- */
-export function activeRange(before: readonly MaskReplayEntry[]): MaskReplayEntry[] {
-  const marker = before.findLast((entry) => entry.kind === CompactionEntry.kind);
-  if (marker?.head === undefined) return [...before];
-  const head = marker.head;
-  return [
-    marker,
-    ...before.filter((entry) => entry.kind !== CompactionEntry.kind && entry.id >= head),
-  ];
 }
 
 export type CompactionReplay = {
@@ -172,7 +159,7 @@ export function replayMasking(input: {
   });
   const prices = pricesFor(ownCalls.map((call) => call.usage));
   const kept = new Map<EntryId, { readonly edit: ContextEdit; readonly tokens: number }>();
-  const steps: Record<ColdReason, number> = { first: 0, system: 0, compaction: 0, ttl: 0 };
+  const steps: Record<ColdReason, number> = { first: 0, tools: 0, compaction: 0, ttl: 0 };
   let nearThresholdSteps = 0;
   let emptySteps = 0;
   let misjudgedSteps = 0;
@@ -297,12 +284,12 @@ export function formatMaskReplay(input: {
 }): string {
   const rows = input.rows.filter((row) => row.calls > 0);
   const header =
-    "thread  calls  steps f/s/c/t/near  mean tok  masked  peak tok  masked  img%   cost    saved  warm cost";
+    "thread  calls  steps f/T/c/t/near  mean tok  masked  peak tok  masked  img%   cost    saved  warm cost";
   const lines = rows.map((row) =>
     [
       String(row.conversationId).padStart(6),
       String(row.calls).padStart(5),
-      `${row.steps.first}/${row.steps.system}/${row.steps.compaction}/${row.steps.ttl}/${row.nearThresholdSteps}`.padStart(
+      `${row.steps.first}/${row.steps.tools}/${row.steps.compaction}/${row.steps.ttl}/${row.nearThresholdSteps}`.padStart(
         18,
       ),
       k(row.meanTokens).padStart(8),
@@ -320,7 +307,7 @@ export function formatMaskReplay(input: {
   const baseline = sum((r) => r.baselineCost);
   const saved = sum((r) => r.savedCost);
   const warmCost = sum((r) => r.warmStepCost);
-  const coldSteps = sum((r) => r.steps.first + r.steps.system + r.steps.compaction + r.steps.ttl);
+  const coldSteps = sum((r) => r.steps.first + r.steps.tools + r.steps.compaction + r.steps.ttl);
   const meanTokens = sum((r) => r.meanTokens * r.calls) / Math.max(1, calls);
   const meanMasked = sum((r) => r.meanTokensMasked * r.calls) / Math.max(1, calls);
   const images =
