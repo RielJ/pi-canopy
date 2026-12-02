@@ -150,6 +150,29 @@ describe("split_request", () => {
     });
     expect(drivers(booted, started.rootId)).toHaveLength(1);
   });
+
+  it("lets a message typed while the card waits reach the driver, and starts nothing", async () => {
+    const { booted, started, conversation } = await parkedSplit();
+    provider.enqueue(answer("renamed"));
+    const sent = await callApi(booted, "POST", `/threads/${started.threadId}/messages`, {
+      requestId: "m-2",
+      text: "call part 2 Printing instead",
+      whenBusy: "steer",
+    });
+    expect(sent.status).toBe(202);
+
+    await vi.waitFor(
+      async () => {
+        await conversation.waitForIdle(ctx);
+        expect(provider.pending()).toBe(0);
+      },
+      { timeout: 10_000 },
+    );
+    expect(booted.threads.projection().runtime(started.threadId).approvals).toHaveLength(0);
+    const result = await lastToolResult(booted, started.threadId);
+    expect(JSON.stringify(result?.content)).toContain("the user sent a message instead");
+    expect(drivers(booted, started.rootId)).toHaveLength(1);
+  }, 20_000);
 });
 
 describe("split helpers", () => {

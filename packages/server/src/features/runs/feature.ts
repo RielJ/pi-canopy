@@ -116,6 +116,7 @@ import { registerApprovalRoute } from "./approvals/approval-route";
 import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import { createApprovalGrants } from "./approvals/approval-grants";
+import { setAsideApprovals } from "./approvals/set-aside";
 import type { RunParticipant } from "./run-snapshots";
 import { discussBranches, discussSource } from "./tools/discuss-source";
 import { createDiscussEditExtension } from "@/features/discuss-edit/discuss-edit-tools";
@@ -954,6 +955,9 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           };
           // U7: a spawn proposed in the run this message starts launches without a click.
           await recordUserSend({ harness, threadId: id, requestId: body.requestId, context });
+          // A call waiting for approval holds the run's tool round open; typing sets it aside so
+          // the message reaches the model instead of waiting behind the card.
+          await setAsideApprovals({ harness, approvals, threadId: id, context });
           if ((await modeOf(id, body.mode)) === "build") {
             const result = await buildRuns.send(id, input);
             if (result.kind !== "accepted") return failure(result);
