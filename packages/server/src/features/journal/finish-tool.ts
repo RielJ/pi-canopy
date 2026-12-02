@@ -38,7 +38,8 @@ import { z } from "zod";
 import type { CheckQueue } from "@/features/checks/check-queue";
 import { gateFailureText, gateRecord, type Judge, runGate } from "@/features/checks/gate";
 import { threadRole } from "@pi-canopy/shared/threads/thread-role";
-import { cutDiff, type ReviewManual, splitBars, withReview } from "@/features/checks/manual-review";
+import { type ReviewManual, splitBars, withReview } from "@/features/checks/manual-review";
+import { readReviewDiff } from "@/features/checks/review-diff";
 import type { GateProgressTracker } from "@/features/checks/gate-progress";
 import { type TakeDigest, withDigest } from "./digest";
 import { planBranchOf } from "@/features/plans/plan-docs";
@@ -141,7 +142,8 @@ export async function commitLeftovers(
 
 /**
  * K8: the review of `bars` once the commands passed. No reviewer: no record, so the parent
- * judges. Only bars that need you: approved without a call. A failed call: `error`.
+ * judges. Only bars that need you: approved without a call. A failed call, or a diff git
+ * could not produce: `error` without a call, so a broken tool never spends a fix round.
  */
 async function reviewBars(input: {
   readonly bars: readonly AcceptManual[];
@@ -156,14 +158,25 @@ async function reviewBars(input: {
   const { reviewable, needsYou } = splitBars(input.bars);
   if (reviewable.length === 0) return { verdict: "approve", feedback: "", needsYou };
   if (input.reviewer === undefined) return undefined;
-  const diff = await input.run(input.worktree, ["diff", "--no-color", input.startSha, "--"]);
+  const diff = await readReviewDiff(
+    {
+      worktree: input.worktree,
+      startSha: input.startSha,
+      bars: reviewable,
+      mentions: `${input.thread.brief ?? ""}\n${input.note}`,
+    },
+    input.run,
+  );
+  if (diff.kind === "failed") {
+    return { verdict: "error", feedback: "git could not read the diff to review", needsYou };
+  }
   try {
     const verdict = await input.reviewer({
       threadId: input.threadId,
       brief: input.thread.brief ?? "",
       note: input.note,
       bars: reviewable,
-      diff: diff.kind === "ok" ? cutDiff(diff.stdout) : "(the diff could not be read)",
+      diff: diff.diff,
     });
     return verdict.verdict === "fix"
       ? { verdict: "fix", feedback: verdict.feedback, needsYou }

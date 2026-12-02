@@ -423,6 +423,30 @@ describe("finish with the code gate (K4)", () => {
       });
     });
 
+    it("records an error without calling the reviewer when git cannot read the diff", async () => {
+      const reviewer = fakeReviewer([{ verdict: "fix", feedback: "I cannot see the diff." }]);
+      const { h, threadId } = await setUp(launched, {
+        tool: createFinishTool({
+          checks: fakeChecks([0]),
+          review: () => reviewer.review,
+          // Thread 5868: `git diff` overflowed the output buffer, and three fix rounds went
+          // to a reviewer that could not see the change.
+          // `--name-only` (the owns check) still works; only the review's reads fail.
+          git: async (cwd, args) =>
+            args.includes("--numstat") || args.includes("--no-color")
+              ? { kind: "failed" }
+              : git(cwd, args),
+        }),
+        branch: bars,
+      });
+      await h.call("finish", ARGS);
+      expect(reviewer.inputs).toEqual([]);
+      expect((await row(threadId)).gate).toMatchObject({
+        result: "pass",
+        review: { verdict: "error" },
+      });
+    });
+
     it("never sends a needsYou bar to the reviewer, and pings you about it", async () => {
       const reviewer = fakeReviewer([]);
       const { h, threadId } = await setUp(launched, {

@@ -13,6 +13,8 @@ import type { Repo } from "@pi-canopy/shared/threads/thread-fields";
 const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT_MS = 10_000;
+/** Node's default (1 MiB) failed a K8 review on an 8 MB diff; matches `build/git.ts`. */
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 /** No prompts, and no optional lock files: these checks only read. */
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
@@ -31,6 +33,7 @@ export async function git(cwd: string, args: readonly string[]): Promise<GitResu
       env: GIT_ENV,
       encoding: "utf8",
       timeout: GIT_TIMEOUT_MS,
+      maxBuffer: MAX_OUTPUT_BYTES,
     });
     return { kind: "ok", stdout: stdout.trim() };
   } catch {

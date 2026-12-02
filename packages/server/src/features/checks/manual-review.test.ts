@@ -55,8 +55,14 @@ describe("cutDiff", () => {
     expect(cut).toContain("[6 more lines cut]");
     expect(cut).toContain("diff --git a/b.ts");
     expect(cut).toContain("[8 more lines cut]");
-    expect(cut).toContain("[1 more files cut]");
-    expect(cut).not.toContain("c.ts");
+    expect(cut).toContain("[1 more files cut: c.ts]");
+    expect(cut).not.toContain("diff --git a/c.ts");
+  });
+
+  it("cuts a huge line, as a minified file has", () => {
+    const cut = cutDiff(`diff --git a/a.json b/a.json\n+${"x".repeat(5_000)}\n`);
+    expect(cut.length).toBeLessThan(600);
+    expect(cut).toContain("more characters cut]");
   });
 });
 

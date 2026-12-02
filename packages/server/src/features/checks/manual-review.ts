@@ -15,6 +15,13 @@ import { z } from "zod";
 /** The most diff lines the review sends per file, and in total. */
 export const REVIEW_LINES_PER_FILE = 120;
 export const REVIEW_LINES_TOTAL = 1_500;
+/** The most characters the review sends per diff line: a minified file is one huge line. */
+export const REVIEW_LINE_CHARS = 400;
+/**
+ * The most cut files named once the total runs out (~15 tokens each). 30 hid 5868's
+ * `plan-page.tsx` from a reviewer that then could not tell it had changed.
+ */
+const CUT_FILES_NAMED = 150;
 const REVIEW_MAX_TOKENS = 1_024;
 
 export type ReviewInput = {
@@ -49,7 +56,10 @@ export function parseReviewReply(reply: string): ReviewVerdict {
   return replyJson(reply, ReplySchema);
 }
 
-/** `diff` (unified, many files) cut to `perFile` lines per file and `total` lines overall. */
+/**
+ * `diff` (unified, many files) cut to `perFile` lines per file, `total` lines overall and
+ * {@link REVIEW_LINE_CHARS} per line. Files past the total are named, so the reviewer knows them.
+ */
 export function cutDiff(
   diff: string,
   perFile = REVIEW_LINES_PER_FILE,
@@ -58,19 +68,32 @@ export function cutDiff(
   const files = diff.split(/^(?=diff --git )/m).filter((part) => part.trim() !== "");
   const out: string[] = [];
   let used = 0;
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     const lines = file.replace(/\n$/, "").split("\n");
     const room = Math.min(perFile, total - used);
     if (room <= 0) {
-      out.push(`[${files.length - out.length} more files cut]`);
+      out.push(cutFilesNote(files.slice(index)));
       break;
     }
-    const kept = lines.slice(0, room);
+    const kept = lines.slice(0, room).map(cutLine);
     used += kept.length;
     if (lines.length > kept.length) kept.push(`[${lines.length - kept.length} more lines cut]`);
     out.push(kept.join("\n"));
   }
   return out.join("\n");
+}
+
+function cutLine(line: string): string {
+  if (line.length <= REVIEW_LINE_CHARS) return line;
+  return `${line.slice(0, REVIEW_LINE_CHARS)} [${line.length - REVIEW_LINE_CHARS} more characters cut]`;
+}
+
+function cutFilesNote(files: readonly string[]): string {
+  const names = files
+    .slice(0, CUT_FILES_NAMED)
+    .map((file) => /^diff --git a\/(.+?) b\//.exec(file)?.[1] ?? "?");
+  const more = files.length - names.length;
+  return `[${files.length} more files cut: ${names.join(", ")}${more > 0 ? `, and ${more} more` : ""}]`;
 }
 
 /** The user message the reviewer gets. */
