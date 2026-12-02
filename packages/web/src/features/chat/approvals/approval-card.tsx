@@ -7,8 +7,9 @@ import {
   isGrantableTool,
   type PendingApproval,
 } from "@pi-canopy/shared/threads/approval";
+import { SPLIT_REQUEST_TOOL_NAME, splitDetailParts } from "@pi-canopy/shared/threads/agent-tools";
 import { useMutation } from "@tanstack/react-query";
-import { ShieldAlertIcon } from "lucide-react";
+import { GitForkIcon, ShieldAlertIcon } from "lucide-react";
 import { useId } from "react";
 
 /** One button's answer: deny, approve once, or approve with a tree-wide grant. */
@@ -37,11 +38,63 @@ const GRANTS: readonly { grant: ApprovalGrant; label: string; title: string }[] 
   { grant: "untilDone", label: "Allow until done", title: "until this tree is done" },
 ];
 
+type SplitParts = ReturnType<typeof splitDetailParts>;
+
+/** The split card's heading and its list of parts, the first one staying in this thread. */
+function SplitSummary({ labelId, parts }: { labelId: string; parts: SplitParts }) {
+  return (
+    <>
+      <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
+        <GitForkIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 wrap-anywhere">
+          Split this request into {parts.length} features? Each new one gets its own driver and
+          tree.
+        </span>
+      </p>
+      <ol className="ml-5.5 flex min-w-0 list-decimal flex-col gap-0.5 pl-4 text-sm">
+        {parts.map((part, index) => (
+          <li key={`${index}:${part.title}`} className="wrap-anywhere">
+            {part.title}{" "}
+            <span className="text-xs text-muted-foreground">
+              {part.stays ? "stays in this thread" : "new driver"}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+/** A tool call's heading (why it waits) and what it would run or write. */
+function ToolSummary({ labelId, approval }: { labelId: string; approval: PendingApproval }) {
+  return (
+    <>
+      <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
+        <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 wrap-anywhere">
+          Allow <code className="inline-code">{approval.tool}</code>? {approval.reason}
+        </span>
+      </p>
+      {approval.detail === undefined ? null : (
+        <pre className="ml-5.5 max-h-40 min-w-0 overflow-auto rounded-md bg-background px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+          {approval.detail}
+        </pre>
+      )}
+    </>
+  );
+}
+
+/** The parts of a `split_request` call, or undefined for any other tool. */
+function splitPartsOf(approval: PendingApproval): SplitParts | undefined {
+  if (approval.tool !== SPLIT_REQUEST_TOOL_NAME || approval.detail === undefined) return undefined;
+  return splitDetailParts(approval.detail);
+}
+
 /**
  * One tool call waiting for the user's approval: why it waits, what it would run or write, and
  * Approve or Deny. For `write`, `edit`, `bash` and `run`, two more buttons approve every call of
  * that tool in the tree, for 15 minutes or until the tree is done. A denied call tells the agent
- * to go another way.
+ * to go another way. A `split_request` call shows its parts instead, with Split and Keep as one.
  */
 export function ApprovalCard({
   threadId,
@@ -56,22 +109,17 @@ export function ApprovalCard({
   /** Whether `decision` is the answer in flight, for its button's spinner. */
   const sending = (decision: Decision): boolean =>
     busy && decide.variables !== undefined && buttonOf(decide.variables) === buttonOf(decision);
+  const parts = splitPartsOf(approval);
   return (
     <section
       aria-labelledby={labelId}
       data-role="approval"
       className="flex min-w-0 flex-col gap-2 rounded-lg border border-primary/50 bg-muted/40 px-3.5 py-3"
     >
-      <p id={labelId} className="flex min-w-0 items-start gap-1.5 text-sm font-medium">
-        <ShieldAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 wrap-anywhere">
-          Allow <code className="inline-code">{approval.tool}</code>? {approval.reason}
-        </span>
-      </p>
-      {approval.detail === undefined ? null : (
-        <pre className="ml-5.5 max-h-40 min-w-0 overflow-auto rounded-md bg-background px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-          {approval.detail}
-        </pre>
+      {parts === undefined ? (
+        <ToolSummary labelId={labelId} approval={approval} />
+      ) : (
+        <SplitSummary labelId={labelId} parts={parts} />
       )}
       <div className="flex flex-wrap gap-2 pl-5.5">
         <Button
@@ -82,7 +130,7 @@ export function ApprovalCard({
           onClick={() => decide.mutate({ approve: true })}
         >
           {sending({ approve: true }) ? <Spinner data-icon="inline-start" /> : null}
-          Approve
+          {parts === undefined ? "Approve" : "Split"}
         </Button>
         {isGrantableTool(approval.tool)
           ? GRANTS.map(({ grant, label, title }) => (
@@ -110,7 +158,7 @@ export function ApprovalCard({
           onClick={() => decide.mutate({ approve: false })}
         >
           {sending({ approve: false }) ? <Spinner data-icon="inline-start" /> : null}
-          Deny
+          {parts === undefined ? "Deny" : "Keep as one"}
         </Button>
       </div>
       {decide.isError ? (

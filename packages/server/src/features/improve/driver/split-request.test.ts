@@ -3,7 +3,11 @@
  * the split on its approval card. Real server and Harness on temp SQLite, the scripted provider.
  */
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { SPLIT_REQUEST_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
+import {
+  SPLIT_REQUEST_TOOL_NAME,
+  splitDetail,
+  splitDetailParts,
+} from "@pi-canopy/shared/threads/agent-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callApi } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
@@ -15,7 +19,7 @@ import {
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
 import { isDriver } from "../start";
-import { splitDetail, splitReason, splitStartRequestId, splitStartText } from "./split-request";
+import { splitReason, splitStartRequestId, splitStartText } from "./split-request";
 import {
   bootDriverServer,
   conversationOf,
@@ -155,9 +159,12 @@ describe("split helpers", () => {
     expect(splitStartRequestId("7", "call-1", 1)).not.toBe(splitStartRequestId("8", "call-1", 1));
   });
 
-  it("lists the parts with the first one staying", () => {
-    expect(splitDetail(PARTS.slice(0, 2))).toBe(
-      "Offline sync (stays here)\nReceipt printer → new driver",
-    );
+  it("lists the parts with the first one staying, and reads them back", () => {
+    const detail = splitDetail(PARTS.slice(0, 2));
+    expect(detail).toBe("Offline sync (stays here)\nReceipt printer → new driver");
+    expect(splitDetailParts(detail)).toEqual([
+      { title: "Offline sync", stays: true },
+      { title: "Receipt printer", stays: false },
+    ]);
   });
 });

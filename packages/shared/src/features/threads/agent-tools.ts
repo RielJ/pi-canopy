@@ -419,6 +419,31 @@ export const SplitRequestArgsSchema = z.strictObject({
 });
 export type SplitRequestArgs = z.infer<typeof SplitRequestArgsSchema>;
 
+const STAYS_HERE = " (stays here)";
+const NEW_DRIVER = " → new driver";
+
+/** The approval card's detail of a split: one line per part, the first one staying here. */
+export function splitDetail(parts: readonly SplitPart[]): string {
+  return parts
+    .map((part, index) => `${part.title}${index === 0 ? STAYS_HERE : NEW_DRIVER}`)
+    .join("\n");
+}
+
+/** The parts a {@link splitDetail} lists, for the split card. */
+export function splitDetailParts(
+  detail: string,
+): readonly { readonly title: string; readonly stays: boolean }[] {
+  return detail
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
+      if (line.endsWith(STAYS_HERE))
+        return { title: line.slice(0, -STAYS_HERE.length), stays: true };
+      const title = line.endsWith(NEW_DRIVER) ? line.slice(0, -NEW_DRIVER.length) : line;
+      return { title, stays: false };
+    });
+}
+
 /** `split_request` result `details`: the new driver per part after the first, in order. */
 export const SplitRequestResultSchema = z.object({
   drivers: z.array(z.object({ title: z.string().min(1), threadId: z.string().min(1) })),

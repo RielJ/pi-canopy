@@ -82,6 +82,30 @@ describe("a tool call waiting for approval", () => {
     expect(pending.queryByRole("button", { name: "Allow until done" })).not.toBeInTheDocument();
   });
 
+  it("a split lists its parts and answers with Split or Keep as one", async () => {
+    const SPLIT: PendingApproval = {
+      taskId: 9,
+      callId: "c9",
+      tool: "split_request",
+      reason: "splits this request into 2 features, each with its own driver and tree",
+      detail: "Offline sync (stays here)\nReceipt printer → new driver",
+    };
+    const app = open([SPLIT]);
+    const pending = within(
+      await screen.findByRole("region", { name: /Split this request into 2 features\?/ }),
+    );
+    const items = pending.getAllByRole("listitem").map((item) => item.textContent);
+    expect(items).toEqual(["Offline sync stays in this thread", "Receipt printer new driver"]);
+    expect(pending.queryByRole("button", { name: "Allow 15 min" })).not.toBeInTheDocument();
+    expect(pending.getByRole("button", { name: "Keep as one" })).toBeEnabled();
+    await userEvent.click(pending.getByRole("button", { name: "Split" }));
+    await waitFor(() =>
+      expect(app.mock.state.approvalCalls).toEqual([
+        expect.objectContaining({ threadId: THREAD, taskId: 9, approve: true }),
+      ]),
+    );
+  });
+
   it("shows nothing when no call waits", async () => {
     open([]);
     await screen.findByRole("heading", { name: /Cookie sessions/ });

@@ -15,6 +15,7 @@ import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import {
   SPLIT_REQUEST_TOOL_NAME,
   type SplitPart,
+  splitDetail,
   SplitRequestArgsSchema,
   type SplitRequestResult,
 } from "@pi-canopy/shared/threads/agent-tools";
@@ -38,16 +39,6 @@ export const SPLIT_UNAVAILABLE = "Splitting a request is not available on this s
 /** The reason on the approval card. */
 export function splitReason(count: number): string {
   return `splits this request into ${count} features, each with its own driver and tree`;
-}
-
-/** The card's list: one line per part, the first one marked as staying here. */
-export function splitDetail(parts: readonly SplitPart[]): string {
-  return parts
-    .map((part, index) =>
-      index === 0 ? `${part.title} (stays here)` : `${part.title} → new driver`,
-    )
-    .join("\n")
-    .slice(0, APPROVAL_DETAIL_MAX);
 }
 
 /** The Start request id of part `index` (1 or more) of the call `callId` on `threadId`. */
@@ -82,7 +73,7 @@ export function splitApproval(
     callId: call.id,
     tool: call.name,
     reason: splitReason(args.data.parts.length),
-    detail: splitDetail(args.data.parts),
+    detail: splitDetail(args.data.parts).slice(0, APPROVAL_DETAIL_MAX),
   };
 }
 

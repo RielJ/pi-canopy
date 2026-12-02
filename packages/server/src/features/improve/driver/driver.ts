@@ -37,8 +37,8 @@ const DISCUSSION_LINES = [
   "Use ask_user only to choose between concrete options, after giving your reasoning in prose.",
   "Ask open questions in prose.",
   "When a request holds separate features that would each ship and be reviewed on their own,",
-  "say so and, once the user agrees, call split_request: you keep the first part, and each other",
-  "part gets its own driver and tree. Steps of one feature are nodes in one plan, not a split.",
+  "call split_request; the user approves the split on a card. You keep the first part, and each",
+  "other part gets its own driver and tree. Steps of one feature are nodes in one plan, not a split.",
 ];
 
 /** Drafting, launching and completing the feature: only until its HEAD leads it (FR-P2). */
