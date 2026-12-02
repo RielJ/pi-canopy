@@ -10,6 +10,7 @@
  * | `context`            | `GenerationTask.beforeRequest`                               |
  * | `tool_call`          | `ToolTask.beforeTool` (`{ block }`, or changed `arguments`)  |
  * | `tool_result`        | `ToolTask.afterTool`                                         |
+ * | `session_before_compact` | `CompactionTask.beforeCompact` (`cancel` declines, `compaction.summary` replaces) |
  * | `session_start/_shutdown` | `onSessionStart()` / `onSessionShutdown()`, called by the instance owner |
  *
  * A handler that throws disables this extension for that conversation until the run ends
@@ -20,16 +21,22 @@ import type { JsonValue } from "@earendil-works/chord/json";
 import type { Context } from "@earendil-works/chord/context";
 import {
   convertToLlm,
+  DEFAULT_COMPACTION_SETTINGS,
+  estimateTokens,
   SessionManager,
   type BeforeAgentStartUserEvent,
   type ContextEvent,
   type CustomToolCallEvent,
   type Extension as PiExtension,
+  type FileOperations,
+  type SessionBeforeCompactEvent,
   type SessionShutdownEvent,
   type SessionStartEvent,
   type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import {
+  type CompactionHooks,
+  CompactionTask,
   type ConversationId,
   defineExtension,
   defineTool,
@@ -44,7 +51,7 @@ import {
   type ToolRegistration,
   ToolTask,
 } from "@earendil-works/pi-durable";
-import type { Message } from "@earendil-works/pi-ai";
+import type { Message, Models } from "@earendil-works/pi-ai";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { classify } from "../recorder/record";
@@ -111,6 +118,7 @@ export type AdaptedExtension = {
 type LooseExecute = { call(...args: unknown[]): Promise<unknown> }["call"];
 
 type Handler = NonNullable<ReturnType<PiExtension["handlers"]["get"]>>[number];
+type CompactionRequest = Parameters<CompactionHooks["beforeCompact"]>[0];
 type AgentMessage = Parameters<typeof convertToLlm>[0][number];
 type Content = Message & { role: "toolResult" };
 
@@ -134,6 +142,32 @@ const toolExecuteResultSchema = z.object({
   details: z.unknown().optional(),
 });
 const contextResultSchema = z.object({ messages: z.array(z.unknown()) });
+const beforeCompactResultSchema = z.object({
+  cancel: z.boolean().optional(),
+  compaction: z.object({ summary: z.string() }).optional(),
+});
+
+/** pi's built-in file tools and the set each one's `path` argument lands in. */
+const FILE_OP_OF_TOOL: Readonly<Record<string, keyof FileOperations>> = {
+  read: "read",
+  write: "written",
+  edit: "edited",
+};
+
+/** pi's `CompactionPreparation.fileOps`: the paths the summarized tool calls read, wrote, edited. */
+function fileOpsOf(messages: readonly Message[]): FileOperations {
+  const ops: FileOperations = { read: new Set(), written: new Set(), edited: new Set() };
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.content) {
+      if (part.type !== "toolCall") continue;
+      const set = FILE_OP_OF_TOOL[part.name];
+      const path = part.arguments["path"];
+      if (set !== undefined && typeof path === "string") ops[set].add(path);
+    }
+  }
+  return ops;
+}
 const beforeAgentStartResultSchema = z.object({
   systemPrompt: z.string().optional(),
   message: z.object({ content: z.union([z.string(), contentSchema]) }).optional(),
@@ -229,12 +263,14 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     readonly event: { readonly type: string };
     readonly conversationId: ConversationId;
     readonly signal?: AbortSignal;
+    readonly models?: Models;
   }): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false }> {
     const ctx = createExtensionContext({
       cwd,
       skip,
       session,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.models === undefined ? {} : { models: input.models }),
     });
     try {
       return { ok: true, value: await input.handler(input.event, ctx) };
@@ -340,6 +376,56 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     return changed ? { messages: convertToLlm(event.messages) } : undefined;
   }
 
+  /**
+   * pi's `session_before_compact`, from what pi-durable hands `beforeCompact`. pi-durable picks the
+   * cut itself, so there is no split turn, no session entries and no earlier summary to pass; the
+   * token count is pi's estimate over the summarized messages.
+   */
+  async function beforeCompact(input: {
+    readonly compaction: CompactionRequest;
+    readonly conversationId: ConversationId;
+    readonly models: Models;
+    readonly signal: AbortSignal | undefined;
+  }): Promise<{ readonly decline: true } | { readonly summary: string } | undefined> {
+    const { compaction, conversationId } = input;
+    if (disabledIn.has(conversationId)) return undefined;
+    const messages = structuredClone([...compaction.messages]);
+    const event = {
+      type: "session_before_compact",
+      preparation: {
+        firstKeptEntryId: String(compaction.firstKept),
+        messagesToSummarize: messages,
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: messages.reduce((sum, message) => sum + estimateTokens(message), 0),
+        fileOps: fileOpsOf(messages),
+        settings: { ...DEFAULT_COMPACTION_SETTINGS },
+      },
+      branchEntries: [],
+      ...(compaction.instructions === undefined
+        ? {}
+        : { customInstructions: compaction.instructions }),
+      reason: compaction.reason,
+      willRetry: compaction.reason === "overflow",
+      signal: input.signal ?? new AbortController().signal,
+    } satisfies SessionBeforeCompactEvent;
+    for (const handler of handlersOf("session_before_compact")) {
+      const outcome = await invoke({
+        handler,
+        event,
+        conversationId,
+        models: input.models,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      });
+      if (!outcome.ok) return undefined;
+      const parsed = beforeCompactResultSchema.safeParse(outcome.value);
+      if (!parsed.success) continue;
+      if (parsed.data.cancel === true) return { decline: true };
+      if (parsed.data.compaction !== undefined) return { summary: parsed.data.compaction.summary };
+    }
+    return undefined;
+  }
+
   // pi lists each active tool's `promptGuidelines` in its system prompt's rules, deduplicated.
   // Constant for the extension's life, so the cache prefix holds.
   const guidelines = [
@@ -413,6 +499,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
           cwd,
           skip,
           session,
+          models: api.models,
           ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
         });
         try {
@@ -456,6 +543,19 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
         return undefined;
       },
     }),
+    ...(handlersOf("session_before_compact").length === 0
+      ? []
+      : [
+          hook(CompactionTask, {
+            beforeCompact: (compaction, api, context) =>
+              beforeCompact({
+                compaction,
+                conversationId: api.conversationId,
+                models: api.models,
+                signal: context.abortSignal,
+              }),
+          }),
+        ]),
   ];
 
   const sections: PromptSection[] =

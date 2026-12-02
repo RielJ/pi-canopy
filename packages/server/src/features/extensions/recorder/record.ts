@@ -14,6 +14,7 @@ export const MAPPED_EVENTS: ReadonlySet<string> = new Set([
   "tool_result",
   "session_start",
   "session_shutdown",
+  "session_before_compact",
 ]);
 
 /** What one recording run saw (FR-E3). */

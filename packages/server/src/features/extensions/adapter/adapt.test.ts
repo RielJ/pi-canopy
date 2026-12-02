@@ -14,6 +14,7 @@ import {
   defineExtension,
   defineTool,
   type Harness,
+  type HarnessOptions,
   type Storage,
 } from "@earendil-works/pi-durable";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -67,7 +68,11 @@ type Setup = {
   readonly storage: Storage;
 };
 
-async function setup(names: readonly string[], sessionId = "thread-test"): Promise<Setup> {
+async function setup(
+  names: readonly string[],
+  sessionId = "thread-test",
+  settings?: HarnessOptions["settings"],
+): Promise<Setup> {
   const logs: string[] = [];
   const posted: Posted[] = [];
   const provider = createScriptedProvider();
@@ -95,7 +100,7 @@ async function setup(names: readonly string[], sessionId = "thread-test"): Promi
   }
   const { harness, storage } = await openSqliteHarness({
     path: join(dir, "harness.sqlite"),
-    options: { models: provider.models, registry },
+    options: { models: provider.models, registry, ...(settings === undefined ? {} : { settings }) },
     context: ctx,
   });
   open.push(harness);
@@ -284,6 +289,74 @@ async function crashMidToolCall(dbPath: string): Promise<void> {
   child.kill("SIGKILL");
   expect(await exited).toBe("SIGKILL");
 }
+
+describe("session_before_compact (compact.js)", () => {
+  // As in the M0.6 spike: each user message is ~100 tokens, so keepRecentTokens 150 summarizes
+  // turn 1 and keeps turns 2 and 3.
+  const settings = { compaction: { enabled: false, keepRecentTokens: 150 } };
+
+  async function compactOnce(instructions: string) {
+    const s = await setup(["compact.js"], "thread-test", settings);
+    const conversation = await start(s);
+    s.provider.enqueue(
+      callTools(toolCall("read", { path: "notes.md" }, "r1")),
+      answer("ok-1"),
+      answer("ok-2"),
+      answer("ok-3"),
+    );
+    await run(conversation, "a".repeat(400));
+    await run(conversation, "b".repeat(400));
+    await run(conversation, "c".repeat(400));
+    // The handler's own model request, through ctx.modelRegistry.
+    s.provider.enqueue(answer("extracted"));
+    const requestsBefore = s.provider.requests.length;
+    Reflect.deleteProperty(globalThis, "__canopyCompactSeen");
+
+    const taskId = await conversation.compact(instructions, ctx);
+    const task = await s.harness.waitForTask(taskId, ctx);
+    await conversation.waitForIdle(ctx);
+    const page = await conversation.entries({ order: "ascending" }, 100, undefined, ctx);
+    const compaction = page.items.find((entry) => entry.kind === "pi.compaction");
+    const view = await conversation.context(ctx);
+    return {
+      seen: Reflect.get(globalThis, "__canopyCompactSeen"),
+      status: task.state.outcome.status,
+      compaction,
+      requests: s.provider.requests.length - requestsBefore,
+      viewText: JSON.stringify(view.messages),
+    };
+  }
+
+  it("hands the handler pi's event and a working ctx.modelRegistry", async () => {
+    const result = await compactOnce("observe");
+    expect(result.seen).toMatchObject({
+      reason: "manual",
+      willRetry: false,
+      // pi-durable's model context for turn 1, its system entry included.
+      summarized: ["user", "system", "assistant", "toolResult", "assistant"],
+      read: ["notes.md"],
+      aborted: false,
+      completed: "extracted",
+    });
+    expect(result.seen).toHaveProperty("tokensBefore", expect.any(Number));
+  });
+
+  it("places the handler's summary with no summarizer request", async () => {
+    const result = await compactOnce("summary");
+    expect(result.status).toBe("completed");
+    expect(result.compaction).toBeDefined();
+    expect(result.viewText).toContain("FIXTURE SUMMARY");
+    // One request: the handler's own `complete`. Durable's summarizer never ran.
+    expect(result.requests).toBe(1);
+  });
+
+  it("declines the compaction when the handler cancels", async () => {
+    const result = await compactOnce("cancel");
+    expect(result.compaction).toBeUndefined();
+    expect(result.viewText).not.toContain("FIXTURE SUMMARY");
+    expect(result.requests).toBe(1);
+  });
+});
 
 describe("FR-E9 interrupted extension tool call", () => {
   it("resumes with the interrupted text and does not rerun the tool", async () => {

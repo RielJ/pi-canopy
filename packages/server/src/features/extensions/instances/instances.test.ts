@@ -333,7 +333,7 @@ describe("createExtensionInstances", () => {
     const s = await setup(() => [SHADOW], undefined, { catalog: [SHADOW] });
 
     expect(s.logs.filter((line) => line.includes("loaded"))).toEqual([
-      "info: extension shadow: loaded, 2 tools, 2 CLI-only calls skipped (on(session_before_compact), registerCommand(deploy))",
+      "info: extension shadow: loaded, 2 tools, 2 CLI-only calls skipped (on(session_tree), registerCommand(deploy))",
     ]);
     const skipped = s.logs.filter((line) => line.includes("skipped"));
     expect(

@@ -8,10 +8,14 @@
  *   `undefined`, so a guard denies instead of hanging. `hasUI` is `true` so guards take that path.
  * - Every other `ctx.ui.*` call and every unknown `ctx.*` member is a no-op that logs once per
  *   extension. `ctx.ui.theme.*` returns the text it was given, so styled strings stay strings.
+ * - `ctx.modelRegistry` is pi's `ModelRegistry` read surface over the harness's pi-ai `Models`
+ *   (catalog, credentials, requests), when the caller has one: hooks and tools do, session
+ *   start and shutdown do not.
  *
  * Extension code is untyped JavaScript, so this is a plain record behind a `Proxy`; handlers take
  * `unknown` arguments (pi's `HandlerFn`).
  */
+import type { Models } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 
 export type SkipLog = (api: string) => void;
@@ -78,6 +82,35 @@ function uiContext(skip: SkipLog): Readonly<Record<string, unknown>> {
   );
 }
 
+/**
+ * The part of pi's `ModelRegistry` an extension calls to run its own model request (memory's
+ * extraction: `find`, then `complete`). Members pi-ai's `Models` cannot answer (registering
+ * providers, OAuth state) fall through to the skip log.
+ */
+function modelRegistry(models: Models, skip: SkipLog): Readonly<Record<string, unknown>> {
+  const known: Record<string, unknown> = {
+    find: (provider: string, id: string) => models.getModel(provider, id),
+    findOfType: models.getModelOfType.bind(models),
+    getModelOfType: models.getModelOfType.bind(models),
+    getModelsOfType: models.getModelsOfType.bind(models),
+    getAll: () => models.getAllModels(),
+    getAuth: models.getAuth.bind(models),
+    stream: models.stream.bind(models),
+    streamSimple: models.streamSimple.bind(models),
+    complete: models.complete.bind(models),
+    completeSimple: models.completeSimple.bind(models),
+    classify: models.classify.bind(models),
+    generateImages: models.generateImages.bind(models),
+  };
+  return new Proxy(known, {
+    get: (target, property) => {
+      if (typeof property !== "string" || property === "then") return undefined;
+      if (property in target) return target[property];
+      return inertFunction(skip, `ctx.modelRegistry.${property}`);
+    },
+  });
+}
+
 /** A lenient `ExtensionContext` (plus the tool-context extras) for one extension. */
 export function createExtensionContext(input: {
   readonly cwd: string;
@@ -88,8 +121,11 @@ export function createExtensionContext(input: {
    */
   readonly session: () => SessionManager;
   readonly signal?: AbortSignal;
+  /** The harness's models, for `ctx.modelRegistry`. Absent: `ctx.modelRegistry` is inert. */
+  readonly models?: Models;
 }): Readonly<Record<string, unknown>> {
   const { skip } = input;
+  const models = input.models;
   const known: Record<string, unknown> = {
     ui: uiContext(skip),
     mode: "rpc",
@@ -117,6 +153,7 @@ export function createExtensionContext(input: {
     get: (target, property) => {
       if (typeof property !== "string" || property === "then") return undefined;
       if (property === "sessionManager") return input.session();
+      if (property === "modelRegistry" && models !== undefined) return modelRegistry(models, skip);
       if (property in target) return target[property];
       return inertFunction(skip, `ctx.${property}`);
     },
