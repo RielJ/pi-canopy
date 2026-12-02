@@ -344,7 +344,7 @@ describe("runs with pi extensions", () => {
     const off = await addProject(first, "repo-tools-off");
     const booted = await restart(first);
 
-    // A thread in a project with none of them switched on still sees only the loaded ones.
+    // A thread in a project with none of them switched on sees none of their tools.
     for (const target of [project, off]) {
       const threadId = await createRoot(booted, target);
       provider.enqueue(answer("ok"));
@@ -358,11 +358,15 @@ describe("runs with pi extensions", () => {
     }
     expect(provider.requests).toHaveLength(2);
     for (const request of provider.requests) {
-      expect(request.toolNames).toContain("fixture_count");
-      expect(request.toolNames).toContain("web_search");
       expect(request.toolNames).not.toContain("fixture_partial");
       expect(request.toolNames.filter((name) => name === "read")).toHaveLength(1);
     }
+    // FR-T5 from the first request on: only the project that switched them on gets their tools.
+    expect(provider.requests[0]!.toolNames).toEqual(
+      expect.arrayContaining(["fixture_count", "web_search"]),
+    );
+    expect(provider.requests[1]!.toolNames).not.toContain("fixture_count");
+    expect(provider.requests[1]!.toolNames).not.toContain("web_search");
   });
 
   it("posts a canopy.notice when an extension's hook throws (FR-E10)", async () => {

@@ -206,6 +206,19 @@ describe("createExtensionInstances", () => {
     ]);
   });
 
+  it("never offers a tool the thread did not enable, from the first request on, so the tool list never changes mid-run", async () => {
+    const s = await setup(() => [SUPPORTED]);
+    const a = await s.harness.root(ctx, { agent: { model: s.provider.model } });
+
+    await run(s, a, ["fixture_count"]);
+
+    expect(s.provider.requests.length).toBeGreaterThanOrEqual(2);
+    for (const request of s.provider.requests) {
+      expect(request.toolNames).toContain("fixture_count");
+      expect(request.toolNames).not.toContain("lifecycle_count");
+    }
+  });
+
   it("reports the catalog tools a thread did not enable, once per new instance (FR-T5)", async () => {
     const reports: { thread: string; all: string[]; hidden: readonly string[] }[] = [];
     const s = await setup((threadId) => (threadId === "1" ? [SUPPORTED] : [LIFECYCLE]), undefined, {

@@ -43,7 +43,7 @@ import {
 import type { Message } from "@earendil-works/pi-ai";
 import { adaptExtension, type AdaptedExtension, type PostSystemEntry } from "../adapter/adapt";
 import { createFreshLoader, type FreshLoader } from "./fresh-load";
-import { hiddenTools } from "./offered-tools";
+import { hiddenTools, withoutTools } from "./offered-tools";
 
 /** The dispatcher's pi-durable extension name and its prompt section key. */
 export const EXTENSIONS_DISPATCHER = "pi-extensions";
@@ -129,6 +129,8 @@ type Instance = ThreadInstance & {
   /** Why every tool call refuses (FR-S4: no scratch worktree); undefined when tools run. */
   readonly refused?: string;
   readonly tools: ReadonlyMap<string, ToolRegistration>;
+  /** Dispatcher tools this thread did not enable; every request strips them (`withoutTools`). */
+  readonly hidden: ReadonlySet<string>;
   shutdown(): Promise<void>;
 };
 
@@ -185,6 +187,7 @@ const EMPTY: Instance = {
   key: keyOf(undefined),
   adapted: [],
   tools: new Map(),
+  hidden: new Set(),
   shutdown: () => Promise.resolve(),
 };
 
@@ -232,6 +235,7 @@ export async function createExtensionInstances(
     wanted: { readonly cwd: string; readonly extensions: readonly ExtensionRef[] },
     key: string,
     threadId: string,
+    hidden: ReadonlySet<string>,
   ): Promise<Instance> {
     const adapted: AdaptedExtension[] = [];
     for (const ref of wanted.extensions) {
@@ -255,6 +259,7 @@ export async function createExtensionInstances(
       key,
       adapted,
       tools,
+      hidden,
       shutdown: async () => {
         for (const one of adapted) await one.onSessionShutdown();
       },
@@ -273,17 +278,20 @@ export async function createExtensionInstances(
       if (previous?.key === key) return previous;
       // A refused instance (no scratch worktree) keeps its tools offered: their call says why.
       const enabled = new Set(wanted?.extensions.map((ref) => ref.id) ?? []);
+      const hiddenList = hiddenTools(providerIds, enabled);
       input.hideTools?.(conversationId, {
         dispatcherTools: dispatcherTools(),
-        hidden: hiddenTools(providerIds, enabled),
+        hidden: hiddenList,
       });
+      const hidden = new Set(hiddenList);
       await previous?.shutdown();
-      if (wanted === undefined || wanted.extensions.length === 0) return EMPTY;
-      if (wanted.cwd === undefined) return { ...EMPTY, key, refused: NO_SCRATCH };
+      if (wanted === undefined || wanted.extensions.length === 0) return { ...EMPTY, hidden };
+      if (wanted.cwd === undefined) return { ...EMPTY, key, hidden, refused: NO_SCRATCH };
       return await createInstance(
         { cwd: wanted.cwd, extensions: wanted.extensions },
         key,
         threadId,
+        hidden,
       );
     } catch (error) {
       log.warn(`extensions for thread ${threadId}: ${errorText(error)}`);
@@ -399,8 +407,9 @@ export async function createExtensionInstances(
   ) {
     const instance = await forThread(api.conversationId);
     if (instance === undefined) return undefined;
-    let current = request;
-    let changed = false;
+    const messages = withoutTools(request.messages, instance.hidden);
+    let current = messages === request.messages ? request : { messages };
+    let changed = current !== request;
     for (const registration of generationHooks(instance)) {
       const next = await registration.handlers.beforeRequest?.(current, api, context);
       if (next !== undefined) {
