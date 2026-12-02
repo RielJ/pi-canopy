@@ -10,7 +10,7 @@ import {
   estimateMessageContentChars,
   type TokenEstimateCalibration,
 } from "../vendor/pi-vcc/token-estimate";
-import type { VccInput } from "./vcc-input";
+import { taskBlock, type VccInput } from "./vcc-input";
 
 /** pi-vcc 0.12.1 hooks/before-compact.ts: floor, ceiling and per-block growth of the brief. */
 const BRIEF_BUDGET_TOKENS = 1_100;
@@ -83,5 +83,6 @@ export function vccSummary(input: VccInput): string {
       briefCharsPerBlock: Math.round(BRIEF_TOKENS_PER_BLOCK * charsPerToken),
     },
   });
-  return capSummary(summary);
+  const capped = capSummary(summary);
+  return input.task === undefined ? capped : `${taskBlock(input.task)}\n\n${capped}`;
 }

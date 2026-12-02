@@ -10,6 +10,7 @@
     "dev": "tsx watch src/app/main.ts",
     "start": "tsx src/app/main.ts",
     "tree-metrics": "tsx src/features/tree-metrics/cli.ts",
+    "replay-compactions": "tsx src/features/context-economy/compaction/replay-cli.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
