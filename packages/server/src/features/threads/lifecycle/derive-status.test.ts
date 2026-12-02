@@ -185,6 +185,25 @@ describe("deriveStatus: one case per FR-12 row (plus §12.3/§12.4 additions)", 
       total: 3,
     });
   });
+  it("Needs you beats Waiting n/m when you must act: a HEAD asked you while its node waits on it", () => {
+    const open = graph({ openGroup: { settled: 0, total: 1, splitting: false } });
+    const head = { kind: "head", mode: "discuss" } as const;
+    expect(status(head, { needsYou: "ask_user" }, open)).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+    const approval = { taskId: 9, callId: "c", tool: "bash", reason: "r", detail: "git push" };
+    expect(status(head, { approvals: [approval] }, open)).toEqual({
+      kind: "needs_you",
+      cause: "approval",
+    });
+    // A finished turn is not your move while the nodes work: the HEAD still waits on them.
+    expect(status(head, { needsYou: "turn_finished" }, open)).toEqual({
+      kind: "waiting",
+      settled: 0,
+      total: 1,
+    });
+  });
   it("a build thread is never waiting n/m: its children wait on it (thread-structure FR-P1, FR-R5)", () => {
     const open = graph({ openGroup: { settled: 0, total: 2, splitting: false } });
     expect(status({ mode: "build", lifecycle: "draft" }, {}, open)).toEqual({ kind: "ready" });

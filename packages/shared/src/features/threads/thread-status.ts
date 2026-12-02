@@ -115,6 +115,8 @@ export type ThreadStatusKind = ThreadStatus["kind"];
  * - `checking`, `checks_queued`, `waiting_on_node` and `waiting_on_parent` sit after `completing`
  *   and above `building`: the server is working for the node, or its run is parked on an ask and
  *   does no work (tree workflow U1). An ask to you ends the turn and shows `needs_you`.
+ * - `waiting` steps aside for `needs_you` when you must act (every cause but `turn_finished`): a
+ *   HEAD that asks you while its nodes work shows Your turn, not `Waiting n/m`.
  * - `idle` is last (it replaces "not needs you").
  */
 export const THREAD_STATUS_PRECEDENCE = [

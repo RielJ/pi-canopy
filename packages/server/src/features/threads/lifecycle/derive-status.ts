@@ -211,6 +211,10 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
   },
   waiting: (input) => {
     const { id, thread, graph } = input;
+    // You must act (an ask, an approval, a stop): Needs you, even while the children work. A
+    // finished turn is not your move, so the thread still waits on them.
+    const cause = needsYouCause(input);
+    if (cause !== null && cause !== "turn_finished") return null;
     const subtree = liveSubtree(input);
     if (subtree !== null) return subtree;
     // Drivers are standalone: a group left on the Improve HEAD from before waits on nothing.
@@ -229,18 +233,23 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
       : null,
   behind_dep: ({ runtime }) => (runtime.behindDep ? { kind: "behind_dep" } : null),
   ready: ({ thread }) => (thread.lifecycle === "draft" ? { kind: "ready" } : null),
-  needs_you: ({ thread, runtime }) => {
-    const cause =
-      runtime.approvals.length > 0
-        ? "approval"
-        : (runTurnCause(thread, runtime) ??
-          reopenStop(thread.verdicts) ??
-          budgetStop(thread) ??
-          editStop(thread));
+  needs_you: (input) => {
+    const cause = needsYouCause(input);
     return cause === null ? null : { kind: "needs_you", cause };
   },
   idle: () => ({ kind: "idle" }),
 };
+
+/** Why the user must act on the thread, or null. */
+function needsYouCause({ thread, runtime }: StatusInput): NeedsYouCause | null {
+  if (runtime.approvals.length > 0) return "approval";
+  return (
+    runTurnCause(thread, runtime) ??
+    reopenStop(thread.verdicts) ??
+    budgetStop(thread) ??
+    editStop(thread)
+  );
+}
 
 /**
  * The run's own Needs-you cause. A draft has not started its brief: a turn it ran early (an ask
