@@ -367,6 +367,11 @@ function validateRequest(request: RecallRequest): string | null {
   if (hasId && parseRecallId(request.id) === null) {
     return `id must be ${SHORT_ID_HEX_CHARS} hex characters, for example #3f9a2c1d7e (got ${JSON.stringify(String(request.id))}).`;
   }
+  return validateLineOptions(request);
+}
+
+/** pi-canopy: the `offset`, `limit` and `grep` checks, shared with `#N` entry refs. */
+export function validateLineOptions(request: RecallRequest): string | null {
   for (const key of ["offset", "limit"] as const) {
     const v = request[key];
     if (v !== undefined && !(Number.isInteger(v) && v >= 1))
@@ -543,14 +548,35 @@ export function renderRecall(input: {
       `renderRecall: record id ${JSON.stringify(record.id)} is not ${SHORT_ID_HEX_CHARS} lowercase hex`,
     );
   const source = request.raw === true ? (input.raw ?? input.text) : input.text;
-  const lines = source.length === 0 ? [] : source.split("\n");
-  if (request.offset !== undefined && request.offset > lines.length) {
-    return err(
-      `offset ${request.offset} is past the end of #${record.id} (${lines.length} lines).`,
-    );
-  }
   const from = input.sessionId ? ` From session ${input.sessionId}.` : "";
   const header = `[cm-recall #${record.id}] ${record.toolName}: ${oneLine(record.label)} — ${sourceKind(request.raw === true, input.raw, record.kind)}, ${record.turnsAgo} turns ago, not the current state.${from}`;
+  return renderLines({
+    ref: `#${record.id}`,
+    header,
+    source,
+    request,
+    bytesMax: input.bytesMax,
+    linesMax: input.linesMax,
+  });
+}
+
+/**
+ * pi-canopy: the line selection and caps of `renderRecall` under any header, so a `#N` entry
+ * ref from a pi-vcc summary pages the same way as a result id.
+ */
+export function renderLines(input: {
+  ref: string;
+  header: string;
+  source: string;
+  request: RecallRequest;
+  bytesMax: number;
+  linesMax: number;
+}): RecallRendered {
+  const { header, source, request } = input;
+  const lines = source.length === 0 ? [] : source.split("\n");
+  if (request.offset !== undefined && request.offset > lines.length) {
+    return err(`offset ${request.offset} is past the end of ${input.ref} (${lines.length} lines).`);
+  }
   const picked = selectLines(lines, request);
   const grep = request.grep !== undefined;
   const fit = fitCaps(picked.numbered, grep ? (l) => `${l.n}: ${l.text}` : (l) => l.text, input);

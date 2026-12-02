@@ -18,6 +18,7 @@ import { z } from "zod";
 import { type BlobSha, type BlobStore, isBlobSha } from "./blob-store";
 import { type CommandTools, commandOf } from "./command";
 import { type FilterRecord, readFilterRecord } from "./details";
+import { ENTRY_FOLLOW_MAX, parseEntryRef, renderEntry } from "./recall-entry";
 import { RECALL_TOOL_NAME } from "./sections";
 import {
   buildRecords,
@@ -31,8 +32,10 @@ import {
   RECALL_OUTPUT_LINES_MAX,
   RECALL_SCAN_ENTRIES_MAX,
   recallBytesCap,
+  renderLines,
   renderRecall,
   toolResultText,
+  validateLineOptions,
 } from "./vendor/condensed-milk/recall";
 
 const PARAMETERS = {
@@ -41,7 +44,7 @@ const PARAMETERS = {
     id: {
       type: "string",
       description:
-        "The 10-character id from a placeholder (with or without #), or the 64-character sha256 from a [raw: …] marker",
+        "The 10-character id from a placeholder (with or without #), the 64-character sha256 from a [raw: …] marker, or a #N from a compaction summary",
     },
     match: {
       type: "string",
@@ -201,6 +204,53 @@ async function contextWindow(api: ToolExecutionApi, context: Context): Promise<n
     : api.models.getModel(model.provider, model.modelId)?.contextWindow;
 }
 
+/**
+ * `#N` from a pi-vcc summary: entry N and the results of its tool calls, as stored. The scan is
+ * over this conversation, so a fork reads only the entries it inherits.
+ */
+async function executeEntryRecall(input: {
+  readonly entryId: number;
+  readonly request: RecallRequest;
+  readonly api: ToolExecutionApi;
+  readonly context: Context;
+}): Promise<ToolExecutionResult> {
+  const { api, context, entryId, request } = input;
+  const ref = `#${entryId}`;
+  if (request.raw === true)
+    return text(
+      `${ref} is a message; raw works only with a tool result id or a [raw: …] sha.`,
+      true,
+    );
+  const invalid = validateLineOptions(request);
+  if (invalid !== null) return text(invalid, true);
+  const page = await api.commit(
+    (tx) =>
+      tx.scanEntries(
+        {
+          conversationId: api.conversationId,
+          // Durable brands entry ids; N came from a summary built from this store's entry ids.
+          minEntryId: entryId as EntryRecord["id"],
+          order: "ascending",
+        },
+        ENTRY_FOLLOW_MAX + 1,
+      ),
+    context,
+  );
+  const [first, ...following] = page.items;
+  if (first?.id !== entryId) return text(`no entry ${ref} in this thread's history.`, true);
+  const body = renderEntry({ first, following });
+  if (body === undefined) return text(`entry ${ref} holds no message.`, true);
+  const rendered = renderLines({
+    ref,
+    header: `[recall ${ref}] ${first.kind} — the message as stored, not the current state.`,
+    source: body,
+    request,
+    bytesMax: recallBytesCap(await contextWindow(api, context)),
+    linesMax: RECALL_OUTPUT_LINES_MAX,
+  });
+  return rendered.kind === "error" ? text(rendered.text, true) : text(rendered.text);
+}
+
 async function executeRecall(input: {
   readonly request: RecallRequest;
   readonly api: ToolExecutionApi;
@@ -209,9 +259,18 @@ async function executeRecall(input: {
   readonly context: Context;
 }): Promise<ToolExecutionResult> {
   const { api, blobs, context } = input;
+  const entryRef = parseEntryRef(input.request.id);
+  if (entryRef !== undefined && !entryRef.ambiguous)
+    return executeEntryRecall({ entryId: entryRef.entryId, request: input.request, api, context });
   const history = await readHistory({ api, commandTools: input.commandTools, context });
   let records = history.scan.records;
   let request = input.request;
+  // A 10-digit id is a result id when one has it, else an entry id.
+  if (
+    entryRef !== undefined &&
+    !records.some((record) => record.id === input.request.id?.trim().replace(/^#/, ""))
+  )
+    return executeEntryRecall({ entryId: entryRef.entryId, request, api, context });
   let blobOnly: BlobSha | undefined;
 
   // A sha256 from a `[raw: …]` marker: the result that stored it, or the bare blob.
@@ -282,7 +341,8 @@ export function createRecallTool(input: {
     name: RECALL_TOOL_NAME,
     description:
       "Return an earlier tool result exactly as it was first shown, by the #id in a `[cm-masked … #id]` " +
-      "placeholder or the sha256 in a `[raw: …]` marker. It runs nothing: it shows the old output, not the " +
+      "placeholder, the sha256 in a `[raw: …]` marker, or a `#N` in a compaction summary (that message and " +
+      "its tool results). It runs nothing: it shows the old output, not the " +
       "current state (re-run the command for that). Give `id`, or `match` (text in the command or path) to " +
       "list ids. With `id`: `grep` (a JavaScript regular expression; a leading `(?i)` ignores case) keeps " +
       "matching lines, `offset`/`limit` select lines, `raw` returns the text from before a filter.",
