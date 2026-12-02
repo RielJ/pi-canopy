@@ -102,6 +102,10 @@ import {
 import { createTreeUpkeepService } from "@/features/feature-roots/merge/tree-upkeep-service";
 import { type BuildRuns, createBuildRuns } from "./build-runs";
 import { createBuildExtension, createFeatureBuildExtension } from "./build-tools";
+import {
+  type CompactionMode,
+  createVccCompactionExtension,
+} from "@/features/context-economy/compaction/compaction-extension";
 import { defaultCavemanConfigPath, loadCavemanMode } from "./caveman-config";
 import { createCanopyContextSection, threadGraphFromProjection } from "./canopy-context";
 import { createProjectContextSection } from "./project-context";
@@ -211,6 +215,11 @@ export type RunsFeatureOptions = {
   readonly cavemanMode?: CavemanMode;
   /** Default `~/.config/caveman-milk-pi.json`. */
   readonly cavemanConfigPath?: string;
+  /**
+   * M3: `vcc` (default) answers automatic compactions with a pi-vcc summary and no model call;
+   * `llm` leaves every compaction to Durable's LLM summarizer.
+   */
+  readonly compaction?: CompactionMode;
   /**
    * The pi agent dir whose AGENTS.md leads the `project_context` section. `false`: no section, so
    * tests never read the user's files. Default: pi's agent dir.
@@ -674,6 +683,17 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           createOutputLimitExtension(),
           ...(skills === undefined ? [] : [skills.extension]),
           ...(piExtensions === undefined ? [] : [piExtensions.extension]),
+          // After the pi extensions: an adapted summary or cancel wins; observers still run first.
+          ...((options.compaction ?? "vcc") === "vcc"
+            ? [
+                createVccCompactionExtension({
+                  log: ({ error, ...entry }) =>
+                    error === undefined
+                      ? log.info(entry, "pi-vcc compaction: summary placed, no model call")
+                      : log.warn({ ...entry, err: error }, "pi-vcc compaction failed: LLM summary"),
+                }),
+              ]
+            : []),
           ...features.map((participant) => participant.extension),
           canopy,
         ],
