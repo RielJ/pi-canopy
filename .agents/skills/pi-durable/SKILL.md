@@ -13,7 +13,7 @@ Pi Durable is experimental. pi-canopy pins `@earendil-works/pi-durable@1.6.0` an
 2. The package `README.md` (about 1,150 lines; read the section you need via its heading list).
 3. This skill.
 
-When a version bump lands, re-check every fact in `references/api-facts.md` against (1) before trusting it. The README links `test/examples/*` and `docs/spec.md`; neither ships in the npm package, so treat claims that only cite them as unverified.
+When a version bump lands, re-check every fact in `references/api-facts.md` against (1) before trusting it. 1.7.0 (checked 2026-12) adds no hooks. It only tags unions (tool parks, `Wrap`, `onYield`, `beforeCompact` results, `SignalState`, `CommitResult`), renames `submit(tx, …)` to `admit`, and fixes Windows bugs, so upgrading means migration work and gains no extension coverage. The README links `test/examples/*` and `docs/spec.md`; neither ships in the npm package, so treat claims that only cite them as unverified.
 
 ## Gotchas an agent gets wrong
 
@@ -26,6 +26,7 @@ When a version bump lands, re-check every fact in `references/api-facts.md` agai
 - **A fork gets a fresh provider session identity** (`pi.provider` is fork `"initial"`). Spike M0.4 measured it. On Codex the fork's first request misses the cache entirely, and setting `prompt_cache_key` in `beforeProviderRequest` does not help, because the `session-id` header and the WebSocket connection come from `sessionId`, not from the body. Writing the parent's `sessionId` into the fork's `ProviderDoc` in the fork's `init` gets the full hit. Anthropic forks hit the cache with no change, because Anthropic caches by prompt prefix.
 - **Hooks cannot commit.** `HookApi` reads (`snapshot`, `entry`, `entries`) but has no `commit`. State a hook needs across requests must be derived from history or written by a tool or task.
 - **`beforeRequest` gets no context-usage number and no model argument.** Derive usage from the newest assistant message's `usage`; read the window via the `Models` instance.
+- **The pi extension adapter maps every pi event that has a pi-durable hook.** `features/extensions/adapter/adapt.ts` documents the mapping table. Before saying an extension event "can't run", check `GenerationHooks`, `ToolHooks` and `CompactionHooks` in `harness/types.d.ts`.
 - **`beforeCompact` does not pick the cut.** Durable selects it from `keepRecentTokens`; the hook only returns `{ summary }` or `{ decline: true }`.
 - **No read-only or search tools ship.** `CodingTools` is read, write, edit, bash. pi-canopy writes its own git-backed read/ls/grep and the argv `run` tool.
 - **Built-in tools need an `env` factory** in `HarnessOptions`; `agent.cwd` alone does nothing.
