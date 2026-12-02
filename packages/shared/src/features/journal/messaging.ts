@@ -76,6 +76,26 @@ export const UserAskDetailsSchema = z.strictObject({
 });
 export type UserAskDetails = z.infer<typeof UserAskDetailsSchema>;
 
+/**
+ * The `details` of an answered `ask`: who answered and the bare answer, for the asker's transcript.
+ * The model reads the result text instead, which adds a header and the tree journal digest.
+ */
+export const AskAnsweredDetailsSchema = z.strictObject({
+  answeredBy: z.discriminatedUnion("kind", [
+    z.strictObject({
+      kind: z.literal("node"),
+      threadId: z.string().min(1),
+      shortId: z.string().min(1),
+      title: z.string(),
+    }),
+    z.strictObject({ kind: z.literal("you") }),
+  ]),
+  /** Quoted from a Done node's records; the node was not woken. */
+  fromRecords: z.literal(true).optional(),
+  answer: z.string(),
+});
+export type AskAnsweredDetails = z.infer<typeof AskAnsweredDetailsSchema>;
+
 /** True for an `ask` result that went to the user (the turn ended on it). */
 export function isUserAskResult(toolName: string, details: unknown): boolean {
   return toolName === ASK_TOOL_NAME && UserAskDetailsSchema.safeParse(details).success;

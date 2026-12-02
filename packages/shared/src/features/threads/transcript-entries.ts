@@ -107,6 +107,25 @@ export const TREE_DONE_ENTRY_KIND = "canopy.tree_done";
  */
 export const CHILD_QUESTION_ENTRY_KIND = "canopy.child_question";
 
+export const ChildQuestionEntryDataSchema = PulledSummaryEntryDataSchema.extend({
+  /** The ask it belongs to, so a later `canopy.question_answered` pairs with it. */
+  askId: z.string().min(1).optional(),
+});
+export type ChildQuestionEntryData = z.infer<typeof ChildQuestionEntryDataSchema>;
+
+/**
+ * Tree workflow C5b: a Done node answers in a reply-only fork, which has no transcript of its own.
+ * The server writes the question (`canopy.child_question`, display only) and then this answer into
+ * the Done node's conversation, so its chat shows both. Display only, no model message.
+ */
+export const QUESTION_ANSWERED_ENTRY_KIND = "canopy.question_answered";
+
+export const QuestionAnsweredEntryDataSchema = z.object({
+  askId: z.string().min(1),
+  answer: z.string(),
+});
+export type QuestionAnsweredEntryData = z.infer<typeof QuestionAnsweredEntryDataSchema>;
+
 /**
  * Before C5a: a parent's `answer_child` reply, placed on the waiting node as its next user message.
  * Kept so older transcripts still render. Same data as a pulled summary.

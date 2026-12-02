@@ -548,18 +548,26 @@ const PULLED_LABEL: Record<PulledVia, string> = {
   tree_done: "All nodes done, last:",
 };
 
+function pulledToggle(via: PulledVia, answered: boolean): string {
+  if (answered) return "Question";
+  return via === "question" || via === "answer" || via === "message" ? "Text" : "Summary";
+}
+
 /**
  * A Done thread's summary pulled into this chat (W10.2): one quiet line, "Pulled summary from X",
- * expandable to the summary the next run reads.
+ * expandable to the summary the next run reads. A question this Done thread answered from a
+ * read-only copy (C5b) shows the answer under the line and opens to the question.
  */
 function PulledSummaryRow({
   title,
   summary,
   via,
+  answer,
 }: {
   title: string;
   summary: string;
   via: PulledVia;
+  answer: string | undefined;
 }) {
   return (
     <Collapsible
@@ -576,12 +584,20 @@ function PulledSummaryRow({
             aria-hidden
             className="size-3.5 transition-transform group-data-[state=open]/pulled:rotate-90 motion-reduce:transition-none"
           />
-          {via === "question" || via === "answer" || via === "message" ? "Text" : "Summary"}
+          {pulledToggle(via, answer !== undefined)}
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="mt-2 border-t pt-2 text-foreground/90">
         <Markdown text={summary} />
       </CollapsibleContent>
+      {answer === undefined ? null : (
+        <div data-role="pulled-answer" className="mt-2 flex flex-col gap-2 border-t pt-2">
+          <span>Answered from a read-only copy of this chat</span>
+          <div className="text-foreground/90">
+            <Markdown text={answer} />
+          </div>
+        </div>
+      )}
     </Collapsible>
   );
 }
@@ -669,7 +685,14 @@ function StaticRowBody({
     case "synthesis":
       return <SynthesisRow branches={row.branches} text={row.text} />;
     case "pulled":
-      return <PulledSummaryRow title={row.title} summary={row.summary} via={row.via} />;
+      return (
+        <PulledSummaryRow
+          title={row.title}
+          summary={row.summary}
+          via={row.via}
+          answer={row.answer}
+        />
+      );
     default: {
       const exhaustive: never = row;
       return exhaustive;

@@ -1,13 +1,29 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ThreadLink } from "@/features/thread-links/thread-link";
 import { ChevronRightIcon, MessagesSquareIcon } from "lucide-react";
 import { Markdown } from "../content/markdown";
-import type { NodeMessage } from "./node-message";
+import type { Answerer, NodeMessage } from "./node-message";
+
+/** "Answered by <node link>", "Answered by you", or the node's records it was quoted from. */
+function AnsweredBy({ answerer }: { answerer: Answerer }) {
+  if (answerer.kind === "you") return <span>Answered by you</span>;
+  return (
+    <span className="min-w-0 [overflow-wrap:anywhere]">
+      {answerer.fromRecords ? "Answered from the records of " : "Answered by "}
+      <ThreadLink target={{ kind: "short-id", shortId: answerer.shortId }}>
+        {answerer.title}
+      </ThreadLink>
+    </span>
+  );
+}
 
 /**
- * One `ask`, `send` or `reply` this node made (C5b): a quiet line, "Asked Docs", that opens to what
- * it wrote and, for an ask, the answer. It mirrors the "Question from …" line the other node sees.
+ * One `ask`, `send` or `reply` this node made (C5b): a quiet line, "Asked Docs". An answered ask
+ * names and links the node that answered and shows the answer; it opens to the question. A send or
+ * reply opens to what it wrote. It mirrors the "Question from …" line the other node sees.
  */
 export function NodeMessageRow({ message }: { message: NodeMessage }) {
+  const { answer, answeredBy } = message;
   return (
     <Collapsible
       data-role="node-message"
@@ -23,17 +39,20 @@ export function NodeMessageRow({ message }: { message: NodeMessage }) {
             aria-hidden
             className="size-3.5 transition-transform group-data-[state=open]/node-message:rotate-90 motion-reduce:transition-none"
           />
-          Text
+          {answer === undefined ? "Text" : "Question"}
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="mt-2 flex flex-col gap-2 border-t pt-2 text-foreground/90">
+      <CollapsibleContent className="mt-2 border-t pt-2 text-foreground/90">
         <Markdown text={message.text} />
-        {message.answer === undefined ? null : (
-          <div className="border-t pt-2">
-            <Markdown text={message.answer} />
-          </div>
-        )}
       </CollapsibleContent>
+      {answer === undefined ? null : (
+        <div data-role="node-answer" className="mt-2 flex flex-col gap-2 border-t pt-2">
+          {answeredBy === undefined ? null : <AnsweredBy answerer={answeredBy} />}
+          <div className="text-foreground/90">
+            <Markdown text={answer} />
+          </div>
+        </div>
+      )}
     </Collapsible>
   );
 }

@@ -38,7 +38,9 @@ export function askResult(outcome: AskOutcome): ToolExecutionResult | ToolPark {
     case "error":
       return text(outcome.text, true);
     case "answered":
-      return text(outcome.text);
+      return outcome.details === undefined
+        ? text(outcome.text)
+        : { output: [{ type: "text", text: outcome.text }], details: outcome.details };
     case "you":
       return {
         output: [{ type: "text", text: outcome.text }],

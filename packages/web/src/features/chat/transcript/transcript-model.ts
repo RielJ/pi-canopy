@@ -16,9 +16,12 @@ import {
   ROLL_UP_ENTRY_KIND,
   TREE_DONE_ENTRY_KIND,
   CHILD_QUESTION_ENTRY_KIND,
+  ChildQuestionEntryDataSchema,
   NODE_MESSAGE_ENTRY_KIND,
   PARENT_ANSWER_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
+  QUESTION_ANSWERED_ENTRY_KIND,
+  QuestionAnsweredEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -80,6 +83,11 @@ export type TranscriptRow =
       readonly fromThreadId: string;
       readonly title: string;
       readonly summary: string;
+      /**
+       * A question this Done thread answered from a read-only copy of its chat (C5b): the answer,
+       * from the `canopy.question_answered` entry with the same ask id.
+       */
+      readonly answer?: string;
     };
 
 /**
@@ -172,6 +180,25 @@ const PULLED_VIA: Readonly<Record<string, PulledVia>> = {
   [TREE_DONE_ENTRY_KIND]: "tree_done",
 };
 
+/** A pulled row; a question gets the answer this thread gave it, when there is one. */
+function pulledRow(
+  entry: EntryRecord,
+  via: PulledVia,
+  answers: ReadonlyMap<string, string>,
+): Extract<TranscriptRow, { kind: "pulled" }> | undefined {
+  const key = String(entry.id);
+  if (via !== "question") {
+    const pulled = PulledSummaryEntryDataSchema.safeParse(entry.data);
+    return pulled.success ? { kind: "pulled", key, via, ...pulled.data } : undefined;
+  }
+  const asked = ChildQuestionEntryDataSchema.safeParse(entry.data);
+  if (!asked.success) return undefined;
+  const { askId, ...data } = asked.data;
+  const answer = askId === undefined ? undefined : answers.get(askId);
+  const row = { kind: "pulled", key, via, ...data } as const;
+  return answer === undefined ? row : { ...row, answer };
+}
+
 function firstMessage(entry: EntryRecord): ModelMessage | undefined {
   return entry.model?.[0];
 }
@@ -182,10 +209,15 @@ function firstMessage(entry: EntryRecord): ModelMessage | undefined {
  */
 export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
   const results = new Map<string, ToolResultMessage>();
+  const answers = new Map<string, string>();
   for (const item of items) {
     if (item.kind !== "entry") continue;
     const message = firstMessage(item.entry);
     if (message?.role === "toolResult") results.set(message.toolCallId, message);
+    if (item.entry.kind === QUESTION_ANSWERED_ENTRY_KIND) {
+      const answered = QuestionAnsweredEntryDataSchema.safeParse(item.entry.data);
+      if (answered.success) answers.set(answered.data.askId, answered.data.answer);
+    }
   }
 
   const rows: TranscriptRow[] = [];
@@ -204,10 +236,12 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     // Data this client cannot read shows nothing rather than that text as a bubble.
     const via = PULLED_VIA[entry.kind];
     if (via !== undefined) {
-      const pulled = PulledSummaryEntryDataSchema.safeParse(entry.data);
-      if (pulled.success) rows.push({ kind: "pulled", key, via, ...pulled.data });
+      const row = pulledRow(entry, via, answers);
+      if (row !== undefined) rows.push(row);
       continue;
     }
+    // Shown under its question row above.
+    if (entry.kind === QUESTION_ANSWERED_ENTRY_KIND) continue;
     const toNotice = NOTICE_KINDS[entry.kind];
     if (toNotice !== undefined) {
       const notice = toNotice(entry);

@@ -54,6 +54,19 @@ function resultsOf(provider: ScriptedProvider, tool: string): string[] {
   return [...seen.values()];
 }
 
+/** The `details` of each `tool` result the provider saw, by call. */
+function detailsOf(provider: ScriptedProvider, tool: string): unknown[] {
+  const seen = new Map<string, unknown>();
+  for (const request of provider.requests) {
+    for (const message of request.messages) {
+      if (message.role === "toolResult" && message.toolName === tool) {
+        seen.set(message.toolCallId, message.details);
+      }
+    }
+  }
+  return [...seen.values()];
+}
+
 /** The newest message of a request. */
 function last(request: CapturedRequest): Message | undefined {
   return request.messages.at(-1);
@@ -722,6 +735,10 @@ describe("the cheap pass (C5b)", () => {
     expect(resultsOf(t.provider, "ask")[0]).toBe(
       '[Answer from "Theme" (thread:1)]\n\nFrom the node.',
     );
+    expect(detailsOf(t.provider, "ask")[0]).toMatchObject({
+      answeredBy: { kind: "node", title: "Theme", shortId: "1" },
+      answer: "From the node.",
+    });
   }, 20_000);
 });
 
@@ -759,6 +776,12 @@ describe("a Done recipient (C5b)", () => {
     expect(resultsOf(t.provider, "ask")).toEqual([
       `[Answer from "Docs" (thread:${docs.slice(0, 6)})]\n\nUnder docs/guide.`,
     ]);
+    expect(detailsOf(t.provider, "ask")).toEqual([
+      {
+        answeredBy: { kind: "node", threadId: docs, shortId: docs.slice(0, 6), title: "Docs" },
+        answer: "Under docs/guide.",
+      },
+    ]);
     // The question reached a fork: offered only `reply`, told it is Done, no cwd.
     const forkRequest = t.provider.requests.find((request) =>
       request.messages.some(
@@ -766,9 +789,18 @@ describe("a Done recipient (C5b)", () => {
       ),
     );
     expect(forkRequest?.toolNames).toEqual(["reply"]);
-    // Docs itself got no turn and stays as it was.
+    // Docs itself got no turn: its own chat only shows the question and its answer, display only.
     const docsEntries = await t.sibling.entries({}, 50, undefined, ctx);
-    expect(docsEntries.items.filter((entry) => entry.conversationId === t.sibling.id)).toEqual([]);
+    const own = docsEntries.items.filter((entry) => entry.conversationId === t.sibling.id);
+    expect(own.filter((entry) => (entry.model ?? []).length > 0)).toEqual([]);
+    const shown = own.toSorted((a, b) => Number(a.id) - Number(b.id));
+    expect(shown.map((entry) => [entry.kind, entry.data])).toEqual([
+      [
+        "canopy.child_question",
+        expect.objectContaining({ summary: "Where do docs live?", askId: expect.any(String) }),
+      ],
+      ["canopy.question_answered", { askId: expect.any(String), answer: "Under docs/guide." }],
+    ]);
     // The answer is journaled as Docs'.
     const answers = await t.journal.query({ rootId: String(t.parent.id), types: ["answer"] });
     expect(answers.map((e) => e.nodeId)).toEqual([docs]);

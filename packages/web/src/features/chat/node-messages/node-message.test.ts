@@ -28,10 +28,47 @@ describe("nodeMessageOf", () => {
       label: "Asking Docs",
       text: "Where is the guide?",
     });
-    expect(nodeMessageOf(ask, result('[Answer from "Docs"]\n\nUnder docs/guide.'))).toEqual({
+    const answered = result('[Answer from "Docs" (thread:84a3)]\n\nUnder docs/guide.', {
+      details: {
+        answeredBy: { kind: "node", threadId: "t2", shortId: "84a3", title: "Docs" },
+        answer: "Under docs/guide.",
+      },
+    });
+    expect(nodeMessageOf(ask, answered)).toEqual({
       label: "Asked Docs",
       text: "Where is the guide?",
-      answer: '[Answer from "Docs"]\n\nUnder docs/guide.',
+      answer: "Under docs/guide.",
+      answeredBy: { kind: "node", shortId: "84a3", title: "Docs", fromRecords: false },
+    });
+  });
+
+  it("reads who answered from the header of a result recorded before details", () => {
+    const ask = call("ask", { to: { ownerOf: "src/a.ts" }, kind: "code", question: "Why?" });
+    const digest = "\n\n[Tree journal since your last turn]\n- Docs finished";
+    const old = (text: string) => nodeMessageOf(ask, result(text));
+    expect(old(`[Answer from "03 Checkpoints" (thread:5899)]\n\nBecause.${digest}`)).toEqual({
+      label: "Asked the owner of src/a.ts",
+      text: "Why?",
+      answer: "Because.",
+      answeredBy: { kind: "node", shortId: "5899", title: "03 Checkpoints", fromRecords: false },
+    });
+    expect(old("[Answer from the user]\n\nShip it.")?.answeredBy).toEqual({ kind: "you" });
+    const records = old(
+      '[Answer from the records of "Docs" (thread:84a3), quoting notes; Docs was not woken]\n\n' +
+        "Under docs/.\n\nIf this is not enough, ask again with escalate: true and say what was missing.",
+    );
+    expect(records?.answer).toBe("Under docs/.");
+    expect(records?.answeredBy).toEqual({
+      kind: "node",
+      shortId: "84a3",
+      title: "Docs",
+      fromRecords: true,
+    });
+    // A cancelled ask has no answerer: its text shows as it is.
+    expect(old("Your ask was cancelled.")).toEqual({
+      label: "Asked the owner of src/a.ts",
+      text: "Why?",
+      answer: "Your ask was cancelled.",
     });
   });
 

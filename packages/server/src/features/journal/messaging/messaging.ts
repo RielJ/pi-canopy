@@ -42,15 +42,18 @@ import {
   ASKS_PER_PAIR,
   askerOf,
   askIdOf,
+  type AskAnsweredDetails,
   type MessageTarget,
   type UserAskDetails,
 } from "@pi-canopy/shared/journal/messaging";
 import { entryText } from "@pi-canopy/shared/journal/recall";
 import {
   CHILD_QUESTION_ENTRY_KIND,
+  type ChildQuestionEntryData,
   NODE_MESSAGE_ENTRY_KIND,
+  QUESTION_ANSWERED_ENTRY_KIND,
+  type QuestionAnsweredEntryData,
   type NodeMessageEntryData,
-  type PulledSummaryEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { type TakeDigest, withDigest } from "../digest";
 import { appendJournalEntry, type JournalStore } from "../journal-store";
@@ -146,7 +149,12 @@ export type AskOutcome =
   | { readonly kind: "error"; readonly text: string }
   | { readonly kind: "you"; readonly text: string; readonly details: UserAskDetails }
   | { readonly kind: "park"; readonly key: OpenAskKey; readonly until: number | undefined }
-  | { readonly kind: "answered"; readonly text: string };
+  | {
+      readonly kind: "answered";
+      readonly text: string;
+      /** Who answered; absent for a cancelled ask. */
+      readonly details?: AskAnsweredDetails;
+    };
 
 export type ToolText = { readonly ok: boolean; readonly text: string };
 
@@ -195,6 +203,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
 
   const title = (id: string): string => view.thread(id)?.title ?? id;
   const ref = (id: string): string => `"${title(id)}" (thread:${view.shortId(id)})`;
+  const answeredBy = (id: string): AskAnsweredDetails["answeredBy"] => ({
+    kind: "node",
+    threadId: id,
+    shortId: view.shortId(id),
+    title: title(id),
+  });
   const parentOf = (id: string): string | null => view.thread(id)?.parentId ?? null;
 
   /** The first node from `start` up its parents that can take a question now, skipping `skip`. */
@@ -301,6 +315,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
               "answer, and your parent decides on a reopen.",
           ]),
     ];
+    const shown = {
+      fromThreadId: key.from,
+      title: title(key.from),
+      summary: question,
+      askId: key.askId,
+    } satisfies ChildQuestionEntryData;
+    // A reply fork has no transcript of its own: the Done node's chat shows the question.
+    const home = replyIn === undefined ? undefined : deps.conversationOf(key.to);
     await api.commit(async (tx) => {
       if (entry !== undefined) await appendJournalEntry(tx, entry);
       await conversation.submit(tx, {
@@ -309,15 +331,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         whenBusy: "steer",
         onAbort: "keep",
         requestId: `${ASK_REQUEST_PREFIX}${key.to}:${key.askId}`,
-        entry: {
-          kind: CHILD_QUESTION_ENTRY_KIND,
-          data: {
-            fromThreadId: key.from,
-            title: title(key.from),
-            summary: question,
-          } satisfies PulledSummaryEntryData,
-        },
+        entry: { kind: CHILD_QUESTION_ENTRY_KIND, data: shown },
       } satisfies SubmissionDraft);
+      // After the submit: it reads tables, and that must come before the first table write.
+      if (home !== undefined) {
+        await tx.appendEntry(home, { kind: CHILD_QUESTION_ENTRY_KIND, data: shown });
+      }
     }, context);
     return true;
   }
@@ -661,6 +680,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
               `[Answer from the records of ${ref(recipient)}, quoting ${cheap.source}; ${title(recipient)} was not woken]\n\n` +
               `${cheap.text}\n\n` +
               "If this is not enough, ask again with escalate: true and say what was missing.",
+            details: { answeredBy: answeredBy(recipient), fromRecords: true, answer: cheap.text },
           };
         }
       }
@@ -727,6 +747,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
             `[Answer from ${value.from === FROM_USER ? "the user" : ref(value.from)}]\n\n${value.text}`,
             digest,
           ),
+          details: {
+            answeredBy: value.from === FROM_USER ? { kind: "you" } : answeredBy(value.from),
+            answer: value.text,
+          },
         };
       }
       // Woken early, or a parent-stage ask (no deadline): only an answer or a cancel ends it.
@@ -756,8 +780,9 @@ export function createMessaging(deps: MessagingDeps): Messaging {
 
     async reply({ askId, answer, api }) {
       // A Done node's reply fork answers as that node.
-      const replier =
-        (await replyForOf(api, api.conversationId, context)) ?? String(api.conversationId);
+      const forNode = await replyForOf(api, api.conversationId, context);
+      const inFork = forNode !== undefined;
+      const replier = forNode ?? String(api.conversationId);
       if (asksBack(answer)) {
         return {
           ok: false,
@@ -777,6 +802,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
             from: replier,
             text: answer,
           });
+          // A Done node's reply fork: the node's own chat gets the answer under its question.
+          const home = inFork ? deps.conversationOf(replier) : undefined;
+          if (delivered === "delivered" && home !== undefined) {
+            await tx.appendEntry(home, {
+              kind: QUESTION_ANSWERED_ENTRY_KIND,
+              data: { askId, answer } satisfies QuestionAnsweredEntryData,
+            });
+          }
           if (delivered === "delivered" && rootId !== undefined) {
             await appendJournalEntry(tx, {
               id: `a/${askId}/${replier}`,

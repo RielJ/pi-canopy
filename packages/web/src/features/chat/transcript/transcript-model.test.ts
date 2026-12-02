@@ -12,6 +12,7 @@ import {
 import {
   CHILD_QUESTION_ENTRY_KIND,
   PARENT_ANSWER_ENTRY_KIND,
+  QUESTION_ANSWERED_ENTRY_KIND,
   ROLL_UP_ENTRY_KIND,
   TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
@@ -102,6 +103,28 @@ describe("toRows", () => {
     expect(rows).toEqual([
       { kind: "pulled", key: "1", via: "question", ...question },
       { kind: "pulled", key: "2", via: "answer", ...answer },
+    ]);
+  });
+
+  it("puts a Done thread's answer under the question it answered from a read-only copy (C5b)", () => {
+    const question = { fromThreadId: "7", title: "07 Rest stops", summary: "May I add it?" };
+    const displayOnly = (id: number, kind: string, data: unknown) => ({
+      id,
+      conversationId: 1,
+      kind,
+      data,
+    });
+    const rows = toRows(
+      itemsOf([
+        displayOnly(1, CHILD_QUESTION_ENTRY_KIND, { ...question, askId: "7:c1" }),
+        displayOnly(2, CHILD_QUESTION_ENTRY_KIND, { ...question, askId: "7:c2" }),
+        displayOnly(3, QUESTION_ANSWERED_ENTRY_KIND, { askId: "7:c1", answer: "Yes, add it." }),
+      ]),
+    );
+    expect(rows).toEqual([
+      { kind: "pulled", key: "1", via: "question", ...question, answer: "Yes, add it." },
+      // Not answered yet: the question alone.
+      { kind: "pulled", key: "2", via: "question", ...question },
     ]);
   });
 
