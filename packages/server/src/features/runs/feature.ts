@@ -36,6 +36,7 @@ import { createRootPromoter } from "@/features/feature-roots/promote/promote-roo
 import { createLandingLocks } from "@/features/feature-roots/merge/landing";
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createMaskingExtension } from "@/features/context-economy/masking/masking-extension";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -46,6 +47,7 @@ import {
   defineExtension,
   type DocumentReader,
   type Extension,
+  type Harness,
 } from "@earendil-works/pi-durable";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
@@ -221,6 +223,11 @@ export type RunsFeatureOptions = {
    */
   readonly compaction?: CompactionMode;
   /**
+   * M3: mask old tool results and arguments on requests that find a cold prompt cache (default
+   * true). `false` sends every request unmasked.
+   */
+  readonly masking?: boolean;
+  /**
    * The pi agent dir whose AGENTS.md leads the `project_context` section. `false`: no section, so
    * tests never read the user's files. Default: pi's agent dir.
    */
@@ -389,6 +396,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let replyExtension: Extension | undefined;
   /** Set by `routes`; `branch_read` reads the fork's `canopy.replyFor` doc through it. */
   let docReader: Pick<DocumentReader, "snapshot"> | undefined;
+  /** Set by `routes`; masking writes its entries through it. */
+  let maskingHarness: Pick<Harness, "conversation"> | undefined;
   let piExtensions: RunExtensions | undefined;
   let dataDir = "";
   /** Tags every node shell so its leftover processes can be found (`processes/`); set in `harness`. */
@@ -679,6 +688,23 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       return {
         extensions: [
           economy.extension,
+          // First among the beforeRequest hooks: it matches the request against stored entries.
+          ...((options.masking ?? true)
+            ? [
+                createMaskingExtension({
+                  conversation: async (id, at) => maskingHarness?.conversation(id, at),
+                  context,
+                  log: {
+                    step: (step) =>
+                      log.info(step, "masking: placeholders on a cold request, write scheduled"),
+                    writeFailed: ({ conversationId, error }) =>
+                      log.warn({ conversationId, err: error }, "masking: write failed"),
+                    blocked: (blocked) =>
+                      log.info(blocked, "masking: blocked a call that carries a placeholder"),
+                  },
+                }).extension,
+              ]
+            : []),
           // A reply cut off at the output limit is retried instead of ending the run quietly.
           createOutputLimitExtension(),
           ...(skills === undefined ? [] : [skills.extension]),
@@ -715,6 +741,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     },
     routes({ api, harness, storage, models, modelConfig, log }) {
       docReader = harness;
+      maskingHarness = harness;
       journal = options.threads.journal?.() ?? createJournalStore({ harness, storage, context });
       // K9: reviews and cheap answers use the small model when one is configured.
       const smallModel = (threadId: string) =>

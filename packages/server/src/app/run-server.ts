@@ -12,6 +12,7 @@ import closeWithGrace from "close-with-grace";
 import { pino } from "pino";
 import { createPairLinkFeature } from "@/features/auth/pair-link/feature";
 import { compactionModeFromEnv } from "@/features/context-economy/compaction/compaction-extension";
+import { maskingEnabledFromEnv } from "@/features/context-economy/masking/masking-extension";
 import { writePairQr } from "@/features/auth/pair-link/pair-link";
 import { defaultModelsPaths } from "@/features/models/paths";
 import type { BuildLimits } from "@/features/build/queue";
@@ -292,6 +293,8 @@ export function composeFeatures({
     piExtensions: extensions,
     // M3 kill switch: `PI_CANOPY_COMPACTION=llm` sends every compaction to the LLM summarizer.
     compaction: compactionModeFromEnv(),
+    // `PI_CANOPY_MASKING=off` sends every request unmasked.
+    masking: maskingEnabledFromEnv(),
     wrapRuntime: (source) => featureMerge.service().wrapRuntime(source),
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
     integration: () => featureMerge.service(),

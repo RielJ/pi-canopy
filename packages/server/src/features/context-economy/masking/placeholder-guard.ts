@@ -8,8 +8,7 @@
  * Rule: vendored condensed-milk CM-ADR-007. Only a whole string value that is a placeholder is
  * blocked; prose, docs and tests that mention `[cm-masked` among other text pass.
  *
- * Hook: `ToolTask.beforeTool`. Not registered here; the caller adds `createPlaceholderGuard()` to
- * its hooks.
+ * Hook: `ToolTask.beforeTool`, installed by `masking-extension.ts`.
  */
 import { hook, type HookRegistration, ToolTask } from "@earendil-works/pi-durable";
 import { RECALL_TOOL_NAME } from "../sections";
@@ -27,11 +26,18 @@ export function placeholderBlockReason(call: {
   return blockReason({ found, recallTool: RECALL_TOOL_NAME });
 }
 
-export function createPlaceholderGuard(): HookRegistration {
+export function createPlaceholderGuard(
+  options: {
+    /** Called for each blocked call, for the server log. */
+    readonly onBlock?: (input: { readonly conversationId: number; readonly tool: string }) => void;
+  } = {},
+): HookRegistration {
   return hook(ToolTask, {
-    beforeTool: async (call) => {
+    beforeTool: async (call, api) => {
       const reason = placeholderBlockReason(call);
-      return reason === undefined ? undefined : { block: reason };
+      if (reason === undefined) return undefined;
+      options.onBlock?.({ conversationId: api.conversationId, tool: call.name });
+      return { block: reason };
     },
   });
 }
