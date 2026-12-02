@@ -3,7 +3,7 @@
  * tool's output is filtered by the afterTool hook, then the model calls `recall` and gets the raw
  * text back from the blob store.
  */
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -30,6 +30,7 @@ import { createContextEconomy } from "./context-economy";
 import { readFilterRecord } from "./details";
 import { ENV_SECRET, envOutput, GIT_LOG_FAILURE_LINE, gitLogOutput } from "./fixtures";
 import { cavemanText, EXPLAINER_TEXT } from "./sections";
+import { argsId } from "./vendor/condensed-milk/args-mask";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -62,10 +63,27 @@ const runTool = defineTool({
   },
 });
 
+/** Stand-in for a `write` tool: writes `content` to `path` under the test directory. */
+const writeTool = defineTool({
+  name: "write",
+  description: "Write a file.",
+  parameters: {
+    type: "object",
+    properties: { path: { type: "string" }, content: { type: "string" } },
+    required: ["path", "content"],
+    additionalProperties: false,
+  },
+  execute: async (args) => {
+    const { path, content } = z.object({ path: z.string(), content: z.string() }).parse(args);
+    await writeFile(join(dir, path), content);
+    return { output: [{ type: "text", text: `wrote ${path}` }] };
+  },
+});
+
 async function openConversation(provider: ScriptedProvider): Promise<Conversation> {
   const economy = createContextEconomy({ dataDir: dir, mode: "lite" });
   const registry = createRegistry();
-  const runExtension = defineExtension({ name: "test-run", tools: [runTool] });
+  const runExtension = defineExtension({ name: "test-run", tools: [runTool, writeTool] });
   registry.install(runExtension);
   registry.install(economy.extension);
   const { harness } = await openSqliteHarness({
@@ -168,6 +186,40 @@ describe("context economy in a Harness", () => {
     ]);
     for (const request of provider.requests)
       expect(sectionPatches(request.messages)).toEqual(first);
+  });
+
+  it("recall returns a call's arguments as written, not the file on disk (M3 slice 10)", async () => {
+    const provider = createScriptedProvider();
+    const content = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join("\n");
+    let id = "";
+    provider.enqueue(
+      callTools(toolCall("write", { path: "w.ts", content }, "call-1")),
+      async (request) => {
+        // The file changes on disk after the call; recall must still return what was written.
+        await writeFile(join(dir, "w.ts"), "changed later");
+        const sent = request.messages.find(
+          (m) => m.role === "assistant" && m.content.some((b) => b.type === "toolCall"),
+        );
+        id = argsId("call-1", sent?.timestamp);
+        return callTools(toolCall("recall", { id: `#${id}`, grep: "^line 150$" }, "call-2"));
+      },
+      () => callTools(toolCall("recall", { id: `#${id}`, offset: 4, limit: 3 }, "call-3")),
+      answer("done"),
+    );
+    const conversation = await openConversation(provider);
+    await ask(conversation, "write w.ts");
+
+    const grepped = toolResultTexts(provider.requests[2]!).at(-1) ?? "";
+    expect(grepped).toMatch(
+      new RegExp(`^\\[cm-recall #${id}\\] write: w\\.ts \\(arguments\\) — arguments as first sent`),
+    );
+    expect(grepped).toContain("line 150");
+    expect(grepped).not.toContain("changed later");
+
+    // argsText gives each string a section: `--- path (1 lines) ---`, `w.ts`, then
+    // `--- content (300 lines) ---` and the content's lines from line 4.
+    const paged = toolResultTexts(provider.requests[3]!).at(-1) ?? "";
+    expect(paged.endsWith("\n\nline 1\nline 2\nline 3")).toBe(true);
   });
 
   it("recall in a fork returns the parent's raw output by sha and by id (#16)", async () => {

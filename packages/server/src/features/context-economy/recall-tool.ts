@@ -5,7 +5,7 @@
  * (`ToolExecutionApi` has no `entries()`, dist/harness/types.d.ts:231-270; `Tx.scanEntries`,
  * dist/types.d.ts:948), raw text from the blob store. Read-only, so replay-safe.
  */
-import type { Message, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
   defineTool,
   type EntryRecord,
@@ -20,6 +20,7 @@ import { type CommandTools, commandOf } from "./command";
 import { type FilterRecord, readFilterRecord } from "./details";
 import { ENTRY_FOLLOW_MAX, parseEntryRef, renderEntry } from "./recall-entry";
 import { RECALL_TOOL_NAME } from "./sections";
+import { argsText } from "./vendor/condensed-milk/args-mask";
 import {
   buildRecords,
   labelKey,
@@ -83,6 +84,8 @@ type StoredResult = {
 type History = {
   readonly scan: RecallScan;
   readonly results: ReadonlyMap<string, StoredResult>;
+  /** Scanned assistant messages by entry id, for the arguments of a masked call. */
+  readonly assistants: ReadonlyMap<string, AssistantMessage>;
 };
 
 function modelMessage(entry: EntryRecord): Message | undefined {
@@ -100,7 +103,7 @@ function toLightEntry(input: {
   readonly entry: EntryRecord;
   readonly parentId: string | null;
   readonly commandTools: CommandTools;
-}): { light: LightEntry; result?: StoredResult } {
+}): { light: LightEntry; result?: StoredResult; assistant?: AssistantMessage } {
   const { entry } = input;
   const message = modelMessage(entry);
   const light = lightEntry({
@@ -124,7 +127,7 @@ function toLightEntry(input: {
       ...call,
       label: commands.get(call.toolCallId) ?? call.label,
     }));
-    return { light: { ...light, calls } };
+    return { light: { ...light, calls }, assistant: message };
   }
   if (message?.role === "toolResult" && light.kind === "result") {
     const record = readFilterRecord(message.details);
@@ -165,15 +168,21 @@ async function readHistory(input: {
   const entries = newestFirst.slice(0, RECALL_SCAN_ENTRIES_MAX).reverse();
   const branch: LightEntry[] = [];
   const results = new Map<string, StoredResult>();
+  const assistants = new Map<string, AssistantMessage>();
   let parentId: string | null = null;
   for (const entry of entries) {
-    const { light, result } = toLightEntry({ entry, parentId, commandTools: input.commandTools });
+    const { light, result, assistant } = toLightEntry({
+      entry,
+      parentId,
+      commandTools: input.commandTools,
+    });
     branch.push(light);
     if (result !== undefined) results.set(light.id, result);
+    if (assistant !== undefined) assistants.set(light.id, assistant);
     parentId = light.id;
   }
   const scan = buildRecords(branch, RECALL_SCAN_ENTRIES_MAX);
-  return { scan: { ...scan, truncated: scan.truncated || truncated }, results };
+  return { scan: { ...scan, truncated: scan.truncated || truncated }, results, assistants };
 }
 
 function text(value: string, isError = false): ToolExecutionResult {
@@ -302,10 +311,13 @@ async function executeRecall(input: {
       return text(`no stored raw output [raw: ${blobOnly}]. Use match to find ids.`, true);
     shown = raw;
   } else if (record.kind === "args") {
-    return text(
-      `#${record.id} is the arguments of a call; ${RECALL_TOOL_NAME} returns tool results in this version.`,
-      true,
-    );
+    // The arguments as the model wrote them, from the stored call: not the file on disk now.
+    const call = history.assistants
+      .get(record.entryId)
+      ?.content.find((block) => block.type === "toolCall" && block.id === record.toolCallId);
+    if (call?.type !== "toolCall")
+      throw new Error(`recall: record ${record.id} has no scanned call`);
+    shown = argsText(call.arguments);
   } else {
     const stored = history.results.get(record.entryId);
     if (stored === undefined) throw new Error(`recall: record ${record.id} has no scanned entry`);
@@ -340,7 +352,7 @@ export function createRecallTool(input: {
   return defineTool({
     name: RECALL_TOOL_NAME,
     description:
-      "Return an earlier tool result exactly as it was first shown, by the #id in a `[cm-masked … #id]` " +
+      "Return an earlier tool result, or a call's arguments, exactly as first shown, by the #id in a `[cm-masked … #id]` " +
       "placeholder, the sha256 in a `[raw: …]` marker, or a `#N` in a compaction summary (that message and " +
       "its tool results). It runs nothing: it shows the old output, not the " +
       "current state (re-run the command for that). Give `id`, or `match` (text in the command or path) to " +
