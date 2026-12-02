@@ -35,10 +35,14 @@ import {
 } from "../transcript/transcript-model";
 
 /**
- * Where a call stands. `exited` is a shell command that finished with an exit code (the `run`
- * tool's `details.exitCode`); `done` and `error` are every other finished call.
+ * Where a call stands. `writing`: the model is still streaming its arguments. `waiting`: its
+ * arguments are written, and it runs once the reply ends. `exited` is a shell command that
+ * finished with an exit code (the `run` tool's `details.exitCode`); `done` and `error` are every
+ * other finished call.
  */
 export type ToolState =
+  | { readonly kind: "writing" }
+  | { readonly kind: "waiting" }
   | { readonly kind: "running" }
   | { readonly kind: "exited"; readonly exitCode: number }
   | { readonly kind: "done" }
@@ -57,14 +61,17 @@ function exitCodeOf(result: ToolResultMessage): number | undefined {
   return typeof code === "number" ? code : undefined;
 }
 
+/** A call in a reply still streaming: the last part is being written, the rest wait to run. */
+export type StreamedCall = "writing" | "waiting";
+
 export function toolState(
   result: ToolResultMessage | undefined,
   slotStatus: string | undefined,
+  streamed?: StreamedCall,
 ): ToolState {
   if (result === undefined) {
-    return slotStatus !== undefined && slotStatus !== "done"
-      ? { kind: "running" }
-      : { kind: "unanswered" };
+    if (slotStatus !== undefined && slotStatus !== "done") return { kind: "running" };
+    return streamed === undefined ? { kind: "unanswered" } : { kind: streamed };
   }
   const exitCode = exitCodeOf(result);
   if (exitCode !== undefined) return { kind: "exited", exitCode };
@@ -81,6 +88,10 @@ function isFailure(state: ToolState): boolean {
  */
 function StateMeta({ state, stat }: { state: ToolState; stat: DiffStat | undefined }) {
   switch (state.kind) {
+    case "writing":
+      return <>Writing…</>;
+    case "waiting":
+      return <>Waiting</>;
     case "running":
       return <>Running</>;
     case "exited":
@@ -475,11 +486,11 @@ const LINE_CLASS =
   "-mx-1.5 flex min-h-7 items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-sm hover:bg-muted/60";
 
 /**
- * The step's gutter icon: a spinner while the call runs; for a shell command a check on exit 0
+ * The step's gutter icon: a spinner while the call is written or runs; for a shell command a check on exit 0
  * and a cross otherwise; an alert on a tool error; else the tool's icon.
  */
 function GutterIcon({ state, name }: { state: ToolState; name: string }) {
-  if (state.kind === "running") return <Spinner />;
+  if (state.kind === "running" || state.kind === "writing") return <Spinner />;
   if (state.kind === "exited") {
     return state.exitCode === 0 ? (
       <CheckIcon className="text-status-done" />
@@ -503,12 +514,15 @@ function GutterIcon({ state, name }: { state: ToolState; name: string }) {
 export function ToolBlock({
   call,
   result,
+  streamed,
 }: {
   call: ToolCallPart;
   result: ToolResultMessage | undefined;
+  /** Set while the reply holding the call still streams. */
+  streamed?: StreamedCall;
 }) {
   const slotStatus = useToolSlotStatus(call.id);
-  const state = toolState(result, slotStatus);
+  const state = toolState(result, slotStatus, streamed);
   const command = shellCommand(call);
   const images = result === undefined ? [] : toolResultImages(result);
   const failed = isFailure(state);

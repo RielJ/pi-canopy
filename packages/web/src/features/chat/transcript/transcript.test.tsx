@@ -4,6 +4,7 @@ import {
   PulledSummaryEntryDataSchema,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import {
   assistantEntry,
   assistantMessage,
@@ -603,6 +604,38 @@ describe("Transcript", () => {
     expect(markdownRenders.get("first question")).toBeUndefined();
     expect(markdownRenders.get("Let me look.")).toBeUndefined();
     expect([...markdownRenders.keys()]).toEqual(["Stream", "Streaming", "Streaming on"]);
+  });
+
+  it("marks a call the model is still writing as Writing, and earlier calls as Waiting", async () => {
+    const sync = createThreadSync("t1");
+    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
+    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    await renderTranscript(sync, "plan it");
+    const partial = assistantMessage({
+      content: [
+        { type: "thinking", thinking: "Drafting the briefs." },
+        { type: "text", text: "Proposing wave 1." },
+        { type: "toolCall", id: "r1", name: "read", arguments: { path: "spec.md" } },
+        {
+          type: "toolCall",
+          id: "p1",
+          name: PROPOSE_THREADS_TOOL_NAME,
+          arguments: { threads: [{ key: "t01" }] },
+        },
+      ],
+    });
+    act(() =>
+      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+    );
+
+    const states = () =>
+      [...document.querySelectorAll("[data-tool-state]")].map((el) =>
+        el.getAttribute("data-tool-state"),
+      );
+    expect(states()).toEqual(["waiting", "writing"]);
+    expect(screen.getByText("Writing…")).toBeInTheDocument();
+    expect(screen.getByText("Waiting")).toBeInTheDocument();
+    expect(screen.queryByText("No result")).toBeNull();
   });
 
   it("keeps thinking open while its turn runs, then folds it once the turn is done", async () => {

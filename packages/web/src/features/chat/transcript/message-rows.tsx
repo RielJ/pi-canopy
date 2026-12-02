@@ -25,7 +25,7 @@ import { InlineImages } from "../content/inline-images";
 import { Markdown } from "../content/markdown";
 import type { SynthesisBranch, SynthesisOutcome } from "./synthesis";
 import { formatDuration, thinkingParts } from "./thinking";
-import { ToolBlock } from "../content/tool-block";
+import { ToolBlock, type StreamedCall } from "../content/tool-block";
 import { PlanAtToolCall } from "@/features/plans/plans-context";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { FILE_TASK_TOOL_NAME } from "@pi-canopy/shared/tasks/task-tools";
@@ -139,10 +139,16 @@ function CardStep({ children }: { children: ReactNode }) {
   );
 }
 
+/** A call in a streaming reply: the one still being written, or one waiting for the reply to end. */
+function streamedCall(callId: string, writingCallId: string | undefined): StreamedCall {
+  return callId === writingCallId ? "writing" : "waiting";
+}
+
 /**
  * An assistant message's parts in order, each thinking block and tool call a step with its icon in
  * the gutter. `steps`: text is a step too (the model narrating between calls). `answer`: text is
- * the turn's answer, at full width. `streaming` marks the last text part as still arriving;
+ * the turn's answer, at full width. `streaming` marks the last text part as still arriving and
+ * every call as not run yet: `writingCallId` is the one still being written, the rest wait.
  * `running` keeps thinking open while the turn runs.
  */
 export function AssistantParts({
@@ -150,6 +156,7 @@ export function AssistantParts({
   results,
   layout,
   streaming = false,
+  writingCallId,
   running = false,
   durationMs,
 }: {
@@ -157,6 +164,7 @@ export function AssistantParts({
   results: ReadonlyMap<string, ToolResultMessage>;
   layout: "steps" | "answer";
   streaming?: boolean;
+  writingCallId?: string;
   running?: boolean;
   /** How long the response took, shown on its thinking blocks. */
   durationMs?: number;
@@ -221,13 +229,14 @@ export function AssistantParts({
         if (filed !== undefined) {
           return asCard(<FiledTaskCard key={part.id} result={filed} />, part.id);
         }
+        const streamed = streaming ? streamedCall(part.id, writingCallId) : undefined;
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
-            <ToolBlock call={part} result={results.get(part.id)} />
+            <ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />
             {asCard(<PlanAtToolCall toolCallId={part.id} />, `${part.id}-plan`)}
           </Fragment>
         ) : (
-          <ToolBlock key={part.id} call={part} result={results.get(part.id)} />
+          <ToolBlock key={part.id} call={part} result={results.get(part.id)} streamed={streamed} />
         );
       }
       default: {

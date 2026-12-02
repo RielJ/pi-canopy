@@ -20,6 +20,9 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
   const retry = generation?.retry;
   const split = answerStart(content);
   const streamingText = split < content.length;
+  // The stream appends to the last part, so a call there is still being written.
+  const last = content.at(-1);
+  const writingCallId = last?.type === "toolCall" ? last.id : undefined;
 
   const working = quiet ? (
     <p className="sr-only" role="status" aria-busy="true">
@@ -45,6 +48,7 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
             results={NO_RESULTS}
             layout="steps"
             streaming
+            writingCallId={writingCallId}
             running
           />
           {streamingText ? null : working}
@@ -56,6 +60,7 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
           results={NO_RESULTS}
           layout="answer"
           streaming
+          writingCallId={writingCallId}
           running
         />
       ) : null}
