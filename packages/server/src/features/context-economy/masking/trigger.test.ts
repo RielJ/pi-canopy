@@ -270,4 +270,66 @@ describe("masking trigger in a Harness", () => {
     expect(reopened.steps).toEqual([]);
     expect(bytes(next.messages).slice(0, cold.messages.length)).toEqual(bytes(cold.messages));
   });
+
+  describe("forks", () => {
+    async function fork(root: Conversation): Promise<Conversation> {
+      const newest = (await root.entries({ order: "descending" }, 1, undefined, ctx)).items[0];
+      if (newest === undefined) throw new Error("root has no entries");
+      return root.fork(newest.id, { ownership: { kind: "ownerless" } }, ctx);
+    }
+
+    async function maskOwners(conversation: Conversation): Promise<number[]> {
+      const page = await conversation.entries({ order: "ascending" }, 500, undefined, ctx);
+      return page.items
+        .filter((entry) => entry.kind === MASK_ENTRY_KIND)
+        .map((entry) => entry.conversationId);
+    }
+
+    it("a child's first request is cold and masks the history it inherited", async () => {
+      const provider = createScriptedProvider();
+      const { opened, root } = await firstRun(provider);
+      const child = await fork(root);
+
+      // No time gap: the parent's newest answer is recent, but it is not the child's.
+      provider.enqueue(callTools(toolCall("read", { path: "c.ts" }, "c1")), answer("child done"));
+      const before = provider.requests.length;
+      await ask(opened, child, "child task");
+      const first = provider.requests[before];
+      const second = provider.requests[before + 1];
+      if (first === undefined || second === undefined) throw new Error("requests missing");
+      expect(opened.steps).toEqual([
+        expect.objectContaining({ conversationId: child.id, reason: "first", results: 2 }),
+      ]);
+      expect(placeholders(first)).toHaveLength(2);
+      expect(bytes(second.messages).slice(0, first.messages.length)).toEqual(bytes(first.messages));
+      expect(await maskOwners(child)).toEqual([child.id]);
+
+      // The child's edits target entries it shares with the parent, but stay the child's.
+      expect(await maskOwners(root)).toEqual([]);
+      provider.enqueue(answer("parent again"));
+      await ask(opened, root, "parent again");
+      expect(placeholders(provider.requests.at(-1) ?? first)).toEqual([]);
+    });
+
+    it("a parent's mask after the fork never reaches the child", async () => {
+      const provider = createScriptedProvider();
+      const { opened, root } = await firstRun(provider);
+      const child = await fork(root);
+
+      skew += GAP_MS;
+      provider.enqueue(answer("parent masked"));
+      await ask(opened, root, "parent next");
+      expect(await maskOwners(root)).toEqual([root.id]);
+      expect(await maskOwners(child)).toEqual([]);
+
+      provider.enqueue(answer("child done"));
+      await ask(opened, child, "child task");
+      // The child masks for itself on its own first request, with its own entry.
+      expect(await maskOwners(child)).toEqual([child.id]);
+      expect(opened.steps.map((step) => [step.conversationId, step.reason])).toEqual([
+        [root.id, "ttl"],
+        [child.id, "first"],
+      ]);
+    });
+  });
 });
