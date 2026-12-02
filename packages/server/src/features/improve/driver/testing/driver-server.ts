@@ -88,6 +88,7 @@ export async function bootDriverServer({
         return result;
       },
     },
+    split: { start: () => improve.starter() },
   });
   const runs = createRunsFeature({
     threads,
@@ -97,6 +98,7 @@ export async function bootDriverServer({
     participants: { skills: undefined, features: [driver] },
   });
   const plans = createPlansFeature({ threads, projects });
+  const improve = createImproveFeature({ threads, runs, projects });
   const server = await createServer({
     paths,
     modelsPaths: {
@@ -113,7 +115,7 @@ export async function bootDriverServer({
       threads,
       projects,
       runs,
-      createImproveFeature({ threads, runs, projects }),
+      improve,
       plans,
     ],
     log: pino({ level: "silent" }),

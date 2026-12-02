@@ -13,7 +13,12 @@ import type { EnabledExtensions } from "@/features/feature-roots/launch/feature-
 import type { RunsFeature } from "@/features/runs/feature";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
-import { createImproveStarter, type ImproveTasks, type StartResult } from "./start";
+import {
+  createImproveStarter,
+  type ImproveStarter,
+  type ImproveTasks,
+  type StartResult,
+} from "./start";
 
 export type ImproveFeatureOptions = {
   readonly threads: Pick<ThreadsFeature, "projection" | "branches" | "nameThread">;
@@ -64,10 +69,17 @@ function startResponse(result: StartResult): Response {
   }
 }
 
-export function createImproveFeature(options: ImproveFeatureOptions): ServerFeature {
+export type ImproveFeature = ServerFeature & {
+  /** The Start of `POST /projects/:id/improve`, built in `routes`; a driver's split uses it. */
+  readonly starter: () => ImproveStarter | undefined;
+};
+
+export function createImproveFeature(options: ImproveFeatureOptions): ImproveFeature {
+  let starter: ImproveStarter | undefined;
   return {
     name: "improve",
     requires: ["threads", "runs"],
+    starter: () => starter,
     routes({ api, harness }) {
       const start = createImproveStarter({
         harness,
@@ -85,6 +97,7 @@ export function createImproveFeature(options: ImproveFeatureOptions): ServerFeat
         ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
         context: BACKGROUND_CONTEXT,
       });
+      starter = start;
 
       const projectStart = apiRoutes.startProjectImprove;
       api.post(

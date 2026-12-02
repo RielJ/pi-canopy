@@ -268,6 +268,8 @@ export function composeFeatures({
     projection: () => threads.projection(),
     catalog,
     tools: { plans: () => threads.plans(), launch: (input) => plans.launch(input) },
+    // `split_request` starts each new driver as the composer's Send does; built in `routes`.
+    split: { start: () => improve.starter() },
   });
   const driverCheck = createDriverProposeCheck({ projection: () => threads.projection(), catalog });
   // Feature roots (FR-M2): integration into the feature branch, merge and cleanup routes.
@@ -316,6 +318,13 @@ export function composeFeatures({
     defaultModel: (projectId) => projects.settings.defaultModel(projectId),
     ...(modelTitles ? { fieldsGenerator: createModelTaskFieldsGenerator } : {}),
   });
+  const improve = createImproveFeature({
+    threads,
+    runs,
+    projects,
+    enabledExtensions,
+    tasks: () => tasks.service(),
+  });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).
@@ -353,13 +362,7 @@ export function composeFeatures({
     createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
     createFilesFeature({ threads }),
     // FR-I2: each new driver takes a feature task.
-    createImproveFeature({
-      threads,
-      runs,
-      projects,
-      enabledExtensions,
-      tasks: () => tasks.service(),
-    }),
+    improve,
     // Pair a device: a signed-in client mints a pairing link for its QR code.
     createPairLinkFeature(),
     // Install spec FR-1, FR-2: skills.sh and npm search.

@@ -16,6 +16,7 @@ import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";
+import { createSplitGate, createSplitRequestTool, type SplitRequestOptions } from "./split-request";
 import { DRIVER_EXTENSION } from "@/features/runs/agent-for";
 
 /** Section keys must match `/^[a-z][a-z0-9_-]*$/` (Durable `harness/registry.ts`). */
@@ -35,6 +36,9 @@ const DISCUSSION_LINES = [
   "with what you know and say what you have not checked.",
   "Use ask_user only to choose between concrete options, after giving your reasoning in prose.",
   "Ask open questions in prose.",
+  "When a request holds separate features that would each ship and be reviewed on their own,",
+  "say so and, once the user agrees, call split_request: you keep the first part, and each other",
+  "part gets its own driver and tree. Steps of one feature are nodes in one plan, not a split.",
 ];
 
 /** Drafting, launching and completing the feature: only until its HEAD leads it (FR-P2). */
@@ -167,12 +171,15 @@ export function createDriverProposeCheck({ projection, catalog }: DriverOptions)
 export type DriverExtensionOptions = DriverOptions & {
   /** `launch_plan` and `propose_complete` (FR-I5, FR-I11): the plan store and the card's Launch. */
   readonly tools?: Omit<DriverToolOptions, "projection">;
+  /** `split_request`: the Improve starter for the new drivers. Absent: no split tool. */
+  readonly split?: Pick<SplitRequestOptions, "start">;
 };
 
 export function createDriverExtension({
   projection,
   catalog,
   tools,
+  split,
 }: DriverExtensionOptions): RunParticipant {
   const snapshots = createRunSnapshots<string | undefined>();
   async function render(threadId: string): Promise<string | undefined> {
@@ -187,7 +194,10 @@ export function createDriverExtension({
   }
   const extension = defineExtension({
     name: DRIVER_EXTENSION,
-    tools: tools === undefined ? [] : createDriverTools({ projection, ...tools }),
+    tools: [
+      ...(tools === undefined ? [] : createDriverTools({ projection, ...tools })),
+      ...(split === undefined ? [] : [createSplitRequestTool({ projection, start: split.start })]),
+    ],
     sections: [
       section(DRIVER_SECTION_KEY, (input) => {
         const threadId = String(input.conversationId);
@@ -195,6 +205,7 @@ export function createDriverExtension({
       }),
     ],
     hooks: [
+      ...(split === undefined ? [] : [createSplitGate({ projection })]),
       hook(GenerationTask, {
         afterRun(_run, api) {
           snapshots.runEnded(String(api.conversationId));

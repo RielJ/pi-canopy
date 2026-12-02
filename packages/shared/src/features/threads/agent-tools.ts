@@ -37,6 +37,8 @@ export const SUGGEST_TAGS_TOOL_NAME = "suggest_tags";
 /** Loop factory driver tools (FR-I5, FR-I11). */
 export const LAUNCH_PLAN_TOOL_NAME = "launch_plan";
 export const PROPOSE_COMPLETE_TOOL_NAME = "propose_complete";
+/** A driver splits a request that holds separate features into one driver per feature. */
+export const SPLIT_REQUEST_TOOL_NAME = "split_request";
 /** Loop factory feature-HEAD tools (FR-M3, FR-M4, FR-M5): its only write tools. */
 export const MERGE_FEATURE_TOOL_NAME = "merge_feature";
 export const MARK_FEATURE_DONE_TOOL_NAME = "mark_feature_done";
@@ -389,6 +391,39 @@ export type ProposeCompleteArgs = z.infer<typeof ProposeCompleteArgsSchema>;
 /** `propose_complete` result `details`: the card waits for your confirm. */
 export const ProposeCompleteResultSchema = z.object({ summary: z.string().min(1) });
 export type ProposeCompleteResult = z.infer<typeof ProposeCompleteResultSchema>;
+
+/** The most parts one `split_request` makes: the driver's own part and up to four new drivers. */
+export const SPLIT_PARTS_MAX = 5;
+
+/** One feature of a split request: its title and the brief its driver starts from. */
+export const SplitPartSchema = z.strictObject({
+  title: Title.describe("The feature's name, e.g. Receipt printer."),
+  brief: Text.describe(
+    "What this feature is and what you and the user already decided about it. Its driver " +
+      "starts from this text alone.",
+  ),
+});
+export type SplitPart = z.infer<typeof SplitPartSchema>;
+
+/**
+ * `split_request` arguments, drivers only. The first part stays with the calling driver; each
+ * other part becomes a new driver in the project's Grow root, which plans and launches its own
+ * tree. The call waits for the user's approval.
+ */
+export const SplitRequestArgsSchema = z.strictObject({
+  parts: z
+    .array(SplitPartSchema)
+    .min(2)
+    .max(SPLIT_PARTS_MAX)
+    .describe("The separate features, 2 to 5. The first stays with you."),
+});
+export type SplitRequestArgs = z.infer<typeof SplitRequestArgsSchema>;
+
+/** `split_request` result `details`: the new driver per part after the first, in order. */
+export const SplitRequestResultSchema = z.object({
+  drivers: z.array(z.object({ title: z.string().min(1), threadId: z.string().min(1) })),
+});
+export type SplitRequestResult = z.infer<typeof SplitRequestResultSchema>;
 
 /** `merge_feature` arguments (FR-M3): none. Feature HEADs only. */
 export const MergeFeatureArgsSchema = z.strictObject({});
