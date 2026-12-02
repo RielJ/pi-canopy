@@ -105,7 +105,7 @@ export const ProposedThreadSchema = z.strictObject({
   runFirst: z
     .array(SkillNameSchema)
     .optional()
-    .describe("Skills from skills to run before the brief, like /skill:name."),
+    .describe("Skills to run before the brief, like /skill:name. Each is added to skills."),
   extensions: z
     .array(ExtensionIdSchema)
     .optional()
@@ -165,7 +165,20 @@ export function proposedThreadKey(thread: Pick<ProposedThread, "key">, index: nu
   return thread.key ?? planBranchKey(index);
 }
 
-/** FR-I4 checks across one call: unique keys, earlier-node parents, `runFirst` ⊆ `skills`. */
+/**
+ * FR-I4 holds `runFirst` ⊆ `skills`. A node that names a `runFirst` skill means to load it, so the
+ * missing names are added to `skills` instead of rejecting a call that can take minutes to write.
+ */
+function withRunFirstSkills<
+  T extends { skills?: string[] | undefined; runFirst?: string[] | undefined },
+>(thread: T): T {
+  const missing = [...new Set(runFirstOutsideSkills(thread))];
+  return missing.length === 0
+    ? thread
+    : { ...thread, skills: [...(thread.skills ?? []), ...missing] };
+}
+
+/** FR-I4 checks across one call: unique keys and earlier-node parents. */
 function checkProposedNodes(threads: readonly ProposedThread[], ctx: z.RefinementCtx): void {
   const keys = new Set<string>();
   threads.forEach((thread, i) => {
@@ -182,13 +195,6 @@ function checkProposedNodes(threads: readonly ProposedThread[], ctx: z.Refinemen
       });
     }
     keys.add(key);
-    for (const name of runFirstOutsideSkills(thread)) {
-      ctx.addIssue({
-        code: "custom",
-        message: `runFirst skill "${name}" is not in skills`,
-        path: [i, "runFirst"],
-      });
-    }
   });
 }
 
@@ -205,6 +211,7 @@ export const ProposeThreadsArgsSchema = z.strictObject({
     .array(ProposedThreadSchema)
     .min(1)
     .max(MAX_PROPOSED_THREADS)
+    .transform((threads) => threads.map(withRunFirstSkills))
     .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),
 });
@@ -219,6 +226,7 @@ export const SplitThreadsArgsSchema = z.strictObject({
     .array(SplitThreadSchema)
     .min(1)
     .max(MAX_PROPOSED_THREADS)
+    .transform((threads) => threads.map(withRunFirstSkills))
     .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),
 });

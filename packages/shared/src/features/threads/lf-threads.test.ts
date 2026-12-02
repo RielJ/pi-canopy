@@ -5,6 +5,7 @@ import {
   MergeFeatureArgsSchema,
   ProposeCompleteArgsSchema,
   ProposeThreadsArgsSchema,
+  SplitThreadsArgsSchema,
   proposedThreadKey,
 } from "./agent-tools";
 import { PlanBranchesSchema, planBranchParent, runFirstOutsideSkills } from "./plan";
@@ -156,12 +157,29 @@ describe("loop factory agent tools", () => {
     expect(args.threads.map((t, i) => proposedThreadKey(t, i))).toEqual(["spec", "b2"]);
   });
 
-  it("rejects bad parents, runFirst and duplicate keys in propose_threads", () => {
+  it("adds a runFirst skill missing from skills instead of rejecting the call", () => {
+    const node = { title: "A", brief: "x", mode: "build" } as const;
+    for (const schema of [ProposeThreadsArgsSchema, SplitThreadsArgsSchema]) {
+      const args = schema.parse({
+        threads: [
+          { ...node, skills: ["shadcn"], runFirst: ["local-tdd"] },
+          { ...node, title: "B", runFirst: ["tdd"] },
+          { ...node, title: "C", skills: ["tdd"], runFirst: ["tdd"] },
+        ],
+      });
+      expect(args.threads.map((t) => t.skills)).toEqual([
+        ["shadcn", "local-tdd"],
+        ["tdd"],
+        ["tdd"],
+      ]);
+    }
+  });
+
+  it("rejects bad parents and duplicate keys in propose_threads", () => {
     const parse = (threads: object[]) => ProposeThreadsArgsSchema.safeParse({ threads }).success;
     expect(
       parse([{ title: "A", brief: "x", mode: "build", parent: { kind: "branch", key: "b9" } }]),
     ).toBe(false);
-    expect(parse([{ title: "A", brief: "x", mode: "build", runFirst: ["tdd"] }])).toBe(false);
     expect(
       parse([
         { title: "A", brief: "x", mode: "build" },
