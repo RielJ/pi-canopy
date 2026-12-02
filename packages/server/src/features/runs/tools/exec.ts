@@ -107,13 +107,15 @@ export async function stream(input: {
   readonly timeoutSeconds: number;
   readonly window: ShellOutputWindow | undefined;
   readonly sink: (text: string, skipped: ShellOutputSkip | undefined) => void;
+  /** Added to the scrubbed environment, e.g. the node's process tag (`processes/node-processes`). */
+  readonly env?: Readonly<Record<string, string>>;
   readonly context: Context;
 }): Promise<StreamResult> {
   const result = await shell.exec(
     input.argv,
     {
       cwd: input.cwd,
-      env: scrubbedEnv(),
+      env: { ...scrubbedEnv(), ...input.env },
       inheritEnv: false,
       timeout: input.timeoutSeconds,
       ...(input.window === undefined ? {} : { window: input.window }),

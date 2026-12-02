@@ -131,6 +131,8 @@ import { readRepoScripts } from "./tools/repo-scripts";
 import { createDiscussHooks, createDiscussTools, type DiscussTarget } from "./tools/discuss-tools";
 import { type CommitSha, resolveBranchHead, resolveCommit } from "./tools/git-tree";
 import { createScratchWorktrees } from "./tools/scratch";
+import { nodeProcessEnv, serverKeyOf } from "./processes/node-processes";
+import { createProcessReaper, type ProcessReaper } from "./processes/process-reaper";
 import type { RunInstall } from "./tools/scratch-deps";
 import type { OutsideAccess } from "./tools/outside-paths";
 import { grantedDirs } from "./outside-reads/grants";
@@ -380,6 +382,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
   let docReader: Pick<DocumentReader, "snapshot"> | undefined;
   let piExtensions: RunExtensions | undefined;
   let dataDir = "";
+  /** Tags every node shell so its leftover processes can be found (`processes/`); set in `harness`. */
+  let processKey = "";
+  const processEnv = (threadId: string) => nodeProcessEnv(processKey, threadId);
+  let reaper: ProcessReaper | undefined;
   /** The tree journal (tree workflow C1); set in `routes`, which runs before any tool call. */
   let journal: JournalStore | undefined;
   // U4b: one lock per tree branch, shared by finish's landing and tree upkeep's base merge.
@@ -524,6 +530,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         defaultModelsPaths().authJson,
       ];
       const worktrees = createScratchWorktrees({ dataDir: paths.dataDir });
+      processKey = serverKeyOf(paths.dataDir);
       const messagingService = (): Messaging => {
         if (messaging === undefined) throw new Error("runs: messaging before routes");
         return messaging;
@@ -541,6 +548,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         worktrees,
         checks,
         grants,
+        processEnv,
       });
       const graph = threadGraphFromProjection(
         () => options.threads.projection(),
@@ -675,7 +683,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         env: (target) =>
           target.cwd === undefined
             ? undefined
-            : new NodeExecutionEnv({ cwd: target.cwd, shellEnv: scrubbedEnv() }),
+            : new NodeExecutionEnv({
+                cwd: target.cwd,
+                shellEnv: { ...scrubbedEnv(), ...processEnv(String(target.conversationId)) },
+              }),
         conversationCreated: async (tx, conversation) => {
           if (conversation.parent !== undefined || conversation.owner !== undefined) return;
           await configure(tx, conversation.id, threadDefaults(modelConfig));
@@ -693,6 +704,15 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       reviewer = createModelReviewer(models, smallModel);
       const projection = options.threads.projection();
       provideProjection(projection);
+      // A dev server or watcher a node starts outlives its command; stop it when the node is done.
+      reaper = createProcessReaper({
+        serverKey: processKey,
+        projection,
+        log: (message) => log.warn(message),
+      });
+      reaper
+        .start()
+        .catch((error: unknown) => log.warn({ error }, "node process cleanup failed at start"));
       treeUpkeep = createTreeUpkeepService({
         harness,
         projection,
@@ -713,6 +733,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           agentResolve?.runEnded(threadId);
           for (const participant of participants) participant.runEnded(threadId);
           void editLanding.runEnded(threadId);
+          reaper?.runEnded(threadId);
           options.runEnded?.(threadId);
         },
         log,
@@ -1124,6 +1145,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       approvalTracker?.stop();
       askTracker?.stop();
       await piExtensions?.dispose();
+      await reaper?.close();
     },
   };
 }

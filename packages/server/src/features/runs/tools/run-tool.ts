@@ -232,6 +232,8 @@ export function createRunTool(input: {
   readonly checks?: CheckQueue;
   /** Approvals the user granted for the whole tree; must match the approval hook's. */
   readonly grants?: Pick<ApprovalGrants, "covers">;
+  /** The environment that tags a command's processes as the thread's, so they can be stopped. */
+  readonly processEnv?: (threadId: string) => Readonly<Record<string, string>>;
 }): ToolRegistration {
   const limits = input.limits ?? DEFAULT_RUN_LIMITS;
   return defineTool({
@@ -329,6 +331,9 @@ export function createRunTool(input: {
         timeoutSeconds: limits.timeoutSeconds,
         window: api.outputWindow,
         sink: (text, skipped) => api.output(text, skipped),
+        ...(input.processEnv === undefined
+          ? {}
+          : { env: input.processEnv(String(api.conversationId)) }),
         context,
       });
       switch (result.kind) {

@@ -85,6 +85,8 @@ export function createDiscussTools(input: {
   readonly checks?: CheckQueue;
   /** Approvals the user granted for the whole tree; pass the hooks' too. */
   readonly grants?: Pick<ApprovalGrants, "covers">;
+  /** Tags `run`'s processes as the thread's (`processes/node-processes`). */
+  readonly processEnv?: (threadId: string) => Readonly<Record<string, string>>;
 }): ToolRegistration[] {
   const readTools = createReadTools({
     resolveTree: async (request) => {
@@ -103,6 +105,7 @@ export function createDiscussTools(input: {
     limits: input.runLimits ?? DEFAULT_RUN_LIMITS,
     ...(input.checks === undefined ? {} : { checks: input.checks }),
     ...(input.grants === undefined ? {} : { grants: input.grants }),
+    ...(input.processEnv === undefined ? {} : { processEnv: input.processEnv }),
   });
   return [...readTools, run];
 }
