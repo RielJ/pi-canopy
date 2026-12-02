@@ -48,7 +48,10 @@ export function concerns(entry: JournalEntry, target: DigestTarget): boolean {
     case "owner-notice":
       return entry.ownerId === target.nodeId;
     case "send":
-      return entry.to.kind === "node" && entry.to.nodeId === target.nodeId;
+      // A delivered send is already in the node's conversation.
+      return (
+        entry.delivered !== true && entry.to.kind === "node" && entry.to.nodeId === target.nodeId
+      );
     case "contract":
     case "commit":
     case "failure":

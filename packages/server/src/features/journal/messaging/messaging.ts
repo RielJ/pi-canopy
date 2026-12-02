@@ -9,10 +9,15 @@
  *   parked recipient, or the fourth ask to one node in a build request, sends it to the parent.
  * - At the timeout the ask goes to the asker's parent and the call parks again, without a deadline.
  *   The parent or the first recipient may answer; a later answer from the other one becomes a send.
+ *   While the recipient waits on the user (its own `ask_user`), the timer starts over instead: it
+ *   usually relays the question, and its answer should come back through `reply`.
  * - `reply` signals the parked call, whose tool result becomes the answer. A reply to a closed ask
  *   (answered, handed over and answered, or cancelled) is passed on as a `send`.
- * - `send` writes a journal entry. A running node gets it steered in now; an idle or parked one
- *   reads it in its next digest (C3); a Done node only if reopened.
+ * - `send` writes a journal entry, and every node that is not Done also gets it in its
+ *   conversation: steered into a running node; as input that starts a turn when an ancestor wrote
+ *   to an idle node, or when a late answer reaches an asker that waits on the user; otherwise as a
+ *   passive write its next turn reads, which keeps its Needs you. A Done node reads it only if
+ *   reopened, in its digest (C3).
  * - A message from the user to a parked node cancels its ask ({@link Messaging.cancel}).
  *
  * Every write takes an id from the tool call, so a replayed call posts nothing twice.
@@ -44,6 +49,7 @@ import { entryText } from "@pi-canopy/shared/journal/recall";
 import {
   CHILD_QUESTION_ENTRY_KIND,
   NODE_MESSAGE_ENTRY_KIND,
+  type NodeMessageEntryData,
   type PulledSummaryEntryData,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { type TakeDigest, withDigest } from "../digest";
@@ -77,17 +83,27 @@ export const LEGACY_ANSWER_REQUEST_PREFIX = "parent-answer:";
 /** How long a reply waits for its ask's park to reach the task graph. */
 export const REPLY_WAIT_MS = 3000;
 
-/** Request-id prefix of a `send` steered into a running node. */
+/** Request-id prefix of a `send` steered into a node or waking it (a `message` turn). */
 export const SEND_REQUEST_PREFIX = "node-send:";
 
 /** Where a node is, for delivery. A node parked on its own ask is read from the ask tracker. */
 export type NodeState = "done" | "running" | "idle" | "gone";
+
+/**
+ * What an idle node waits for, from its derived status: `waits_on_you` when it asked the user or
+ * finished a turn for them (Needs you, `ask_user` or `turn_finished`); `idle` when it ran and waits
+ * on nothing; `other` for anything a message must not start (not started yet, behind a dependency,
+ * failed, a merge conflict, a reached budget).
+ */
+export type IdleAttention = "waits_on_you" | "idle" | "other";
 
 export type MessagingDeps = {
   readonly view: RouteView;
   readonly asks: AskTracker;
   readonly journal: () => JournalStore | undefined;
   readonly state: (threadId: string) => NodeState;
+  /** Read only for an idle node. Absent: every idle node is `other`. */
+  readonly attention?: (threadId: string) => IdleAttention;
   readonly conversationOf: (threadId: string) => ConversationId | undefined;
   /** The thread's latest build request id; asks per pair are counted per build request. */
   readonly buildRequestOf: (threadId: string) => string | undefined;
@@ -335,12 +351,84 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     };
   }
 
+  /** True when `ancestor` is `id`'s parent, or that parent's parent, up to the root. */
+  function isAncestor(ancestor: string, id: string): boolean {
+    const seen = new Set<string>();
+    for (let up = parentOf(id); up !== null && !seen.has(up); up = parentOf(up)) {
+      if (up === ancestor) return true;
+      seen.add(up);
+    }
+    return false;
+  }
+
+  /**
+   * How a message reaches `target`, a node that is not Done. A running node gets it steered in,
+   * unless it is parked on its own ask. An idle node is woken by an ancestor (its lead decides
+   * what it does next) when it ran and waits on nothing or waits on the user, and by a late answer
+   * when it waits on the user, since that answer is what it waits for. Otherwise the message waits
+   * for the node's next turn.
+   */
+  function deliveryOf(input: {
+    from: string;
+    target: string;
+    lateAnswer: boolean;
+  }): "steer" | "wake" | "wait" {
+    const { from, target } = input;
+    if (deps.state(target) === "running") {
+      return asks.open(target) === undefined ? "steer" : "wait";
+    }
+    const attention = deps.attention?.(target) ?? "other";
+    const fromAbove = isAncestor(from, target);
+    if (attention === "waits_on_you" && (fromAbove || input.lateAnswer)) return "wake";
+    if (attention === "idle" && fromAbove) return "wake";
+    return "wait";
+  }
+
+  /** The submission that puts a message in the recipient's conversation. */
+  function messageDraft(input: {
+    from: string;
+    content: string;
+    text: string;
+    entryId: string;
+    delivery: "steer" | "wake" | "wait";
+    now: number;
+  }): SubmissionDraft {
+    const data = { fromThreadId: input.from, title: title(input.from), summary: input.text };
+    const requestId = `${SEND_REQUEST_PREFIX}${input.entryId}`;
+    switch (input.delivery) {
+      case "steer":
+      case "wake":
+        return {
+          type: "input",
+          content: input.content,
+          whenBusy: "steer",
+          // A steer must not start a run: the node went idle meanwhile, so the message waits.
+          ...(input.delivery === "steer" ? { whenIdle: "reject" as const } : {}),
+          onAbort: "keep",
+          requestId,
+          entry: { kind: NODE_MESSAGE_ENTRY_KIND, data: data satisfies NodeMessageEntryData },
+        };
+      case "wait":
+        return {
+          type: "write",
+          requestId: `${requestId}:wait`,
+          entry: {
+            kind: NODE_MESSAGE_ENTRY_KIND,
+            model: [{ role: "user", content: input.content, timestamp: input.now }],
+            data: { ...data, passive: true } satisfies NodeMessageEntryData,
+          },
+        };
+    }
+  }
+
   async function sendText(input: {
     from: string;
     to: MessageTarget;
     text: string;
     entryId: string;
     api: Api;
+    /** A reply to an ask that closed first: it wakes an asker that waits on the user. */
+    lateAnswer?: boolean;
   }): Promise<ToolText> {
     const { from, api } = input;
     const resolved = await resolveTarget(view, from, input.to);
@@ -349,58 +437,79 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     if (rootId === undefined) return { ok: false, text: "This thread is not a tree node." };
     const to: AskTarget =
       resolved.kind === "you" ? { kind: "you" } : { kind: "node", nodeId: resolved.id };
-    await api.commit(async (tx) => {
-      await appendJournalEntry(tx, {
-        id: input.entryId,
-        rootId,
-        nodeId: from,
-        at: api.now(),
-        type: "send",
-        to,
-        text: clip(input.text),
-      });
-    }, context);
-    if (resolved.kind === "you")
+    const entry = (delivered: boolean): JournalEntry => ({
+      id: input.entryId,
+      rootId,
+      nodeId: from,
+      at: api.now(),
+      type: "send",
+      to,
+      text: clip(input.text),
+      ...(delivered ? { delivered: true as const } : {}),
+    });
+    const stored = async (): Promise<void> => {
+      await api.commit(async (tx) => {
+        await appendJournalEntry(tx, entry(false));
+      }, context);
+    };
+    if (resolved.kind === "you") {
+      await stored();
       return { ok: true, text: "Stored in the journal; the user sees it." };
+    }
     const target = resolved.id;
     const state = deps.state(target);
-    if (state === "done" || state === "gone") {
-      return {
-        ok: true,
-        text: `Stored in the journal. ${ref(target)} is Done: it reads it only if it is reopened.`,
-      };
+    const conversationId = deps.conversationOf(target);
+    const conversation =
+      state === "done" || state === "gone" || conversationId === undefined
+        ? undefined
+        : await api.conversation(conversationId, context);
+    if (conversation === undefined) {
+      await stored();
+      return state === "done" || state === "gone"
+        ? {
+            ok: true,
+            text: `Stored in the journal. ${ref(target)} is Done: it reads it only if it is reopened.`,
+          }
+        : { ok: true, text: `Stored in the journal. ${ref(target)} reads it at its next turn.` };
     }
-    if (state === "running" && asks.open(target) === undefined) {
-      const conversationId = deps.conversationOf(target);
-      const conversation =
-        conversationId === undefined ? undefined : await api.conversation(conversationId, context);
-      if (conversation !== undefined) {
-        try {
-          await api.commit(async (tx) => {
-            await conversation.submit(tx, {
-              type: "input",
-              content: `[Message from ${ref(from)}]\n\n${input.text}`,
-              whenBusy: "steer",
-              whenIdle: "reject",
-              onAbort: "keep",
-              requestId: `${SEND_REQUEST_PREFIX}${input.entryId}`,
-              entry: {
-                kind: NODE_MESSAGE_ENTRY_KIND,
-                data: {
-                  fromThreadId: from,
-                  title: title(from),
-                  summary: input.text,
-                } satisfies PulledSummaryEntryData,
-              },
-            } satisfies SubmissionDraft);
-          }, context);
-          return { ok: true, text: `Delivered to ${ref(target)} after its current step.` };
-        } catch {
-          // It went idle meanwhile: the digest of its next turn carries the message.
-        }
-      }
+    let delivery = deliveryOf({ from, target, lateAnswer: input.lateAnswer === true });
+    const message = `[Message from ${ref(from)}]\n\n${input.text}`;
+    // A woken turn ends with the journal digest, as every server-sent turn does (C3).
+    const content =
+      delivery === "wake" ? withDigest(message, (await deps.digest?.(target)) ?? "") : message;
+    const deliver = async (): Promise<void> => {
+      await api.commit(async (tx) => {
+        await appendJournalEntry(tx, entry(true));
+        const draft = messageDraft({
+          from,
+          content,
+          text: input.text,
+          entryId: input.entryId,
+          delivery,
+          now: api.now(),
+        });
+        await conversation.submit(tx, draft);
+      }, context);
+    };
+    try {
+      await deliver();
+    } catch (error) {
+      // Only a steer can be refused: the node went idle meanwhile, so the message waits.
+      if (delivery !== "steer") throw error;
+      delivery = "wait";
+      await deliver();
     }
-    return { ok: true, text: `Stored in the journal. ${ref(target)} reads it at its next turn.` };
+    switch (delivery) {
+      case "steer":
+        return { ok: true, text: `Delivered to ${ref(target)} after its current step.` };
+      case "wake":
+        return { ok: true, text: `Delivered to ${ref(target)}; it runs a turn to act on it.` };
+      case "wait":
+        return {
+          ok: true,
+          text: `Delivered to ${ref(target)}; it reads it at its next turn, which this message does not start.`,
+        };
+    }
   }
 
   /**
@@ -622,6 +731,12 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       }
       // Woken early, or a parent-stage ask (no deadline): only an answer or a cancel ends it.
       if (until === undefined || api.now() < until) return { kind: "park", key, until };
+      // The recipient waits on the user, most likely to relay this question: the timer starts over.
+      // The timed-out key expired, so the new wait gets the next round's key.
+      if (deps.state(key.to) === "idle" && deps.attention?.(key.to) === "waits_on_you") {
+        const next = { ...key, round: (key.round ?? 0) + 1 };
+        return { kind: "park", key: next, until: api.now() + timeoutMs };
+      }
       // The timeout: the ask goes up, and the call parks again without a deadline.
       const up = key.to === parentOf(key.from) ? parentOf(key.to) : parentOf(key.from);
       const next = deliverable(up, key.from);
@@ -689,6 +804,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         text: `Late answer to your ask ${askId}:\n\n${answer}`,
         entryId: `late/${askId}/${replier}/${api.callId}`,
         api,
+        lateAnswer: true,
       });
       return passed.ok
         ? {

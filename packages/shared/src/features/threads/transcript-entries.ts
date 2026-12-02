@@ -114,10 +114,21 @@ export const CHILD_QUESTION_ENTRY_KIND = "canopy.child_question";
 export const PARENT_ANSWER_ENTRY_KIND = "canopy.parent_answer";
 
 /**
- * Tree workflow C5a: another node's `send`, steered into a running node as a user message. Same
- * data as a pulled summary; `summary` holds the message and `fromThreadId` the sender.
+ * Tree workflow C5a: another node's `send` (or a late answer), placed in the recipient's
+ * conversation as a user message. Same data as a pulled summary; `summary` holds the message and
+ * `fromThreadId` the sender. Three ways in: steered into a running node, as input that wakes an idle
+ * node, or as a `passive` write that waits for the node's next turn and starts none.
  */
 export const NODE_MESSAGE_ENTRY_KIND = "canopy.node_message";
+
+export const NodeMessageEntryDataSchema = PulledSummaryEntryDataSchema.extend({
+  /**
+   * Written without starting a turn. Unlike user input it keeps the node's Needs you: a message
+   * the node has not acted on answers nothing the user was asked.
+   */
+  passive: z.literal(true).optional(),
+});
+export type NodeMessageEntryData = z.infer<typeof NodeMessageEntryDataSchema>;
 
 /**
  * A thread's mode changed (FR-4, W10.3 Phase): display only, no model message. The server writes

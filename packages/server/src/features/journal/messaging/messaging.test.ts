@@ -30,7 +30,7 @@ import { NodeAskSignal } from "./ask-signal";
 import { type AskTracker, createAskTracker } from "./ask-tracker";
 import type { CheapAnswer } from "./cheap-answer";
 import { createOpenReplyConversation, ReplyForDocs } from "./reply-for";
-import { createMessaging, type Messaging, type NodeState } from "./messaging";
+import { createMessaging, type IdleAttention, type Messaging, type NodeState } from "./messaging";
 import { createMessagingTools } from "./messaging-tools";
 import type { RouteNode, RouteView } from "./routing";
 
@@ -70,6 +70,8 @@ type Tree = {
   journal: JournalStore;
   messaging: Messaging;
   states: Map<string, NodeState>;
+  /** What an idle node waits for; unset reads as "other". */
+  attention: Map<string, IdleAttention>;
 };
 
 let dir: string;
@@ -167,6 +169,7 @@ async function openTree(
     lastChangedBy: async () => undefined,
   };
   const states = new Map<string, NodeState>();
+  const attention = new Map<string, IdleAttention>();
   const asks = createAskTracker({ harness, log: pino({ level: "silent" }), context: ctx });
   await asks.ready();
   const journal = createJournalStore({ harness, storage, context: ctx });
@@ -175,6 +178,7 @@ async function openTree(
     asks,
     journal: () => journal,
     state: (id) => states.get(id) ?? "idle",
+    attention: (id) => attention.get(id) ?? "other",
     conversationOf: (id) => conversations.get(id),
     buildRequestOf: () => undefined,
     signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
@@ -192,7 +196,18 @@ async function openTree(
     context: ctx,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
-  return { harness, provider, parent, child, sibling, asks, journal, messaging, states };
+  return {
+    harness,
+    provider,
+    parent,
+    child,
+    sibling,
+    asks,
+    journal,
+    messaging,
+    states,
+    attention,
+  };
 }
 
 describe("ask and reply between two nodes", () => {
@@ -315,12 +330,53 @@ describe("ask and reply between two nodes", () => {
       '[Answer from "Theme" (thread:1)]\n\nUnder docs/.',
     ]);
     const askId = `${childId}:ask-1`;
+    const before = t.provider.requests.length;
     const late = await t.sibling.submit({ type: "input", content: `late ${askId}` }, ctx);
     expect((await late.wait(ctx)).status).toBe("done");
     const replies = resultsOf(t.provider, "reply");
     expect(replies.at(-1)).toContain("already answered, handed over or cancelled");
     expect(replies.at(-1)).toContain(
       `went to "Tokens" (thread:${childId.slice(0, 6)}) as a message`,
+    );
+    // Tokens got its answer from the parent and waits on nothing: the late answer waits in its
+    // conversation for its next turn and starts none. Docs' two requests are the only new ones.
+    expect(replies.at(-1)).toContain("reads it at its next turn");
+    expect(t.provider.requests.length - before).toBe(2);
+  }, 20_000);
+
+  it("wakes an asker that waits on the user when a late answer arrives", async () => {
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role !== "user") return answer("ok");
+      if (text === "start") {
+        return callTools(
+          toolCall("ask", { to: "you", kind: "product", question: "Which palette?" }, "ask-1"),
+        );
+      }
+      const late = /^late (\S+)$/.exec(text)?.[1];
+      if (late !== undefined) {
+        return callTools(toolCall("reply", { askId: late, answer: "Use the warm one." }, "r-1"));
+      }
+      return answer("acting on it");
+    });
+    tree = t;
+    const childId = String(t.child.id);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    // The ask went to the user, so Tokens shows Needs you.
+    t.attention.set(childId, "waits_on_you");
+    const askId = `${childId}:ask-1`;
+    const late = await t.parent.submit({ type: "input", content: `late ${askId}` }, ctx);
+    expect((await late.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "reply").at(-1)).toContain("it runs a turn to act on it");
+    await vi.waitFor(() =>
+      expect(
+        t.provider.requests.some((request) => {
+          const message = last(request);
+          return message !== undefined && textOf(message).includes("Use the warm one.");
+        }),
+      ).toBe(true),
     );
   }, 20_000);
 
@@ -347,6 +403,106 @@ describe("ask and reply between two nodes", () => {
     ]);
     // Docs got no turn: only the parent's first turn and Tokens' two requests reached the model.
     expect(t.provider.requests).toHaveLength(3);
+  }, 20_000);
+
+  it("wakes a child that waits on the user when its parent sends it a message", async () => {
+    let tokens = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role === "user" && text === "start") {
+        return callTools(toolCall("send", { to: tokens, text: "Commit the fixtures." }, "s-1"));
+      }
+      return answer(text.includes("Commit the fixtures.") ? "committed" : "ok");
+    });
+    tree = t;
+    tokens = String(t.child.id);
+    t.attention.set(tokens, "waits_on_you");
+    const run = await t.parent.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")).toEqual([
+      `Delivered to "Tokens" (thread:${tokens.slice(0, 6)}); it runs a turn to act on it.`,
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        t.provider.requests.some(
+          (request) =>
+            request.messages.length > 0 &&
+            textOf(last(request) ?? { role: "user", content: "", timestamp: 0 }).startsWith(
+              '[Message from "Theme"',
+            ),
+        ),
+      ).toBe(true),
+    );
+    // Delivered in the conversation, so a later digest does not repeat it.
+    const sent = await t.journal.query({ rootId: String(t.parent.id), types: ["send"] });
+    expect(sent.map((entry) => entry.type === "send" && entry.delivered)).toEqual([true]);
+  }, 20_000);
+
+  it("puts a sibling's message in an idle node's conversation without waking it", async () => {
+    let docs = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      if (message?.role === "user" && textOf(message) === "start") {
+        return callTools(toolCall("send", { to: docs, text: "Tokens moved to src/theme." }, "s-1"));
+      }
+      return answer("ok");
+    });
+    tree = t;
+    docs = String(t.sibling.id);
+    // A sibling's message never wakes a node, even one that waits on the user.
+    t.attention.set(docs, "waits_on_you");
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")).toEqual([
+      `Delivered to "Docs" (thread:${docs.slice(0, 6)}); it reads it at its next turn, which this message does not start.`,
+    ]);
+    expect(t.provider.requests).toHaveLength(3);
+    // The next turn, whoever starts it, sees the message before its own input.
+    const next = await t.sibling.submit({ type: "input", content: "go" }, ctx);
+    expect((await next.wait(ctx)).status).toBe("done");
+    const texts = (t.provider.requests.at(-1)?.messages ?? []).map(textOf);
+    expect(texts.slice(-2)).toEqual([
+      '[Message from "Tokens" (thread:' +
+        String(t.child.id).slice(0, 6) +
+        ")]\n\nTokens moved to src/theme.",
+      "go",
+    ]);
+  }, 20_000);
+
+  it("holds an ask's timer while its recipient waits on the user", async () => {
+    let docs = "";
+    const t = await openTree((request) => {
+      const message = last(request);
+      const text = message === undefined ? "" : textOf(message);
+      if (message?.role !== "user") return answer("ok");
+      if (text === "start") {
+        return callTools(
+          toolCall("ask", { to: docs, kind: "code", question: "Where do docs go?" }, "ask-1"),
+        );
+      }
+      const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+      // Docs ignores the question; the parent answers the handover.
+      if (askId !== undefined && text.includes("has not answered")) {
+        return callTools(toolCall("reply", { askId, answer: "Under docs/." }, "reply-1"));
+      }
+      return answer("later");
+    }, 300);
+    tree = t;
+    docs = String(t.sibling.id);
+    t.attention.set(docs, "waits_on_you");
+    const childId = String(t.child.id);
+    const run = await t.child.submit({ type: "input", content: "start" }, ctx);
+    expect((await t.asks.waitFor(`${childId}:ask-1`, 5000))?.to).toBe(docs);
+    // Three timeouts pass while Docs waits on the user: the ask stays with Docs.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(t.asks.open(childId)?.to).toBe(docs);
+    // Docs stops waiting on the user: the next timeout hands the ask to the parent.
+    t.attention.delete(docs);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      '[Answer from "Theme" (thread:1)]\n\nUnder docs/.',
+    ]);
   }, 20_000);
 
   it("keeps a parked ask open across a restart, and the reply still wakes it", async () => {

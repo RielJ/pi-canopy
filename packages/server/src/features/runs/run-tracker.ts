@@ -32,6 +32,10 @@ import {
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
 import { isUserAskResult } from "@pi-canopy/shared/journal/messaging";
 import { isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
+import {
+  NODE_MESSAGE_ENTRY_KIND,
+  NodeMessageEntryDataSchema,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { Logger } from "pino";
 import { z } from "zod";
@@ -77,19 +81,26 @@ function isOutsideReadRequest(details: unknown): boolean {
   return OutsideReadKindSchema.safeParse(details).success;
 }
 
+function isPassiveMessage(entry: Pick<EntryRecord, "kind" | "data">): boolean {
+  if (entry.kind !== NODE_MESSAGE_ENTRY_KIND) return false;
+  const parsed = NodeMessageEntryDataSchema.safeParse(entry.data);
+  return parsed.success && parsed.data.passive === true;
+}
+
 /**
  * Pure: `needsYou` after one more transcript entry (§12.3). User input clears it, whatever kind it
  * was placed as (`pi.user`, or `canopy.synthesis` for a fork's synthesis); an `ask_user` result or
  * an outside-read request (a discuss tool asking to read a folder outside the repo) sets
- * `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it.
+ * `ask_user`; in `text` mode a final answer sets `turn_finished`. Other entries keep it, as does
+ * another node's passive message: it starts no turn, so it answers nothing the user was asked.
  */
 export function needsYouAfter(
   current: NeedsYouCause | null,
-  entry: Pick<EntryRecord, "kind" | "model">,
+  entry: Pick<EntryRecord, "kind" | "model" | "data">,
   mode: NeedsYouMode,
 ): NeedsYouCause | null {
   const message = entry.model?.[0];
-  if (message?.role === "user") return null;
+  if (message?.role === "user") return isPassiveMessage(entry) ? current : null;
   if (entry.kind === ToolResultEntry.kind) {
     if (message?.role !== "toolResult") return current;
     // A refused `ask_user` call (bad arguments) did not ask anything: the model retries.

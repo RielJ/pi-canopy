@@ -2,7 +2,8 @@
  * Tree workflow C5a: an `ask` between nodes parks its tool call on a `canopy.node_ask` signal, as
  * the approval gate parks a call (`runs/approvals/approval-gate.ts`). The key is the open ask
  * itself, as JSON, so the ask tracker reads every open ask back from the task graph and a server
- * restart loses nothing. A hand-over to the parent re-parks on a new key (`stage: "parent"`).
+ * restart loses nothing. A hand-over to the parent re-parks on a new key (`stage: "parent"`), and
+ * so does a timer that starts over (`round`): a timed-out wait expires its key.
  */
 import { defineSignal } from "@earendil-works/pi-durable";
 import { obj, oneOf, str } from "@earendil-works/pi-schema";
@@ -31,6 +32,8 @@ export const OpenAskKeySchema = z.strictObject({
   stage: z.enum(["node", "parent"]),
   /** The node the ask went to first, after a hand-over; it may still answer. */
   via: z.string().min(1).optional(),
+  /** How many times the timer started over while `to` waited on the user. */
+  round: z.int().min(1).optional(),
   kind: AskKindSchema,
   question: z.string().max(KEY_QUESTION_MAX),
 });

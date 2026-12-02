@@ -96,7 +96,17 @@ export const JournalEntrySchema = z.discriminatedUnion("type", [
     /** The record the answer quotes (a journal entry id or a path), when it came from one. */
     source: Text.optional(),
   }),
-  z.strictObject({ ...base, type: z.literal("send"), to: AskTargetSchema, text: Text }),
+  z.strictObject({
+    ...base,
+    type: z.literal("send"),
+    to: AskTargetSchema,
+    text: Text,
+    /**
+     * The message also went into the recipient's conversation (steered, woken, or waiting for its
+     * next turn), so the journal digest does not list it a second time.
+     */
+    delivered: z.literal(true).optional(),
+  }),
   z.strictObject({
     ...base,
     type: z.literal("owner-notice"),

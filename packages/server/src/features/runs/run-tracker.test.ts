@@ -1,5 +1,8 @@
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
-import { SYNTHESIS_ENTRY_KIND } from "@pi-canopy/shared/threads/transcript-entries";
+import {
+  NODE_MESSAGE_ENTRY_KIND,
+  SYNTHESIS_ENTRY_KIND,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { ToolResultEntry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
@@ -37,6 +40,15 @@ describe("needsYouAfter (§12.3)", () => {
   it("clears on any placed input, the synthesis entry included", () => {
     expect(needsYouAfter("ask_user", input("pi.user"), "ask_user")).toBeNull();
     expect(needsYouAfter("turn_finished", input(SYNTHESIS_ENTRY_KIND), "text")).toBeNull();
+  });
+
+  it("keeps it on another node's passive message, and clears it on one that starts a turn", () => {
+    const message = (passive: boolean) => ({
+      ...input(NODE_MESSAGE_ENTRY_KIND),
+      data: { fromThreadId: "7", title: "Docs", summary: "moved", ...(passive ? { passive } : {}) },
+    });
+    expect(needsYouAfter("ask_user", message(true), "ask_user")).toBe("ask_user");
+    expect(needsYouAfter("ask_user", message(false), "ask_user")).toBeNull();
   });
 
   const toolResult = (toolName: string, details: JsonValue, isError = false) => ({

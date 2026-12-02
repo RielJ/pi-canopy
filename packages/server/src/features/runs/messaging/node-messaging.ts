@@ -16,8 +16,10 @@ import {
   cheapAnswerPrompt,
   parseCheapReply,
 } from "@/features/journal/messaging/cheap-answer";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import {
   createMessaging,
+  type IdleAttention,
   type Messaging,
   type NodeState,
 } from "@/features/journal/messaging/messaging";
@@ -89,9 +91,45 @@ export function routeViewOf(input: {
   };
 }
 
+/**
+ * What an idle node waits for, from its derived status. Only an agent's own stop counts as waiting
+ * on you: an `approval` or a merge conflict needs the user to act, not a message, and a node that
+ * never ran (`ready`, `behind_dep`, ...) starts by its own rules.
+ */
+export function idleAttentionOf(status: ThreadStatus | undefined): IdleAttention {
+  if (status === undefined) return "other";
+  switch (status.kind) {
+    case "needs_you":
+      return status.cause === "ask_user" || status.cause === "turn_finished"
+        ? "waits_on_you"
+        : "other";
+    case "idle":
+      return "idle";
+    case "archived":
+    case "dropped":
+    case "done":
+    case "completing":
+    case "checking":
+    case "checks_queued":
+    case "waiting_on_node":
+    case "waiting_on_parent":
+    case "building":
+    case "discussing":
+    case "splitting":
+    case "merged":
+    case "queued":
+    case "failed":
+    case "waiting":
+    case "waiting_on_sibling":
+    case "behind_dep":
+    case "ready":
+      return "other";
+  }
+}
+
 export function createNodeMessaging(input: {
   readonly harness: Pick<Harness, "signal">;
-  readonly projection: Pick<ThreadProjection, "thread" | "threads">;
+  readonly projection: Pick<ThreadProjection, "thread" | "threads" | "status">;
   readonly plans: () => Pick<PlanStore, "get"> | undefined;
   readonly journal: () => JournalStore | undefined;
   readonly asks: AskTracker;
@@ -118,6 +156,7 @@ export function createNodeMessaging(input: {
     asks: input.asks,
     journal: input.journal,
     state,
+    attention: (threadId) => idleAttentionOf(projection.status(threadId)),
     conversationOf: (threadId) => projection.thread(threadId)?.conversationId,
     buildRequestOf: (threadId) => projection.thread(threadId)?.doc.build?.requestId,
     signal: (task, key, value) => input.harness.signal(task, NodeAskSignal, key, value, context),

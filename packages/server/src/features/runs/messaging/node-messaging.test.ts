@@ -1,7 +1,29 @@
 import { describe, expect, it } from "vitest";
 import type { RouteView } from "@/features/journal/messaging/routing";
 import { fakeProjection, fakeThread } from "@/features/threads/views/testing";
-import { rosterOf, routeViewOf, runtimeOpenAsk, slotHoldingRuns } from "./node-messaging";
+import {
+  idleAttentionOf,
+  rosterOf,
+  routeViewOf,
+  runtimeOpenAsk,
+  slotHoldingRuns,
+} from "./node-messaging";
+
+describe("idleAttentionOf", () => {
+  it("waits on you only after the agent's own stop", () => {
+    expect(idleAttentionOf({ kind: "needs_you", cause: "ask_user" })).toBe("waits_on_you");
+    expect(idleAttentionOf({ kind: "needs_you", cause: "turn_finished" })).toBe("waits_on_you");
+    expect(idleAttentionOf({ kind: "needs_you", cause: "approval" })).toBe("other");
+    expect(idleAttentionOf({ kind: "needs_you", cause: "merge_conflict" })).toBe("other");
+  });
+
+  it("is idle only for a node that ran, and other for one a message must not start", () => {
+    expect(idleAttentionOf({ kind: "idle" })).toBe("idle");
+    expect(idleAttentionOf({ kind: "ready" })).toBe("other");
+    expect(idleAttentionOf({ kind: "behind_dep" })).toBe("other");
+    expect(idleAttentionOf(undefined)).toBe("other");
+  });
+});
 
 describe("slotHoldingRuns (tree workflow C5a)", () => {
   it("leaves runs parked on an ask out of the build-slot count", () => {

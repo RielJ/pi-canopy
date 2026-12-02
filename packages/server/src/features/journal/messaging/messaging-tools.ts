@@ -102,8 +102,9 @@ export function createMessagingTools(messaging: () => Messaging): ToolRegistrati
       name: SEND_TOOL_NAME,
       description:
         "Tell another node, your parent or the user something they should know, without waiting. " +
-        "A running node gets it after its current step; an idle one reads it at its next turn. " +
-        "It wakes no one.",
+        "A running node gets it after its current step. An idle node below you (your child or " +
+        "deeper) runs a turn to act on it, even one waiting on the user; any other idle node " +
+        "reads it at its next turn. Use it to unblock a node you lead.",
       parameters: parameters(SendArgsSchema),
       replay: "safe",
       execute: async (rawArgs, api) => {
