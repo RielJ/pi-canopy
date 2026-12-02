@@ -1,7 +1,9 @@
 import { createThreadSync, type ThreadSync } from "@/features/sync/thread-store";
 import {
+  CHILD_QUESTION_ENTRY_KIND,
   PULLED_SUMMARY_ENTRY_KIND,
   PulledSummaryEntryDataSchema,
+  QUESTION_ANSWERED_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { forkBranch, forkGroup } from "@/mocks/fork-fixtures";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
@@ -9,6 +11,7 @@ import {
   assistantEntry,
   assistantMessage,
   canopyNoticeEntry,
+  CONVERSATION_ID,
   pulledSummaryEntry,
   threadView,
   toolResultEntry,
@@ -143,6 +146,46 @@ describe("Transcript", () => {
     expect(screen.queryByText(/\[Pulled summary\]/)).toBeNull();
     await userEvent.click(toolTrigger("Summary"));
     expect(within(row).getByTestId("markdown")).toHaveTextContent("Use the literal syntax.");
+  });
+
+  it("shows a question answered from this thread's records, with the answer, unwoken (C5b)", async () => {
+    const sync = createThreadSync("t1");
+    await renderTranscript(sync);
+    // The two display-only entries the server's records path writes into the recipient's chat.
+    const displayOnly = (id: number, kind: string, data: unknown) => ({
+      id,
+      conversationId: CONVERSATION_ID,
+      kind,
+      data,
+    });
+    act(() =>
+      sync.applyValue(
+        threadView({
+          entries: [
+            userEntry(1, "go on"),
+            displayOnly(2, CHILD_QUESTION_ENTRY_KIND, {
+              fromThreadId: "t-tokens",
+              title: "Tokens",
+              summary: "When do sessions expire?",
+              askId: "t-tokens:c1",
+            }),
+            displayOnly(3, QUESTION_ANSWERED_ENTRY_KIND, {
+              askId: "t-tokens:c1",
+              answer: "After 30 minutes idle.",
+              source: "d/docs/1",
+            }),
+          ],
+          docs: {},
+        }),
+      ),
+    );
+    const line = await screen.findByText("Question from Tokens");
+    const row = line.closest("[data-row-key]");
+    if (!(row instanceof HTMLElement)) throw new Error("no question row");
+    const answer = within(row).getByText("Answered from this thread's records, without waking it");
+    expect(answer.parentElement).toHaveTextContent("After 30 minutes idle.");
+    await userEvent.click(toolTrigger("Question"));
+    expect(within(row).getAllByTestId("markdown")[0]).toHaveTextContent("When do sessions expire?");
   });
 
   it("renders a pulled summary exactly as the server's pull writer stores it", async () => {

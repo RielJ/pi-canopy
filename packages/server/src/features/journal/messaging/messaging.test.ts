@@ -14,6 +14,10 @@ import {
   type Harness,
 } from "@earendil-works/pi-durable";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import {
+  ChildQuestionEntryDataSchema,
+  QuestionAnsweredEntryDataSchema,
+} from "@pi-canopy/shared/threads/transcript-entries";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJournalStore, type JournalStore } from "@/features/journal/journal-store";
@@ -676,6 +680,29 @@ describe("the cheap pass (C5b)", () => {
       [docs, "d/docs/1"],
     ]);
     expect(t.asks.all()).toEqual([]);
+    // Docs' own chat still shows the question and the answer from its records, display only.
+    const docsEntries = await t.sibling.entries({}, 50, undefined, ctx);
+    const own = docsEntries.items.filter((entry) => entry.conversationId === t.sibling.id);
+    expect(own.filter((entry) => (entry.model ?? []).length > 0)).toEqual([]);
+    const shown = own.toSorted((a, b) => Number(a.id) - Number(b.id));
+    expect(shown.map((entry) => [entry.kind, entry.data])).toEqual([
+      [
+        "canopy.child_question",
+        {
+          fromThreadId: String(t.child.id),
+          title: "Tokens",
+          summary: "When do sessions expire?",
+          askId: expect.any(String),
+        },
+      ],
+      [
+        "canopy.question_answered",
+        { askId: expect.any(String), answer: "After 30 minutes idle.", source: "d/docs/1" },
+      ],
+    ]);
+    const asked = ChildQuestionEntryDataSchema.parse(shown[0]?.data);
+    const answered = QuestionAnsweredEntryDataSchema.parse(shown[1]?.data);
+    expect(answered.askId).toBe(asked.askId);
   }, 20_000);
 
   it("makes no model call when no record matches, and the node answers", async () => {

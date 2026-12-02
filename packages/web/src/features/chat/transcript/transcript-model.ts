@@ -84,11 +84,17 @@ export type TranscriptRow =
       readonly title: string;
       readonly summary: string;
       /**
-       * A question this Done thread answered from a read-only copy of its chat (C5b): the answer,
-       * from the `canopy.question_answered` entry with the same ask id.
+       * A question this thread answered without a turn here (C5b), from the
+       * `canopy.question_answered` entry with the same ask id. `copy`: a Done thread answered from a
+       * read-only copy of its chat. `records`: the answer was quoted from its records, unwoken.
        */
-      readonly answer?: string;
+      readonly answer?: QuestionAnswer;
     };
+
+export interface QuestionAnswer {
+  readonly text: string;
+  readonly from: "copy" | "records";
+}
 
 /**
  * A system line: Durable's bookkeeping (`compaction`, `reset`) or a pi-canopy notice:
@@ -184,7 +190,7 @@ const PULLED_VIA: Readonly<Record<string, PulledVia>> = {
 function pulledRow(
   entry: EntryRecord,
   via: PulledVia,
-  answers: ReadonlyMap<string, string>,
+  answers: ReadonlyMap<string, QuestionAnswer>,
 ): Extract<TranscriptRow, { kind: "pulled" }> | undefined {
   const key = String(entry.id);
   if (via !== "question") {
@@ -209,14 +215,17 @@ function firstMessage(entry: EntryRecord): ModelMessage | undefined {
  */
 export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
   const results = new Map<string, ToolResultMessage>();
-  const answers = new Map<string, string>();
+  const answers = new Map<string, QuestionAnswer>();
   for (const item of items) {
     if (item.kind !== "entry") continue;
     const message = firstMessage(item.entry);
     if (message?.role === "toolResult") results.set(message.toolCallId, message);
     if (item.entry.kind === QUESTION_ANSWERED_ENTRY_KIND) {
       const answered = QuestionAnsweredEntryDataSchema.safeParse(item.entry.data);
-      if (answered.success) answers.set(answered.data.askId, answered.data.answer);
+      if (answered.success) {
+        const { askId, answer, source } = answered.data;
+        answers.set(askId, { text: answer, from: source === undefined ? "copy" : "records" });
+      }
     }
   }
 

@@ -52,6 +52,7 @@ import {
   type Notice,
   type NoticeKind,
   type PulledVia,
+  type QuestionAnswer,
   type ToolResultMessage,
   type TranscriptRow,
   type UserMessage,
@@ -553,10 +554,15 @@ function pulledToggle(via: PulledVia, answered: boolean): string {
   return via === "question" || via === "answer" || via === "message" ? "Text" : "Summary";
 }
 
+const ANSWERED_FROM: Record<QuestionAnswer["from"], string> = {
+  copy: "Answered from a read-only copy of this chat",
+  records: "Answered from this thread's records, without waking it",
+};
+
 /**
  * A Done thread's summary pulled into this chat (W10.2): one quiet line, "Pulled summary from X",
- * expandable to the summary the next run reads. A question this Done thread answered from a
- * read-only copy (C5b) shows the answer under the line and opens to the question.
+ * expandable to the summary the next run reads. A question this thread answered without a turn
+ * here (C5b) shows the answer under the line and opens to the question.
  */
 function PulledSummaryRow({
   title,
@@ -567,7 +573,7 @@ function PulledSummaryRow({
   title: string;
   summary: string;
   via: PulledVia;
-  answer: string | undefined;
+  answer: QuestionAnswer | undefined;
 }) {
   return (
     <Collapsible
@@ -592,9 +598,9 @@ function PulledSummaryRow({
       </CollapsibleContent>
       {answer === undefined ? null : (
         <div data-role="pulled-answer" className="mt-2 flex flex-col gap-2 border-t pt-2">
-          <span>Answered from a read-only copy of this chat</span>
+          <span>{ANSWERED_FROM[answer.from]}</span>
           <div className="text-foreground/90">
-            <Markdown text={answer} />
+            <Markdown text={answer.text} />
           </div>
         </div>
       )}

@@ -659,7 +659,28 @@ export function createMessaging(deps: MessagingDeps): Messaging {
       if (args.escalate !== true) {
         const cheap = await cheapPass({ api, asker, recipient, question: args.question });
         if (cheap.kind === "answer") {
+          // The recipient is not woken, but its chat still shows the question and this answer.
+          const home = deps.conversationOf(recipient);
           await api.commit(async (tx) => {
+            if (home !== undefined) {
+              await tx.appendEntry(home, {
+                kind: CHILD_QUESTION_ENTRY_KIND,
+                data: {
+                  fromThreadId: asker,
+                  title: title(asker),
+                  summary: args.question,
+                  askId,
+                } satisfies ChildQuestionEntryData,
+              });
+              await tx.appendEntry(home, {
+                kind: QUESTION_ANSWERED_ENTRY_KIND,
+                data: {
+                  askId,
+                  answer: cheap.text,
+                  source: cheap.source,
+                } satisfies QuestionAnsweredEntryData,
+              });
+            }
             if (entry !== undefined) {
               await appendJournalEntry(tx, entry);
               await appendJournalEntry(tx, {

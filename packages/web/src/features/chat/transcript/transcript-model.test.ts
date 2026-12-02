@@ -119,12 +119,32 @@ describe("toRows", () => {
         displayOnly(1, CHILD_QUESTION_ENTRY_KIND, { ...question, askId: "7:c1" }),
         displayOnly(2, CHILD_QUESTION_ENTRY_KIND, { ...question, askId: "7:c2" }),
         displayOnly(3, QUESTION_ANSWERED_ENTRY_KIND, { askId: "7:c1", answer: "Yes, add it." }),
+        displayOnly(4, CHILD_QUESTION_ENTRY_KIND, { ...question, askId: "7:c3" }),
+        // Quoted from the thread's records without waking it.
+        displayOnly(5, QUESTION_ANSWERED_ENTRY_KIND, {
+          askId: "7:c3",
+          answer: "After 30 minutes idle.",
+          source: "d/docs/1",
+        }),
       ]),
     );
     expect(rows).toEqual([
-      { kind: "pulled", key: "1", via: "question", ...question, answer: "Yes, add it." },
+      {
+        kind: "pulled",
+        key: "1",
+        via: "question",
+        ...question,
+        answer: { text: "Yes, add it.", from: "copy" },
+      },
       // Not answered yet: the question alone.
       { kind: "pulled", key: "2", via: "question", ...question },
+      {
+        kind: "pulled",
+        key: "4",
+        via: "question",
+        ...question,
+        answer: { text: "After 30 minutes idle.", from: "records" },
+      },
     ]);
   });
 

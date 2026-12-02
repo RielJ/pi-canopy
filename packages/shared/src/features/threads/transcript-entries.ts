@@ -114,15 +114,19 @@ export const ChildQuestionEntryDataSchema = PulledSummaryEntryDataSchema.extend(
 export type ChildQuestionEntryData = z.infer<typeof ChildQuestionEntryDataSchema>;
 
 /**
- * Tree workflow C5b: a Done node answers in a reply-only fork, which has no transcript of its own.
- * The server writes the question (`canopy.child_question`, display only) and then this answer into
- * the Done node's conversation, so its chat shows both. Display only, no model message.
+ * Tree workflow C5b: a question the node answered without a turn in its own conversation. Either a
+ * Done node answered in a reply-only fork, which has no transcript of its own, or the answer came
+ * from the node's records without waking it (`source` is the quoted journal entry). The server
+ * writes the question (`canopy.child_question`, display only) and then this answer into the node's
+ * conversation, so its chat shows both. Display only, no model message.
  */
 export const QUESTION_ANSWERED_ENTRY_KIND = "canopy.question_answered";
 
 export const QuestionAnsweredEntryDataSchema = z.object({
   askId: z.string().min(1),
   answer: z.string(),
+  /** Set when the answer was quoted from the node's records: the journal entry it quotes. */
+  source: z.string().min(1).optional(),
 });
 export type QuestionAnsweredEntryData = z.infer<typeof QuestionAnsweredEntryDataSchema>;
 
