@@ -10,7 +10,7 @@
  * - results of tools outside `maskableTools` (recall, canopy coordination tools, anything new);
  * - results under `minResultChars`, results with images, and entries already edited.
  */
-import type { ContextEdit, EntryRecord } from "@earendil-works/pi-durable";
+import type { ContextEdit, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { CommandTools } from "../command";
 import { toolResultText } from "../vendor/condensed-milk/recall";
@@ -52,9 +52,12 @@ export const DEFAULT_MASKABLE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export const DEFAULT_MASK_POLICY: MaskPolicy = {
-  // From the plan's decision table (A + D): ~25k tokens and 6 rounds.
-  keepRecentTokens: 25_000,
-  keepRecentRounds: 6,
+  // measured (`pnpm replay-masking`, 69 recorded threads, cold steps only): the plan's 25k tokens
+  // and 6 rounds saved 0.3% of spend, 10k and 3 rounds 1.4%, 5k and 2 rounds 2.1%. 10k/3 keeps
+  // three rounds verbatim, so the model rarely loses output it is still working from.
+  // In chars/4 units, like Durable's keepRecentTokens: 10k here is about 19k billed tokens.
+  keepRecentTokens: 10_000,
+  keepRecentRounds: 3,
   // From the plan: "anything under 1,000 chars" stays.
   minResultChars: 1_000,
   maskableTools: DEFAULT_MASKABLE_TOOLS,
@@ -64,6 +67,8 @@ export type MaskPlan = {
   readonly edits: readonly ContextEdit[];
   /** Estimated tokens removed from every later request (chars/4). */
   readonly savedTokens: number;
+  /** Estimated tokens each edit removes, by target (chars/4). A compaction drops earlier targets. */
+  readonly savedByTarget: ReadonlyMap<EntryId, number>;
   readonly results: number;
   readonly args: number;
 };
@@ -71,7 +76,8 @@ export type MaskPlan = {
 /** derived: pi-ai's `estimateMessageTokens` and Durable's cut both use chars/4. */
 const CHARS_PER_TOKEN = 4;
 
-function messageChars(message: Message): number {
+/** Text characters a message sends (images not counted). */
+export function messageChars(message: Message): number {
   switch (message.role) {
     case "system":
     case "user":
@@ -182,6 +188,7 @@ export function planMask(input: {
   const protectedIndexes = new Set([...newestByLabel.values(), newestError]);
 
   const edits: ContextEdit[] = [];
+  const savedByTarget = new Map<EntryId, number>();
   let savedChars = 0;
   let results = 0;
   let args = 0;
@@ -193,6 +200,7 @@ export function planMask(input: {
       const masked = maskAssistantArgs(message);
       if (masked === undefined) continue;
       edits.push({ target: item.entry.id, action: "replace", messages: [masked.message] });
+      savedByTarget.set(item.entry.id, masked.savedChars / CHARS_PER_TOKEN);
       savedChars += masked.savedChars;
       args++;
       continue;
@@ -204,11 +212,19 @@ export function planMask(input: {
     const masked = maskResultMessage({ message, label: labelOf.get(index) ?? message.toolName });
     if (masked === undefined) continue;
     edits.push({ target: item.entry.id, action: "replace", messages: [masked] });
-    savedChars += text.length - toolResultText(masked).length;
+    const saved = text.length - toolResultText(masked).length;
+    savedByTarget.set(item.entry.id, saved / CHARS_PER_TOKEN);
+    savedChars += saved;
     results++;
   }
   if (edits.length === 0) return undefined;
-  return { edits, savedTokens: Math.round(savedChars / CHARS_PER_TOKEN), results, args };
+  return {
+    edits,
+    savedTokens: Math.round(savedChars / CHARS_PER_TOKEN),
+    savedByTarget,
+    results,
+    args,
+  };
 }
 
 /** Why the next request writes the prompt cache from scratch anyway, or `undefined` when warm. */

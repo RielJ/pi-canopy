@@ -8,65 +8,20 @@
  * builds on pi-vcc's own earlier summary; `--no-chain` builds on the recorded LLM summary, the
  * first compaction after pi-vcc is turned on in a thread that already has one.
  */
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-  CompactionEntry,
-  type ConversationId,
-  type Cursor,
-  type EntryRecord,
-  type Storage,
-} from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { CompactionEntry, type Storage } from "@earendil-works/pi-durable";
 import { defaultServerPaths } from "@/app/config";
+import { conversationIds, visibleEntries, withStoreCopy } from "../replay-store";
 import { formatReplay, type ReplayRow, replayCompaction } from "./replay";
 
 const USAGE =
   "usage: replay-compactions [--db <harness.sqlite>] [--show <compactionId>]... [--out <file.md>] [--no-chain]";
 
-/** Copies the database and its WAL files, so a live server's file is only read. */
-async function copyDatabase(db: string): Promise<{ path: string; dispose: () => Promise<void> }> {
-  const dir = await mkdtemp(join(tmpdir(), "pi-canopy-replay-"));
-  const path = join(dir, basename(db));
-  for (const suffix of ["", "-wal", "-shm"]) {
-    if (existsSync(db + suffix)) await copyFile(db + suffix, path + suffix);
-  }
-  return { path, dispose: () => rm(dir, { recursive: true, force: true }) };
-}
-
-/** Every entry `conversationId` sees, a fork's inherited ones included, oldest first. */
-async function visibleEntries(
-  storage: Storage,
-  conversationId: ConversationId,
-): Promise<EntryRecord[]> {
-  const out: EntryRecord[] = [];
-  let cursor: Cursor | undefined;
-  do {
-    const page = await storage.scanEntries(
-      { conversationId, order: "ascending" },
-      1_000,
-      cursor,
-      BACKGROUND_CONTEXT,
-    );
-    out.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return out;
-}
-
 async function replayAll(storage: Storage, chain: boolean): Promise<ReplayRow[]> {
   // Each conversation's own compactions; a fork sees its parent's too, but those replay with the parent.
-  const conversations: ConversationId[] = [];
-  let cursor: Cursor | undefined;
-  do {
-    const page = await storage.scanConversations({}, 500, cursor, BACKGROUND_CONTEXT);
-    for (const conversation of page.items) conversations.push(conversation.id);
-    cursor = page.next;
-  } while (cursor !== undefined);
+  const conversations = await conversationIds(storage);
   const rows: ReplayRow[] = [];
   const chained = new Map<number, string>();
   for (const conversationId of conversations) {
@@ -122,9 +77,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     process.stderr.write(`no harness file at ${db}\n`);
     return 1;
   }
-  const copy = await copyDatabase(db);
-  const storage = await openNodeSqliteStorage(copy.path);
-  try {
+  return withStoreCopy(db, async (storage) => {
     const rows = await replayAll(storage, values["no-chain"] !== true);
     const table = formatReplay(rows);
     const shown = (values.show ?? []).map((id) => {
@@ -141,10 +94,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       process.stdout.write(`saved ${values.out}\n`);
     }
     return 0;
-  } finally {
-    await storage.close(BACKGROUND_CONTEXT);
-    await copy.dispose();
-  }
+  });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
