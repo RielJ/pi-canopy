@@ -117,6 +117,7 @@ import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import { createApprovalGrants } from "./approvals/approval-grants";
 import { setAsideApprovals } from "./approvals/set-aside";
+import { createOutputLimitExtension } from "./output-limit/output-limit";
 import type { RunParticipant } from "./run-snapshots";
 import { discussBranches, discussSource } from "./tools/discuss-source";
 import { createDiscussEditExtension } from "@/features/discuss-edit/discuss-edit-tools";
@@ -661,6 +662,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       return {
         extensions: [
           economy.extension,
+          // A reply cut off at the output limit is retried instead of ending the run quietly.
+          createOutputLimitExtension(),
           ...(skills === undefined ? [] : [skills.extension]),
           ...(piExtensions === undefined ? [] : [piExtensions.extension]),
           ...features.map((participant) => participant.extension),
