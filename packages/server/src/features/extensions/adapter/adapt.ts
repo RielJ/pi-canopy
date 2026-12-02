@@ -11,6 +11,9 @@
  * | `tool_call`          | `ToolTask.beforeTool` (`{ block }`, or changed `arguments`)  |
  * | `tool_result`        | `ToolTask.afterTool`                                         |
  * | `session_before_compact` | `CompactionTask.beforeCompact` (`cancel` declines, `compaction.summary` replaces) |
+ * | `before_provider_request` | `GenerationTask.beforeProviderRequest` (a returned value replaces the body) |
+ * | `message_end`        | `GenerationTask.afterResponse`: assistant messages only; a replacement is skipped |
+ * | `agent_end`          | `GenerationTask.afterRun`, with the run's messages                |
  * | `session_start/_shutdown` | `onSessionStart()` / `onSessionShutdown()`, called by the instance owner |
  *
  * A handler that throws disables this extension for that conversation until the run ends
@@ -27,8 +30,11 @@ import {
   type BeforeAgentStartUserEvent,
   type ContextEvent,
   type CustomToolCallEvent,
+  type AgentEndEvent,
+  type BeforeProviderRequestEvent,
   type Extension as PiExtension,
   type FileOperations,
+  type MessageEndEvent,
   type SessionBeforeCompactEvent,
   type SessionShutdownEvent,
   type SessionStartEvent,
@@ -43,15 +49,17 @@ import {
   type Extension,
   GenerationTask,
   hook,
+  type HookApi,
   type HookRegistration,
   type JsonObject,
   type PromptSection,
+  type RunSummary,
   type ToolExecutionResult,
   type ToolHookCall,
   type ToolRegistration,
   ToolTask,
 } from "@earendil-works/pi-durable";
-import type { Message, Models } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { classify } from "../recorder/record";
@@ -426,6 +434,75 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     return undefined;
   }
 
+  /** pi's `before_provider_request` chain: each handler sees the body so far; a value replaces it. */
+  async function beforeProviderRequest(input: {
+    readonly payload: unknown;
+    readonly api: HookApi;
+  }): Promise<{ readonly payload: unknown } | undefined> {
+    const { conversationId, models } = input.api;
+    let payload = input.payload;
+    let changed = false;
+    for (const handler of handlersOf("before_provider_request")) {
+      if (disabledIn.has(conversationId)) break;
+      const event = {
+        type: "before_provider_request",
+        payload,
+      } satisfies BeforeProviderRequestEvent;
+      const outcome = await invoke({ handler, event, conversationId, models });
+      if (!outcome.ok) break;
+      if (outcome.value === undefined) continue;
+      payload = outcome.value;
+      changed = true;
+    }
+    return changed ? { payload } : undefined;
+  }
+
+  /** pi's `message_end` for one terminal assistant message. pi-durable cannot replace it. */
+  async function messageEnd(message: AssistantMessage, api: HookApi): Promise<void> {
+    const { conversationId, models } = api;
+    const event = {
+      type: "message_end",
+      message: structuredClone(message),
+    } satisfies MessageEndEvent;
+    for (const handler of handlersOf("message_end")) {
+      if (disabledIn.has(conversationId)) return;
+      const outcome = await invoke({ handler, event, conversationId, models });
+      if (!outcome.ok) return;
+      if (outcome.value !== undefined) skip("message_end replacement message");
+    }
+  }
+
+  /** The run's model messages, first entry to last, as `afterRun`'s `RunSummary` bounds them. */
+  async function runMessages(run: RunSummary, api: HookApi, context: Context): Promise<Message[]> {
+    const messages: Message[] = [];
+    let cursor: Parameters<HookApi["entries"]>[2];
+    do {
+      const page = await api.entries(
+        { minEntryId: run.first, maxEntryId: run.last, order: "ascending" },
+        100,
+        cursor,
+        context,
+      );
+      for (const entry of page.items) messages.push(...(entry.model ?? []));
+      cursor = page.next;
+    } while (cursor !== undefined);
+    return messages;
+  }
+
+  /** pi's `agent_end` when a run answered. pi-durable runs no `afterRun` after a failure or abort. */
+  async function agentEnd(run: RunSummary, api: HookApi, context: Context): Promise<void> {
+    const { conversationId, models } = api;
+    if (disabledIn.has(conversationId)) return;
+    const event = {
+      type: "agent_end",
+      messages: await runMessages(run, api, context),
+    } satisfies AgentEndEvent;
+    for (const handler of handlersOf("agent_end")) {
+      const outcome = await invoke({ handler, event, conversationId, models });
+      if (!outcome.ok) return;
+    }
+  }
+
   // pi lists each active tool's `promptGuidelines` in its system prompt's rules, deduplicated.
   // Constant for the extension's life, so the cache prefix holds.
   const guidelines = [
@@ -538,7 +615,17 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
       ...(handlersOf("context").length === 0
         ? {}
         : { beforeRequest: (request, api) => beforeRequest(request.messages, api.conversationId) }),
-      afterRun: (_run, api) => {
+      ...(handlersOf("before_provider_request").length === 0
+        ? {}
+        : {
+            beforeProviderRequest: (request, api) =>
+              beforeProviderRequest({ payload: request.payload, api }),
+          }),
+      ...(handlersOf("message_end").length === 0
+        ? {}
+        : { afterResponse: (message, api) => messageEnd(message, api) }),
+      afterRun: async (run, api, context) => {
+        if (handlersOf("agent_end").length > 0) await agentEnd(run, api, context);
         endRun(api.conversationId);
         return undefined;
       },

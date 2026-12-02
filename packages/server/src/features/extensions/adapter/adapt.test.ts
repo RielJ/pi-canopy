@@ -13,6 +13,8 @@ import {
   createRegistry,
   defineExtension,
   defineTool,
+  GenerationTask,
+  hook,
   type Harness,
   type HarnessOptions,
   type Storage,
@@ -355,6 +357,38 @@ describe("session_before_compact (compact.js)", () => {
     expect(result.compaction).toBeUndefined();
     expect(result.viewText).not.toContain("FIXTURE SUMMARY");
     expect(result.requests).toBe(1);
+  });
+});
+
+describe("provider, message and run events (events.js)", () => {
+  it("fires message_end per answer and agent_end with the run's messages; skips a replacement", async () => {
+    const s = await setup(["events.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(callTools(toolCall("echo", { text: "hi" }, "c1")), answer("done"));
+    await run(conversation, "go");
+    // afterRun runs after the submission settles, before the conversation is idle.
+    await conversation.waitForIdle(ctx);
+
+    expect(Reflect.get(globalThis, "__canopyEventsSeen")).toEqual({
+      messageEnd: ["assistant", "assistant"],
+      agentEnd: [["user", "system", "assistant", "toolResult", "assistant"]],
+    });
+    expect(s.logs).toContain(
+      "extension events.js: skipped message_end replacement message (not supported on the server)",
+    );
+  });
+
+  it("chains before_provider_request: each handler sees the body the one before returned", async () => {
+    // The scripted provider never builds a body, so call the hook the harness would.
+    const s = await setup(["events.js"]);
+    const generation = s.adapted[0]?.hooks.find(
+      (registration) => registration.task === hook(GenerationTask, {}).task,
+    );
+    const handler: unknown = Reflect.get(generation?.handlers ?? {}, "beforeProviderRequest");
+    if (typeof handler !== "function") throw new Error("no beforeProviderRequest hook");
+    const api = { conversationId: 1, models: s.provider.models };
+    const result: unknown = await handler({ model: undefined, payload: { body: 1 } }, api, ctx);
+    expect(result).toEqual({ payload: { body: 1, tagged: true, second: true } });
   });
 });
 
