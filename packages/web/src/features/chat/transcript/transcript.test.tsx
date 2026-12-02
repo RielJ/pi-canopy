@@ -494,6 +494,31 @@ describe("Transcript", () => {
     expect(screen.getByText("and then?")).toHaveAttribute("data-variant", "transcript");
   });
 
+  it("marks a reply cut off at the output limit, without an error or Retry", async () => {
+    const sync = createThreadSync("t1");
+    sync.applyValue(
+      threadView({
+        entries: [
+          userEntry(1, "plan it"),
+          assistantEntry(
+            2,
+            assistantMessage({
+              content: [{ type: "text", text: "Here is the plan" }],
+              stopReason: "length",
+            }),
+          ),
+        ],
+      }),
+    );
+    await renderTranscript(sync, "Here is the plan", {
+      retry: <button type="button">Retry</button>,
+    });
+
+    expect(screen.getByText("Cut off at the output limit.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert", { hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByText("Retry")).not.toBeInTheDocument();
+  });
+
   it("puts Retry on a failed thread's last error reply only (§Error handling)", async () => {
     const failedReply = (seq: number, text: string) =>
       assistantEntry(

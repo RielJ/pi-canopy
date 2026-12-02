@@ -15,6 +15,8 @@ import {
   ROLL_UP_ENTRY_KIND,
   TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
+import { OUTPUT_LIMIT_NOTICE } from "@pi-canopy/shared/threads/output-limit";
+import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -24,6 +26,8 @@ import {
   activeOutlineItem,
   headingsOf,
   inheritedTokens,
+  OUTPUT_LIMIT_REPLY_TEXT,
+  OUTPUT_LIMIT_ROW_TEXT,
   outlineItems,
   outlineOf,
   queuedRows,
@@ -314,6 +318,27 @@ describe("outlineOf", () => {
       ["user", 2, "Image"],
     ]);
     expect(outline[1]?.headings.map((heading) => heading.text)).toEqual(["Setup", "Result"]);
+  });
+
+  it("shows a reply cut off at the output limit and the retry notice after it, not its tool call", () => {
+    const cut = assistantMessage({
+      stopReason: "length",
+      content: [{ type: "toolCall", id: "p1", name: PROPOSE_THREADS_TOOL_NAME, arguments: {} }],
+    });
+    const notice = `${OUTPUT_LIMIT_NOTICE} Your propose_threads call was cut off.`;
+    const rows = toRows(
+      itemsOf([userEntry(1, "plan it"), assistantEntry(2, cut), userEntry(3, notice)]),
+    );
+    expect(rows[2]).toEqual({
+      kind: "notice",
+      key: "3",
+      notice: "output_limit",
+      text: OUTPUT_LIMIT_ROW_TEXT,
+    });
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual([
+      "plan it",
+      OUTPUT_LIMIT_REPLY_TEXT,
+    ]);
   });
 
   it("turns a fork synthesis input into one Fork settled line, not the message text", () => {

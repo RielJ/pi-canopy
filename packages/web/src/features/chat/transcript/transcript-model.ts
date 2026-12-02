@@ -23,6 +23,7 @@ import {
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { AskUserArgsSchema, isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
+import { isOutputLimitNotice } from "@pi-canopy/shared/threads/output-limit";
 import { Lexer, type Token } from "marked";
 import { BOLD_TITLE_LEVEL, boldTitleLabel } from "../content/bold-title";
 import { parseSynthesis, synthesisBranches, type SynthesisBranch } from "./synthesis";
@@ -98,7 +99,8 @@ export type Notice =
         | "extension_failed"
         | "sign_off"
         | "budget_reached"
-        | "edit_landing";
+        | "edit_landing"
+        | "output_limit";
       readonly text: string;
     }
   | { readonly notice: "merge_conflict"; readonly text: string; readonly files: readonly string[] }
@@ -109,6 +111,12 @@ export type Notice =
     };
 
 export type NoticeKind = Notice["notice"];
+
+/** The line for the server's retry notice after a reply hit the output limit. */
+export const OUTPUT_LIMIT_ROW_TEXT =
+  "The reply hit the output limit. Asked the agent to try again, shorter.";
+/** A reply that stopped at the output limit (`stopReason: "length"`). Its tool calls never ran. */
+export const OUTPUT_LIMIT_REPLY_TEXT = "Cut off at the output limit";
 
 /**
  * Entry kinds that carry no message: a system line each. A `canopy.notice` whose data this client
@@ -209,6 +217,11 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     const message = firstMessage(entry);
     if (message?.role === "user") {
       const text = userText(message.content);
+      // The server's retry after a reply hit the output limit: a system line, not the user's words.
+      if (isOutputLimitNotice(text)) {
+        rows.push({ kind: "notice", key, notice: "output_limit", text: OUTPUT_LIMIT_ROW_TEXT });
+        continue;
+      }
       const branches =
         entry.kind === SYNTHESIS_ENTRY_KIND ? synthesisBranches(text) : parseSynthesis(text);
       rows.push(
@@ -321,6 +334,8 @@ function askedQuestion(call: ToolCallPart): string | undefined {
 
 /** The outline line for a reply with no text: its question, plan, tools, failure, or stop. */
 function replyFallbackLabel(message: AssistantMessage): string {
+  // A cut-off reply's calls never ran, so naming them would mislead.
+  if (message.stopReason === "length") return OUTPUT_LIMIT_REPLY_TEXT;
   const calls = message.content.filter((part) => part.type === "toolCall");
   const ask = calls.find((call) => isAskUserToolName(call.name));
   if (ask !== undefined) return outlineLabel(askedQuestion(ask) ?? "") || "Question for you";
@@ -575,7 +590,8 @@ const NO_HEADINGS: readonly Heading[] = [];
  * reply that ends in tool calls.
  */
 function inOutline(message: AssistantMessage): boolean {
-  if (message.stopReason === "error" || message.stopReason === "aborted") return true;
+  const { stopReason } = message;
+  if (stopReason === "error" || stopReason === "aborted" || stopReason === "length") return true;
   const calls = message.content.filter((part) => part.type === "toolCall");
   if (calls.length === 0) return true;
   return calls.some(

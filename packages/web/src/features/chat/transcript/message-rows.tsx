@@ -13,6 +13,7 @@ import {
   PuzzleIcon,
   RepeatIcon,
   RotateCcwIcon,
+  ScissorsIcon,
   SignatureIcon,
   WalletIcon,
   UnplugIcon,
@@ -54,6 +55,7 @@ import {
   type ToolResultMessage,
   type TranscriptRow,
   type UserMessage,
+  OUTPUT_LIMIT_REPLY_TEXT,
 } from "./transcript-model";
 
 export const UserRow = memo(function UserRow({ message }: { message: UserMessage }) {
@@ -256,8 +258,11 @@ export function UsageFooter({
   /** Show the usage line; only a turn's last reply does. An error or a stop shows either way. */
   usage?: boolean;
 }) {
-  const failed = message.stopReason === "error" || message.stopReason === "aborted";
-  if (!showUsage && !failed) return null;
+  const endedEarly =
+    message.stopReason === "error" ||
+    message.stopReason === "aborted" ||
+    message.stopReason === "length";
+  if (!showUsage && !endedEarly) return null;
   const usage = usageOf(message);
   const figures = (
     [
@@ -276,6 +281,11 @@ export function UsageFooter({
         <p className="flex items-center gap-1.5 text-destructive" role="status">
           <CircleAlertIcon aria-hidden className="size-3.5" />
           Stopped.
+        </p>
+      ) : message.stopReason === "length" ? (
+        <p className="flex items-center gap-1.5" role="status">
+          <ScissorsIcon aria-hidden className="size-3.5" />
+          {OUTPUT_LIMIT_REPLY_TEXT}.
         </p>
       ) : null}
       {/* A `<p>` cannot carry `aria-label` (axe aria-prohibited-attr), so the label is hidden text. */}
@@ -403,6 +413,7 @@ const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   sign_off: SignatureIcon,
   budget_reached: WalletIcon,
   edit_landing: GitMergeIcon,
+  output_limit: ScissorsIcon,
 };
 
 /**
