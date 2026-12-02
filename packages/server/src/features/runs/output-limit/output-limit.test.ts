@@ -71,6 +71,28 @@ function assistants(request: CapturedRequest): AssistantMessage[] {
   return request.messages.filter((m: Message): m is AssistantMessage => m.role === "assistant");
 }
 
+/**
+ * Tool results that answer no call in the assistant message before them. Anthropic rejects a
+ * request with one (`unexpected tool_use_id found in tool_result blocks`); the faux provider does
+ * not, so the test checks it.
+ */
+function unansweredResults(request: CapturedRequest): string[] {
+  const stray: string[] = [];
+  let calls = new Set<string>();
+  for (const message of request.messages) {
+    if (message.role === "assistant") {
+      calls = new Set(
+        message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : [])),
+      );
+    } else if (message.role === "toolResult") {
+      if (!calls.has(message.toolCallId)) stray.push(message.toolCallId);
+    } else {
+      calls = new Set();
+    }
+  }
+  return stray;
+}
+
 /** Start a root whose first message runs at once; wait until its run ends. */
 async function runRoot(): Promise<void> {
   const booted = await bootRunsServer({ dir, provider: provider.provider });
@@ -107,6 +129,8 @@ describe("output limit retry", () => {
     expect(cut.content.at(-1)).toMatchObject({
       text: expect.stringContaining("writing a propose_threads call"),
     });
+    // pi-durable's context adds a missing-result entry for the dropped call; it must go too.
+    expect(unansweredResults(retry)).toEqual([]);
   }, 20_000);
 
   it(`stops after ${OUTPUT_LIMIT_RETRIES} retries in a row`, async () => {

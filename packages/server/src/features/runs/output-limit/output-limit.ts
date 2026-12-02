@@ -9,7 +9,8 @@
  *   stands.
  * - `beforeRequest`: sends a cut-off reply that holds tool calls as its text plus a one-line note
  *   per call. Its thinking and half-written arguments are left out, so they do not eat the output
- *   room of the retry (the room is what is left of the context window after the input).
+ *   room of the retry (the room is what is left of the context window after the input). The
+ *   missing-result entries pi-durable adds for those calls are left out with them.
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Message, TextContent } from "@earendil-works/pi-ai";
@@ -43,6 +44,10 @@ export function cutOffNotice(answer: AssistantMessage): string {
     "several items share once instead of repeating it in each. Think briefly first. If it still " +
     "cannot fit, tell the user instead of trying again."
   );
+}
+
+function cutCallIds(message: AssistantMessage): string[] {
+  return message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : []));
 }
 
 function isCutToolReply(message: Message): message is AssistantMessage {
@@ -100,11 +105,17 @@ export function createOutputLimitExtension() {
           return { continue: cutOffNotice(answer) };
         },
         beforeRequest(request) {
-          if (!request.messages.some(isCutToolReply)) return undefined;
+          const cut = request.messages.filter(isCutToolReply);
+          if (cut.length === 0) return undefined;
+          // pi-durable's context gives each unanswered call a missing-result entry. With the call
+          // gone, that entry would answer nothing, and the provider rejects the request.
+          const dropped = new Set(cut.flatMap(cutCallIds));
           return {
-            messages: request.messages.map((message) =>
-              isCutToolReply(message) ? condenseCutOff(message) : message,
-            ),
+            messages: request.messages.flatMap((message): Message[] => {
+              if (isCutToolReply(message)) return [condenseCutOff(message)];
+              if (message.role === "toolResult" && dropped.has(message.toolCallId)) return [];
+              return [message];
+            }),
           };
         },
       }),
