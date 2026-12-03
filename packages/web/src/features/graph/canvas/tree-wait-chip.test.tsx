@@ -31,7 +31,7 @@ describe("TreeWaitChip (multi-tree Grow FR-V3)", () => {
     renderInProject(
       <TreeWaitChip wait={{ status: "blocked", trees: [{ rootId: "root-a", title: "Schema" }] }} />,
     );
-    expect(await screen.findByTestId("tree-wait-chip")).toHaveTextContent("Blocked: closed Schema");
+    expect(await screen.findByTestId("tree-wait-chip")).toHaveTextContent("Blocked: Schema closed");
   });
 });
 

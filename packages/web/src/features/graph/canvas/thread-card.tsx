@@ -6,7 +6,7 @@ import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
 import type { CardTask } from "./card-task";
 import type { Emphasis } from "./graph-context";
-import { treeWaitLead } from "./tree-wait-chip";
+import { treeWaitText } from "./tree-wait-chip";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 const LABEL_WORD: Record<GraphNode["label"], string> = {
@@ -133,9 +133,7 @@ function cardAriaLabel({
 }): string {
   return [
     threadAriaLabel(node),
-    ...(node.waitsFor === undefined
-      ? []
-      : [`${treeWaitLead(node.waitsFor)} ${node.waitsFor.trees.map((t) => t.title).join(", ")}`]),
+    ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
     ...(waitingOn === "" || node.status.kind !== "waiting_on_sibling"
       ? []
       : [`waiting on ${waitingOn}`]),

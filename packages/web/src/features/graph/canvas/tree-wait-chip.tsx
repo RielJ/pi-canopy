@@ -4,9 +4,19 @@ import { cn } from "@/lib/utils";
 
 type TreeWait = NonNullable<GraphNode["waitsFor"]>;
 
-/** The chip's lead word: "Waiting for" while the blockers run, "Blocked:" once one closed. */
+/** The chip's lead: "Waiting for" while the blockers run, "Blocked:" once one closed (AC-7). */
 export function treeWaitLead(wait: Pick<TreeWait, "status">): string {
-  return wait.status === "blocked" ? "Blocked: closed" : "Waiting for";
+  return wait.status === "blocked" ? "Blocked:" : "Waiting for";
+}
+
+/** The chip's tail: blocked trees read "<title> closed". */
+export function treeWaitTail(wait: Pick<TreeWait, "status">): string {
+  return wait.status === "blocked" ? " closed" : "";
+}
+
+/** The whole wait as one sentence, for the card's accessible name. */
+export function treeWaitText(wait: TreeWait): string {
+  return `${treeWaitLead(wait)} ${wait.trees.map((tree) => tree.title).join(", ")}${treeWaitTail(wait)}`;
 }
 
 /**
@@ -39,6 +49,7 @@ export function TreeWaitChip({ wait }: { wait: TreeWait }) {
           </Link>
         </span>
       ))}
+      {wait.status === "blocked" ? <span className="shrink-0">{treeWaitTail(wait)}</span> : null}
     </span>
   );
 }
