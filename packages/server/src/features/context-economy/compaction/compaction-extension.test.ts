@@ -122,11 +122,15 @@ describe("the pi-vcc compaction extension on a harness", () => {
     // The second summary folds the first in: the first turn is still there.
     expect(head).toContain("alpha");
     expect(head).toContain("charlie");
-    expect(head?.match(/`vcc_recall`/g)).toHaveLength(1);
+    expect(head?.match(/Use `vcc_recall` to search/g)).toHaveLength(1);
   });
 
   it("adds pi's standing rules from every summarized message, once, after each compaction", async () => {
-    const { provider, root } = await setup([createVccCompactionExtension()], true);
+    // A turn is about 2.7k chars: the verbatim part holds only the newest summarized message.
+    const { provider, root } = await setup(
+      [createVccCompactionExtension({ recentCharsMax: 3_000 })],
+      true,
+    );
     for (const word of TURNS) {
       await turn(provider, root, word, `From now on, never deploy on ${word} days.\n`);
     }
@@ -136,16 +140,21 @@ describe("the pi-vcc compaction extension on a harness", () => {
     // compaction, is still there, next to charlie's. The block appears once, at the end.
     expect(head.match(/^Standing rules the user set earlier in this session/gm)).toHaveLength(1);
     const rules = head.slice(head.indexOf("## Standing rules (user's words, verbatim)\n"));
-    // alpha is the [Task] block, quoted in full there; delta is kept verbatim after the summary.
-    expect(rules).toBe(
-      "## Standing rules (user's words, verbatim)\n" +
-        "- From now on, never deploy on bravo days.\n" +
-        "- From now on, never deploy on charlie days.\n\n</summary>",
+    // alpha is the [Task] block, quoted in full there; charlie, the newest summarized message, is
+    // quoted verbatim after the rules; delta is kept verbatim after the summary.
+    expect(rules).toMatch(
+      /^## Standing rules \(user's words, verbatim\)\n- From now on, never deploy on bravo days\.\n\nThe user's latest messages before this point, verbatim/,
+    );
+    expect(rules).toContain(
+      `[user]\nFrom now on, never deploy on charlie days.\n${"charlie ".repeat(330)}\n</summary>`,
     );
   });
 
   it("reads a fork's rules from its parent's messages too, like pi's branch", async () => {
-    const { provider, root } = await setup([createVccCompactionExtension()], true);
+    const { provider, root } = await setup(
+      [createVccCompactionExtension({ recentCharsMax: 3_000 })],
+      true,
+    );
     await turn(provider, root, "alpha", "From now on, never deploy on alpha days.\n");
     await turn(provider, root, "bravo", "From now on, never deploy on bravo days.\n");
     const at = (await root.context(ctx)).entries.at(-1)!.id;
@@ -156,7 +165,7 @@ describe("the pi-vcc compaction extension on a harness", () => {
 
     const head = (await headText(fork)) ?? "";
     expect(head.slice(head.indexOf("## Standing rules"))).toMatch(
-      /^- From now on, never deploy on bravo days\.\n- .*charlie days\.\n- .*delta days\.\n/m,
+      /^- From now on, never deploy on bravo days\.\n- .*charlie days\.\n\n/m,
     );
   });
 

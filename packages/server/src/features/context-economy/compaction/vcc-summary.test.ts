@@ -50,7 +50,7 @@ describe("vccSummary", () => {
     const merged = vccSummary(vccInput(t.entries));
     expect(merged).toContain("src/auth/login.ts");
     expect(merged).toContain("src/auth/next.ts");
-    expect(merged.match(/`vcc_recall`/g)).toHaveLength(1);
+    expect(merged.match(/Use `vcc_recall` to search/g)).toHaveLength(1);
   });
 
   it("summarizes a 720k-char transcript under the cap in under 500 ms", () => {

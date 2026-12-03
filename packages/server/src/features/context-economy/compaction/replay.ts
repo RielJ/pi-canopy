@@ -124,7 +124,9 @@ export function replayCompaction(input: {
   const start = performance.now();
   // Every authored message up to the last replaced entry, as the hook reads them from history.
   const lastReplaced = Math.max(...replaced.map((entry) => entry.id));
-  const summary = vccSummary(vccInput(replaced), authoredMessages(visible, lastReplaced + 1));
+  const summary = vccSummary(vccInput(replaced), {
+    authored: authoredMessages(visible, lastReplaced + 1),
+  });
   const vccMs = performance.now() - start;
   const llmSummary = markerText(compaction);
   const contextTokens = contextTokensBefore(visible, compaction.id);

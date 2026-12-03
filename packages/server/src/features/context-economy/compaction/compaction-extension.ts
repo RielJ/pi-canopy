@@ -42,14 +42,23 @@ export function vccDecision(input: {
   readonly entries: readonly VccEntry[];
   /** The authored messages before the first kept entry, for the user-words block. */
   readonly authored?: readonly AuthoredMessage[];
+  /** How many chars of the latest authored messages the block quotes verbatim. */
+  readonly recentCharsMax?: number;
 }): { readonly summary: string } | undefined {
   if (input.reason === "manual") return undefined;
-  const summary = vccSummary(vccInput(input.entries), input.authored);
+  const summary = vccSummary(vccInput(input.entries), {
+    authored: input.authored ?? [],
+    recentCharsMax: input.recentCharsMax,
+  });
   return summary.trim() === "" ? undefined : { summary };
 }
 
 export function createVccCompactionExtension(
-  options: { readonly log?: VccCompactionLog } = {},
+  options: {
+    readonly log?: VccCompactionLog;
+    /** Verbatim budget of the user's latest messages; tests lower it. */
+    readonly recentCharsMax?: number;
+  } = {},
 ): Extension {
   return defineExtension({
     name: VCC_COMPACTION_EXTENSION,
@@ -68,7 +77,11 @@ export function createVccCompactionExtension(
               firstKept: compaction.firstKept,
               context,
             });
-            const decision = vccDecision({ ...compaction, authored });
+            const decision = vccDecision({
+              ...compaction,
+              authored,
+              recentCharsMax: options.recentCharsMax,
+            });
             if (decision !== undefined) {
               options.log?.({ ...base, summaryChars: decision.summary.length });
             }

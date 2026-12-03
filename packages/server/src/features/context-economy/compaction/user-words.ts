@@ -1,6 +1,10 @@
 /**
  * The user's own words that a compaction summarized away, put back after the pi-vcc summary.
  *
+ * Two parts. The user's latest messages, verbatim, up to `RECENT_CHARS_MAX`: pi-vcc's
+ * "User Messages" section cuts each one to a line, and a node that loses the exact wording of its
+ * newest instructions guesses (thread 5772). Then, for the older messages, pi's standing-rules block.
+ *
  * pi's standing-rules extension (vendored in ../vendor/standing-rules) quotes the rule sentences
  * from every user message before the latest compaction's first kept entry, verbatim, right after
  * the summary. pi reads them from the session branch on each request. Here the compaction hook
@@ -83,21 +87,81 @@ export async function summarizedAuthored(input: {
   return authoredMessages(entries, firstKept);
 }
 
+/** How many chars of the user's latest messages the block quotes verbatim. */
+export const RECENT_CHARS_MAX = 12_000;
+
+/** How many older message ids the block lists for `vcc_recall`. */
+const OLDER_IDS_MAX = 30;
+
+/** First line of the verbatim part; a line of a pi-vcc summary never begins this way. */
+export const RECENT_HEADER =
+  "The user's latest messages before this point, verbatim, oldest first. `vcc_recall` with `expand: [N]` reads any message by its #N.";
+
 /** Where the block starts in a summary; a line of the earlier summary never begins this way. */
-const MARKERS = [STANDING_RULES_HEADER];
+const MARKERS = [STANDING_RULES_HEADER, RECENT_HEADER];
+
+/** The newest messages that fit in `max` chars, oldest first, and the older rest. */
+export function splitRecent(
+  messages: readonly AuthoredMessage[],
+  max = RECENT_CHARS_MAX,
+): { readonly recent: AuthoredMessage[]; readonly older: AuthoredMessage[] } {
+  let used = 0;
+  let index = messages.length;
+  while (index > 0) {
+    const size = messages[index - 1]!.text.length;
+    // The newest message always goes in; `recentBlock` cuts it if it alone is over `max`.
+    if (index < messages.length && used + size > max) break;
+    used += size;
+    index -= 1;
+  }
+  return { recent: messages.slice(index), older: messages.slice(0, index) };
+}
+
+function quoted(message: AuthoredMessage, max: number): string {
+  if (message.text.length <= max) return message.text;
+  const cut = message.text.length - max;
+  return `${message.text.slice(0, max)}\n…(${cut} more chars; \`vcc_recall\` with \`expand: [${message.entryId}]\` reads it all)`;
+}
+
+function recentBlock(
+  recent: readonly AuthoredMessage[],
+  older: readonly AuthoredMessage[],
+  max: number,
+): string {
+  if (recent.length === 0) return "";
+  const lines = [RECENT_HEADER];
+  if (older.length > 0) {
+    const shown = older.slice(-OLDER_IDS_MAX).map((message) => `#${message.entryId}`);
+    const more = older.length - shown.length;
+    lines.push(
+      `Older messages, not quoted: ${more > 0 ? `${more} more, then ` : ""}${shown.join(", ")}.`,
+    );
+  }
+  for (const message of recent) {
+    lines.push("", `#${message.entryId} [user]`, quoted(message, max));
+  }
+  return lines.join("\n");
+}
 
 /**
- * The block that follows the summary, or "" when it has nothing. `taskEntryId` is the message the
+ * The block that follows the summary, or "" when it has nothing: standing rules from the older
+ * messages, then the latest messages verbatim. `taskEntryId` is the message the
  * summary's `[Task]` block already quotes in full; it is left out.
  */
-export function userWordsBlock(input: {
+export type UserWords = {
   readonly authored: readonly AuthoredMessage[];
   readonly taskEntryId: number | undefined;
-}): string {
-  const texts = input.authored
-    .filter((message) => message.entryId !== input.taskEntryId)
-    .map((message) => message.text);
-  return standingRules(texts)?.text ?? "";
+  /** Default `RECENT_CHARS_MAX`. */
+  readonly recentCharsMax?: number | undefined;
+};
+
+export function userWordsBlock(input: UserWords): string {
+  const messages = input.authored.filter((message) => message.entryId !== input.taskEntryId);
+  const max = input.recentCharsMax ?? RECENT_CHARS_MAX;
+  const { recent, older } = splitRecent(messages, max);
+  // Rules come only from messages the verbatim part leaves out, so none is quoted twice.
+  const rules = standingRules(older.map((message) => message.text))?.text.trimEnd() ?? "";
+  return [rules, recentBlock(recent, older, max)].filter((part) => part !== "").join("\n\n");
 }
 
 /** `summary` followed by the block, separated by a blank line. */

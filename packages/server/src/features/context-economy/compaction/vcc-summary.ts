@@ -10,7 +10,7 @@ import {
   estimateMessageContentChars,
   type TokenEstimateCalibration,
 } from "../vendor/pi-vcc/token-estimate";
-import { type AuthoredMessage, userWordsBlock, withUserWords } from "./user-words";
+import { type UserWords, userWordsBlock, withUserWords } from "./user-words";
 import { taskBlock, type VccInput } from "./vcc-input";
 
 /** pi-vcc 0.12.1 hooks/before-compact.ts: floor, ceiling and per-block growth of the brief. */
@@ -73,10 +73,13 @@ export function capSummary(summary: string, max = SUMMARY_CHARS_MAX): string {
 }
 
 /**
- * `[Task]` block, pi-vcc summary, then the user-words block from `authored`, the authored messages
- * the compaction summarizes (./user-words.ts).
+ * `[Task]` block, pi-vcc summary, then the user-words block from `userWords.authored`, the
+ * authored messages the compaction summarizes (./user-words.ts).
  */
-export function vccSummary(input: VccInput, authored: readonly AuthoredMessage[] = []): string {
+export function vccSummary(
+  input: VccInput,
+  userWords: Omit<UserWords, "taskEntryId"> = { authored: [] },
+): string {
   const { charsPerToken } = calibration(input);
   const summary = compileRanked({
     messages: [...input.messages],
@@ -90,5 +93,8 @@ export function vccSummary(input: VccInput, authored: readonly AuthoredMessage[]
   });
   const capped = capSummary(summary);
   const withTask = input.task === undefined ? capped : `${taskBlock(input.task)}\n\n${capped}`;
-  return withUserWords(withTask, userWordsBlock({ authored, taskEntryId: input.task?.entryId }));
+  return withUserWords(
+    withTask,
+    userWordsBlock({ ...userWords, taskEntryId: input.task?.entryId }),
+  );
 }

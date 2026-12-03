@@ -21,6 +21,7 @@ Goal: a pi-canopy thread costs about what the same conversation costs in the use
 | condensed-milk retroactive masking | `context` event, in-memory cutoff | `ContextEdit` `replace` entries committed when usage crosses 30/45/60% of the cap | M3 (spike-gated) |
 | condensed-milk placeholder guard | `tool_call` block | `ToolHooks.beforeTool` returns `{ block }` | M3 |
 | pi-vcc algorithmic compaction | `session_before_compact` | `CompactionHooks.beforeCompact` returns `{ summary }`; manual Summarize uses Durable's LLM summarizer | M3 |
+| (pi-canopy only) | none | The user's latest summarized messages verbatim, 12k chars, after the standing rules; older ids listed for `vcc_recall`. pi-vcc's "User Messages" cuts each to one line, and a node that loses its newest instructions guesses (thread 5772). | M3 |
 
 ## Vendored sources
 
