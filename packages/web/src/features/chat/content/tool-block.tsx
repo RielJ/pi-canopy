@@ -11,6 +11,7 @@ import {
   ChevronUpIcon,
   CircleAlertIcon,
   CircleDashedIcon,
+  SquareTerminalIcon,
   XIcon,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -194,7 +195,7 @@ const CORNER_COPY_CLASS =
 
 /**
  * An output block with copy buttons in its top-right corner: the output itself, and the command
- * when the call ran one. With a mouse the buttons show while the block is hovered or has focus; on
+ * when the call ran one, with a terminal icon so the pair doesn't read as one button twice. With a mouse the buttons show while the block is hovered or has focus; on
  * touch, where there is no hover, they always show. They sit outside the scrolling `<pre>`, so they
  * stay in the corner while the text scrolls. No output button when `text` is empty.
  */
@@ -222,6 +223,7 @@ function CopyablePre({
         {command === undefined ? null : (
           <CopyButton
             label="Copy command"
+            icon={SquareTerminalIcon}
             copy={() => copyText(command)}
             className={CORNER_COPY_CLASS}
           />

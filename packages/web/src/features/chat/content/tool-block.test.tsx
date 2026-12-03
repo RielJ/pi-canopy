@@ -105,6 +105,12 @@ describe("ToolBlock copy (W10 item 8)", () => {
     );
     await userEvent.click(screen.getByRole("button", { expanded: false }));
 
+    // Two buttons in one corner: the command's shows a terminal, so it doesn't read as a duplicate.
+    const commandIcon = screen.getByRole("button", { name: "Copy command" }).querySelector("svg");
+    const outputIcon = screen.getByRole("button", { name: "Copy output" }).querySelector("svg");
+    expect(commandIcon).toHaveClass("lucide-square-terminal");
+    expect(outputIcon).toHaveClass("lucide-copy");
+
     await userEvent.click(screen.getByRole("button", { name: "Copy command" }));
     expect(writeText).toHaveBeenLastCalledWith("git log --oneline -3");
     await userEvent.click(screen.getByRole("button", { name: "Copy output" }));

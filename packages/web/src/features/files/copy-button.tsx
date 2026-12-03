@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 /** How long the button says "Copied" before it reads as a copy button again. */
@@ -9,7 +9,8 @@ export const COPIED_RESET_MS = 2000;
 /**
  * Copies `getText()` (or runs `copy`) to the clipboard and says "Copied" with a check for 2 s, also
  * announced to screen readers. `label` names the action ("Copy path"); `showLabel` prints it next
- * to the icon, otherwise it is the accessible name only.
+ * to the icon, otherwise it is the accessible name only. `icon` replaces the copy icon, so two
+ * buttons side by side that copy different things look different.
  */
 export function CopyButton({
   label,
@@ -18,6 +19,7 @@ export function CopyButton({
   className,
   size = showLabel ? "xs" : "icon-xs",
   variant = "ghost",
+  icon = CopyIcon,
 }: {
   label: string;
   copy: () => Promise<void>;
@@ -25,6 +27,7 @@ export function CopyButton({
   className?: string;
   size?: ComponentProps<typeof Button>["size"];
   variant?: ComponentProps<typeof Button>["variant"];
+  icon?: LucideIcon;
 }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -41,7 +44,7 @@ export function CopyButton({
     timer.current = setTimeout(() => setCopied(false), COPIED_RESET_MS);
   }
 
-  const Icon = copied ? CheckIcon : CopyIcon;
+  const Icon = copied ? CheckIcon : icon;
   return (
     <>
       <Button
