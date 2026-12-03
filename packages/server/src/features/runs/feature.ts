@@ -541,7 +541,14 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       const mode =
         options.cavemanMode ??
         (await loadCavemanMode(options.cavemanConfigPath ?? defaultCavemanConfigPath()));
-      const economy = createContextEconomy({ dataDir: paths.dataDir, mode });
+      const economy = createContextEconomy({
+        dataDir: paths.dataDir,
+        mode,
+        telemetry: {
+          recall: (event) => log.info(event, "context economy: recall"),
+          repeated: (event) => log.info(event, "context economy: repeated call"),
+        },
+      });
       protectedPaths = options.outsideReads?.protectedPaths ?? [
         paths.configDir,
         paths.dataDir,
@@ -695,8 +702,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
                   conversation: async (id, at) => maskingHarness?.conversation(id, at),
                   context,
                   log: {
-                    step: (step) =>
-                      log.info(step, "masking: placeholders on a cold request, write scheduled"),
+                    step: (step) => {
+                      if (step.applied > 0) economy.telemetry?.markMasked(step.conversationId);
+                      log.info(step, "masking: placeholders on a cold request, write scheduled");
+                    },
                     writeFailed: ({ conversationId, error }) =>
                       log.warn({ conversationId, err: error }, "masking: write failed"),
                     blocked: (blocked) =>
