@@ -8,7 +8,7 @@
  * so is a tree at its spend budget (K10).
  */
 import type { Logger } from "pino";
-import { budgetPausedOf, closedTreeOf } from "../../views/views";
+import { budgetPausedOf, closedTreeOf, waitingTreeOf } from "../../views/views";
 import type { ThreadProjection } from "../../views/projection";
 import type { LifecycleService } from "../lifecycle-service";
 import { rollUpReady } from "./server-roll-up";
@@ -32,6 +32,7 @@ export function watchRollUps({
       if (closedTreeOf(projection, thread) !== undefined) continue;
       // K10: a roll-up may run the area reviewer, a model call.
       if (budgetPausedOf(projection, thread) !== undefined) continue;
+      if (waitingTreeOf(projection, thread) !== undefined) continue;
       if (!rollUpReady(projection, thread.id)) continue;
       try {
         const result = await lifecycle.serverRollUp({ threadId: thread.id });

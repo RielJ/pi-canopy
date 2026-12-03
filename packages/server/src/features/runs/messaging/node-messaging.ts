@@ -31,6 +31,7 @@ import type { JournalStore } from "@/features/journal/journal-store";
 import type { PlanStore } from "@/features/plans/plan-store";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
+import { waitingTreeOf } from "@/features/threads/views/views";
 import type { RosterEntry } from "../canopy-context";
 import { ownsOf, ownsViewOf } from "../owns-guard";
 
@@ -89,6 +90,19 @@ export function routeViewOf(input: {
       return undefined;
     },
   };
+}
+
+/**
+ * What an idle node waits for. A node in a tree that waits for another tree (multi-tree Grow
+ * FR-W4) waits for nothing a message can give it, so a message to it is a passive write.
+ */
+export function attentionOf(
+  projection: Pick<ThreadProjection, "thread" | "status">,
+  threadId: string,
+): IdleAttention {
+  const found = projection.thread(threadId);
+  if (found !== undefined && waitingTreeOf(projection, found) !== undefined) return "other";
+  return idleAttentionOf(projection.status(threadId));
 }
 
 /**
@@ -156,7 +170,7 @@ export function createNodeMessaging(input: {
     asks: input.asks,
     journal: input.journal,
     state,
-    attention: (threadId) => idleAttentionOf(projection.status(threadId)),
+    attention: (threadId) => attentionOf(projection, threadId),
     conversationOf: (threadId) => projection.thread(threadId)?.conversationId,
     buildRequestOf: (threadId) => projection.thread(threadId)?.doc.build?.requestId,
     signal: (task, key, value) => input.harness.signal(task, NodeAskSignal, key, value, context),

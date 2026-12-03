@@ -39,6 +39,7 @@ import { toolParameters } from "@/features/runs/tools/schema";
 import type { PlanStore } from "@/features/plans/plan-store";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
+import { releaseCommit, watchTreeReleases } from "@/features/feature-roots/release/tree-release";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { appendNotice, harnessThreadWriter } from "@/features/threads/thread-writes";
 import { late } from "@/lib/late";
@@ -219,12 +220,14 @@ export function createFeatureMergeFeature({
   const built = late<FeatureMerge>("feature merge");
   const service = built.get;
   const extension = createFeatureMergeExtension(service);
+  let releases: { stop(): void } | undefined;
   return {
     name: "feature-merge",
     extension,
     service,
     harness: () => ({ extensions: [extension] }),
     close() {
+      releases?.stop();
       built.peek()?.stop();
     },
     routes({ api, harness, paths, log }) {
@@ -260,6 +263,12 @@ export function createFeatureMergeFeature({
       });
       built.set(merger);
       merger.start().catch((err: unknown) => log.error({ err }, "feature merge did not start"));
+      // Multi-tree Grow FR-W5: a tree that waits for others starts once they all merged.
+      releases = watchTreeReleases({
+        projection: live,
+        commit: releaseCommit({ harness, projection: live, context: BACKGROUND_CONTEXT }),
+        log,
+      });
       const merge = apiRoutes.mergeFeature;
       api.post(
         merge.path,

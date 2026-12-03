@@ -113,6 +113,37 @@ describe("a tree at its spend budget (tree workflow K10)", () => {
   });
 });
 
+describe("a tree that waits for another tree (multi-tree Grow FR-W4)", () => {
+  async function setWaitsOn(booted: Booted, rootId: string, waitsOn: string[] | undefined) {
+    const projection = booted.threads.projection();
+    await booted.server.harness.commit(async (tx) => {
+      const root = projection.thread(rootId);
+      if (root === undefined) throw new Error("no root");
+      const row = await tx.doc(ThreadDocs, rootId, root.doc);
+      if (waitsOn === undefined) delete row.waitsOn;
+      else row.waitsOn = waitsOn;
+    }, ctx);
+  }
+
+  it("sends nothing while the tree waits and resumes once waitsOn is cleared", async () => {
+    const booted = await boot();
+    const { rootId, area, child } = await feature(booted);
+    await setWaitsOn(booted, rootId, ["other-root"]);
+    await reopen(booted, area, child, "call-1");
+    const { sent, autoStart } = watch(booted);
+    await autoStart.settled();
+    expect(sent).toEqual([]);
+    expect(await autoStart.start(child)).toMatchObject({
+      kind: "conflict",
+      message: expect.stringContaining('waits for "other-root" to merge'),
+    });
+
+    await setWaitsOn(booted, rootId, undefined);
+    await vi.waitFor(() => expect(sent.map((s) => s.threadId)).toEqual([child]));
+    autoStart.stop();
+  });
+});
+
 describe("pendingFeedback", () => {
   const verdict = (tag: Verdict["tag"], delivered?: true): Verdict => ({
     tag,

@@ -33,7 +33,14 @@ import type { BranchService } from "../forks/branches";
 import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { RippleRerun } from "./ripple-rerun";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
-import { budgetPausedOf, closedTreeMessage, closedTreeOf, isArchivedInTree } from "../views/views";
+import {
+  budgetPausedOf,
+  closedTreeMessage,
+  closedTreeOf,
+  isArchivedInTree,
+  waitingTreeMessage,
+  waitingTreeOf,
+} from "../views/views";
 
 /** Request-id prefix of a node's auto-start input (tree metrics read it). */
 export const AUTO_START_REQUEST_PREFIX = "autostart:";
@@ -145,6 +152,10 @@ export function createAutoStart({
     await projection.ready();
     const thread = projection.thread(threadId);
     if (thread === undefined || thread.doc.deletedAt !== undefined) return { kind: "not_found" };
+    const waiting = waitingTreeOf(projection, thread);
+    if (waiting !== undefined) {
+      return { kind: "conflict", message: waitingTreeMessage(projection, waiting) };
+    }
     if (projection.status(threadId)?.kind !== "ready") {
       return { kind: "conflict", message: "The thread is not Ready" };
     }
@@ -208,9 +219,12 @@ export function createAutoStart({
     for (const thread of projection.threads()) {
       if (stopped) return;
       // A closed tree is frozen: no feedback, cascade or auto-start until Reopen. A tree at its
-      // spend budget (K10) is paused the same way until the budget is raised.
+      // spend budget (K10) is paused the same way until the budget is raised, and a tree that
+      // waits for another (multi-tree Grow FR-W4) until it is released. `autoStart` stays set,
+      // so its nodes start on the first pass after the release.
       if (closedTreeOf(projection, thread) !== undefined) continue;
       if (budgetPausedOf(projection, thread) !== undefined) continue;
+      if (waitingTreeOf(projection, thread) !== undefined) continue;
       const feedback = pendingFeedback(thread.doc);
       if (feedback !== undefined) {
         try {

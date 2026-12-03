@@ -16,7 +16,13 @@ import type { Tx } from "@earendil-works/pi-durable";
 import { isBlockingDependency } from "@/features/threads/lifecycle/derive-status";
 import { TREE_ARCHIVED } from "@/features/threads/lifecycle/auto-start";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { closedTreeMessage, closedTreeOf, isArchivedInTree } from "@/features/threads/views/views";
+import {
+  closedTreeMessage,
+  closedTreeOf,
+  isArchivedInTree,
+  waitingTreeMessage,
+  waitingTreeOf,
+} from "@/features/threads/views/views";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 
 export type SendBlocker =
@@ -51,6 +57,11 @@ export function sendBlocker(
   if (lifecycle !== "draft") return { kind: "conflict", message: `The thread is ${lifecycle}` };
   if (thread.doc.archived) return { kind: "conflict", message: "The thread is archived" };
   if (isArchivedInTree(projection, thread)) return { kind: "conflict", message: TREE_ARCHIVED };
+  // Multi-tree Grow FR-W4: the tree branches from base once the trees it waits for merge.
+  const waiting = waitingTreeOf(projection, thread);
+  if (waiting !== undefined && !startAnyway) {
+    return { kind: "waiting_on_sibling", message: waitingTreeMessage(projection, waiting) };
+  }
   const open = openDependencies(projection, thread).length;
   if (open > 0 && !startAnyway) {
     const noun = open === 1 ? "dependency isn't" : "dependencies aren't";

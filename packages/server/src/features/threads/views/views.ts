@@ -86,6 +86,31 @@ export function budgetPausedOf(
   return root?.doc.budget?.overAt === undefined ? undefined : root;
 }
 
+/**
+ * Multi-tree Grow FR-W4: the root of `thread`'s tree when that tree waits for other trees to
+ * merge (`waitsOn` not empty), else undefined. Nothing in it starts or wakes on its own; the user
+ * can still talk to its HEAD.
+ */
+export function waitingTreeOf(
+  projection: Pick<ThreadProjection, "thread">,
+  thread: Pick<ProjectedThread, "doc">,
+): ProjectedThread | undefined {
+  const root = projection.thread(thread.doc.rootId);
+  const waitsOn = root?.doc.waitsOn;
+  return waitsOn === undefined || waitsOn.length === 0 ? undefined : root;
+}
+
+/** Why a node of a waiting tree does not start: names the trees it waits for. */
+export function waitingTreeMessage(
+  projection: Pick<ThreadProjection, "thread">,
+  root: ProjectedThread,
+): string {
+  const titles = (root.doc.waitsOn ?? []).map(
+    (id) => `"${projection.thread(id)?.doc.title ?? id}"`,
+  );
+  return `The tree "${root.doc.title}" waits for ${titles.join(", ")} to merge.`;
+}
+
 /** Why nothing in a closed tree runs, starts, wakes or takes a message: names the tree. */
 export function closedTreeMessage({ root }: ClosedTree): string {
   const noun = isFeatureRoot(root.doc) ? "feature" : "tree";

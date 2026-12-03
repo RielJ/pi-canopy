@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RouteView } from "@/features/journal/messaging/routing";
 import { fakeProjection, fakeThread } from "@/features/threads/views/testing";
 import {
+  attentionOf,
   idleAttentionOf,
   rosterOf,
   routeViewOf,
@@ -22,6 +23,19 @@ describe("idleAttentionOf", () => {
     expect(idleAttentionOf({ kind: "ready" })).toBe("other");
     expect(idleAttentionOf({ kind: "behind_dep" })).toBe("other");
     expect(idleAttentionOf(undefined)).toBe("other");
+  });
+});
+
+describe("attentionOf (multi-tree Grow FR-W4)", () => {
+  it("is other for a node in a tree that waits for another, whatever its status", () => {
+    const projection = fakeProjection([
+      fakeThread("1", { kind: "head", rootId: "1", waitsOn: ["5"] }),
+      fakeThread("2", { rootId: "1", parentId: "1" }),
+      fakeThread("5", { kind: "head", rootId: "5" }),
+    ]);
+    expect(attentionOf(projection, "1")).toBe("other");
+    expect(attentionOf(projection, "2")).toBe("other");
+    expect(attentionOf(projection, "5")).toBe("idle");
   });
 });
 
