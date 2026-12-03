@@ -14,6 +14,7 @@ import {
   type Extension,
   hook,
 } from "@earendil-works/pi-durable";
+import { type AuthoredMessage, summarizedAuthored } from "./user-words";
 import { vccInput, type VccEntry } from "./vcc-input";
 import { vccSummary } from "./vcc-summary";
 
@@ -39,9 +40,11 @@ export function compactionModeFromEnv(env: NodeJS.ProcessEnv = process.env): Com
 export function vccDecision(input: {
   readonly reason: CompactionReason;
   readonly entries: readonly VccEntry[];
+  /** The authored messages before the first kept entry, for the user-words block. */
+  readonly authored?: readonly AuthoredMessage[];
 }): { readonly summary: string } | undefined {
   if (input.reason === "manual") return undefined;
-  const summary = vccSummary(vccInput(input.entries));
+  const summary = vccSummary(vccInput(input.entries), input.authored);
   return summary.trim() === "" ? undefined : { summary };
 }
 
@@ -52,14 +55,20 @@ export function createVccCompactionExtension(
     name: VCC_COMPACTION_EXTENSION,
     hooks: [
       hook(CompactionTask, {
-        beforeCompact: (compaction, api) => {
+        beforeCompact: async (compaction, api, context) => {
           const base = {
             conversationId: api.conversationId,
             reason: compaction.reason,
             entries: compaction.entries.length,
           };
+          if (compaction.reason === "manual") return undefined;
           try {
-            const decision = vccDecision(compaction);
+            const authored = await summarizedAuthored({
+              api,
+              firstKept: compaction.firstKept,
+              context,
+            });
+            const decision = vccDecision({ ...compaction, authored });
             if (decision !== undefined) {
               options.log?.({ ...base, summaryChars: decision.summary.length });
             }

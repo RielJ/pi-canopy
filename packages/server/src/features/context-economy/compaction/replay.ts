@@ -4,6 +4,7 @@
  */
 import type { Message } from "@earendil-works/pi-ai";
 import { CompactionEntry } from "@earendil-works/pi-durable";
+import { authoredMessages } from "./user-words";
 import { type VccEntry, vccInput } from "./vcc-input";
 import { vccSummary } from "./vcc-summary";
 
@@ -121,7 +122,9 @@ export function replayCompaction(input: {
       : { ...entry, model: [{ role: "user" as const, content: wrapped(own), timestamp: 0 }] };
   });
   const start = performance.now();
-  const summary = vccSummary(vccInput(replaced));
+  // Every authored message up to the last replaced entry, as the hook reads them from history.
+  const lastReplaced = Math.max(...replaced.map((entry) => entry.id));
+  const summary = vccSummary(vccInput(replaced), authoredMessages(visible, lastReplaced + 1));
   const vccMs = performance.now() - start;
   const llmSummary = markerText(compaction);
   const contextTokens = contextTokensBefore(visible, compaction.id);

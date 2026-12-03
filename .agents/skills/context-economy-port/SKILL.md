@@ -15,7 +15,9 @@ Goal: a pi-canopy thread costs about what the same conversation costs in the use
 | Compaction trigger (`settings.json` `compaction.reserveTokens` 20000, `keepRecentTokens` 30000 for opus-5-5) | pi compaction | Harness `settings.compaction` + `modelOverrides`, read from the same file | M1 |
 | condensed-milk bash filters | `tool_result` | `ToolHooks.afterTool`; raw text to the blob store | M1 |
 | caveman-milk + condensed-milk explainer | `before_agent_start` | Constant `section()` entries in a `context-economy` extension | M1 |
-| `vcc_recall` + `cm_recall` | tools reading session JSONL | One `recall` tool reading entries (`tx.scanEntries` / `tx.entry`) plus blobs | M1 |
+| `cm_recall` | tool reading session JSONL | `recall`: masked ids, `[raw: sha256]` blobs, `#N` entries | M1 |
+| `vcc_recall` | tool reading session JSONL | `vcc_recall`, same name, description and parameters; pi-vcc's recall core over `HookApi.entries()` (`#N` = entry id) | M3 |
+| standing-rules (`~/.pi/agent/extensions/standing-rules`) | `context` block after each compaction | Same block appended to the pi-vcc summary in `beforeCompact`, from `HookApi.entries()` (forks include the parent's messages) | M3 |
 | condensed-milk retroactive masking | `context` event, in-memory cutoff | `ContextEdit` `replace` entries committed when usage crosses 30/45/60% of the cap | M3 (spike-gated) |
 | condensed-milk placeholder guard | `tool_call` block | `ToolHooks.beforeTool` returns `{ block }` | M3 |
 | pi-vcc algorithmic compaction | `session_before_compact` | `CompactionHooks.beforeCompact` returns `{ summary }`; manual Summarize uses Durable's LLM summarizer | M3 |
@@ -25,8 +27,9 @@ Goal: a pi-canopy thread costs about what the same conversation costs in the use
 Pure modules are copied, not imported, into `packages/server/src/features/context-economy/vendor/`, each file keeping its MIT header plus a `source:` line naming package, version, and path:
 
 - `@tomooshi/condensed-milk-pi@1.14.0`: `filters/*` (bash filters, `context-compress.ts`, `args-mask.ts`, `profiles.ts`, `recall.ts`, `text-metrics.ts`).
-- `@sting8k/pi-vcc@0.11.2`: `src/core/*` and `src/extract/*`. `core/normalize.ts` imports `SessionMessageEntry` from pi-coding-agent (types only); replace it with an adapter over Durable `EntryRecord`.
+- `@sting8k/pi-vcc@0.12.1`: `src/core/*` and `src/extract/*`. `core/normalize.ts` imports `SessionMessageEntry` from pi-coding-agent (types only); replace it with an adapter over Durable `EntryRecord`.
 - `@tomooshi/caveman-milk-pi@0.2.0`: the mode text from its `SKILL.md`.
+- standing-rules (`~/dotfiles/pi/.pi/agent/extensions/standing-rules`): `rules.ts` and `inject.ts`, in `vendor/standing-rules/`. Its upstream tests run as `vendor/standing-rules/rules.test.ts`.
 
 Local copies live under `~/.pi/agent/npm/node_modules/`. When bumping a vendored version, diff the upstream change and re-run the filter fixtures.
 

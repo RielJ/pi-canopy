@@ -70,10 +70,15 @@ async function setup(extensions: readonly Extension[], automatic: boolean) {
   return { provider, root, harness };
 }
 
-async function turn(provider: ScriptedProvider, root: Conversation, word: string): Promise<void> {
+async function turn(
+  provider: ScriptedProvider,
+  root: Conversation,
+  word: string,
+  lead = "",
+): Promise<void> {
   provider.enqueue(answer(`ok ${word}`));
   const settled = await (
-    await root.submit({ type: "input", content: `${word} `.repeat(330) }, ctx)
+    await root.submit({ type: "input", content: `${lead}${`${word} `.repeat(330)}` }, ctx)
   ).wait(ctx);
   if (settled.status !== "done") throw new Error(`turn ${word} did not finish`);
 }
@@ -118,6 +123,41 @@ describe("the pi-vcc compaction extension on a harness", () => {
     expect(head).toContain("alpha");
     expect(head).toContain("charlie");
     expect(head?.match(/`vcc_recall`/g)).toHaveLength(1);
+  });
+
+  it("adds pi's standing rules from every summarized message, once, after each compaction", async () => {
+    const { provider, root } = await setup([createVccCompactionExtension()], true);
+    for (const word of TURNS) {
+      await turn(provider, root, word, `From now on, never deploy on ${word} days.\n`);
+    }
+
+    const head = (await headText(root)) ?? "";
+    // The second compaction reads the history again: bravo's rule, summarized by the first
+    // compaction, is still there, next to charlie's. The block appears once, at the end.
+    expect(head.match(/^Standing rules the user set earlier in this session/gm)).toHaveLength(1);
+    const rules = head.slice(head.indexOf("## Standing rules (user's words, verbatim)\n"));
+    // alpha is the [Task] block, quoted in full there; delta is kept verbatim after the summary.
+    expect(rules).toBe(
+      "## Standing rules (user's words, verbatim)\n" +
+        "- From now on, never deploy on bravo days.\n" +
+        "- From now on, never deploy on charlie days.\n\n</summary>",
+    );
+  });
+
+  it("reads a fork's rules from its parent's messages too, like pi's branch", async () => {
+    const { provider, root } = await setup([createVccCompactionExtension()], true);
+    await turn(provider, root, "alpha", "From now on, never deploy on alpha days.\n");
+    await turn(provider, root, "bravo", "From now on, never deploy on bravo days.\n");
+    const at = (await root.context(ctx)).entries.at(-1)!.id;
+    const fork = await root.fork(at, { ownership: { kind: "ownerless" } }, ctx);
+    for (const word of ["charlie", "delta", "echo"]) {
+      await turn(provider, fork, word, `From now on, never deploy on ${word} days.\n`);
+    }
+
+    const head = (await headText(fork)) ?? "";
+    expect(head.slice(head.indexOf("## Standing rules"))).toMatch(
+      /^- From now on, never deploy on bravo days\.\n- .*charlie days\.\n- .*delta days\.\n/m,
+    );
   });
 
   it("leaves the Summarize button's compaction to the LLM summarizer", async () => {

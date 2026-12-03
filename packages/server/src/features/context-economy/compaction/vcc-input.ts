@@ -6,6 +6,7 @@
  */
 import type { Message } from "@earendil-works/pi-ai";
 import { CompactionEntry } from "@earendil-works/pi-durable";
+import { AUTHORED_KINDS, stripUserWords, userText } from "./user-words";
 
 /** The fields of a Durable `EntryRecord` the mapping reads; every `EntryRecord` is one. */
 export type VccEntry = {
@@ -20,13 +21,6 @@ const SUMMARY_PREFIX =
 const SUMMARY_SUFFIX = "\n</summary>";
 
 /**
- * Entry kinds whose user-role text the user wrote, or that states the node's task. Other user-role
- * entries (`canopy.node_message`, `canopy.child_question`, ...) are injected by pi-canopy: they stay
- * in the brief but not in pi-vcc's "User Messages" section.
- */
-const AUTHORED_KINDS: ReadonlySet<string> = new Set(["pi.user", "canopy.feature_brief"]);
-
-/**
  * The thread's first authored message (`pi.user` or `canopy.feature_brief`): a node's brief
  * (3–14k chars in recorded nodes). pi-vcc clips
  * every user message to 300 chars, so the summary carries this one verbatim in a `[Task]` block.
@@ -37,7 +31,7 @@ export type VccInput = {
   readonly messages: readonly Message[];
   /** Durable entry id per message, parallel to `messages`. */
   readonly sourceIndices: readonly number[];
-  /** The earlier summary without its `[Task]` block. */
+  /** The earlier summary without its `[Task]` block and the user-words block after it. */
   readonly previousSummary: string | undefined;
   readonly task: VccTask | undefined;
 };
@@ -75,12 +69,6 @@ export function splitTask(summary: string): { task: VccTask | undefined; rest: s
   };
 }
 
-function userText(message: Extract<Message, { role: "user" }>): string {
-  return typeof message.content === "string"
-    ? message.content
-    : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-}
-
 /** The summary text inside a head marker, without Durable's wrapping. */
 export function headMarkerSummary(entry: VccEntry): string | undefined {
   if (entry.kind !== CompactionEntry.kind) return undefined;
@@ -107,7 +95,8 @@ export function vccInput(entries: readonly VccEntry[]): VccInput {
       if (earlier === undefined) return;
       const split = splitTask(earlier);
       task = split.task;
-      previousSummary = split.rest.trim() === "" ? undefined : split.rest;
+      const rest = stripUserWords(split.rest);
+      previousSummary = rest.trim() === "" ? undefined : rest;
       return;
     }
     const first = entry.model?.[0];
