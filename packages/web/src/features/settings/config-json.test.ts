@@ -7,7 +7,14 @@ describe("parseConfig", () => {
     const result = parseConfig('{"name":"shop","baseBranch":"main"}', ProjectSettingsSchema);
     expect(result).toEqual({
       ok: true,
-      value: { name: "shop", baseBranch: "main", skills: {}, extensions: {}, driverWaveCap: 5 },
+      value: {
+        name: "shop",
+        baseBranch: "main",
+        skills: {},
+        extensions: {},
+        driverWaveCap: 5,
+        runCommands: [],
+      },
     });
   });
 

@@ -7,6 +7,7 @@ import {
   type ProjectSettings,
 } from "@pi-canopy/shared/projects/settings";
 import { useState, type ReactNode } from "react";
+import { AllowedCommandsSection } from "./allowed-commands-section";
 import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
@@ -21,7 +22,10 @@ import { SettingsSection } from "./settings-section";
 import { ExtensionsSection } from "./switches/extensions-section";
 import { SkillsSection } from "./switches/skills-section";
 
-/** The Project tab (FR-U3): General, Skills, Extensions, Project config and the danger zone. */
+/**
+ * The Project tab (FR-U3): General, Skills, Extensions, Allowed commands, Project config and the
+ * danger zone.
+ */
 export function ProjectSettingsTab({
   projectId,
   projectPath,
@@ -50,7 +54,8 @@ export function ProjectSettingsTab({
   // Remount the forms when the server's copy changes, so they show what was saved. A switch flip
   // leaves the General form alone, so it keeps an unsaved draft.
   const version = JSON.stringify(current);
-  const { skills, extensions, ...general } = current;
+  // runCommands is left out too: saving a command from an approval card keeps an unsaved draft.
+  const { skills, extensions, runCommands: _runCommands, ...general } = current;
   const generalVersion = JSON.stringify(general);
   const buildCap = global.data?.settings.buildCap ?? DEFAULT_BUILD_CAP;
   const globalSwitches = global.data?.settings;
@@ -88,6 +93,7 @@ export function ProjectSettingsTab({
         onSet={setSwitch.set}
         error={setSwitch.error}
       />
+      <AllowedCommandsSection projectId={projectId} settings={current} />
       <SettingsSection
         id="config"
         title="Project config"

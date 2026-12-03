@@ -48,6 +48,24 @@ describe("SettingsPage", () => {
     );
   });
 
+  it("lists the allowed run commands and removes one", async () => {
+    const { state } = renderPage();
+    const shop = state.projectSettings.get("p-ship");
+    if (shop === undefined) throw new Error("no p-ship settings");
+    const unit = ["pnpm", "--filter", "frontend", "test:unit"];
+    state.projectSettings.set("p-ship", { ...shop, runCommands: [unit, ["pnpm", "lint"]] });
+    const allowed = within(await screen.findByRole("region", { name: "Allowed commands" }));
+    expect(await allowed.findByText("pnpm --filter frontend test:unit")).toBeInTheDocument();
+    await userEvent.click(allowed.getByRole("button", { name: "Remove pnpm lint" }));
+    await waitFor(() =>
+      expect(state.projectSettings.get("p-ship")).toMatchObject({
+        name: "shop",
+        runCommands: [unit],
+      }),
+    );
+    await waitFor(() => expect(allowed.queryByText("pnpm lint")).not.toBeInTheDocument());
+  });
+
   it("shows field errors and sends nothing for an invalid General draft", async () => {
     const { state } = renderPage();
     const branch = await screen.findByLabelText("Base branch");
