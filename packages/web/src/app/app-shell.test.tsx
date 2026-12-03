@@ -106,9 +106,10 @@ describe("the header nav", () => {
     // Wait for the list to load: Threads gets its needs-you badge from the same query.
     await within(nav).findByRole("link", { name: /^Threads, / });
     const canopy = within(nav).getByRole("link", { name: label });
-    const dot = within(canopy).queryByTestId("nav-activity-dot");
-    if (building) expect(dot).toHaveClass("animate-pulse", "motion-reduce:animate-none");
-    else expect(dot).not.toBeInTheDocument();
+    // The dot pulses, and holds still under reduced motion.
+    expect(within(canopy).queryByTestId("nav-activity-dot")?.className.split(" ") ?? []).toEqual(
+      building ? expect.arrayContaining(["animate-pulse", "motion-reduce:animate-none"]) : [],
+    );
   });
 
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
