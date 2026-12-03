@@ -24,6 +24,7 @@ import { type IsDriverAwake, liveThreads, NO_DRIVER_AWAKE } from "@/features/pro
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isLive, projectIdOf } from "@/features/threads/views/views";
+import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import { isDriver } from "../start";
 import { pendingCompletion } from "./driver-tools";
 import { createDriverWake, type DriverWake, type WaveCap } from "./driver-wake";
@@ -53,15 +54,21 @@ export function driverDeleteBlockers({
   isDriverAwake: IsDriverAwake;
 }): LiveThreadRef[] {
   if (!isDriver(projection, threadId)) return [];
-  const driver = projection.thread(threadId);
-  const featureRootId = driver?.doc.featureRootId;
-  const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
-  if (driver === undefined || root === undefined || !isLive(root)) return [];
-  const projectId = projectIdOf(projection, root);
+  // Multi-tree Grow §3.6: every tree the driver launched counts, not only the first. The
+  // first tree also counts through `featureRootId`, which names it even without `featureOf`.
+  const roots = driverTreesOf(projection, threadId);
+  const named = projection.thread(projection.thread(threadId)?.doc.featureRootId ?? "");
+  if (named !== undefined && isLive(named) && !roots.some((root) => root.id === named.id)) {
+    roots.unshift(named);
+  }
+  const first = roots[0];
+  if (projection.thread(threadId) === undefined || first === undefined) return [];
+  const projectId = projectIdOf(projection, first);
   if (projectId === undefined) return [];
+  const rootIds = new Set(roots.map((root) => root.id));
   // The driver's own turn, running, queued or about to wake, counts as the feature's live work.
   return liveThreads({ projection, projectId, isDriverAwake }).filter(
-    (ref) => ref.id === threadId || ref.rootId === featureRootId,
+    (ref) => ref.id === threadId || rootIds.has(ref.rootId),
   );
 }
 

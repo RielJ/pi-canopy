@@ -277,7 +277,12 @@ describe("Close a feature", { timeout: 60_000 }, () => {
       takenBy: f.driverId,
       state: f.task.state,
     });
-    await vi.waitFor(async () => expect(await seen(booted, f.project.id, tree)).toEqual(before));
+    // Multi-tree Grow FR-M1: the close posted a milestone in the driver's chat, so the driver's
+    // row moved to the top of the list. Everything else is back as it was.
+    const driverFirst = [f.driverId, ...before.threads.filter((id) => id !== f.driverId)];
+    await vi.waitFor(async () =>
+      expect(await seen(booted, f.project.id, tree)).toEqual({ ...before, threads: driverFirst }),
+    );
   });
 
   it("is idempotent by requestId, and a second Close or Reopen is refused", async () => {

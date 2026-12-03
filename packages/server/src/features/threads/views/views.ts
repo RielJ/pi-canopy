@@ -3,6 +3,7 @@ import type {
   ChatListItem,
   ClosedTreeView,
   DriverProgress,
+  DriverTree,
   DriverView,
   FeatureRootView,
   FeatureStatus,
@@ -21,6 +22,7 @@ import type { ProjectedThread, ThreadProjection } from "./projection";
 import { liveShortIds, shortIdOf } from "./short-ids";
 import { effectiveSettings, type RunSettingsDefaults } from "../run-settings";
 import { isDriver } from "@/features/improve/start";
+import { blockersOf, driverTreesOf } from "@/features/feature-roots/driver-trees";
 import { featureBaseOf } from "@/features/feature-roots/feature-base";
 import { isFeatureRoot } from "@/features/feature-roots/is-feature-root";
 
@@ -51,7 +53,7 @@ export type ClosedTree = { readonly root: ProjectedThread; readonly closed: Tree
  * closed, names the tree.
  */
 export function closedTreeOf(
-  projection: Pick<ThreadProjection, "thread">,
+  projection: Pick<ThreadProjection, "thread" | "threads">,
   thread: ProjectedThread,
 ): ClosedTree | undefined {
   const seen = new Set<string>();
@@ -63,15 +65,36 @@ export function closedTreeOf(
       return { root: current, closed: doc.closed };
     }
     if (doc.featureRootId !== undefined) {
-      const root = projection.thread(doc.featureRootId);
-      if (root?.doc.closed !== undefined && root.doc.featureOf === current.id) {
-        return { root, closed: root.doc.closed };
-      }
+      const closed = closedDriverOf(projection, current);
+      if (closed !== undefined) return closed;
     }
     const parentId: string | null = doc.parentId;
     current = parentId === null ? undefined : projection.thread(parentId);
   }
   return undefined;
+}
+
+/**
+ * Multi-tree Grow §3.6: a driver is closed only when every tree it launched is closed. Reports the
+ * most recently closed one.
+ */
+function closedDriverOf(
+  projection: Pick<ThreadProjection, "thread" | "threads">,
+  driver: ProjectedThread,
+): ClosedTree | undefined {
+  // The first tree is open in the common case: answer without walking every thread.
+  const first = projection.thread(driver.doc.featureRootId ?? "");
+  if (first !== undefined && first.doc.deletedAt === undefined && first.doc.closed === undefined) {
+    return undefined;
+  }
+  const trees = driverTreesOf(projection, driver.id);
+  let last: ClosedTree | undefined;
+  for (const root of trees) {
+    const closed = root.doc.closed;
+    if (closed === undefined) return undefined;
+    if (last === undefined || closed.at >= last.closed.at) last = { root, closed };
+  }
+  return last;
 }
 
 /**
@@ -119,7 +142,7 @@ export function closedTreeMessage({ root }: ClosedTree): string {
 
 /** A row's `closed`: present only on rows in a closed tree. */
 export function closedViewOf(
-  projection: Pick<ThreadProjection, "thread">,
+  projection: Pick<ThreadProjection, "thread" | "threads">,
   thread: ProjectedThread,
 ): { closed?: ClosedTreeView } {
   const tree = closedTreeOf(projection, thread);
@@ -217,11 +240,26 @@ export function statusOf(projection: Pick<ThreadProjection, "status">, id: strin
  * FR-I12: for every root, its live nodes (HEAD excluded) by derived status. One pass over the
  * projection, so a list with many drivers stays O(threads) (F41).
  */
-function featureProgressByRoot(projection: ThreadProjection): Map<string, DriverProgress> {
+type FeatureIndex = {
+  readonly byRoot: Map<string, DriverProgress>;
+  /** Multi-tree Grow FR-V1: each driver's live trees, oldest first, as `driverTreesOf` lists them. */
+  readonly treesByDriver: Map<string, ProjectedThread[]>;
+};
+
+function featureIndex(projection: ThreadProjection): FeatureIndex {
   const byRoot = new Map<string, { done: number; total: number; needsYou: number }>();
+  const treesByDriver = new Map<string, ProjectedThread[]>();
   for (const thread of projection.threads()) {
-    const { rootId } = thread.doc;
-    if (thread.id === rootId || !isLive(thread)) continue;
+    const { rootId, featureOf } = thread.doc;
+    if (thread.id === rootId) {
+      if (thread.doc.kind === "head" && featureOf !== undefined && isLive(thread)) {
+        const trees = treesByDriver.get(featureOf) ?? [];
+        trees.push(thread);
+        treesByDriver.set(featureOf, trees);
+      }
+      continue;
+    }
+    if (!isLive(thread)) continue;
     let progress = byRoot.get(rootId);
     if (progress === undefined) {
       progress = { done: 0, total: 0, needsYou: 0 };
@@ -232,7 +270,10 @@ function featureProgressByRoot(projection: ThreadProjection): Map<string, Driver
     if (kind === "done") progress.done += 1;
     else if (kind === "needs_you") progress.needsYou += 1;
   }
-  return byRoot;
+  for (const trees of treesByDriver.values()) {
+    trees.sort((a, b) => a.doc.createdAt - b.doc.createdAt || a.id.localeCompare(b.id));
+  }
+  return { byRoot, treesByDriver };
 }
 
 /**
@@ -243,6 +284,8 @@ export type RowIndex = {
   readonly shortIds: ReadonlyMap<string, string>;
   /** A feature root's progress; the per-root index is built on the first call. */
   readonly progressOf: (rootId: string) => DriverProgress;
+  /** A driver's live trees, oldest first; shares the progress index's walk. */
+  readonly treesOf: (driverId: string) => readonly ProjectedThread[];
 };
 
 /**
@@ -265,12 +308,16 @@ export function featureProgress(
 }
 
 export function rowIndex(projection: ThreadProjection): RowIndex {
-  let byRoot: Map<string, DriverProgress> | undefined;
+  let built: FeatureIndex | undefined;
   return {
     shortIds: liveShortIds(projection),
     progressOf: (rootId) => {
-      byRoot ??= featureProgressByRoot(projection);
-      return { ...(byRoot.get(rootId) ?? { done: 0, total: 0, needsYou: 0 }) };
+      built ??= featureIndex(projection);
+      return { ...(built.byRoot.get(rootId) ?? { done: 0, total: 0, needsYou: 0 }) };
+    },
+    treesOf: (driverId) => {
+      built ??= featureIndex(projection);
+      return built.treesByDriver.get(driverId) ?? [];
     },
   };
 }
@@ -284,8 +331,17 @@ function driverView(
   if (!isDriver(projection, thread.id)) return undefined;
   const { featureRootId, waves = 0, autoWake = true } = thread.doc;
   const root = featureRootId === undefined ? undefined : projection.thread(featureRootId);
+  const trees = index
+    .treesOf(thread.id)
+    .map((tree) => driverTree(projection, tree, index.progressOf(tree.id)));
+  const listed = trees.length === 0 ? {} : { trees };
   if (root === undefined || !isLive(root)) {
-    return { ...(featureRootId === undefined ? {} : { featureRootId }), waves, autoWake };
+    return {
+      ...(featureRootId === undefined ? {} : { featureRootId }),
+      waves,
+      autoWake,
+      ...listed,
+    };
   }
   const progress = index.progressOf(root.id);
   const status = isHeadLed(root.doc) ? featureStatus(projection, root, progress) : undefined;
@@ -295,7 +351,29 @@ function driverView(
     autoWake,
     progress,
     ...(status === undefined ? {} : { featureStatus: status }),
+    ...listed,
   };
+}
+
+/** Multi-tree Grow FR-V1: one of a driver's trees, with its wait state. */
+function driverTree(
+  projection: ThreadProjection,
+  root: ProjectedThread,
+  progress: DriverProgress,
+): DriverTree {
+  const ids = root.doc.waitsOn ?? [];
+  const waitsOn = ids.map((rootId) => ({
+    rootId,
+    title: projection.thread(rootId)?.doc.title ?? rootId,
+  }));
+  const blockers = ids.length === 0 ? undefined : blockersOf(projection, ids).kind;
+  const status: FeatureStatus =
+    blockers === "blocked"
+      ? "blocked"
+      : blockers === "pending"
+        ? "waiting"
+        : featureStatus(projection, root, progress);
+  return { rootId: root.id, title: root.doc.title, status, progress, waitsOn };
 }
 
 /** Thread-structure FR-D1: a HEAD-led feature's state for its Improve list item. */

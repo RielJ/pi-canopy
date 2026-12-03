@@ -37,7 +37,7 @@ export function openDependencies(projection: ThreadProjection, thread: Projected
 
 /** Why nothing may run in `thread` (it is in a closed tree), or null. */
 export function closedBlocker(
-  projection: Pick<ThreadProjection, "thread">,
+  projection: Pick<ThreadProjection, "thread" | "threads">,
   thread: ProjectedThread,
 ): { readonly kind: "conflict"; readonly message: string } | null {
   const closed = closedTreeOf(projection, thread);

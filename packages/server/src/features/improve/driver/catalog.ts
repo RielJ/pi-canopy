@@ -83,7 +83,7 @@ export function checkDriverPlan({
 }: {
   branches: readonly PlanBranch[];
   catalog: DriverCatalog;
-  /** Live thread ids of the driver's feature root; empty before its first Launch. */
+  /** Thread ids a plan may name. A driver's plan launches its own new tree, so it names none. */
   featureThreads: ReadonlySet<string>;
 }): string | null {
   const skills = new Set(catalog.skills.map((skill) => skill.name));
@@ -100,13 +100,13 @@ export function checkDriverPlan({
     }
     const parent = branch.parent;
     if (parent?.kind === "thread" && !featureThreads.has(parent.threadId)) {
-      return `${at}: parent "${parent.threadId}" is not a live thread of this feature`;
+      return `${at}: parent "${parent.threadId}" is a thread id. A plan launches its own tree: name a key from this plan, and use after: [<plan id>] to wait for another tree`;
     }
     const dep = branch.dependsOn.find(
       (d) => d.kind === "thread" && !featureThreads.has(d.threadId),
     );
     if (dep?.kind === "thread") {
-      return `${at}: dependency "${dep.threadId}" is not a live thread of this feature`;
+      return `${at}: dependency "${dep.threadId}" is a thread id. A plan launches its own tree: name a key from this plan, and use after: [<plan id>] to wait for another tree`;
     }
   }
   return null;

@@ -13,6 +13,7 @@ import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-sna
 import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
+import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
 import { createDriverTools, type DriverToolOptions } from "./driver-tools";
@@ -36,9 +37,11 @@ const DISCUSSION_LINES = [
   "with what you know and say what you have not checked.",
   "Use ask_user only to choose between concrete options, after giving your reasoning in prose.",
   "Ask open questions in prose.",
-  "When a request holds separate features that would each ship and be reviewed on their own,",
-  "call split_request; the user approves the split on a card. You keep the first part, and each",
-  "other part gets its own driver and tree. Steps of one feature are nodes in one plan, not a split.",
+  "One tree per feature: when a request holds separate features that would each ship and be",
+  "reviewed on their own, propose each as its own plan, and each launches as its own tree. Steps",
+  "of one feature are nodes in one plan, not separate plans. Call split_request only when the user",
+  "wants the features discussed in separate conversations; you keep the first part, and each other",
+  "part gets its own driver.",
 ];
 
 /** Drafting, launching and completing the feature: only until its HEAD leads it (FR-P2). */
@@ -69,12 +72,19 @@ const PLANNING_LINES = [
   "  Pasting spends your output budget and has cut whole plans off.",
   "- A node's parent answers its questions. Scope and acceptance-bar changes, credentials, and",
   "  actions outside the repository go to the user.",
+  "When a plan needs another plan's work merged first, pass after: [<that plan's id>]. Its tree",
+  "launches with the others but starts only once those trees merge, from the new base. Use after",
+  "only between trees; inside a tree, nesting and dependsOn order the nodes.",
   "Never launch without approval: after proposing, end your turn. Call launch_plan only after a",
   "clear yes; a reply that asks for changes or says no is not one, so revise and propose again.",
-  "On a plan's first launch, pass launch_plan a brief: the handoff doc. It is all the feature's",
+  "One yes can cover several cards: propose them all, then ask for one yes and name the cards it",
+  "covers. After the yes, launch each card it named.",
+  "On a plan's first launch, pass launch_plan a brief: the handoff doc. It is all the tree's",
   "HEAD learns from this discussion, so write it from what you and the user decided.",
-  "When every part has shipped, call propose_complete.",
 ];
+
+/** Only before any tree is HEAD-led: after that each HEAD marks its own tree done (FR-L4). */
+const COMPLETE_LINE = "When every part has shipped, call propose_complete.";
 
 const FILING_LINES = [
   "When you find a bug, or a question outside this feature, search_tasks first; if nothing",
@@ -82,26 +92,35 @@ const FILING_LINES = [
 ];
 
 /**
- * Tree-roles FR-P2: once the HEAD leads, `launch_plan` and `propose_complete` refuse for this
- * feature (`HEAD_LEADS_FEATURE`, `HEAD_MARKS_DONE`), so the text stops asking for them.
+ * Tree-roles FR-P2 with multi-tree Grow: a HEAD leads each launched tree, so changes inside a tree
+ * go through its HEAD, and `propose_complete` refuses (`HEAD_MARKS_DONE`). New work is a new tree.
  */
-function ledLines(headId: string): string[] {
+function ledLines(headIds: readonly string[]): string[] {
+  const heads = headIds.map((id) => `thread:${id}`).join(", ");
+  const [first] = headIds;
+  const lead =
+    headIds.length === 1 && first !== undefined
+      ? `Your plan launched. Its HEAD (thread:${first}) leads it now`
+      : `Your plans launched. Their HEADs (${heads}) lead them now`;
   return [
-    `Your plan launched. Its HEAD (thread:${headId}) leads it now: the work in the tree, its ` +
-      "edits, its checks and marking it done go through the HEAD. Answer the user's questions " +
-      "about the feature and watch its progress; point the user to the HEAD for changes. Work " +
-      "outside this feature needs a new driver.",
+    `${lead}: the work in a tree, its edits, its checks and marking it done go through its ` +
+      "HEAD. Answer the user's questions and watch progress; point the user to the HEAD for " +
+      "changes inside its tree.",
+    "A HEAD reports to you with send and asks you with ask: answer its ask with reply({ askId, " +
+      "answer }). To reach a HEAD, send({ to: <its id or tree title>, text }); a send to a Done " +
+      "HEAD that has not merged reopens its tree. A merged tree takes no messages: follow-up work " +
+      "is a new plan, with after: [<its plan id>] when it builds on that tree.",
   ];
 }
 
 /**
- * Pure: the driver section text (FR-I3). `headId`: the HEAD that leads the driver's launched
- * feature. The user may launch the plan card from the UI, and the driver's own transcript then
- * still ends at "waiting for your yes".
+ * Pure: the driver section text (FR-I3). `headIds`: the HEADs that lead the driver's launched
+ * trees, oldest first. The user may launch the plan card from the UI, and the driver's own
+ * transcript then still ends at "waiting for your yes".
  */
 export function renderDriverSection(
   catalog: DriverCatalog,
-  { headId }: { readonly headId?: string } = {},
+  { headIds = [] }: { readonly headIds?: readonly string[] } = {},
 ): string {
   const skills =
     catalog.skills.length === 0
@@ -113,20 +132,13 @@ export function renderDriverSection(
       : catalog.extensions.map(({ id, description }) =>
           description === undefined ? `- ${id}` : `- ${id}: ${description}`,
         );
-  // The skill and extension lists are for drafting a plan, which ends once the HEAD leads.
-  if (headId !== undefined) {
-    return [
-      "<feature_driver>",
-      ...DISCUSSION_LINES,
-      ...ledLines(headId),
-      ...FILING_LINES,
-      "</feature_driver>",
-    ].join("\n");
-  }
+  // Multi-tree Grow FR-T2: a driver drafts new trees after a launch, so the lists stay.
+  const led = headIds.length > 0;
   return [
     "<feature_driver>",
     ...DISCUSSION_LINES,
     ...PLANNING_LINES,
+    ...(led ? ledLines(headIds) : [COMPLETE_LINE]),
     ...FILING_LINES,
     "",
     "Skills enabled for this project:",
@@ -139,6 +151,8 @@ export function renderDriverSection(
 }
 
 type DriverProjection = Pick<ThreadProjection, "ready" | "thread" | "threads">;
+
+const NO_THREADS: ReadonlySet<string> = new Set();
 
 export type DriverOptions = {
   readonly projection: () => DriverProjection;
@@ -160,16 +174,12 @@ export function createDriverProposeCheck({ projection, catalog }: DriverOptions)
     await built.ready();
     const projectId = driverProject(built, callerId);
     if (projectId === undefined) return null;
-    const featureRootId = built.thread(callerId)?.doc.featureRootId;
-    const featureThreads = new Set(
-      featureRootId === undefined
-        ? []
-        : built
-            .threads()
-            .filter((t) => t.doc.rootId === featureRootId && t.doc.deletedAt === undefined)
-            .map((t) => t.id),
-    );
-    return checkDriverPlan({ branches, catalog: await catalog(projectId), featureThreads });
+    // Multi-tree Grow §3.6: each plan launches its own new tree, so no thread id can be in it.
+    return checkDriverPlan({
+      branches,
+      catalog: await catalog(projectId),
+      featureThreads: NO_THREADS,
+    });
   };
 }
 
@@ -192,10 +202,10 @@ export function createDriverExtension({
     await built.ready();
     const projectId = driverProject(built, threadId);
     if (projectId === undefined) return undefined;
-    const rootId = built.thread(threadId)?.doc.featureRootId;
-    const root = rootId === undefined ? undefined : built.thread(rootId);
-    const headLed = root !== undefined && root.doc.deletedAt === undefined && isHeadLed(root.doc);
-    return renderDriverSection(await catalog(projectId), headLed ? { headId: root.id } : {});
+    const headIds = driverTreesOf(built, threadId)
+      .filter((root) => isHeadLed(root.doc))
+      .map((root) => root.id);
+    return renderDriverSection(await catalog(projectId), { headIds });
   }
   const extension = defineExtension({
     name: DRIVER_EXTENSION,

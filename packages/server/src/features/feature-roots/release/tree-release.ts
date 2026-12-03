@@ -18,6 +18,7 @@ import type { Harness } from "@earendil-works/pi-durable";
 import type { TreeMilestoneEvent } from "@pi-canopy/shared/threads/transcript-entries";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { Logger } from "pino";
+import { blockersOf } from "@/features/feature-roots/driver-trees";
 import { featureBaseOf } from "@/features/feature-roots/feature-base";
 import {
   defaultGit,
@@ -124,30 +125,6 @@ export async function moveBranchToBase({
     return "moved";
   });
   return moved === "moved" ? { kind: "moved" } : { kind: "failed", message: moved.message };
-}
-
-type Blockers =
-  | { readonly kind: "merged" }
-  | { readonly kind: "pending" }
-  | { readonly kind: "blocked"; readonly gone: { rootId: string; title: string }[] };
-
-function blockersOf(
-  projection: Pick<ReleaseProjection, "thread">,
-  waitsOn: readonly string[],
-): Blockers {
-  const gone: { rootId: string; title: string }[] = [];
-  let pending = false;
-  for (const rootId of waitsOn) {
-    const doc = projection.thread(rootId)?.doc;
-    if (doc?.mergeState === "merged") continue;
-    if (doc === undefined || doc.deletedAt !== undefined || doc.closed !== undefined) {
-      gone.push({ rootId, title: doc?.title ?? rootId });
-    } else {
-      pending = true;
-    }
-  }
-  if (gone.length > 0) return { kind: "blocked", gone };
-  return pending ? { kind: "pending" } : { kind: "merged" };
 }
 
 function isWaiting(doc: ThreadDoc): boolean {

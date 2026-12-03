@@ -2,7 +2,7 @@
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { describe, expect, it } from "vitest";
 import { fakeProjection, fakeThread } from "./testing";
-import { chatListItem, listThreads } from "./views";
+import { chatListItem, closedTreeOf, listThreads } from "./views";
 
 const global = () => defaultRunSettingsView();
 
@@ -152,5 +152,69 @@ describe("a HEAD-led feature's status on its driver row (thread-structure FR-D1)
 
   it("is absent for a driver-led feature", () => {
     expect(statusOf({})).toBeUndefined();
+  });
+});
+
+describe("a driver with several trees (multi-tree Grow FR-V1, §3.6)", () => {
+  const improve = fakeThread("1", {
+    kind: "head",
+    rootId: "1",
+    parentId: null,
+    system: "improve",
+    projectId: "p",
+  });
+  const driver = fakeThread("2", {
+    kind: "side_quest",
+    rootId: "1",
+    parentId: "1",
+    featureRootId: "10",
+  });
+  const closed = (at: number) => ({
+    outcome: "abandoned" as const,
+    reason: null,
+    at,
+    requestId: `r${at}`,
+    prior: { rootArchived: false, driver: null, tasks: [], autoStart: [] },
+  });
+  const tree = (id: string, createdAt: number, extra: Parameters<typeof fakeThread>[1] = {}) =>
+    fakeThread(id, {
+      kind: "head",
+      rootId: id,
+      parentId: null,
+      featureOf: "2",
+      lead: "head",
+      createdAt,
+      ...extra,
+    });
+
+  function driverRow(trees: ReturnType<typeof fakeThread>[]) {
+    const rows = listThreads(fakeProjection([improve, driver, ...trees]), {}, global);
+    return rows.find((row) => row.id === "2")?.driver;
+  }
+
+  it("lists every live tree oldest first, with waiting and blocked trees named", () => {
+    const row = driverRow([
+      tree("30", 3, { waitsOn: ["10"] }),
+      tree("10", 1),
+      tree("20", 2, { waitsOn: ["40"] }),
+      tree("40", 0, { featureOf: "9", closed: closed(5) }),
+      tree("50", 4, { deletedAt: 1 }),
+    ]);
+    const ids = (refs: readonly { rootId: string }[]) => refs.map((ref) => ref.rootId);
+    expect(row?.trees?.map((t) => [t.rootId, t.status, ids(t.waitsOn)])).toEqual([
+      ["10", "running", []],
+      ["20", "blocked", ["40"]],
+      ["30", "waiting", ["10"]],
+    ]);
+  });
+
+  it("is closed only once every tree it launched is closed", () => {
+    const first = tree("10", 1, { closed: closed(5) });
+    const second = tree("20", 2);
+    const openSecond = fakeProjection([improve, driver, first, second]);
+    expect(closedTreeOf(openSecond, driver)).toBeUndefined();
+
+    const both = fakeProjection([improve, driver, first, tree("20", 2, { closed: closed(7) })]);
+    expect(closedTreeOf(both, driver)?.root.id).toBe("20");
   });
 });

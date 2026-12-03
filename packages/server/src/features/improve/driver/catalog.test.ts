@@ -46,11 +46,11 @@ describe("checkDriverPlan (FR-I4)", () => {
   it("rejects a parent or dependency outside the feature root", () => {
     const parent = node({ parent: { kind: "thread", threadId: "t-9" } });
     expect(checkDriverPlan({ branches: [parent], catalog, featureThreads })).toBe(
-      '"API": parent "t-9" is not a live thread of this feature',
+      '"API": parent "t-9" is a thread id. A plan launches its own tree: name a key from this plan, and use after: [<plan id>] to wait for another tree',
     );
     const dep = node({ dependsOn: [{ kind: "thread", threadId: "t-9" }] });
     expect(checkDriverPlan({ branches: [dep], catalog, featureThreads })).toBe(
-      '"API": dependency "t-9" is not a live thread of this feature',
+      '"API": dependency "t-9" is a thread id. A plan launches its own tree: name a key from this plan, and use after: [<plan id>] to wait for another tree',
     );
   });
 });
@@ -106,13 +106,22 @@ describe("driverCatalog", () => {
 
   it("tells a driver whose feature a HEAD leads that the HEAD has it now, launched from anywhere", () => {
     expect(renderDriverSection({ skills: [], extensions: [] })).not.toContain("leads it now");
-    const section = renderDriverSection({ skills: [], extensions: [] }, { headId: "1874" });
+    const section = renderDriverSection({ skills: [], extensions: [] }, { headIds: ["1874"] });
     expect(section).toContain("Your plan launched. Its HEAD (thread:1874) leads it now");
-    // Tree-roles FR-P2: both tools refuse once the HEAD leads, so the text no longer asks for them.
-    expect(section).toContain("watch its progress");
-    expect(section).not.toContain("launch_plan");
+    // FR-L4: the HEAD marks its tree done, so propose_complete refuses and the text drops it.
     expect(section).not.toContain("propose_complete");
-    expect(section).not.toContain("propose_threads");
+    // Multi-tree Grow FR-T2: new work is a new tree, so drafting stays.
+    expect(section).toContain("propose_threads");
+    expect(section).toContain("reply({ askId, answer })");
+  });
+
+  it("tells the driver one tree per feature, after between trees, and one yes for several cards", () => {
+    const section = renderDriverSection({ skills: [], extensions: [] });
+    expect(section).toContain("One tree per feature");
+    expect(section).toContain("pass after: [<that plan's id>]");
+    expect(section).toContain("One yes can cover several cards");
+    const two = renderDriverSection({ skills: [], extensions: [] }, { headIds: ["3", "5"] });
+    expect(two).toContain("Their HEADs (thread:3, thread:5) lead them now");
   });
 
   it("tells the driver to file the bugs and questions it finds as tasks (tracker FR-I3)", () => {
