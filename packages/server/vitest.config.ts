@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { scopeGuard } from "../../scripts/vitest-scope-guard";
 
@@ -6,6 +7,8 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     name: "server",
+    // No test reaches the network or a model (scripts/vitest-offline-guard.ts).
+    setupFiles: [fileURLToPath(new URL("../../scripts/vitest-offline-guard.ts", import.meta.url))],
     environment: "node",
     include: ["src/**/*.test.ts"],
   },

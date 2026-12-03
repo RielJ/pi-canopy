@@ -119,7 +119,8 @@ export default defineConfig({
     name: "web",
     include: ["src/**/*.test.{ts,tsx}"],
     environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
+    // The offline guard first: no test reaches the network or a model.
+    setupFiles: ["../../scripts/vitest-offline-guard.ts", "./src/test/setup.ts"],
     // Above the 5 s Testing Library wait (src/test/setup.ts), so a slow wait fails as a wait.
     testTimeout: 15_000,
   },

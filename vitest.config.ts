@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
 import webConfig from "./packages/web/vite.config.ts";
 import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
@@ -10,6 +11,9 @@ import { scopeGuard } from "./scripts/vitest-scope-guard.ts";
 export const BENCH_FILES = "**/*.bench.test.{ts,tsx}";
 
 const EXCLUDE = [...configDefaults.exclude, BENCH_FILES];
+
+/** Every project loads it first: no test reaches the network or a model (PI_CANOPY_LIVE=1 opts out). */
+const OFFLINE_GUARD = fileURLToPath(new URL("./scripts/vitest-offline-guard.ts", import.meta.url));
 
 /*
  * Speed (measured in .pi/bench/vitest-ledger.tsv; full suite 61–81 s, 460–527 s CPU before,
@@ -57,7 +61,7 @@ export default defineConfig({
         name: "web-unit",
         include: ["src/**/*.test.ts"],
         environment: "node",
-        setupFiles: [],
+        setupFiles: [OFFLINE_GUARD],
         ...NODE_ONLY,
       }),
       webProject({
@@ -65,13 +69,14 @@ export default defineConfig({
         include: ["src/**/*.test.tsx"],
         ...WORKERS,
         pool: "vmThreads",
-        setupFiles: ["./src/test/vm-globals.ts", "./src/test/setup.ts"],
+        setupFiles: [OFFLINE_GUARD, "./src/test/vm-globals.ts", "./src/test/setup.ts"],
       }),
       {
         plugins: [scopeGuard()],
         test: {
           name: "scripts",
           include: ["scripts/**/*.test.ts"],
+          setupFiles: [OFFLINE_GUARD],
           environment: "node",
           ...NODE_ONLY,
         },
