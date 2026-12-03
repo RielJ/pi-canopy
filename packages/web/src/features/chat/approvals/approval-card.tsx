@@ -8,29 +8,49 @@ import {
   type PendingApproval,
 } from "@pi-canopy/shared/threads/approval";
 import { SPLIT_REQUEST_TOOL_NAME, splitDetailParts } from "@pi-canopy/shared/threads/agent-tools";
-import { useMutation } from "@tanstack/react-query";
+import { projectsKey } from "@/features/settings/queries";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { GitForkIcon, ShieldAlertIcon } from "lucide-react";
 import { useId } from "react";
 
-/** One button's answer: deny, approve once, or approve with a tree-wide grant. */
-type Decision = { approve: false } | { approve: true; grant?: ApprovalGrant };
+/**
+ * One button's answer: deny, approve once, approve with a tree-wide grant, or approve and save the
+ * `run` command to the project's allowlist.
+ */
+type Decision =
+  | { approve: false }
+  | { approve: true; grant?: ApprovalGrant }
+  | { approve: true; allowAlways: true };
 
 /**
  * POST /threads/:id/approvals. The server answers 202 and the graph drops the card once the call
  * resumes; until then the card keeps its buttons disabled.
  */
 function useDecideApproval(threadId: string, taskId: number) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["decideApproval", threadId, taskId],
     mutationFn: (decision: Decision) =>
       apiRequest("decideApproval", { params: { id: threadId }, body: { taskId, ...decision } }),
+    // A saved command shows in the project's settings, whichever project the thread is in.
+    onSuccess: (_, decision) =>
+      "allowAlways" in decision
+        ? queryClient.invalidateQueries({
+            predicate: (query) =>
+              query.queryKey[0] === projectsKey[0] && query.queryKey[2] === "settings",
+          })
+        : undefined,
   });
 }
 
 /** Which button sent `decision`. */
 function buttonOf(decision: Decision): string {
-  return decision.approve ? (decision.grant ?? "approve") : "deny";
+  if (!decision.approve) return "deny";
+  if ("allowAlways" in decision) return "always";
+  return decision.grant ?? "approve";
 }
+
+const ALWAYS: Decision = { approve: true, allowAlways: true };
 
 /** The grant buttons, after Approve. Each also approves the tree's other calls of the tool. */
 const GRANTS: readonly { grant: ApprovalGrant; label: string; title: string }[] = [
@@ -93,7 +113,8 @@ function splitPartsOf(approval: PendingApproval): SplitParts | undefined {
 /**
  * One tool call waiting for the user's approval: why it waits, what it would run or write, and
  * Approve or Deny. For `write`, `edit`, `bash` and `run`, two more buttons approve every call of
- * that tool in the tree, for 15 minutes or until the tree is done. A denied call tells the agent
+ * that tool in the tree, for 15 minutes or until the tree is done. A `run` call also offers
+ * Always allow, which saves its command to the project's allowlist. A denied call tells the agent
  * to go another way. A `split_request` call shows its parts instead, with Split and Keep as one.
  */
 export function ApprovalCard({
@@ -149,6 +170,20 @@ export function ApprovalCard({
               </Button>
             ))
           : null}
+        {approval.argv === undefined ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            title={`Approve, and run "${approval.argv.join(" ")}" in this project without asking from now on. Remove it in Settings.`}
+            className="h-9 pointer-coarse:h-11"
+            onClick={() => decide.mutate(ALWAYS)}
+          >
+            {sending(ALWAYS) ? <Spinner data-icon="inline-start" /> : null}
+            Always allow
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"

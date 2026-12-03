@@ -74,6 +74,30 @@ describe("a tool call waiting for approval", () => {
     );
   });
 
+  it("Always allow on a run call posts allowAlways; a call without argv has no such button", async () => {
+    const run: PendingApproval = {
+      taskId: 8,
+      callId: "c8",
+      tool: "run",
+      reason: '"pnpm" is not on the allowlist.',
+      detail: "pnpm --filter frontend test:unit",
+      argv: ["pnpm", "--filter", "frontend", "test:unit"],
+    };
+    const app = open([run, { ...run, taskId: 9, callId: "c9", argv: undefined }]);
+    const cards = await screen.findAllByRole("region", { name: /Allow run\?/ });
+    expect(cards).toHaveLength(2);
+    const [first, second] = cards.map((each) => within(each));
+    expect(second?.queryByRole("button", { name: "Always allow" })).not.toBeInTheDocument();
+    const always = first?.getByRole("button", { name: "Always allow" });
+    if (always === undefined) throw new Error("no Always allow button");
+    await userEvent.click(always);
+    await waitFor(() =>
+      expect(app.mock.state.approvalCalls).toEqual([
+        expect.objectContaining({ threadId: THREAD, taskId: 8, approve: true, allowAlways: true }),
+      ]),
+    );
+  });
+
   it("offers no grant for a one-off tool such as merge_feature", async () => {
     open([{ ...PUSH, tool: "merge_feature" }]);
     const pending = within(await screen.findByRole("region", { name: /Allow merge_feature\?/ }));
