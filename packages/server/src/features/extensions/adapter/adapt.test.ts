@@ -240,6 +240,27 @@ describe("adaptExtension", () => {
     ]);
   });
 
+  it("fires before_agent_start with each run's prompt before the model calls a tool (prompt.js)", async () => {
+    const s = await setup(["prompt.js"]);
+    const conversation = await start(s);
+    s.provider.enqueue(
+      callTools(toolCall("fixture_prompts", {}, "p-1")),
+      answer("one"),
+      callTools(toolCall("fixture_prompts", {}, "p-2")),
+      answer("two"),
+    );
+    await run(conversation, "first");
+    await run(conversation, "remember this: tabs");
+
+    // The memory extension reads the latest prompt as lastUserText when the model calls
+    // memory_write, so the last prompt each call sees must be its run's.
+    const [one, two] = (await toolResults(conversation)).map(
+      (result) => JSON.parse(text(result)) as string[],
+    );
+    expect(one?.at(-1)).toBe("first");
+    expect(two?.at(-1)).toBe("remember this: tabs");
+  });
+
   it("lists its tools' prompt guidelines in its section, once each, like pi's rules", async () => {
     const s = await setup(["guidelines.js"]);
     const conversation = await start(s);

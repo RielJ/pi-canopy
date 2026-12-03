@@ -6,7 +6,7 @@
  * | pi                   | pi-durable                                                   |
  * | -------------------- | ------------------------------------------------------------ |
  * | `registerTool`       | a tool (`replay: "unsafe"`)                                  |
- * | `before_agent_start` | a prompt section, rendered once per run                      |
+ * | `before_agent_start` | a prompt section, rendered once per run; fired again with the run's prompt at its first request |
  * | `context`            | `GenerationTask.beforeRequest`                               |
  * | `tool_call`          | `ToolTask.beforeTool` (`{ block }`, or changed `arguments`)  |
  * | `tool_result`        | `ToolTask.afterTool`                                         |
@@ -246,10 +246,13 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   const ownTools = new Set(pi.tools.keys());
   const disabledIn = new Set<ConversationId>();
   const sectionCache = new Map<ConversationId, string | undefined>();
+  /** Conversations whose current run already fired `before_agent_start` with its prompt. */
+  const promptedRuns = new Set<ConversationId>();
 
   function endRun(conversationId: ConversationId): void {
     disabledIn.delete(conversationId);
     sectionCache.delete(conversationId);
+    promptedRuns.delete(conversationId);
   }
   const handlersOf = (event: string): readonly Handler[] => pi.handlers.get(event) ?? [];
 
@@ -369,7 +372,34 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
     return replaced ? result : undefined;
   }
 
+  /**
+   * pi fires `before_agent_start` with the user's prompt before each run, and extensions keep it:
+   * the memory extension confirms "remember this" against it. The section renders without the
+   * prompt, so its text stays the same from run to run; this second firing at the run's first
+   * request gives the handlers the prompt, and its results are dropped. Durable renders sections
+   * before that request's `beforeRequest`, so the prompt is the last one the handlers see
+   * (adapt.test.ts, prompt.js).
+   */
+  async function promptRun(messages: readonly Message[], conversationId: ConversationId) {
+    if (promptedRuns.has(conversationId)) return;
+    promptedRuns.add(conversationId);
+    const last = messages.findLast((message) => message.role === "user");
+    const content = last?.role === "user" ? last.content : "";
+    const prompt =
+      typeof content === "string"
+        ? content
+        : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    const event = agentStartEvent(prompt);
+    for (const handler of handlersOf("before_agent_start")) {
+      if (disabledIn.has(conversationId)) return;
+      const outcome = await invoke({ handler, event, conversationId });
+      if (!outcome.ok) return;
+    }
+  }
+
   async function beforeRequest(messages: readonly Message[], conversationId: ConversationId) {
+    if (handlersOf("before_agent_start").length > 0) await promptRun(messages, conversationId);
+    if (handlersOf("context").length === 0) return undefined;
     if (disabledIn.has(conversationId)) return undefined;
     const event: ContextEvent = { type: "context", messages: structuredClone([...messages]) };
     let changed = false;
@@ -516,15 +546,11 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
   const guidelinesText =
     guidelines.length === 0 ? undefined : guidelines.map((rule) => `- ${rule}`).join("\n");
 
-  async function renderSection(conversationId: ConversationId): Promise<string | undefined> {
-    if (disabledIn.has(conversationId)) return undefined;
-    if (sectionCache.has(conversationId)) return sectionCache.get(conversationId);
-    if (handlersOf("before_agent_start").length === 0) return guidelinesText;
-    const event = {
+  function agentStartEvent(prompt: string): BeforeAgentStartUserEvent {
+    return {
       type: "before_agent_start",
       messageType: "user",
-      // A section renders before the request, without the user's prompt; pi sends it here.
-      prompt: "",
+      prompt,
       systemPrompt: "",
       systemPromptOptions: {
         cwd,
@@ -538,7 +564,16 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
         contextFiles: [],
         skills: [],
       },
-    } satisfies BeforeAgentStartUserEvent;
+    };
+  }
+
+  async function renderSection(conversationId: ConversationId): Promise<string | undefined> {
+    if (disabledIn.has(conversationId)) return undefined;
+    if (sectionCache.has(conversationId)) return sectionCache.get(conversationId);
+    if (handlersOf("before_agent_start").length === 0) return guidelinesText;
+    // Without the user's prompt, so the section's text does not change with it; `promptRun`
+    // passes the prompt.
+    const event = agentStartEvent("");
     const parts: string[] = guidelinesText === undefined ? [] : [guidelinesText];
     for (const handler of handlersOf("before_agent_start")) {
       const outcome = await invoke({ handler, event, conversationId });
@@ -612,7 +647,7 @@ export function adaptExtension(input: AdaptExtensionInput): AdaptedExtension {
       afterTool: (call, result, api) => afterTool(call, result, api.conversationId),
     }),
     hook(GenerationTask, {
-      ...(handlersOf("context").length === 0
+      ...(handlersOf("context").length === 0 && handlersOf("before_agent_start").length === 0
         ? {}
         : { beforeRequest: (request, api) => beforeRequest(request.messages, api.conversationId) }),
       ...(handlersOf("before_provider_request").length === 0
