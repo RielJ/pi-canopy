@@ -52,5 +52,7 @@ export async function createTempRepo(dir: string): Promise<TempRepo> {
 }
 
 export async function removeDir(dir: string): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
+  // A git process the closed server started can still write a file as rm walks the tree, which
+  // fails with ENOTEMPTY; Node's rm retries that itself.
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
