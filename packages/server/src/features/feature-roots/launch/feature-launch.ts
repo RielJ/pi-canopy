@@ -1,11 +1,11 @@
 /**
  * Feature roots from a driver's Launch (loop factory FR-I6, FR-I7, FR-E8).
  *
- * The first Launch of a driver (a thread in its project's Improve root) creates the feature root:
- * branch `canopy/feat-<slug>` from the project's base branch, then one commit that writes the HEAD
- * row (`featureOf`, `featureBranch`, base = the feature branch), the brief as the HEAD's first
- * entry, the `RootRequests` record `feature-root:<planId>`, and `featureRootId` on the driver. A
- * retry finds the record (or the driver's `featureRootId`) and creates nothing.
+ * The first Launch of each driver plan (multi-tree Grow FR-T1) creates a feature root: branch
+ * `canopy/feat-<slug>` from the project's base branch, then one commit that writes the HEAD row
+ * (`featureOf`, `featureBranch`, base = the feature branch), the brief as the HEAD's first entry,
+ * the `RootRequests` record `feature-root:<planId>`, and `featureRootId` on the driver when it is
+ * the driver's first tree. A retry finds the record and creates nothing.
  *
  * The brief: `launch` takes it from its caller when given, else from `FeatureBriefWriter`. The
  * default writer builds it from the driver's title, its summary when it has one, and the plan. A
@@ -88,7 +88,7 @@ export type FeatureLauncher = {
   treeOf(
     threadId: string,
   ): { readonly rootId: string; readonly projectId: string | undefined } | undefined;
-  /** The driver's feature root, created on the first call (FR-I6 steps 1–3, 5). */
+  /** The plan's feature root, created on the first call for that plan (FR-I6 steps 1–3, 5). */
   ensureRoot(input: {
     driverId: string;
     plan: Plan;
@@ -215,8 +215,9 @@ export function createFeatureLauncher({
             kind: FEATURE_BRIEF_ENTRY,
             model: [{ role: "user", content: brief.text, timestamp: at }],
           });
+          // Multi-tree Grow FR-T2: `featureRootId` keeps naming the first tree.
           const driverRow = await tx.doc(ThreadDocs, driver.id, driver.doc);
-          driverRow.featureRootId = rootId;
+          driverRow.featureRootId ??= rootId;
         },
       },
       context,
@@ -246,9 +247,7 @@ export function createFeatureLauncher({
             message: "Only a driver in an Improve root has a feature root",
           };
         }
-        if (driver.doc.featureRootId !== undefined) {
-          return { kind: "ok", rootId: driver.doc.featureRootId };
-        }
+        // Multi-tree Grow FR-T1: each plan has its own tree, so the record is the retry check.
         const earlier = await harness.snapshot(
           RootRequests,
           featureRootRequestId(plan.id),

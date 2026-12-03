@@ -147,11 +147,13 @@ export function createPlanService({
   promote?: RootPromoter | undefined;
   now?: () => number;
 }): PlanService {
-  /** The root a plan's thread references point into: a driver's feature root, else the plan's. */
+  /**
+   * The root a plan's thread references point into: the plan's own root. A driver plan always
+   * launches a new tree (multi-tree Grow FR-T1), so none of its thread references can be live:
+   * undefined. It names other plans' trees only through `after`.
+   */
   function targetRootId(plan: Plan): string | undefined {
-    if (features?.improveRootOf(plan.threadId) !== undefined) {
-      return projection.thread(plan.threadId)?.doc.featureRootId;
-    }
+    if (features?.improveRootOf(plan.threadId) !== undefined) return undefined;
     return projection.thread(plan.threadId)?.doc.rootId;
   }
 
@@ -186,7 +188,7 @@ export function createPlanService({
     });
   }
 
-  /** Where a driver plan's nodes go: its feature root, created on the first Launch. */
+  /** Where a driver plan's nodes go: the plan's own feature root, created on its first Launch. */
   type FeatureTarget = {
     readonly launcher: FeatureLauncher;
     readonly rootId: string;
@@ -215,9 +217,8 @@ export function createPlanService({
     }
     const improve = features.improveRootOf(plan.threadId);
     if (improve === undefined) return undefined;
-    // Before the root exists, no thread reference can point into it: check them first.
-    const known = projection.thread(plan.threadId)?.doc.featureRootId;
-    const problem = threadDependencyProblem(known, plan.branches);
+    // The plan's root is new, so no thread reference can point into it: check them first.
+    const problem = threadDependencyProblem(undefined, plan.branches);
     if (problem !== null) return { message: problem };
     const root = await features.ensureRoot({ driverId: plan.threadId, plan, brief });
     if (root.kind === "conflict") return { message: root.message };

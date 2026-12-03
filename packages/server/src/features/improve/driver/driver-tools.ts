@@ -32,6 +32,7 @@ import {
 } from "@pi-canopy/shared/threads/agent-tools";
 import { type HandoffDoc, renderHandoff } from "@pi-canopy/shared/threads/handoff";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
+import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
@@ -44,7 +45,7 @@ import { isClearApproval } from "./approval";
 /** Request-id prefix of the build input a driver's `launch_plan` sends (tree metrics read it). */
 export const LAUNCH_PLAN_REQUEST_PREFIX = "launch_plan:";
 
-type DriverProjection = Pick<ThreadProjection, "ready" | "thread">;
+type DriverProjection = Pick<ThreadProjection, "ready" | "thread" | "threads">;
 
 /** `PlanService.launch`: the card's Launch, plus the brief the driver wrote (F3). */
 export type LaunchPlan = PlanService["launch"];
@@ -56,10 +57,6 @@ export type DriverToolOptions = {
 };
 
 export const NOT_A_DRIVER = "Only a feature driver can call this tool.";
-/** Thread-structure FR-D3: a HEAD-led feature takes no more launches from its driver. */
-export const HEAD_LEADS_FEATURE =
-  "This feature's HEAD leads it now. New work for it comes from the HEAD's plan cards; start " +
-  "a new driver for separate work.";
 /** FR-L4: the HEAD, not the driver, marks a HEAD-led feature done. */
 export const HEAD_MARKS_DONE =
   "This feature's HEAD marks it done; the user or the HEAD merges it from there.";
@@ -72,9 +69,9 @@ function handoffBrief(handoff: HandoffDoc, plan: Plan): FeatureBrief {
   };
 }
 
-/** FR-H1: a plan's first launch must carry the handoff doc. */
+/** FR-H1, multi-tree Grow FR-T3: each plan's first launch must carry the handoff doc. */
 export const NO_HANDOFF =
-  "The first launch needs brief: the handoff doc (title, goal, acceptanceBar, constraints, " +
+  "Each new tree needs brief: the handoff doc (title, goal, acceptanceBar, constraints, " +
   "decisions, escalation). Call launch_plan again with it.";
 export const NO_APPROVAL =
   "The user has not clearly approved this plan. Ask the user to approve it, end your turn, and " +
@@ -171,12 +168,13 @@ export function createDriverTools({
     return isDriver(built, threadId);
   }
 
-  /** The driver's feature root is HEAD-led (launched since thread-structure B1). */
+  /** One of the driver's trees is HEAD-led (multi-tree Grow FR-T2; launched since B1). */
   function headLed(threadId: string): boolean {
     const built = projection();
-    const rootId = built.thread(threadId)?.doc.featureRootId;
-    const root = rootId === undefined ? undefined : built.thread(rootId);
-    return root !== undefined && isHeadLed(root.doc);
+    const legacy = built.thread(threadId)?.doc.featureRootId;
+    const legacyRoot = legacy === undefined ? undefined : built.thread(legacy);
+    if (legacyRoot !== undefined && isHeadLed(legacyRoot.doc)) return true;
+    return driverTreesOf(built, threadId).some((tree) => isHeadLed(tree.doc));
   }
 
   const launchPlan = defineTool({
@@ -203,17 +201,16 @@ export function createDriverTools({
       if (plan.state !== "pending" && !ours) {
         return failed(`Plan ${plan.id} is ${plan.state}, not pending.`);
       }
-      if (!ours && headLed(threadId)) return failed(HEAD_LEADS_FEATURE);
+      // Multi-tree Grow FR-T4: a new plan is a new tree, so a HEAD-led tree does not refuse it.
       const approved = await api.commit(
         (tx) => approvedAfter(tx, api.conversationId, plan.toolCallId),
         context,
       );
       if (!approved) return failed(NO_APPROVAL);
-      // FR-H1: the first launch carries the handoff doc; a relaunch of a launched plan or a
-      // launch into the driver's existing feature root does not need it.
+      // FR-H1, FR-T3: each plan's first launch creates a tree and carries its handoff doc; a
+      // relaunch of a launched plan does not need it.
       const { brief: handoff } = args.data;
-      const firstLaunch = projection().thread(threadId)?.doc.featureRootId === undefined;
-      if (handoff === undefined && firstLaunch && !ours) return failed(NO_HANDOFF);
+      if (handoff === undefined && !ours) return failed(NO_HANDOFF);
       const outcome = await launch(
         handoff === undefined
           ? { planId: plan.id, requestId }
@@ -221,21 +218,25 @@ export function createDriverTools({
       );
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);
-      // The stored row, not the projection: the launch's commit set `featureRootId` and counted
-      // the wave (`countWave`), and the projection may not have seen it yet.
+      // The stored row, not the projection: the launch's commit counted the wave (`countWave`),
+      // and the projection may not have seen it yet.
       const seed = projection().thread(threadId)?.doc;
       if (seed === undefined) return failed(NOT_A_DRIVER);
-      const row = await api.commit(async (tx) => {
-        const doc = await tx.doc(ThreadDocs, threadId, seed);
-        return { featureRootId: doc.featureRootId, waves: doc.waves };
-      }, context);
-      if (row.featureRootId === undefined || row.waves === undefined || row.waves < 1) {
-        return failed(`Plan ${plan.id} launched, but the driver has no feature root or wave.`);
+      const waves = await api.commit(
+        async (tx) => (await tx.doc(ThreadDocs, threadId, seed)).waves,
+        context,
+      );
+      // FR-T1: this plan's own tree. `stampNode` read each node from the projection, so it has them.
+      const rootId = Object.values(outcome.plan.launched.threadIds)
+        .map((id) => projection().thread(id)?.doc.rootId)
+        .find((id) => id !== undefined);
+      if (rootId === undefined || waves === undefined || waves < 1) {
+        return failed(`Plan ${plan.id} launched, but it has no feature root or wave.`);
       }
       const details: LaunchPlanResult = {
         planId: plan.id,
-        featureRootId: row.featureRootId,
-        wave: row.waves,
+        featureRootId: rootId,
+        wave: waves,
         threadIds: outcome.plan.launched.threadIds,
       };
       return {

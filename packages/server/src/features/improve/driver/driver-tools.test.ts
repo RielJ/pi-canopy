@@ -34,7 +34,8 @@ import {
 } from "@/lib/durable/testing/scripted-provider";
 import { DRIVER_SECTION_KEY } from "./driver";
 import { completeInProcess } from "./driver-feature";
-import { HEAD_LEADS_FEATURE, HEAD_MARKS_DONE, NO_APPROVAL } from "./driver-tools";
+import { HEAD_MARKS_DONE, NO_APPROVAL, NO_HANDOFF } from "./driver-tools";
+import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import {
   bootDriverServer,
   conversationOf,
@@ -185,8 +186,8 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
     expect(plan.state).toBe("launched");
     for (const child of featureNodes(booted, started.threadId)) await idle(booted, child.id);
 
-    // Thread-structure FR-D3: the root is HEAD-led, so a second approved plan is refused. (F9's
-    // wave 2 into the same root holds only for driver-led roots from before B1.)
+    // Multi-tree Grow FR-T1, FR-T3: a second approved plan is a second tree, and it needs its own
+    // handoff doc. The first tree's HEAD-led state does not refuse it (FR-T4).
     const second = {
       threads: [{ title: "UI", brief: "Build the UI", mode: "discuss" }],
     } satisfies typeof PROPOSAL;
@@ -196,23 +197,35 @@ describe("launch_plan (FR-I5, AC-I2)", () => {
       .plans()
       .all()
       .find((p) => p.id !== plan.id)!;
-    const nodes = featureNodes(booted, started.threadId).length;
+    const firstRootId = booted.threads.projection().thread(started.threadId)!.doc.featureRootId;
     provider.enqueue(
       callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: next.id })),
-      answer("refused"),
+      answer("needs a brief"),
     );
     await send(booted, started.threadId, "m-yes-2", "ok");
-    expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toBe(HEAD_LEADS_FEATURE);
+    expect(toolResultTexts(provider.requests.at(-1)!).at(-1)).toBe(NO_HANDOFF);
+
+    const uiHandoff = { ...HANDOFF, title: "UI" };
+    provider.enqueue(
+      callTools(toolCall(LAUNCH_PLAN_TOOL_NAME, { planId: next.id, brief: uiHandoff })),
+      answer("launched"),
+      answer("branch"),
+    );
+    await send(booted, started.threadId, "m-yes-3", "yes");
+    const trees = driverTreesOf(booted.threads.projection(), started.threadId);
+    expect(trees.map((t) => t.doc.title)).toEqual([HANDOFF.title, "UI"]);
+    for (const node of booted.threads.projection().threads()) {
+      if (node.doc.rootId === trees[1]!.id && node.doc.kind !== "head") await idle(booted, node.id);
+    }
     const results = (await launchResults(booted, started.threadId)).filter((m) => !m.isError);
-    expect(results).toHaveLength(1);
-    expect(LaunchPlanResultSchema.parse(results[0]?.details).wave).toBe(1);
-    expect(
-      booted.threads
-        .plans()
-        .all()
-        .find((p) => p.id === next.id)?.state,
-    ).toBe("pending");
-    expect(featureNodes(booted, started.threadId)).toHaveLength(nodes);
+    expect(results.map((m) => LaunchPlanResultSchema.parse(m.details))).toMatchObject([
+      { featureRootId: firstRootId, wave: 1 },
+      { featureRootId: trees[1]!.id, wave: 2 },
+    ]);
+    // FR-T2: `featureRootId` keeps naming the first tree.
+    expect(booted.threads.projection().thread(started.threadId)!.doc.featureRootId).toBe(
+      firstRootId,
+    );
 
     // FR-L4: the HEAD marks a HEAD-led feature done, so the driver's propose_complete refuses.
     provider.enqueue(

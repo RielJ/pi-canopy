@@ -213,28 +213,38 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     });
   }, 30_000);
 
-  it("a later launch adds nodes to the same root and counts the wave (FR-I7)", async () => {
+  it("a later plan launches its own tree and counts the wave (multi-tree Grow FR-T1, FR-I7)", async () => {
     const s = await setup();
     await proposePlan(s, "p1", [node("b1")]);
     const first = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
-    expect(first.kind).toBe("ok");
+    if (first.kind !== "ok" || first.plan.state !== "launched") throw new Error("not launched");
     const rootId = doc(s, s.driverId).featureRootId ?? "";
-    const n1 = first.kind === "ok" && first.plan.state === "launched" ? first.plan.launched : null;
+    const n1 = first.plan.launched.threadIds.b1 ?? "";
 
-    await proposePlan(s, "p2", [
-      node("b1", { parent: { kind: "thread", threadId: n1?.threadIds.b1 ?? "" } }),
-      node("b2"),
-    ]);
-    const second = await s.service().launch({ planId: "p2", requestId: "r2" });
-    expect(second.kind).toBe("ok");
-    if (second.kind !== "ok" || second.plan.state !== "launched") throw new Error("not launched");
+    // A driver plan's thread references cannot point into another tree.
+    await proposePlan(s, "p2", [node("b1", { parent: { kind: "thread", threadId: n1 } })]);
+    const refused = await s.service().launch({ planId: "p2", requestId: "r2" });
+    expect(refused).toMatchObject({ kind: "conflict" });
     expect(featureRoots(s)).toHaveLength(1);
-    expect(doc(s, s.driverId).waves).toBe(2);
-    expect(doc(s, second.plan.launched.threadIds.b1 ?? "").parentId).toBe(n1?.threadIds.b1);
-    expect(doc(s, second.plan.launched.threadIds.b2 ?? "")).toMatchObject({
-      rootId,
-      parentId: rootId,
-    });
+
+    await proposePlan(s, "p3", [node("b1"), node("b2")]);
+    const brief = { title: "Search UI", text: "# Search UI" };
+    const second = await s.service().launch({ planId: "p3", requestId: "r3", brief });
+    if (second.kind !== "ok" || second.plan.state !== "launched") throw new Error("not launched");
+    const roots = featureRoots(s);
+    expect(roots.map((t) => t.doc.title).sort()).toEqual(["Faster search", "Search UI"]);
+    const secondRoot = roots.find((t) => t.id !== rootId)!;
+    expect(secondRoot.doc.featureBranch).not.toBe(doc(s, rootId).featureBranch);
+    expect(doc(s, s.driverId)).toMatchObject({ featureRootId: rootId, waves: 2 });
+    for (const key of ["b1", "b2"]) {
+      expect(doc(s, second.plan.launched.threadIds[key] ?? "")).toMatchObject({
+        rootId: secondRoot.id,
+        parentId: secondRoot.id,
+      });
+    }
+    // A retry of the second launch creates nothing.
+    await s.service().launch({ planId: "p3", requestId: "r3", brief });
+    expect(featureRoots(s)).toHaveLength(2);
   }, 30_000);
 
   it("U7: a node in the tree spawns stamped children under itself, without counting a wave", async () => {
