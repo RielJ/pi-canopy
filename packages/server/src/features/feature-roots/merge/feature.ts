@@ -40,6 +40,7 @@ import type { PlanStore } from "@/features/plans/plan-store";
 import { taskFollowsThreadInTx } from "@/features/tasks/task-lifecycle";
 import { createWakeWithMessage } from "@/features/threads/lifecycle/wake-with-message";
 import { releaseCommit, watchTreeReleases } from "@/features/feature-roots/release/tree-release";
+import { milestoneWriter, watchMilestones } from "@/features/improve/driver/milestones";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { appendNotice, harnessThreadWriter } from "@/features/threads/thread-writes";
 import { late } from "@/lib/late";
@@ -221,6 +222,7 @@ export function createFeatureMergeFeature({
   const service = built.get;
   const extension = createFeatureMergeExtension(service);
   let releases: { stop(): void } | undefined;
+  let milestones: { stop(): void } | undefined;
   return {
     name: "feature-merge",
     extension,
@@ -228,6 +230,7 @@ export function createFeatureMergeFeature({
     harness: () => ({ extensions: [extension] }),
     close() {
       releases?.stop();
+      milestones?.stop();
       built.peek()?.stop();
     },
     routes({ api, harness, paths, log }) {
@@ -264,9 +267,13 @@ export function createFeatureMergeFeature({
       built.set(merger);
       merger.start().catch((err: unknown) => log.error({ err }, "feature merge did not start"));
       // Multi-tree Grow FR-W5: a tree that waits for others starts once they all merged.
+      // FR-M1: the driver chat gets a row when one of its trees launches, starts, ends or stalls.
+      const milestone = milestoneWriter({ harness, projection: live, context: BACKGROUND_CONTEXT });
+      milestones = watchMilestones({ projection: live, append: milestone, log });
       releases = watchTreeReleases({
         projection: live,
         commit: releaseCommit({ harness, projection: live, context: BACKGROUND_CONTEXT }),
+        milestone,
         log,
       });
       const merge = apiRoutes.mergeFeature;
