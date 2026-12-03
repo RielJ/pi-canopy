@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanopyServer } from "@/app/create-server";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer } from "@/app/testing";
@@ -110,10 +111,16 @@ function node(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
   };
 }
 
-async function proposePlan(s: Setup, id: string, branches: PlanBranch[]): Promise<Plan> {
+async function proposePlan(
+  s: Setup,
+  id: string,
+  branches: PlanBranch[],
+  after?: string[],
+): Promise<Plan> {
   return s.threads.plans().create({
     id,
     threadId: s.driverId,
+    ...(after === undefined ? {} : { after }),
     toolCallId: `call-${id}`,
     taskId: `task-${id}`,
     branches,
@@ -406,5 +413,128 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     const replay = await s.service().launch({ planId: "p1", requestId: "r2" });
     expect(replay.kind).toBe("ok");
     expect(doc(s, s.driverId).waves).toBe(1);
+  }, 30_000);
+});
+
+describe("after: a tree that waits for another (multi-tree Grow FR-W2, FR-W3)", () => {
+  async function editRoot(s: Setup, rootId: string, edit: (row: ThreadDoc) => void) {
+    const seed = doc(s, rootId);
+    await s.server.harness.commit(async (tx) => {
+      edit(await tx.doc(ThreadDocs, rootId, seed));
+    }, ctx);
+    await vi.waitFor(() => expect(doc(s, rootId)).not.toBe(seed));
+  }
+
+  async function launchFirst(s: Setup): Promise<string> {
+    await proposePlan(s, "a", [node("b1")]);
+    const first = await s.service().launch({ planId: "a", requestId: "ra", brief: BRIEF });
+    expect(first.kind).toBe("ok");
+    return doc(s, s.driverId).featureRootId ?? "";
+  }
+
+  const UI = { title: "Search UI", text: "# Search UI" };
+
+  it("refuses while the blocker is pending, then stores the blocker's root in waitsOn", async () => {
+    const s = await setup();
+    await proposePlan(s, "a", [node("b1")]);
+    await proposePlan(s, "b", [node("b1")], ["a"]);
+    const early = await s.service().launch({ planId: "b", requestId: "rb", brief: UI });
+    expect(early).toEqual({
+      kind: "conflict",
+      message: 'Launch "Node b1" (a) first: this plan waits for its tree.',
+    });
+    expect(featureRoots(s)).toHaveLength(0);
+
+    await s.service().launch({ planId: "a", requestId: "ra", brief: BRIEF });
+    const aRoot = doc(s, s.driverId).featureRootId ?? "";
+    const launched = await s.service().launch({ planId: "b", requestId: "rb", brief: UI });
+    expect(launched.kind).toBe("ok");
+    const bRoot = featureRoots(s).find((t) => t.id !== aRoot)!;
+    expect(bRoot.doc.waitsOn).toEqual([aRoot]);
+    // No edge between the trees: B's nodes sit under B's own HEAD.
+    const nodes = s.threads
+      .projection()
+      .threads()
+      .filter((t) => t.doc.rootId === bRoot.id && t.doc.kind !== "head");
+    expect(nodes.map((t) => t.doc.parentId)).toEqual([bRoot.id]);
+  }, 30_000);
+
+  it("leaves a merged blocker out of waitsOn", async () => {
+    const s = await setup();
+    const aRoot = await launchFirst(s);
+    await editRoot(s, aRoot, (row) => {
+      row.mergeState = "merged";
+    });
+    await proposePlan(s, "b", [node("b1")], ["a"]);
+    expect((await s.service().launch({ planId: "b", requestId: "rb", brief: UI })).kind).toBe("ok");
+    const bRoot = featureRoots(s).find((t) => t.id !== aRoot)!;
+    expect(bRoot.doc.waitsOn).toBeUndefined();
+  }, 30_000);
+
+  it("refuses a closed or discarded blocker and one from another driver", async () => {
+    const s = await setup();
+    const aRoot = await launchFirst(s);
+    await editRoot(s, aRoot, (row) => {
+      row.closed = {
+        outcome: "abandoned",
+        reason: null,
+        at: 2,
+        requestId: "close",
+        prior: { rootArchived: false, driver: null, tasks: [], autoStart: [] },
+      };
+    });
+    await proposePlan(s, "b", [node("b1")], ["a"]);
+    expect(await s.service().launch({ planId: "b", requestId: "rb", brief: UI })).toEqual({
+      kind: "conflict",
+      message: 'This plan waits for "Faster search" (a), whose tree was closed.',
+    });
+
+    await proposePlan(s, "c", [node("b1")]);
+    await s.service().discard("c");
+    await proposePlan(s, "d", [node("b1")], ["c"]);
+    expect(await s.service().launch({ planId: "d", requestId: "rd", brief: UI })).toEqual({
+      kind: "conflict",
+      message: 'This plan waits for "Node b1" (c), which was discarded.',
+    });
+
+    await proposePlan(s, "e", [node("b1")], ["nope"]);
+    expect(await s.service().launch({ planId: "e", requestId: "re", brief: UI })).toEqual({
+      kind: "conflict",
+      message: "after: nope is not a plan of this driver.",
+    });
+    expect(featureRoots(s)).toHaveLength(1);
+  }, 30_000);
+
+  it("propose_threads checks after: only a driver, only its own live plans", async () => {
+    const s = await setup();
+    const propose = createProposePlan({
+      projection: s.threads.projection(),
+      plans: s.threads.plans(),
+    });
+    const threads = [{ title: "UI", brief: "Build the UI", mode: "discuss" as const }];
+    await proposePlan(s, "a", [node("b1")]);
+    await proposePlan(s, "gone", [node("b1")]);
+    await s.service().discard("gone");
+    const call = (callerId: string, after: string[], taskId: string) =>
+      propose({ callerId, taskId, toolCallId: `call-${taskId}`, threads, after });
+
+    expect(await call(s.driverId, ["a", "a"], "t1")).toMatchObject({ ok: true });
+    expect(s.threads.plans().get("plan-t1")?.after).toEqual(["a"]);
+    expect(await call(s.driverId, ["zzz"], "t2")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("after: zzz is not one of your plans"),
+    });
+    expect(await call(s.driverId, ["gone"], "t3")).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("was discarded"),
+    });
+    const aRoot = await (async () => {
+      await s.service().launch({ planId: "a", requestId: "ra", brief: BRIEF });
+      return doc(s, s.driverId).featureRootId ?? "";
+    })();
+    expect(await call(aRoot, ["a"], "t4")).toMatchObject({
+      ok: false,
+      message: "Only a Grow driver's plan can use after. Inside a tree, use dependsOn.",
+    });
   }, 30_000);
 });

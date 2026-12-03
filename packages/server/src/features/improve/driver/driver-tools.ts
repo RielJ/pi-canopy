@@ -36,6 +36,7 @@ import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import type { FeatureBrief } from "@/features/feature-roots/launch/feature-launch";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
+import { launchedRootOf } from "@/features/plans/plan-after";
 import type { PlanService } from "@/features/plans/plan-service";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
@@ -227,9 +228,7 @@ export function createDriverTools({
         context,
       );
       // FR-T1: this plan's own tree. `stampNode` read each node from the projection, so it has them.
-      const rootId = Object.values(outcome.plan.launched.threadIds)
-        .map((id) => projection().thread(id)?.doc.rootId)
-        .find((id) => id !== undefined);
+      const rootId = launchedRootOf(outcome.plan, projection());
       if (rootId === undefined || waves === undefined || waves < 1) {
         return failed(`Plan ${plan.id} launched, but it has no feature root or wave.`);
       }

@@ -93,6 +93,8 @@ export type FeatureLauncher = {
     driverId: string;
     plan: Plan;
     brief?: FeatureBrief | undefined;
+    /** Multi-tree Grow FR-W3: the roots this tree waits for. Empty or absent: none. */
+    waitsOn?: readonly string[] | undefined;
   }): Promise<EnsureRootResult>;
   /**
    * Stamp skills and extensions on a node created with `autoStart: false`, and set `autoStart`,
@@ -148,8 +150,9 @@ export function createFeatureLauncher({
     improve: ProjectedThread;
     plan: Plan;
     brief: FeatureBrief | undefined;
+    waitsOn: readonly string[];
   }): Promise<EnsureRootResult> {
-    const { driver, improve, plan } = input;
+    const { driver, improve, plan, waitsOn } = input;
     const repo = improve.doc.repo;
     if (repo === undefined) return { kind: "conflict", message: "The Improve root has no repo" };
     const projectId = improve.doc.projectId;
@@ -200,6 +203,7 @@ export function createFeatureLauncher({
             featureBase: baseBranch,
             lead: "head",
             budget: launchBudget(plan.branches.length),
+            ...(waitsOn.length === 0 ? {} : { waitsOn: [...waitsOn] }),
             ...(brief.handoff === undefined
               ? {}
               : {
@@ -237,7 +241,7 @@ export function createFeatureLauncher({
   return {
     improveRootOf,
 
-    ensureRoot: ({ driverId, plan, brief }) =>
+    ensureRoot: ({ driverId, plan, brief, waitsOn = [] }) =>
       serial(async () => {
         const driver = projection.thread(driverId);
         const improve = improveRootOf(driverId);
@@ -254,7 +258,7 @@ export function createFeatureLauncher({
           context,
         );
         if (earlier !== undefined) return { kind: "ok", rootId: earlier.threadId };
-        return createRoot({ driver, improve, plan, brief });
+        return createRoot({ driver, improve, plan, brief, waitsOn });
       }),
 
     treeOf(threadId) {

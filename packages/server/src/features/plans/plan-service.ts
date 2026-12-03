@@ -19,6 +19,7 @@ import type { RootPromoter } from "@/features/feature-roots/promote/promote-root
 import type { BranchService } from "@/features/threads/forks/branches";
 import { threadParentProblem, withParentTitles } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
+import { planBlockers } from "./plan-after";
 import type { PlanStore } from "./plan-store";
 
 /** Request-id prefix of a plan launch's first build input (tree metrics read it). */
@@ -220,7 +221,14 @@ export function createPlanService({
     // The plan's root is new, so no thread reference can point into it: check them first.
     const problem = threadDependencyProblem(undefined, plan.branches);
     if (problem !== null) return { message: problem };
-    const root = await features.ensureRoot({ driverId: plan.threadId, plan, brief });
+    const waits = planBlockers({ plan, plans, projection });
+    if ("message" in waits) return waits;
+    const root = await features.ensureRoot({
+      driverId: plan.threadId,
+      plan,
+      brief,
+      waitsOn: waits.waitsOn,
+    });
     if (root.kind === "conflict") return { message: root.message };
     return {
       launcher: features,

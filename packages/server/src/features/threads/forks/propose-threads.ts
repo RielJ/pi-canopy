@@ -399,6 +399,40 @@ export function underCaller(branches: readonly PlanBranch[], callerId: string): 
 }
 
 /**
+ * Multi-tree Grow FR-W1: only a Grow driver's plan waits for other trees, and only for its own
+ * plans that are not discarded. A pending one is fine here; `launch_plan` asks for it first.
+ * Returns the failure message, or null.
+ */
+export function afterProblem({
+  projection,
+  plans,
+  callerId,
+  after,
+}: {
+  projection: Pick<ThreadProjection, "thread">;
+  plans: Pick<PlanStore, "get">;
+  callerId: string;
+  after: readonly string[] | undefined;
+}): string | null {
+  if (after === undefined || after.length === 0) return null;
+  const caller = projection.thread(callerId)?.doc;
+  const root = caller === undefined ? undefined : projection.thread(caller.rootId)?.doc;
+  if (caller?.kind === "head" || root?.system !== "improve") {
+    return "Only a Grow driver's plan can use after. Inside a tree, use dependsOn.";
+  }
+  for (const id of after) {
+    const other = plans.get(id);
+    if (other === undefined || other.threadId !== callerId) {
+      return `after: ${id} is not one of your plans. Use a planId from your propose_threads results.`;
+    }
+    if (other.state === "discarded") {
+      return `after: plan ${id} was discarded. Propose without it, or ask the user to restore it.`;
+    }
+  }
+  return null;
+}
+
+/**
  * A caller-specific check of a built plan (FR-I4: drivers validate against their project).
  * Returns the failure message, naming the bad node, or null when the plan may be written.
  */
@@ -412,6 +446,8 @@ export type ProposePlan = (input: {
   readonly taskId: string;
   readonly toolCallId: string;
   readonly threads: readonly ProposedThread[];
+  /** Multi-tree Grow FR-W1: plan ids of the caller's other plans this tree waits for. */
+  readonly after?: readonly string[] | undefined;
 }) => Promise<{ ok: true; result: ProposePlanResult } | { ok: false; message: string }>;
 
 /**
@@ -433,13 +469,15 @@ export function createProposePlan({
   inUserTurn?: (threadId: string) => Promise<boolean>;
   now?: () => number;
 }): ProposePlan {
-  return async ({ callerId, taskId, toolCallId, threads }) => {
+  return async ({ callerId, taskId, toolCallId, threads, after }) => {
     await plans.ready();
     const planId = `plan-${taskId}`;
     let plan = plans.get(planId);
     if (plan === undefined) {
       await projection.ready();
       const caller = projection.thread(callerId);
+      const waits = afterProblem({ projection, plans, callerId, after });
+      if (waits !== null) return { ok: false, message: waits };
       const attached = await attachFiles({
         repoPath: caller && projection.thread(caller.doc.rootId)?.doc.repo?.path,
         threads,
@@ -464,6 +502,7 @@ export function createProposePlan({
         toolCallId,
         taskId,
         branches,
+        ...(after === undefined || after.length === 0 ? {} : { after: [...new Set(after)] }),
         state: "pending",
         // U7: a spawn the user asked for launches when the spawner's turn ends.
         ...(spawn && (await inUserTurn?.(callerId)) === true ? { autoLaunch: true as const } : {}),
@@ -531,6 +570,7 @@ export function createProposeThreadsTool(
         taskId: String(api.taskId),
         toolCallId: api.callId,
         threads: args.data.threads,
+        after: args.data.after,
       });
       if (!outcome.ok) {
         return { output: [{ type: "text", text: outcome.message }], isError: true };
