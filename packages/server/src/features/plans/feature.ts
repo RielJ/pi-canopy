@@ -102,7 +102,7 @@ export function createPlansFeature({
         switch (result.kind) {
           case "ok":
             return Response.json({
-              plan: planView(projection, result.plan),
+              plan: planView(projection, result.plan, { planOf: (id) => plans.get(id) }),
             } satisfies PlanResponse);
           case "not_found":
             return apiErrorResponse({ status: 404, code: "not_found", message: result.message });

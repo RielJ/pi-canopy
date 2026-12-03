@@ -17,11 +17,16 @@ export function launchedRootOf(plan: Plan, projection: Projection): string | und
     .find((id) => id !== undefined);
 }
 
-/** A plan in a refusal: its tree's title once launched, else its first node's, and its id. */
-function planLabel(plan: Plan, projection: Projection): string {
+/** A plan's name: its tree's title once launched, else its first node's, else its id. */
+export function planTitle(plan: Plan, projection: Projection): string {
   const rootId = launchedRootOf(plan, projection);
   const title = rootId === undefined ? undefined : projection.thread(rootId)?.doc.title;
-  return `"${title ?? plan.branches[0]?.title ?? plan.id}" (${plan.id})`;
+  return title ?? plan.branches[0]?.title ?? plan.id;
+}
+
+/** A plan in a refusal: its title and its id. */
+function planLabel(plan: Plan, projection: Projection): string {
+  return `"${planTitle(plan, projection)}" (${plan.id})`;
 }
 
 /** The root ids `plan` waits for, or the message that refuses its launch. */

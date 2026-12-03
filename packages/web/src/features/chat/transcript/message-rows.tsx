@@ -41,6 +41,8 @@ import { Step, STEP_GRID, StepIcon, type RailEnds } from "./step";
 import { modelFailureText } from "./model-failure";
 import type { TurnWork } from "./turn-work";
 import { WorkedDivider } from "./worked-divider";
+import { TreeMilestoneRow } from "./tree-milestone-row";
+import { NoticeLine } from "./notice-line";
 import {
   formatCount,
   formatTokens,
@@ -387,19 +389,6 @@ export const AssistantRow = memo(function AssistantRow({
  * A system line between messages (a compaction, a reset, missed entries, a fork's origin): muted
  * text with a rule on each side, so it reads as part of the thread and not as a message.
  */
-export function NoticeLine({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-  return (
-    <p className="flex items-center gap-3 text-xs text-muted-foreground" data-role="notice">
-      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
-      <span className="max-w-[85%] min-w-0 text-center text-pretty">
-        <Icon aria-hidden className="mr-1.5 inline size-3.5 align-[-0.2em]" />
-        {children}
-      </span>
-      <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
-    </p>
-  );
-}
-
 /**
  * A failed turn: the error on the destructive tint, with Retry at the end when the thread can
  * retry it. The text is the alert; the button sits outside it.
@@ -691,6 +680,8 @@ function StaticRowBody({
       return <QueuedRow mode={row.mode} text={row.text} />;
     case "failure":
       return <FailureBox action={action}>{row.text}</FailureBox>;
+    case "milestone":
+      return <TreeMilestoneRow rootId={row.rootId} title={row.title} text={row.text} />;
     case "synthesis":
       return <SynthesisRow branches={row.branches} text={row.text} />;
     case "pulled":

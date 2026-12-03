@@ -148,6 +148,24 @@ describe("toRows", () => {
     ]);
   });
 
+  it("reads a tree milestone as one line, not the driver's user message (multi-tree Grow FR-V5)", () => {
+    const data = { rootId: "root-a", title: "Schema", event: "merged", text: "Schema merged." };
+    const model = {
+      role: "user",
+      content: [{ type: "text", text: "Schema merged." }],
+      timestamp: 1,
+    };
+    const rows = toRows(
+      itemsOf([
+        { id: 1, conversationId: 1, kind: "canopy.tree_milestone", data, messages: [model] },
+        { id: 2, conversationId: 1, kind: "canopy.tree_milestone", data: { rootId: "" } },
+      ]),
+    );
+    expect(rows).toEqual([
+      { kind: "milestone", key: "1", rootId: "root-a", title: "Schema", text: "Schema merged." },
+    ]);
+  });
+
   it("reads a stopped reopen as a notice listing its verdicts (thread-structure FR-R1)", () => {
     const verdicts = [
       { tag: "tests", feedback: "Dark mode fails." },

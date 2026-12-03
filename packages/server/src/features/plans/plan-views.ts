@@ -12,8 +12,9 @@ import type {
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds } from "@/features/threads/views/short-ids";
+import { planTitle } from "./plan-after";
 
-export type PlanViewProjection = ThreadProjection;
+export type PlanViewProjection = Pick<ThreadProjection, "thread" | "threads" | "status">;
 
 function liveDoc(projection: PlanViewProjection, id: string) {
   const doc = projection.thread(id)?.doc;
@@ -53,11 +54,35 @@ function launchedThread(
   return { id: threadId, rootId: doc.rootId, shortId, status };
 }
 
-/** One plan's card. Pass `ids` from `liveShortIds` when rendering several plans. */
+/** FR-V4: the plans `plan` starts after, named. A plan `planOf` cannot find reads as its id. */
+function afterView(
+  projection: PlanViewProjection,
+  plan: Plan,
+  planOf: (id: string) => Plan | undefined,
+): Pick<PlanView, "after"> {
+  if (plan.after === undefined) return {};
+  return {
+    after: plan.after.map((planId) => {
+      const other = planOf(planId);
+      return { planId, title: other === undefined ? planId : planTitle(other, projection) };
+    }),
+  };
+}
+
+/**
+ * One plan's card. Pass `ids` from `liveShortIds` when rendering several plans, and `planOf` to
+ * name the plans it starts after.
+ */
 export function planView(
   projection: PlanViewProjection,
   plan: Plan,
-  ids: ReadonlyMap<string, string> = liveShortIds(projection),
+  {
+    ids = liveShortIds(projection),
+    planOf = () => undefined,
+  }: {
+    ids?: ReadonlyMap<string, string>;
+    planOf?: (id: string) => Plan | undefined;
+  } = {},
 ): PlanView {
   const base = {
     id: plan.id,
@@ -65,6 +90,7 @@ export function planView(
     toolCallId: plan.toolCallId,
     createdAt: plan.createdAt,
     updatedAt: plan.updatedAt,
+    ...afterView(projection, plan, planOf),
   };
   const branches = plan.branches.map((branch) => branchView(projection, ids, branch));
   switch (plan.state) {
@@ -90,5 +116,6 @@ export function planView(
 /** The cards of every plan in `plans`, in order. */
 export function planViews(projection: PlanViewProjection, plans: readonly Plan[]): PlanView[] {
   const ids = liveShortIds(projection);
-  return plans.map((plan) => planView(projection, plan, ids));
+  const byId = new Map(plans.map((plan) => [plan.id, plan]));
+  return plans.map((plan) => planView(projection, plan, { ids, planOf: (id) => byId.get(id) }));
 }

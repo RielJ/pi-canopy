@@ -88,6 +88,19 @@ function PlanFrame({
         <ListTreeIcon aria-hidden className="size-4 text-muted-foreground" />
         {heading}
       </h2>
+      {plan.after === undefined ? null : (
+        // Multi-tree Grow FR-V4: this plan's tree waits for those trees to merge.
+        <ul
+          aria-label="Starts after"
+          className="flex flex-col gap-0.5 text-xs text-muted-foreground"
+        >
+          {plan.after.map((after) => (
+            <li key={after.planId} className="min-w-0 break-words">
+              Starts after <span className="font-medium text-foreground">{after.title}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {children}
     </section>
   );

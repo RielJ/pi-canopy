@@ -591,6 +591,11 @@ const PlanViewBase = z.object({
   toolCallId: z.string().min(1),
   createdAt: z.number(),
   updatedAt: z.number(),
+  /**
+   * Multi-tree Grow FR-V4: the plans whose trees must merge before this one starts, each with its
+   * tree's title once launched, else its first node's. Absent: it starts at launch.
+   */
+  after: z.array(z.object({ planId: z.string().min(1), title: z.string() })).optional(),
 });
 
 /**

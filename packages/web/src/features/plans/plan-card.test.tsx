@@ -96,6 +96,25 @@ describe("PlanCard", () => {
     expect(setup(items[2]!)).toEqual(["Parent: Auth refactor", "Owns: packages/c"]);
   });
 
+  it("says which trees it starts after (multi-tree Grow FR-V4), and nothing when none", async () => {
+    const after = [
+      { planId: "plan-0", title: "Schema" },
+      { planId: "plan-9", title: "API" },
+    ];
+    const card = await renderInRouter(<PlanCard plan={{ ...pendingPlan(), after }} />);
+    const list = within(card).getByRole("list", { name: "Starts after" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Starts after Schema", "Starts after API"]);
+  });
+
+  it("shows no Starts after line on a plan that starts at launch", async () => {
+    const card = await renderInRouter(<PlanCard plan={pendingPlan()} />);
+    expect(within(card).queryByRole("list", { name: "Starts after" })).toBeNull();
+  });
+
   it("shows each pending branch with its brief, mode, dependencies and tags", async () => {
     const card = await renderInRouter(<PlanCard plan={pendingPlan()} />);
     expect(card.id).toBe("plan-plan-1");

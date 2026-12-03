@@ -15,6 +15,8 @@ import {
   PULLED_SUMMARY_ENTRY_KIND,
   ROLL_UP_ENTRY_KIND,
   TREE_DONE_ENTRY_KIND,
+  TREE_MILESTONE_ENTRY_KIND,
+  TreeMilestoneEntryDataSchema,
   CHILD_QUESTION_ENTRY_KIND,
   ChildQuestionEntryDataSchema,
   NODE_MESSAGE_ENTRY_KIND,
@@ -65,6 +67,14 @@ export type TranscriptRow =
       readonly text: string;
     }
   | { readonly kind: "failure"; readonly key: string; readonly text: string }
+  /** Multi-tree Grow FR-V5: one of the driver's trees reached a milestone. One line, no buttons. */
+  | {
+      readonly kind: "milestone";
+      readonly key: string;
+      readonly rootId: string;
+      readonly title: string;
+      readonly text: string;
+    }
   /** The parent's synthesis input after its fork group settled: a system row, not a bubble. */
   | {
       readonly kind: "synthesis";
@@ -251,6 +261,15 @@ export function toRows(items: readonly TranscriptItem[]): TranscriptRow[] {
     }
     // Shown under its question row above.
     if (entry.kind === QUESTION_ANSWERED_ENTRY_KIND) continue;
+    // Before the message check too: the entry carries the milestone text the driver reads.
+    if (entry.kind === TREE_MILESTONE_ENTRY_KIND) {
+      const data = TreeMilestoneEntryDataSchema.safeParse(entry.data);
+      if (data.success) {
+        const { rootId, title, text } = data.data;
+        rows.push({ kind: "milestone", key, rootId, title, text });
+      }
+      continue;
+    }
     const toNotice = NOTICE_KINDS[entry.kind];
     if (toNotice !== undefined) {
       const notice = toNotice(entry);
@@ -323,6 +342,8 @@ export function sameRow(a: TranscriptRow, b: TranscriptRow): boolean {
       return b.kind === "queued" && a.mode === b.mode && a.text === b.text;
     case "failure":
       return b.kind === "failure" && a.text === b.text;
+    case "milestone":
+      return b.kind === "milestone" && a.text === b.text && a.rootId === b.rootId;
     case "synthesis":
       return b.kind === "synthesis" && a.text === b.text;
     case "pulled":
