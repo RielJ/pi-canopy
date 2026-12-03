@@ -107,9 +107,13 @@ describe("the header nav", () => {
     await within(nav).findByRole("link", { name: /^Threads, / });
     const canopy = within(nav).getByRole("link", { name: label });
     // The dot pulses, and holds still under reduced motion.
-    expect(within(canopy).queryByTestId("nav-activity-dot")?.className.split(" ") ?? []).toEqual(
-      building ? expect.arrayContaining(["animate-pulse", "motion-reduce:animate-none"]) : [],
-    );
+    const dot = within(canopy).queryByTestId("nav-activity-dot");
+    const classes = dot?.className.split(" ") ?? [];
+    expect({
+      shown: dot !== null,
+      pulses: classes.includes("animate-pulse"),
+      stillWhenReduced: classes.includes("motion-reduce:animate-none"),
+    }).toEqual({ shown: building, pulses: building, stillWhenReduced: building });
   });
 
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
