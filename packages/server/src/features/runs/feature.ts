@@ -116,7 +116,7 @@ import {
   type SendResult,
 } from "./messages";
 import { createRunTracker, type RunTracker } from "./run-tracker";
-import { registerApprovalRoute } from "./approvals/approval-route";
+import { registerApprovalRoute, type SaveRunCommandResult } from "./approvals/approval-route";
 import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
 import { createApprovalGrants } from "./approvals/approval-grants";
@@ -150,7 +150,8 @@ import {
   runtimeOpenAsk,
   slotHoldingRuns,
 } from "./messaging/node-messaging";
-import type { RunAllowlist } from "./tools/argv-policy";
+import { type RunAllowlist, withSavedCommands } from "./tools/argv-policy";
+import type { RunCommand } from "@pi-canopy/shared/projects/settings";
 import { CANOPY_EXTENSION } from "./agent-for";
 
 /** C5b: the only extension a Done node's reply fork selects. */
@@ -243,6 +244,14 @@ export type RunsFeatureOptions = {
     readonly repoPath: string;
     readonly commit: CommitSha;
   }) => RunAllowlist | Promise<RunAllowlist>;
+  /**
+   * The commands the user saved for the project of root `rootId` ("Always allow" on a `run`
+   * approval card), added to `allowlistFor`'s. Read per call, so a save applies at once. Unwired:
+   * none.
+   */
+  readonly savedRunCommands?: (rootId: string) => Promise<readonly RunCommand[]>;
+  /** Save `argv` for the project of thread `threadId`. Unwired: "Always allow" is refused. */
+  readonly saveRunCommand?: (threadId: string, argv: RunCommand) => Promise<SaveRunCommandResult>;
   /**
    * Build slot limits (loop factory FR-Q2), read at every pump. Default: `maxConcurrentBuilds`
    * (else 2) per project, and no project limits.
@@ -348,6 +357,18 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       }
       return found;
     });
+  /** The repo's commands plus the ones saved for the root's project. */
+  const targetAllowlist = async (root: {
+    readonly rootId: string;
+    readonly repoPath: string;
+    readonly commit: CommitSha;
+  }): Promise<RunAllowlist> => {
+    const [repo, saved] = await Promise.all([
+      allowlistFor(root),
+      options.savedRunCommands?.(root.rootId) ?? [],
+    ]);
+    return withSavedCommands(repo, saved);
+  };
   const { skills, features } = options.participants;
   const participants = skills === undefined ? features : [skills, ...features];
 
@@ -455,7 +476,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           worktree: edit.worktree,
           rootId: thread.doc.rootId,
           threadId: thread.id,
-          allowlist: await allowlistFor({
+          allowlist: await targetAllowlist({
             rootId: thread.doc.rootId,
             repoPath: repo.path,
             commit: snapshot,
@@ -480,7 +501,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       commit,
       rootId: thread.doc.rootId,
       threadId: thread.id,
-      allowlist: await allowlistFor({ rootId: thread.doc.rootId, repoPath: repo.path, commit }),
+      allowlist: await targetAllowlist({ rootId: thread.doc.rootId, repoPath: repo.path, commit }),
     };
   }
 
@@ -944,6 +965,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         projection,
         approvals,
         grants,
+        ...(options.saveRunCommand === undefined ? {} : { saveRunCommand: options.saveRunCommand }),
         invalid: badRequest,
         context,
       });

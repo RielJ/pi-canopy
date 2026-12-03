@@ -102,6 +102,8 @@ describe("run off the allowlist", () => {
       tool: "run",
       reason: '"node" is not on the allowlist.',
       detail: `node -e "require('node:fs').writeFileSync('approved.txt', 'y')"`,
+      // The card can offer "Always allow": the argv rides in the key the answer signals.
+      argv: WRITE_FILE,
     });
     expect(existsSync(join(scratchPath, "approved.txt"))).toBe(false);
 

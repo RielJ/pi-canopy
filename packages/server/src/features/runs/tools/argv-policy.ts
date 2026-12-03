@@ -27,13 +27,33 @@ export type ConfiguredCommand = {
   /** Shown to the model, e.g. "test". */
   readonly name: string;
   readonly argv: readonly [string, ...string[]];
-  /** `append`: the model may add arguments after `argv` (e.g. one test file). */
-  readonly extraArgs: "none" | "append";
+  /**
+   * `append`: the model may add arguments after `argv` (e.g. one test file), options included.
+   * `paths`: only plain arguments, no options, so a saved command never gains a flag.
+   */
+  readonly extraArgs: "none" | "append" | "paths";
 };
 
 export type RunAllowlist = {
   readonly commands: readonly ConfiguredCommand[];
 };
+
+/**
+ * `allowlist` plus the commands the user saved for the project ("Always allow" on an approval
+ * card). Each matches its argv and takes plain arguments after it, never options.
+ */
+export function withSavedCommands(
+  allowlist: RunAllowlist,
+  saved: readonly (readonly string[])[],
+): RunAllowlist {
+  const extra: ConfiguredCommand[] = [];
+  for (const argv of saved) {
+    const [program, ...rest] = argv;
+    if (program !== undefined)
+      extra.push({ name: "saved", argv: [program, ...rest], extraArgs: "paths" });
+  }
+  return extra.length === 0 ? allowlist : { commands: [...allowlist.commands, ...extra] };
+}
 
 export type ArgvDecision =
   | {
@@ -342,7 +362,7 @@ const GIT_LISTING_FORMS = "branch (listing), worktree list";
 
 function describeAllowlist(allowlist: RunAllowlist): string {
   const configured = allowlist.commands.map(
-    (c) => `"${c.argv.join(" ")}"${c.extraArgs === "append" ? " [args]" : ""}`,
+    (c) => `"${c.argv.join(" ")}"${c.extraArgs === "none" ? "" : " [args]"}`,
   );
   return [`git ${GIT_SUBCOMMANDS.join("|")}`, `git ${GIT_LISTING_FORMS}`, "rg", ...configured].join(
     ", ",
@@ -361,8 +381,11 @@ function matchConfigured(
     if (argv.length === command.argv.length) {
       return { ok: true, argv, exec: argv, pathArgs: [], outside: NO_OUTSIDE };
     }
-    if (command.extraArgs !== "append") continue;
-    const extra = checkArgs(argv.slice(command.argv.length), { long: [], short: "" });
+    if (command.extraArgs === "none") continue;
+    const rest = argv.slice(command.argv.length);
+    // A saved command takes no options: the call falls through to the normal checks.
+    if (command.extraArgs === "paths" && rest.some((token) => token.startsWith("-"))) continue;
+    const extra = checkArgs(rest, { long: [], short: "" });
     if (!extra.ok) return extra;
     return { ok: true, argv, exec: argv, pathArgs: extra.pathArgs, outside: NO_OUTSIDE };
   }

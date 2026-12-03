@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRunArgv, type RunAllowlist } from "./argv-policy";
+import { checkRunArgv, type RunAllowlist, withSavedCommands } from "./argv-policy";
 
 const allowlist: RunAllowlist = {
   commands: [
@@ -135,5 +135,30 @@ describe("checkRunArgv", () => {
     // not a second command; `run` proves end to end that nothing is removed.
     const decision = checkRunArgv(["git", "log", ";", "rm", "-rf", "x"], allowlist);
     expect(decision).toMatchObject({ ok: true, argv: ["git", "log", ";", "rm", "-rf", "x"] });
+  });
+});
+
+describe("withSavedCommands", () => {
+  const saved = withSavedCommands(allowlist, [["pnpm", "--filter", "frontend", "test:unit"]]);
+
+  it("runs a saved argv and the same argv with a file after it", () => {
+    expect(checkRunArgv(["pnpm", "--filter", "frontend", "test:unit"], saved).ok).toBe(true);
+    expect(
+      checkRunArgv(["pnpm", "--filter", "frontend", "test:unit", "src/a.test.ts"], saved).ok,
+    ).toBe(true);
+  });
+
+  it("asks again for an added option, another script, or a path that leaves the worktree", () => {
+    const ranWithoutAsking = [
+      ["pnpm", "--filter", "frontend", "test:unit", "--watch"],
+      ["pnpm", "--filter", "frontend", "test:unit", "--", "x"],
+      ["pnpm", "--filter", "frontend", "lint"],
+      ["pnpm", "--filter", "frontend", "test:unit", "../../etc/passwd"],
+    ].filter((argv) => checkRunArgv(argv, saved).ok);
+    expect(ranWithoutAsking).toEqual([]);
+  });
+
+  it("keeps the repo's own commands", () => {
+    expect(checkRunArgv(["npm", "run", "typecheck"], saved).ok).toBe(true);
   });
 });

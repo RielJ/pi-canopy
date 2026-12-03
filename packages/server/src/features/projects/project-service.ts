@@ -17,8 +17,11 @@ import {
   type GlobalSettings,
   isExtensionEnabled,
   isSkillEnabled,
+  MAX_RUN_COMMANDS,
   type ProjectSettings,
   ProjectSettingsSchema,
+  type RunCommand,
+  withRunCommand,
 } from "@pi-canopy/shared/projects/settings";
 import type { ModelRef } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -67,6 +70,11 @@ export type ProjectService = {
   settings(id: string): Promise<EffectiveSettings | undefined>;
   projectSettings(id: string): Promise<ProjectSettings | undefined>;
   putProjectSettings(id: string, settings: ProjectSettings): Promise<ProjectResult>;
+  /**
+   * Add `argv` to the project's `runCommands` (an approval card's "Always allow"), read and written
+   * in one step so two cards answered at once both land. Already there: nothing changes.
+   */
+  addRunCommand(id: string, argv: RunCommand): Promise<ProjectResult>;
   globalSettings(): Promise<GlobalSettings>;
   putGlobalSettings(settings: GlobalSettings): Promise<GlobalSettings>;
   add(input: AddProjectRequest): Promise<ProjectResult>;
@@ -384,6 +392,22 @@ export function createProjectService({
         await writeProjectSettings(id, settings);
         const next = { ...project, name: settings.name, baseBranch: settings.baseBranch };
         return { kind: "ok", project: await save(next) };
+      }),
+    addRunCommand: (id, argv) =>
+      exclusive(async (): Promise<ProjectResult> => {
+        const project = projects.get(id);
+        if (project === undefined || project.removedAt !== undefined) return notFound(id);
+        const current = await readProjectSettings(project);
+        const runCommands = withRunCommand(current.runCommands, argv);
+        if (runCommands.length === current.runCommands.length) return { kind: "ok", project };
+        if (runCommands.length > MAX_RUN_COMMANDS) {
+          return {
+            kind: "bad_request",
+            message: `This project already allows ${MAX_RUN_COMMANDS} commands. Remove some in Settings first.`,
+          };
+        }
+        await writeProjectSettings(id, { ...current, runCommands });
+        return { kind: "ok", project: await save(project) };
       }),
     globalSettings,
     putGlobalSettings: (settings) =>

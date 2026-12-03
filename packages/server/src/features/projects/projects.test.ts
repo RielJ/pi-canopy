@@ -23,6 +23,8 @@ let dir: string;
 let server: CanopyServer;
 let token: string;
 
+let projects: ReturnType<typeof createProjectsFeature>;
+
 async function call(method: string, path: string, body?: unknown) {
   const res = await server.app.request(`${TEST_ORIGIN}/api${path}`, {
     method,
@@ -39,10 +41,8 @@ async function call(method: string, path: string, body?: unknown) {
 beforeEach(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), "canopy-projects-")));
   const threads = createThreadsFeature();
-  server = await bootTestServer({
-    dir,
-    features: [modelsFeature, threads, createProjectsFeature({ threads })],
-  });
+  projects = createProjectsFeature({ threads });
+  server = await bootTestServer({ dir, features: [modelsFeature, threads, projects] });
   ({ token } = await pair(server));
 });
 
@@ -172,6 +172,34 @@ describe("project registry", () => {
       "package:user:npm:b": false,
       "package:user:npm:c": false,
     });
+  });
+});
+
+describe("saved run commands", () => {
+  it("adds an approved argv once, keeps it across a settings save, and refuses a removed project", async () => {
+    const repo = await createTestRepo(join(dir, "repo"));
+    const { project } = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "r", path: repo.path })).json,
+    );
+    const argv = ["pnpm", "--filter", "frontend", "test:unit"];
+    const service = projects.service();
+    expect((await service.addRunCommand(project.id, argv)).kind).toBe("ok");
+    expect((await service.addRunCommand(project.id, argv)).kind).toBe("ok");
+    expect((await service.projectSettings(project.id))?.runCommands).toEqual([argv]);
+
+    const got = ProjectSettingsResponseSchema.parse(
+      (await call("GET", `/projects/${project.id}/settings`)).json,
+    );
+    expect(got.settings.runCommands).toEqual([argv]);
+    // The settings page saves the whole object back; the list survives it.
+    await call("PUT", `/projects/${project.id}/settings`, {
+      requestId: "p",
+      settings: { ...got.settings, buildLimit: 2 },
+    });
+    expect((await service.projectSettings(project.id))?.runCommands).toEqual([argv]);
+
+    await service.setRemoved(project.id, true);
+    expect((await service.addRunCommand(project.id, ["pnpm", "lint"])).kind).toBe("not_found");
   });
 });
 

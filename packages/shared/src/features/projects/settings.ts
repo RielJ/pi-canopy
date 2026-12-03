@@ -45,6 +45,34 @@ export const SkillModesSchema = z.record(
 );
 export type SkillModes = z.output<typeof SkillModesSchema>;
 
+/** The most `run` commands a project saves. */
+export const MAX_RUN_COMMANDS = 100;
+
+/**
+ * A command the user allowed `run` to start in this project without asking: the argv as approved.
+ * A call matches when it starts with these tokens; it may add plain arguments (a test file) after
+ * them, never options. No shell, so every token is literal.
+ */
+export const RunCommandSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(500)
+      .refine((token) => !token.includes("\0"), "A token cannot contain a NUL byte"),
+  )
+  .min(1)
+  .max(32);
+export type RunCommand = z.infer<typeof RunCommandSchema>;
+
+/** `commands` plus `argv`, unless it is already there. */
+export function withRunCommand(commands: readonly RunCommand[], argv: RunCommand): RunCommand[] {
+  const key = JSON.stringify(argv);
+  return commands.some((each) => JSON.stringify(each) === key)
+    ? [...commands]
+    : [...commands, argv];
+}
+
 /** Global settings (FR-P9). Parse an empty object to get the defaults. */
 export const GlobalSettingsSchema = z.object({
   /** Builds a project runs at once when it sets no `buildLimit` (FR-Q2). Not a cap across projects. */
@@ -74,6 +102,8 @@ export const ProjectSettingsSchema = z.object({
   skills: SkillModesSchema.default({}),
   extensions: SwitchesSchema.default({}),
   driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
+  /** Commands `run` starts without asking, saved from an approval card ("Always allow"). */
+  runCommands: z.array(RunCommandSchema).max(MAX_RUN_COMMANDS).default([]),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 

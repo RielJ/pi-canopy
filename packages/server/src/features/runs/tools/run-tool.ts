@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { hook, type HookRegistration, ToolTask } from "@earendil-works/pi-durable";
 import type { OutsideReadRequestDetails } from "@pi-canopy/shared/api/endpoints";
+import { RunCommandSchema } from "@pi-canopy/shared/projects/settings";
 import { APPROVAL_DETAIL_MAX, type ApprovalRequest } from "@pi-canopy/shared/threads/approval";
 import { z } from "zod";
 import type { CheckQueue } from "@/features/checks/check-queue";
@@ -111,11 +112,16 @@ export function runApprovalRequest(input: {
 }): ApprovalRequest | undefined {
   const decision = checkRunArgv(input.argv, input.allowlist);
   if (decision.ok || decision.hard === true) return undefined;
+  const savable = RunCommandSchema.safeParse(input.argv);
+  // The argv rides in the signal key, so it stays as short as `detail` may be.
+  const fits = savable.success && JSON.stringify(savable.data).length <= APPROVAL_DETAIL_MAX;
   return {
     callId: input.callId,
     tool: "run",
     reason: decision.reason,
     detail: formatArgv(input.argv),
+    // Only an argv the project could save, so the card offers "Always allow" only for those.
+    ...(fits && savable.success ? { argv: savable.data } : {}),
   };
 }
 

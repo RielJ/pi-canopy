@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { badRequest } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
 import { createApprovalGrants } from "./approval-grants";
-import { registerApprovalRoute } from "./approval-route";
+import { registerApprovalRoute, type SaveRunCommandResult } from "./approval-route";
 import type { ParkedCall } from "./approval-tracker";
 
 /** Durable task ids are positive integers (dist/types.d.ts:16-24). */
@@ -17,9 +17,17 @@ function isTaskId(value: number): value is TaskId {
   return Number.isInteger(value) && value > 0;
 }
 
-function parked(taskId: number, tool: string): ParkedCall {
+function parked(taskId: number, tool: string, argv?: string[]): ParkedCall {
   if (!isTaskId(taskId)) throw new Error("not a task id");
-  return { task: taskId, taskId, callId: `c${taskId}`, tool, reason: "outside", detail: "" };
+  return {
+    task: taskId,
+    taskId,
+    callId: `c${taskId}`,
+    tool,
+    reason: "outside",
+    detail: "",
+    ...(argv === undefined ? {} : { argv }),
+  };
 }
 
 /** Root r with children a and b, and an unrelated tree s. */
@@ -30,8 +38,12 @@ const THREADS = [
   { id: "s", doc: { rootId: "s" } },
 ];
 
-function app(waiting: Record<string, ParkedCall[]>) {
+function app(
+  waiting: Record<string, ParkedCall[]>,
+  saveResult: SaveRunCommandResult = { kind: "saved" },
+) {
   const signalled: number[] = [];
+  const saved: { threadId: string; argv: readonly string[] }[] = [];
   const grants = createApprovalGrants({
     thread: (id) => THREADS.find((each) => each.id === id)?.doc,
   });
@@ -50,6 +62,10 @@ function app(waiting: Record<string, ParkedCall[]>) {
     },
     approvals: { approvals: (id) => waiting[id] ?? [] },
     grants,
+    saveRunCommand: async (threadId, argv) => {
+      if (saveResult.kind === "saved") saved.push({ threadId, argv });
+      return saveResult;
+    },
     invalid: badRequest,
     context: BACKGROUND_CONTEXT,
   });
@@ -59,7 +75,7 @@ function app(waiting: Record<string, ParkedCall[]>) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ requestId: "req-1", ...body }),
     });
-  return { signalled, grants, post };
+  return { signalled, grants, saved, post };
 }
 
 describe("POST /threads/:id/approvals with a grant", () => {
@@ -90,6 +106,48 @@ describe("POST /threads/:id/approvals with a grant", () => {
     const t = app({ a: [parked(1, "edit")] });
     const response = await t.post("a", { taskId: 1, approve: false, grant: "15m" });
     expect(response.status).toBe(400);
+    expect(t.signalled).toEqual([]);
+  });
+});
+
+describe("POST /threads/:id/approvals with allowAlways", () => {
+  const TEST_UNIT = ["pnpm", "--filter", "frontend", "test:unit"];
+
+  it("saves the argv, approves the call and the tree's waiting calls it covers", async () => {
+    const t = app({
+      a: [parked(1, "run", TEST_UNIT)],
+      b: [
+        parked(2, "run", [...TEST_UNIT, "src/a.test.ts"]),
+        parked(3, "run", [...TEST_UNIT, "--watch"]),
+        parked(4, "run", ["pnpm", "--filter", "frontend", "lint"]),
+      ],
+      s: [parked(5, "run", TEST_UNIT)],
+    });
+    const response = await t.post("a", { taskId: 1, approve: true, allowAlways: true });
+    expect(response.status).toBe(202);
+    expect(t.saved).toEqual([{ threadId: "a", argv: TEST_UNIT }]);
+    // A file argument is covered; an option, another script, and another tree still wait.
+    expect(t.signalled.toSorted()).toEqual([1, 2]);
+  });
+
+  it("refuses a call with no argv, and leaves it waiting", async () => {
+    const t = app({ a: [parked(1, "edit"), parked(2, "run")] });
+    expect((await t.post("a", { taskId: 1, approve: true, allowAlways: true })).status).toBe(400);
+    expect((await t.post("a", { taskId: 2, approve: true, allowAlways: true })).status).toBe(400);
+    expect(t.saved).toEqual([]);
+    expect(t.signalled).toEqual([]);
+  });
+
+  it("leaves the call waiting when the save is refused", async () => {
+    const t = app({ a: [parked(1, "run", TEST_UNIT)] }, { kind: "refused", message: "full" });
+    const response = await t.post("a", { taskId: 1, approve: true, allowAlways: true });
+    expect(response.status).toBe(400);
+    expect(t.signalled).toEqual([]);
+  });
+
+  it("rejects a denial that saves a command", async () => {
+    const t = app({ a: [parked(1, "run", TEST_UNIT)] });
+    expect((await t.post("a", { taskId: 1, approve: false, allowAlways: true })).status).toBe(400);
     expect(t.signalled).toEqual([]);
   });
 });

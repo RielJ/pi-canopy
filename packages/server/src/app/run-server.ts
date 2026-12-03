@@ -301,6 +301,20 @@ export function composeFeatures({
     projects,
     driverWaveCap: async (projectId) =>
       (await projects.service().settings(projectId))?.driverWaveCap,
+    // "Always allow" on a `run` approval card: the project's saved commands.
+    savedRunCommands: async (rootId) => {
+      const project = projects.service().forRoot(rootId);
+      if (project === undefined) return [];
+      return (await projects.service().projectSettings(project.id))?.runCommands ?? [];
+    },
+    saveRunCommand: async (threadId, argv) => {
+      const projectId = projectOf(threadId);
+      if (projectId === undefined) {
+        return { kind: "refused", message: "This thread belongs to no project" };
+      }
+      const saved = await projects.service().addRunCommand(projectId, argv);
+      return saved.kind === "ok" ? { kind: "saved" } : { kind: "refused", message: saved.message };
+    },
     buildLimits,
     projectOf,
     // U7: a spawn the user asked for launches when the spawner's turn ends.

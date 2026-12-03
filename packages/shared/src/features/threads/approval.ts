@@ -24,6 +24,11 @@ export const ApprovalRequestSchema = z.object({
   reason: z.string(),
   /** The command or path the call acts on, cut to `APPROVAL_DETAIL_MAX` characters. */
   detail: z.string(),
+  /**
+   * A `run` call's argv, so the user can save it to the project's allowlist. Absent for other
+   * tools, and for an argv too long to save.
+   */
+  argv: z.array(z.string()).optional(),
 });
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
 
@@ -59,6 +64,8 @@ export function approvalKey(request: ApprovalRequest): string {
     tool: request.tool,
     reason: request.reason,
     detail,
+    // Left out when absent, so a request without it keeps the key it had before `argv` existed.
+    ...(request.argv === undefined ? {} : { argv: request.argv }),
   });
 }
 

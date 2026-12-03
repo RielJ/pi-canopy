@@ -960,6 +960,9 @@ export type DecideOutsideReadRequest = z.infer<typeof DecideOutsideReadRequestSc
  * `approvals`. A call that no longer waits (answered, aborted, or finished) is a 409.
  * `grant` (only with `approve`, only for `isGrantableTool`) also approves the tree's other calls
  * of the same tool, waiting now or made while the grant lasts.
+ * `allowAlways` (only with `approve`, only for a `run` call that carries `argv`) saves the argv to
+ * the project's `runCommands`, so later calls that start with it run without asking; the tree's
+ * waiting `run` calls it covers are approved too. A call it cannot apply to is a 400.
  */
 export const DecideApprovalRequestSchema = z
   .object({
@@ -967,10 +970,15 @@ export const DecideApprovalRequestSchema = z
     taskId: z.number().int().positive(),
     approve: z.boolean(),
     grant: ApprovalGrantSchema.optional(),
+    allowAlways: z.boolean().optional(),
   })
   .refine((body) => body.approve || body.grant === undefined, {
     message: "A denial cannot carry a grant",
     path: ["grant"],
+  })
+  .refine((body) => body.approve || body.allowAlways !== true, {
+    message: "A denial cannot save a command",
+    path: ["allowAlways"],
   });
 export type DecideApprovalRequest = z.infer<typeof DecideApprovalRequestSchema>;
 
