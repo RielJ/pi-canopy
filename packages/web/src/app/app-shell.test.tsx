@@ -86,6 +86,31 @@ describe("the header nav", () => {
     expect(await within(nav).findByRole("link", { name: "Seeds" })).not.toHaveTextContent(/\d/);
   });
 
+  it.each([
+    { building: true, label: /^Canopy, \d+ building$/ },
+    { building: false, label: /^Canopy$/ },
+  ])("pulses the Canopy tab only while a node builds ($building)", async ({ building, label }) => {
+    const data = sampleData(Date.now());
+    const threads = building
+      ? data.threads
+      : data.threads.map((thread) =>
+          thread.status.kind === "building"
+            ? { ...thread, status: { kind: "idle" as const } }
+            : thread,
+        );
+    server = renderApp({
+      path: "/p/p-canopy/chats",
+      api: { signedIn: true, roots: data.roots, threads },
+    }).server;
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    // Wait for the list to load: Threads gets its needs-you badge from the same query.
+    await within(nav).findByRole("link", { name: /^Threads, / });
+    const canopy = within(nav).getByRole("link", { name: label });
+    const dot = within(canopy).queryByTestId("nav-activity-dot");
+    if (building) expect(dot).toHaveClass("animate-pulse", "motion-reduce:animate-none");
+    else expect(dot).not.toBeInTheDocument();
+  });
+
   it("titles the settings page Settings and marks no tab (FR-U2)", async () => {
     expect(await currentNavLinks("/p/p-canopy/settings")).toEqual([]);
     // The app header is named by its title, so other banners on the page cannot match.

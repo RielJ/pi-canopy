@@ -5,7 +5,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { useActiveProjectId } from "@/features/projects/active-project";
 import { useImproveBadgeCount, useImproveRoot } from "@/features/improve/queries";
-import { chatsNeedsYouCount } from "@/features/chat-list/chat-rows";
+import { chatsNeedsYouCount, isChatsRow } from "@/features/chat-list/chat-rows";
 import { useNextRows } from "@/features/sync/sync-provider";
 import { useTrackerBadgeCount } from "@/features/tracker/tracker-badge";
 import { HeaderSlotProvider, HeaderSlotTarget } from "@/lib/header-slot";
@@ -57,6 +57,19 @@ function useNeedsYouCount(): number {
   return threads === undefined ? 0 : chatsNeedsYouCount(threads, improveRootId);
 }
 
+/**
+ * Graph threads with a Build run going (`building`), over the rows Chats shows: never the Improve
+ * root's threads, nor an archived or closed tree's. The Canopy tab pulses while this is above 0.
+ */
+function useBuildingCount(): number {
+  const { data: threads } = useThreads(false);
+  const improveRootId = useImproveRoot().data;
+  if (threads === undefined) return 0;
+  return threads.filter(
+    (row) => row.status.kind === "building" && isChatsRow(row, { archived: false, improveRootId }),
+  ).length;
+}
+
 function NavItem({
   to,
   projectId,
@@ -65,6 +78,7 @@ function NavItem({
   active,
   badge = 0,
   badgeLabel,
+  activity,
 }: {
   to:
     | "/p/$projectId"
@@ -78,6 +92,11 @@ function NavItem({
   active: boolean;
   badge?: number;
   badgeLabel?: string;
+  /**
+   * Work going on behind the tab, such as "2 building": a pulsing dot on the icon's corner, the
+   * same dot a building node's card shows, and this text for screen readers.
+   */
+  activity?: string;
 }) {
   return (
     <Link
@@ -98,6 +117,13 @@ function NavItem({
           covers the first letter. */}
       <span className="relative flex">
         <Icon aria-hidden className="size-4" />
+        {activity === undefined ? null : (
+          <span
+            aria-hidden
+            data-testid="nav-activity-dot"
+            className="absolute -top-0.5 -right-0.5 size-1.5 animate-pulse rounded-full bg-status-building ring-2 ring-background motion-reduce:animate-none"
+          />
+        )}
         <CountBadge count={badge} className="absolute -top-2 -right-2.5 sm:hidden" />
       </span>
       <span className="max-sm:sr-only">{label}</span>
@@ -105,6 +131,7 @@ function NavItem({
       {badge > 0 && badgeLabel !== undefined ? (
         <span className="sr-only">, {badgeLabel}</span>
       ) : null}
+      {activity === undefined ? null : <span className="sr-only">, {activity}</span>}
     </Link>
   );
 }
@@ -139,6 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // W11.3: the Next badge counts its rows (`next.rows` on the all-roots graph topic).
   const nextCount = useNextRows().length;
   const improveCount = useImproveBadgeCount();
+  const building = useBuildingCount();
   const titleId = useId();
   return (
     <HeaderSlotProvider>
@@ -194,6 +222,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   label="Canopy"
                   icon={CanopyIcon}
                   active={section === "graph"}
+                  activity={building > 0 ? `${building} building` : undefined}
                 />
                 <TrackerNavItem projectId={projectId} active={section === "tracker"} />
                 <NavItem
