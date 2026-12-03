@@ -29,6 +29,8 @@ beforeEach(() => {
     return 0;
   });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+  // The page opens scrolled to its end; `scrollTo` below scrolls up from there.
+  Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 10_000 });
 });
 
 afterEach(() => {
@@ -58,8 +60,10 @@ function List({ nav, scroller = null }: { nav: TranscriptNav; scroller?: HTMLEle
   );
 }
 
+/** Scroll the window so the list ends at `listBottom`: a lower end is a scroll further down. */
 function scrollTo(listBottom: number) {
   boxes.set("list", { top: listBottom - 2000, bottom: listBottom });
+  window.scrollY = 10_000 - listBottom;
   act(() => window.dispatchEvent(new Event("scroll")));
 }
 
@@ -140,6 +144,7 @@ describe("useWindowFollow in the chat card (lg+)", () => {
   it("takes the card's bottom on resize while the list's end shows in it, never the window's", () => {
     const scroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     const scroller = card();
+    scroller.scrollTop = 3200;
     render(<List nav={createTranscriptNav()} scroller={scroller} />);
 
     // The list ends above the pinned composer, inside the card's view: stuck.
@@ -155,9 +160,49 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     expect(scroll).not.toHaveBeenCalled();
   });
 
+  /** The sticky composer (154 px: a queued message and the open-branch note) covers 746..900. */
+  function composer() {
+    const form = document.createElement("form");
+    form.setAttribute("aria-label", "Message");
+    form.dataset.testid = "composer";
+    document.body.append(form);
+    boxes.set("composer", { top: 746, bottom: 900 });
+  }
+
+  it("lets go once scrolled up past the composer's top, though the list still ends inside the view", () => {
+    composer();
+    const scroller = card();
+    render(<List nav={createTranscriptNav()} scroller={scroller} />);
+
+    // At the end: the list ends where the composer starts.
+    scroller.scrollTop = 3200;
+    scrollCard(scroller, 746);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3200);
+
+    // One wheel tick up: the list's end is still above the card's bottom, under the composer.
+    scroller.scrollTop = 3100;
+    scrollCard(scroller, 846);
+    // Rows above the old view render as the reader moves up, which resizes the content.
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(3100);
+  });
+
+  it("stays stuck when the list's end moves down without the reader scrolling up", () => {
+    composer();
+    const scroller = card();
+    render(<List nav={createTranscriptNav()} scroller={scroller} />);
+    // Virtuoso opens at the last row (scrolling down), its end under the composer's spot.
+    scroller.scrollTop = 3000;
+    scrollCard(scroller, 900);
+    act(() => resize?.());
+    expect(scroller.scrollTop).toBe(4000 - 800);
+  });
+
   it("ignores the window's scroll and reads the top row under the card's top edge", () => {
     const nav = createTranscriptNav();
     const scroller = card();
+    scroller.scrollTop = 3200;
     render(<List nav={nav} scroller={scroller} />);
     // The app header ends at 56, the card's view at 100: row 4 ends between them.
     boxes.set("header", { top: 0, bottom: 56 });
@@ -169,6 +214,7 @@ describe("useWindowFollow in the chat card (lg+)", () => {
     act(() => window.dispatchEvent(new Event("scroll")));
     expect(nav.store.getState()).toMatchObject({ topRow: 0, headingsAbove: 0, atBottom: true });
 
+    scroller.scrollTop = 3000;
     scrollCard(scroller, 1000);
     expect(nav.store.getState()).toMatchObject({
       topRow: 5,

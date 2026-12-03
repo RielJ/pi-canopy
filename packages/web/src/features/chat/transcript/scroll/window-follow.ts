@@ -2,14 +2,14 @@ import { useEffect, type RefObject } from "react";
 import {
   maxScrollTop,
   readableBottom,
+  scrollTopOf,
   scrollToTop,
-  viewBottom,
   viewTop,
   type Scroller,
 } from "./scroller";
 import { HEADING_REACHED_PX, MARKDOWN_HEADINGS, type TranscriptNav } from "./transcript-nav";
 
-/** How far past the view's bottom the list may end and still count as "at the bottom". */
+/** How far below the composer's top the list may end and still count as "at the bottom". */
 const AT_BOTTOM_PX = 32;
 
 /**
@@ -55,6 +55,7 @@ export function useWindowFollow(
   useEffect(() => {
     // Start stuck: Virtuoso opens at the last row, and the first resize takes the scroller's end.
     let stuck = true;
+    let lastTop = scrollTopOf(scroller);
     let frame = 0;
     const report = () => {
       frame = 0;
@@ -62,8 +63,15 @@ export function useWindowFollow(
       if (element !== null) nav?.store.setState({ atBottom: stuck, ...placeIn(element, scroller) });
     };
     const onScroll = () => {
+      // The list ends at the sticky composer's top, not the view's bottom: measured against the
+      // view's bottom, a reader had to scroll up the composer's height in one go, and every row
+      // that rendered on the way snapped them back. Only a scroll up lets go: Virtuoso's opening
+      // jump scrolls down and can leave the list's end under the composer.
+      const top = scrollTopOf(scroller);
       const end = list.current?.getBoundingClientRect().bottom;
-      if (end !== undefined) stuck = end - viewBottom(scroller) <= AT_BOTTOM_PX;
+      if (end !== undefined && end - readableBottom(scroller) <= AT_BOTTOM_PX) stuck = true;
+      else if (top < lastTop) stuck = false;
+      lastTop = top;
       if (frame === 0) frame = requestAnimationFrame(report);
     };
     const onResize = () => {
