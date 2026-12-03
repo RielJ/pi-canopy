@@ -319,6 +319,14 @@ describe("acceptance bar (tree workflow K3)", () => {
     expect(planChains(plan)).toEqual([]);
   });
 
+  it("keeps a chain whose node lists only its own parent in dependsOn (U6)", () => {
+    const plan = [
+      build("a", ["x"]),
+      build("b", ["x/b"], { ...under("a"), dependsOn: [{ kind: "branch", key: "a" }] }),
+    ];
+    expect(planChains(plan)).toEqual([["a", "b"]]);
+  });
+
   it("keeps only runs of 2 or more Build nodes as chain agents (U6)", () => {
     const plan = [
       build("a", ["x"]),

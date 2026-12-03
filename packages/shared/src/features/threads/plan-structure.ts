@@ -297,15 +297,22 @@ export function threadChildCountIssues(
 }
 
 /**
+ * Whether `branch` waits for a node besides its parent. Naming only its parent in `dependsOn`
+ * changes nothing: it waits for its parent anyway.
+ */
+function waitsBeyondParent(branch: StructureBranch): boolean {
+  const parentKey = branch.parent?.kind === "branch" ? branch.parent.key : undefined;
+  return branch.dependsOn.some((dep) => dep.kind !== "branch" || dep.key !== parentKey);
+}
+
+/**
  * K3, for U6: strict linear chains in the plan, each as its keys from the top. A chain is two or
  * more nodes where each is the only child of the one before. U6 runs a chain in one conversation.
- * A node with its own `dependsOn` waits for other nodes too, so it starts no chain and joins none.
+ * A node that waits for a node besides its parent (fan-in) starts no chain and joins none.
  */
 export function planChains(branches: readonly StructureBranch[]): string[][] {
   const children = new Map<string, string[]>();
-  const waits = new Set(
-    branches.filter((branch) => branch.dependsOn.length > 0).map((branch) => branch.key),
-  );
+  const waits = new Set(branches.filter(waitsBeyondParent).map((branch) => branch.key));
   for (const branch of branches) {
     if (branch.parent?.kind !== "branch") continue;
     const list = children.get(branch.parent.key) ?? [];
