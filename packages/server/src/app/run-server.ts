@@ -366,9 +366,10 @@ export function composeFeatures({
     featureMerge,
     // Tree workflow M1: read-only per-tree metrics from Storage.
     createTreeMetricsFeature({ threads }),
-    // The driver wake's send hook wraps this feature's send route; `wrapRuntime` and `integration`
-    // read the feature-merge service. Its build scheduler reads the project build limits.
-    requiring(runs, [driver.wakeFeature.name, featureMerge.name, projects.name]),
+    // The driver wake's and the plans feature's send hooks wrap this feature's send route;
+    // `wrapRuntime` and `integration` read the feature-merge service. Its build scheduler reads
+    // the project build limits.
+    requiring(runs, [driver.wakeFeature.name, plans.name, featureMerge.name, projects.name]),
     requiring(
       createStatusFeature({
         runs,

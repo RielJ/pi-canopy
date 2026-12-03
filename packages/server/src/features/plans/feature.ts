@@ -10,6 +10,7 @@ import {
   type ListPlansResponse,
   type PlanResponse,
 } from "@pi-canopy/shared/api/endpoints";
+import { threadRoleById } from "@pi-canopy/shared/threads/thread-role";
 import type { Logger } from "pino";
 import type { z } from "zod";
 import { apiErrorResponse, badRequest } from "@/app/errors";
@@ -21,6 +22,7 @@ import {
 import { createRootPromoter } from "@/features/feature-roots/promote/promote-root";
 import type { ProjectService } from "@/features/projects/project-service";
 import type { ThreadsFeature } from "@/features/threads/feature";
+import { supersededByFollowUp } from "./follow-up";
 import { createPlanService, type PlanResult, type PlanService } from "./plan-service";
 import { planView, planViews } from "./plan-views";
 
@@ -97,6 +99,23 @@ export function createPlansFeature({
         promote: createRootPromoter({ harness, projection, context: BACKGROUND_CONTEXT }),
       });
       built = service;
+
+      // A follow-up supersedes the thread's open proposal (`supersededByFollowUp`): the card
+      // collapses to Plan discarded with Restore, and Graft stops waiting on it. Wraps the runs feature's send route, which lists this feature in `requires`.
+      api.on("POST", apiRoutes.sendMessage.path, async (c, next) => {
+        await next();
+        const threadId = c.req.param("id");
+        if (threadId === undefined || !c.res.ok) return undefined;
+        await Promise.all([projection.ready(), plans.ready()]);
+        const role = threadRoleById(threadId, (id) => projection.thread(id)?.doc);
+        for (const plan of supersededByFollowUp(plans.list(threadId), role)) {
+          const result = await service.discard(plan.id);
+          if (result.kind !== "ok") {
+            logger.warn({ planId: plan.id, result }, "follow-up did not discard the proposal");
+          }
+        }
+        return undefined;
+      });
 
       function respond(result: PlanResult): Response {
         switch (result.kind) {

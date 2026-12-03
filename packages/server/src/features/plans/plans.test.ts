@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
+  apiRoutes,
   ApiErrorSchema,
   CreateRootResponseSchema,
   ListPlansResponseSchema,
@@ -15,7 +16,9 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { CanopyServer } from "@/app/create-server";
+import type { ServerFeature } from "@/app/feature";
 import { modelsFeature } from "@/app/models-feature";
 import { bootTestServer, pair, TEST_ORIGIN } from "@/app/testing";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
@@ -51,12 +54,28 @@ type Booted = {
   token: string;
 };
 
+/**
+ * Stands in for the runs feature's send route, after the plans feature as in `run-server.ts`:
+ * answers 202, or 409 for the text "busy".
+ */
+const stubSend: ServerFeature = {
+  name: "stub-send",
+  routes({ api }) {
+    api.post(apiRoutes.sendMessage.path, async (c) => {
+      const { text } = z.object({ text: z.string() }).parse(await c.req.json());
+      return text === "busy"
+        ? c.json({ error: { code: "conflict", message: "busy" } }, 409)
+        : c.json({ ok: true }, 202);
+    });
+  },
+};
+
 async function boot(): Promise<Booted> {
   const threads = createThreadsFeature();
   const plans = createPlansFeature({ threads });
   const server = await bootTestServer({
     dir,
-    features: [modelsFeature, threads, plans],
+    features: [modelsFeature, threads, plans, stubSend],
   });
   open.push(server);
   const { token } = await pair(server);
@@ -484,6 +503,46 @@ describe("POST /plans/:id/launch (W12.2)", () => {
       status: 404,
       code: "not_found",
     });
+  });
+});
+
+describe("a follow-up message", () => {
+  it("discards the thread's pending proposal, leaves a spawn, and does nothing when refused", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const otherRoot = await root(booted, "Other");
+    const plans = booted.threads.plans();
+    await seedPlan(booted, rootId, [branch("b1")], "plan-card");
+    await plans.create({
+      id: "plan-spawn",
+      threadId: rootId,
+      toolCallId: "call-plan-spawn",
+      taskId: "task-plan-spawn",
+      branches: [branch("b2")],
+      autoLaunch: true,
+      createdAt: 1,
+      updatedAt: 1,
+      state: "pending",
+    });
+    await seedPlan(booted, otherRoot, [branch("b3")], "plan-other");
+    const send = (threadId: string, text: string) =>
+      call(booted, "POST", `/threads/${threadId}/messages`, { requestId: `r-${text}`, text });
+
+    expect((await send(rootId, "busy")).status).toBe(409);
+    expect(plans.get("plan-card")?.state).toBe("pending");
+
+    expect((await send(rootId, "Make b1 smaller")).status).toBe(202);
+    expect({
+      card: plans.get("plan-card")?.state,
+      spawn: plans.get("plan-spawn")?.state,
+      other: plans.get("plan-other")?.state,
+    }).toEqual({ card: "discarded", spawn: "pending", other: "pending" });
+
+    // Restore brings it back, as after a Discard click.
+    expect(
+      (await call(booted, "POST", "/plans/plan-card/restore", { requestId: "r-restore" })).status,
+    ).toBe(200);
+    expect(plans.get("plan-card")?.state).toBe("pending");
   });
 });
 
