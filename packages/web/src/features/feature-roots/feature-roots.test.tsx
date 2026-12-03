@@ -1,6 +1,7 @@
 import { inProject, renderApp } from "@/app/render-app";
 import { sampleData } from "@/mocks/fixtures";
 import { graphNode, graphPatch } from "@/mocks/graph-mock";
+import { pendingPlan } from "@/mocks/plans-mock";
 import {
   MOCK_CONFLICT_NODE_ID,
   MOCK_FEATURE_ROOT_IDS,
@@ -163,8 +164,18 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
   function openHeadLed({
     doneSummary,
     progress,
-  }: { doneSummary?: string; progress?: { done: number; total: number; needsYou: number } } = {}) {
+    proposing = false,
+  }: {
+    doneSummary?: string;
+    progress?: { done: number; total: number; needsYou: number };
+    /** The HEAD has a proposal waiting on Launch or Discard. */
+    proposing?: boolean;
+  } = {}) {
     const api = featureApi();
+    if (proposing) {
+      const head = MOCK_FEATURE_ROOT_IDS.ready;
+      api.threadPlans = { [head]: [pendingPlan({ threadId: head })] };
+    }
     const root = api.roots?.find((r) => r.id === MOCK_FEATURE_ROOT_IDS.ready);
     if (root?.feature === undefined) throw new Error("no ready feature root");
     root.feature = {
@@ -236,6 +247,18 @@ describe("HEAD-led feature root bar (thread-structure FR-L4)", () => {
 
     await userEvent.click(bar.getByRole("button", { name: "Graft into main" }));
     expect(await bar.findByRole("alert")).toHaveTextContent("uncommitted changes");
+  });
+
+  it("hides Graft into main while the HEAD's proposal waits, and says why", async () => {
+    openHeadLed({ doneSummary: SUMMARY, proposing: true });
+    const bar = await strip();
+    expect(await bar.findByText("The HEAD marked the feature done.")).toBeInTheDocument();
+    expect(
+      await bar.findByText(
+        "The HEAD proposed more threads. Launch or discard the proposal before you graft.",
+      ),
+    ).toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: "Graft into main" })).not.toBeInTheDocument();
   });
 
   it("renders the HEAD's summary as markdown: headings, lists and inline code", async () => {

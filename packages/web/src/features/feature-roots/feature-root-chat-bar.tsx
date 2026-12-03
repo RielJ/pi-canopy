@@ -46,7 +46,7 @@ export function FeatureRootStrip({
   const actions = useFeatureRootActions(rootId);
   return (
     <section aria-label="Feature branch" className="rounded-xl border px-4 py-2.5">
-      <FeatureRootDetails feature={feature} actions={actions} layout="row" />
+      <FeatureRootDetails rootId={rootId} feature={feature} actions={actions} layout="row" />
     </section>
   );
 }

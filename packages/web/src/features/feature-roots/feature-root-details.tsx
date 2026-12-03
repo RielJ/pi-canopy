@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Markdown } from "@/features/chat/content/markdown";
 import { useThreads } from "@/features/chat-list/queries";
+import { useThreadPlans } from "@/features/sync/sync-provider";
 import { apiErrorFiles, errorMessage } from "@/lib/api/errors";
 import type { FeatureRootActions } from "./queries";
 
@@ -41,10 +42,13 @@ function baseName(feature: FeatureRootView): string {
  * `stack` (the panel) puts each part on its own line.
  */
 export function FeatureRootDetails({
+  rootId,
   feature,
   actions,
   layout = "stack",
 }: {
+  /** The feature root, which is also its HEAD thread's id (spec §5.2). */
+  rootId: string;
   feature: FeatureRootView;
   actions: FeatureRootActions;
   layout?: "stack" | "row";
@@ -64,7 +68,7 @@ export function FeatureRootDetails({
         </span>
         {feature.of === undefined ? null : <DriverLink driverId={feature.of} />}
       </div>
-      <MergeStateBody feature={feature} actions={actions} />
+      <MergeStateBody rootId={rootId} feature={feature} actions={actions} />
       <TreeHealthNotes feature={feature} />
       <SpendNote feature={feature} />
     </div>
@@ -150,9 +154,11 @@ function DriverLink({ driverId }: { driverId: string }) {
 }
 
 function MergeStateBody({
+  rootId,
   feature,
   actions,
 }: {
+  rootId: string;
   feature: FeatureRootView;
   actions: FeatureRootActions;
 }) {
@@ -187,8 +193,10 @@ function MergeStateBody({
               Every node is completed. Not merged into {baseName(feature)} yet.
             </p>
           )}
-          <Actions>{mergeButton(`Graft into ${baseName(feature)}`)}</Actions>
-          {mergeError}
+          <GraftUnlessProposing rootId={rootId}>
+            <Actions>{mergeButton(`Graft into ${baseName(feature)}`)}</Actions>
+            {mergeError}
+          </GraftUnlessProposing>
         </>
       );
     }
@@ -219,6 +227,20 @@ function MergeStateBody({
       return exhaustive;
     }
   }
+}
+
+/**
+ * Graft waits while the HEAD proposes more threads: grafting now would land the feature without
+ * the work the proposal adds. Launch or Discard on the proposal brings Graft back.
+ */
+function GraftUnlessProposing({ rootId, children }: { rootId: string; children: ReactNode }) {
+  const proposing = useThreadPlans(rootId).some((plan) => plan.state === "pending");
+  if (!proposing) return children;
+  return (
+    <p data-feature-waiting className="text-muted-foreground">
+      The HEAD proposed more threads. Launch or discard the proposal before you graft.
+    </p>
+  );
 }
 
 /**

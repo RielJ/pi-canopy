@@ -55,7 +55,7 @@ function FeatureRootButtonFor({ rootId, feature }: { rootId: string; feature: Fe
         title="Feature branch"
         description="The feature branch, its driver, and merging it into base."
       >
-        <FeatureRootDetails feature={feature} actions={actions} />
+        <FeatureRootDetails rootId={rootId} feature={feature} actions={actions} />
       </ResponsivePanel>
     </>
   );
