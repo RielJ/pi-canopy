@@ -18,6 +18,7 @@ import { z } from "zod";
 import { type BlobSha, type BlobStore, isBlobSha } from "./blob-store";
 import { type CommandTools, commandOf } from "./command";
 import { type FilterRecord, readFilterRecord } from "./details";
+import { scanConversationEntries } from "./entry-scan";
 import { ENTRY_FOLLOW_MAX, parseEntryRef, renderEntry } from "./recall-entry";
 import { RECALL_TOOL_NAME } from "./sections";
 import { argsText } from "./vendor/condensed-milk/args-mask";
@@ -71,9 +72,6 @@ const RecallArgs = z.object({
   limit: z.number().int().optional(),
   raw: z.boolean().optional(),
 });
-
-/** Page size of the history scan. */
-const SCAN_PAGE = 1_000;
 
 /** One stored tool result the scan saw, for fetching its text after planning. */
 type StoredResult = {
@@ -148,24 +146,11 @@ async function readHistory(input: {
   readonly commandTools: CommandTools;
   readonly context: Context;
 }): Promise<History> {
-  const { api } = input;
-  // Newest first, at most RECALL_SCAN_ENTRIES_MAX, then reversed: the vendored core takes oldest first.
-  const newestFirst = await api.commit(async (tx) => {
-    const entries: EntryRecord[] = [];
-    let cursor: Parameters<typeof tx.scanEntries>[2];
-    do {
-      const page = await tx.scanEntries(
-        { conversationId: api.conversationId, order: "descending" },
-        Math.min(SCAN_PAGE, RECALL_SCAN_ENTRIES_MAX + 1 - entries.length),
-        cursor,
-      );
-      entries.push(...page.items);
-      cursor = page.next;
-    } while (cursor !== undefined && entries.length <= RECALL_SCAN_ENTRIES_MAX);
-    return entries;
-  }, input.context);
-  const truncated = newestFirst.length > RECALL_SCAN_ENTRIES_MAX;
-  const entries = newestFirst.slice(0, RECALL_SCAN_ENTRIES_MAX).reverse();
+  const { entries, truncated } = await scanConversationEntries({
+    api: input.api,
+    context: input.context,
+    max: RECALL_SCAN_ENTRIES_MAX,
+  });
   const branch: LightEntry[] = [];
   const results = new Map<string, StoredResult>();
   const assistants = new Map<string, AssistantMessage>();

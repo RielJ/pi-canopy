@@ -117,7 +117,7 @@ describe("the pi-vcc compaction extension on a harness", () => {
     // The second summary folds the first in: the first turn is still there.
     expect(head).toContain("alpha");
     expect(head).toContain("charlie");
-    expect(head?.match(/`recall`/g)).toHaveLength(1);
+    expect(head?.match(/`vcc_recall`/g)).toHaveLength(1);
   });
 
   it("leaves the Summarize button's compaction to the LLM summarizer", async () => {
@@ -153,7 +153,7 @@ describe("the pi-vcc compaction extension on a harness", () => {
     );
     for (const word of TURNS) await turn(observing.provider, observing.root, word);
     expect(seen).toEqual(["observer", "observer"]);
-    expect(await headText(observing.root)).toMatch(/`recall`/);
+    expect(await headText(observing.root)).toMatch(/`vcc_recall`/);
 
     const summarizing = await setup(
       [adapted("summarizer", "ADAPTED SUMMARY"), createVccCompactionExtension()],

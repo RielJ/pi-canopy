@@ -28,7 +28,7 @@ describe("vccSummary", () => {
     expect(summary).toContain("Fix the login redirect");
     expect(summary).toContain("src/auth/login.ts");
     expect(summary).toContain(`(#${readId})`);
-    expect(summary).toMatch(/`recall`/);
+    expect(summary).toMatch(/`vcc_recall`/);
   });
 
   it("is deterministic", () => {
@@ -50,7 +50,7 @@ describe("vccSummary", () => {
     const merged = vccSummary(vccInput(t.entries));
     expect(merged).toContain("src/auth/login.ts");
     expect(merged).toContain("src/auth/next.ts");
-    expect(merged.match(/`recall`/g)).toHaveLength(1);
+    expect(merged.match(/`vcc_recall`/g)).toHaveLength(1);
   });
 
   it("summarizes a 720k-char transcript under the cap in under 500 ms", () => {

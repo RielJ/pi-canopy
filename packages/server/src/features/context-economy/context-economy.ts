@@ -15,6 +15,7 @@ import { filterToolResult } from "./after-tool";
 import { type BlobStore, createBlobStore } from "./blob-store";
 import { type CommandTools, DEFAULT_COMMAND_TOOLS } from "./command";
 import { createRecallTool } from "./recall-tool";
+import { createVccRecallTool } from "./vcc-recall-tool";
 import { buildSections, type CavemanMode } from "./sections";
 
 export const CONTEXT_ECONOMY_EXTENSION = "context-economy";
@@ -33,7 +34,7 @@ export type ContextEconomy = {
   readonly hooks: readonly HookRegistration[];
   /** Constant sections: caveman (unless "off"), then the condensed-milk explainer. */
   readonly sections: readonly PromptSection[];
-  /** The `recall` tool. */
+  /** `recall` (condensed-milk's `cm_recall`) and `vcc_recall` (pi-vcc's session recall). */
   readonly tools: readonly ToolRegistration[];
   readonly blobs: BlobStore;
   /** The three above as one extension, for `registry.install()`. */
@@ -49,7 +50,7 @@ export function createContextEconomy(options: ContextEconomyOptions): ContextEco
     }),
   ];
   const sections = buildSections(options.mode);
-  const tools = [createRecallTool({ blobs, commandTools })];
+  const tools = [createRecallTool({ blobs, commandTools }), createVccRecallTool()];
   const extension = defineExtension({ name: CONTEXT_ECONOMY_EXTENSION, hooks, sections, tools });
   return { hooks, sections, tools, blobs, extension };
 }

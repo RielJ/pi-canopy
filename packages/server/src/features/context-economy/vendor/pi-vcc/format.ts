@@ -72,7 +72,7 @@ export const capBrief = (text: string): string => {
 
 // pi-canopy: names the `recall` tool and its `#N` entry refs (upstream: `vcc_recall`).
 export const RECALL_NOTE =
-  "Use `recall` with a `#N` from this summary to read that message and its tool results as they were. " +
+  "Use `vcc_recall` to search for prior work, decisions, and context from before this summary. " +
   "Do not redo work already completed.";
 
 export interface FormatSummaryOptions {

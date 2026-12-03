@@ -103,7 +103,7 @@ describe("recall across a pi-vcc compaction", () => {
       await ask(root, `${word} `.repeat(1_000));
     }
     const summary = await headText(root);
-    expect(summary).toContain("`recall`");
+    expect(summary).toContain("`vcc_recall`");
     // The probe's call left the context; only the summary refers to it.
     const view = await root.context(ctx);
     expect(JSON.stringify(view.messages)).not.toContain(PROBE_LINE);
@@ -124,6 +124,54 @@ describe("recall across a pi-vcc compaction", () => {
     expect(probe).toMatch(/^\[recall #\d+\] pi\.assistant — the message as stored/);
     expect(probe).toContain("→ probe {}");
     expect(probe).toContain("← probe:");
+  });
+
+  it("vcc_recall finds a compacted message by keyword, expands it, and reads a range", async () => {
+    const { provider, root } = await setup();
+    provider.enqueue(callTools(toolCall("probe", {}, "call-probe")), answer("found it"));
+    await ask(root, "where is the zebra build cache?");
+    for (const word of ["alpha", "bravo", "charlie", "delta"]) {
+      provider.enqueue(answer(`ok ${word}`));
+      await ask(root, `${word} `.repeat(1_000));
+    }
+    // The probe's result left the context; the summary keeps only the user's words.
+    const view = await root.context(ctx);
+    expect(JSON.stringify(view.messages)).not.toContain(PROBE_LINE);
+
+    const before = provider.requests.length;
+    provider.enqueue(
+      callTools(toolCall("vcc_recall", { query: "zebra build cache" }, "v-1")),
+      answer("searched"),
+    );
+    await ask(root, "search");
+    const search = toolResultTexts(provider.requests[before + 1]!).at(-1) ?? "";
+    expect(search).toMatch(/for "zebra build cache":/);
+    const hit = /#(\d+) \[user\] where is the zebra build cache\?/.exec(search);
+    expect(hit).not.toBeNull();
+    const userId = Number(hit![1]);
+
+    let next = provider.requests.length;
+    provider.enqueue(
+      callTools(toolCall("vcc_recall", { range: [userId, userId + 10] }, "v-2")),
+      answer("read"),
+    );
+    await ask(root, "range");
+    const range = toolResultTexts(provider.requests[next + 1]!).at(-1) ?? "";
+    expect(range).toContain(`#${userId} [user] where is the zebra build cache?`);
+    // Entry ids are not contiguous: the probe's call is the next assistant entry the range lists.
+    const call = /#(\d+) \[assistant\][^\n]*probe/.exec(range);
+    expect(call).not.toBeNull();
+
+    next = provider.requests.length;
+    provider.enqueue(
+      callTools(toolCall("vcc_recall", { expand: [Number(call![1])] }, "v-3")),
+      answer("expanded"),
+    );
+    await ask(root, "expand");
+    const expanded = toolResultTexts(provider.requests[next + 1]!).at(-1) ?? "";
+    // The assistant's call expands with its paired tool result.
+    expect(expanded).toContain(`Expanded #${call![1]}:`);
+    expect(expanded).toContain(PROBE_LINE);
   });
 
   it("refuses an entry outside the thread and raw on an entry", async () => {
