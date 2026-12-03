@@ -8,9 +8,9 @@ import type { ChatListItem, GraphNode } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Link } from "@tanstack/react-router";
+import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { backTarget, type ChatBack } from "./back-target";
 import { StatusJump, WaitingBar } from "./status-jump";
 import { ArchivedTreeBar } from "./archived-tree-bar";
@@ -171,11 +171,6 @@ function ModeChipView({ chip, build }: { chip: ModeChip; build: boolean }) {
   );
 }
 
-/**
- * The `‹` before the title: to the parent thread, else to the list the chat lives in. Centred on
- * the title and subline together, 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with
- * the messages' left edge.
- */
 /** A Build node's lines under its title: the latest gate (U1) and its chain step (U6). */
 function BuildLines({ threadId, live }: { threadId: string; live: GraphNode | undefined }) {
   if (live?.mode !== "build") return null;
@@ -187,8 +182,29 @@ function BuildLines({ threadId, live }: { threadId: string; live: GraphNode | un
   );
 }
 
+/** A click the browser should handle itself: a modifier key or a button other than the main one. */
+function opensElsewhere(event: MouseEvent): boolean {
+  return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
+/**
+ * The `‹` before the title. With an app page behind this one in the tab's history (the tree, Chats,
+ * another node), a click goes back to it, like the browser's Back. Opened straight from a link, it
+ * goes up instead: to the parent thread, else to the list the chat lives in. Going up replaces the
+ * history entry, so the parent's `‹` goes up again rather than back down to this chat. The link's
+ * href is always the way up, for open-in-new-tab. Centred on the title and subline together,
+ * 32 px, 44 px on touch. `-ml-2` lines the chevron's stroke up with the messages' left edge.
+ */
 function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack | undefined }) {
-  const target = backTarget(path, back);
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const up = backTarget(path, back);
+  const label = canGoBack ? "Back" : up.label;
+  const onClick = (event: MouseEvent) => {
+    if (!canGoBack || opensElsewhere(event)) return;
+    event.preventDefault();
+    router.history.back();
+  };
   const icon = <ChevronLeftIcon className="size-5" />;
   return (
     <Button
@@ -197,18 +213,20 @@ function BackButton({ path, back }: { path: readonly GraphNode[]; back: ChatBack
       size="icon"
       className="-ml-2 shrink-0 text-muted-foreground hover:text-foreground pointer-coarse:-my-1.5 pointer-coarse:size-11"
     >
-      {target.kind === "thread" ? (
+      {up.kind === "thread" ? (
         <Link
           from="/p/$projectId"
           to="/p/$projectId/r/$rootId/t/$threadId"
-          params={{ rootId: target.rootId, threadId: target.threadId }}
-          aria-label={target.label}
-          title={target.label}
+          params={{ rootId: up.rootId, threadId: up.threadId }}
+          replace
+          aria-label={label}
+          title={label}
+          onClick={onClick}
         >
           {icon}
         </Link>
       ) : (
-        <Link to={target.to} aria-label={target.label} title={target.label}>
+        <Link to={up.to} replace aria-label={label} title={label} onClick={onClick}>
           {icon}
         </Link>
       )}

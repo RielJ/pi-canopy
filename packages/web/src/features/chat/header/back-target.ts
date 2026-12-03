@@ -7,7 +7,7 @@ export interface ChatBack {
   label: string;
 }
 
-/** Where the chat header's back chevron goes. */
+/** Where the chat header's back chevron goes up to when no app page is behind it in history. */
 export type BackTarget =
   | { kind: "thread"; rootId: string; threadId: string; label: string }
   | { kind: "list"; to: LinkProps["to"]; label: string };

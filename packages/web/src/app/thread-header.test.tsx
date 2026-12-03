@@ -81,9 +81,10 @@ const root: RootSummary = {
   statusCounts: {},
 };
 
-function open(threadId: string) {
+/** The app at thread `threadId`, or at `path` (a page to open the thread from). */
+function open(threadId: string, path = `/r/${ROOT}/t/${threadId}`) {
   const app = renderApp({
-    path: `/r/${ROOT}/t/${threadId}`,
+    path,
     api: {
       signedIn: true,
       roots: [root],
@@ -267,7 +268,24 @@ describe("thread header", () => {
     });
     expect(back).toHaveAttribute("href", expect.stringMatching(`/r/${ROOT}/t/syntax$`));
     await userEvent.click(back);
+    // Going up replaced the entry, so the parent's chevron goes up again, not back down to match.
     expect(await screen.findByRole("link", { name: "Back to Maps and sets in Std" })).toBeVisible();
+  });
+
+  it("goes back to the tree page it was opened from, not up to the parent", async () => {
+    const app = open("match", `/r/${ROOT}?view=list`);
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}`)));
+    act(() => app.router.history.push(inProject(`/r/${ROOT}/t/match`)));
+    await pushGraph(
+      app,
+      threads.map((thread) => nodeOf(thread)),
+    );
+    const back = await screen.findByRole("link", { name: "Back" });
+    // The href stays the way up, for open-in-new-tab.
+    expect(back).toHaveAttribute("href", expect.stringMatching(`/r/${ROOT}/t/syntax$`));
+    await userEvent.click(back);
+    await waitFor(() => expect(app.router.state.location.pathname).toBe(inProject(`/r/${ROOT}`)));
+    expect(app.router.state.location.search).toEqual({ view: "list" });
   });
 
   it("says Build (queued) in the placeholder and mode chip of a build thread", async () => {
