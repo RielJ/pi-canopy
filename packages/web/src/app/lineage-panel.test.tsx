@@ -255,6 +255,44 @@ describe("lineage panel", () => {
     expect(await screen.findByRole("navigation", { name: "Canopy" })).toBeInTheDocument();
   });
 
+  it("lists sub-branches under a child collapsed, and the chevron opens and closes them", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: query === "(min-width: 1024px)" || query === "(min-width: 1280px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    await open(ROOT);
+    const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
+    const children = within(graph.getByRole("region", { name: "Children 0/2 done" }));
+    expect(children.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Syntax: literals and pattern matching, Idle",
+      "Docs pass, Idle",
+    ]);
+    // Only a child with branches of its own gets a toggle; it starts collapsed.
+    const toggle = children.getByRole("button", {
+      name: "Branches under Syntax: literals and pattern matching",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent("3");
+    expect(children.getAllByRole("button")).toHaveLength(1);
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const nested = within(
+      children.getByRole("list", { name: "Branches under Syntax: literals and pattern matching" }),
+    );
+    expect(nested.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      inProject(`/r/${ROOT}/t/match`),
+      inProject(`/r/${ROOT}/t/literal`),
+      inProject(`/r/${ROOT}/t/perf`),
+    ]);
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(children.queryByRole("link", { name: /Lookup performance/ })).toBeNull();
+  });
+
   it("hides the composer's lineage chip while the Graph section is on screen", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       media: query,

@@ -8,9 +8,14 @@ import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
 import { Link } from "@tanstack/react-router";
-import { CornerDownRightIcon, PanelLeftCloseIcon, PanelRightCloseIcon } from "lucide-react";
-import { useId, useMemo, type ReactNode } from "react";
-import { childrenOf, forkGroupOf, waitsOnOf, type Siblings } from "./lineage";
+import {
+  ChevronRightIcon,
+  CornerDownRightIcon,
+  PanelLeftCloseIcon,
+  PanelRightCloseIcon,
+} from "lucide-react";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { childrenByParent, childrenOf, forkGroupOf, waitsOnOf, type Siblings } from "./lineage";
 
 export const DOT_TONE = {
   running: "bg-status-running",
@@ -55,22 +60,89 @@ export function StatusDot({ node }: { node: GraphNode }) {
 const ROW =
   "flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-small outline-none transition-colors hover:bg-accent/60 focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:min-h-10";
 
-/** One thread as a list row: a lead (dot or arrow), the title, and the status for screen readers. */
+/** One thread as a link: a lead (dot or arrow), the title, and the status for screen readers. */
+function NodeLink({
+  node,
+  lead,
+  current,
+  className,
+}: {
+  node: GraphNode;
+  lead: ReactNode;
+  current: boolean;
+  className?: string;
+}) {
+  return (
+    <Link
+      from="/p/$projectId"
+      to="/p/$projectId/r/$rootId/t/$threadId"
+      params={{ rootId: node.rootId, threadId: node.id }}
+      aria-current={current ? "page" : undefined}
+      title={node.title}
+      className={cn(ROW, current ? "font-medium text-primary" : "text-foreground/90", className)}
+    >
+      {lead}
+      <span className="min-w-0 truncate">{node.title}</span>
+      <span className="sr-only">, {formatThreadStatus(node.status)}</span>
+    </Link>
+  );
+}
+
+/** One thread as a list row. */
 function NodeRow({ node, lead, current }: { node: GraphNode; lead: ReactNode; current: boolean }) {
   return (
     <li>
-      <Link
-        from="/p/$projectId"
-        to="/p/$projectId/r/$rootId/t/$threadId"
-        params={{ rootId: node.rootId, threadId: node.id }}
-        aria-current={current ? "page" : undefined}
-        title={node.title}
-        className={cn(ROW, current ? "font-medium text-primary" : "text-foreground/90")}
-      >
-        {lead}
-        <span className="min-w-0 truncate">{node.title}</span>
-        <span className="sr-only">, {formatThreadStatus(node.status)}</span>
-      </Link>
+      <NodeLink node={node} lead={lead} current={current} />
+    </li>
+  );
+}
+
+/**
+ * A Children row. A child with branches of its own gets a chevron on the right with their count;
+ * they start collapsed and open nested under it, each row able to open its own the same way.
+ */
+function ChildRow({
+  node,
+  byParent,
+}: {
+  node: GraphNode;
+  byParent: ReadonlyMap<string, readonly GraphNode[]>;
+}) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const sub = byParent.get(node.id) ?? [];
+  const label = `Branches under ${node.title}`;
+  return (
+    <li>
+      <div className="flex min-w-0 items-center gap-0.5">
+        <NodeLink node={node} lead={<StatusDot node={node} />} current={false} />
+        {sub.length === 0 ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0 px-1.5 text-muted-foreground pointer-coarse:h-10"
+            aria-label={label}
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            title={open ? "Hide branches" : "Show branches"}
+            onClick={() => setOpen((was) => !was)}
+          >
+            <span className="font-mono text-xs tabular-nums">{sub.length}</span>
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("transition-transform duration-150", open && "rotate-90")}
+            />
+          </Button>
+        )}
+      </div>
+      {open ? (
+        <ul id={listId} aria-label={label} className="ml-3 flex flex-col border-l pl-1">
+          {sub.map((child) => (
+            <ChildRow key={child.id} node={child} byParent={byParent} />
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -133,6 +205,7 @@ export function LineageList({
   const edges = useGraphState(graph, (state) => state.edges);
   const siblings = useMemo(() => forkGroupOf(nodes, threadId), [nodes, threadId]);
   const children = useMemo(() => childrenOf(nodes, threadId), [nodes, threadId]);
+  const byParent = useMemo(() => childrenByParent(nodes), [nodes]);
   const waitsOn = useMemo(() => waitsOnOf(nodes, edges, threadId), [nodes, edges, threadId]);
   const ancestors = path.slice(0, -1);
   return (
@@ -162,9 +235,7 @@ export function LineageList({
         count={children}
         nodes={children.nodes}
         empty="No branches yet."
-        row={(node) => (
-          <NodeRow key={node.id} node={node} lead={<StatusDot node={node} />} current={false} />
-        )}
+        row={(node) => <ChildRow key={node.id} node={node} byParent={byParent} />}
       />
       <Group
         title="Waits on"

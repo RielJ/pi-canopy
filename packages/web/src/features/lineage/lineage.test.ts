@@ -2,6 +2,7 @@ import { graphEdge, graphNode } from "@/mocks/graph-mock";
 import type { GraphEdge, GraphNode } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
 import {
+  childrenByParent,
   childrenOf,
   dependsOnOf,
   forkGroupOf,
@@ -23,6 +24,15 @@ const nodes = byId<GraphNode>([
   graphNode("other", { parentId: "head", forkGroupId: "g2", kind: "fork" }),
   graphNode("deep", { parentId: "b", forkGroupId: "g3", kind: "fork" }),
 ]);
+
+describe("childrenByParent", () => {
+  it("indexes every thread's children in graph order and leaves roots out", () => {
+    const byParent = childrenByParent(nodes);
+    expect(byParent.get("head")?.map((node) => node.id)).toEqual(["a", "b", "c", "other"]);
+    expect(byParent.get("b")?.map((node) => node.id)).toEqual(["deep"]);
+    expect(byParent.get("deep")).toBeUndefined();
+  });
+});
 
 describe("siblingsOf", () => {
   it("lists the other branches of the fork group in graph order, counting the Done ones", () => {

@@ -38,6 +38,23 @@ export function childrenOf(nodes: ReadonlyMap<string, GraphNode>, threadId: stri
   return countDone([...nodes.values()].filter((node) => node.parentId === threadId));
 }
 
+/**
+ * Every thread's children keyed by parent id, in graph order: the Children list's sub-branches,
+ * built once per graph change instead of one scan per row.
+ */
+export function childrenByParent(
+  nodes: ReadonlyMap<string, GraphNode>,
+): ReadonlyMap<string, readonly GraphNode[]> {
+  const byParent = new Map<string, GraphNode[]>();
+  for (const node of nodes.values()) {
+    if (node.parentId === null) continue;
+    const list = byParent.get(node.parentId);
+    if (list === undefined) byParent.set(node.parentId, [node]);
+    else list.push(node);
+  }
+  return byParent;
+}
+
 function countDone(list: GraphNode[]): Siblings {
   return { nodes: list, done: list.filter((node) => node.status.kind === "done").length };
 }
