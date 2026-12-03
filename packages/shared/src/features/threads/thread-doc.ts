@@ -328,6 +328,13 @@ export const ThreadDocSchema = z.object({
    */
   featureDone: z.strictObject({ summary: z.string().min(1), at: z.number() }).optional(),
   /**
+   * Multi-tree Grow FR-W3, feature roots: the root ids of the same driver's trees that must merge
+   * before anything in this tree starts. Cleared on release. Absent or empty: not waiting.
+   */
+  waitsOn: z.array(z.string().min(1)).optional(),
+  /** Multi-tree Grow FR-W5: when the trees in `waitsOn` had all merged and this tree started. */
+  released: z.strictObject({ at: z.number() }).optional(),
+  /**
    * Root HEADs only: the tree is closed (`POST /threads/:id/close-tree`). Nothing in it, nor in a
    * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
    */

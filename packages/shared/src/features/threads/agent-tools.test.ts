@@ -29,6 +29,11 @@ describe("ProposeThreadsArgsSchema", () => {
     expect(ProposeThreadsArgsSchema.parse(args)).toEqual(args);
   });
 
+  it("takes after: planIds this tree waits for (multi-tree Grow FR-W1)", () => {
+    expect(ProposeThreadsArgsSchema.parse({ ...args, after: [" p1 "] }).after).toEqual(["p1"]);
+    expect(ProposeThreadsArgsSchema.safeParse({ ...args, after: [] }).success).toBe(false);
+  });
+
   it("refuses dependsOnTitles: order comes from nesting (thread-structure FR-P1)", () => {
     const withDeps = {
       threads: [

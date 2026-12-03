@@ -22,9 +22,14 @@ export const MESSAGE_TEXT_MAX = 4_000;
 
 const MessageText = z.string().trim().min(1).max(MESSAGE_TEXT_MAX);
 
+/** The target a feature HEAD uses for its driver (multi-tree Grow FR-X1). */
+export const DRIVER_TARGET = "driver";
+
 /**
- * Who a message goes to: `"parent"`, `"you"` (the user), a node's id or title from the roster in
- * your context, or `{ ownerOf: path }` for the node that owns or last changed a file.
+ * Who a message goes to: `"parent"`, `"you"` (the user), `"driver"` (a feature HEAD's driver,
+ * multi-tree Grow FR-X1), a node's id or title from the roster in your context (a HEAD's roster
+ * also lists its driver's other trees), or `{ ownerOf: path }` for the node that owns or last
+ * changed a file.
  */
 export const MessageTargetSchema = z.union([
   z.string().trim().min(1).max(200),
@@ -34,8 +39,8 @@ export type MessageTarget = z.infer<typeof MessageTargetSchema>;
 
 export const AskArgsSchema = z.strictObject({
   to: MessageTargetSchema.describe(
-    'Who answers: "parent", "you" (the user), a node id or title from the tree roster, or ' +
-      "{ ownerOf: <path> } for the node that owns or last changed that file.",
+    'Who answers: "parent", "you" (the user), "driver" (a HEAD\'s driver), a node id or title ' +
+      "from the roster, or { ownerOf: <path> } for the node that owns or last changed that file.",
   ),
   kind: AskKindSchema.describe(
     "brief: what your task means. code: how something another node built works. product, " +
@@ -60,7 +65,8 @@ export type ReplyArgs = z.infer<typeof ReplyArgsSchema>;
 
 export const SendArgsSchema = z.strictObject({
   to: MessageTargetSchema.describe(
-    'Who reads it: "parent", "you", a node id or title from the tree roster, or { ownerOf: <path> }.',
+    'Who reads it: "parent", "you", "driver", a node id or title from the roster, or ' +
+      "{ ownerOf: <path> }.",
   ),
   text: MessageText.describe("What the other node should know. Nobody is woken for it."),
 });

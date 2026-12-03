@@ -113,6 +113,31 @@ export const FeatureRootViewSchema = z.object({
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;
 
+/**
+ * A HEAD-led feature's state, from the projection (no model call). `waiting`: its `waitsOn` trees
+ * have not all merged (multi-tree Grow FR-W3). `blocked`: one of them was closed (FR-W6).
+ */
+export const FeatureStatusSchema = z.enum([
+  "waiting",
+  "blocked",
+  "running",
+  "needs_you",
+  "done",
+  "merged",
+]);
+export type FeatureStatus = z.infer<typeof FeatureStatusSchema>;
+
+/** One tree a driver launched (multi-tree Grow FR-V1). */
+export const DriverTreeSchema = z.object({
+  rootId: z.string().min(1),
+  title: z.string(),
+  status: FeatureStatusSchema,
+  progress: DriverProgressSchema,
+  /** The trees this one waits for, until it is released. Empty: it does not wait. */
+  waitsOn: z.array(z.object({ rootId: z.string().min(1), title: z.string() })),
+});
+export type DriverTree = z.infer<typeof DriverTreeSchema>;
+
 /** A driver's fields (loop factory FR-I2, FR-I7, FR-I8, FR-I12), on its `ChatListItem`. */
 export const DriverViewSchema = z.object({
   /** The feature root its first Launch created. Absent before it. */
@@ -127,9 +152,13 @@ export const DriverViewSchema = z.object({
    * Thread-structure FR-D1: a HEAD-led feature's state, from the projection (no model call).
    * Absent for a driver-led feature or before launch.
    */
-  featureStatus: z.enum(["running", "needs_you", "done", "merged"]).optional(),
+  featureStatus: FeatureStatusSchema.optional(),
+  /**
+   * Multi-tree Grow FR-V1: every live tree the driver launched, oldest first. `featureRootId`,
+   * `progress` and `featureStatus` describe the first one. Absent before the first launch.
+   */
+  trees: z.array(DriverTreeSchema).optional(),
 });
-export type FeatureStatus = NonNullable<DriverView["featureStatus"]>;
 export type DriverView = z.infer<typeof DriverViewSchema>;
 
 /** A driver's Feature complete card waiting for `POST /threads/:id/feature-complete` (FR-I11). */

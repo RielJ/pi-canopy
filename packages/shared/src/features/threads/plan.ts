@@ -20,6 +20,9 @@ import { ThreadModeSchema } from "./thread-fields";
 /** Most branches in one plan, as created by `propose_threads` or saved by Edit plan. */
 export const MAX_PLAN_BRANCHES = 20;
 
+/** Most trees one driver plan waits for (multi-tree Grow FR-W1). */
+export const MAX_PLAN_AFTER = 8;
+
 /**
  * A branch key: stable identity of a branch inside its plan, unique within the plan. The server
  * assigns `planBranchKey(i)` to the branches of a `propose_threads` call (call order); Edit plan
@@ -238,6 +241,11 @@ const PlanBase = z.object({
   /** Replay key: `api.taskId` of the `propose_threads` call, so a rerun finds this plan. */
   taskId: z.string().min(1),
   branches: PlanBranchesSchema,
+  /**
+   * Multi-tree Grow FR-W1, driver plans: ids of this driver's other plans whose trees must merge
+   * before this plan's tree starts. Absent: it starts at launch.
+   */
+  after: z.array(z.string().min(1)).min(1).max(MAX_PLAN_AFTER).optional(),
   /**
    * Tree workflow U7: a spawn the user asked for in the spawner's current turn. It launches when
    * that turn ends, without a click. Absent: it waits on the card.

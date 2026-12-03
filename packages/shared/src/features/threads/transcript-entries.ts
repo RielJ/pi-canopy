@@ -161,3 +161,41 @@ export const MODE_CHANGE_ENTRY_KIND = "canopy.mode_change";
 
 export const ModeChangeEntryDataSchema = z.object({ from: ThreadModeSchema, to: ThreadModeSchema });
 export type ModeChangeEntryData = z.infer<typeof ModeChangeEntryDataSchema>;
+
+/**
+ * Multi-tree Grow FR-M1, FR-M2: one of a driver's trees reached a milestone. The server writes it
+ * into the driver's conversation as a `write` submission, so it never starts a turn. `model` holds
+ * `text` for the driver's next turn; the web renders `data` as one line that links to the tree.
+ */
+export const TREE_MILESTONE_ENTRY_KIND = "canopy.tree_milestone";
+
+/**
+ * - `launched`: the tree started at launch. `waiting`: it launched but waits for `blockers`.
+ * - `released`: every tree it waited for merged, and its nodes start now.
+ * - `done`: its HEAD marked the feature done; Merge into base waits for the user.
+ * - `merged`: its branch merged into base. `closed`: the user closed it.
+ * - `blocked`: a tree it waits for was closed, so it cannot start (FR-W6).
+ * - `release_failed`: its branch has commits of its own, so the server did not reset it (FR-W5).
+ */
+export const TreeMilestoneEventSchema = z.enum([
+  "launched",
+  "waiting",
+  "released",
+  "done",
+  "merged",
+  "closed",
+  "blocked",
+  "release_failed",
+]);
+export type TreeMilestoneEvent = z.infer<typeof TreeMilestoneEventSchema>;
+
+export const TreeMilestoneEntryDataSchema = z.object({
+  rootId: z.string().min(1),
+  title: z.string(),
+  event: TreeMilestoneEventSchema,
+  /** The full sentence the driver reads, also shown in the web. */
+  text: z.string().min(1),
+  /** `waiting` and `blocked`: the trees in question. */
+  blockers: z.array(z.object({ rootId: z.string().min(1), title: z.string() })).optional(),
+});
+export type TreeMilestoneEntryData = z.infer<typeof TreeMilestoneEntryDataSchema>;

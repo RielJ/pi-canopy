@@ -45,6 +45,11 @@ describe("PlanSchema", () => {
     expect(PlanSchema.parse(pending)).toEqual(pending);
   });
 
+  it("parses a plan that waits for other plans' trees (multi-tree Grow FR-W1)", () => {
+    const waiting = { ...pending, after: ["p0"] } satisfies Plan;
+    expect(PlanSchema.parse(waiting)).toEqual(waiting);
+  });
+
   it("parses a discarded plan", () => {
     const discarded = { ...pending, state: "discarded" } satisfies Plan;
     expect(PlanSchema.parse(discarded)).toEqual(discarded);
@@ -68,6 +73,8 @@ describe("PlanSchema", () => {
     ],
     ["no toolCallId", { ...pending, toolCallId: "" }],
     ["no branches", { ...pending, branches: [] }],
+    ["an empty after", { ...pending, after: [] }],
+    ["after past the limit", { ...pending, after: Array.from({ length: 9 }, (_, i) => `p${i}`) }],
   ])("rejects %s", (_name, input) => {
     expect(PlanSchema.safeParse(input).success).toBe(false);
   });

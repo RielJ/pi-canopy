@@ -11,6 +11,7 @@ import { BriefAttachmentSchema, MAX_ATTACHMENTS_PER_NODE } from "./brief-attachm
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { OwnedPathSchema } from "./plan-structure";
 import {
+  MAX_PLAN_AFTER,
   PlanBranchKeySchema,
   planBranchKey,
   planBranchParent,
@@ -261,6 +262,15 @@ export const ProposeThreadsArgsSchema = z.strictObject({
     .transform((threads) => threads.map(withRunFirstSkills))
     .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),
+  after: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .max(MAX_PLAN_AFTER)
+    .optional()
+    .describe(
+      "Drivers only: planIds of your other plans whose trees must merge before this tree starts. " +
+        "Launch those plans first. Omit when this tree can start at once.",
+    ),
 });
 export type ProposeThreadsArgs = z.infer<typeof ProposeThreadsArgsSchema>;
 

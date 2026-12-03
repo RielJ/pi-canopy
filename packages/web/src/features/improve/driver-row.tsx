@@ -10,6 +10,8 @@ import { RestartNote } from "./restart-note";
 
 /** Thread-structure FR-D1: a HEAD-led feature's state, as its Improve list item shows it. */
 export const FEATURE_STATUS_LABEL: Record<FeatureStatus, string> = {
+  waiting: "Waiting",
+  blocked: "Blocked",
   running: "Running",
   needs_you: "Your turn",
   done: "Done",
