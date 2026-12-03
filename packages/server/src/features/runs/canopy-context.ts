@@ -240,10 +240,15 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   const named = ({ id, doc }: ContextThread): string => `"${doc.title}" (${ref(id)})`;
   const root = lineage[0] ?? thread;
   const repo = root.doc.repo;
+  // An Improve discussion reads the base branch as it is now; the root's `baseSha` is from when
+  // the Improve project was made and goes stale as the branch moves. A build thread's worktree
+  // starts at `baseSha`, so there it is the commit that matters.
   const where =
     repo === undefined
       ? ""
-      : `repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}`;
+      : driver !== undefined
+        ? `repository ${repo.path}, base branch ${repo.baseBranch} at its latest commit`
+        : `repository ${repo.path}, base branch ${repo.baseBranch} at ${repo.baseSha}`;
   const lines: string[] = [];
   if (driver !== undefined) {
     lines.push(

@@ -307,8 +307,10 @@ describe("Improve driver context (FR-I2)", () => {
     expect(text).not.toContain('"Improve"');
     expect(text).not.toContain("Fork-group siblings");
     expect(text).toContain(
-      'Thread "Dark mode" (thread:fork-a): an Improve discussion on repository /repo, base branch main at abc123.',
+      'Thread "Dark mode" (thread:fork-a): an Improve discussion on repository /repo, base branch main at its latest commit.',
     );
+    // The Improve root's baseSha is from when the project was made; the branch has moved since.
+    expect(text).not.toContain("abc123");
     expect(text).toContain("Not launched yet");
   });
 
