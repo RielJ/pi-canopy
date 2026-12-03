@@ -23,11 +23,20 @@ export function PlansProvider({
 
 /**
  * The plan card for a `propose_threads` call once it is launched or discarded, or nothing when the
- * call has no plan (yet) or the plan is still pending (it draws in `PendingPlans`).
+ * call has no plan (yet) or the plan is still pending (it draws in `PendingPlans`). `frame` wraps
+ * the card, such as a transcript step with its gutter icon, and is skipped when there is no card.
  */
-export function PlanAtToolCall({ toolCallId }: { toolCallId: string }) {
+export function PlanAtToolCall({
+  toolCallId,
+  frame = (card) => card,
+}: {
+  toolCallId: string;
+  frame?: (card: ReactNode) => ReactNode;
+}) {
   const plan = use(PlansContext)?.get(toolCallId);
-  return plan === undefined || drawsAtBottom(plan) ? null : <PlanCardWithActions plan={plan} />;
+  return plan === undefined || drawsAtBottom(plan)
+    ? null
+    : frame(<PlanCardWithActions plan={plan} />);
 }
 
 /**

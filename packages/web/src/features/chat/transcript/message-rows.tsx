@@ -234,7 +234,10 @@ export function AssistantParts({
         return part.name === PROPOSE_THREADS_TOOL_NAME ? (
           <Fragment key={part.id}>
             <ToolBlock call={part} result={results.get(part.id)} streamed={streamed} />
-            {asCard(<PlanAtToolCall toolCallId={part.id} />, `${part.id}-plan`)}
+            <PlanAtToolCall
+              toolCallId={part.id}
+              frame={(card) => asCard(card, `${part.id}-plan`)}
+            />
           </Fragment>
         ) : (
           <ToolBlock key={part.id} call={part} result={results.get(part.id)} streamed={streamed} />

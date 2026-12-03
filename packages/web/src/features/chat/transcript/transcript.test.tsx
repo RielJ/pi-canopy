@@ -681,6 +681,30 @@ describe("Transcript", () => {
     expect(screen.queryByText("No result")).toBeNull();
   });
 
+  it("shows a live call's Writing… row alone: no Working… under it and no empty plan step", async () => {
+    const sync = createThreadSync("t1");
+    const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };
+    sync.applyValue(threadView({ entries: [userEntry(1, "plan it")], docs: { "pi.live": live } }));
+    await renderTranscript(sync, "plan it");
+    // Thread 5772's live reply: thinking, then propose_threads still being written.
+    const partial = assistantMessage({
+      content: [
+        { type: "thinking", thinking: "Drafting the briefs." },
+        { type: "toolCall", id: "p1", name: PROPOSE_THREADS_TOOL_NAME, arguments: {} },
+      ],
+    });
+    act(() =>
+      sync.applyOps([["s", ["docs", "pi.live", "generation"], { attempt: 0, message: partial }]]),
+    );
+
+    expect(screen.getByText("Writing…")).toBeInTheDocument();
+    // The call already spins: "Working…" stays for screen readers only.
+    expect(screen.getByText("Working…")).toHaveClass("sr-only");
+    // No plan at the call yet, so no card step: a gutter dot beside nothing.
+    const stepBodies = [...document.querySelectorAll("[data-role=assistant] .grid > .min-w-0")];
+    expect(stepBodies.filter((body) => body.childNodes.length === 0)).toEqual([]);
+  });
+
   it("keeps thinking open while its turn runs, then folds it once the turn is done", async () => {
     const sync = createThreadSync("t1");
     const live = { run: { taskId: "task-3", inputs: [], turns: 1 } };

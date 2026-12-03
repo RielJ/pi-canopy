@@ -12,7 +12,8 @@ const NO_RESULTS: ReadonlyMap<string, ToolResultMessage> = new Map();
  * full width, where the answer will stay; a retry notice; or a working step. It is the only row
  * that reads `pi.live.generation`, so a token re-renders this row alone. `quiet` hides the visible
  * "Working…" step: the running activity group above already spins and counts the run's calls, and
- * one spinner is enough. Screen readers still hear the status.
+ * one spinner is enough. A call still being written hides it too: its row spins and says Writing….
+ * Screen readers still hear the status.
  */
 export function LiveRow({ quiet = false }: { quiet?: boolean }) {
   const generation = useLiveGeneration();
@@ -24,15 +25,16 @@ export function LiveRow({ quiet = false }: { quiet?: boolean }) {
   const last = content.at(-1);
   const writingCallId = last?.type === "toolCall" ? last.id : undefined;
 
-  const working = quiet ? (
-    <p className="sr-only" role="status" aria-busy="true">
-      Working…
-    </p>
-  ) : (
-    <Step icon={<Spinner />} role="status" aria-busy="true">
-      <p className="flex min-h-7 items-center text-sm text-muted-foreground">Working…</p>
-    </Step>
-  );
+  const working =
+    quiet || writingCallId !== undefined ? (
+      <p className="sr-only" role="status" aria-busy="true">
+        Working…
+      </p>
+    ) : (
+      <Step icon={<Spinner />} role="status" aria-busy="true">
+        <p className="flex min-h-7 items-center text-sm text-muted-foreground">Working…</p>
+      </Step>
+    );
 
   // Nothing generated yet (a tool runs, or the request is in flight): the working step alone.
   if (content.length === 0 && retry === undefined) {
