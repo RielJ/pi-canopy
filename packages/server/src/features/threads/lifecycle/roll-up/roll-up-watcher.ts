@@ -4,11 +4,10 @@
  * parent sub-head whose children all passed rolls up on the next pass, up to the HEAD.
  *
  * `LifecycleService.serverRollUp` re-checks readiness and commits through `rollUpInTx`, which
- * leaves a completed row alone, so a duplicate pass changes nothing. A closed tree is skipped, and
- * so is a tree at its spend budget (K10).
+ * leaves a completed row alone, so a duplicate pass changes nothing. A closed tree is skipped.
  */
 import type { Logger } from "pino";
-import { budgetPausedOf, closedTreeOf, waitingTreeOf } from "../../views/views";
+import { closedTreeOf, waitingTreeOf } from "../../views/views";
 import type { ThreadProjection } from "../../views/projection";
 import type { LifecycleService } from "../lifecycle-service";
 import { rollUpReady } from "./server-roll-up";
@@ -30,8 +29,6 @@ export function watchRollUps({
     for (const thread of projection.threads()) {
       if (stopped) return;
       if (closedTreeOf(projection, thread) !== undefined) continue;
-      // K10: a roll-up may run the area reviewer, a model call.
-      if (budgetPausedOf(projection, thread) !== undefined) continue;
       if (waitingTreeOf(projection, thread) !== undefined) continue;
       if (!rollUpReady(projection, thread.id)) continue;
       try {

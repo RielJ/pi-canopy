@@ -5,7 +5,7 @@
  *   into the edit worktree, runs the quick checks (FR-DE7) through the check queue, and lands the
  *   edit branch under the target's landing lock (`landNode`, the same step a Build `finish` uses).
  * - FR-DE6: failed checks or a conflict land nothing. The node gets one automatic turn with the
- *   output, unless its tree reached its budget. A second failure stops: the node needs you.
+ *   output. A second failure stops: the node needs you.
  * - O2: a target branch checked out by a running node's worktree is not moved. The edits wait and
  *   land at the next run end in the project.
  * - A feature HEAD edits its feature branch in place (FR-R6): its commit is the landing.
@@ -32,7 +32,6 @@ import {
 } from "@/features/feature-roots/merge/landing";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
-import { budgetPausedOf } from "@/features/threads/views/views";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import type { DiscussEditRecord } from "./edit-worktree";
 import { type QuickCheck, readQuickChecks } from "./quick-checks";
@@ -311,10 +310,7 @@ export function createEditLanding(deps: () => EditLandingDeps | undefined): Edit
     const repoPath = d.projection.thread(thread.doc.rootId)?.doc.repo?.path;
     if (repoPath === undefined) return;
     const outcome = await attempt(d, threadId, edit, repoPath, thread.doc.title);
-    const retry =
-      outcome.kind === "stopped" &&
-      edit.retried !== true &&
-      budgetPausedOf(d.projection, thread) === undefined;
+    const retry = outcome.kind === "stopped" && edit.retried !== true;
     await settle(d, threadId, thread.conversationId, edit, outcome, retry);
     if (outcome.kind === "landed") d.afterLanding?.(thread.doc.rootId);
   }

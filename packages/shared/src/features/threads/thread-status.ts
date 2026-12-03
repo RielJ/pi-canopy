@@ -73,8 +73,6 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
    * - `looping`: two of its parent's verdicts share a failure tag (thread-structure FR-R2).
    * - `reopen_cap`: its parent judged it failed after the last allowed reopen (FR-R1).
    * - `merge_conflict`: a stacked dependency merge conflicted (FR-24, §12.4).
-   * - `budget_reached`: a feature root's spend reached its budget; automatic turns in the tree
-   *   are paused until you raise it (tree workflow K10).
    * - `edit_blocked`: a Discuss node's edits failed the quick checks or conflicted twice, so they
    *   did not land (tree-roles FR-DE6).
    */
@@ -87,7 +85,6 @@ export const ThreadStatusSchema = z.discriminatedUnion("kind", [
       "merge_conflict",
       "looping",
       "reopen_cap",
-      "budget_reached",
       "edit_blocked",
     ]),
   }),

@@ -339,7 +339,7 @@ export const ThreadDocSchema = z.object({
    * feature's driver, runs, starts, wakes or takes a message until Reopen clears it. Absent: open.
    */
   closed: TreeClosedSchema.optional(),
-  /** Tree workflow K10, feature roots: the tree's spend cap and its spend. Absent: no cap. */
+  /** Tree workflow K10, feature roots: the tree's spend and its launch estimate. Absent: not tracked. */
   budget: TreeBudgetSchema.optional(),
   /** Tree workflow K9: the plan node's model size, stamped at launch. Absent: the role's. */
   modelTier: ModelTierSchema.optional(),

@@ -34,7 +34,6 @@ import { type CheckMerge, createRebaseStep } from "./rebase-cascade";
 import type { RippleRerun } from "./ripple-rerun";
 import type { ProjectedThread, ThreadProjection } from "../views/projection";
 import {
-  budgetPausedOf,
   closedTreeMessage,
   closedTreeOf,
   isArchivedInTree,
@@ -218,12 +217,10 @@ export function createAutoStart({
   async function check(): Promise<void> {
     for (const thread of projection.threads()) {
       if (stopped) return;
-      // A closed tree is frozen: no feedback, cascade or auto-start until Reopen. A tree at its
-      // spend budget (K10) is paused the same way until the budget is raised, and a tree that
+      // A closed tree is frozen: no feedback, cascade or auto-start until Reopen, and a tree that
       // waits for another (multi-tree Grow FR-W4) until it is released. `autoStart` stays set,
       // so its nodes start on the first pass after the release.
       if (closedTreeOf(projection, thread) !== undefined) continue;
-      if (budgetPausedOf(projection, thread) !== undefined) continue;
       if (waitingTreeOf(projection, thread) !== undefined) continue;
       const feedback = pendingFeedback(thread.doc);
       if (feedback !== undefined) {

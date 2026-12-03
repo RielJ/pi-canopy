@@ -138,22 +138,12 @@ describe("feature root bar on the HEAD chat", () => {
     expect(bar.queryByText(/no longer merges cleanly/)).not.toBeInTheDocument();
   });
 
-  it("shows spend against the budget, and Raise lifts a paused tree (K10)", async () => {
+  it("shows spend past the estimate with no pause and no Raise button (K10)", async () => {
     open(headPath(MOCK_FEATURE_ROOT_IDS.conflict));
     const bar = await strip();
-    expect(bar.getByText(/Spend \$12\.50 of \$10\.00, \$2\.50 over/)).toBeInTheDocument();
-    expect(bar.getByText(/Paused: automatic turns wait/)).toBeInTheDocument();
-    await userEvent.click(bar.getByRole("button", { name: "Raise to $19.00" }));
-    expect(await bar.findByText("Spend $12.50 of $19.00")).toBeInTheDocument();
+    expect(bar.getByText("Spend $12.50 (estimate $5.90)")).toBeInTheDocument();
     expect(bar.queryByText(/Paused/)).not.toBeInTheDocument();
-    expect(bar.queryByRole("button", { name: /Raise to/ })).not.toBeInTheDocument();
-  });
-
-  it("shows spend without a Raise button under the budget", async () => {
-    open(headPath(MOCK_FEATURE_ROOT_IDS.merged));
-    const bar = await strip();
-    expect(await bar.findByText("Spend $9.40 of $24.00")).toBeInTheDocument();
-    expect(bar.queryByRole("button", { name: /Raise to/ })).not.toBeInTheDocument();
+    expect(bar.queryByRole("button", { name: /Raise/ })).not.toBeInTheDocument();
   });
 
   it("does not show on a root that is not a feature root", async () => {

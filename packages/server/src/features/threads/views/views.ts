@@ -99,18 +99,6 @@ function closedDriverOf(
 }
 
 /**
- * Tree workflow K10: the root of `thread`'s tree when its spend reached its budget, else undefined.
- * The server starts no automatic turn in such a tree; a user message still sends.
- */
-export function budgetPausedOf(
-  projection: Pick<ThreadProjection, "thread">,
-  thread: Pick<ProjectedThread, "doc">,
-): ProjectedThread | undefined {
-  const root = projection.thread(thread.doc.rootId);
-  return root?.doc.budget?.overAt === undefined ? undefined : root;
-}
-
-/**
  * Multi-tree Grow FR-W4: the root of `thread`'s tree when that tree waits for other trees to
  * merge (`waitsOn` not empty), else undefined. Nothing in it starts or wakes on its own; the user
  * can still talk to its HEAD.

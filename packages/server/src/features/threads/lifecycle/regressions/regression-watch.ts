@@ -22,7 +22,7 @@ import { type LandingTarget, branchTip } from "@/features/feature-roots/merge/la
 import { isCommitSha } from "@/lib/git/commit-sha";
 import { ThreadDocs } from "../../thread-docs";
 import type { ProjectedThread, ThreadProjection } from "../../views/projection";
-import { budgetPausedOf, closedTreeOf, waitingTreeOf } from "../../views/views";
+import { closedTreeOf, waitingTreeOf } from "../../views/views";
 import { createWakeWithMessage } from "../wake-with-message";
 import {
   type RegressionOutcome,
@@ -202,7 +202,6 @@ export function watchRegressions(input: {
       if (stopped) return;
       if (!isFeatureRoot(thread.doc) || thread.doc.archived) continue;
       if (closedTreeOf(projection, thread) !== undefined) continue;
-      if (budgetPausedOf(projection, thread) !== undefined) continue;
       if (waitingTreeOf(projection, thread) !== undefined) continue;
       try {
         await checkTree(thread);

@@ -108,7 +108,7 @@ export const FeatureRootViewSchema = z.object({
    * this one. Absent: nothing found.
    */
   health: TreeHealthSchema.optional(),
-  /** Tree workflow K10: the tree's spend budget and its spend. Absent: no cap. */
+  /** Tree workflow K10: the tree's spend and its launch estimate. Absent: not tracked. */
   budget: TreeBudgetSchema.optional(),
 });
 export type FeatureRootView = z.infer<typeof FeatureRootViewSchema>;

@@ -47,7 +47,10 @@ export const CanopyNoticeDataSchema = z.discriminatedUnion("cause", [
     text: z.string(),
     bars: z.array(z.string()).min(1),
   }),
-  /** Tree workflow K10: the tree's spend reached its budget; automatic turns are paused. */
+  /**
+   * Tree workflow K10, before 2026-12-03: the tree's spend reached its cap and paused it. Nothing
+   * appends this anymore (spend is only tracked); kept so older transcripts still parse.
+   */
   z.object({
     cause: z.literal("budget_reached"),
     text: z.string(),

@@ -243,12 +243,7 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
 /** Why the user must act on the thread, or null. */
 function needsYouCause({ thread, runtime }: StatusInput): NeedsYouCause | null {
   if (runtime.approvals.length > 0) return "approval";
-  return (
-    runTurnCause(thread, runtime) ??
-    reopenStop(thread.verdicts) ??
-    budgetStop(thread) ??
-    editStop(thread)
-  );
+  return runTurnCause(thread, runtime) ?? reopenStop(thread.verdicts) ?? editStop(thread);
 }
 
 /**
@@ -262,11 +257,6 @@ function runTurnCause(
 ): NeedsYouCause | null {
   if (thread.lifecycle === "draft" && runtime.needsYou === "turn_finished") return null;
   return runtime.needsYou;
-}
-
-/** Tree workflow K10: a feature root whose spend reached its budget needs you. */
-function budgetStop(thread: Pick<ThreadDoc, "budget">): "budget_reached" | null {
-  return thread.budget?.overAt === undefined ? null : "budget_reached";
 }
 
 /** Tree-roles FR-DE6: a Discuss node whose edits stopped landing needs you. */

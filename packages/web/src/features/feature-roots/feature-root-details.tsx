@@ -1,6 +1,6 @@
 import type { FeatureRootView } from "@pi-canopy/shared/api/views";
 import { featureMergeBlocker } from "@pi-canopy/shared/feature-roots/feature-root";
-import { budgetLine, money, raisedBudget } from "@pi-canopy/shared/tree-metrics/tree-budget";
+import { spendLine } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon, GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -66,7 +66,7 @@ export function FeatureRootDetails({
       </div>
       <MergeStateBody feature={feature} actions={actions} />
       <TreeHealthNotes feature={feature} />
-      <BudgetNote feature={feature} actions={actions} />
+      <SpendNote feature={feature} />
     </div>
   );
 }
@@ -99,38 +99,14 @@ function TreeHealthNotes({ feature }: { feature: FeatureRootView }) {
   );
 }
 
-/**
- * Tree workflow K10: the tree's spend against its budget, with any overshoot. At the budget the
- * server starts no automatic turn in the tree; Raise budget lifts the pause.
- */
-function BudgetNote({
-  feature,
-  actions,
-}: {
-  feature: FeatureRootView;
-  actions: FeatureRootActions;
-}) {
+/** Tree workflow K10: the tree's spend, next to its launch estimate. Tracked only: nothing pauses. */
+function SpendNote({ feature }: { feature: FeatureRootView }) {
   const { budget } = feature;
   if (budget === undefined) return null;
-  const paused = budget.overAt !== undefined;
-  const raiseTo = raisedBudget(budget);
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <p className={paused ? undefined : "text-muted-foreground"}>
-        <span className="tabular-nums">Spend {budgetLine(budget)}</span>
-        {paused ? ". Paused: automatic turns wait until you raise the budget." : null}
-      </p>
-      {paused ? (
-        <ActionButton
-          label={`Raise to ${money(raiseTo)}`}
-          variant="outline"
-          busy={actions.budget.isPending}
-          disabled={actions.pending}
-          onClick={() => actions.budget.mutate(raiseTo)}
-        />
-      ) : null}
-      {actions.budget.error === null ? null : <ErrorNote error={actions.budget.error} />}
-    </div>
+    <p className="text-muted-foreground">
+      <span className="tabular-nums">Spend {spendLine(budget)}</span>
+    </p>
   );
 }
 

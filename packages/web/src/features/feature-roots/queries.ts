@@ -76,22 +76,10 @@ export function useFeatureRootActions(rootId: string) {
       }),
     onSuccess: refresh,
   });
-  const budgetId = useRequestId();
-  /** Tree workflow K10: set the tree's spend budget; above the spend, a paused tree resumes. */
-  const budget = useMutation({
-    mutationFn: (usd: number) =>
-      apiRequest("setTreeBudget", {
-        params: { id: rootId },
-        body: { usd },
-        requestId: budgetId({ rootId, usd }),
-      }),
-    onSuccess: refresh,
-  });
   return {
     merge,
     cleanup,
-    budget,
-    pending: merge.isPending || cleanup.isPending || budget.isPending,
+    pending: merge.isPending || cleanup.isPending,
   };
 }
 

@@ -96,7 +96,7 @@ export function seedFeatureRoots(state: MockData, now: number): void {
         mergeState: "merged",
         cleanup: "offered",
         progress: ALL_DONE,
-        budget: { usd: 24, estimateUsd: 11.8, spentUsd: 9.4 },
+        budget: { estimateUsd: 11.8, spentUsd: 9.4 },
       },
     ],
     [
@@ -109,8 +109,8 @@ export function seedFeatureRoots(state: MockData, now: number): void {
         mergeState: "conflict",
         conflictFiles: ["packages/web/src/features/graph/search.ts", "packages/server/src/app.ts"],
         progress: ALL_DONE,
-        // Tree workflow K10: spend passed the budget, so automatic turns are paused.
-        budget: { usd: 10, estimateUsd: 5.9, spentUsd: 12.5, overAt: 0 },
+        // Tree workflow K10: spend passed the launch estimate; it is only tracked.
+        budget: { estimateUsd: 5.9, spentUsd: 12.5 },
       },
     ],
   ];
@@ -234,21 +234,6 @@ export function featureRootsHandlers({
         deletedBranches: keep ? [] : [feature.branch],
         unmergedBranches: keep ? [] : (UNMERGED[root.id] ?? []),
       };
-    }),
-
-    mockRoute("setTreeBudget", async ({ body, params }) => {
-      await wait();
-      const found = featureRoot(params.id);
-      if (found === undefined) return notFeatureRoot();
-      const { root, feature } = found;
-      const spentUsd = feature.budget?.spentUsd ?? 0;
-      const budget = {
-        usd: body.usd,
-        spentUsd,
-        ...(spentUsd < body.usd ? {} : { overAt: Date.now() }),
-      };
-      setFeature(root, { ...feature, budget });
-      return { budget };
     }),
 
     mockRoute("resolveIntegration", async ({ params }) => {

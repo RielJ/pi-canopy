@@ -109,7 +109,6 @@ const NEEDS_YOU_META = {
   merge_conflict: "Merge conflict with a dependency",
   looping: "Looping: the same failure twice",
   reopen_cap: "Failed its last allowed reopen",
-  budget_reached: "Reached its spend budget",
   edit_blocked: "Edits failed the checks",
 } as const satisfies Record<Extract<ThreadStatus, { kind: "needs_you" }>["cause"], string>;
 

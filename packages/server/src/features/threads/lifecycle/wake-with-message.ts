@@ -8,7 +8,7 @@ import type { Harness } from "@earendil-works/pi-durable";
 import type { Logger } from "pino";
 import { ThreadDocs } from "../thread-docs";
 import type { ThreadProjection } from "../views/projection";
-import { budgetPausedOf, waitingTreeOf } from "../views/views";
+import { waitingTreeOf } from "../views/views";
 import { doneWaiters, reopenInTx } from "./lifecycle";
 
 export type WakeTarget = {
@@ -30,11 +30,6 @@ export function createWakeWithMessage(input: {
   return async (target) => {
     const thread = projection.thread(target.threadId);
     if (thread === undefined) return;
-    // K10: a tree at its spend budget wakes nothing on its own.
-    if (budgetPausedOf(projection, thread) !== undefined) {
-      log.warn({ threadId: target.threadId }, "wake skipped: the tree reached its budget");
-      return;
-    }
     // Multi-tree Grow FR-W4: a tree that waits for another wakes nothing.
     if (waitingTreeOf(projection, thread) !== undefined) {
       log.warn({ threadId: target.threadId }, "wake skipped: the tree waits for another tree");

@@ -42,7 +42,6 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   type AgentChange,
-  type ConversationId,
   configure,
   defineExtension,
   type DocumentReader,
@@ -76,7 +75,6 @@ import {
 import { REPLY_TOOL_NAME } from "@pi-canopy/shared/journal/messaging";
 import { createReadTools } from "./tools/read-tools";
 import type { ThreadProjection, ThreadRuntimeSource } from "@/features/threads/views/projection";
-import { budgetPausedOf } from "@/features/threads/views/views";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import { createAutoStart } from "@/features/threads/lifecycle/auto-start";
 import { missingPathRefusal, type ProjectPaths } from "@/features/threads/lifecycle/project-path";
@@ -157,21 +155,6 @@ import { CANOPY_EXTENSION } from "./agent-for";
 
 /** C5b: the only extension a Done node's reply fork selects. */
 const REPLY_EXTENSION = "canopy-reply";
-
-/**
- * K10: in a tree at its spend budget, an ask to a Done node opens no reply fork (a new turn); it
- * goes to the node's parent, as when no reply fork is available.
- */
-function pausedNoReply(
-  projection: Pick<ThreadProjection, "thread">,
-  open: (input: { nodeId: string; askId: string }) => Promise<ConversationId | undefined>,
-): (input: { nodeId: string; askId: string }) => Promise<ConversationId | undefined> {
-  return async (input) => {
-    const node = projection.thread(input.nodeId);
-    if (node !== undefined && budgetPausedOf(projection, node) !== undefined) return undefined;
-    return open(input);
-  };
-}
 
 /** Spend cap for a discuss run (spec §6.9). */
 export const DISCUSS_MAX_TURNS = 30;
@@ -826,15 +809,12 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         asks,
         running: (threadId) => runTracker.runtime(threadId).run === "active",
         ...(options.threads.digest === undefined ? {} : { digest: options.threads.digest }),
-        openReplyConversation: pausedNoReply(
-          projection,
-          createOpenReplyConversation({
-            harness,
-            conversationOf: (threadId) => projection.thread(threadId)?.conversationId,
-            extension: () => replyExtension,
-            context,
-          }),
-        ),
+        openReplyConversation: createOpenReplyConversation({
+          harness,
+          conversationOf: (threadId) => projection.thread(threadId)?.conversationId,
+          extension: () => replyExtension,
+          context,
+        }),
         cheapAnswer: createModelCheapAnswer(models, smallModel),
         context,
         ...(options.driverWaveCap === undefined ? {} : { waveCap: options.driverWaveCap }),
