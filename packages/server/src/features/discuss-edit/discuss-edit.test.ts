@@ -66,6 +66,9 @@ async function turn(content: string, threadId = rootId): Promise<void> {
   await submission.wait(ctx);
 }
 
+/** A landing runs git in a background task after the run ends; under a full suite it takes over 1 s. */
+const LANDING = { timeout: 15_000, interval: 100 };
+
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
     .toString()
@@ -78,7 +81,10 @@ async function headWrites(path: string, json: unknown): Promise<void> {
   provider.enqueue(answer("done"));
   await turn(`write ${path}`);
   const feature = threadOf(booted, rootId).doc.featureBranch;
-  await vi.waitFor(() => expect(git(repoPath, "show", `${feature}:${path}`)).toBe(content));
+  await vi.waitFor(
+    () => expect(git(repoPath, "show", `${feature}:${path}`)).toBe(content),
+    LANDING,
+  );
 }
 
 async function noticeTexts(threadId: string): Promise<string[]> {
@@ -157,7 +163,7 @@ describe("Discuss edits on a plain root", () => {
     await vi.waitFor(() => {
       expect(git(edit.worktree, "status", "--porcelain")).toBe("");
       expect(git(repoPath, "show", `${edit.branch}:notes.md`)).toBe("hello from discuss");
-    });
+    }, LANDING);
   }, 60_000);
 
   it("lands a Discuss branch's edits on the feature branch when its run ends", async () => {
@@ -177,7 +183,7 @@ describe("Discuss edits on a plain root", () => {
     await vi.waitFor(async () => {
       expect(git(repoPath, "show", `${feature}:child.md`)).toBe("from the child");
       expect((await noticeTexts(branchId)).at(-1)).toMatch(/landed on .* No quick checks ran/);
-    });
+    }, LANDING);
     // The HEAD's worktree holds the feature branch and moved with the landing (O2).
     const headWorktree = threadOf(booted, rootId).doc.discussEdit?.worktree;
     if (headWorktree === undefined) throw new Error("no HEAD worktree");
@@ -200,7 +206,10 @@ describe("Discuss edits on a plain root", () => {
     const noted = results.map((text) => text.includes("growing past a small fix"));
     expect(noted.slice(-3)).toEqual([false, true, false]);
     const feature = threadOf(booted, rootId).doc.featureBranch;
-    await vi.waitFor(() => expect(git(repoPath, "show", `${feature}:more.md`)).toBe("more"));
+    await vi.waitFor(
+      () => expect(git(repoPath, "show", `${feature}:more.md`)).toBe("more"),
+      LANDING,
+    );
   }, 60_000);
 
   it("lands after the quick checks pass (AC-6)", async () => {
