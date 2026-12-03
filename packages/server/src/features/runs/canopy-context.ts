@@ -108,6 +108,13 @@ export type RosterEntry = {
   readonly title: string;
   /** The paths its plan branch owns; empty for a node no plan created. */
   readonly owns: readonly string[];
+  /**
+   * Multi-tree Grow FR-X4. Absent: a node of the thread's own tree. `driver`: the HEAD's driver.
+   * `tree`: the HEAD of another of the driver's trees.
+   */
+  readonly scope?: "driver" | "tree";
+  /** `tree` only: the titles of the trees it waits for. */
+  readonly waitsOn?: readonly string[];
 };
 
 /** No siblings, and every thread's short id is its id. */
@@ -275,10 +282,13 @@ export function renderCanopyContext(input: CanopyContextInput): string {
   const lookup = (id: string) => [...lineage, thread].find((t) => t.id === id)?.doc;
   const role = threadRole(thread.doc, lookup);
   lines.push(...escalationLines(root, thread, lineage.length, leadsTree(role)));
+  const roster = input.roster ?? [];
+  const own = roster.filter((entry) => entry.scope === undefined);
   if (driver === undefined && isHeadLed(root.doc)) {
-    lines.push(...rosterLines(input.roster ?? [], ref));
-    if (lineage.length === 0 && (input.roster ?? []).length > 0) lines.push(HEAD_FEEDBACK_LINE);
+    lines.push(...rosterLines(own, ref));
+    if (lineage.length === 0 && own.length > 0) lines.push(HEAD_FEEDBACK_LINE);
   }
+  lines.push(...treeLines(roster, ref, driver !== undefined));
   const dependencies = input.dependencies ?? [];
   if (dependencies.length > 0) {
     const listed = dependencies.map(
@@ -332,6 +342,38 @@ function rosterLines(roster: readonly RosterEntry[], ref: (id: string) => string
     ...shown,
     ...(more > 0 ? [`- and ${more} more; tree_recall finds them.`] : []),
   ];
+}
+
+/**
+ * Multi-tree Grow FR-X4: a HEAD's driver and the driver's other trees, or a driver's trees. Names
+ * and waits only, like the roster, so the prompt stays the same from turn to turn.
+ */
+function treeLines(
+  roster: readonly RosterEntry[],
+  ref: (id: string) => string,
+  isDriver: boolean,
+): string[] {
+  const lines: string[] = [];
+  const lead = roster.find((entry) => entry.scope === "driver");
+  if (lead !== undefined) {
+    lines.push(
+      `Your driver: "${lead.title}". Reach it with to: "driver": send to report, ask when you need a decision.`,
+    );
+  }
+  const trees = roster.filter((entry) => entry.scope === "tree");
+  if (trees.length === 0) return lines;
+  lines.push(
+    isDriver
+      ? "Your trees (send and reply reach their HEADs by these ids):"
+      : "Related trees of your driver (send and ask reach their HEADs, not their nodes):",
+  );
+  for (const tree of trees.slice(0, MAX_ROSTER)) {
+    const waits = tree.waitsOn ?? [];
+    const waiting =
+      waits.length === 0 ? "" : `, waits for ${waits.map((t) => `"${t}"`).join(", ")}`;
+    lines.push(`- "${tree.title}" (${ref(tree.id)}${waiting})`);
+  }
+  return lines;
 }
 
 function upper(text: string): string {

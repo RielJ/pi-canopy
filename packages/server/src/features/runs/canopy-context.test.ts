@@ -452,6 +452,30 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     ).not.toContain("Tree roster");
   });
 
+  it("shows a HEAD its driver and the driver's other trees, with what each waits for", () => {
+    const roster = [
+      { id: "fork-aaaa", title: "UI area", owns: [] },
+      { id: "drv-0001", title: "Driver", owns: [], scope: "driver" as const },
+      { id: "head-0002", title: "API", owns: [], scope: "tree" as const, waitsOn: ["Auth"] },
+    ];
+    const text = renderCanopyContext({
+      thread: ledRoot,
+      lineage: [],
+      siblings: [],
+      shortId,
+      roster,
+    });
+    expect(text).toContain(`- "UI area" (thread:${shortId("fork-aaaa")})`);
+    expect(text).not.toContain(`thread:${shortId("drv-0001")}`);
+    expect(text).toContain(
+      [
+        'Your driver: "Driver". Reach it with to: "driver": send to report, ask when you need a decision.',
+        "Related trees of your driver (send and ask reach their HEADs, not their nodes):",
+        `- "API" (thread:${shortId("head-0002")}, waits for "Auth")`,
+      ].join("\n"),
+    );
+  });
+
   it("lists the tree roster with owns, capped, in a HEAD-led tree (C5a)", () => {
     const roster = [
       { id: "fork-aaaa", title: "UI area", owns: [] },

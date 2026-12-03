@@ -299,6 +299,8 @@ export function composeFeatures({
     // FR-M2 "Let agent resolve": the open integration conflict and the "I resolved it" check.
     integration: () => featureMerge.service(),
     projects,
+    driverWaveCap: async (projectId) =>
+      (await projects.service().settings(projectId))?.driverWaveCap,
     buildLimits,
     projectOf,
     // U7: a spawn the user asked for launches when the spawner's turn ends.

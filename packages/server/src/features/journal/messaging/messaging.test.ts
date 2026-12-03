@@ -34,9 +34,15 @@ import { NodeAskSignal } from "./ask-signal";
 import { type AskTracker, createAskTracker } from "./ask-tracker";
 import type { CheapAnswer } from "./cheap-answer";
 import { createOpenReplyConversation, ReplyForDocs } from "./reply-for";
-import { createMessaging, type IdleAttention, type Messaging, type NodeState } from "./messaging";
+import {
+  createMessaging,
+  type DriverHooks,
+  type IdleAttention,
+  type Messaging,
+  type NodeState,
+} from "./messaging";
 import { createMessagingTools } from "./messaging-tools";
-import type { RouteNode, RouteView } from "./routing";
+import type { RouteNode, RouteView, TreeEnd } from "./routing";
 
 const ctx = BACKGROUND_CONTEXT;
 
@@ -89,6 +95,8 @@ type Tree = {
   states: Map<string, NodeState>;
   /** What an idle node waits for; unset reads as "other". */
   attention: Map<string, IdleAttention>;
+  /** The driver hooks called, as `wave:<driverId>` or `reopen:<rootId>`. */
+  driverCalls: string[];
 };
 
 let dir: string;
@@ -137,7 +145,12 @@ async function openTree(
   script: (request: CapturedRequest) => AssistantMessage,
   timeoutMs?: number,
   reopen?: Reopen,
-  extra: { cheapAnswer?: CheapAnswer; replyForks?: boolean } = {},
+  extra: {
+    cheapAnswer?: CheapAnswer;
+    replyForks?: boolean;
+    /** Multi-tree Grow: "Docs" is not a sibling but the driver of the tree "Theme" heads. */
+    driver?: { ended?: TreeEnd; capReason?: string };
+  } = {},
 ): Promise<Tree> {
   const provider = createScriptedProvider();
   const registry = createRegistry();
@@ -173,17 +186,39 @@ async function openTree(
   const conversations = new Map(
     [parent, child, sibling].map((each) => [String(each.id), each.id] as const),
   );
+  const siblingId = String(sibling.id);
+  const driver = extra.driver;
   const nodes = new Map<string, RouteNode>([
     [rootId, { id: rootId, title: "Theme", rootId, parentId: null }],
     [String(child.id), { id: String(child.id), title: "Tokens", rootId, parentId: rootId }],
-    [String(sibling.id), { id: String(sibling.id), title: "Docs", rootId, parentId: rootId }],
+    [
+      siblingId,
+      driver === undefined
+        ? { id: siblingId, title: "Docs", rootId, parentId: rootId }
+        : { id: siblingId, title: "Docs", rootId: "improve", parentId: "improve" },
+    ],
   ]);
+  const head = nodes.get(rootId);
+  const docsNode = nodes.get(siblingId);
   const view: RouteView = {
     thread: (id) => nodes.get(id),
-    members: () => [...nodes.values()],
+    members: (root) => [...nodes.values()].filter((node) => node.rootId === root),
     shortId: (id) => id.slice(0, 6),
     ownsOf: () => [],
     lastChangedBy: async () => undefined,
+    driverOf: (root) => (driver !== undefined && root === rootId ? docsNode : undefined),
+    treesOf: (id) => (driver !== undefined && id === siblingId && head !== undefined ? [head] : []),
+    endedOf: (root) => (root === rootId ? driver?.ended : undefined),
+  };
+  const driverCalls: string[] = [];
+  const drivers: DriverHooks = {
+    capReason: async () => driver?.capReason,
+    countWave: async (_tx, id) => {
+      driverCalls.push(`wave:${id}`);
+    },
+    reopen: async (_tx, id) => {
+      driverCalls.push(`reopen:${id}`);
+    },
   };
   const states = new Map<string, NodeState>();
   const attention = new Map<string, IdleAttention>();
@@ -199,6 +234,7 @@ async function openTree(
     conversationOf: (id) => conversations.get(id),
     buildRequestOf: () => undefined,
     signal: (task, key, value) => harness.signal(task, NodeAskSignal, key, value, ctx),
+    drivers,
     ...(extra.cheapAnswer === undefined ? {} : { cheapAnswer: extra.cheapAnswer }),
     ...(extra.replyForks === true
       ? {
@@ -224,6 +260,7 @@ async function openTree(
     messaging,
     states,
     attention,
+    driverCalls,
   };
 }
 
@@ -856,5 +893,77 @@ describe("a Done recipient (C5b)", () => {
       nodeId: String(t.parent.id),
       askId: "a",
     });
+  }, 20_000);
+});
+
+describe("messages between a driver and its trees (multi-tree Grow FR-X)", () => {
+  function script(request: CapturedRequest) {
+    const message = last(request);
+    const text = message === undefined ? "" : textOf(message);
+    if (message?.role !== "user") return answer("ok");
+    if (text === "head asks") {
+      return callTools(
+        toolCall("ask", { to: "driver", kind: "brief", question: "Split the API?" }, "ask-1"),
+      );
+    }
+    if (text === "driver sends") {
+      return callTools(toolCall("send", { to: "Theme", text: "Rename the tokens." }, "send-1"));
+    }
+    const askId = /reply\(\{ askId: "([^"]+)"/.exec(text)?.[1];
+    if (askId !== undefined) {
+      return callTools(toolCall("reply", { askId, answer: "Yes, two trees." }, "reply-1"));
+    }
+    return answer("ok");
+  }
+
+  it("a HEAD's ask wakes its driver, counts a wave, and gets the driver's reply", async () => {
+    const t = await openTree(script, undefined, undefined, { driver: {} });
+    tree = t;
+    const run = await t.parent.submit({ type: "input", content: "head asks" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "ask")).toEqual([
+      `[Answer from "Docs" (thread:${String(t.sibling.id).slice(0, 6)})]\n\nYes, two trees.`,
+    ]);
+    expect(t.driverCalls).toEqual([`wave:${String(t.sibling.id)}`]);
+  }, 20_000);
+
+  it("at the wave cap, the ask goes to the user with the reason, and nothing wakes the driver", async () => {
+    const t = await openTree(script, undefined, undefined, {
+      driver: { capReason: "the driver used its 3 waves" },
+    });
+    tree = t;
+    const before = t.provider.requests.length;
+    const run = await t.parent.submit({ type: "input", content: "head asks" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    // The tool result ends the run, so only the HEAD's conversation shows it.
+    const seen = (await t.parent.context(ctx)).messages.flatMap((message) =>
+      message.role === "toolResult" && message.toolName === "ask" ? [textOf(message)] : [],
+    );
+    expect(seen[0]).toContain("This went to the user: the driver used its 3 waves.");
+    expect(t.driverCalls).toEqual([]);
+    // The HEAD's ask request, which the tool result ended; the driver ran none.
+    expect(t.provider.requests.length - before).toBe(1);
+  }, 20_000);
+
+  it("the driver's send to a Done HEAD reopens the feature and wakes the HEAD", async () => {
+    const t = await openTree(script, undefined, undefined, { driver: { ended: { kind: "done" } } });
+    tree = t;
+    const run = await t.sibling.submit({ type: "input", content: "driver sends" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")[0]).toContain("it runs a turn to act on it");
+    expect(t.driverCalls).toEqual([`reopen:${String(t.parent.id)}`]);
+  }, 20_000);
+
+  it("the driver's send to a merged tree is refused with the plan to follow", async () => {
+    const t = await openTree(script, undefined, undefined, {
+      driver: { ended: { kind: "merged", planId: "plan-1" } },
+    });
+    tree = t;
+    const run = await t.sibling.submit({ type: "input", content: "driver sends" }, ctx);
+    expect((await run.wait(ctx)).status).toBe("done");
+    expect(resultsOf(t.provider, "send")).toEqual([
+      '"Theme" is merged. Propose a new tree with after: ["plan-1"].',
+    ]);
+    expect(t.driverCalls).toEqual([]);
   }, 20_000);
 });

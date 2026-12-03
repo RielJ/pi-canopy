@@ -25,6 +25,9 @@ function view(input: { owns?: Record<string, string[]>; changedBy?: string } = {
     shortId: (id) => id.slice(0, 3),
     ownsOf: (id) => input.owns?.[id] ?? [],
     lastChangedBy: async () => input.changedBy,
+    driverOf: () => undefined,
+    treesOf: () => [],
+    endedOf: () => undefined,
   };
 }
 
@@ -99,5 +102,59 @@ describe("asksBack (C5a)", () => {
   it("is true only for an answer that ends with a question", () => {
     expect(asksBack("Use rem. Why?")).toBe(true);
     expect(asksBack("Is it rem? Yes, rem.")).toBe(false);
+  });
+});
+
+describe("resolveTarget between a driver and its trees (multi-tree Grow FR-X)", () => {
+  const driver: RouteNode = { id: "drv", title: "Driver", rootId: "improve", parentId: "improve" };
+  const heads: RouteNode[] = [
+    { id: "root", title: "Feature", rootId: "root", parentId: null },
+    { id: "api", title: "API tree", rootId: "api", parentId: null },
+    { id: "old", title: "Old tree", rootId: "old", parentId: null },
+  ];
+  const all = [...nodes, driver, ...heads.slice(1)];
+  const ends: Record<string, { kind: "done" | "merged" | "closed"; planId?: string }> = {
+    old: { kind: "merged", planId: "plan-7" },
+    api: { kind: "done" },
+  };
+  const v: RouteView = {
+    thread: (id) => all.find((node) => node.id === id),
+    members: (rootId) => all.filter((node) => node.rootId === rootId),
+    shortId: (id) => id.slice(0, 3),
+    ownsOf: () => [],
+    lastChangedBy: async () => undefined,
+    driverOf: (rootId) => (heads.some((head) => head.rootId === rootId) ? driver : undefined),
+    treesOf: (id) => (id === "drv" ? heads : []),
+    endedOf: (rootId) => ends[rootId],
+  };
+
+  it("a HEAD reaches its driver; a node inside the tree does not", async () => {
+    expect(await resolveTarget(v, "root", "driver")).toEqual({ kind: "node", id: "drv" });
+    expect(await resolveTarget(v, "tokens-1", "driver")).toEqual({
+      kind: "unknown",
+      message: 'Only a HEAD reaches the driver. Ask "parent" instead.',
+    });
+  });
+
+  it("a HEAD reaches the HEADs of the driver's other trees by id or title, not their nodes", async () => {
+    expect(await resolveTarget(v, "root", "API tree")).toEqual({ kind: "node", id: "api" });
+    expect(await resolveTarget(v, "root", "thread:api")).toEqual({ kind: "node", id: "api" });
+    expect(await resolveTarget(v, "api", "UI area")).toMatchObject({ kind: "unknown" });
+  });
+
+  it("the driver reaches a Done HEAD, and is refused a merged tree with the plan to follow", async () => {
+    expect(await resolveTarget(v, "drv", "API tree")).toEqual({ kind: "node", id: "api" });
+    expect(await resolveTarget(v, "drv", "Old tree")).toEqual({
+      kind: "unknown",
+      message: '"Old tree" is merged. Propose a new tree with after: ["plan-7"].',
+    });
+  });
+
+  it("a tree with no driver has no driver target", async () => {
+    const plain: RouteView = { ...v, driverOf: () => undefined };
+    expect(await resolveTarget(plain, "root", "driver")).toEqual({
+      kind: "unknown",
+      message: "This tree has no driver.",
+    });
   });
 });

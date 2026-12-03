@@ -19,11 +19,14 @@ import {
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import {
   createMessaging,
+  type DriverHooks,
   type IdleAttention,
   type Messaging,
   type NodeState,
 } from "@/features/journal/messaging/messaging";
-import type { RouteView } from "@/features/journal/messaging/routing";
+import type { RouteNode, RouteView } from "@/features/journal/messaging/routing";
+import { driverTreesOf } from "@/features/feature-roots/driver-trees";
+import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { OpenAskKey } from "@/features/journal/messaging/ask-signal";
 import type { OpenAsk as RuntimeOpenAsk } from "@/features/threads/lifecycle/derive-status";
 import type { TakeDigest } from "@/features/journal/digest";
@@ -50,11 +53,12 @@ export function routeViewOf(input: {
     const found = projection.thread(id);
     return found === undefined || found.doc.deletedAt !== undefined ? undefined : found;
   };
-  const node = (found: NonNullable<ReturnType<typeof live>>) => ({
+  const node = (found: NonNullable<ReturnType<typeof live>>): RouteNode => ({
     id: found.id,
     title: found.doc.title,
     rootId: found.doc.rootId,
     parentId: found.doc.parentId,
+    ...(found.doc.waitsOn === undefined ? {} : { waitsOn: found.doc.waitsOn }),
   });
   return {
     thread: (id) => {
@@ -75,6 +79,28 @@ export function routeViewOf(input: {
       const found = live(id);
       if (found === undefined) return [];
       return ownsOf(ownsViewOf(projection, input.plans()), { id, planId: found.doc.planId });
+    },
+    driverOf: (rootId) => {
+      const driverId = live(rootId)?.doc.featureOf;
+      const driver = driverId === undefined ? undefined : live(driverId);
+      return driver === undefined ? undefined : node(driver);
+    },
+    treesOf: (driverId) =>
+      driverTreesOf(projection, driverId)
+        .filter(({ doc }) => doc.lifecycle !== "dropped")
+        .map(node),
+    endedOf: (rootId) => {
+      const doc = live(rootId)?.doc;
+      if (doc === undefined) return undefined;
+      // The root itself has no plan: the nodes the plan's Launch created carry it.
+      const launched = projection
+        .threads()
+        .find((thread) => thread.doc.rootId === rootId && thread.doc.planId !== undefined);
+      const planId = launched?.doc.planId === undefined ? {} : { planId: launched.doc.planId };
+      if (doc.closed !== undefined) return { kind: "closed", ...planId };
+      if (doc.mergeState === "merged") return { kind: "merged", ...planId };
+      if (doc.featureDone !== undefined) return { kind: "done", ...planId };
+      return undefined;
     },
     async lastChangedBy(rootId, path) {
       const store = input.journal();
@@ -157,6 +183,8 @@ export function createNodeMessaging(input: {
   }) => Promise<ConversationId | undefined>;
   readonly context: Context;
   readonly timeoutMs?: number;
+  /** FR-I10 for asks to a driver: a project's driver wave cap. Absent or undefined: no cap. */
+  readonly waveCap?: (projectId: string) => Promise<number | undefined>;
 }): Messaging {
   const { projection, context } = input;
   const state = (threadId: string): NodeState => {
@@ -165,8 +193,32 @@ export function createNodeMessaging(input: {
     if (found.doc.lifecycle === "completed" || found.doc.lifecycle === "dropped") return "done";
     return input.running(threadId) ? "running" : "idle";
   };
+  const drivers: DriverHooks = {
+    async capReason(driverId) {
+      const driver = projection.thread(driverId);
+      const projectId =
+        driver === undefined ? undefined : projection.thread(driver.doc.rootId)?.doc.projectId;
+      const cap = projectId === undefined ? undefined : await input.waveCap?.(projectId);
+      const waves = driver?.doc.waves ?? 0;
+      if (cap === undefined || waves < cap) return undefined;
+      return `the driver used its ${cap} waves; your next message to it resets the count`;
+    },
+    async countWave(tx, driverId) {
+      const found = projection.thread(driverId);
+      if (found === undefined) return;
+      const row = await tx.doc(ThreadDocs, driverId, found.doc);
+      row.waves = (row.waves ?? 0) + 1;
+    },
+    async reopen(tx, rootId) {
+      const found = projection.thread(rootId);
+      if (found === undefined) return;
+      const row = await tx.doc(ThreadDocs, rootId, found.doc);
+      delete row.featureDone;
+    },
+  };
   return createMessaging({
     view: routeViewOf(input),
+    drivers,
     asks: input.asks,
     journal: input.journal,
     state,
@@ -215,11 +267,30 @@ export function slotHoldingRuns(
 export function rosterOf(view: RouteView, threadId: string): RosterEntry[] {
   const self = view.thread(threadId);
   if (self === undefined) return [];
-  return view
+  const byId = (a: RouteNode, b: RouteNode) =>
+    Number(a.id) - Number(b.id) || a.id.localeCompare(b.id);
+  const tree = view
     .members(self.rootId)
     .filter((node) => node.id !== threadId)
-    .sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id))
-    .map((node) => ({ id: node.id, title: node.title, owns: view.ownsOf(node.id) }));
+    .sort(byId)
+    .map((node): RosterEntry => ({ id: node.id, title: node.title, owns: view.ownsOf(node.id) }));
+  // Multi-tree Grow FR-X4: a HEAD sees its driver and the driver's other trees; a driver its trees.
+  const head = (node: RouteNode): RosterEntry => ({
+    id: node.id,
+    title: node.title,
+    owns: [],
+    scope: "tree",
+    waitsOn: (node.waitsOn ?? []).map((id) => view.thread(id)?.title ?? id),
+  });
+  const driver = self.id === self.rootId ? view.driverOf(self.rootId) : undefined;
+  const heads = driver === undefined ? view.treesOf(threadId) : view.treesOf(driver.id);
+  const others = heads
+    .filter((node) => node.rootId !== self.rootId)
+    .sort(byId)
+    .map(head);
+  const lead: RosterEntry[] =
+    driver === undefined ? [] : [{ id: driver.id, title: driver.title, owns: [], scope: "driver" }];
+  return [...tree, ...lead, ...others];
 }
 
 /**

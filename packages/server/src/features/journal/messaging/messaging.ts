@@ -29,6 +29,7 @@ import type {
   SubmissionDraft,
   TaskId,
   ToolExecutionApi,
+  Tx,
 } from "@earendil-works/pi-durable";
 import {
   type AskKind,
@@ -128,8 +129,19 @@ export type MessagingDeps = {
   }) => Promise<ConversationId | undefined>;
   /** The cheap pass's model call (C5b). Absent: asks between nodes skip the model step. */
   readonly cheapAnswer?: CheapAnswer;
+  /** Multi-tree Grow FR-X1, FR-X2: what a message between a driver and its trees changes. */
+  readonly drivers?: DriverHooks;
   readonly context: Context;
   readonly timeoutMs?: number;
+};
+
+export type DriverHooks = {
+  /** Why an ask to `driverId` goes to the user instead: its waves reached the cap (FR-I10). */
+  capReason(driverId: string): Promise<string | undefined>;
+  /** In the commit that wakes `driverId` with an ask: the wake counts as a wave. */
+  countWave(tx: Tx, driverId: string): Promise<void>;
+  /** In the commit that delivers the driver's message to a Done HEAD: the feature reopens. */
+  reopen(tx: Tx, rootId: string): Promise<void>;
 };
 
 type Api = Pick<
@@ -210,6 +222,14 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     title: title(id),
   });
   const parentOf = (id: string): string | null => view.thread(id)?.parentId ?? null;
+  /** True when `nodeId` is the HEAD of one of `driverId`'s trees. */
+  const drives = (driverId: string, nodeId: string): boolean => {
+    const node = view.thread(nodeId);
+    return node !== undefined && node.id === node.rootId && view.driverOf(node.id)?.id === driverId;
+  };
+  /** FR-X2: the driver's message to its Done HEAD reopens the feature. */
+  const reopens = (from: string, target: string): boolean =>
+    drives(from, target) && view.endedOf(target)?.kind === "done";
 
   /** The first node from `start` up its parents that can take a question now, skipping `skip`. */
   function deliverable(start: string | null, skip: string): string | undefined {
@@ -323,7 +343,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     } satisfies ChildQuestionEntryData;
     // A reply fork has no transcript of its own: the Done node's chat shows the question.
     const home = replyIn === undefined ? undefined : deps.conversationOf(key.to);
+    // FR-X1: an ask that wakes the asker's driver counts as one of its waves.
+    const wave = drives(key.to, key.from) && deps.state(key.to) !== "running";
     await api.commit(async (tx) => {
+      if (wave) await deps.drivers?.countWave(tx, key.to);
       if (entry !== undefined) await appendJournalEntry(tx, entry);
       await conversation.submit(tx, {
         type: "input",
@@ -396,8 +419,10 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     if (deps.state(target) === "running") {
       return asks.open(target) === undefined ? "steer" : "wait";
     }
+    if (reopens(from, target)) return "wake";
     const attention = deps.attention?.(target) ?? "other";
-    const fromAbove = isAncestor(from, target);
+    // FR-X2: a driver is above its HEADs, so its message wakes an idle HEAD as a parent's does.
+    const fromAbove = isAncestor(from, target) || drives(from, target);
     if (attention === "waits_on_you" && (fromAbove || input.lateAnswer)) return "wake";
     if (attention === "idle" && fromAbove) return "wake";
     return "wait";
@@ -492,6 +517,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         : { ok: true, text: `Stored in the journal. ${ref(target)} reads it at its next turn.` };
     }
     let delivery = deliveryOf({ from, target, lateAnswer: input.lateAnswer === true });
+    const reopen = reopens(from, target);
     const message = `[Message from ${ref(from)}]\n\n${input.text}`;
     // A woken turn ends with the journal digest, as every server-sent turn does (C3).
     const content =
@@ -499,6 +525,7 @@ export function createMessaging(deps: MessagingDeps): Messaging {
     const deliver = async (): Promise<void> => {
       await api.commit(async (tx) => {
         await appendJournalEntry(tx, entry(true));
+        if (reopen) await deps.drivers?.reopen(tx, target);
         const draft = messageDraft({
           from,
           content,
@@ -638,6 +665,11 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         return toUser(askId, args.question, reason);
       }
       const recipient = resolved.id;
+      const toDriver = drives(recipient, asker);
+      if (toDriver) {
+        const capped = await deps.drivers?.capReason(recipient);
+        if (capped !== undefined) return toUser(askId, args.question, capped);
+      }
       const cycle = cycleWith(asks.all(), asker, recipient);
       if (cycle !== undefined) {
         return {
@@ -719,7 +751,8 @@ export function createMessaging(deps: MessagingDeps): Messaging {
         note = `It went to you because ${ref(asker)} already asked ${ref(recipient)} ${ASKS_PER_PAIR} times.`;
       } else if (replyIn === undefined && deliverable(recipient, asker) !== recipient) {
         const busy = deps.state(recipient) === "done" ? "is Done" : "is waiting on an ask itself";
-        target = deliverable(parentOf(recipient), asker);
+        // Above a driver is its Improve tree, which answers nothing for a HEAD: the user does.
+        target = toDriver ? undefined : deliverable(parentOf(recipient), asker);
         note = `It went to you because ${ref(recipient)} ${busy}.`;
       }
       if (target === undefined) {

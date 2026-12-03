@@ -13,6 +13,8 @@ export type RouteNode = {
   readonly title: string;
   readonly rootId: string;
   readonly parentId: string | null;
+  /** A tree's HEAD: the roots its tree waits for before it starts (multi-tree Grow FR-W1). */
+  readonly waitsOn?: readonly string[];
 };
 
 export type RouteView = {
@@ -25,6 +27,20 @@ export type RouteView = {
   ownsOf(id: string): readonly string[];
   /** The node whose journal commit last touched `path`; undefined when none did. */
   lastChangedBy(rootId: string, path: string): Promise<string | undefined>;
+  /** Multi-tree Grow FR-X5: the live driver of the tree rooted at `rootId`, if it has one. */
+  driverOf(rootId: string): RouteNode | undefined;
+  /** The HEADs of `driverId`'s live trees. */
+  treesOf(driverId: string): readonly RouteNode[];
+  /**
+   * Where the tree rooted at `rootId` stands, when it is past building: `done` (its HEAD marked it
+   * done, not merged yet), `merged`, or `closed`. `planId`: the plan that launched it.
+   */
+  endedOf(rootId: string): TreeEnd | undefined;
+};
+
+export type TreeEnd = {
+  readonly kind: "done" | "merged" | "closed";
+  readonly planId?: string;
 };
 
 export type Resolved =
@@ -48,7 +64,19 @@ export async function resolveTarget(
 ): Promise<Resolved> {
   const asker = view.thread(askerId);
   if (asker === undefined) return { kind: "unknown", message: "This thread is not a tree node." };
-  const others = view.members(asker.rootId).filter((member) => member.id !== askerId);
+  const isHead = asker.id === asker.rootId;
+  const driver = isHead ? view.driverOf(asker.rootId) : undefined;
+  // FR-X2, FR-X3: a driver names its trees' HEADs; a HEAD names the HEADs of its driver's other trees.
+  const trees = view.treesOf(askerId);
+  const peers =
+    driver === undefined
+      ? []
+      : view.treesOf(driver.id).filter((head) => head.rootId !== asker.rootId);
+  const others = [
+    ...view.members(asker.rootId).filter((member) => member.id !== askerId),
+    ...trees,
+    ...peers,
+  ];
   if (typeof target !== "string") {
     const path = normalPath(target.ownerOf);
     const owner = others.find((member) =>
@@ -67,6 +95,14 @@ export async function resolveTarget(
   const name = target.trim();
   const lower = name.toLowerCase();
   if (lower === "you" || lower === "user") return { kind: "you" };
+  if (lower === "driver") {
+    // FR-X1: only a HEAD reaches its driver; a node inside the tree goes through its parents.
+    if (!isHead) {
+      return { kind: "unknown", message: 'Only a HEAD reaches the driver. Ask "parent" instead.' };
+    }
+    if (driver === undefined) return { kind: "unknown", message: "This tree has no driver." };
+    return { kind: "node", id: driver.id };
+  }
   if (lower === "parent") {
     return asker.parentId === null || view.thread(asker.parentId) === undefined
       ? { kind: "you" }
@@ -74,9 +110,9 @@ export async function resolveTarget(
   }
   const bare = name.replace(/^thread:/, "");
   const byId = others.find((member) => member.id === bare || view.shortId(member.id) === bare);
-  if (byId !== undefined) return { kind: "node", id: byId.id };
+  if (byId !== undefined) return reachable(view, trees, byId);
   const byTitle = others.filter((member) => member.title.toLowerCase() === lower);
-  if (byTitle.length === 1 && byTitle[0] !== undefined) return { kind: "node", id: byTitle[0].id };
+  if (byTitle.length === 1 && byTitle[0] !== undefined) return reachable(view, trees, byTitle[0]);
   if (byTitle.length > 1) {
     const ids = byTitle.map((member) => `thread:${view.shortId(member.id)}`).join(", ");
     return { kind: "unknown", message: `"${name}" names several nodes (${ids}). Use an id.` };
@@ -84,6 +120,21 @@ export async function resolveTarget(
   return {
     kind: "unknown",
     message: `No node "${name}" in this tree. Use an id or title from the roster in your context.`,
+  };
+}
+
+/**
+ * FR-X2: a driver's message to a merged or closed tree is refused, since nothing there acts on it.
+ * Every other match resolves.
+ */
+function reachable(view: RouteView, trees: readonly RouteNode[], node: RouteNode): Resolved {
+  if (!trees.some((head) => head.id === node.id)) return { kind: "node", id: node.id };
+  const end = view.endedOf(node.rootId);
+  if (end === undefined || end.kind === "done") return { kind: "node", id: node.id };
+  const after = end.planId === undefined ? "" : ` with after: ["${end.planId}"]`;
+  return {
+    kind: "unknown",
+    message: `"${node.title}" is ${end.kind}. Propose a new tree${after}.`,
   };
 }
 

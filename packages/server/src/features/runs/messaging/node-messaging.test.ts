@@ -59,6 +59,9 @@ describe("rosterOf (tree workflow C5a)", () => {
       shortId: (id) => id,
       ownsOf: (id) => (id === "9" ? ["docs/"] : []),
       lastChangedBy: async () => undefined,
+      driverOf: () => undefined,
+      treesOf: () => [],
+      endedOf: () => undefined,
     };
     expect(rosterOf(view, "12")).toEqual([
       { id: "3", title: "Theme", owns: [] },
@@ -79,6 +82,56 @@ describe("routeViewOf: members", () => {
     const view = routeViewOf({ projection, plans: () => undefined, journal: () => undefined });
     expect(view.members("3").map(({ id }) => id)).toEqual(["3", "9"]);
     expect(rosterOf(view, "3").map(({ id }) => id)).toEqual(["9"]);
+  });
+});
+
+describe("routeViewOf and rosterOf across a driver's trees (multi-tree Grow FR-X4, FR-X5)", () => {
+  const projection = fakeProjection([
+    fakeThread("1", { kind: "head", rootId: "1", parentId: null, title: "Improve" }),
+    fakeThread("2", { rootId: "1", parentId: "1", title: "Driver" }),
+    fakeThread("3", { kind: "head", rootId: "3", parentId: null, title: "API", featureOf: "2" }),
+    fakeThread("4", { rootId: "3", parentId: "3", title: "Routes", planId: "plan-a" }),
+    fakeThread("5", {
+      kind: "head",
+      rootId: "5",
+      parentId: null,
+      title: "UI",
+      featureOf: "2",
+      waitsOn: ["3"],
+    }),
+    fakeThread("6", {
+      kind: "head",
+      rootId: "6",
+      parentId: null,
+      title: "Old",
+      featureOf: "2",
+      mergeState: "merged",
+    }),
+    fakeThread("7", { rootId: "6", parentId: "6", title: "Old node", planId: "plan-old" }),
+  ]);
+  const view = routeViewOf({ projection, plans: () => undefined, journal: () => undefined });
+
+  it("names a tree's driver, a driver's trees, and how a tree ended with its plan", () => {
+    expect(view.driverOf("3")?.id).toBe("2");
+    expect(view.driverOf("1")).toBeUndefined();
+    expect(view.treesOf("2").map(({ id }) => id)).toEqual(["3", "5", "6"]);
+    expect(view.endedOf("6")).toEqual({ kind: "merged", planId: "plan-old" });
+    expect(view.endedOf("3")).toBeUndefined();
+  });
+
+  it("gives a HEAD its tree, its driver and the other trees; a driver its trees", () => {
+    expect(rosterOf(view, "5")).toEqual([
+      { id: "2", title: "Driver", owns: [], scope: "driver" },
+      { id: "3", title: "API", owns: [], scope: "tree", waitsOn: [] },
+      { id: "6", title: "Old", owns: [], scope: "tree", waitsOn: [] },
+    ]);
+    expect(rosterOf(view, "2").filter((entry) => entry.scope === "tree")).toEqual([
+      { id: "3", title: "API", owns: [], scope: "tree", waitsOn: [] },
+      { id: "5", title: "UI", owns: [], scope: "tree", waitsOn: ["API"] },
+      { id: "6", title: "Old", owns: [], scope: "tree", waitsOn: [] },
+    ]);
+    // A node inside a tree sees only its own tree.
+    expect(rosterOf(view, "4").map(({ id }) => id)).toEqual(["3"]);
   });
 });
 

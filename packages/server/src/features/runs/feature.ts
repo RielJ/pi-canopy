@@ -249,6 +249,8 @@ export type RunsFeatureOptions = {
    * project folder is missing. Called per send, after `routes`. Unwired: no check.
    */
   readonly projects?: { readonly service: () => ProjectPaths };
+  /** Multi-tree Grow FR-X1: a project's driver wave cap, which an ask to a driver respects. */
+  readonly driverWaveCap?: (projectId: string) => Promise<number | undefined>;
   /**
    * The commands `run` allows besides git reads and `rg` (§12.2), for the thread's repo at `commit`.
    * Default: the repository's own check scripts at that commit (`tools/repo-scripts.ts`).
@@ -835,6 +837,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
         ),
         cheapAnswer: createModelCheapAnswer(models, smallModel),
         context,
+        ...(options.driverWaveCap === undefined ? {} : { waveCap: options.driverWaveCap }),
       });
       messaging = nodeMessaging;
       // Run state from the tracker; queue position, start failures and conflicts from the builds.
