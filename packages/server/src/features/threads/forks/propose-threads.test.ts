@@ -133,6 +133,51 @@ describe("proposalBranches (FR-15, W12)", () => {
     });
   });
 
+  it("maps a build node's dependsOn keys to branch dependencies, so a fan-in may share paths", () => {
+    const node = (title: string, key: string, owns: string[]) => ({
+      ...proposed(title),
+      mode: "build" as const,
+      key,
+      owns,
+      accept: ["pnpm test"],
+    });
+    const result = proposalBranches({
+      threads: [
+        node("Playback", "t12", ["web/playback"]),
+        node("Routes", "t18", ["web/routes"]),
+        // 14 changes files 12 and 18 own; it runs after them, so the overlap is allowed (FR-P3).
+        { ...node("Polish", "t14", ["web/playback", "web/routes"]), dependsOn: ["t12", "t18"] },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      branches: [
+        { key: "t12", dependsOn: [] },
+        { key: "t18", dependsOn: [] },
+        {
+          key: "t14",
+          dependsOn: [
+            { kind: "branch", key: "t12" },
+            { kind: "branch", key: "t18" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("refuses a dependsOn cycle", () => {
+    const node = (title: string, key: string, dependsOn: string[]) => ({
+      ...proposed(title),
+      mode: "build" as const,
+      key,
+      owns: [`x/${key}`],
+      accept: ["pnpm test"],
+      dependsOn,
+    });
+    const result = proposalBranches({ threads: [node("A", "a", ["b"]), node("B", "b", ["a"])] });
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("cycle") });
+  });
+
   it("refuses a build node with no acceptance bar, naming it (K3)", () => {
     const result = proposalBranches({
       threads: [{ ...proposed("API"), mode: "build", owns: ["server/api"] }],

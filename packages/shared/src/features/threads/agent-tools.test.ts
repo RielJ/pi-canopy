@@ -45,6 +45,32 @@ describe("ProposeThreadsArgsSchema", () => {
     ).toBe(false);
   });
 
+  it("takes dependsOn on build nodes only, naming nodes of the same call", () => {
+    const node = (title: string, extra: object = {}) => ({
+      title,
+      brief: title,
+      mode: "build",
+      owns: [title],
+      ...extra,
+    });
+    const fanIn = { threads: [node("a"), node("b"), node("c", { dependsOn: ["b1", "b2"] })] };
+    expect(ProposeThreadsArgsSchema.parse(fanIn).threads[2]?.dependsOn).toEqual(["b1", "b2"]);
+    const unknown = ProposeThreadsArgsSchema.safeParse({
+      threads: [node("a", { dependsOn: ["zz"] })],
+    });
+    expect(unknown.success ? "" : unknown.error.issues[0]?.message).toBe(
+      'dependsOn "zz" is not a node in this call',
+    );
+    const onDiscuss = ProposeThreadsArgsSchema.safeParse({
+      threads: [node("a"), { title: "d", brief: "d", mode: "discuss", dependsOn: ["b1"] }],
+    });
+    expect(onDiscuss.success).toBe(false);
+    // split_threads orders siblings by dependsOnTitles and has no dependsOn.
+    expect(
+      SplitThreadsArgsSchema.safeParse({ threads: [node("a", { dependsOn: [] })] }).success,
+    ).toBe(false);
+  });
+
   it("trims text", () => {
     const parsed = ProposeThreadsArgsSchema.parse({
       threads: [{ title: "  A ", brief: " b ", mode: "discuss" }],

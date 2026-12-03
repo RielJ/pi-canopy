@@ -299,9 +299,13 @@ export function threadChildCountIssues(
 /**
  * K3, for U6: strict linear chains in the plan, each as its keys from the top. A chain is two or
  * more nodes where each is the only child of the one before. U6 runs a chain in one conversation.
+ * A node with its own `dependsOn` waits for other nodes too, so it starts no chain and joins none.
  */
 export function planChains(branches: readonly StructureBranch[]): string[][] {
   const children = new Map<string, string[]>();
+  const waits = new Set(
+    branches.filter((branch) => branch.dependsOn.length > 0).map((branch) => branch.key),
+  );
   for (const branch of branches) {
     if (branch.parent?.kind !== "branch") continue;
     const list = children.get(branch.parent.key) ?? [];
@@ -310,7 +314,8 @@ export function planChains(branches: readonly StructureBranch[]): string[][] {
   }
   const onlyChild = (key: string): string | undefined => {
     const list = children.get(key);
-    return list?.length === 1 ? list[0] : undefined;
+    const only = list?.length === 1 ? list[0] : undefined;
+    return only === undefined || waits.has(only) ? undefined : only;
   };
   const parentOf = new Map(
     branches.flatMap((branch) =>
@@ -322,6 +327,7 @@ export function planChains(branches: readonly StructureBranch[]): string[][] {
     // A chain starts at a node that is not itself the only child of its parent.
     const parent = parentOf.get(branch.key);
     if (parent !== undefined && onlyChild(parent) === branch.key) continue;
+    if (waits.has(branch.key)) continue;
     const chain = [branch.key];
     for (let next = onlyChild(branch.key); next !== undefined; next = onlyChild(next)) {
       if (chain.includes(next)) break;

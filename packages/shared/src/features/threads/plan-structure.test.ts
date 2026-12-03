@@ -308,6 +308,17 @@ describe("acceptance bar (tree workflow K3)", () => {
     ]);
   });
 
+  it("breaks a chain at a node that waits on other nodes through dependsOn (U6)", () => {
+    const plan = [
+      build("a", ["x"]),
+      build("other", ["y"]),
+      build("b", ["x/b"], { ...under("a"), dependsOn: [{ kind: "branch", key: "other" }] }),
+      build("c", ["x/c"], under("b")),
+    ];
+    // b waits on "other" as well as a, so it cannot run in a's conversation, nor c in b's.
+    expect(planChains(plan)).toEqual([]);
+  });
+
   it("keeps only runs of 2 or more Build nodes as chain agents (U6)", () => {
     const plan = [
       build("a", ["x"]),

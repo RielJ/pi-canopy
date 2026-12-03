@@ -96,8 +96,17 @@ export const ProposedThreadSchema = z.strictObject({
       "in this call. Order comes from nesting: a discuss node's children start at once; a build " +
       "node's children start when it is done. A build child continues on its branch; a discuss " +
       "child (no children of its own) reads its branch. To make a node wait for another, nest " +
-      "it; never tell a node that starts at once to wait.",
+      "it (or list several in dependsOn); never tell a node that starts at once to wait.",
   ),
+  dependsOn: z
+    .array(PlanBranchKeySchema)
+    .optional()
+    .describe(
+      "Build nodes only: keys of other nodes in this call that must be done before this one " +
+        "starts. Their branches are merged into this node's branch before it starts, so it " +
+        "builds on all of their work. Use it when a node needs several siblings' work; for one " +
+        "predecessor, nest the node under it instead.",
+    ),
   skills: z
     .array(SkillNameSchema)
     .optional()
@@ -146,10 +155,11 @@ export const ProposedThreadSchema = z.strictObject({
 export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
 
 /**
- * A `split_threads` entry (W12.4): a `propose_threads` entry plus `dependsOnTitles`. A split
- * creates flat sibling drafts with no plan tree, so it orders them by sibling dependency.
+ * A `split_threads` entry (W12.4): a `propose_threads` entry plus `dependsOnTitles`, without the
+ * plan-only `dependsOn`. A split creates flat sibling drafts with no plan tree, so it orders them
+ * by sibling dependency.
  */
-export const SplitThreadSchema = ProposedThreadSchema.extend({
+export const SplitThreadSchema = ProposedThreadSchema.omit({ dependsOn: true }).extend({
   dependsOnTitles: z
     .array(Title)
     .optional()
@@ -178,8 +188,31 @@ function withRunFirstSkills<
     : { ...thread, skills: [...(thread.skills ?? []), ...missing] };
 }
 
-/** FR-I4 checks across one call: unique keys and earlier-node parents. */
+/**
+ * FR-I4 checks across one call: unique keys, earlier-node parents, and `dependsOn` on build nodes
+ * naming other nodes of the call (the plan schema rejects cycles).
+ */
 function checkProposedNodes(threads: readonly ProposedThread[], ctx: z.RefinementCtx): void {
+  const all = new Set(threads.map((thread, i) => proposedThreadKey(thread, i)));
+  threads.forEach((thread, i) => {
+    const deps = thread.dependsOn ?? [];
+    if (deps.length > 0 && thread.mode !== "build") {
+      ctx.addIssue({
+        code: "custom",
+        message: "dependsOn is for build nodes; nest a discuss node under the node it waits for",
+        path: [i, "dependsOn"],
+      });
+    }
+    deps.forEach((key, j) => {
+      if (!all.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          message: `dependsOn "${key}" is not a node in this call`,
+          path: [i, "dependsOn", j],
+        });
+      }
+    });
+  });
   const keys = new Set<string>();
   threads.forEach((thread, i) => {
     const key = proposedThreadKey(thread, i);
@@ -203,8 +236,8 @@ const uniqueTitles = (threads: readonly { readonly title: string }[]) =>
 const UNIQUE_TITLES = { message: "titles must be unique within one call" };
 
 /**
- * `propose_threads` arguments (FR-15): a plan tree. Order comes from `parent` alone
- * (thread-structure FR-P1): there is no sibling dependency field.
+ * `propose_threads` arguments (FR-15): a plan tree. Order comes from `parent`
+ * (thread-structure FR-P1), plus `dependsOn` for a build node that needs several nodes' work.
  */
 export const ProposeThreadsArgsSchema = z.strictObject({
   threads: z

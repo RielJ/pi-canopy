@@ -55,6 +55,8 @@ const PLANNING_LINES = [
   "- Discuss sub-heads sit directly under head. A discuss node under a build node waits for it",
   "  and starts when it is Done, reading its branch; it has no children. Use nesting for every",
   "  wait: never write a brief that starts at once and tells the node to wait for another.",
+  "  A build node that needs the work of several siblings lists their keys in dependsOn: it",
+  "  starts when all are Done, with their branches merged in. Use it instead of a second launch.",
   "  A chain of build nodes, each under the one before, is at most 3 long.",
   "- When the work covers more than one area, or needs more than 5 build nodes, group the nodes",
   "  of each area under a discuss sub-head. At most 5 build nodes sit directly under head.",

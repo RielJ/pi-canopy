@@ -412,6 +412,34 @@ describe("POST /plans/:id/launch (W12.2)", () => {
     ]);
   });
 
+  it("a fan-in node waits on its build parent and every sibling it lists in dependsOn", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const under = { parent: { kind: "branch", key: "s0" } } as const;
+    await seedPlan(booted, rootId, [
+      branch("s0"),
+      branch("t12", under),
+      branch("t17", under),
+      branch("t18", under),
+      branch("t14", {
+        ...under,
+        dependsOn: [
+          { kind: "branch", key: "t12" },
+          { kind: "branch", key: "t17" },
+          { kind: "branch", key: "t18" },
+        ],
+      }),
+    ]);
+    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    expect(res.status).toBe(200);
+    const { plan } = PlanResponseSchema.parse(res.json);
+    if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);
+    const [s0, t12, t17, t18, t14] = plan.branches.map((b) => b.thread?.id ?? "");
+    const doc = (id: string | undefined) => booted.threads.projection().thread(id ?? "")?.doc;
+    expect(doc(t12)).toMatchObject({ parentId: s0, dependsOn: [s0] });
+    expect(doc(t14)).toMatchObject({ parentId: s0, dependsOn: [s0, t12, t17, t18] });
+  });
+
   it("finishes a launch that stopped halfway without duplicating the branch it made", async () => {
     const booted = await boot();
     const rootId = await root(booted);

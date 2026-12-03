@@ -249,9 +249,10 @@ export function createProposeThreads({
 
 /**
  * Pure: the plan branches of a `propose_threads` call (W12). Keys are the node's `key`, else
- * `planBranchKey(i)` in call order. Order comes from `parent` alone (thread-structure FR-P1), so
- * every branch has no `dependsOn`; launch derives it from a Build parent. `parent`, `skills`,
- * `runFirst`, `extensions` and `owns` (FR-I4) are kept as given. A failure names the bad node.
+ * `planBranchKey(i)` in call order. Order comes from `parent` (thread-structure FR-P1), and launch
+ * adds a Build parent to `dependsOn`; a build node's own `dependsOn` keys (a fan-in) become `branch`
+ * dependencies. `parent`, `skills`, `runFirst`, `extensions` and `owns` (FR-I4) are kept as given.
+ * A failure names the bad node.
  */
 export function proposalBranches(input: {
   readonly threads: readonly ProposedThread[];
@@ -261,7 +262,7 @@ export function proposalBranches(input: {
     title: thread.title,
     brief: thread.brief,
     mode: thread.mode,
-    dependsOn: [],
+    dependsOn: (thread.dependsOn ?? []).map((key) => ({ kind: "branch" as const, key })),
     tags: thread.tags ?? [],
     ...(thread.parent === undefined ? {} : { parent: thread.parent }),
     ...(thread.skills === undefined ? {} : { skills: thread.skills }),
