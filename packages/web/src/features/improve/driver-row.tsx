@@ -4,24 +4,10 @@ import type { ChatListItem, DriverProgress, FeatureStatus } from "@pi-canopy/sha
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { Link } from "@tanstack/react-router";
 import { MessageSquareIcon, NetworkIcon, PauseIcon } from "lucide-react";
+import { DriverTrees, driverProgressText, FEATURE_STATUS_LABEL } from "./driver-trees";
 import { FeatureCompleteCard } from "./feature-complete-card";
 import { isSettled } from "./queries";
 import { RestartNote } from "./restart-note";
-
-/** Thread-structure FR-D1: a HEAD-led feature's state, as its Improve list item shows it. */
-export const FEATURE_STATUS_LABEL: Record<FeatureStatus, string> = {
-  waiting: "Waiting",
-  blocked: "Blocked",
-  running: "Running",
-  needs_you: "Your turn",
-  done: "Done",
-  merged: "Merged",
-};
-
-/** FR-I12: `3/7 nodes done · 1 need you`. */
-export function driverProgressText({ done, total, needsYou }: DriverProgress): string {
-  return `${done}/${total} nodes done · ${needsYou} need you`;
-}
 
 /**
  * One driver on the Improve page (FR-I12). Line one: the title and the status chip, so the chips
@@ -37,6 +23,9 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
   const count = thread.messageCount;
   const driver = thread.driver;
   const featureRootId = driver?.featureRootId;
+  // Multi-tree Grow FR-V2: with several trees, each gets its own line instead of line two's
+  // single-tree status, progress and links.
+  const several = (driver?.trees?.length ?? 0) > 1;
   return (
     <div
       data-settled={settled ? "" : undefined}
@@ -63,13 +52,14 @@ export function DriverRow({ thread }: { thread: ChatListItem }) {
         </span>
         {driver === undefined ? null : (
           <DriverMeta
-            progress={driver.progress}
-            featureRootId={featureRootId}
-            featureStatus={driver.featureStatus}
+            progress={several ? undefined : driver.progress}
+            featureRootId={several ? undefined : featureRootId}
+            featureStatus={several ? undefined : driver.featureStatus}
             autoWake={driver.autoWake}
           />
         )}
       </span>
+      {several && driver?.trees !== undefined ? <DriverTrees trees={driver.trees} /> : null}
       {thread.pendingCompletion === undefined ? null : (
         <FeatureCompleteCard
           threadId={thread.id}

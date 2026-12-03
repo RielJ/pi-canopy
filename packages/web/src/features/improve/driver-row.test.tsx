@@ -2,7 +2,8 @@ import { improveThread } from "@/mocks/improve-mock";
 import { renderInProject, TEST_PROJECT_ID } from "@/test/project-router";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { DriverRow, driverProgressText } from "./driver-row";
+import { DriverRow } from "./driver-row";
+import { driverProgressText } from "./driver-trees";
 
 const ROOT = "improve-root";
 
@@ -102,5 +103,57 @@ describe("DriverRow", () => {
     expect(await screen.findByText("Auto-wake paused")).toBeInTheDocument();
     expect(screen.queryByText(/nodes done/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Feature graph" })).not.toBeInTheDocument();
+  });
+
+  it("lists each tree with its status, wait reason and links when there are several (multi-tree Grow FR-V2)", async () => {
+    const progress = { done: 1, total: 4, needsYou: 0 };
+    renderInProject(
+      <DriverRow
+        thread={improveThread({
+          id: "d-5",
+          rootId: ROOT,
+          title: "Billing",
+          status: { kind: "idle" },
+          driver: {
+            featureRootId: "root-api",
+            waves: 2,
+            autoWake: true,
+            progress,
+            featureStatus: "running",
+            trees: [
+              { rootId: "root-api", title: "API", status: "running", progress, waitsOn: [] },
+              {
+                rootId: "root-ui",
+                title: "UI",
+                status: "waiting",
+                progress: { done: 0, total: 0, needsYou: 0 },
+                waitsOn: [{ rootId: "root-api", title: "API" }],
+              },
+              {
+                rootId: "root-docs",
+                title: "Docs",
+                status: "blocked",
+                progress: { done: 0, total: 0, needsYou: 0 },
+                waitsOn: [{ rootId: "root-old", title: "Old schema" }],
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(await screen.findByText("Waiting for API")).toBeInTheDocument();
+    expect(screen.getByText("Blocked: Old schema closed")).toBeInTheDocument();
+    expect(screen.getByText("1/4 nodes done · 0 need you")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "UI graph" })).toHaveAttribute(
+      "href",
+      `/p/${TEST_PROJECT_ID}/r/root-ui`,
+    );
+    expect(screen.getByRole("link", { name: "Docs HEAD chat" })).toHaveAttribute(
+      "href",
+      `/p/${TEST_PROJECT_ID}/r/root-docs/t/root-docs`,
+    );
+    // The single-tree line-two links give way to the per-tree ones.
+    expect(screen.queryByRole("link", { name: "Feature graph" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Feature: Running")).not.toBeInTheDocument();
   });
 });

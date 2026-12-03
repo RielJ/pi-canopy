@@ -18,7 +18,7 @@ import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fi
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
 import { chainMembers } from "@/features/runs/chain/chain";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
-import { closedViewOf, isArchivedInTree } from "@/features/threads/views/views";
+import { closedViewOf, isArchivedInTree, treeWaitOf } from "@/features/threads/views/views";
 
 export type Graph = {
   readonly nodes: ReadonlyMap<string, GraphNode>;
@@ -124,6 +124,16 @@ function askOf(open: OpenAsk | null): Pick<GraphNode, "ask"> {
   return open === null ? {} : { ask: open.view };
 }
 
+/** Multi-tree Grow FR-V3: a waiting root HEAD's blockers; nothing on any other node. */
+function waitsForOf(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+): Pick<GraphNode, "waitsFor"> {
+  if (thread.id !== thread.doc.rootId) return {};
+  const waitsFor = treeWaitOf(projection, thread);
+  return waitsFor === undefined ? {} : { waitsFor };
+}
+
 export function buildGraph(projection: ThreadProjection, options: GraphOptions): Graph {
   const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
   const ids = new Set(live.map((thread) => thread.id));
@@ -174,6 +184,7 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
       ...askOf(projection.runtime(thread.id).openAsk),
       ...gateOf(doc),
       ...chainOf(projection, thread),
+      ...waitsForOf(projection, thread),
     });
     if (doc.parentId !== null && ids.has(doc.parentId)) {
       const id = `parent:${doc.parentId}:${thread.id}`;

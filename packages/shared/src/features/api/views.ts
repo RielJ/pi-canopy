@@ -342,6 +342,17 @@ export const GraphNodeSchema = z.object({
       after: z.object({ id: z.string().min(1), title: z.string() }).optional(),
     })
     .optional(),
+  /**
+   * Multi-tree Grow FR-V3: on a root HEAD that waits for other trees, why it has not started.
+   * `waiting` names the unmerged blockers, `blocked` the ones closed without merging. The graph
+   * draws no edge to them. Absent once released, or on a tree that waits for nothing.
+   */
+  waitsFor: z
+    .object({
+      status: z.enum(["waiting", "blocked"]),
+      trees: z.array(z.object({ rootId: z.string().min(1), title: z.string() })).min(1),
+    })
+    .optional(),
 });
 export type GraphNode = z.infer<typeof GraphNodeSchema>;
 

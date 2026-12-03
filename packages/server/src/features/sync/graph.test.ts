@@ -264,6 +264,48 @@ describe("archivedInTree", () => {
   });
 });
 
+describe("waitsFor (multi-tree Grow FR-V3)", () => {
+  const head = (id: string, overrides: Partial<ThreadDoc> = {}) =>
+    thread(id, { kind: "head", rootId: id, parentId: null, title: `Tree ${id}`, ...overrides });
+
+  function waits(trees: ProjectedThread[]) {
+    const graph = buildGraph(projectionOf(trees), options);
+    return Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.waitsFor]));
+  }
+
+  it("marks a waiting HEAD with its open blockers and draws no edge to them", () => {
+    const trees = [
+      head("1"),
+      head("2", { waitsOn: ["1"] }),
+      thread("3", { rootId: "2", parentId: "2" }),
+    ];
+    expect(waits(trees)).toEqual({
+      "1": undefined,
+      "2": { status: "waiting", trees: [{ rootId: "1", title: "Tree 1" }] },
+      "3": undefined,
+    });
+    const graph = buildGraph(projectionOf(trees), options);
+    expect([...graph.edges.values()].map((e) => [e.source, e.target])).toEqual([["2", "3"]]);
+  });
+
+  it("names a blocker closed without merging, and clears once every blocker merged", () => {
+    const closed = {
+      outcome: "abandoned" as const,
+      reason: null,
+      at: 1,
+      requestId: "r",
+      prior: { rootArchived: false, driver: null, tasks: [], autoStart: [] },
+    };
+    expect(waits([head("1", { closed }), head("2", { waitsOn: ["1"] })])["2"]).toEqual({
+      status: "blocked",
+      trees: [{ rootId: "1", title: "Tree 1" }],
+    });
+    expect(
+      waits([head("1", { mergeState: "merged" }), head("2", { waitsOn: ["1"] })])["2"],
+    ).toBeUndefined();
+  });
+});
+
 describe("gateOf", () => {
   const gate = {
     requestId: "r1",

@@ -194,7 +194,8 @@ describe("a driver with several trees (multi-tree Grow FR-V1, §3.6)", () => {
 
   it("lists every live tree oldest first, with waiting and blocked trees named", () => {
     const row = driverRow([
-      tree("30", 3, { waitsOn: ["10"] }),
+      tree("30", 3, { waitsOn: ["10", "60"] }),
+      tree("60", 5, { featureOf: "9", mergeState: "merged" }),
       tree("10", 1),
       tree("20", 2, { waitsOn: ["40"] }),
       tree("40", 0, { featureOf: "9", closed: closed(5) }),

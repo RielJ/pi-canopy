@@ -6,6 +6,7 @@ import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
 import type { CardTask } from "./card-task";
 import type { Emphasis } from "./graph-context";
+import { treeWaitLead } from "./tree-wait-chip";
 import { CARD_HEIGHT, CARD_WIDTH } from "../layout/layout";
 
 const LABEL_WORD: Record<GraphNode["label"], string> = {
@@ -45,7 +46,13 @@ export type SiblingWait = { readonly settled: number; readonly total: number };
  * The status chip's text. A thread waiting on siblings counts them, "Waiting 1/3", like a parent
  * counts its children (thread-structure FR-G4); no edge joins siblings, so the count is the cue.
  */
-export function cardStatusText(node: Pick<GraphNode, "status">, wait?: SiblingWait): string {
+export function cardStatusText(
+  node: Pick<GraphNode, "status" | "waitsFor">,
+  wait?: SiblingWait,
+): string {
+  // Multi-tree Grow FR-V3: a root HEAD held for other trees says so, whatever its own status.
+  if (node.waitsFor !== undefined)
+    return node.waitsFor.status === "blocked" ? "Blocked" : "Waiting";
   if (node.status.kind === "waiting_on_sibling" && wait !== undefined && wait.total > 0) {
     return `Waiting ${wait.settled}/${wait.total}`;
   }
@@ -59,7 +66,8 @@ export function cardStatusText(node: Pick<GraphNode, "status">, wait?: SiblingWa
  */
 export type CardTone = ReturnType<typeof statusTone> | "building" | "waiting";
 
-export function cardTone(status: GraphNode["status"]): CardTone {
+export function cardTone(status: GraphNode["status"], waitsFor?: GraphNode["waitsFor"]): CardTone {
+  if (waitsFor !== undefined) return waitsFor.status === "blocked" ? "failed" : "waiting";
   switch (status.kind) {
     case "building":
       return "building";
@@ -117,7 +125,7 @@ function cardAriaLabel({
   needsYou,
   unblocks,
 }: {
-  node: Pick<GraphNode, "label" | "title" | "status" | "reopens">;
+  node: Pick<GraphNode, "label" | "title" | "status" | "reopens" | "waitsFor">;
   task: CardTask | undefined;
   waitingOn: string;
   needsYou: number;
@@ -125,6 +133,9 @@ function cardAriaLabel({
 }): string {
   return [
     threadAriaLabel(node),
+    ...(node.waitsFor === undefined
+      ? []
+      : [`${treeWaitLead(node.waitsFor)} ${node.waitsFor.trees.map((t) => t.title).join(", ")}`]),
     ...(waitingOn === "" || node.status.kind !== "waiting_on_sibling"
       ? []
       : [`waiting on ${waitingOn}`]),
@@ -178,7 +189,7 @@ export function ThreadCard({
   onHighlight(on: boolean): void;
 }) {
   const unblocks = unblocksCount(node, task);
-  const tone = cardTone(node.status);
+  const tone = cardTone(node.status, node.waitsFor);
   const finished = useTreeFinished(node);
   const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   return (

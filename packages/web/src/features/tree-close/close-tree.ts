@@ -48,6 +48,9 @@ export function closeTreeTarget(
 ): TreeTarget | null {
   if (thread.closed !== undefined || roots === undefined) return null;
   const featureRootId = thread.driver?.featureRootId;
+  // Multi-tree Grow §3.6: Close on a driver names its first tree only, so a driver with several
+  // trees offers none; each tree closes from its own HEAD.
+  if (hasSeveralTrees(thread)) return null;
   if (featureRootId !== undefined) {
     const featureRoot = roots.find((root) => root.id === featureRootId);
     return { threadId: thread.id, title: featureRoot?.title ?? thread.title, kind: "feature" };
@@ -62,6 +65,11 @@ export function closeTreeTarget(
   };
 }
 
+/** Multi-tree Grow FR-V1: the driver launched more than one tree. */
+function hasSeveralTrees(thread: Pick<ChatListItem, "driver">): boolean {
+  return (thread.driver?.trees?.length ?? 0) > 1;
+}
+
 /**
  * The closed tree's kind: a feature when its root has one or `thread` is the driver. `roots` may
  * still be loading; a root it does not list reads as a chat tree.
@@ -72,6 +80,9 @@ export function closedTreeKind(
   roots: readonly RootSummary[] | undefined,
 ): TreeKind {
   if (thread?.driver?.featureRootId === closed.rootId) return "feature";
+  if (thread?.driver?.trees?.some((tree) => tree.rootId === closed.rootId) === true) {
+    return "feature";
+  }
   return roots?.find((root) => root.id === closed.rootId)?.feature === undefined
     ? "chat"
     : "feature";
@@ -87,7 +98,9 @@ export function reopenTreeTarget(
 ): TreeTarget | null {
   const closed = thread.closed;
   if (closed === undefined) return null;
-  if (thread.id !== closed.rootId && thread.driver?.featureRootId !== closed.rootId) return null;
+  if (thread.id !== closed.rootId) {
+    if (thread.driver?.featureRootId !== closed.rootId || hasSeveralTrees(thread)) return null;
+  }
   const title = roots?.find((root) => root.id === closed.rootId)?.title ?? thread.title;
   return { threadId: thread.id, title, kind: closedTreeKind(closed, thread, roots) };
 }

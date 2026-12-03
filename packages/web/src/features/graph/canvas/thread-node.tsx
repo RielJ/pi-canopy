@@ -9,6 +9,7 @@ import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { NodeMenu } from "./node-menu";
 import { ThreadCard } from "./thread-card";
+import { TreeWaitChip } from "./tree-wait-chip";
 
 /** React Flow node: carries no data; the card reads its own thread from the graph store by id. */
 export type ThreadFlowNode = Node<Record<string, never>, "thread">;
@@ -58,6 +59,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         isConnectable={false}
         className={HANDLE_CLASS}
       />
+      {node.waitsFor === undefined ? null : <TreeWaitChip wait={node.waitsFor} />}
       <NodeMenu node={node} onOpen={() => open(id)} href={() => href(id)}>
         <ThreadCard
           node={node}

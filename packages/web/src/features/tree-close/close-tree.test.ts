@@ -2,7 +2,7 @@ import { TREE_CLOSE_IDS, treeCloseData } from "@/mocks/tree-close-fixtures";
 import { MOCK_IMPROVE_ROOT_ID } from "@/mocks/improve-mock";
 import type { ClosedTreeView } from "@pi-canopy/shared/api/views";
 import { describe, expect, it } from "vitest";
-import { closeTreeSummary, closeTreeTarget, reopenTreeTarget } from "./close-tree";
+import { closedTreeKind, closeTreeSummary, closeTreeTarget, reopenTreeTarget } from "./close-tree";
 
 const IDS = TREE_CLOSE_IDS;
 const { roots, threads } = treeCloseData(0);
@@ -47,6 +47,39 @@ describe("reopenTreeTarget", () => {
     });
     expect(reopenTreeTarget({ ...byId(IDS.featureAsk), closed: CLOSED }, roots)).toBeNull();
     expect(reopenTreeTarget(byId(IDS.feature), roots)).toBeNull();
+  });
+});
+
+describe("a driver with several trees (multi-tree Grow §3.6)", () => {
+  const progress = { done: 0, total: 0, needsYou: 0 };
+  const driver = byId(IDS.driver);
+  const several = {
+    ...driver,
+    driver: {
+      waves: 2,
+      autoWake: true,
+      featureRootId: IDS.feature,
+      trees: [
+        {
+          rootId: IDS.feature,
+          title: "Paste screenshots",
+          status: "running",
+          progress,
+          waitsOn: [],
+        },
+        { rootId: "root-second", title: "Second", status: "waiting", progress, waitsOn: [] },
+      ],
+    },
+  } satisfies typeof driver;
+
+  it("offers neither Close nor Reopen from the driver: each tree closes from its HEAD", () => {
+    expect(closeTreeTarget(several, roots)).toBeNull();
+    expect(reopenTreeTarget({ ...several, closed: CLOSED }, roots)).toBeNull();
+  });
+
+  it("reads any of its trees as a feature", () => {
+    const second: ClosedTreeView = { ...CLOSED, rootId: "root-second" };
+    expect(closedTreeKind(second, several, roots)).toBe("feature");
   });
 });
 

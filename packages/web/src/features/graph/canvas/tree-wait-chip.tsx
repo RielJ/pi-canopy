@@ -1,0 +1,44 @@
+import type { GraphNode } from "@pi-canopy/shared/api/views";
+import { Link } from "@tanstack/react-router";
+import { cn } from "@/lib/utils";
+
+type TreeWait = NonNullable<GraphNode["waitsFor"]>;
+
+/** The chip's lead word: "Waiting for" while the blockers run, "Blocked:" once one closed. */
+export function treeWaitLead(wait: Pick<TreeWait, "status">): string {
+  return wait.status === "blocked" ? "Blocked: closed" : "Waiting for";
+}
+
+/**
+ * Multi-tree Grow FR-V3: a chip above a waiting root HEAD that names the trees it waits for, each
+ * a link to that tree's HEAD. No edge joins two trees, so this is the cue. It sits outside the
+ * card's button (a link cannot nest in a button) and above it, where a root has no edges.
+ */
+export function TreeWaitChip({ wait }: { wait: TreeWait }) {
+  return (
+    <span
+      data-testid="tree-wait-chip"
+      className={cn(
+        "absolute bottom-full left-0 mb-1 flex max-w-full items-center whitespace-pre rounded-full px-2 py-0.5 text-micro font-medium",
+        wait.status === "blocked"
+          ? "bg-destructive/15 text-destructive"
+          : "border border-dashed border-foreground/40 bg-muted text-foreground",
+      )}
+    >
+      <span className="shrink-0">{treeWaitLead(wait)} </span>
+      {wait.trees.map((tree, index) => (
+        <span key={tree.rootId} className="flex min-w-0 items-center">
+          {index > 0 ? ", " : null}
+          <Link
+            from="/p/$projectId"
+            to="/p/$projectId/r/$rootId/t/$threadId"
+            params={{ rootId: tree.rootId, threadId: tree.rootId }}
+            className="truncate underline underline-offset-2"
+          >
+            {tree.title}
+          </Link>
+        </span>
+      ))}
+    </span>
+  );
+}

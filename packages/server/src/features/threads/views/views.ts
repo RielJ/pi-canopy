@@ -1,4 +1,5 @@
 import type {
+  GraphNode,
   ArchivedAncestor,
   ChatListItem,
   ClosedTreeView,
@@ -355,24 +356,41 @@ function driverView(
   };
 }
 
+/** Why a tree has not started (`GraphNode.waitsFor`), or undefined once released. */
+export type TreeWait = NonNullable<GraphNode["waitsFor"]>;
+
+/**
+ * Multi-tree Grow FR-V1, FR-V3: a root HEAD's wait state. Blocked names the blockers closed
+ * without merging; waiting names the unmerged ones. Undefined when it waits for nothing or every
+ * blocker merged.
+ */
+export function treeWaitOf(
+  projection: Pick<ThreadProjection, "thread">,
+  root: ProjectedThread,
+): TreeWait | undefined {
+  const ids = root.doc.waitsOn ?? [];
+  if (ids.length === 0) return undefined;
+  const blockers = blockersOf(projection, ids);
+  if (blockers.kind === "blocked") return { status: "blocked", trees: blockers.gone };
+  if (blockers.kind === "merged") return undefined;
+  const trees = ids.flatMap((rootId) => {
+    const tree = projection.thread(rootId);
+    return tree === undefined || tree.doc.mergeState === "merged"
+      ? []
+      : [{ rootId, title: tree.doc.title }];
+  });
+  return trees.length === 0 ? undefined : { status: "waiting", trees };
+}
+
 /** Multi-tree Grow FR-V1: one of a driver's trees, with its wait state. */
 function driverTree(
   projection: ThreadProjection,
   root: ProjectedThread,
   progress: DriverProgress,
 ): DriverTree {
-  const ids = root.doc.waitsOn ?? [];
-  const waitsOn = ids.map((rootId) => ({
-    rootId,
-    title: projection.thread(rootId)?.doc.title ?? rootId,
-  }));
-  const blockers = ids.length === 0 ? undefined : blockersOf(projection, ids).kind;
-  const status: FeatureStatus =
-    blockers === "blocked"
-      ? "blocked"
-      : blockers === "pending"
-        ? "waiting"
-        : featureStatus(projection, root, progress);
+  const wait = treeWaitOf(projection, root);
+  const waitsOn = wait?.trees ?? [];
+  const status: FeatureStatus = wait?.status ?? featureStatus(projection, root, progress);
   return { rootId: root.id, title: root.doc.title, status, progress, waitsOn };
 }
 
