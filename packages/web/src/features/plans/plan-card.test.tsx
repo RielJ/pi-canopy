@@ -1,7 +1,8 @@
 import { launchPlan, pendingPlan, planBranch } from "@/mocks/plans-mock";
 import type { PlanView } from "@pi-canopy/shared/api/views";
 import { renderInProject, testThreadHref } from "@/test/project-router";
-import { screen, within } from "@testing-library/react";
+import { withAttachedFiles } from "@pi-canopy/shared/threads/brief-attachments";
+import { fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { branchCount, dependencyLabel, parentLabel, PlanCard } from "./plan-card";
@@ -111,6 +112,21 @@ describe("PlanCard", () => {
     expect(within(card).getByText("After #a1b2 Auth refactor")).toBeTruthy();
     expect(within(card).getByText("#web")).toBeTruthy();
     expect(within(card).getAllByText("build")).toHaveLength(2);
+  });
+
+  it("keeps a brief's attached files behind a toggle that opens and closes", async () => {
+    const brief = withAttachedFiles("Port the board.", [
+      { path: ".pi/v6.js", from: 1, to: 1, lines: 9, text: "const board = 1;" },
+    ]);
+    const plan = pendingPlan({ branches: [planBranch({ key: "a", title: "Port", brief })] });
+    const card = await renderInRouter(<PlanCard plan={plan} />);
+    expect(within(card).getByText("Port the board.")).toBeTruthy();
+    expect(within(card).queryByText("const board = 1;")).toBeNull();
+    const toggle = within(card).getByRole("button", { name: "1 attached file" });
+    fireEvent.click(toggle);
+    expect(within(card).getByText("const board = 1;")).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(within(card).queryByText("const board = 1;")).toBeNull();
   });
 
   it("collapses a discarded plan to one line", async () => {

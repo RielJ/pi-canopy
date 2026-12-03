@@ -7,6 +7,7 @@ import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
 } from "../feature-roots/feature-root";
+import { BriefAttachmentSchema, MAX_ATTACHMENTS_PER_NODE } from "./brief-attachments";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
 import { OwnedPathSchema } from "./plan-structure";
 import {
@@ -81,8 +82,18 @@ export const ProposedThreadSchema = z.strictObject({
   title: Title.describe("Short title for the branch card."),
   brief: Text.describe(
     "The node's first message: the goal, the acceptance bar, what is out of scope, and the " +
-      "context it needs.",
+      "context it needs. Put files it needs verbatim in attach instead of pasting them.",
   ),
+  attach: z
+    .array(BriefAttachmentSchema)
+    .max(MAX_ATTACHMENTS_PER_NODE)
+    .optional()
+    .describe(
+      "Files the node needs verbatim, such as prototype code it ports or spec sections it " +
+        "quotes. The server copies each file, or its from-to line range, from the repository " +
+        "into the end of the brief when the plan is written, so you never paste file contents " +
+        "into a brief. Works for untracked files (.pi/) that the node's worktree lacks.",
+    ),
   mode: ThreadModeSchema.describe("discuss to explore and decide; build to change code."),
   tags: TagListInputSchema.optional().describe(
     "Tags for the branch: lowercase words joined by -, at most 8.",
@@ -156,10 +167,13 @@ export type ProposedThread = z.infer<typeof ProposedThreadSchema>;
 
 /**
  * A `split_threads` entry (W12.4): a `propose_threads` entry plus `dependsOnTitles`, without the
- * plan-only `dependsOn`. A split creates flat sibling drafts with no plan tree, so it orders them
- * by sibling dependency.
+ * plan-only `dependsOn` and `attach`. A split creates flat sibling drafts with no plan tree, so it
+ * orders them by sibling dependency.
  */
-export const SplitThreadSchema = ProposedThreadSchema.omit({ dependsOn: true }).extend({
+export const SplitThreadSchema = ProposedThreadSchema.omit({
+  dependsOn: true,
+  attach: true,
+}).extend({
   dependsOnTitles: z
     .array(Title)
     .optional()

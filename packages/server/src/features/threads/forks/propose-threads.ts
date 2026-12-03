@@ -49,6 +49,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
+import { attachFiles } from "./attach-files";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
 import type { RoleModels } from "../role-model";
@@ -438,7 +439,13 @@ export function createProposePlan({
     let plan = plans.get(planId);
     if (plan === undefined) {
       await projection.ready();
-      const built = proposalBranches({ threads });
+      const caller = projection.thread(callerId);
+      const attached = await attachFiles({
+        repoPath: caller && projection.thread(caller.doc.rootId)?.doc.repo?.path,
+        threads,
+      });
+      if (!attached.ok) return attached;
+      const built = proposalBranches({ threads: attached.threads });
       if (!built.ok) return built;
       const spawn = isTreeNode(projection, callerId);
       const placed = spawn ? underCaller(built.branches, callerId) : built.branches;

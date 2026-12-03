@@ -151,6 +151,46 @@ describe("propose_threads (FR-15)", () => {
     expect(booted.threads.plans().all()).toEqual([]);
   });
 
+  it("copies attached files from the repository into the brief, untracked ones included", async () => {
+    await repo.write(".pi/proto.js", "one\ntwo\nthree\nfour\n");
+    const booted = await boot();
+    await rootProposing(booted, {
+      threads: [
+        {
+          title: "Port",
+          brief: "Port the prototype.",
+          mode: "build",
+          owns: ["web/port"],
+          accept: ["pnpm test"],
+          attach: [{ path: ".pi/proto.js", from: 2, to: 3 }],
+        },
+      ],
+    });
+    const [plan] = booted.threads.plans().all();
+    const brief = plan?.branches[0]?.brief ?? "";
+    expect(brief.startsWith("Port the prototype.\n")).toBe(true);
+    expect(brief).toContain("### `.pi/proto.js`, lines 2-3 of 4\n\n```js\ntwo\nthree\n```");
+    expect(plan?.branches[0]).not.toHaveProperty("attach");
+  });
+
+  it("refuses an attached file outside the repository and writes no plan", async () => {
+    const booted = await boot();
+    await rootProposing(booted, {
+      threads: [
+        {
+          title: "Port",
+          brief: "b",
+          mode: "build",
+          owns: ["web/port"],
+          accept: ["pnpm test"],
+          attach: [{ path: "../data/harness.sqlite" }],
+        },
+      ],
+    });
+    expect(toolResultTexts(provider.requests[1]!)[0]).toContain('"Port": attach "../data/');
+    expect(booted.threads.plans().all()).toEqual([]);
+  });
+
   it("stores a thread parent's title in the plan (F48)", async () => {
     const booted = await boot();
     provider.enqueue(answer("root answer"));

@@ -1,4 +1,3 @@
-import { Markdown } from "@/features/chat/content/markdown";
 import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { Badge } from "@/components/ui/badge";
 import type {
@@ -11,6 +10,7 @@ import { planBranchParent, type PlanParent } from "@pi-canopy/shared/threads/pla
 import { Link } from "@tanstack/react-router";
 import { ListTreeIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { BranchBrief } from "./branch-brief";
 
 /** "1 branch", "3 branches". */
 export function branchCount(n: number): string {
@@ -212,7 +212,7 @@ function BranchList({
           className="flex min-w-0 flex-col gap-1.5 border-t pt-3 first:border-t-0 first:pt-0"
         >
           <h3 className="text-sm font-medium text-pretty break-words">{branch.title}</h3>
-          <Markdown text={branch.brief} />
+          <BranchBrief brief={branch.brief} />
           <BranchMeta branch={branch} branches={branches} />
           <BranchSetup branch={branch} branches={branches} threads={threads} />
         </li>
