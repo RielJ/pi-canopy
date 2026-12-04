@@ -11,6 +11,7 @@ import { Link } from "@tanstack/react-router";
 import { ListTreeIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { BranchBrief } from "./branch-brief";
+import { planSizeNote } from "./plan-draft";
 
 /** "1 branch", "3 branches". */
 export function branchCount(n: number): string {
@@ -258,6 +259,17 @@ function LaunchedBranch({ branch }: { branch: LaunchedPlanBranchView }) {
   );
 }
 
+/** Says a plan is bigger than we recommend; renders nothing for a plan within the size. */
+export function PlanSizeNote({ count }: { count: number }) {
+  const note = planSizeNote(count);
+  if (note === undefined) return null;
+  return (
+    <p role="note" className="text-xs text-muted-foreground text-pretty">
+      {note}
+    </p>
+  );
+}
+
 /**
  * The plan card at its `propose_threads` tool call (W12.2–3). `actions` is the pending card's
  * action row, or the discarded card's Restore. `editor`, on a pending card, replaces the branch
@@ -283,6 +295,7 @@ export function PlanCard({
           {editor ?? (
             <>
               <BranchList branches={plan.branches} threads={threads} />
+              <PlanSizeNote count={plan.branches.length} />
               {actions}
             </>
           )}

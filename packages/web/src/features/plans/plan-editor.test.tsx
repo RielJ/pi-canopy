@@ -32,8 +32,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function pending(): PendingPlanView {
-  const plan = pendingPlan();
+function pending(branches?: PendingPlanView["branches"]): PendingPlanView {
+  const plan = pendingPlan(branches === undefined ? {} : { branches });
   if (plan.state !== "pending") throw new Error("fixture is not pending");
   return plan;
 }
@@ -64,6 +64,23 @@ function setup(plan = pending()) {
 const branchSet = (n: number) => screen.getByRole("group", { name: `Branch ${n}` });
 
 describe("PlanEditor", () => {
+  it("adds a branch past the recommended 20 and says so, without blocking", async () => {
+    setup(
+      pending(
+        Array.from({ length: 20 }, (_, i) =>
+          planBranch({ key: `b${i}`, title: `Node ${i}`, mode: "discuss" }),
+        ),
+      ),
+    );
+    expect(screen.queryByRole("note")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add branch" }));
+    expect(screen.getByRole("group", { name: "Branch 21" })).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      /^21 nodes is more than the 20 we recommend/,
+    );
+    expect(screen.getByRole("button", { name: "Add branch" })).toBeEnabled();
+  });
+
   it("disables Save and keeps Launch enabled until something changes", () => {
     setup();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();

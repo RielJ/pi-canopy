@@ -19,10 +19,9 @@ import { ThreadModeSchema } from "@pi-canopy/shared/threads/thread-fields";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 import { LaunchButton } from "./launch-button";
-import { branchCount, dependencyLabel } from "./plan-card";
+import { branchCount, dependencyLabel, PlanSizeNote } from "./plan-card";
 import {
   type BranchDraft,
-  canAddBranch,
   checkDraft,
   draftFromBranches,
   isDirty,
@@ -289,12 +288,12 @@ export function PlanEditor({
         type="button"
         variant="outline"
         className="self-start"
-        disabled={!canAddBranch(drafts)}
         onClick={() => setDrafts([...drafts, newBranch(drafts)])}
       >
         <PlusIcon data-icon="inline-start" />
         Add branch
       </Button>
+      <PlanSizeNote count={drafts.length} />
       {errors.length === 0 ? null : (
         <Alert variant="destructive">
           <AlertTitle>Fix the plan before saving</AlertTitle>

@@ -63,7 +63,31 @@ describe("parentLabel", () => {
   });
 });
 
+/** A pending plan of `count` discuss branches. */
+function planOf(count: number): PlanView {
+  return pendingPlan({
+    branches: Array.from({ length: count }, (_, i) =>
+      planBranch({ key: `b${i}`, title: `Node ${i}`, mode: "discuss" }),
+    ),
+  });
+}
+
 describe("PlanCard", () => {
+  it("notes a plan over the recommended 20 nodes and still offers Launch", async () => {
+    const big = await renderInRouter(
+      <PlanCard plan={planOf(24)} actions={<button>Launch</button>} />,
+    );
+    expect(within(big).getByRole("note")).toHaveTextContent(
+      "24 nodes is more than the 20 we recommend for one plan. A big tree is harder to review and costs more, but you can still launch it.",
+    );
+    expect(within(big).getByRole("button", { name: "Launch" })).toBeEnabled();
+  });
+
+  it("adds no size note to a plan of 20 nodes", async () => {
+    const fits = await renderInRouter(<PlanCard plan={planOf(20)} />);
+    expect(within(fits).queryByRole("note")).toBeNull();
+  });
+
   it("shows each node's parent, owned paths, skills with run-first marked, and extensions", async () => {
     const plan = pendingPlan({
       branches: [

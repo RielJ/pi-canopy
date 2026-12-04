@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  MAX_PROPOSED_THREADS,
   MoveNodeArgsSchema,
   RemoveNodeArgsSchema,
   UpdateNodeArgsSchema,
@@ -16,6 +15,7 @@ import {
   WriteSummaryResultSchema,
   type ProposeThreadsArgs,
 } from "./agent-tools";
+import { RECOMMENDED_PLAN_BRANCHES } from "./plan";
 
 const args = {
   threads: [
@@ -99,22 +99,23 @@ describe("ProposeThreadsArgsSchema", () => {
         ],
       },
     ],
-    [
-      "too many threads",
-      {
-        threads: Array.from({ length: MAX_PROPOSED_THREADS + 1 }, (_, i) => ({
-          title: `t${i}`,
-          brief: "b",
-          mode: "discuss",
-        })),
-      },
-    ],
   ])("rejects %s", (_name, input) => {
     expect(ProposeThreadsArgsSchema.safeParse(input).success).toBe(false);
   });
 
+  it("accepts more threads than the recommended plan size", () => {
+    const threads = Array.from({ length: RECOMMENDED_PLAN_BRANCHES + 4 }, (_, i) => ({
+      title: `t${i}`,
+      brief: "b",
+      mode: "discuss",
+    }));
+    expect(ProposeThreadsArgsSchema.safeParse({ threads }).success).toBe(true);
+  });
+
   it("converts to the JSON Schema the model is offered", () => {
     const json = z.toJSONSchema(ProposeThreadsArgsSchema, { io: "input" });
+    // No maxItems: the model must not read the recommended size as a hard limit.
+    expect(json.properties?.threads).not.toHaveProperty("maxItems");
     expect(json).toMatchObject({
       type: "object",
       required: ["threads"],
@@ -123,7 +124,6 @@ describe("ProposeThreadsArgsSchema", () => {
         threads: {
           type: "array",
           minItems: 1,
-          maxItems: MAX_PROPOSED_THREADS,
           items: {
             required: ["title", "brief", "mode"],
             properties: {

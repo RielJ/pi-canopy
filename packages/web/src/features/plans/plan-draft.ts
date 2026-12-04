@@ -1,11 +1,12 @@
 import type { PlanBranchView } from "@pi-canopy/shared/api/views";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import {
-  MAX_PLAN_BRANCHES,
+  overRecommendedPlanSize,
   type PlanBranchInput,
   PlanBranchesInputSchema,
   planBranchKey,
   type PlanDependency,
+  RECOMMENDED_PLAN_BRANCHES,
 } from "@pi-canopy/shared/threads/plan";
 
 /**
@@ -105,8 +106,16 @@ export function newBranch(drafts: readonly BranchDraft[]): BranchDraft {
   };
 }
 
-export function canAddBranch(drafts: readonly BranchDraft[]): boolean {
-  return drafts.length < MAX_PLAN_BRANCHES;
+/**
+ * The note a plan of `count` branches shows when it is bigger than we recommend, or undefined.
+ * It never blocks: the plan still saves and launches.
+ */
+export function planSizeNote(count: number): string | undefined {
+  if (!overRecommendedPlanSize(count)) return undefined;
+  return (
+    `${count} nodes is more than the ${RECOMMENDED_PLAN_BRANCHES} we recommend for one plan. ` +
+    "A big tree is harder to review and costs more, but you can still launch it."
+  );
 }
 
 /**

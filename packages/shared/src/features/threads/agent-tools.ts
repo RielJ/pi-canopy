@@ -66,9 +66,6 @@ export function proposeThreadsResultText(planId: string): string {
   return `${PROPOSE_THREADS_RESULT_TEXT}\nplanId: ${planId}`;
 }
 
-/** Most branches one `propose_threads` call may create. */
-export const MAX_PROPOSED_THREADS = 20;
-
 /**
  * `PlanParentSchema` as the model writes it: without the `thread` parent's `title`, which the
  * server fills in from its thread list (F48).
@@ -258,7 +255,6 @@ export const ProposeThreadsArgsSchema = z.strictObject({
   threads: z
     .array(ProposedThreadSchema)
     .min(1)
-    .max(MAX_PROPOSED_THREADS)
     .transform((threads) => threads.map(withRunFirstSkills))
     .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),
@@ -282,7 +278,6 @@ export const SplitThreadsArgsSchema = z.strictObject({
   threads: z
     .array(SplitThreadSchema)
     .min(1)
-    .max(MAX_PROPOSED_THREADS)
     .transform((threads) => threads.map(withRunFirstSkills))
     .refine(uniqueTitles, UNIQUE_TITLES)
     .superRefine(checkProposedNodes),

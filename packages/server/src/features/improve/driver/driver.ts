@@ -13,6 +13,7 @@ import { createRunSnapshots, type RunParticipant } from "@/features/runs/run-sna
 import type { ProposeCheck } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
+import { RECOMMENDED_PLAN_BRANCHES } from "@pi-canopy/shared/threads/plan";
 import { driverTreesOf } from "@/features/feature-roots/driver-trees";
 import { isDriver } from "../start";
 import { checkDriverPlan, type DriverCatalog } from "./catalog";
@@ -64,6 +65,8 @@ const PLANNING_LINES = [
   "- When the work covers more than one area, or needs more than 5 build nodes, group the nodes",
   "  of each area under a discuss sub-head. At most 5 build nodes sit directly under head.",
   "- A node has at most 4 children, and a sub-head groups at least 2 nodes.",
+  `- Aim for at most ${RECOMMENDED_PLAN_BRANCHES} nodes in one plan. A bigger plan is allowed and the`,
+  "  user can still launch it: never split one tree across plans or cards just to fit the number.",
   "- Every build node carries its acceptance bar: accept commands the server runs before the node",
   "  is Done, scoped to the node's own paths (its test files, not the whole suite), and",
   "  acceptManual only for what no command can check, such as how a screen looks.",

@@ -37,6 +37,7 @@ import {
   type PlanBranch,
   planBranchKey,
   type PlanParent,
+  RECOMMENDED_PLAN_BRANCHES,
 } from "@pi-canopy/shared/threads/plan";
 import {
   planStructureIssues,
@@ -554,7 +555,9 @@ export function createProposeThreadsTool(
       "Propose child threads as a plan card the user reviews. Nothing is created until the " +
       "plan is launched. Use it to split work into parallel or dependent parts, then end your " +
       "turn. Inside a feature tree, new nodes go under you; for work in another area, set " +
-      "parent to that area's sub-head. A node has at most 4 children. When the user asked for " +
+      "parent to that area's sub-head. A node has at most 4 children. We recommend at most " +
+      `${RECOMMENDED_PLAN_BRANCHES} nodes in one plan; a bigger plan is allowed, so keep one ` +
+      "tree's nodes in one call rather than splitting them across plans. When the user asked for " +
       "the split in this turn, the nodes launch when your turn ends; otherwise the card waits " +
       "for the user.",
     parameters: parameters(),

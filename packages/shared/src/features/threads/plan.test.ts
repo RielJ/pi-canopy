@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_PLAN_BRANCHES,
+  RECOMMENDED_PLAN_BRANCHES,
+  overRecommendedPlanSize,
   type Plan,
   type PlanBranch,
   PlanBranchesInputSchema,
@@ -81,10 +82,11 @@ describe("PlanSchema", () => {
 });
 
 describe("PlanBranchesSchema", () => {
-  it("accepts up to the limit", () => {
-    const branches = Array.from({ length: MAX_PLAN_BRANCHES }, (_, i) => branch(planBranchKey(i)));
+  it("accepts more branches than recommended: the size is advice, not a limit", () => {
+    const count = RECOMMENDED_PLAN_BRANCHES + 4;
+    const branches = Array.from({ length: count }, (_, i) => branch(planBranchKey(i)));
     expect(PlanBranchesSchema.safeParse(branches).success).toBe(true);
-    expect(PlanBranchesSchema.safeParse([...branches, branch("extra")]).success).toBe(false);
+    expect([RECOMMENDED_PLAN_BRANCHES, count].map(overRecommendedPlanSize)).toEqual([false, true]);
   });
 
   it.each([

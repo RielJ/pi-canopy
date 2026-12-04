@@ -17,8 +17,16 @@ import { ThreadModeSchema } from "./thread-fields";
  * (Launch). `launched` is final. Edit (`PUT /plans/:id`) is allowed only while `pending`.
  */
 
-/** Most branches in one plan, as created by `propose_threads` or saved by Edit plan. */
-export const MAX_PLAN_BRANCHES = 20;
+/**
+ * The most branches we recommend in one plan. It is advice, not a limit: a bigger plan saves and
+ * launches, and the card and the agent's tool description mention the recommendation.
+ */
+export const RECOMMENDED_PLAN_BRANCHES = 20;
+
+/** True when a plan of `count` branches is bigger than we recommend. */
+export function overRecommendedPlanSize(count: number): boolean {
+  return count > RECOMMENDED_PLAN_BRANCHES;
+}
 
 /** Most trees one driver plan waits for (multi-tree Grow FR-W1). */
 export const MAX_PLAN_AFTER = 8;
@@ -211,11 +219,7 @@ function checkBranches(branches: readonly BranchShape[], ctx: z.RefinementCtx): 
  * The branches of a stored plan. The structure rules (`checkPlanStructure`) are not checked here,
  * so plans written before them still load; `NewPlanBranchesSchema` checks them on write.
  */
-export const PlanBranchesSchema = z
-  .array(PlanBranchSchema)
-  .min(1)
-  .max(MAX_PLAN_BRANCHES)
-  .superRefine(checkBranches);
+export const PlanBranchesSchema = z.array(PlanBranchSchema).min(1).superRefine(checkBranches);
 
 /**
  * The branches of a new plan (`propose_threads`): stored checks, the structure rules, and an
@@ -228,7 +232,6 @@ export const NewPlanBranchesSchema =
 export const PlanBranchesInputSchema = z
   .array(PlanBranchInputSchema)
   .min(1)
-  .max(MAX_PLAN_BRANCHES)
   .superRefine(checkBranches)
   .superRefine(checkPlanStructure);
 
