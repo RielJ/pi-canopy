@@ -291,6 +291,31 @@ export const PutProjectSettingsRequestSchema = z.object({
 });
 export type PutProjectSettingsRequest = z.infer<typeof PutProjectSettingsRequestSchema>;
 
+/** Repo-local pi-check overrides. Missing fields inherit global pi-check rules. */
+export const PiCheckProjectConfigSchema = z.object({
+  reuse: z.boolean().optional(),
+  neverReuse: z.array(z.string().min(1)).optional(),
+  produces: z.array(z.string().min(1)).optional(),
+  keyEnv: z.array(z.string().min(1)).optional(),
+  extraKeyPaths: z.array(z.string().min(1)).optional(),
+});
+export type PiCheckProjectConfig = z.infer<typeof PiCheckProjectConfigSchema>;
+
+/** GET /projects/:id/check-config response. */
+export const ProjectCheckConfigResponseSchema = z.object({
+  available: z.boolean(),
+  config: PiCheckProjectConfigSchema,
+  errors: z.array(z.string()),
+});
+export type ProjectCheckConfigResponse = z.infer<typeof ProjectCheckConfigResponseSchema>;
+
+/** PUT /projects/:id/check-config request. */
+export const PutProjectCheckConfigRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  config: PiCheckProjectConfigSchema,
+});
+export type PutProjectCheckConfigRequest = z.infer<typeof PutProjectCheckConfigRequestSchema>;
+
 /** GET and PUT /settings response. */
 export const GlobalSettingsResponseSchema = z.object({ settings: GlobalSettingsSchema });
 export type GlobalSettingsResponse = z.infer<typeof GlobalSettingsResponseSchema>;
@@ -1509,6 +1534,21 @@ export const apiRoutes = {
     params: ProjectParamsSchema,
     body: PutProjectSettingsRequestSchema,
     response: ProjectSettingsResponseSchema,
+  },
+  getProjectCheckConfig: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/check-config",
+    params: ProjectParamsSchema,
+    response: ProjectCheckConfigResponseSchema,
+  },
+  putProjectCheckConfig: {
+    milestone: "later",
+    method: "PUT",
+    path: "/projects/:id/check-config",
+    params: ProjectParamsSchema,
+    body: PutProjectCheckConfigRequestSchema,
+    response: ProjectCheckConfigResponseSchema,
   },
   getGlobalSettings: {
     milestone: "later",

@@ -7,6 +7,7 @@ import {
   GlobalSettingsResponseSchema,
   ListBranchesResponseSchema,
   ListProjectsResponseSchema,
+  ProjectCheckConfigResponseSchema,
   ProjectResponseSchema,
   ProjectSettingsResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
@@ -142,6 +143,32 @@ describe("project registry", () => {
     const fallback = await call("GET", `/projects/${project.id}/settings`);
     expect(fallback.status).toBe(200);
     expect(ProjectSettingsResponseSchema.parse(fallback.json).settings.name).toBe("renamed");
+  });
+
+  it("reports pi-check project config as unavailable when no shared runtime is configured", async () => {
+    const repo = await createTestRepo(join(dir, "repo-checks"));
+    const { project } = ProjectResponseSchema.parse(
+      (await call("POST", "/projects", { requestId: "checks", path: repo.path })).json,
+    );
+    const previous = process.env.PI_CHECK_BIN;
+    delete process.env.PI_CHECK_BIN;
+    try {
+      const got = await call("GET", `/projects/${project.id}/check-config`);
+      expect(got.status).toBe(200);
+      expect(ProjectCheckConfigResponseSchema.parse(got.json)).toEqual({
+        available: false,
+        config: {},
+        errors: [],
+      });
+      const put = await call("PUT", `/projects/${project.id}/check-config`, {
+        requestId: "checks-put",
+        config: { reuse: false },
+      });
+      expect(put.status).toBe(503);
+    } finally {
+      if (previous === undefined) delete process.env.PI_CHECK_BIN;
+      else process.env.PI_CHECK_BIN = previous;
+    }
   });
 
   it("reads old `package:<source>` extension switches as `package:user:<source>` (install §9)", async () => {

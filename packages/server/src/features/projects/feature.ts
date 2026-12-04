@@ -41,6 +41,7 @@ import {
   stopAll,
 } from "./live-work";
 import { createProjectService, type ProjectResult, type ProjectService } from "./project-service";
+import { getProjectCheckConfig, putProjectCheckConfig } from "./project-check-config";
 import { createSettingsSnapshot, type SettingsReader } from "./settings-snapshot/settings-snapshot";
 
 const invalid = (result: { success: boolean; error?: z.core.$ZodError }) =>
@@ -275,6 +276,48 @@ export function createProjectsFeature({
           if (settings === undefined)
             return respond({ kind: "not_found", message: "No such project" });
           return c.json({ settings } satisfies ProjectSettingsResponse);
+        },
+      );
+
+      api.get(
+        apiRoutes.getProjectCheckConfig.path,
+        zValidator("param", apiRoutes.getProjectCheckConfig.params, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await projects.ready();
+          const project = projects.get(id);
+          if (project === undefined || project.removedAt !== undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such project" });
+          }
+          return c.json(await getProjectCheckConfig({ repo: project.path }));
+        },
+      );
+
+      api.put(
+        apiRoutes.putProjectCheckConfig.path,
+        zValidator("param", apiRoutes.putProjectCheckConfig.params, invalid),
+        zValidator("json", apiRoutes.putProjectCheckConfig.body, invalid),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          await projects.ready();
+          const project = projects.get(id);
+          if (project === undefined || project.removedAt !== undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such project" });
+          }
+          try {
+            return c.json(
+              await putProjectCheckConfig({
+                repo: project.path,
+                config: c.req.valid("json").config,
+              }),
+            );
+          } catch (error: unknown) {
+            return apiErrorResponse({
+              status: 503,
+              code: "catalog_unavailable",
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
         },
       );
 
