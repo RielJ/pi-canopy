@@ -17,16 +17,36 @@ function result(command: string, outcome: CheckResult["outcome"], exitCode: numb
   } satisfies CheckResult;
 }
 
-function queue(outcomes: Record<string, [CheckResult["outcome"], number | null]>) {
+function queue(
+  outcomes: Record<string, [CheckResult["outcome"], number | null]>,
+  reused: ReadonlySet<string> = new Set(),
+) {
   const jobs: CheckJob[] = [];
+  let executed = 0;
   return {
     jobs,
+    get executed() {
+      return executed;
+    },
     run: async (job: CheckJob) => {
       jobs.push(job);
       job.onStart?.({ waitedMs: 0 });
       const command = job.argv.join(" ");
       const [outcome, code] = outcomes[command] ?? ["pass", 0];
-      return result(command, outcome, code);
+      if (!reused.has(command)) executed += 1;
+      return {
+        ...result(command, outcome, code),
+        ...(reused.has(command)
+          ? {
+              reused: {
+                at: 1,
+                callerRef: "node:16846",
+                logPath: "/logs/original.log",
+                durationMs: 2_000,
+              },
+            }
+          : {}),
+      };
     },
   };
 }
@@ -55,6 +75,46 @@ describe("runGate", () => {
       { state: "checking" },
       null,
     ]);
+  });
+
+  it("records every command served from the shared pass ledger", async () => {
+    const q = queue({}, new Set(["pnpm test a", "pnpm lint"]));
+    const run = await runGate({
+      ...base,
+      accept: ["pnpm test a", "pnpm lint"],
+      queue: q,
+    });
+    expect(run.result).toBe("pass");
+    expect(run.reused).toEqual([
+      {
+        command: "pnpm test a",
+        at: 1,
+        callerRef: "node:16846",
+        logPath: "/logs/original.log",
+        durationMs: 2_000,
+      },
+      {
+        command: "pnpm lint",
+        at: 1,
+        callerRef: "node:16846",
+        logPath: "/logs/original.log",
+        durationMs: 2_000,
+      },
+    ]);
+    expect(q.jobs).toHaveLength(2);
+    expect(q.executed).toBe(0);
+  });
+
+  it("reruns only the command without a reusable pass", async () => {
+    const q = queue({}, new Set(["pnpm lint"]));
+    const run = await runGate({
+      ...base,
+      accept: ["pnpm test a", "pnpm lint"],
+      queue: q,
+    });
+    expect(run.result).toBe("pass");
+    expect(q.executed).toBe(1);
+    expect(run.reused?.map((entry) => entry.command)).toEqual(["pnpm lint"]);
   });
 
   it("stops at the first failure", async () => {
@@ -102,6 +162,32 @@ describe("gateRecord", () => {
       manual: 0,
       at: 1,
     });
+
+  it("stores reuse attribution on the gate record", () => {
+    const gate = gateRecord({
+      run: {
+        result: "pass",
+        failed: [],
+        passed: ["pnpm test"],
+        reused: [
+          {
+            command: "pnpm test",
+            at: 1,
+            callerRef: "node:16846",
+            logPath: "/logs/original.log",
+            durationMs: 20,
+          },
+        ],
+      },
+      requestId: "r",
+      prior: undefined,
+      reopens: 0,
+      filesOutsideOwns: [],
+      manual: 0,
+      at: 2,
+    });
+    expect(gate.reused?.[0]).toMatchObject({ command: "pnpm test", callerRef: "node:16846" });
+  });
 
   it("lets the node retry twice, then hands the third failure to the parent", () => {
     const first = record(undefined);

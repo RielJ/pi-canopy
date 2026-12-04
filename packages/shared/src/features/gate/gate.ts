@@ -29,6 +29,16 @@ export const GateFailureSchema = z.strictObject({
 });
 export type GateFailure = z.infer<typeof GateFailureSchema>;
 
+export const GateReuseSchema = z.strictObject({
+  command: z.string().min(1),
+  at: z.number(),
+  callerRef: z.string().optional(),
+  label: z.string().optional(),
+  logPath: z.string(),
+  durationMs: z.number().nonnegative(),
+});
+export type GateReuse = z.infer<typeof GateReuseSchema>;
+
 /**
  * Tree workflow K8: a fresh-context reviewer's verdict on the node's `acceptManual` bars, run by
  * `finish` once the commands pass.
@@ -72,6 +82,8 @@ export const GateRecordSchema = z.strictObject({
   toParent: z.boolean(),
   /** The commands that did not pass in the latest run. */
   failed: z.array(GateFailureSchema),
+  /** Commands served by a reusable pass in the shared check ledger. */
+  reused: z.array(GateReuseSchema).optional(),
   /** Changed files outside the node's `owns`: listed, never a failure. */
   filesOutsideOwns: z.array(z.string()),
   /** `acceptManual` bars left for a reviewer (K8) or you. */

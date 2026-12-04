@@ -10,7 +10,7 @@ import {
   type ToolHarness,
 } from "@/features/runs/tools/testing/tool-harness";
 import { ThreadDocs } from "@/features/threads/thread-docs";
-import { createCheckQueue } from "./check-queue";
+import { type CheckJob, type CheckQueue, createCheckQueue } from "./check-queue";
 import { createRunCheckTool } from "./run-check-tool";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -45,11 +45,11 @@ function threadDoc(worktree: string | undefined): ThreadDoc {
   });
 }
 
-async function setUp(build = true) {
+async function setUp(build = true, providedQueue?: CheckQueue) {
   dir = await tempDir("run-check-");
   const worktree = join(dir, "wt");
   await mkdir(worktree);
-  const queue = createCheckQueue({ logDir: join(dir, "logs") });
+  const queue = providedQueue ?? createCheckQueue({ logDir: join(dir, "logs") });
   h = await openToolHarness({ dir, tools: [createRunCheckTool(queue)] });
   const threadId = String(h.conversation.id);
   await h.harness.commit(async (tx) => {
@@ -69,6 +69,44 @@ describe("run_check", () => {
     expect(text).toMatch(/^pass: node -e/);
     expect(text).toContain(worktree);
     expect(result.details).toMatchObject({ outcome: "pass", exitCode: 0 });
+  });
+
+  it("shows reused attribution and passes force to pi-check", async () => {
+    const jobs: CheckJob[] = [];
+    const queue: CheckQueue = {
+      pending: 0,
+      running: 0,
+      isHeavy: async () => true,
+      run: async (job) => {
+        jobs.push(job);
+        return {
+          outcome: "pass",
+          command: job.argv.join(" "),
+          exitCode: 0,
+          timedOut: false,
+          head: "stored output",
+          moreLines: 0,
+          logPath: "/logs/original.log",
+          waitedMs: 0,
+          durationMs: 20,
+          reused: {
+            at: 1_700_000_000_000,
+            callerRef: "node:16846",
+            logPath: "/logs/original.log",
+            durationMs: 252_000,
+          },
+        };
+      },
+    };
+    const { h } = await setUp(true, queue);
+    const result = await h.call("run_check", { command: "pnpm test", force: true });
+    expect(jobs[0]).toMatchObject({ force: true, callerRef: expect.stringMatching(/^thread:/) });
+    expect(resultText(result)).toContain("reused: pnpm test");
+    expect(resultText(result)).toContain("node:16846");
+    expect(resultText(result)).toContain("Rerun with force: true");
+    expect(result.details).toMatchObject({
+      reused: { callerRef: "node:16846", durationMs: 252_000 },
+    });
   });
 
   it("reports a failing command as fail with its output", async () => {

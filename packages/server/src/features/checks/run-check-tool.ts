@@ -22,6 +22,7 @@ export const RUN_CHECK_MAX_TIMEOUT_SECONDS = 1_800;
 export const RunCheckArgsSchema = z.strictObject({
   command: z.string().trim().min(1).max(2_000),
   timeoutSeconds: z.number().int().min(1).max(RUN_CHECK_MAX_TIMEOUT_SECONDS).optional(),
+  force: z.boolean().optional(),
 });
 
 function parameters(): Record<string, unknown> {
@@ -45,9 +46,13 @@ export function checkResultText(result: CheckResult): string {
       ? "did not run"
       : `exit ${result.exitCode}`;
   const waited = result.waitedMs >= 1000 ? `, waited ${seconds(result.waitedMs)} in the queue` : "";
-  const lines = [
-    `${result.outcome}: ${result.command} (${exit}, ${seconds(result.durationMs)}${waited})`,
-  ];
+  const lines =
+    result.reused === undefined
+      ? [`${result.outcome}: ${result.command} (${exit}, ${seconds(result.durationMs)}${waited})`]
+      : [
+          `reused: ${result.command} (passed ${new Date(result.reused.at).toISOString()} by ${result.reused.callerRef ?? result.reused.label ?? "an earlier run"}, ${seconds(result.reused.durationMs)} run)`,
+          "Rerun with force: true.",
+        ];
   if (result.outcome === "env") {
     lines.push("The environment, not the code, looks broken: say so instead of changing code.");
   }
@@ -68,7 +73,7 @@ export function createRunCheckTool(queue: CheckQueue): ToolRegistration {
       "It waits its turn with the other nodes' checks, so the machine stays responsive. One " +
       "program with arguments: no cd, &&, pipes or $(...). Scope it to the files you changed. " +
       "Returns pass, fail or env (the environment is broken), with the first 40 lines of output " +
-      "and the path of the full log.",
+      "and the path of the full log. Pass force: true to rerun instead of reusing a prior pass.",
     parameters: parameters(),
     replay: "safe",
     execute: async (rawArgs, api, context) => {
@@ -84,6 +89,8 @@ export function createRunCheckTool(queue: CheckQueue): ToolRegistration {
         argv: parsed.argv,
         cwd: worktree,
         priority: "gate",
+        callerRef: `thread:${threadId}`,
+        ...(args.data.force === true ? { force: true } : {}),
         ...(args.data.timeoutSeconds === undefined
           ? {}
           : { timeoutSeconds: args.data.timeoutSeconds }),
@@ -96,6 +103,15 @@ export function createRunCheckTool(queue: CheckQueue): ToolRegistration {
           exitCode: result.exitCode,
           logPath: result.logPath,
           waitedMs: result.waitedMs,
+          ...(result.reused === undefined ? {} : { reused: result.reused }),
+          ...(result.contended === undefined
+            ? {}
+            : {
+                contended: {
+                  overlapped: [...result.contended.overlapped],
+                  firstExitCode: result.contended.firstExitCode,
+                },
+              }),
         },
       };
     },

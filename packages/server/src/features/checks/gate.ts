@@ -8,7 +8,7 @@
  * command" turn with no extra input (decided 2026-11-28, same ladder and budget).
  */
 import type { Context } from "@earendil-works/chord/context";
-import type { GateFailure, GateRecord, GateResult } from "@pi-canopy/shared/gate/gate";
+import type { GateFailure, GateRecord, GateResult, GateReuse } from "@pi-canopy/shared/gate/gate";
 import { MAX_REOPENS } from "@pi-canopy/shared/threads/thread-doc";
 import type { CheckPriority, CheckQueue, CheckResult } from "./check-queue";
 import { parseCheckCommand } from "./check-command";
@@ -23,7 +23,14 @@ export type GateRun = {
   readonly failed: readonly GateFailure[];
   /** Commands that passed, in order. */
   readonly passed: readonly string[];
+  /** Commands served from the shared pass ledger. */
+  readonly reused?: readonly GateReuse[];
 };
+
+function reuseOf(command: string, result: CheckResult): GateReuse | undefined {
+  if (result.reused === undefined) return undefined;
+  return { command, ...result.reused };
+}
 
 function failureOf(result: CheckResult): GateFailure {
   return {
@@ -52,6 +59,7 @@ export async function runGate(input: {
     return { result: input.manual > 0 ? "pass" : "none", failed: [], passed: [] };
   }
   const passed: string[] = [];
+  const reused: GateReuse[] = [];
   try {
     for (const command of input.accept) {
       const parsed = parseCheckCommand(command);
@@ -63,7 +71,12 @@ export async function runGate(input: {
           head: `The plan's accept command is not one command: ${parsed.reason}.`,
           logPath: "",
         };
-        return { result: "env", failed: [failure], passed };
+        return {
+          result: "env",
+          failed: [failure],
+          passed,
+          ...(reused.length === 0 ? {} : { reused }),
+        };
       }
       input.progress?.({ state: "queued", since: now() });
       const result = await input.queue.run({
@@ -74,11 +87,23 @@ export async function runGate(input: {
         ...(input.context === undefined ? {} : { context: input.context }),
       });
       if (result.outcome !== "pass") {
-        return { result: result.outcome, failed: [failureOf(result)], passed };
+        return {
+          result: result.outcome,
+          failed: [failureOf(result)],
+          passed,
+          ...(reused.length === 0 ? {} : { reused }),
+        };
       }
       passed.push(result.command);
+      const reusedCommand = reuseOf(command, result);
+      if (reusedCommand !== undefined) reused.push(reusedCommand);
     }
-    return { result: "pass", failed: [], passed };
+    return {
+      result: "pass",
+      failed: [],
+      passed,
+      ...(reused.length === 0 ? {} : { reused }),
+    };
   } finally {
     input.progress?.(null);
   }
@@ -110,6 +135,7 @@ export function gateRecord(input: {
     failures,
     toParent,
     failed: [...input.run.failed],
+    ...(input.run.reused === undefined ? {} : { reused: [...input.run.reused] }),
     filesOutsideOwns: [...input.filesOutsideOwns],
     manual: input.manual,
     at: input.at,
