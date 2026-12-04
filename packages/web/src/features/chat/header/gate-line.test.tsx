@@ -15,6 +15,12 @@ afterEach(() => {
 describe("gateLineText", () => {
   it("says passed, or names the failed command (U1)", () => {
     expect(gateLineText({ result: "pass" })).toBe("Checks passed");
+    expect(
+      gateLineText({
+        result: "pass",
+        reused: [{ command: "test", at: 1, logPath: "/tmp/test.log", durationMs: 2_000 }],
+      }),
+    ).toBe("Checks passed · 1 reused");
     expect(gateLineText({ result: "fail", failed: "test" })).toBe("Checks failed: test");
     expect(gateLineText({ result: "fail" })).toBe("Checks failed: review");
     expect(gateLineText({ result: "env", failed: "lint" })).toBe("Checks could not run: lint");
@@ -38,6 +44,26 @@ describe("GateLine", () => {
     renderLine({ result: "pass" });
     expect(screen.getByText("Checks passed").tagName).toBe("P");
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows reused attribution and reruns through the force endpoint", async () => {
+    renderLine({
+      result: "pass",
+      reused: [
+        {
+          command: "pnpm test",
+          at: 1,
+          callerRef: "node:16846",
+          logPath: "/logs/original.log",
+          durationMs: 252_000,
+        },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Checks passed · 1 reused" }));
+    expect(screen.getByText("node:16846 · 4m")).toBeInTheDocument();
+    expect(screen.getByText("/logs/original.log")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Rerun fresh" }));
+    expect(await screen.findByText("Checks passed")).toBeInTheDocument();
   });
 
   it("opens the failed command's log from the line", async () => {

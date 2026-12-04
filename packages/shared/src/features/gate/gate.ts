@@ -134,6 +134,7 @@ export function gateNeedsParent(gate: GateRecord | undefined): boolean {
 export const GateViewSchema = z.strictObject({
   result: GateResultSchema,
   failed: z.string().min(1).optional(),
+  reused: z.array(GateReuseSchema).optional(),
 });
 export type GateView = z.infer<typeof GateViewSchema>;
 

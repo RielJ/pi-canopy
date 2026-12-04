@@ -210,6 +210,16 @@ describe("POST /threads/:id/abort", () => {
   });
 });
 
+describe("POST /threads/:id/gate-rerun", () => {
+  it("is registered and rejects an unknown thread", async () => {
+    const booted = await boot();
+    const res = await callApi(booted, "POST", "/threads/424242/gate-rerun", {
+      requestId: nextRequestId(),
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("POST /threads/:id/retry", () => {
   it("runs a failed turn again with no new user message (§Error handling)", async () => {
     const booted = await boot();

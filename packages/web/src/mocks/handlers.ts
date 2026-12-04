@@ -700,6 +700,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       return { roots };
     }),
 
+    mockRoute("rerunGate", async () => ({ result: "pass" })),
+
     // U1: the gate line's log. Mock threads never run a gate, so one canned failure stands in.
     mockRoute("gateLog", async () => {
       await wait();

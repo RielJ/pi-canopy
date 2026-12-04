@@ -334,8 +334,20 @@ describe("gateOf", () => {
         },
       }),
     ).toEqual({ gate: { result: "fail", failed: "test" } });
-    expect(gateOf({ gate: { ...gate, result: "pass", failed: [] } })).toEqual({
-      gate: { result: "pass" },
+    expect(
+      gateOf({
+        gate: {
+          ...gate,
+          result: "pass",
+          failed: [],
+          reused: [{ command: "test", at: 1, logPath: "/l", durationMs: 20 }],
+        },
+      }),
+    ).toEqual({
+      gate: {
+        result: "pass",
+        reused: [{ command: "test", at: 1, logPath: "/l", durationMs: 20 }],
+      },
     });
   });
 });

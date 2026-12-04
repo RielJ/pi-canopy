@@ -96,6 +96,7 @@ export function gateOf(doc: { readonly gate?: GateRecord | undefined }): Pick<Gr
     gate: {
       result: doc.gate.result,
       ...(first === undefined ? {} : { failed: first.command }),
+      ...(doc.gate.reused === undefined ? {} : { reused: doc.gate.reused }),
     },
   };
 }

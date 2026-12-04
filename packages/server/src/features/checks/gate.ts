@@ -51,6 +51,8 @@ export async function runGate(input: {
   /** Default `gate`. Tree workflow U5: reruns for Done nodes wait behind running nodes' gates. */
   readonly priority?: CheckPriority;
   readonly context?: Context;
+  /** Bypass reusable passes and collect fresh evidence. */
+  readonly force?: boolean;
   readonly progress?: (state: GateProgress | null) => void;
   readonly now?: () => number;
 }): Promise<GateRun> {
@@ -85,6 +87,7 @@ export async function runGate(input: {
         priority: input.priority ?? "gate",
         onStart: () => input.progress?.({ state: "checking" }),
         ...(input.context === undefined ? {} : { context: input.context }),
+        ...(input.force === undefined ? {} : { force: input.force }),
       });
       if (result.outcome !== "pass") {
         return {

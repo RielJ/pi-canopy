@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,14 +11,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { apiRequest } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 import type { GateView } from "@pi-canopy/shared/gate/gate";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 /** Tree workflow U1: the gate's one line under a Build thread's title. */
 export function gateLineText(gate: GateView): string {
   switch (gate.result) {
     case "pass":
-      return "Checks passed";
+      return gate.reused === undefined
+        ? "Checks passed"
+        : `Checks passed · ${gate.reused.length} reused`;
     case "fail":
       // No failed command: the reviewer's verdict failed the gate (K8).
       return `Checks failed: ${gate.failed ?? "review"}`;
@@ -49,8 +52,103 @@ function hasLog(gate: GateView): boolean {
 export function GateLine({ threadId, gate }: { threadId: string; gate: GateView }) {
   const text = gateLineText(gate);
   const tone = cn("truncate text-xs leading-5", TONE[gate.result]);
-  if (!hasLog(gate)) return <p className={tone}>{text}</p>;
-  return <GateLogDialog threadId={threadId} text={text} className={tone} />;
+  if (gate.reused !== undefined && gate.reused.length > 0) {
+    return <ReusedChecksDialog threadId={threadId} gate={gate} text={text} className={tone} />;
+  }
+  if (hasLog(gate)) return <GateLogDialog threadId={threadId} text={text} className={tone} />;
+  return <p className={tone}>{text}</p>;
+}
+
+function elapsed(ms: number): string {
+  const seconds = Math.round(ms / 1_000);
+  return seconds < 60 ? `${seconds}s` : `${Math.round(seconds / 60)}m`;
+}
+
+function ReusedChecksDialog({
+  threadId,
+  gate,
+  text,
+  className,
+}: {
+  threadId: string;
+  gate: GateView;
+  text: string;
+  className: string;
+}) {
+  const rerun = useMutation({
+    mutationFn: () => apiRequest("rerunGate", { params: { id: threadId }, body: {} }),
+  });
+  return <ReusedChecksDialogBody gate={gate} text={text} className={className} rerun={rerun} />;
+}
+
+function ReusedChecksDialogBody({
+  gate,
+  text,
+  className,
+  rerun,
+}: {
+  gate: GateView;
+  text: string;
+  className: string;
+  rerun: {
+    mutate(): void;
+    readonly isPending: boolean;
+    readonly isError: boolean;
+    readonly data: GateView | undefined;
+  };
+}) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          className={cn(className, "self-start text-left underline-offset-2 hover:underline")}
+        >
+          {text}
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Check details</DialogTitle>
+          <DialogDescription>
+            Passing results reused from the shared pi-check ledger.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex max-h-[50dvh] flex-col gap-3 overflow-y-auto">
+          {gate.reused?.map((entry) => (
+            <section key={entry.command} className="rounded-md border p-3">
+              <h3 className="font-mono text-xs font-medium">{entry.command}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {entry.callerRef ?? "Earlier run"} · {elapsed(entry.durationMs)}
+              </p>
+              <p
+                className="mt-1 truncate font-mono text-xs text-muted-foreground"
+                title={entry.logPath}
+              >
+                {entry.logPath}
+              </p>
+            </section>
+          ))}
+        </div>
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={rerun.isPending}
+            onClick={() => rerun.mutate()}
+          >
+            {rerun.isPending ? "Rerunning…" : "Rerun fresh"}
+          </Button>
+          {rerun.isError ? (
+            <p className="text-xs text-destructive">Fresh checks could not run.</p>
+          ) : null}
+          {rerun.data === undefined ? null : (
+            <p className={cn("text-xs", TONE[rerun.data.result])}>{gateLineText(rerun.data)}</p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function GateLogDialog({

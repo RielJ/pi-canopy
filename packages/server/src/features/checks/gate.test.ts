@@ -117,6 +117,12 @@ describe("runGate", () => {
     expect(run.reused?.map((entry) => entry.command)).toEqual(["pnpm lint"]);
   });
 
+  it("passes force through to the shared runtime", async () => {
+    const q = queue({});
+    await runGate({ ...base, accept: ["pnpm test"], queue: q, force: true });
+    expect(q.jobs[0]?.force).toBe(true);
+  });
+
   it("stops at the first failure", async () => {
     const q = queue({ "pnpm test a": ["fail", 1] });
     const run = await runGate({ ...base, accept: ["pnpm test a", "pnpm lint"], queue: q });

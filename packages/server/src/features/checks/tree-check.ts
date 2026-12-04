@@ -32,6 +32,7 @@ export type TreeCheck = {
       readonly commit: CommitSha;
       readonly accept: readonly string[];
       readonly context: Context;
+      readonly force?: boolean;
     },
   ): Promise<GateRun>;
   /** Removes the tree's check worktree (tree done). */
@@ -51,7 +52,7 @@ export function createTreeCheck(input: {
   });
 
   return {
-    run: ({ repoPath, rootId, commit, accept, context }) =>
+    run: ({ repoPath, rootId, commit, accept, context, force }) =>
       locks.hold(lockKey({ repoPath, rootId }), async () => {
         if (accept.length === 0) return { result: "none", failed: [], passed: [] };
         const ready = await input.worktrees.ensure(
@@ -81,6 +82,7 @@ export function createTreeCheck(input: {
           queue: input.queue,
           priority: "rerun",
           context,
+          ...(force === undefined ? {} : { force }),
         });
       }),
     async remove(target, context) {

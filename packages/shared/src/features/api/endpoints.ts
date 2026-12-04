@@ -49,7 +49,7 @@ import {
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
 import { CreatePairLinkRequestSchema, CreatePairLinkResponseSchema } from "../auth/pair-link";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
-import { GateLogResponseSchema } from "../gate/gate";
+import { GateLogResponseSchema, GateViewSchema } from "../gate/gate";
 import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
@@ -1174,6 +1174,10 @@ export type AddTaskBlockerRequest = z.infer<typeof AddTaskBlockerRequestSchema>;
 export const UndoFileTaskResponseSchema = z.object({ outcome: z.enum(["deleted", "dropped"]) });
 export type UndoFileTaskResponse = z.infer<typeof UndoFileTaskResponseSchema>;
 
+/** POST /threads/:id/gate-rerun: run the latest gate commands with fresh evidence. */
+export const RerunGateRequestSchema = z.object({ requestId: RequestIdSchema });
+export type RerunGateRequest = z.infer<typeof RerunGateRequestSchema>;
+
 // ---- route table ----
 
 /**
@@ -1360,6 +1364,14 @@ export const apiRoutes = {
     params: ThreadParamsSchema,
     body: DeleteThreadRequestSchema,
     response: AckResponseSchema,
+  },
+  rerunGate: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/gate-rerun",
+    params: ThreadParamsSchema,
+    body: RerunGateRequestSchema,
+    response: GateViewSchema,
   },
   gateLog: {
     milestone: "later",

@@ -33,7 +33,11 @@
  * `POST /threads/:id/retry` (§Error handling: Retry on a failed model turn).
  */
 import { createRootPromoter } from "@/features/feature-roots/promote/promote-root";
-import { createLandingLocks } from "@/features/feature-roots/merge/landing";
+import {
+  branchTip,
+  createLandingLocks,
+  landingTargetOf,
+} from "@/features/feature-roots/merge/landing";
 import { homedir } from "node:os";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createMaskingExtension } from "@/features/context-economy/masking/masking-extension";
@@ -92,7 +96,7 @@ import type { TreeUpkeep } from "@/features/feature-roots/merge/tree-upkeep";
 import type { removeWorktree } from "@/features/build/worktrees";
 import { type TreeCheck, createTreeCheck } from "@/features/checks/tree-check";
 import { CHECK_LOG_DIR, readGateLog } from "@/features/checks/gate-log";
-import type { GateLogResponse } from "@pi-canopy/shared/gate/gate";
+import type { GateLogResponse, GateView } from "@pi-canopy/shared/gate/gate";
 import { createRippleRerun, rippleReads } from "@/features/threads/lifecycle/ripple-rerun";
 import { recordUserSend } from "@/features/threads/forks/user-turn";
 import {
@@ -1143,6 +1147,56 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           const result = await messages.retry(id, requestId, gate.within);
           if (result.kind !== "accepted") return failure(result);
           return c.json({ ok: true } satisfies AckResponse, 202);
+        },
+      );
+
+      api.post(
+        apiRoutes.rerunGate.path,
+        zValidator("param", apiRoutes.rerunGate.params, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        zValidator("json", apiRoutes.rerunGate.body, (result) =>
+          result.success ? undefined : badRequest(result.error),
+        ),
+        async (c) => {
+          const { id } = c.req.valid("param");
+          const thread = projection.thread(id);
+          const root = thread === undefined ? undefined : projection.thread(thread.doc.rootId);
+          const target = thread === undefined ? undefined : landingTargetOf(thread.doc, root?.doc);
+          if (thread === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
+          }
+          if (treeCheck === undefined || target === undefined) {
+            return apiErrorResponse({
+              status: 409,
+              code: "conflict",
+              message: "This gate cannot be rerun",
+            });
+          }
+          const [accept, commit] = await Promise.all([
+            rippleReads(harness, context).acceptOf(thread),
+            branchTip(target),
+          ]);
+          if (accept.length === 0 || commit === undefined) {
+            return apiErrorResponse({
+              status: 409,
+              code: "conflict",
+              message: "This gate has no runnable commands",
+            });
+          }
+          const run = await treeCheck.run({
+            repoPath: target.repoPath,
+            rootId: thread.doc.rootId,
+            commit,
+            accept,
+            context,
+            force: true,
+          });
+          const [first] = run.failed;
+          return c.json({
+            result: run.result,
+            ...(first === undefined ? {} : { failed: first.command }),
+          } satisfies GateView);
         },
       );
 
