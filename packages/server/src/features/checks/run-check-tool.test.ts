@@ -49,7 +49,7 @@ async function setUp(build = true) {
   dir = await tempDir("run-check-");
   const worktree = join(dir, "wt");
   await mkdir(worktree);
-  const queue = createCheckQueue({ logDir: join(dir, "logs"), loadAverage: () => 0 });
+  const queue = createCheckQueue({ logDir: join(dir, "logs") });
   h = await openToolHarness({ dir, tools: [createRunCheckTool(queue)] });
   const threadId = String(h.conversation.id);
   await h.harness.commit(async (tx) => {

@@ -75,7 +75,6 @@ async function boot(): Promise<Booted> {
   const { features, ...composed } = composeFeatures({
     homeDir: home,
     modelTitles: false,
-    checkLoadAverage: () => 0,
   });
   const server = await createServer({
     paths,

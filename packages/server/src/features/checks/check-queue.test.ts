@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,6 +34,26 @@ async function worktrees(...names: string[]): Promise<void> {
   await Promise.all(names.map((name) => mkdir(join(dir, name), { recursive: true })));
 }
 
+async function fakePiCheck(input: {
+  readonly status: Record<string, unknown>;
+  readonly output?: string;
+}): Promise<{ readonly bin: string; readonly calls: string }> {
+  const bin = join(dir, `fake-pi-check-${crypto.randomUUID()}`);
+  const calls = `${bin}.calls`;
+  await writeFile(
+    bin,
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+process.stdout.write(${JSON.stringify(input.output ?? "")});
+process.stderr.write("pi-check: " + ${JSON.stringify(JSON.stringify(input.status))} + "\\n");
+process.exit(${JSON.stringify(input.status.exitCode ?? 0)});
+`,
+  );
+  await chmod(bin, 0o755);
+  return { bin, calls };
+}
+
 // Each test spawns real node processes; under the full parallel suite they need more than 5 s.
 describe("createCheckQueue", { timeout: 20_000 }, () => {
   it("passes, fails, keeps the first lines and writes the full log", async () => {
@@ -41,7 +61,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
       concurrency: 2,
-      loadAverage: () => 0,
     });
     const many = `for (let i = 0; i < ${HEAD_LINES + 5}; i++) console.log("line " + i)`;
     const [pass, fail] = await Promise.all([
@@ -61,7 +80,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
       concurrency: 1,
-      loadAverage: () => 0,
     });
     const started: string[] = [];
     const runs = ["a", "b", "c"].map((name) =>
@@ -77,7 +95,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
       concurrency: 1,
-      loadAverage: () => 0,
     });
     const started: string[] = [];
     const record = (name: string) => () => started.push(name);
@@ -95,7 +112,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
       concurrency: 4,
-      loadAverage: () => 0,
     });
     const marker = join(dir, "shared", "marker");
     // Each job fails if the marker exists (another job is inside), then creates and removes it.
@@ -109,7 +125,7 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("times out a command and reports it as a failure", async () => {
     await worktrees("a");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), loadAverage: () => 0 });
+    const queue = createCheckQueue({ logDir: join(dir, "logs") });
     const result = await queue.run(job("a", "setInterval(() => {}, 1000)", { timeoutSeconds: 1 }));
     expect(result).toMatchObject({ outcome: "fail", timedOut: true, exitCode: null });
   });
@@ -119,7 +135,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
       concurrency: 2,
-      loadAverage: () => 0,
     });
     const [missingProgram, missingModule] = await Promise.all([
       queue.run({ argv: ["pi-canopy-no-such-program"], cwd: join(dir, "a"), priority: "gate" }),
@@ -131,7 +146,7 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
 
   it("classifies pnpm refusing a symlinked node_modules as env", async () => {
     await worktrees("a");
-    const queue = createCheckQueue({ logDir: join(dir, "logs"), loadAverage: () => 0 });
+    const queue = createCheckQueue({ logDir: join(dir, "logs") });
     // pnpm's real output in a scratch worktree whose node_modules was a symlink (thread 850).
     const refusal = queue.run(
       job("a", "console.error('Error: ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH'); process.exit(1)"),
@@ -139,39 +154,83 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     expect((await refusal).outcome).toBe("env");
   });
 
-  it("waits while the load is high, then runs anyway after the maximum wait", async () => {
+  it("routes configured jobs through pi-check and returns reuse attribution", async () => {
     await worktrees("a");
-    let clock = 0;
-    const queue = createCheckQueue({
-      logDir: join(dir, "logs"),
-      cpus: () => 4,
-      loadAverage: () => 8,
-      maxLoadWaitMs: 120_000,
-      loadPollMs: 1_000,
-      now: () => clock,
-      sleep: async (ms) => {
-        clock += ms;
+    const storedLog = join(dir, "stored.log");
+    const fake = await fakePiCheck({
+      output: "saved output\n",
+      status: {
+        v: 1,
+        outcome: "reused",
+        exitCode: 0,
+        waitMs: 25,
+        logPath: storedLog,
+        reused: {
+          at: 1_800_000_000_000,
+          callerRef: "node:16846",
+          label: "pnpm test",
+          logPath: storedLog,
+          durationMs: 252_000,
+        },
       },
     });
-    let waited = -1;
-    const result = await queue.run(
-      job("a", "", { onStart: ({ waitedMs }) => (waited = waitedMs) }),
-    );
-    expect(result.outcome).toBe("pass");
-    expect(waited).toBe(120_000);
-    expect(result.waitedMs).toBe(120_000);
+    const marker = join(dir, "a", "ran");
+    const queue = createCheckQueue({ logDir: join(dir, "logs"), piCheckBin: fake.bin });
+    const result = await queue.run({
+      ...job("a", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`),
+      callerRef: "node:42",
+      label: "gate check",
+      timeoutSeconds: 90,
+      force: true,
+    });
+    expect(result).toMatchObject({
+      outcome: "pass",
+      exitCode: 0,
+      timedOut: false,
+      head: "saved output",
+      logPath: storedLog,
+      waitedMs: 25,
+      reused: { callerRef: "node:16846", durationMs: 252_000 },
+    });
+    await expect(access(marker)).rejects.toThrow("ENOENT");
+    const call = JSON.parse((await readFile(fake.calls, "utf8")).trim());
+    expect(call).toEqual([
+      "run",
+      "--caller",
+      "canopy",
+      "--caller-ref",
+      "node:42",
+      "--timeout",
+      "90",
+      "--priority",
+      "gate",
+      "--label",
+      "gate check",
+      "--force",
+      "--",
+      process.execPath,
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`,
+    ]);
   });
 
-  it("starts at once when the load is below the CPU count", async () => {
+  it("returns contention evidence from pi-check", async () => {
     await worktrees("a");
-    const queue = createCheckQueue({
-      logDir: join(dir, "logs"),
-      cpus: () => 4,
-      loadAverage: () => 1,
-      now: () => 0,
-      sleep: () => Promise.reject(new Error("should not wait")),
+    const fake = await fakePiCheck({
+      status: {
+        v: 1,
+        outcome: "contended",
+        exitCode: 124,
+        contended: { overlapped: ["browser:other"], firstExitCode: 124 },
+      },
     });
-    expect((await queue.run(job("a", ""))).waitedMs).toBe(0);
+    const queue = createCheckQueue({ logDir: join(dir, "logs"), piCheckBin: fake.bin });
+    const result = await queue.run(job("a", ""));
+    expect(result).toMatchObject({
+      outcome: "fail",
+      exitCode: 124,
+      contended: { overlapped: ["browser:other"], firstExitCode: 124 },
+    });
   });
 });
 

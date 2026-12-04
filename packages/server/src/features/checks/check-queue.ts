@@ -5,9 +5,8 @@
  * - FIFO within a priority, with a concurrency cap of `max(1, floor(cpus / 4))` by default.
  *   `gate` jobs (running nodes waiting on their checks) go before `rerun` jobs (main-merge and
  *   regression reruns). `p-queue` keeps the order and the cap.
- * - A started job waits while the 1-minute load average is at or above the CPU count, but never
- *   longer than `maxLoadWaitMs` (2 minutes) after it was submitted: on a busy machine a check still
- *   runs, inside the cap.
+ * - When `PI_CHECK_BIN` is configured, jobs run through the shared `pi-check` ledger and lock
+ *   pipeline. Without it, jobs run directly for development and tests.
  * - One job per worktree at a time. A job takes its worktree's lock before it joins the queue, so a
  *   job waiting on another job's worktree never holds a slot.
  * - Commands run with no shell (`stream`, which kills the process group on timeout). The full
@@ -16,11 +15,11 @@
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { availableParallelism, loadavg } from "node:os";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import PQueue from "p-queue";
+import { z } from "zod";
 import { stream } from "@/features/runs/tools/exec";
 
 /** `gate`: a node's checks before it lands. `rerun`: regression and main-merge reruns. */
@@ -43,6 +42,9 @@ export type CheckJob = {
   readonly onStart?: (info: { readonly waitedMs: number }) => void;
   /** Cancelling it kills the command (a stopped run). Default: never cancelled. */
   readonly context?: Context;
+  readonly callerRef?: string;
+  readonly label?: string;
+  readonly force?: boolean;
 };
 
 export type CheckResult = {
@@ -60,6 +62,17 @@ export type CheckResult = {
   /** From submit to start: lock, queue and load waits together. */
   readonly waitedMs: number;
   readonly durationMs: number;
+  readonly reused?: {
+    readonly at: number;
+    readonly callerRef?: string;
+    readonly label?: string;
+    readonly logPath: string;
+    readonly durationMs: number;
+  };
+  readonly contended?: {
+    readonly overlapped: readonly string[];
+    readonly firstExitCode: number | null;
+  };
 };
 
 export type CheckQueueOptions = {
@@ -68,19 +81,40 @@ export type CheckQueueOptions = {
   /** Default `max(1, floor(cpus / 4))`. */
   readonly concurrency?: number;
   readonly cpus?: () => number;
-  /** The 1-minute load average. */
-  readonly loadAverage?: () => number;
-  /** Default 120 000 (2 minutes). */
-  readonly maxLoadWaitMs?: number;
-  /** How often a job waiting on load checks again. Default 1 000. */
-  readonly loadPollMs?: number;
+  /** Shared runner. Default: `PI_CHECK_BIN`; unset runs commands directly. */
+  readonly piCheckBin?: string;
   readonly now?: () => number;
-  readonly sleep?: (ms: number) => Promise<void>;
 };
 
 export const HEAD_LINES = 40;
-export const DEFAULT_MAX_LOAD_WAIT_MS = 120_000;
 const DEFAULT_TIMEOUT_SECONDS = 600;
+const PI_CHECK_PREFIX = "pi-check: ";
+
+const PiCheckStatusSchema = z.object({
+  v: z.literal(1),
+  outcome: z.enum(["pass", "fail", "timeout", "contended", "bypassed", "lease-killed", "reused"]),
+  exitCode: z.number().int().nullable(),
+  key: z.string().optional(),
+  reused: z
+    .object({
+      at: z.number(),
+      callerRef: z.string().optional(),
+      label: z.string().optional(),
+      logPath: z.string(),
+      durationMs: z.number(),
+    })
+    .optional(),
+  contended: z
+    .object({
+      overlapped: z.array(z.string()),
+      firstExitCode: z.number().int().nullable(),
+    })
+    .optional(),
+  waitMs: z.number().nonnegative().optional(),
+  logPath: z.string().optional(),
+});
+
+type PiCheckStatus = z.infer<typeof PiCheckStatusSchema>;
 
 /** Output that means the environment, not the code, is broken. */
 const ENV_OUTPUT =
@@ -91,6 +125,43 @@ const PRIORITY: Readonly<Record<CheckPriority, number>> = { gate: 1, rerun: 0 };
 
 export function defaultConcurrency(cpus: number): number {
   return Math.max(1, Math.floor(cpus / 4));
+}
+
+function parsePiCheckStatus(line: string): PiCheckStatus | undefined {
+  if (!line.startsWith(PI_CHECK_PREFIX)) return undefined;
+  const parsed = PiCheckStatusSchema.safeParse(
+    (() => {
+      try {
+        return JSON.parse(line.slice(PI_CHECK_PREFIX.length));
+      } catch {
+        return undefined;
+      }
+    })(),
+  );
+  return parsed.success ? parsed.data : undefined;
+}
+
+function piCheckArgv(input: {
+  readonly bin: string;
+  readonly job: CheckJob;
+  readonly timeoutSeconds: number;
+}): readonly [string, ...string[]] {
+  return [
+    input.bin,
+    "run",
+    "--caller",
+    "canopy",
+    "--caller-ref",
+    input.job.callerRef ?? `pid:${process.pid}`,
+    "--timeout",
+    String(input.timeoutSeconds),
+    "--priority",
+    input.job.priority,
+    ...(input.job.label === undefined ? [] : ["--label", input.job.label]),
+    ...(input.job.force === true ? ["--force"] : []),
+    "--",
+    ...input.job.argv,
+  ];
 }
 
 /** Classify a finished command. Exported for the gate, which classifies install failures too. */
@@ -114,21 +185,13 @@ export type CheckQueue = {
 
 export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
   const cpus = options.cpus ?? availableParallelism;
-  const loadAverage = options.loadAverage ?? (() => loadavg()[0] ?? 0);
   const now = options.now ?? Date.now;
-  const sleep = options.sleep ?? ((ms: number) => delay(ms));
-  const maxLoadWaitMs = options.maxLoadWaitMs ?? DEFAULT_MAX_LOAD_WAIT_MS;
-  const loadPollMs = options.loadPollMs ?? 1_000;
+  const piCheckBin = options.piCheckBin ?? process.env.PI_CHECK_BIN;
   const queue = new PQueue({ concurrency: options.concurrency ?? defaultConcurrency(cpus()) });
   /** The tail of each worktree's chain of jobs. */
   const locks = new Map<string, Promise<void>>();
 
-  async function waitForLoad(submittedAt: number): Promise<void> {
-    while (loadAverage() >= cpus() && now() - submittedAt < maxLoadWaitMs) await sleep(loadPollMs);
-  }
-
   async function execute(job: CheckJob, submittedAt: number): Promise<CheckResult> {
-    await waitForLoad(submittedAt);
     const startedAt = now();
     const waitedMs = startedAt - submittedAt;
     job.onStart?.({ waitedMs });
@@ -139,15 +202,23 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
     let moreLines = 0;
     let partial = "";
     let envOutput = false;
+    let piCheckStatus: PiCheckStatus | undefined;
     const takeLine = (line: string) => {
+      const status = parsePiCheckStatus(line);
+      if (status !== undefined) {
+        piCheckStatus = status;
+        return;
+      }
       if (head.length < HEAD_LINES) head.push(line);
       else moreLines += 1;
       if (!envOutput && ENV_OUTPUT.test(line)) envOutput = true;
     };
+    const timeoutSeconds = job.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
     const result = await stream({
-      argv: job.argv,
+      argv:
+        piCheckBin === undefined ? job.argv : piCheckArgv({ bin: piCheckBin, job, timeoutSeconds }),
       cwd: job.cwd,
-      timeoutSeconds: job.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+      timeoutSeconds: piCheckBin === undefined ? timeoutSeconds : timeoutSeconds + 30,
       window: undefined,
       sink: (text) => {
         log.write(text);
@@ -159,20 +230,43 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
     });
     if (partial !== "") takeLine(partial);
     await new Promise<void>((resolve) => log.end(resolve));
-    const exitCode = result.kind === "exited" ? result.exitCode : null;
-    const timedOut = result.kind === "failed" && result.code === "timeout";
-    const spawnFailed = result.kind === "failed" && !timedOut;
+    const processExitCode = result.kind === "exited" ? result.exitCode : null;
+    const exitCode = piCheckStatus?.exitCode ?? processExitCode;
+    const timedOut =
+      piCheckStatus?.outcome === "timeout" ||
+      (result.kind === "failed" && result.code === "timeout");
+    const spawnFailed = piCheckStatus === undefined && result.kind === "failed" && !timedOut;
     if (result.kind === "failed") takeLine(`[check] ${result.message}`);
+    const outcome =
+      piCheckStatus?.outcome === "pass" || piCheckStatus?.outcome === "reused"
+        ? "pass"
+        : classifyCheck({ exitCode, spawnFailed, envOutput });
     return {
-      outcome: classifyCheck({ exitCode, spawnFailed, envOutput }),
+      outcome,
       command: job.argv.join(" "),
       exitCode,
       timedOut,
       head: head.join("\n"),
       moreLines,
-      logPath,
-      waitedMs,
+      logPath: piCheckStatus?.logPath ?? logPath,
+      waitedMs: waitedMs + (piCheckStatus?.waitMs ?? 0),
       durationMs: now() - startedAt,
+      ...(piCheckStatus?.reused === undefined
+        ? {}
+        : {
+            reused: {
+              at: piCheckStatus.reused.at,
+              ...(piCheckStatus.reused.callerRef === undefined
+                ? {}
+                : { callerRef: piCheckStatus.reused.callerRef }),
+              ...(piCheckStatus.reused.label === undefined
+                ? {}
+                : { label: piCheckStatus.reused.label }),
+              logPath: piCheckStatus.reused.logPath,
+              durationMs: piCheckStatus.reused.durationMs,
+            },
+          }),
+      ...(piCheckStatus?.contended === undefined ? {} : { contended: piCheckStatus.contended }),
     };
   }
 

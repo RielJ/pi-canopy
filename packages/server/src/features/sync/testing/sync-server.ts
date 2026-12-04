@@ -92,7 +92,6 @@ export async function bootSyncServer({
       createRunsFeature({
         threads,
         cavemanMode: "off",
-        checkLoadAverage: () => 0,
         projectContextAgentDir: false,
         participants: NO_RUN_PARTICIPANTS,
       }),

@@ -186,7 +186,6 @@ export function composeFeatures({
   restart = createRestartTrigger(),
   modelTitles = true,
   release = null,
-  checkLoadAverage,
 }: {
   homeDir?: string;
   /**
@@ -201,8 +200,6 @@ export function composeFeatures({
   modelTitles?: boolean;
   /** The restart `POST /server/restart` fires (FR-29); `runServer` passes the one tied to its shutdown. */
   restart?: RestartTrigger;
-  /** The load average check jobs wait on; tests pass `() => 0`. Default: the real one. */
-  checkLoadAverage?: () => number;
 } = {}): {
   readonly features: ServerFeature[];
   /** For tests: the features they drive directly. */
@@ -319,7 +316,6 @@ export function composeFeatures({
     projectOf,
     // U7: a spawn the user asked for launches when the spawner's turn ends.
     runEnded: (threadId) => plans.runEnded(threadId),
-    ...(checkLoadAverage === undefined ? {} : { checkLoadAverage }),
   });
   // `detectedEnabledExtensions` reads the projects service per call; it exists after `routes`.
   const lazyProjects: Pick<ProjectService, "get" | "settings"> = {

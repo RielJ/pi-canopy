@@ -47,7 +47,6 @@ beforeEach(async () => {
   const { features, ...composed } = composeFeatures({
     homeDir: join(dir, "home"),
     modelTitles: false,
-    checkLoadAverage: () => 0,
   });
   const server = await createServer({
     paths,

@@ -65,7 +65,6 @@ export async function bootRunsServer({
   if (withRuns) {
     const runsFeature = createRunsFeature({
       participants: NO_RUN_PARTICIPANTS,
-      checkLoadAverage: () => 0,
       ...runs,
       threads,
       cavemanMode: "off",

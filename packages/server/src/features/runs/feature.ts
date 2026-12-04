@@ -265,12 +265,6 @@ export type RunsFeatureOptions = {
   readonly runInstall?: RunInstall;
   /** Replaces build worktree removal; tests hold it to overlap a removal with a launch. */
   readonly removeWorktree?: typeof removeWorktree;
-  /**
-   * The 1-minute load average the check queue waits on before it starts a check (K5). Tests pass
-   * `() => 0`: a full test run loads the machine past its core count, and every gate then waits
-   * up to two minutes. Default: the real load average.
-   */
-  readonly checkLoadAverage?: () => number;
   /** Feature merge (FR-M2), for "Let agent resolve". Absent: the route answers 404. */
   readonly integration?: () => AgentResolveIntegration;
   /**
@@ -568,9 +562,6 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       };
       const checks = createCheckQueue({
         logDir: join(paths.dataDir, CHECK_LOG_DIR),
-        ...(options.checkLoadAverage === undefined
-          ? {}
-          : { loadAverage: options.checkLoadAverage }),
       });
       checkQueue = checks;
       const discussTools = createDiscussTools({
