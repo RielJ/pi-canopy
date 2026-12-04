@@ -61,6 +61,7 @@ describe("cardFacts", () => {
       waitSettled: 1,
       waitTotal: 2,
       needsYou: 0,
+      unblocks: [],
     });
   });
 
@@ -70,16 +71,102 @@ describe("cardFacts", () => {
   });
 
   it("returns one shared empty value for a card with nothing to show", () => {
-    expect(cardFacts(graph, "b")).toBe(cardFacts(graph, "c"));
-    expect(cardFacts(graph, "b")).toEqual({
+    expect(cardFacts(graph, "c")).toBe(cardFacts(graph, "d"));
+    expect(cardFacts(graph, "c")).toEqual({
       waitingOn: [],
       waitSettled: 0,
       waitTotal: 0,
       needsYou: 0,
+      unblocks: [],
     });
   });
 
   it("returns the same object for the same state, so a selector stays stable", () => {
     expect(cardFacts(graph, "w")).toBe(cardFacts(graph, "w"));
+  });
+});
+
+/**
+ * `unblocks` must name exactly the threads the server counts in `GraphNode.unblocks`
+ * (`unblocksOf` in server/src/features/sync/graph.ts); these are its test cases.
+ */
+describe("cardFacts unblocks (FR-13)", () => {
+  const deps = (pairs: [string, string][]) =>
+    pairs.map(([source, target]) => graphEdge("dependency", source, target));
+
+  it("lists dependents transitively, once each, without done threads", () => {
+    // 4 depends on 2 and 3; 3 depends on 2 (a diamond); 5 depends on 4 but is done.
+    const g = state(
+      [
+        graphNode("2"),
+        graphNode("3"),
+        graphNode("4"),
+        graphNode("5", { lifecycle: "completed", status: { kind: "done" } }),
+      ],
+      deps([
+        ["2", "3"],
+        ["2", "4"],
+        ["3", "4"],
+        ["4", "5"],
+      ]),
+    );
+    expect(cardFacts(g, "2").unblocks).toEqual(["3", "4"]);
+    expect(cardFacts(g, "3").unblocks).toEqual(["4"]);
+    expect(cardFacts(g, "4").unblocks).toEqual([]);
+  });
+
+  it("passes through a done thread to what still waits behind it", () => {
+    const g = state(
+      [
+        graphNode("1"),
+        graphNode("2", { lifecycle: "completed", status: { kind: "done" } }),
+        graphNode("3"),
+      ],
+      deps([
+        ["1", "2"],
+        ["2", "3"],
+      ]),
+    );
+    expect(cardFacts(g, "1").unblocks).toEqual(["3"]);
+  });
+
+  it("neither counts nor passes through a dropped thread, which itself unblocks nothing", () => {
+    const g = state(
+      [
+        graphNode("1"),
+        graphNode("2", { lifecycle: "dropped", status: { kind: "dropped" } }),
+        graphNode("3", { lifecycle: "draft" }),
+        graphNode("4"),
+      ],
+      deps([
+        ["1", "2"],
+        ["2", "3"],
+        ["1", "4"],
+      ]),
+    );
+    expect(cardFacts(g, "1").unblocks).toEqual(["4"]);
+    expect(cardFacts(g, "2").unblocks).toEqual([]);
+  });
+
+  it("orders them by when they can start, then by title", () => {
+    // Stormline: 11 waits on 02; 12b on 11; 13, 14 and 15b on 12b; 15a on 14; 16 on 13-15b.
+    const ids = ["02", "11", "12b", "13", "14", "15a", "15b", "16"];
+    const g = state(
+      ids.map((id) => graphNode(id, { title: `${id} ticket` })),
+      deps([
+        ["02", "11"],
+        ["11", "12b"],
+        ["11", "15b"],
+        ["12b", "13"],
+        ["12b", "14"],
+        ["12b", "15b"],
+        ["14", "15a"],
+        ["13", "16"],
+        ["14", "16"],
+        ["15a", "16"],
+        ["15b", "16"],
+      ]),
+    );
+    expect(cardFacts(g, "02").unblocks).toEqual(["11", "12b", "13", "14", "15b", "15a", "16"]);
   });
 });
