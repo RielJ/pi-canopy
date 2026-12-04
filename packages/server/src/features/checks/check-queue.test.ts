@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { classifyCheck, createCheckQueue, HEAD_LINES, type CheckJob } from "./check-queue";
 
 let dir: string;
+const REAL_PI_CHECK_BIN = process.env.PI_CHECK_BIN;
 
 beforeEach(async () => {
+  delete process.env.PI_CHECK_BIN;
   dir = await mkdtemp(join(tmpdir(), "check-queue-"));
 });
 
 afterEach(async () => {
+  if (REAL_PI_CHECK_BIN === undefined) delete process.env.PI_CHECK_BIN;
+  else process.env.PI_CHECK_BIN = REAL_PI_CHECK_BIN;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -196,13 +200,13 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     ]);
   });
 
-  it.runIf(process.env.PI_CHECK_BIN !== undefined)(
+  it.runIf(REAL_PI_CHECK_BIN !== undefined)(
     "parses the real pi-check producer contract",
     async () => {
       await worktrees("contract");
       const queue = createCheckQueue({
         logDir: join(dir, "logs"),
-        piCheckBin: process.env.PI_CHECK_BIN,
+        piCheckBin: REAL_PI_CHECK_BIN,
       });
       const result = await queue.run(job("contract", "console.log('real contract')"));
       expect(result).toMatchObject({ outcome: "pass", exitCode: 0 });
