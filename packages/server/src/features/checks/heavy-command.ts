@@ -7,6 +7,7 @@
  * or the word after a runner (`npx`, `pnpm exec`, `pnpm`, `env`, `time`, ...), so `rg vitest src`
  * still runs. Its other words must follow in order, with anything in between: `pnpm --filter x
  * test` matches `pnpm test`. Words compare by basename, so `./node_modules/.bin/vitest` matches.
+ * A pattern word ending in `*` is a prefix: `pnpm test:*` matches `pnpm test:e2e:full`.
  *
  * This steers an agent toward the queue; it is not a security boundary. A test run hidden in a
  * script (`sh -c`, `make test`, `./run.sh`) is not caught.
@@ -26,6 +27,11 @@ export const DEFAULT_HEAVY_COMMANDS: readonly HeavyCommandPattern[] = [
   ["npm", "test"],
   ["yarn", "test"],
   ["bun", "test"],
+  // Root scripts such as `test:e2e:full` or `test:unit` run the same suites.
+  ["pnpm", "test:*"],
+  ["npm", "test:*"],
+  ["yarn", "test:*"],
+  ["bun", "test:*"],
 ];
 
 /** Words after which the next word is the program that runs. */
@@ -62,11 +68,18 @@ function simpleCommands(command: string): string[][] {
   return commands.filter((words) => words.length > 0);
 }
 
+/** A pattern word ending in `*` matches any word with that prefix (`test:*` matches `test:e2e`). */
+function wordMatches(word: string | undefined, pattern: string): boolean {
+  if (word === undefined) return false;
+  return pattern.endsWith("*") ? word.startsWith(pattern.slice(0, -1)) : word === pattern;
+}
+
 function matchesAt(words: readonly string[], start: number, pattern: HeavyCommandPattern): boolean {
-  if (words[start] !== pattern[0]) return false;
+  if (!wordMatches(words[start], pattern[0])) return false;
   let next = 1;
   for (let i = start + 1; i < words.length && next < pattern.length; i += 1) {
-    if (words[i] === pattern[next]) next += 1;
+    const want = pattern[next];
+    if (want !== undefined && wordMatches(words[i], want)) next += 1;
   }
   return next === pattern.length;
 }
