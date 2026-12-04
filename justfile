@@ -108,6 +108,13 @@ release ref="main":
 canopy:
     scripts/run-release.sh
 
+# Talk to the running server from a terminal or a pi agent session: `just cli trees`,
+# `just cli nodes <tree>`, `just cli read <node>`, `just cli send <node> "<text>" [--wait]`.
+# No login; see scripts/canopy-cli.sh. From another directory: `just -f <repo>/justfile cli …`.
+[positional-arguments]
+cli *args:
+    @scripts/canopy-cli.sh "$@"
+
 # `just start` with pi-ai's faux provider as the only model provider: offline, no credentials.
 # For verification only. Refuses your real HOME; set HOME to a throwaway directory whose
 # ~/.pi/agent/settings.json names faux / faux-1 (see .agents/skills/verify-pi-canopy).
