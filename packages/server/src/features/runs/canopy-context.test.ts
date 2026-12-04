@@ -230,6 +230,8 @@ describe("renderCanopyContext short ids (W12.5)", () => {
       tools: "build",
     });
     expect(build).toContain("Run the tests that cover your change");
+    expect(build).toContain("shared pi-check ledger");
+    expect(build).toContain("pass force: true");
     expect(build).toContain("Never rerun passing tests to look for flakiness");
     const discuss = renderCanopyContext({ thread: root, lineage: [], siblings: [], shortId });
     expect(discuss).not.toContain("flakiness");

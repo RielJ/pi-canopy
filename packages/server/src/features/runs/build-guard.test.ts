@@ -12,6 +12,7 @@ describe("checkBuildToolCall heavy test commands", () => {
     });
     expect(decision.kind).toBe("blocked");
     expect(decision.kind === "blocked" ? decision.reason : "").toContain("run_check");
+    expect(decision.kind === "blocked" ? decision.reason : "").toContain("shared pi-check");
   });
 
   it("still reports a push as a push", async () => {

@@ -207,7 +207,8 @@ function modeLine(input: {
       "remotes, moving another branch and writing outside the worktree wait for the user's " +
       "approval; if they deny it, continue another way. Run the tests that cover your change, plus typecheck and lint for " +
       "the files you touched. Run tests with run_check, one command per call; bash refuses " +
-      "test runners. Never rerun passing tests to look for flakiness; run the whole " +
+      "test runners. run_check uses the shared pi-check ledger, so an unchanged passing check may be reused. " +
+      "Accept reused evidence unless you specifically need a fresh run; then pass force: true. Never rerun passing tests to look for flakiness; run the whole " +
       "suite only when asked. When the work is committed and checked, call finish once with your " +
       "note: what you built, the interfaces other nodes may use, your decisions, the gaps you " +
       "left, and how to verify it." +

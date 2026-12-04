@@ -205,7 +205,7 @@ export async function checkBuildToolCall(input: {
         kind: "blocked",
         reason:
           `"${heavy}" is a heavy test command: run it with run_check({ command }) instead, ` +
-          "so it waits its turn with the other nodes' checks. One command per call, no cd.",
+          "so shared pi-check coordinates it with every other caller. One command per call, no cd.",
       };
     }
     return check;
