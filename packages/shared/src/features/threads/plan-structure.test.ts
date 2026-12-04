@@ -181,6 +181,39 @@ describe("owns rule (FR-P2, FR-P3, AC-A2, AC-A3)", () => {
     expect(messages(nested)).toEqual([]);
   });
 
+  it("accepts overlap when dependsOn reaches a node nested below the other", () => {
+    // 11 waits for 02, which starts after 01 is Done, which starts after 00 is Done.
+    const plan = [
+      discuss("lead"),
+      build("00", ["backend/trip_plan"], { parent: { kind: "branch", key: "lead" } }),
+      build("01", ["backend/trip_text"], { parent: { kind: "branch", key: "00" } }),
+      build("02", ["backend/llm"], { parent: { kind: "branch", key: "01" } }),
+      build("11", ["backend/trip_plan"], {
+        parent: { kind: "branch", key: "lead" },
+        dependsOn: [{ kind: "branch", key: "02" }],
+      }),
+    ];
+    expect(messages(plan)).toEqual([]);
+  });
+
+  it("accepts overlap with what a node's build ancestor waits for", () => {
+    const plan = [
+      build("x", ["web/form"]),
+      build("y", ["server"], { dependsOn: [{ kind: "branch", key: "x" }] }),
+      build("z", ["web/form/card"], { parent: { kind: "branch", key: "y" } }),
+    ];
+    expect(messages(plan)).toEqual([]);
+  });
+
+  it("rejects overlap between build siblings under one discuss lead", () => {
+    const plan = [
+      discuss("lead"),
+      build("b", ["web"], { parent: { kind: "branch", key: "lead" } }),
+      build("c", ["web"], { parent: { kind: "branch", key: "lead" } }),
+    ];
+    expect(messages(plan)).toEqual([expect.stringContaining('"b" and "c" run in parallel')]);
+  });
+
   it("rejects overlap between build siblings under one build parent", () => {
     const siblings = [
       build("a", ["server"]),

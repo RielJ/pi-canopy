@@ -192,9 +192,7 @@ export function planStructureIssues(
   }
 
   // ---- FR-P3: parallel Build nodes own disjoint paths ----
-  const reach = dependencyReach(branches);
-  const nested = ancestry(branches);
-  const connected = (a: string, b: string) => nested(a, b) || reach(a, b);
+  const connected = runOrder(branches);
   const builds = branches
     .map((branch, i) => ({ branch, i }))
     .filter(({ branch }) => branch.mode === "build" && branch.owns !== undefined);
@@ -416,30 +414,22 @@ function parentStanding(
   }
 }
 
-/** Whether one branch is an ancestor of the other through `branch` parents (FR-P3). */
-function ancestry(branches: readonly StructureBranch[]): (a: string, b: string) => boolean {
-  const parentOf = new Map<string, string>();
-  for (const branch of branches) {
-    if (branch.parent?.kind === "branch") parentOf.set(branch.key, branch.parent.key);
-  }
-  const above = (key: string, ancestor: string): boolean => {
-    const seen = new Set<string>();
-    for (let at = parentOf.get(key); at !== undefined; at = parentOf.get(at)) {
-      if (at === ancestor) return true;
-      if (seen.has(at)) return false;
-      seen.add(at);
-    }
-    return false;
-  };
-  return (a, b) => above(a, b) || above(b, a);
-}
-
-/** Whether a `dependsOn` path joins two branches, in either direction (FR-P3, stored plans). */
-function dependencyReach(branches: readonly StructureBranch[]): (a: string, b: string) => boolean {
+/**
+ * Whether one branch always finishes before the other starts (FR-P3): a path of `dependsOn` and
+ * `branch` parent links joins them, in either direction. A node starts after everything it
+ * depends on is Done, and after its parent starts (a Discuss parent) or is Done (a Build parent),
+ * so it also waits for whatever its parent waits for. Discuss nodes own no paths, so every Build
+ * node such a path reaches is Done first. Example: 11 depends on 02, which is nested under 01
+ * under 00, so 11 runs after 00.
+ */
+function runOrder(branches: readonly StructureBranch[]): (a: string, b: string) => boolean {
   const edges = new Map(
     branches.map((branch) => [
       branch.key,
-      branch.dependsOn.flatMap((dep) => (dep.kind === "branch" ? [dep.key] : [])),
+      [
+        ...branch.dependsOn.flatMap((dep) => (dep.kind === "branch" ? [dep.key] : [])),
+        ...(branch.parent?.kind === "branch" ? [branch.parent.key] : []),
+      ],
     ]),
   );
   const reach = new Map<string, Set<string>>();
