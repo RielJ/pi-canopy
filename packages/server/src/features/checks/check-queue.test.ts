@@ -2,13 +2,7 @@ import { access, chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  classifyCheck,
-  createCheckQueue,
-  defaultConcurrency,
-  HEAD_LINES,
-  type CheckJob,
-} from "./check-queue";
+import { classifyCheck, createCheckQueue, HEAD_LINES, type CheckJob } from "./check-queue";
 
 let dir: string;
 
@@ -24,7 +18,7 @@ function node(script: string): readonly [string, ...string[]] {
   return [process.execPath, "-e", script];
 }
 
-/** A job in its own worktree, so the per-worktree lock does not serialize it. */
+/** A job in a fixture worktree. */
 function job(name: string, script: string, extra: Partial<CheckJob> = {}): CheckJob {
   return { argv: node(script), cwd: join(dir, name), priority: "gate", ...extra };
 }
@@ -65,7 +59,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     await worktrees("a", "b");
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
-      concurrency: 2,
     });
     const many = `for (let i = 0; i < ${HEAD_LINES + 5}; i++) console.log("line " + i)`;
     const [pass, fail] = await Promise.all([
@@ -80,52 +73,15 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     expect(fail).toMatchObject({ outcome: "fail", exitCode: 3, head: "boom" });
   });
 
-  it("runs jobs of one priority in submit order under the cap", async () => {
-    await worktrees("a", "b", "c");
-    const queue = createCheckQueue({
-      logDir: join(dir, "logs"),
-      concurrency: 1,
-    });
-    const started: string[] = [];
-    const runs = ["a", "b", "c"].map((name) =>
-      queue.run(job(name, "setTimeout(() => {}, 30)", { onStart: () => started.push(name) })),
-    );
-    expect(queue.running + queue.pending).toBeLessThanOrEqual(3);
-    await Promise.all(runs);
-    expect(started).toEqual(["a", "b", "c"]);
-  });
-
-  it("starts gates before reruns that were queued earlier", async () => {
-    await worktrees("busy", "rerun", "gate");
-    const queue = createCheckQueue({
-      logDir: join(dir, "logs"),
-      concurrency: 1,
-    });
-    const started: string[] = [];
-    const record = (name: string) => () => started.push(name);
-    const busy = queue.run(job("busy", "setTimeout(() => {}, 50)", { onStart: record("busy") }));
-    // Let the first job take the only slot before the others arrive.
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const rerun = queue.run(job("rerun", "", { priority: "rerun", onStart: record("rerun") }));
-    const gate = queue.run(job("gate", "", { priority: "gate", onStart: record("gate") }));
-    await Promise.all([busy, rerun, gate]);
-    expect(started).toEqual(["busy", "gate", "rerun"]);
-  });
-
-  it("runs one job per worktree at a time", async () => {
-    await worktrees("shared");
-    const queue = createCheckQueue({
-      logDir: join(dir, "logs"),
-      concurrency: 4,
-    });
-    const marker = join(dir, "shared", "marker");
-    // Each job fails if the marker exists (another job is inside), then creates and removes it.
-    const script = `const fs = require("fs");
-      if (fs.existsSync(${JSON.stringify(marker)})) process.exit(9);
-      fs.writeFileSync(${JSON.stringify(marker)}, "");
-      setTimeout(() => fs.rmSync(${JSON.stringify(marker)}), 40);`;
-    const results = await Promise.all([1, 2, 3].map(() => queue.run(job("shared", script))));
-    expect(results.map((result) => result.outcome)).toEqual(["pass", "pass", "pass"]);
+  it("does not keep a second scheduler in canopy", async () => {
+    await worktrees("a", "b");
+    const queue = createCheckQueue({ logDir: join(dir, "logs") });
+    const first = queue.run(job("a", "setTimeout(() => {}, 50)"));
+    const second = queue.run(job("b", "setTimeout(() => {}, 50)"));
+    expect(queue.pending).toBe(0);
+    expect(queue.running).toBe(2);
+    await Promise.all([first, second]);
+    expect(queue.running).toBe(0);
   });
 
   it("times out a command and reports it as a failure", async () => {
@@ -139,7 +95,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     await worktrees("a", "b");
     const queue = createCheckQueue({
       logDir: join(dir, "logs"),
-      concurrency: 2,
     });
     const [missingProgram, missingModule] = await Promise.all([
       queue.run({ argv: ["pi-canopy-no-such-program"], cwd: join(dir, "a"), priority: "gate" }),
@@ -258,14 +213,6 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
       exitCode: 124,
       contended: { overlapped: ["browser:other"], firstExitCode: 124 },
     });
-  });
-});
-
-describe("defaultConcurrency", () => {
-  it("is a quarter of the CPUs, at least one", () => {
-    expect(defaultConcurrency(1)).toBe(1);
-    expect(defaultConcurrency(7)).toBe(1);
-    expect(defaultConcurrency(16)).toBe(4);
   });
 });
 

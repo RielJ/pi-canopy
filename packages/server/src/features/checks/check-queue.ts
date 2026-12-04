@@ -2,13 +2,10 @@
  * The check queue (tree workflow U3): every gate, regression rerun and `run_check` call runs here,
  * so parallel nodes cannot overload the machine with test runs. No model is involved anywhere.
  *
- * - FIFO within a priority, with a concurrency cap of `max(1, floor(cpus / 4))` by default.
- *   `gate` jobs (running nodes waiting on their checks) go before `rerun` jobs (main-merge and
- *   regression reruns). `p-queue` keeps the order and the cap.
+ * - `pi-check` is the only scheduler. Canopy passes priority and attribution through; it does not
+ *   keep a second capacity queue or lock table.
  * - When `PI_CHECK_BIN` is configured, jobs run through the shared `pi-check` ledger and lock
  *   pipeline. Without it, jobs run directly for development and tests.
- * - One job per worktree at a time. A job takes its worktree's lock before it joins the queue, so a
- *   job waiting on another job's worktree never holds a slot.
  * - Commands run with no shell (`stream`, which kills the process group on timeout). The full
  *   output goes to a log file; the result keeps the first 40 lines.
  */
@@ -16,10 +13,8 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
-import PQueue from "p-queue";
 import { z } from "zod";
 import { stream } from "@/features/runs/tools/exec";
 
@@ -79,9 +74,6 @@ export type CheckResult = {
 export type CheckQueueOptions = {
   /** Where full logs go. Created on first use. */
   readonly logDir: string;
-  /** Default `max(1, floor(cpus / 4))`. */
-  readonly concurrency?: number;
-  readonly cpus?: () => number;
   /** Shared runner. Default: `PI_CHECK_BIN`; unset runs commands directly. */
   readonly piCheckBin?: string;
   readonly now?: () => number;
@@ -123,13 +115,6 @@ const PiCheckResolveSchema = z.object({
 /** Output that means the environment, not the code, is broken. */
 const ENV_OUTPUT =
   /Cannot find module|ERR_MODULE_NOT_FOUND|command not found|ERR_PNPM_NO_OFFLINE_TARBALL|ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH/;
-
-/** `p-queue` runs higher numbers first. */
-const PRIORITY: Readonly<Record<CheckPriority, number>> = { gate: 1, rerun: 0 };
-
-export function defaultConcurrency(cpus: number): number {
-  return Math.max(1, Math.floor(cpus / 4));
-}
 
 function parsePiCheckStatus(line: string): PiCheckStatus | undefined {
   if (!line.startsWith(PI_CHECK_PREFIX)) return undefined;
@@ -213,19 +198,16 @@ export type CheckQueue = {
     readonly argv: readonly [string, ...string[]];
     readonly cwd: string;
   }): Promise<boolean>;
-  /** Jobs waiting for a slot (not counting jobs waiting on a worktree lock). */
+  /** Always zero: `pi-check` owns waiting and priority. */
   readonly pending: number;
-  /** Jobs holding a slot, including ones waiting on load. */
+  /** Calls currently delegated to `pi-check` (or direct fallback). */
   readonly running: number;
 };
 
 export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
-  const cpus = options.cpus ?? availableParallelism;
   const now = options.now ?? Date.now;
   const piCheckBin = options.piCheckBin ?? process.env.PI_CHECK_BIN;
-  const queue = new PQueue({ concurrency: options.concurrency ?? defaultConcurrency(cpus()) });
-  /** The tail of each worktree's chain of jobs. */
-  const locks = new Map<string, Promise<void>>();
+  let running = 0;
 
   async function execute(job: CheckJob, submittedAt: number): Promise<CheckResult> {
     const startedAt = now();
@@ -307,22 +289,11 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
   }
 
   async function run(job: CheckJob): Promise<CheckResult> {
-    const submittedAt = now();
-    const previous = locks.get(job.cwd) ?? Promise.resolve();
-    let release = () => {};
-    const mine = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const tail = previous.then(() => mine);
-    locks.set(job.cwd, tail);
+    running += 1;
     try {
-      await previous;
-      return await queue.add(() => execute(job, submittedAt), {
-        priority: PRIORITY[job.priority],
-      });
+      return await execute(job, now());
     } finally {
-      release();
-      if (locks.get(job.cwd) === tail) locks.delete(job.cwd);
+      running -= 1;
     }
   }
 
@@ -333,10 +304,10 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
         ? Promise.resolve(false)
         : resolveHeavy({ bin: piCheckBin, ...input }).catch(() => true),
     get pending() {
-      return queue.size;
+      return 0;
     },
     get running() {
-      return queue.pending;
+      return running;
     },
   };
 }
