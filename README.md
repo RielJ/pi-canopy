@@ -61,7 +61,7 @@ off globally or per project in **Settings**.
 
 You need:
 
-- Node 24 (the repo uses [fnm](https://github.com/Schniz/fnm)) and pnpm,
+- Node 26 (the repo uses [fnm](https://github.com/Schniz/fnm)) and pnpm,
 - [`just`](https://github.com/casey/just) and git,
 - a logged-in `pi` CLI (`pi auth login <provider>`, for example `pi auth login anthropic`).
   pi-canopy reads `~/.pi/agent/auth.json` and `~/.pi/agent/settings.json`. Without a login, the

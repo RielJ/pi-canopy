@@ -19,7 +19,7 @@ Group code by feature, not by type. Do not create top-level `routes/`, `hooks/`,
 
 If a proven, widely used library does the job, use it instead of writing your own. Check weekly downloads and recent releases with `npm view <pkg>` (or the npm page) and name the numbers in your report. Node built-ins count as proven. Write your own only when no such library fits, and say why. Checked picks per area are in `.pi/plans/libraries.md`; start there and update it when a choice changes.
 
-The package manager is pnpm (workspaces in `pnpm-workspace.yaml`, lockfile `pnpm-lock.yaml`). Node stays at 24 via fnm.
+The package manager is pnpm (workspaces in `pnpm-workspace.yaml`, lockfile `pnpm-lock.yaml`). Node stays at 26 (LTS) via fnm.
 
 Subagents never edit `package.json` while others run in parallel: ask the orchestrator to add the dependency. The orchestrator runs `pnpm add --filter @pi-canopy/<pkg> <dep>@<version>` (add `-D` for a dev dependency) and declares every package a workspace imports in that workspace's own `package.json`: pnpm does not hoist, so an undeclared import fails.
 

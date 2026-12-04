@@ -15,13 +15,13 @@
     "no-barrels": "node scripts/check-no-barrels.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "oxfmt": "^0.79.0",
     "oxlint": "^1.94.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   }
 }
