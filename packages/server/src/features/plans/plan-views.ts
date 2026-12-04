@@ -10,6 +10,7 @@ import type {
   PlanView,
 } from "@pi-canopy/shared/api/views";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
+import { livePlanWarnings } from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { liveShortIds } from "@/features/threads/views/short-ids";
 import { planTitle } from "./plan-after";
@@ -94,9 +95,17 @@ export function planView(
   };
   const branches = plan.branches.map((branch) => branchView(projection, ids, branch));
   switch (plan.state) {
-    case "pending":
+    case "pending": {
+      const warnings = livePlanWarnings({ branches: plan.branches, projection });
+      return {
+        ...base,
+        state: "pending",
+        branches,
+        ...(warnings.length === 0 ? {} : { warnings }),
+      };
+    }
     case "discarded":
-      return { ...base, state: plan.state, branches };
+      return { ...base, state: "discarded", branches };
     case "launched":
       return {
         ...base,

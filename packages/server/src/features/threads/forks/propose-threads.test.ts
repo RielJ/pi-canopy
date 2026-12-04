@@ -2,6 +2,7 @@ import type { ProposedThread, SplitThread } from "@pi-canopy/shared/threads/agen
 import { describe, expect, it } from "vitest";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import {
+  livePlanWarnings,
   planProposal,
   proposalBranches,
   threadParentProblem,
@@ -178,14 +179,14 @@ describe("proposalBranches (FR-15, W12)", () => {
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("cycle") });
   });
 
-  it("refuses a build node with no acceptance bar, naming it (K3)", () => {
+  it("keeps a build node with no acceptance bar and warns about it (K3, W12.6)", () => {
     const result = proposalBranches({
       threads: [{ ...proposed("API"), mode: "build", owns: ["server/api"] }],
     });
-    expect(result).toMatchObject({
-      ok: false,
-      message: expect.stringContaining('"API" needs accept commands'),
-    });
+    if (!result.ok) throw new Error(result.message);
+    expect(
+      livePlanWarnings({ branches: result.branches, projection: { thread: () => undefined } }),
+    ).toEqual([expect.stringContaining('"API" needs accept commands')]);
   });
 
   it("keeps a tree node's key, parent, skills, runFirst, extensions, owns and bar (FR-I4, K3)", () => {
@@ -280,6 +281,13 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
     if (!built.ok) throw new Error(built.message);
     return threadParentProblem({ branches: built.branches, projection });
   };
+  /** W12.6: what the card lists; `problem` is null for these. */
+  const warned = (threads: ProposedThread[]) => {
+    const built = proposalBranches({ threads });
+    if (!built.ok) throw new Error(built.message);
+    expect(threadParentProblem({ branches: built.branches, projection })).toBeNull();
+    return livePlanWarnings({ branches: built.branches, projection });
+  };
 
   it("accepts the HEAD, a discuss sub-head and a build thread as build parents", () => {
     expect(problem([node("A", "head"), node("B", "area"), node("C", "job")])).toBeNull();
@@ -289,17 +297,19 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
     expect(problem([node("A", "job3", "discuss")])).toBeNull();
   });
 
-  it("rejects a discuss node under a discuss sub-head", () => {
-    expect(problem([node("A", "area", "discuss")])).toContain(
-      'discuss node "A" sits under discuss thread "Area"',
+  it("warns about a discuss node under a discuss sub-head", () => {
+    expect(warned([node("A", "area", "discuss")])).toContainEqual(
+      expect.stringContaining('discuss node "A" sits under discuss thread "Area"'),
     );
   });
 
-  it("rejects a 4th build node in a row", () => {
-    expect(problem([node("A", "job3")])).toContain('"A" is build node 4 in a row');
+  it("warns about a 4th build node in a row", () => {
+    expect(warned([node("A", "job3")])).toContainEqual(
+      expect.stringContaining('"A" is build node 4 in a row'),
+    );
   });
 
-  it("U7: counts a thread parent's live children toward the 4-child cap", () => {
+  it("U7: warns when a thread parent's live children pass the 4-child cap", () => {
     // `area` has 2 live children and 1 archived one.
     const kids = [
       { parentId: "area", deletedAt: undefined, archived: false },
@@ -310,12 +320,13 @@ describe("threadParentProblem (thread-structure FR-P1, FR-S2)", () => {
     const check = (threads: ProposedThread[]) => {
       const built = proposalBranches({ threads });
       if (!built.ok) throw new Error(built.message);
-      return threadParentProblem({ branches: built.branches, projection: withKids });
+      expect(threadParentProblem({ branches: built.branches, projection: withKids })).toBeNull();
+      return livePlanWarnings({ branches: built.branches, projection: withKids });
     };
-    expect(check([node("A", "area"), node("B", "area")])).toBeNull();
-    expect(check([node("A", "area"), node("B", "area"), node("C", "area")])).toBe(
-      '"A": its parent would have 5 children; a node has at most 4, so put the work under a sub-head or another node',
-    );
+    expect(check([node("A", "area"), node("B", "area")])).toEqual([]);
+    expect(check([node("A", "area"), node("B", "area"), node("C", "area")])).toEqual([
+      '"A" gives its parent 5 children; a node has at most 4, so put the work under a sub-head or another node',
+    ]);
   });
 });
 

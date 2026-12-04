@@ -38,6 +38,7 @@ import type { Plan } from "@pi-canopy/shared/threads/plan";
 import { z } from "zod";
 import { launchedRootOf } from "@/features/plans/plan-after";
 import type { PlanService } from "@/features/plans/plan-service";
+import { livePlanWarnings } from "@/features/threads/forks/propose-threads";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { isDriver } from "../start";
@@ -212,10 +213,15 @@ export function createDriverTools({
       // relaunch of a launched plan does not need it.
       const { brief: handoff } = args.data;
       if (handoff === undefined && !ours) return failed(NO_HANDOFF);
+      // W12.6: the user's yes came after the card and the tool result named the warnings.
+      const confirmedWarnings = livePlanWarnings({
+        branches: plan.branches,
+        projection: projection(),
+      });
       const outcome = await launch(
         handoff === undefined
-          ? { planId: plan.id, requestId }
-          : { planId: plan.id, requestId, brief: handoffBrief(handoff, plan) },
+          ? { planId: plan.id, requestId, confirmedWarnings }
+          : { planId: plan.id, requestId, brief: handoffBrief(handoff, plan), confirmedWarnings },
       );
       if (outcome.kind !== "ok") return failed(outcome.message);
       if (outcome.plan.state !== "launched") return failed(`Plan ${plan.id} was not launched.`);

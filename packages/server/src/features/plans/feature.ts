@@ -173,8 +173,8 @@ export function createPlansFeature({
         zValidator("json", apiRoutes.launchPlan.body, invalid),
         async (c) => {
           const { id } = c.req.valid("param");
-          const { requestId } = c.req.valid("json");
-          return respond(await service.launch({ planId: id, requestId }));
+          const { requestId, confirmedWarnings } = c.req.valid("json");
+          return respond(await service.launch({ planId: id, requestId, confirmedWarnings }));
         },
       );
 

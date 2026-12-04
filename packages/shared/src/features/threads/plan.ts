@@ -3,7 +3,7 @@ import { ModelTierSchema } from "./model-tier";
 import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { findDependencyCycle } from "./dependencies";
 import { ExtensionIdSchema, SkillNameSchema } from "./picks";
-import { checkNewPlanRules, checkPlanStructure, OwnedPathSchema } from "./plan-structure";
+import { checkPlanStructure, OwnedPathSchema } from "./plan-structure";
 import { TagListInputSchema, TagListSchema } from "./tags";
 import { ThreadModeSchema } from "./thread-fields";
 
@@ -99,9 +99,8 @@ export const PlanBranchSchema = z.strictObject({
   /** Extensions added to the project's enabled set for the node (FR-E8). Absent: `[]`. */
   extensions: z.array(ExtensionIdSchema).optional(),
   /**
-   * Repository path prefixes a Build node changes (thread-structure FR-P2). New and edited plans
-   * must set it on Build nodes and leave it off Discuss nodes (`checkPlanStructure`); plans stored
-   * before the rule have none.
+   * Repository path prefixes a Build node changes (thread-structure FR-P2). Build nodes should set
+   * it and Discuss nodes leave it off; a plan that does not gets a warning (`planWarnings`).
    */
   owns: z.array(OwnedPathSchema).optional(),
   /**
@@ -110,9 +109,8 @@ export const PlanBranchSchema = z.strictObject({
    */
   askUser: z.array(z.string().trim().min(1)).optional(),
   /**
-   * Tree workflow K3: commands the gate runs before a Build node is Done. New and edited plans need
-   * `accept` or `acceptManual` on every Build node (`checkNewPlanRules`); stored and edited plans may
-   * have neither.
+   * Tree workflow K3: commands the gate runs before a Build node is Done. A Build node without
+   * `accept` or `acceptManual` gets a warning (`planWarnings`); its gate then reports `none`.
    */
   accept: AcceptListSchema.optional(),
   /** K3: bars no command can check, judged by a reviewer (or by you, when `needsYou`). */
@@ -222,11 +220,10 @@ function checkBranches(branches: readonly BranchShape[], ctx: z.RefinementCtx): 
 export const PlanBranchesSchema = z.array(PlanBranchSchema).min(1).superRefine(checkBranches);
 
 /**
- * The branches of a new plan (`propose_threads`): stored checks, the structure rules, and an
- * acceptance bar on every Build node (K3).
+ * The branches of a new plan (`propose_threads`): stored checks and the structure errors. Policy
+ * rules (K3 bars, child counts, chains) only warn: `planWarnings`.
  */
-export const NewPlanBranchesSchema =
-  PlanBranchesSchema.superRefine(checkPlanStructure).superRefine(checkNewPlanRules);
+export const NewPlanBranchesSchema = PlanBranchesSchema.superRefine(checkPlanStructure);
 
 /** The branches of an Edit plan request (`PUT /plans/:id`), structure rules included. */
 export const PlanBranchesInputSchema = z

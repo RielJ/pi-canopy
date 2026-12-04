@@ -127,8 +127,9 @@ function branch(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
     mode,
     dependsOn: [],
     tags: [],
-    // Thread-structure FR-P2: build nodes own disjoint paths.
-    ...(mode === "build" ? { owns: [`src/${key}`] } : {}),
+    // Thread-structure FR-P2 and K3: build nodes own disjoint paths and have an acceptance bar,
+    // so the plan has no warnings and Launch needs no confirmation (W12.6).
+    ...(mode === "build" ? { owns: [`src/${key}`], accept: ["pnpm test"] } : {}),
     ...extra,
   };
 }
@@ -409,7 +410,19 @@ describe("POST /plans/:id/launch (W12.2)", () => {
       branch("ui", { parent: { kind: "branch", key: "api" } }),
       branch("docs", { mode: "discuss", parent: { kind: "branch", key: "area" } }),
     ]);
-    const res = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l1" });
+    // W12.6: a Discuss node under a Discuss sub-head breaks a recommendation, so the card lists it
+    // and Launch refuses until the user launches anyway.
+    const listed = await call(booted, "GET", `/threads/${rootId}/plans`);
+    const [card] = ListPlansResponseSchema.parse(listed.json).plans;
+    const warnings = card?.state === "pending" ? (card.warnings ?? []) : [];
+    expect(warnings).toEqual([expect.stringContaining('discuss node "Branch docs"')]);
+    const refused = await call(booted, "POST", "/plans/plan-1/launch", { requestId: "l0" });
+    expect(errorOf(refused)).toEqual({ status: 409, code: "conflict" });
+    expect(booted.threads.plans().get("plan-1")?.state).toBe("pending");
+    const res = await call(booted, "POST", "/plans/plan-1/launch", {
+      requestId: "l1",
+      confirmedWarnings: warnings,
+    });
     expect(res.status).toBe(200);
     const { plan } = PlanResponseSchema.parse(res.json);
     if (plan.state !== "launched") throw new Error(`plan is ${plan.state}`);

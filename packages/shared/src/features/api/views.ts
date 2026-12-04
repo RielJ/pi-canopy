@@ -605,7 +605,15 @@ const PlanViewBase = z.object({
  * - `launched`: each branch with its live status.
  */
 export const PlanViewSchema = z.discriminatedUnion("state", [
-  PlanViewBase.extend({ state: z.literal("pending"), branches: z.array(PlanBranchViewSchema) }),
+  PlanViewBase.extend({
+    state: z.literal("pending"),
+    branches: z.array(PlanBranchViewSchema),
+    /**
+     * W12.6: the recommendations the plan breaks, read when the card is built. The card lists them
+     * and Launch sends them back as `confirmedWarnings`. Absent: the plan keeps them all.
+     */
+    warnings: z.array(z.string()).optional(),
+  }),
   PlanViewBase.extend({ state: z.literal("discarded"), branches: z.array(PlanBranchViewSchema) }),
   PlanViewBase.extend({
     state: z.literal("launched"),

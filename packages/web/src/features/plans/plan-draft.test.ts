@@ -135,20 +135,15 @@ describe("plan draft", () => {
       expect(toInput(discussed)[0]).not.toHaveProperty("owns");
     });
 
-    it("names the field when a build node owns nothing or overlaps a parallel one", () => {
+    it("saves a build node that owns nothing or overlaps a parallel one: those only warn (W12.6)", () => {
       const drafts = draftFromBranches([
         planBranch({ key: "b1", owns: ["web"] }),
         planBranch({ key: "b2", owns: ["web/graph"] }),
         planBranch({ key: "b3", mode: "discuss" }),
       ]);
       drafts[2] = { ...drafts[2]!, mode: "build" };
-      const check = checkDraft(drafts);
-      expect(check.ok).toBe(false);
-      if (check.ok) return;
-      expect(check.errors).toEqual([
-        'Branch 3 owned paths: build node "Branch b3" must list the paths it owns',
-        'Branch 2 owned paths: "Branch b1" and "Branch b2" run in parallel but both own "web" ~ "web/graph"; nest one under the other or split the paths',
-      ]);
+      // The card lists them after Save (`planWarnings`); the draft check names only errors.
+      expect(checkDraft(drafts)).toMatchObject({ ok: true });
     });
   });
 

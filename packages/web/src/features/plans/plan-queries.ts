@@ -28,8 +28,20 @@ export function useLaunchPlan(planId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ["launchPlan", planId],
-    mutationFn: (requestId: string) =>
-      apiRequest("launchPlan", { params: { id: planId }, body: {}, requestId }),
+    // W12.6: `confirmedWarnings` are the warnings the card showed; the server refuses a Launch that
+    // leaves out one it computes now.
+    mutationFn: ({
+      requestId,
+      confirmedWarnings,
+    }: {
+      requestId: string;
+      confirmedWarnings: readonly string[];
+    }) =>
+      apiRequest("launchPlan", {
+        params: { id: planId },
+        body: confirmedWarnings.length === 0 ? {} : { confirmedWarnings: [...confirmedWarnings] },
+        requestId,
+      }),
     // Launch can promote the HEAD to a new root; no sync frame tells the roots list.
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["roots"] }),
     onError: failed("launch the plan"),

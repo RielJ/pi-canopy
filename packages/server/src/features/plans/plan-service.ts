@@ -17,7 +17,11 @@ import { buildChains } from "@pi-canopy/shared/threads/plan-structure";
 import type { FeatureBrief, FeatureLauncher } from "@/features/feature-roots/launch/feature-launch";
 import type { RootPromoter } from "@/features/feature-roots/promote/promote-root";
 import type { BranchService } from "@/features/threads/forks/branches";
-import { threadParentProblem, withParentTitles } from "@/features/threads/forks/propose-threads";
+import {
+  livePlanWarnings,
+  threadParentProblem,
+  withParentTitles,
+} from "@/features/threads/forks/propose-threads";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 import { planBlockers } from "./plan-after";
 import type { PlanStore } from "./plan-store";
@@ -37,9 +41,15 @@ export type PlanService = {
   restore(planId: string): Promise<PlanResult>;
   /**
    * `brief` is the feature brief of a driver's first Launch (FR-I6 step 1); without it the
-   * launcher writes one. Ignored for other plans and later Launches.
+   * launcher writes one. Ignored for other plans and later Launches. `confirmedWarnings` are the
+   * warnings the user launched anyway (W12.6); a pending plan with any other warning is a conflict.
    */
-  launch(input: { planId: string; requestId: string; brief?: FeatureBrief }): Promise<PlanResult>;
+  launch(input: {
+    planId: string;
+    requestId: string;
+    brief?: FeatureBrief;
+    confirmedWarnings?: readonly string[];
+  }): Promise<PlanResult>;
 };
 
 const NOT_FOUND = { kind: "not_found", message: "No such plan" } as const;
@@ -364,15 +374,25 @@ export function createPlanService({
         };
       }),
 
-    launch: ({ planId, requestId, brief }) =>
+    launch: ({ planId, requestId, brief, confirmedWarnings = [] }) =>
       change(planId, async (plan) => {
         switch (plan.state) {
           case "launched":
             return plan.launched.requestId === requestId ? { kind: "ok", plan } : LAUNCHED;
           case "discarded":
             return { kind: "conflict", message: "Restore the plan before launching it" };
-          case "pending":
+          case "pending": {
+            const unconfirmed = livePlanWarnings({ branches: plan.branches, projection }).filter(
+              (warning) => !confirmedWarnings.includes(warning),
+            );
+            if (unconfirmed.length > 0) {
+              return {
+                kind: "conflict",
+                message: `Launch anyway to accept: ${unconfirmed.join("; ")}`,
+              };
+            }
             return launchPending(plan, requestId, brief);
+          }
           default: {
             const exhaustive: never = plan;
             return exhaustive;

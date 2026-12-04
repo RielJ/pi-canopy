@@ -41,8 +41,8 @@ import {
 } from "@pi-canopy/shared/threads/plan";
 import {
   planStructureIssues,
+  planWarnings,
   type StructureThread,
-  threadChildCountIssues,
 } from "@pi-canopy/shared/threads/plan-structure";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
@@ -363,8 +363,9 @@ export function structureThread(
 }
 
 /**
- * The structure rules that read live threads (a `thread` parent's mode and depth), joined into
- * one message naming each bad node; null when they all hold. The rest ran in `proposalBranches`.
+ * The structure errors that read live threads (a `thread` parent's mode and depth), joined into
+ * one message naming each bad node; null when there are none. The rest ran in `proposalBranches`.
+ * Policy rules only warn: `livePlanWarnings`.
  */
 export function threadParentProblem({
   branches,
@@ -374,9 +375,12 @@ export function threadParentProblem({
   readonly projection: StructureLookup;
 }): string | null {
   if (!branches.some((branch) => branch.parent?.kind === "thread")) return null;
-  const issues = planStructureIssues(branches, (threadId) => structureThread(projection, threadId))
-    .filter((issue) => issue.path[1] === "parent" || issue.path.length === 0)
-    .concat(threadChildCountIssues(branches, (threadId) => liveChildren(projection, threadId)));
+  const issues = planStructureIssues(branches, (threadId) =>
+    structureThread(projection, threadId),
+  ).filter(
+    (issue) =>
+      issue.severity === "error" && (issue.path[1] === "parent" || issue.path.length === 0),
+  );
   if (issues.length === 0) return null;
   return issues
     .map((issue) => {
@@ -385,6 +389,23 @@ export function threadParentProblem({
       return node === undefined ? issue.message : `"${node.title}": ${issue.message}`;
     })
     .join("; ");
+}
+
+/**
+ * W12.6: the policy rules `branches` break, read against the live threads its `thread` parents
+ * name. The card lists them and Launch needs each one confirmed. Empty when the plan keeps them.
+ */
+export function livePlanWarnings({
+  branches,
+  projection,
+}: {
+  readonly branches: readonly PlanBranch[];
+  readonly projection: StructureLookup;
+}): string[] {
+  return planWarnings(branches, {
+    thread: (threadId) => structureThread(projection, threadId),
+    children: (threadId) => liveChildren(projection, threadId),
+  });
 }
 
 /**
@@ -497,6 +518,7 @@ export function createProposePlan({
       const refusal = await check?.()?.({ callerId, branches });
       if (refusal !== undefined && refusal !== null) return { ok: false, message: refusal };
       const created = now();
+      const warned = livePlanWarnings({ branches, projection }).length > 0;
       plan = await plans.create({
         id: planId,
         threadId: callerId,
@@ -505,17 +527,23 @@ export function createProposePlan({
         branches,
         ...(after === undefined || after.length === 0 ? {} : { after: [...new Set(after)] }),
         state: "pending",
-        // U7: a spawn the user asked for launches when the spawner's turn ends.
-        ...(spawn && (await inUserTurn?.(callerId)) === true ? { autoLaunch: true as const } : {}),
+        // U7: a spawn the user asked for launches when the spawner's turn ends, unless it breaks a
+        // recommendation: then the card waits for the user to launch anyway or replan (W12.6).
+        ...(spawn && !warned && (await inUserTurn?.(callerId)) === true
+          ? { autoLaunch: true as const }
+          : {}),
         createdAt: created,
         updatedAt: created,
       });
     }
+    const warnings =
+      plan.state === "pending" ? livePlanWarnings({ branches: plan.branches, projection }) : [];
     return {
       ok: true,
       result: {
         planId: plan.id,
         branches: plan.branches.map(({ key, title }) => ({ key, title })),
+        ...(warnings.length === 0 ? {} : { warnings }),
       },
     };
   };
@@ -555,11 +583,13 @@ export function createProposeThreadsTool(
       "Propose child threads as a plan card the user reviews. Nothing is created until the " +
       "plan is launched. Use it to split work into parallel or dependent parts, then end your " +
       "turn. Inside a feature tree, new nodes go under you; for work in another area, set " +
-      "parent to that area's sub-head. A node has at most 4 children. We recommend at most " +
-      `${RECOMMENDED_PLAN_BRANCHES} nodes in one plan; a bigger plan is allowed, so keep one ` +
-      "tree's nodes in one call rather than splitting them across plans. When the user asked for " +
-      "the split in this turn, the nodes launch when your turn ends; otherwise the card waits " +
-      "for the user.",
+      "parent to that area's sub-head. We recommend at most 4 children per node and at most " +
+      `${RECOMMENDED_PLAN_BRANCHES} nodes in one plan; keep one tree's nodes in one call rather ` +
+      "than splitting them across plans. A plan that breaks a recommendation is still written: " +
+      "the result lists its warnings and the card waits for the user to launch anyway or replan. " +
+      "Only a plan that cannot run as written (a cycle, an unknown key or parent) is refused. " +
+      "When the user asked for the split in this turn and the plan has no warnings, the nodes " +
+      "launch when your turn ends; otherwise the card waits for the user.",
     parameters: parameters(),
     // A rerun finds the plan it already wrote by `api.taskId`.
     replay: "safe",
@@ -579,7 +609,7 @@ export function createProposeThreadsTool(
         return { output: [{ type: "text", text: outcome.message }], isError: true };
       }
       const note = unsetTierNote(args.data.threads, roleModels());
-      const text = proposeThreadsResultText(outcome.result.planId);
+      const text = proposeThreadsResultText(outcome.result.planId, outcome.result.warnings);
       return {
         output: [{ type: "text", text: note === undefined ? text : `${text}\n${note}` }],
         details: outcome.result,

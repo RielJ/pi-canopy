@@ -912,7 +912,14 @@ export type UpdatePlanRequest = z.infer<typeof UpdatePlanRequestSchema>;
  * the same plan. A different `requestId` after Launch gets 409 `plan_launched`. 409 `conflict`
  * while discarded, or when a thread dependency is no longer live.
  */
-export const LaunchPlanRequestSchema = z.object({ requestId: RequestIdSchema });
+export const LaunchPlanRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  /**
+   * W12.6: the card's warnings the user launched anyway. 409 `conflict` while the plan has one
+   * not listed here, as when it changed after the card was read.
+   */
+  confirmedWarnings: z.array(z.string()).optional(),
+});
 export type LaunchPlanRequest = z.infer<typeof LaunchPlanRequestSchema>;
 
 /** POST /plans/:id/discard: pending → discarded. A no-op when discarded. 409 `plan_launched`. */

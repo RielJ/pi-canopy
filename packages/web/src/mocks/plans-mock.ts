@@ -142,6 +142,17 @@ export function plansHandlers({
       if (plan.state === "launched") {
         return launches.get(plan.id) === body.requestId ? { plan } : planLaunched();
       }
+      // W12.6: like the server, a plan with warnings launches only when the user confirmed them.
+      const unconfirmed = (plan.warnings ?? []).filter(
+        (warning) => !(body.confirmedWarnings ?? []).includes(warning),
+      );
+      if (unconfirmed.length > 0) {
+        return mockError({
+          status: 409,
+          code: "conflict",
+          message: `Launch anyway to accept: ${unconfirmed.join("; ")}`,
+        });
+      }
       launches.set(plan.id, body.requestId);
       const launched = launchPlan(plan);
       afterLaunch?.(launched);

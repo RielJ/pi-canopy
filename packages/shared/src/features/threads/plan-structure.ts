@@ -113,8 +113,19 @@ type ParentStanding = {
   readonly waits?: boolean;
 };
 
+/**
+ * Whether a broken rule stops the plan. An `error` plan cannot launch as written, so the model
+ * gets it back. A `warning` breaks a policy the tree still builds without: the plan is written,
+ * and its card asks the user to launch anyway or replan (`planWarnings`).
+ */
+export type IssueSeverity = "error" | "warning";
+
 /** One broken rule. `path` starts at the branch index, as zod issue paths do. */
-export type StructureIssue = { readonly path: (string | number)[]; readonly message: string };
+export type StructureIssue = {
+  readonly path: (string | number)[];
+  readonly message: string;
+  readonly severity: IssueSeverity;
+};
 
 /**
  * Every structure rule a plan breaks, all at once (§7), so one revision can fix them all.
@@ -134,12 +145,14 @@ export function planStructureIssues(
     // ---- FR-P2: owns on Build nodes only ----
     if (branch.mode === "build" && (branch.owns === undefined || branch.owns.length === 0)) {
       issues.push({
+        severity: "warning",
         path: [i, "owns"],
         message: `build node ${name(branch.key)} must list the paths it owns`,
       });
     }
     if (branch.mode === "discuss" && branch.owns !== undefined && branch.owns.length > 0) {
       issues.push({
+        severity: "warning",
         path: [i, "owns"],
         message: `discuss node ${name(branch.key)} owns no paths; only build nodes change code`,
       });
@@ -162,8 +175,10 @@ export function planStructureIssues(
     };
     standings.set(branch.key, standing);
     if (above.waits) {
-      // Launch starts a discuss node's children at once, before the build it waits for is Done.
+      // Launch starts a discuss node's children at once, before the build it waits for is Done:
+      // the plan cannot run as written, so this one is an error.
       issues.push({
+        severity: "error",
         path: [i, "parent"],
         message: `${name(branch.key)} sits under ${above.label}, which waits for a build node; it proposes its own children once it starts`,
       });
@@ -171,12 +186,14 @@ export function planStructureIssues(
       // FR-P1: a discuss node under a build node waits for it, at any depth: no sub-head rule.
     } else if (branch.mode === "discuss" && standing.depth > MAX_DISCUSS_DEPTH) {
       issues.push({
+        severity: "warning",
         path: [i, "parent"],
         message: `discuss node ${name(branch.key)} sits under ${above.label}; discuss sub-heads sit directly under the HEAD`,
       });
     }
     if (standing.buildChain > MAX_BUILD_CHAIN) {
       issues.push({
+        severity: "warning",
         path: [i, "parent"],
         message: `${name(branch.key)} is build node ${standing.buildChain} in a row under ${above.label}; a chain of build nodes is at most ${MAX_BUILD_CHAIN} long, so merge serial steps into one node`,
       });
@@ -186,6 +203,7 @@ export function planStructureIssues(
   // ---- FR-S1: group many Build nodes under sub-heads ----
   if (buildUnderHead > MAX_BUILD_NODES_UNDER_HEAD) {
     issues.push({
+      severity: "warning",
       path: [],
       message: `${buildUnderHead} build nodes sit directly under the HEAD; group them under discuss sub-heads (at most ${MAX_BUILD_NODES_UNDER_HEAD} under the HEAD)`,
     });
@@ -205,6 +223,7 @@ export function planStructureIssues(
       const shared = overlaps(a.branch.owns ?? [], b.branch.owns ?? []);
       if (shared.length === 0) continue;
       issues.push({
+        severity: "warning",
         path: [b.i, "owns"],
         message: `${name(a.branch.key)} and ${name(b.branch.key)} run in parallel but both own ${shared.join(", ")}; nest one under the other or split the paths`,
       });
@@ -225,6 +244,7 @@ function acceptIssues(branch: StructureBranch, i: number, title: string): Struct
     if (branch.review === undefined) return [];
     return [
       {
+        severity: "warning",
         path: [i, "review"],
         message: `build node ${title} has review; its gate is accept, and review is for discuss nodes`,
       },
@@ -234,6 +254,7 @@ function acceptIssues(branch: StructureBranch, i: number, title: string): Struct
   if (hasAcceptBar(branch))
     return [
       {
+        severity: "warning",
         path: [i, hasAccept ? "accept" : "acceptManual"],
         message: `discuss node ${title} has an acceptance bar; only build nodes are gated (use review)`,
       },
@@ -255,11 +276,13 @@ export function childCountIssues(branches: readonly StructureBranch[]): Structur
     const count = children.get(branch.key) ?? 0;
     if (count > MAX_CHILDREN)
       issues.push({
+        severity: "warning",
         path: [i],
         message: `${name(branch.key)} has ${count} children; split it so each node has at most ${MAX_CHILDREN}`,
       });
     if (branch.mode === "discuss" && count > 0 && count < MIN_SUB_HEAD_CHILDREN)
       issues.push({
+        severity: "warning",
         path: [i],
         message: `discuss node ${name(branch.key)} groups 1 node; put that node under the HEAD instead`,
       });
@@ -287,8 +310,9 @@ export function threadChildCountIssues(
     const total = existing(threadId) + count;
     if (total <= MAX_CHILDREN) continue;
     issues.push({
+      severity: "warning",
       path: [first, "parent"],
-      message: `its parent would have ${total} children; a node has at most ${MAX_CHILDREN}, so put the work under a sub-head or another node`,
+      message: `"${branches[first]?.title ?? branches[first]?.key ?? threadId}" gives its parent ${total} children; a node has at most ${MAX_CHILDREN}, so put the work under a sub-head or another node`,
     });
   }
   return issues;
@@ -450,26 +474,30 @@ function runOrder(branches: readonly StructureBranch[]): (a: string, b: string) 
   return (a, b) => from(a).has(b) || from(b).has(a);
 }
 
-/** Adds every structure issue to a zod refinement (the shared plan schemas). */
+/**
+ * Adds every structure error to a zod refinement (the shared plan schemas). Warnings never reject
+ * a plan: `planWarnings` lists them for the card.
+ */
 export function checkPlanStructure(
   branches: readonly StructureBranch[],
   ctx: z.RefinementCtx,
 ): void {
   for (const issue of planStructureIssues(branches)) {
+    if (issue.severity !== "error") continue;
     ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
   }
 }
 
 /**
- * K3: every Build node in a plan the model proposes carries `accept` or `acceptManual`. Edit plan
- * has no control for the bar, so an edit keeps whatever the node had, and the gate reports `none`
- * for a node without one (K4).
+ * K3: every Build node carries `accept` or `acceptManual`. Edit plan has no control for the bar,
+ * so an edit keeps whatever the node had, and the gate reports `none` for a node without one (K4).
  */
 export function missingAcceptBarIssues(branches: readonly StructureBranch[]): StructureIssue[] {
   const issues: StructureIssue[] = [];
   branches.forEach((branch, i) => {
     if (branch.mode !== "build" || hasAcceptBar(branch)) return;
     issues.push({
+      severity: "warning",
       path: [i, "accept"],
       message: `build node "${branch.title ?? branch.key}" needs accept commands (or acceptManual for a bar no command can check)`,
     });
@@ -477,16 +505,28 @@ export function missingAcceptBarIssues(branches: readonly StructureBranch[]): St
   return issues;
 }
 
+/** What `planWarnings` reads about the live threads a plan's `thread` parents name. */
+export type LiveParents = {
+  /** A `thread` parent's mode, depth and Build chain. */
+  readonly thread?: (threadId: string) => StructureThread | undefined;
+  /** How many live children a thread has now. */
+  readonly children?: (threadId: string) => number;
+};
+
 /**
- * The K3 rules only a plan the model proposes must meet. Edited and stored plans skip them: a plan
- * from before K3 has no bar, and deleting one node from a two-node area in Edit plan must still
- * save.
+ * The policy rules a plan breaks, each once: children per node, Build nodes under the HEAD, chain
+ * length, sub-head depth and size, owned paths, and acceptance bars. None of them stops a plan.
+ * The card lists them, and Launch needs the user to confirm each one (spec W12.6).
  */
-export function checkNewPlanRules(
+export function planWarnings(
   branches: readonly StructureBranch[],
-  ctx: z.RefinementCtx,
-): void {
-  for (const issue of [...missingAcceptBarIssues(branches), ...childCountIssues(branches)]) {
-    ctx.addIssue({ code: "custom", message: issue.message, path: issue.path });
-  }
+  live: LiveParents = {},
+): string[] {
+  const issues = [
+    ...planStructureIssues(branches, live.thread),
+    ...childCountIssues(branches),
+    ...missingAcceptBarIssues(branches),
+    ...(live.children === undefined ? [] : threadChildCountIssues(branches, live.children)),
+  ];
+  return [...new Set(issues.filter((issue) => issue.severity === "warning").map((i) => i.message))];
 }

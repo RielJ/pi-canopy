@@ -18,7 +18,7 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { launchLabel } from "./launch-button";
-import { dependencyThreads, PlanCardWithActions } from "./plan-actions";
+import { dependencyThreads, PlanCardWithActions, replanMessage } from "./plan-actions";
 
 vi.mock("sonner", () => ({
   toast: { error: vi.fn<(message: string) => void>(), info: vi.fn<(message: string) => void>() },
@@ -60,6 +60,7 @@ describe("launchLabel", () => {
   it("uses the right plural", () => {
     expect(launchLabel(1)).toBe("Launch 1 branch");
     expect(launchLabel(2)).toBe("Launch 2 branches");
+    expect(launchLabel(2, true)).toBe("Launch anyway");
   });
 });
 
@@ -112,6 +113,58 @@ describe("PlanCardWithActions", () => {
 
     await waitFor(() => expect(afterPlanLaunch).toHaveBeenCalledTimes(1));
     expect(afterPlanLaunch.mock.calls[0]?.[0].state).toBe("launched");
+  });
+
+  describe("a plan that breaks a recommendation (W12.6)", () => {
+    const warnings = [
+      '"Branch a" needs accept commands or acceptManual: true',
+      "HEAD would have 6 build nodes directly under it; at most 5, so group them under a sub-head",
+    ];
+    const warned = (): PlanView => {
+      const plan = pendingPlan();
+      if (plan.state !== "pending") throw new Error("pendingPlan() is not pending");
+      return { ...plan, warnings };
+    };
+
+    it("lists the warnings and launches anyway with them confirmed", async () => {
+      const mock = setup(warned());
+      await renderCard(<PlanCardWithActions plan={warned()} />);
+      const section = screen.getByRole("region", { name: "Plan warnings" });
+      expect(within(section).getByText("This plan breaks 2 recommendations")).toBeVisible();
+      expect(
+        within(section)
+          .getAllByRole("listitem")
+          .map((li) => li.textContent),
+      ).toEqual(warnings);
+      expect(screen.queryByRole("button", { name: "Launch 3 branches" })).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Launch anyway" }));
+
+      // The mock refuses a Launch that leaves out a warning, as the server does.
+      await waitFor(() => expect(current(mock)?.state).toBe("launched"));
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("Replan sends the warnings back to the thread and leaves the plan unlaunched", async () => {
+      const mock = setup(warned());
+      await renderCard(<PlanCardWithActions plan={warned()} />);
+
+      await userEvent.click(screen.getByRole("button", { name: "Replan" }));
+
+      await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+      expect(mock.state.sentMessages[0]).toMatchObject({
+        threadId: "thread-1",
+        text: replanMessage(warnings),
+      });
+      expect(current(mock)?.state).toBe("pending");
+    });
+
+    it("shows no warnings and no Replan for a plan without warnings", async () => {
+      setup(pendingPlan());
+      await renderCard(<PlanCardWithActions plan={pendingPlan()} />);
+      expect(screen.queryByRole("region", { name: "Plan warnings" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Replan" })).toBeNull();
+    });
   });
 
   it("discards a pending plan", async () => {

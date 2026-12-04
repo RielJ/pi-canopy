@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,6 +108,9 @@ function node(key: string, extra: Partial<PlanBranch> = {}): PlanBranch {
     mode: "build",
     dependsOn: [],
     tags: [],
+    // A plan with no warnings launches without a confirmation (W12.6).
+    owns: [`src/${key}`],
+    accept: ["pnpm test"],
     ...extra,
   };
 }
@@ -358,7 +362,13 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       accept: ["pnpm test"],
     });
 
-    async function propose(callerId: string, inTurn: boolean, title: string, n: number) {
+    async function propose(
+      callerId: string,
+      inTurn: boolean,
+      title: string,
+      n: number,
+      thread: ProposedThread = child(title),
+    ) {
       const asked: string[] = [];
       const proposed = await createProposePlan({
         projection: s.threads.projection(),
@@ -367,9 +377,13 @@ describe("feature launch (FR-I6, FR-I7)", () => {
           asked.push(threadId);
           return inTurn;
         },
-      })({ callerId, taskId: `t${n}`, toolCallId: `call-${n}`, threads: [child(title)] });
+      })({ callerId, taskId: `t${n}`, toolCallId: `call-${n}`, threads: [thread] });
       if (!proposed.ok) throw new Error(proposed.message);
-      return { plan: s.threads.plans().get(proposed.result.planId), asked };
+      return {
+        plan: s.threads.plans().get(proposed.result.planId),
+        asked,
+        result: proposed.result,
+      };
     }
 
     const asked = await propose(spawner, true, "a", 1);
@@ -378,6 +392,11 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     expect((await propose(spawner, false, "b", 2)).plan?.autoLaunch).toBeUndefined();
     // The driver's own plans are not spawns: they wait on the card even mid-turn.
     expect((await propose(s.driverId, true, "c", 3)).plan?.autoLaunch).toBeUndefined();
+    // W12.6: a spawn that breaks a recommendation waits on its card for the user, even mid-turn.
+    const { accept: _bar, ...noBar } = child("d");
+    const warned = await propose(spawner, true, "d", 4, noBar);
+    expect(warned.plan?.autoLaunch).toBeUndefined();
+    expect(warned.result.warnings).toEqual([expect.stringContaining('"d" needs accept commands')]);
   }, 30_000);
 
   it("a launch retried after a crash creates nothing new", async () => {

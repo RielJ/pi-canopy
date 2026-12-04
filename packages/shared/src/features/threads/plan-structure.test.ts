@@ -9,6 +9,7 @@ import {
   buildChains,
   planChains,
   planStructureIssues,
+  planWarnings,
   type StructureBranch,
 } from "./plan-structure";
 
@@ -261,7 +262,7 @@ describe("acceptance bar (tree workflow K3)", () => {
     expect(bare({ accept: ["pnpm test"] })).toEqual([]);
   });
 
-  it("lets an edited plan keep a build node with no bar (Edit plan has no control for it)", () => {
+  it("saves a build node with no bar and warns about it (W12.6)", () => {
     const node = {
       key: "a",
       title: "A",
@@ -272,9 +273,10 @@ describe("acceptance bar (tree workflow K3)", () => {
       owns: ["a"],
     };
     expect(PlanBranchesInputSchema.safeParse([node]).success).toBe(true);
-    expect(NewPlanBranchesSchema.safeParse([node]).success).toBe(false);
-    expect(NewPlanBranchesSchema.safeParse([{ ...node, accept: ["pnpm test"] }]).success).toBe(
-      true,
+    const parsed = NewPlanBranchesSchema.parse([node]);
+    expect(planWarnings(parsed)).toEqual([expect.stringContaining('"A" needs accept commands')]);
+    expect(planWarnings(NewPlanBranchesSchema.parse([{ ...node, accept: ["pnpm test"] }]))).toEqual(
+      [],
     );
   });
 
@@ -305,7 +307,7 @@ describe("acceptance bar (tree workflow K3)", () => {
     ]);
   });
 
-  it("lets an edited plan keep a one-node sub-head (deleting a node must still save)", () => {
+  it("saves a one-node sub-head and warns about it (W12.6)", () => {
     const plan = [
       { key: "s", title: "S", brief: "B", tags: [], mode: "discuss", dependsOn: [] },
       {
@@ -321,7 +323,8 @@ describe("acceptance bar (tree workflow K3)", () => {
       },
     ];
     expect(PlanBranchesInputSchema.safeParse(plan).success).toBe(true);
-    expect(NewPlanBranchesSchema.safeParse(plan).success).toBe(false);
+    const parsed = NewPlanBranchesSchema.parse(plan);
+    expect(planWarnings(parsed)).toEqual([expect.stringContaining('"S" groups 1 node')]);
   });
 
   it("finds strict linear chains for U6", () => {
@@ -384,13 +387,41 @@ describe("plan schemas", () => {
     tags: [],
   };
 
-  it("loads a stored plan from before the rules, and rejects it as a new plan", () => {
+  it("accepts a plan that breaks only policy rules, and lists each as a warning (W12.6)", () => {
     const old = [{ ...base, key: "b0", mode: "build", dependsOn: [] }];
     expect(PlanBranchesSchema.safeParse(old).success).toBe(true);
-    expect(NewPlanBranchesSchema.safeParse(old).success).toBe(false);
+    const parsed = NewPlanBranchesSchema.parse(old);
+    expect(planWarnings(parsed)).toEqual([
+      expect.stringContaining("must list the paths it owns"),
+      expect.stringContaining('"T" needs accept commands'),
+    ]);
   });
 
-  it("reports every broken rule at once on an edited plan", () => {
+  it("accepts 6 build nodes under the HEAD and warns about the sub-head count (W12.6)", () => {
+    const flat = Array.from({ length: 6 }, (_, i) => ({
+      ...base,
+      key: `b${i}`,
+      mode: "build",
+      dependsOn: [],
+      owns: [`p${i}`],
+      accept: ["pnpm test"],
+    }));
+    const parsed = NewPlanBranchesSchema.parse(flat);
+    expect(planWarnings(parsed)).toEqual([expect.stringContaining("6 build nodes sit directly")]);
+  });
+
+  it("warns once per broken rule, including a live parent's child count (W12.6)", () => {
+    const plan = [build("a", ["a"]), build("b", ["b"])].map((branch) => ({
+      ...branch,
+      parent: { kind: "thread" as const, threadId: "t1" },
+    }));
+    expect(planWarnings(plan)).toEqual([]);
+    expect(planWarnings(plan, { children: () => 3 })).toEqual([
+      expect.stringContaining('"a" gives its parent 5 children'),
+    ]);
+  });
+
+  it("rejects only structure errors on an edited plan, and warns about the rest", () => {
     const edited = [
       { ...base, key: "b0", mode: "build", dependsOn: [], owns: ["a"], accept: ["pnpm test"] },
       { ...base, key: "b1", mode: "build", dependsOn: [], owns: ["a"], accept: ["pnpm test"] },
@@ -414,10 +445,11 @@ describe("plan schemas", () => {
     ];
     const result = PlanBranchesInputSchema.safeParse(edited);
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path)).toEqual([
-      [2, "owns"],
-      [3, "parent"],
-      [1, "owns"],
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([[3, "parent"]]);
+    const warned = PlanBranchesInputSchema.parse(edited.slice(0, 3));
+    expect(planWarnings(warned)).toEqual([
+      'discuss node "T" owns no paths; only build nodes change code',
+      expect.stringMatching(/run in parallel but both own "a"/),
     ]);
   });
 });

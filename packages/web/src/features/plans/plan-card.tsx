@@ -8,7 +8,7 @@ import type {
 } from "@pi-canopy/shared/api/views";
 import { planBranchParent, type PlanParent } from "@pi-canopy/shared/threads/plan";
 import { Link } from "@tanstack/react-router";
-import { ListTreeIcon } from "lucide-react";
+import { ListTreeIcon, TriangleAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { BranchBrief } from "./branch-brief";
 import { planSizeNote } from "./plan-draft";
@@ -259,6 +259,35 @@ function LaunchedBranch({ branch }: { branch: LaunchedPlanBranchView }) {
   );
 }
 
+/**
+ * W12.6: the recommendations a pending plan breaks. Nothing blocks: the user launches anyway or
+ * sends them back with Replan. Renders nothing for a plan with none.
+ */
+export function PlanWarnings({ warnings }: { warnings: readonly string[] }) {
+  if (warnings.length === 0) return null;
+  return (
+    <section
+      aria-label="Plan warnings"
+      className="flex flex-col gap-1.5 rounded-md border border-status-attention/40 bg-status-attention/5 p-3 text-xs"
+    >
+      <p className="flex items-center gap-1.5 font-medium">
+        <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-status-attention" />
+        {warnings.length === 1
+          ? "This plan breaks a recommendation"
+          : `This plan breaks ${warnings.length} recommendations`}
+      </p>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-muted-foreground text-pretty">
+        {warnings.map((warning) => (
+          <li key={warning}>{warning}</li>
+        ))}
+      </ul>
+      <p className="text-muted-foreground text-pretty">
+        Launch anyway, or Replan to send these back to the agent for a new plan.
+      </p>
+    </section>
+  );
+}
+
 /** Says a plan is bigger than we recommend; renders nothing for a plan within the size. */
 export function PlanSizeNote({ count }: { count: number }) {
   const note = planSizeNote(count);
@@ -295,6 +324,7 @@ export function PlanCard({
           {editor ?? (
             <>
               <BranchList branches={plan.branches} threads={threads} />
+              <PlanWarnings warnings={plan.warnings ?? []} />
               <PlanSizeNote count={plan.branches.length} />
               {actions}
             </>

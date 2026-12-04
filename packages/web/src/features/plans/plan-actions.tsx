@@ -1,20 +1,52 @@
 import { Button } from "@/components/ui/button";
+import { useSendMessage } from "@/features/chat/composer/queries";
 import { useThreads } from "@/features/chat-list/queries";
 import { useGraphState, useGraphSubscription } from "@/features/sync/sync-provider";
 import type { GraphNode, PendingPlanView, PlanView } from "@pi-canopy/shared/api/views";
 import { useParams } from "@tanstack/react-router";
-import { PencilIcon, Undo2Icon } from "lucide-react";
+import { PencilIcon, RefreshCcwIcon, Undo2Icon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { LaunchButton } from "./launch-button";
+import { LaunchButton, planWarningsOf } from "./launch-button";
 import { type NamedThread, PlanCard } from "./plan-card";
 import { type DependencyThread, PlanEditor } from "./plan-editor";
 import { useDiscardPlan, useRestorePlan } from "./plan-queries";
 
+/** The message Replan sends: the warnings, and the ask for a plan that follows them. */
+export function replanMessage(warnings: readonly string[]): string {
+  return [
+    "Replan: this plan breaks these recommendations.",
+    ...warnings.map((warning) => `- ${warning}`),
+    "Propose a new plan that follows them. If one has to break, say why in your reply.",
+  ].join("\n");
+}
+
+/**
+ * W12.6: sends the warnings back to the thread that proposed the plan. A follow-up message
+ * discards the open plan (`follow-up.ts`), so the agent's next `propose_threads` replaces it.
+ */
+function ReplanButton({ plan, warnings }: { plan: PlanView; warnings: readonly string[] }) {
+  const [requestId] = useState(() => crypto.randomUUID());
+  const send = useSendMessage(plan.threadId);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      disabled={send.isPending}
+      onClick={() => send.mutate({ text: replanMessage(warnings), images: [], requestId })}
+    >
+      <RefreshCcwIcon data-icon="inline-start" />
+      Replan
+    </Button>
+  );
+}
+
 function PendingActions({ plan, onEdit }: { plan: PlanView; onEdit: () => void }) {
   const discard = useDiscardPlan(plan.id);
+  const warnings = planWarningsOf(plan);
   return (
     <div className="flex flex-wrap items-center gap-2 border-t pt-3">
       <LaunchButton plan={plan} />
+      {warnings.length > 0 && <ReplanButton plan={plan} warnings={warnings} />}
       <Button type="button" variant="outline" onClick={onEdit}>
         <PencilIcon data-icon="inline-start" />
         Edit plan

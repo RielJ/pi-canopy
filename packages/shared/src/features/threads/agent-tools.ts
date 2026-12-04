@@ -62,8 +62,14 @@ export const PROPOSE_THREADS_RESULT_TEXT =
  * The full tool-result text for the plan `planId`. A model reads the text, not `details`, and
  * `launch_plan` needs the planId.
  */
-export function proposeThreadsResultText(planId: string): string {
-  return `${PROPOSE_THREADS_RESULT_TEXT}\nplanId: ${planId}`;
+export function proposeThreadsResultText(planId: string, warnings: readonly string[] = []): string {
+  const text = `${PROPOSE_THREADS_RESULT_TEXT}\nplanId: ${planId}`;
+  if (warnings.length === 0) return text;
+  return (
+    `${text}\nThe plan breaks these recommendations, so its card asks the user to launch ` +
+    `anyway or replan:\n${warnings.map((warning) => `- ${warning}`).join("\n")}\n` +
+    "Tell the user why, or propose a new plan that keeps them."
+  );
 }
 
 /**
@@ -305,6 +311,8 @@ export type ProposeThreadsResult = z.infer<typeof ProposeThreadsResultSchema>;
 export const ProposePlanResultSchema = z.object({
   planId: z.string().min(1),
   branches: z.array(z.object({ key: PlanBranchKeySchema, title: z.string() })).min(1),
+  /** W12.6: the policy rules the plan breaks. Its card asks the user to launch anyway or replan. */
+  warnings: z.array(z.string()).optional(),
 });
 export type ProposePlanResult = z.infer<typeof ProposePlanResultSchema>;
 
