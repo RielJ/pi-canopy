@@ -37,6 +37,7 @@ async function worktrees(...names: string[]): Promise<void> {
 async function fakePiCheck(input: {
   readonly status: Record<string, unknown>;
   readonly output?: string;
+  readonly resolveSafe?: boolean;
 }): Promise<{ readonly bin: string; readonly calls: string }> {
   const bin = join(dir, `fake-pi-check-${crypto.randomUUID()}`);
   const calls = `${bin}.calls`;
@@ -45,6 +46,10 @@ async function fakePiCheck(input: {
     `#!/usr/bin/env node
 const fs = require("node:fs");
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.argv[2] === "resolve") {
+  process.stdout.write(JSON.stringify({ classification: { safe: ${JSON.stringify(input.resolveSafe ?? false)} } }));
+  process.exit(0);
+}
 process.stdout.write(${JSON.stringify(input.output ?? "")});
 process.stderr.write("pi-check: " + ${JSON.stringify(JSON.stringify(input.status))} + "\\n");
 process.exit(${JSON.stringify(input.status.exitCode ?? 0)});
@@ -152,6 +157,28 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
       job("a", "console.error('Error: ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH'); process.exit(1)"),
     );
     expect((await refusal).outcome).toBe("env");
+  });
+
+  it("uses pi-check resolve to classify package scripts and just recipes", async () => {
+    await worktrees("a");
+    const unsafe = await fakePiCheck({
+      status: { v: 1, outcome: "pass", exitCode: 0 },
+      resolveSafe: false,
+    });
+    const safe = await fakePiCheck({
+      status: { v: 1, outcome: "pass", exitCode: 0 },
+      resolveSafe: true,
+    });
+    const input = { argv: ["just", "e2e"] as const, cwd: join(dir, "a") };
+    await expect(
+      createCheckQueue({ logDir: join(dir, "logs"), piCheckBin: unsafe.bin }).isHeavy(input),
+    ).resolves.toBe(true);
+    await expect(
+      createCheckQueue({ logDir: join(dir, "logs"), piCheckBin: safe.bin }).isHeavy(input),
+    ).resolves.toBe(false);
+    expect(await readFile(unsafe.calls, "utf8")).toContain(
+      '["resolve","--json","--","just","e2e"]',
+    );
   });
 
   it("routes configured jobs through pi-check and returns reuse attribution", async () => {

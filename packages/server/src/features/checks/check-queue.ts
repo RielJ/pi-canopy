@@ -12,6 +12,7 @@
  * - Commands run with no shell (`stream`, which kills the process group on timeout). The full
  *   output goes to a log file; the result keeps the first 40 lines.
  */
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -116,6 +117,9 @@ const PiCheckStatusSchema = z.object({
 
 type PiCheckStatus = z.infer<typeof PiCheckStatusSchema>;
 
+const PiCheckResolveSchema = z.object({
+  classification: z.object({ safe: z.boolean() }),
+});
 /** Output that means the environment, not the code, is broken. */
 const ENV_OUTPUT =
   /Cannot find module|ERR_MODULE_NOT_FOUND|command not found|ERR_PNPM_NO_OFFLINE_TARBALL|ERR_PNPM_OUTDATED_LOCKFILE|ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH/;
@@ -164,6 +168,34 @@ function piCheckArgv(input: {
   ];
 }
 
+async function resolveHeavy(input: {
+  readonly bin: string;
+  readonly argv: readonly [string, ...string[]];
+  readonly cwd: string;
+}): Promise<boolean> {
+  const stdout = await new Promise<string>((resolve, reject) => {
+    execFile(
+      input.bin,
+      ["resolve", "--json", "--", ...input.argv],
+      { cwd: input.cwd, encoding: "utf8", timeout: 10_000 },
+      (error, output) => {
+        if (error !== null) reject(error);
+        else resolve(output);
+      },
+    );
+  });
+  const decoded = (() => {
+    try {
+      return JSON.parse(stdout);
+    } catch {
+      return undefined;
+    }
+  })();
+  const parsed = PiCheckResolveSchema.safeParse(decoded);
+  if (!parsed.success) throw new Error("pi-check resolve returned invalid JSON");
+  return !parsed.data.classification.safe;
+}
+
 /** Classify a finished command. Exported for the gate, which classifies install failures too. */
 export function classifyCheck(input: {
   readonly exitCode: number | null;
@@ -177,6 +209,10 @@ export function classifyCheck(input: {
 
 export type CheckQueue = {
   run(job: CheckJob): Promise<CheckResult>;
+  isHeavy(input: {
+    readonly argv: readonly [string, ...string[]];
+    readonly cwd: string;
+  }): Promise<boolean>;
   /** Jobs waiting for a slot (not counting jobs waiting on a worktree lock). */
   readonly pending: number;
   /** Jobs holding a slot, including ones waiting on load. */
@@ -292,6 +328,10 @@ export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
 
   return {
     run,
+    isHeavy: (input) =>
+      piCheckBin === undefined
+        ? Promise.resolve(false)
+        : resolveHeavy({ bin: piCheckBin, ...input }).catch(() => true),
     get pending() {
       return queue.size;
     },

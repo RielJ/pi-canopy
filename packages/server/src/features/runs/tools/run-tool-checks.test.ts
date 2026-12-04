@@ -12,6 +12,8 @@ const allowlist: RunAllowlist = {
   commands: [
     { name: "test", argv: ["vitest", "run"], extraArgs: "append" },
     { name: "echo", argv: ["node", "-e", "console.log('quick')"], extraArgs: "none" },
+    { name: "pnpm-e2e", argv: ["pnpm", "test:e2e"], extraArgs: "none" },
+    { name: "just-e2e", argv: ["just", "e2e"], extraArgs: "none" },
   ],
 };
 
@@ -25,6 +27,7 @@ const jobs: CheckJob[] = [];
 const queue: CheckQueue = {
   pending: 0,
   running: 0,
+  isHeavy: async ({ argv }) => argv.join(" ").endsWith("e2e"),
   run: async (job) => {
     jobs.push(job);
     return {
@@ -77,6 +80,16 @@ describe("run with a check queue (tree-roles FR-S3)", () => {
     expect(resultText(result)).toBe(
       "fail: vitest run src/a.test.ts (exit 1, 1.2 s)\n1 failed\nFull log: /logs/check.log",
     );
+  });
+
+  it.each([
+    ["pnpm-e2e", ["pnpm", "test:e2e"]],
+    ["just-e2e", ["just", "e2e"]],
+  ])("uses pi-check classification for %s", async (_command, argv) => {
+    const before = jobs.length;
+    await tools.call("run", { argv });
+    expect(jobs).toHaveLength(before + 1);
+    expect(jobs.at(-1)?.argv).toEqual(argv);
   });
 
   it("runs a light command at once, outside the queue", async () => {

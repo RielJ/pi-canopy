@@ -313,11 +313,12 @@ export function createRunTool(input: {
       const escaped = await checkRealPaths(worktree.path, decision.pathArgs);
       if (escaped !== undefined) return fail(escaped);
       const [program, ...rest] = resolved.exec;
-      if (
+      const heavy =
         input.checks !== undefined &&
         program !== undefined &&
-        findHeavyCommand(resolved.exec.join(" ")) !== undefined
-      ) {
+        (findHeavyCommand(resolved.exec.join(" ")) !== undefined ||
+          (await input.checks.isHeavy({ argv: [program, ...rest], cwd: worktree.path })));
+      if (heavy && input.checks !== undefined && program !== undefined) {
         const checked = await input.checks.run({
           argv: [program, ...rest],
           cwd: worktree.path,
