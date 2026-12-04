@@ -4,8 +4,8 @@
  *
  * - `pi-check` is the only scheduler. Canopy passes priority and attribution through; it does not
  *   keep a second capacity queue or lock table.
- * - When `PI_CHECK_BIN` is configured, jobs run through the shared `pi-check` ledger and lock
- *   pipeline. Without it, jobs run directly for development and tests.
+ * - Jobs auto-detect the shared `pi-check` ledger and lock pipeline. `PI_CHECK_BIN` overrides the
+ *   detected binary; `PI_CHECK_BIN=off` keeps direct execution available for development/tests.
  * - Commands run with no shell (`stream`, which kills the process group on timeout). The full
  *   output goes to a log file; the result keeps the first 40 lines.
  */
@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import { z } from "zod";
 import { stream } from "@/features/runs/tools/exec";
+import { findPiCheckBin } from "./pi-check-bin";
 
 /** `gate`: a node's checks before it lands. `rerun`: regression and main-merge reruns. */
 export type CheckPriority = "gate" | "rerun";
@@ -74,8 +75,8 @@ export type CheckResult = {
 export type CheckQueueOptions = {
   /** Where full logs go. Created on first use. */
   readonly logDir: string;
-  /** Shared runner. Default: `PI_CHECK_BIN`; unset runs commands directly. */
-  readonly piCheckBin?: string;
+  /** Shared runner override. `null` disables discovery and runs commands directly. */
+  readonly piCheckBin?: string | null;
   readonly now?: () => number;
 };
 
@@ -206,7 +207,8 @@ export type CheckQueue = {
 
 export function createCheckQueue(options: CheckQueueOptions): CheckQueue {
   const now = options.now ?? Date.now;
-  const piCheckBin = options.piCheckBin ?? process.env.PI_CHECK_BIN;
+  const detected = findPiCheckBin({ configured: options.piCheckBin });
+  const piCheckBin = detected.kind === "found" ? detected.bin : undefined;
   let running = 0;
 
   async function execute(job: CheckJob, submittedAt: number): Promise<CheckResult> {

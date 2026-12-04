@@ -12,6 +12,7 @@
     "tree-metrics": "tsx src/features/tree-metrics/cli.ts",
     "replay-compactions": "tsx src/features/context-economy/compaction/replay-cli.ts",
     "replay-masking": "tsx src/features/context-economy/masking/replay-cli.ts",
+    "check-pi-check": "tsx src/features/checks/pi-check-setup.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

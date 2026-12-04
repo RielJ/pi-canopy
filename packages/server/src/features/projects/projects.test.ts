@@ -151,7 +151,7 @@ describe("project registry", () => {
       (await call("POST", "/projects", { requestId: "checks", path: repo.path })).json,
     );
     const previous = process.env.PI_CHECK_BIN;
-    delete process.env.PI_CHECK_BIN;
+    process.env.PI_CHECK_BIN = "off";
     try {
       const got = await call("GET", `/projects/${project.id}/check-config`);
       expect(got.status).toBe(200);

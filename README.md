@@ -76,6 +76,10 @@ To run pi-canopy from the working tree:
    just install
    ```
 
+   Setup reports the shared `pi-check` binary that the server will use. The server checks
+   `PI_CHECK_BIN`, `~/.pi/agent/bin/pi-check`, `~/.local/bin/pi-check`, and `PATH`, in that order.
+   If none exists, checks run directly. Set `PI_CHECK_BIN=off` to disable discovery.
+
 2. Start the server and the web dev server.
 
    ```sh

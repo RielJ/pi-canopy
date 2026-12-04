@@ -13,9 +13,10 @@ dev_env := "PI_CANOPY_DATA_DIR='" + dev_data_dir + "' PI_CANOPY_PORT='" + dev_po
 default:
     @just --list --unsorted
 
-# Install dependencies from the lockfile.
+# Install dependencies from the lockfile and report the shared pi-check runtime that the server uses.
 install:
     pnpm install --frozen-lockfile
+    pnpm --filter @pi-canopy/server check-pi-check
 
 # Server (watch mode) and web dev server together. Ctrl-C stops both.
 [parallel]

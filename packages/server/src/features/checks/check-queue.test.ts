@@ -3,18 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { classifyCheck, createCheckQueue, HEAD_LINES, type CheckJob } from "./check-queue";
+import { findPiCheckBin } from "./pi-check-bin";
 
 let dir: string;
-const REAL_PI_CHECK_BIN = process.env.PI_CHECK_BIN;
+const ORIGINAL_PI_CHECK_BIN = process.env.PI_CHECK_BIN;
+const detectedPiCheck = findPiCheckBin();
+const REAL_PI_CHECK_BIN = detectedPiCheck.kind === "found" ? detectedPiCheck.bin : undefined;
 
 beforeEach(async () => {
-  delete process.env.PI_CHECK_BIN;
+  process.env.PI_CHECK_BIN = "off";
   dir = await mkdtemp(join(tmpdir(), "check-queue-"));
 });
 
 afterEach(async () => {
-  if (REAL_PI_CHECK_BIN === undefined) delete process.env.PI_CHECK_BIN;
-  else process.env.PI_CHECK_BIN = REAL_PI_CHECK_BIN;
+  if (ORIGINAL_PI_CHECK_BIN === undefined) delete process.env.PI_CHECK_BIN;
+  else process.env.PI_CHECK_BIN = ORIGINAL_PI_CHECK_BIN;
   await rm(dir, { recursive: true, force: true });
 });
 

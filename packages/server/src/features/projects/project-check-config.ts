@@ -5,6 +5,7 @@ import type {
 } from "@pi-canopy/shared/api/endpoints";
 import { PiCheckProjectConfigSchema } from "@pi-canopy/shared/api/endpoints";
 import { z } from "zod";
+import { findPiCheckBin } from "@/features/checks/pi-check-bin";
 
 const PiCheckConfigOutputSchema = z.object({
   repo: PiCheckProjectConfigSchema,
@@ -58,7 +59,8 @@ export async function getProjectCheckConfig({
   repo: string;
   bin?: string | null;
 }): Promise<ProjectCheckConfigResponse> {
-  const executable = bin === null ? undefined : (bin ?? process.env.PI_CHECK_BIN);
+  const detected = findPiCheckBin({ configured: bin });
+  const executable = detected.kind === "found" ? detected.bin : undefined;
   if (executable === undefined) return { available: false, config: {}, errors: [] };
   try {
     const result = await run(executable, ["config", "get", "--repo", repo, "--json"]);
@@ -86,8 +88,9 @@ export async function putProjectCheckConfig({
   config: PiCheckProjectConfig;
   bin?: string | null;
 }): Promise<ProjectCheckConfigResponse> {
-  const executable = bin === null ? undefined : (bin ?? process.env.PI_CHECK_BIN);
-  if (executable === undefined) throw new Error("pi-check is not configured");
+  const detected = findPiCheckBin({ configured: bin });
+  const executable = detected.kind === "found" ? detected.bin : undefined;
+  if (executable === undefined) throw new Error("pi-check is not available");
   const result = await run(executable, [
     "config",
     "set",

@@ -41,7 +41,7 @@ function ChecksUnavailable() {
       description="Shared pi-check reuse and cache key settings. Blank lists inherit global rules."
     >
       <p className="text-sm text-muted-foreground">
-        Set PI_CHECK_BIN on the server to manage project check settings here.
+        Install pi-check in the Pi agent bin directory or on PATH to manage project check settings.
       </p>
     </SettingsSection>
   );
