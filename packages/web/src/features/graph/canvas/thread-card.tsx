@@ -124,12 +124,14 @@ function cardAriaLabel({
   waitingOn,
   needsYou,
   unblocks,
+  unblocksIds,
 }: {
   node: Pick<GraphNode, "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId">;
   task: CardTask | undefined;
   waitingOn: string;
   needsYou: number;
   unblocks: number;
+  unblocksIds: string;
 }): string {
   return [
     threadAriaLabel(node),
@@ -140,7 +142,9 @@ function cardAriaLabel({
     ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),
     ...(needsYou > 0 ? [`${needsYou} need you`] : []),
     ...(node.reopens === undefined ? [] : [`reopened ${node.reopens}`]),
-    ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+    ...(unblocks > 0
+      ? [unblocksIds === "" ? `unblocks ${unblocks}` : `unblocks ${unblocks}: ${unblocksIds}`]
+      : []),
     ...(node.shortId === undefined ? [] : [`ID ${node.shortId}`]),
   ].join(", ");
 }
@@ -161,9 +165,11 @@ export function ThreadCard({
   waitingOn = "",
   wait,
   needsYou = 0,
+  unblocksIds = "",
   emphasis,
   tabbable,
   focused = false,
+  unblockedOrder,
   buttonRef,
   onOpen,
   onKeyDown,
@@ -178,10 +184,14 @@ export function ThreadCard({
   wait?: SiblingWait;
   /** Children that need you. */
   needsYou?: number;
+  /** Short IDs of the threads behind `unblocks N`, comma-joined in start order; "" for none. */
+  unblocksIds?: string;
   emphasis: Emphasis;
   tabbable: boolean;
   /** The URL's `?focus=` thread: ringed and `aria-current`. */
   focused?: boolean;
+  /** Which of the hovered card's `unblocks N` this card is, 1 starting first; absent otherwise. */
+  unblockedOrder?: number;
   buttonRef?: Ref<HTMLButtonElement>;
   onOpen(): void;
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void;
@@ -196,7 +206,7 @@ export function ThreadCard({
       ref={buttonRef}
       type="button"
       tabIndex={tabbable ? 0 : -1}
-      aria-label={cardAriaLabel({ node, task, waitingOn, needsYou, unblocks })}
+      aria-label={cardAriaLabel({ node, task, waitingOn, needsYou, unblocks, unblocksIds })}
       data-emphasis={emphasis}
       aria-current={focused ? "true" : undefined}
       // graph.css plays the tree-finished moment once when this appears.
@@ -209,7 +219,7 @@ export function ThreadCard({
       onBlur={() => onHighlight(false)}
       style={{ width: CARD_WIDTH, height: CARD_HEIGHT, pointerEvents: "auto" }}
       className={cn(
-        "flex cursor-pointer flex-col gap-1 rounded-lg border bg-card px-3 py-2 text-left text-card-foreground outline-none",
+        "relative flex cursor-pointer flex-col gap-1 rounded-lg border bg-card px-3 py-2 text-left text-card-foreground outline-none",
         "transition-[border-color,box-shadow,background-color,scale] duration-150 ease-out motion-reduce:transition-none",
         // FR-G7: the hovered card scales up about 3%; nothing else dims.
         "hover:scale-[1.03] hover:bg-muted/50 focus-visible:scale-[1.03] focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -252,7 +262,18 @@ export function ThreadCard({
           {node.goal}
         </span>
       )}
-      <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} />
+      <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} unblocksIds={unblocksIds} />
+      {/* Hover a card with `unblocks N`: each card it unblocks shows its start order here, in
+          the accent colour of `unblocks N`. Visual only; the hovered card's name lists the IDs. */}
+      {unblockedOrder === undefined ? null : (
+        <span
+          aria-hidden
+          data-unblocked-order
+          className="absolute -top-2.5 -left-2.5 grid size-5 place-items-center rounded-full bg-primary text-micro font-semibold text-primary-foreground tabular-nums shadow-sm"
+        >
+          {unblockedOrder}
+        </span>
+      )}
     </button>
   );
 }
@@ -301,10 +322,12 @@ function CardFooter({
   node,
   needsYou,
   unblocks,
+  unblocksIds,
 }: {
   node: GraphNode;
   needsYou: number;
   unblocks: number;
+  unblocksIds: string;
 }) {
   return (
     <span className="mt-auto flex items-center justify-between gap-2 text-micro text-muted-foreground">
@@ -322,7 +345,12 @@ function CardFooter({
           <span className="font-semibold text-foreground">reopened {node.reopens}</span>
         )}
         {unblocks > 0 ? (
-          <span className="font-semibold text-primary">unblocks {unblocks}</span>
+          <span
+            title={unblocksIds === "" ? undefined : `Unblocks ${unblocksIds}`}
+            className="font-semibold text-primary"
+          >
+            unblocks {unblocks}
+          </span>
         ) : null}
       </span>
     </span>

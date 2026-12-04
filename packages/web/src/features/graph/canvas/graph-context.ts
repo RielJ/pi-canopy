@@ -8,6 +8,11 @@ import type { Direction } from "./graph-nav";
 export type GraphViewState = {
   /** The hovered or focused card's lineage, lit without dimming the rest; null when none. */
   readonly lineage: ReadonlySet<string> | null;
+  /**
+   * The threads the hovered or focused card unblocks, each with its 1-based start order, so each
+   * of those cards can show which of `unblocks N` it is. Null when no card is hovered.
+   */
+  readonly unblocked: ReadonlyMap<string, number> | null;
   /** The card that holds the roving tab stop. */
   readonly activeId: string | null;
   /** Set by an arrow key: the active card takes focus once it is rendered, then clears this. */
@@ -23,6 +28,7 @@ export type GraphViewState = {
 export function createGraphViewStore(): StoreApi<GraphViewState> {
   return createStore<GraphViewState>(() => ({
     lineage: null,
+    unblocked: null,
     activeId: null,
     focusPending: false,
     filter: {},

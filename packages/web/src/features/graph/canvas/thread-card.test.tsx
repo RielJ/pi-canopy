@@ -118,11 +118,13 @@ function contentCard({
   waitingOn = "",
   wait,
   needsYou = 0,
+  unblocksIds,
 }: {
   node: ReturnType<typeof graphNode>;
   waitingOn?: string;
   wait?: { settled: number; total: number };
   needsYou?: number;
+  unblocksIds?: string;
 }): HTMLElement {
   render(
     <ThreadCard
@@ -130,6 +132,7 @@ function contentCard({
       waitingOn={waitingOn}
       wait={wait}
       needsYou={needsYou}
+      unblocksIds={unblocksIds}
       emphasis="normal"
       tabbable
       onOpen={() => {}}
@@ -156,6 +159,15 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     const card = contentCard({ node: graphNode("n", { title: "Parser", shortId: "17398" }) });
     expect(screen.getByText("17398")).toHaveClass("font-mono");
     expect(card).toHaveAccessibleName(/^Head Parser, .*, ID 17398$/);
+  });
+
+  it("names the IDs behind unblocks N in the accessible name and the tooltip", () => {
+    const card = contentCard({
+      node: graphNode("n", { title: "Parser", unblocks: 2 }),
+      unblocksIds: "11, 12b",
+    });
+    expect(card).toHaveAccessibleName(/, unblocks 2: 11, 12b$/);
+    expect(screen.getByText("unblocks 2")).toHaveAttribute("title", "Unblocks 11, 12b");
   });
 
   it("shows no ID when the server sent none", () => {

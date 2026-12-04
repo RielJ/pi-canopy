@@ -186,6 +186,19 @@ describe("GraphCanvas", () => {
     expect(card(/^Draft Beta/)).toHaveAttribute("data-emphasis", "normal");
   });
 
+  it("numbers the cards the hovered card unblocks, and clears the numbers on leave", async () => {
+    const user = userEvent.setup();
+    setup();
+    await waitFor(() => expect(card(/^Thread Alpha/)).toBeInTheDocument());
+    const order = (name: RegExp) => card(name).querySelector("[data-unblocked-order]");
+    await user.hover(card(/^Thread Alpha/));
+    expect(order(/^Draft Beta/)).toHaveTextContent("1");
+    expect(order(/^Head Root/)).toBeNull();
+    expect(order(/^Thread Alpha/)).toBeNull();
+    await user.unhover(card(/^Thread Alpha/));
+    expect(order(/^Draft Beta/)).toBeNull();
+  });
+
   it("opens a chat on click", async () => {
     // fireEvent, not user-event: user-event's mousedown has no `view`, which d3-zoom's pan needs.
     const { onOpenThread } = setup();

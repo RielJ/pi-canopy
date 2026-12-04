@@ -8,7 +8,7 @@ import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { NodeMenu } from "./node-menu";
-import { ThreadCard } from "./thread-card";
+import { ThreadCard, unblocksCount } from "./thread-card";
 import { TreeWaitChip } from "./tree-wait-chip";
 
 /** React Flow node: carries no data; the card reads its own thread from the graph store by id. */
@@ -24,11 +24,17 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
   const active = useStore(view, (s) => s.activeId === id);
   const focused = useStore(view, (s) => s.focusId === id);
+  const unblockedOrder = useStore(view, (s) => s.unblocked?.get(id));
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const task = useCardTask(node?.taskId);
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
   const waitingOn = useGraphState(graph, (s) => cardFacts(s, id).waitingOn.join(", "));
   const needsYou = useGraphState(graph, (s) => cardFacts(s, id).needsYou);
+  const unblocksIds = useGraphState(graph, (s) =>
+    cardFacts(s, id)
+      .unblocks.map((other) => s.nodes.get(other)?.shortId ?? other)
+      .join(", "),
+  );
   const waitSettled = useGraphState(graph, (s) => cardFacts(s, id).waitSettled);
   const waitTotal = useGraphState(graph, (s) => cardFacts(s, id).waitTotal);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -67,9 +73,14 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
           waitingOn={waitingOn}
           wait={waitTotal === 0 ? undefined : { settled: waitSettled, total: waitTotal }}
           needsYou={needsYou}
+          // A task's own count can differ from the graph's: name the IDs only when they match it.
+          unblocksIds={
+            unblocksIds.split(", ").length === unblocksCount(node, task) ? unblocksIds : ""
+          }
           emphasis={emphasis}
           tabbable={active}
           focused={focused}
+          unblockedOrder={unblockedOrder}
           buttonRef={buttonRef}
           onOpen={() => open(id)}
           onKeyDown={onKeyDown}

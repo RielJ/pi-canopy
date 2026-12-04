@@ -47,6 +47,7 @@ import { useRoots } from "@/features/threads/queries";
 import { hiddenRootIds, pickerRoots } from "./toolbar/put-away-roots";
 import { useActiveProject } from "@/features/projects/active-project";
 import { CardTasksContext, useCardTasks } from "./canvas/card-task";
+import { cardFacts } from "./canvas/card-facts";
 import { TreeRootsContext } from "./canvas/node-menu";
 import { compactSearch, type GraphSearch, type GraphViewMode } from "./search";
 import { ThreadList } from "./list/thread-list";
@@ -420,8 +421,16 @@ function Canvas({
       graph,
       view,
       highlight(threadId) {
-        const tree = latest.current.layout.tree;
-        view.setState({ lineage: threadId === null ? null : lineageOf(threadId, tree) });
+        if (threadId === null) {
+          view.setState({ lineage: null, unblocked: null });
+          return;
+        }
+        const unblocks = cardFacts(graph.store.getState(), threadId).unblocks;
+        view.setState({
+          lineage: lineageOf(threadId, latest.current.layout.tree),
+          unblocked:
+            unblocks.length === 0 ? null : new Map(unblocks.map((id, index) => [id, index + 1])),
+        });
       },
       open(threadId) {
         const node = graph.store.getState().nodes.get(threadId);
@@ -467,7 +476,7 @@ function Canvas({
             edgesFocusable={false}
             elementsSelectable={false}
             deleteKeyCode={null}
-            onPaneClick={() => view.setState({ lineage: null })}
+            onPaneClick={() => view.setState({ lineage: null, unblocked: null })}
             aria-label="Thread graph"
           >
             <Background gap={24} size={1} />
