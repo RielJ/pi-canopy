@@ -125,7 +125,7 @@ function cardAriaLabel({
   needsYou,
   unblocks,
 }: {
-  node: Pick<GraphNode, "label" | "title" | "status" | "reopens" | "waitsFor">;
+  node: Pick<GraphNode, "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId">;
   task: CardTask | undefined;
   waitingOn: string;
   needsYou: number;
@@ -141,6 +141,7 @@ function cardAriaLabel({
     ...(needsYou > 0 ? [`${needsYou} need you`] : []),
     ...(node.reopens === undefined ? [] : [`reopened ${node.reopens}`]),
     ...(unblocks > 0 ? [`unblocks ${unblocks}`] : []),
+    ...(node.shortId === undefined ? [] : [`ID ${node.shortId}`]),
   ].join(", ");
 }
 
@@ -220,6 +221,12 @@ export function ThreadCard({
       <span className="flex h-4 items-center justify-between gap-2 text-micro">
         <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
           <span className="font-semibold tracking-wider">{node.label}</span>
+          {/* The ID other cards and plans name (`unblocks 11, 12b`), as the chat list shows it. */}
+          {node.shortId === undefined ? null : (
+            <span aria-hidden className="font-mono">
+              {node.shortId}
+            </span>
+          )}
           {task === undefined || KindIcon === null ? null : (
             <span className="flex items-center gap-0.5 rounded-sm bg-muted px-1 font-medium text-foreground">
               <KindIcon aria-hidden className="size-2.5" />

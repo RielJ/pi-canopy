@@ -152,6 +152,17 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.getByText("Parser")).toHaveClass("line-clamp-2");
   });
 
+  it("shows the short ID beside the label, so `unblocks 11, 12b` can be found on the tree", () => {
+    const card = contentCard({ node: graphNode("n", { title: "Parser", shortId: "17398" }) });
+    expect(screen.getByText("17398")).toHaveClass("font-mono");
+    expect(card).toHaveAccessibleName(/^Head Parser, .*, ID 17398$/);
+  });
+
+  it("shows no ID when the server sent none", () => {
+    const card = contentCard({ node: graphNode("n", { title: "Parser" }) });
+    expect(card).not.toHaveAccessibleName(/ID/);
+  });
+
   it("shows the mode in the footer", () => {
     const card = contentCard({ node: graphNode("n", { mode: "build", modelShortName: null }) });
     expect(card).toHaveTextContent("build");
