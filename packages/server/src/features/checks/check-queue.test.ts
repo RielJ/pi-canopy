@@ -196,6 +196,21 @@ describe("createCheckQueue", { timeout: 20_000 }, () => {
     ]);
   });
 
+  it.runIf(process.env.PI_CHECK_BIN !== undefined)(
+    "parses the real pi-check producer contract",
+    async () => {
+      await worktrees("contract");
+      const queue = createCheckQueue({
+        logDir: join(dir, "logs"),
+        piCheckBin: process.env.PI_CHECK_BIN,
+      });
+      const result = await queue.run(job("contract", "console.log('real contract')"));
+      expect(result).toMatchObject({ outcome: "pass", exitCode: 0 });
+      expect(result.head).toContain("real contract");
+      expect(result.head).not.toContain("pi-check: {");
+    },
+  );
+
   it("returns contention evidence from pi-check", async () => {
     await worktrees("a");
     const fake = await fakePiCheck({
