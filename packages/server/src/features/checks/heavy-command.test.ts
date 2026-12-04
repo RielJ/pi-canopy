@@ -19,6 +19,21 @@ describe("findHeavyCommand", () => {
     ["npm run test:e2e", "npm test:*"],
     ["yarn test:api", "yarn test:*"],
     ["bun run test:e2e", "bun test:*"],
+    ["just test", "just test"],
+    ["just test web", "just test"],
+    ["just test-unit", "just test-*"],
+    ["just e2e", "just e2e"],
+    ["just ci", "just ci"],
+    ["make test", "make test"],
+    ["make -C frontend test", "make test"],
+    ["make test-backend", "make test-*"],
+    ["pytest -x tests", "pytest"],
+    ["uv run pytest", "uv run pytest"],
+    ["python3 -m pytest tests", "python3 -m pytest"],
+    ["go test ./...", "go test"],
+    ["cargo test", "cargo test"],
+    ["npx mocha", "mocha"],
+    ["npx cypress run", "cypress"],
   ])("refuses %j", (command, found) => {
     expect(findHeavyCommand(command)).toBe(found);
   });
@@ -32,6 +47,15 @@ describe("findHeavyCommand", () => {
     "echo 'pnpm test'",
     "pnpm run testing",
     "pnpm run typecheck:test",
+    // These never exit, so they must not hold a queue slot.
+    "just e2e-ui",
+    "just e2e-report",
+    "just psql-test",
+    "make testdata",
+    "just lint",
+    "just check",
+    "go build ./...",
+    "uv pip install pytest",
   ])("allows %j", (command) => {
     expect(findHeavyCommand(command)).toBeUndefined();
   });

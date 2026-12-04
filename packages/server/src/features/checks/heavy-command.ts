@@ -18,9 +18,20 @@ import { parse } from "shell-quote";
 export type HeavyCommandPattern = readonly [string, ...string[]];
 
 export const DEFAULT_HEAVY_COMMANDS: readonly HeavyCommandPattern[] = [
+  // Test runners. Keep in sync with DEFAULT_TEST_RUNNERS in the pi agent's
+  // extensions/subagents/test-coordinator/rules.ts, which shares the pi-check lock.
   ["vitest"],
   ["jest"],
+  ["mocha"],
   ["playwright"],
+  ["cypress"],
+  ["pytest"],
+  ["uv", "run", "pytest"],
+  ["python", "-m", "pytest"],
+  ["python3", "-m", "pytest"],
+  ["go", "test"],
+  ["cargo", "test"],
+  // Heavy for load, not a test runner, so only Canopy lists it.
   ["tsc", "-b"],
   ["tsc", "--build"],
   ["pnpm", "test"],
@@ -32,6 +43,19 @@ export const DEFAULT_HEAVY_COMMANDS: readonly HeavyCommandPattern[] = [
   ["npm", "test:*"],
   ["yarn", "test:*"],
   ["bun", "test:*"],
+  // Task-runner recipes that wrap the suites. `e2e` is exact: `e2e-ui` and `e2e-report` never
+  // exit, and a queued command holds its slot until it does. `check` is left to project settings
+  // because it means lint-only in some repos and the full suite in others.
+  ["just", "test"],
+  ["just", "test-*"],
+  ["just", "test:*"],
+  ["just", "e2e"],
+  ["just", "ci"],
+  ["make", "test"],
+  ["make", "test-*"],
+  ["make", "test:*"],
+  ["make", "e2e"],
+  ["make", "ci"],
 ];
 
 /** Words after which the next word is the program that runs. */
