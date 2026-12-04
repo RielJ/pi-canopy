@@ -8,7 +8,8 @@
 #   canopy-cli.sh send <node> <text> [--when-busy followUp|steer|interrupt] [--force] [--wait]
 #   canopy-cli.sh wait <node> [--timeout SECS] waits until no run is active, then prints `read`
 #
-# <tree> and <node> take a thread ID or `improve:<project name>`: the project's Improve HEAD, which
+# <tree> and <node> take a thread ID, a URL copied from the web app (`/r/<root>` is the tree's
+# HEAD, `/t/<thread>` that node), or `improve:<project name>`: the project's Improve HEAD, which
 # takes new requests. Each request gets its own driver node under it; list them with
 # `nodes improve:<project>`. `--json` before the command prints raw JSON.
 #
@@ -71,9 +72,26 @@ api() {
   done
 }
 
-# resolve <ref>: prints the thread ID for an ID, a short ID, or improve:<project>.
+# resolve <ref>: prints the thread ID for an ID, a short ID, a web app URL, or improve:<project>.
 resolve() {
   local ref=$1
+  if [[ "$ref" == *://* || "$ref" == /* ]]; then
+    local path=${ref#*://*/}
+    path="/${path#/}"
+    path=${path%%[?#]*}
+    if [[ "$path" =~ /t/([^/]+) ]]; then
+      ref=${BASH_REMATCH[1]}
+    elif [[ "$path" =~ ^/r/([^/]+) ]]; then
+      ref=${BASH_REMATCH[1]}
+    elif [[ "$path" =~ ^/p/([^/]+)/improve ]]; then
+      local project_id=${BASH_REMATCH[1]}
+      api GET "/roots?projectId=$project_id" | jq -r '.roots[] | select(.system == "improve") | .id' | head -1 | grep . ||
+        die "that project has no Improve tree"
+      return
+    else
+      die "no node in '$ref': open the tree or node in the web app and copy that URL"
+    fi
+  fi
   if [[ "$ref" == improve:* ]]; then
     local name=${ref#improve:} project_id
     project_id=$(api GET /projects | jq -r --arg n "$name" '.projects[] | select(.name == $n) | .id' | head -1)
