@@ -1,6 +1,3 @@
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/api/errors";
 import {
   DEFAULT_BUILD_CAP,
   ProjectSettingsSchema,
@@ -12,6 +9,7 @@ import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
 import { ProjectGeneralFields } from "./project-general-fields";
+import { ProjectChecksSection } from "./project-checks-section";
 import {
   useGlobalSettings,
   useProjectSettings,
@@ -19,6 +17,7 @@ import {
   useSetProjectSwitch,
 } from "./queries";
 import { SettingsSection } from "./settings-section";
+import { SaveRow, TabStatus } from "./settings-form-status";
 import { ExtensionsSection } from "./switches/extensions-section";
 import { SkillsSection } from "./switches/skills-section";
 
@@ -94,6 +93,7 @@ export function ProjectSettingsTab({
         error={setSwitch.error}
       />
       <AllowedCommandsSection projectId={projectId} settings={current} />
+      <ProjectChecksSection projectId={projectId} />
       <SettingsSection
         id="config"
         title="Project config"
@@ -147,57 +147,5 @@ function ProjectGeneralForm({
       <ProjectGeneralFields draft={draft} onChange={setDraft} errors={errors} buildCap={buildCap} />
       <SaveRow dirty={dirty} saving={save.isPending} error={save.error} label="Save" />
     </form>
-  );
-}
-
-export function SaveRow({
-  dirty,
-  saving,
-  error,
-  label,
-}: {
-  dirty: boolean;
-  saving: boolean;
-  error: unknown;
-  label: string;
-}) {
-  return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-      {error ? (
-        <p role="alert" className="text-sm text-destructive sm:mr-auto">
-          {errorMessage(error)}
-        </p>
-      ) : null}
-      {/* Filled only with changes to save, so a clean form never shows a dimmed primary. */}
-      <Button
-        type="submit"
-        variant={dirty ? "default" : "secondary"}
-        disabled={!dirty || saving}
-        className="h-11 md:h-9"
-      >
-        {saving ? <Spinner /> : null}
-        {label}
-      </Button>
-    </div>
-  );
-}
-
-/** A tab whose settings are loading, or failed to load with Retry. */
-export function TabStatus({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  return (
-    <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-      {error ? (
-        <>
-          <p role="alert" className="text-center wrap-break-word text-destructive">
-            {errorMessage(error)}
-          </p>
-          <Button type="button" variant="outline" className="h-11 md:h-8" onClick={onRetry}>
-            Retry
-          </Button>
-        </>
-      ) : (
-        <Spinner />
-      )}
-    </div>
   );
 }

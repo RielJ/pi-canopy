@@ -14,7 +14,7 @@ import { useId, useState } from "react";
 import { ConfigEditor } from "./config-editor";
 import { RestartBanner } from "./installs/restart/restart-banner";
 import { INHERIT, modelKey } from "./project-general";
-import { SaveRow, TabStatus } from "./project-settings-tab";
+import { SaveRow, TabStatus } from "./settings-form-status";
 import { useGlobalSettings, usePutGlobalSettings, useSetGlobalSwitch } from "./queries";
 import { SettingsSection } from "./settings-section";
 import { DevicesSection } from "./sessions/devices-section";

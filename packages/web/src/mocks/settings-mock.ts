@@ -1,3 +1,4 @@
+import type { PiCheckProjectConfig } from "@pi-canopy/shared/api/endpoints";
 import type { ExtensionView } from "@pi-canopy/shared/extensions/extension-view";
 import type { FsEntry } from "@pi-canopy/shared/projects/fs-entry";
 import type { LiveThreadRef, Project, ProjectView } from "@pi-canopy/shared/projects/project";
@@ -27,6 +28,7 @@ export interface SettingsMockState {
   /** Every project, removed ones too. `needsYou` is filled in per response by the list. */
   projects: ProjectView[];
   projectSettings: Map<string, ProjectSettings>;
+  projectCheckConfigs: Map<string, PiCheckProjectConfig>;
   global: GlobalSettings;
   /** Absolute folder paths under the browse roots. Parents are implied by the paths. */
   folders: Map<string, MockFolder>;
@@ -95,6 +97,7 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
   return {
     projects: records.map((project) => projectView(folders, project)),
     projectSettings,
+    projectCheckConfigs: new Map(records.map((project) => [project.id, {}])),
     global: GlobalSettingsSchema.parse({}),
     folders,
     liveThreads,
@@ -341,6 +344,7 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
           project.id,
           ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
         );
+        state.projectCheckConfigs.set(project.id, {});
         return { project };
       },
       // The server answers every add, a revived project too, with 201 (`projects/feature.ts`).
@@ -398,6 +402,18 @@ export function settingsHandlers(state: SettingsMockState): AnyHandler[] {
       project.baseBranch = settings.baseBranch;
       state.projectSettings.set(project.id, settings);
       return { settings };
+    }),
+
+    mockRoute("getProjectCheckConfig", ({ params }) => {
+      const config = state.projectCheckConfigs.get(params.id);
+      if (config === undefined) return noSuchProject();
+      return { available: true, config, errors: [] };
+    }),
+
+    mockRoute("putProjectCheckConfig", ({ body, params }) => {
+      if (!state.projectCheckConfigs.has(params.id)) return noSuchProject();
+      state.projectCheckConfigs.set(params.id, body.config);
+      return { available: true, config: body.config, errors: [] };
     }),
 
     mockRoute("listSkills", ({ params }) => {

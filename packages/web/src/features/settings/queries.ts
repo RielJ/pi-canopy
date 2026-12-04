@@ -1,6 +1,8 @@
 import { apiRequest } from "@/lib/api/client";
 import type {
   GlobalSettingsResponse,
+  PiCheckProjectConfig,
+  ProjectCheckConfigResponse,
   ProjectSettingsResponse,
 } from "@pi-canopy/shared/api/endpoints";
 import type { GlobalSettings, ProjectSettings } from "@pi-canopy/shared/projects/settings";
@@ -13,6 +15,8 @@ export const projectsKey = ["projects"] as const;
 export const projectSettingsKey = (projectId: string) =>
   [...projectsKey, projectId, "settings"] as const;
 export const globalSettingsKey = ["settings", "global"] as const;
+export const projectCheckConfigKey = (projectId: string) =>
+  [...projectsKey, projectId, "check-config"] as const;
 export const projectExtensionsKey = (projectId: string) =>
   [...projectsKey, projectId, "extensions"] as const;
 
@@ -113,6 +117,14 @@ export function useProjectSettings(projectId: string) {
   });
 }
 
+export function useProjectCheckConfig(projectId: string) {
+  return useQuery({
+    queryKey: projectCheckConfigKey(projectId),
+    queryFn: ({ signal }) =>
+      apiRequest("getProjectCheckConfig", { params: { id: projectId }, signal }),
+  });
+}
+
 export function useGlobalSettings() {
   return useQuery({
     queryKey: globalSettingsKey,
@@ -129,6 +141,17 @@ export function usePutProjectSettings(projectId: string) {
       queryClient.setQueryData(projectSettingsKey(projectId), response);
       // Name and base branch also live on the project record the switcher lists.
       await queryClient.invalidateQueries({ queryKey: projectsKey, exact: true });
+    },
+  });
+}
+
+export function usePutProjectCheckConfig(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (config: PiCheckProjectConfig) =>
+      apiRequest("putProjectCheckConfig", { params: { id: projectId }, body: { config } }),
+    onSuccess: (response: ProjectCheckConfigResponse) => {
+      queryClient.setQueryData(projectCheckConfigKey(projectId), response);
     },
   });
 }

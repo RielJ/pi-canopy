@@ -66,6 +66,28 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(allowed.queryByText("pnpm lint")).not.toBeInTheDocument());
   });
 
+  it("edits shared pi-check settings", async () => {
+    const { state } = renderPage();
+    const checks = within(await screen.findByRole("region", { name: "Checks" }));
+    const reuse = await checks.findByRole("switch", { name: "Reuse matching passes" });
+    expect(reuse).toBeChecked();
+    await userEvent.click(reuse);
+    await userEvent.type(checks.getByLabelText("Never reuse"), "playwright\nplaywright");
+    await userEvent.type(checks.getByLabelText("Produced paths"), "dist/**");
+    await userEvent.type(checks.getByLabelText("Key environment"), "CI");
+    await userEvent.type(checks.getByLabelText("Extra key paths"), "fixtures/**");
+    await userEvent.click(checks.getByRole("button", { name: "Save check settings" }));
+    await waitFor(() =>
+      expect(state.projectCheckConfigs.get("p-ship")).toEqual({
+        reuse: false,
+        neverReuse: ["playwright"],
+        produces: ["dist/**"],
+        keyEnv: ["CI"],
+        extraKeyPaths: ["fixtures/**"],
+      }),
+    );
+  });
+
   it("shows field errors and sends nothing for an invalid General draft", async () => {
     const { state } = renderPage();
     const branch = await screen.findByLabelText("Base branch");
