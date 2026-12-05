@@ -316,6 +316,60 @@ describe("feature merge base", () => {
   });
 });
 
+describe("a dropped node lands nothing, so it never holds the merge", () => {
+  /** One commit on the feature branch, as a dropped node's commit that landed before the drop. */
+  async function featureWork() {
+    repo.git("switch", "--quiet", FEATURE);
+    await repo.write("feature.txt", "feature\n");
+    repo.commit("feature work");
+    repo.git("switch", "--quiet", "main");
+  }
+
+  /** A dropped node. Its status may be outranked (archived comes first), its lifecycle is not. */
+  function dropped(branch: string, status: ThreadStatus = { kind: "dropped" }) {
+    return [{ ...nodeDoc(branch, ""), lifecycle: "dropped" } as ThreadDoc, status] as const;
+  }
+
+  it("merges a tree whose other nodes are Done", async () => {
+    const { fake, service } = setup();
+    await featureWork();
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), { kind: "done" });
+    fake.set("3", ...dropped("pi-canopy/b-000003"));
+    fake.set("4", ...dropped("pi-canopy/c-000004", { kind: "archived" }));
+
+    expect(await service.mergeFeature("1")).toMatchObject({ result: "merged" });
+  });
+
+  it("names only the node that needs you, not the dropped one", async () => {
+    const { fake, service } = setup();
+    await featureWork();
+    fake.set("2", nodeDoc("pi-canopy/a-000002", ""), {
+      kind: "needs_you",
+      cause: "merge_conflict",
+    });
+    fake.set("3", ...dropped("pi-canopy/b-000003"));
+    fake.set("4", ...dropped("pi-canopy/c-000004", { kind: "archived" }));
+
+    expect(await service.mergeFeature("1")).toEqual({
+      kind: "refused",
+      message: '1 node needs you. Not done: "pi-canopy/a-000002".',
+    });
+  });
+
+  it("refuses a tree whose every node was dropped", async () => {
+    const { fake, service } = setup();
+    await featureWork();
+    fake.set("2", ...dropped("pi-canopy/a-000002"));
+    fake.set("3", ...dropped("pi-canopy/b-000003", { kind: "archived" }));
+
+    expect(await service.mergeFeature("1")).toEqual({
+      kind: "refused",
+      message: "Every node was dropped, so the feature has nothing to merge.",
+    });
+    expect(fake.docs.get("1")?.mergeState).toBeUndefined();
+  });
+});
+
 describe("a cleaned-up tree", () => {
   it("does not integrate its Done nodes on start: their branches were deleted", async () => {
     const warnings: unknown[] = [];

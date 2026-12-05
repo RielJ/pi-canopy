@@ -15,6 +15,16 @@ describe("featureMergeBlocker", () => {
     expect(featureMergeBlocker({ done: 0, total: 3, needsYou: 2 })).toBe("2 nodes need you.");
   });
 
+  it("refuses a feature whose every node was dropped: it lands nothing", () => {
+    expect(featureMergeBlocker({ done: 0, total: 0, needsYou: 0, dropped: 2 })).toBe(
+      "Every node was dropped, so the feature has nothing to merge.",
+    );
+  });
+
+  it("lets a feature merge when the nodes it kept are completed", () => {
+    expect(featureMergeBlocker({ done: 28, total: 28, needsYou: 0, dropped: 1 })).toBeUndefined();
+  });
+
   it("waits while the feature has no nodes", () => {
     expect(featureMergeBlocker({ done: 0, total: 0, needsYou: 0 })).toBe(
       "The feature has no nodes yet.",

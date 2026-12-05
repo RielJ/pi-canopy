@@ -10,6 +10,7 @@ import type {
   FeatureStatus,
   RootSummary,
 } from "@pi-canopy/shared/api/views";
+import { landsNothing } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc, TreeClosed } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import {
@@ -230,13 +231,13 @@ export function statusOf(projection: Pick<ThreadProjection, "status">, id: strin
  * projection, so a list with many drivers stays O(threads) (F41).
  */
 type FeatureIndex = {
-  readonly byRoot: Map<string, DriverProgress>;
+  readonly byRoot: Map<string, Tally>;
   /** Multi-tree Grow FR-V1: each driver's live trees, oldest first, as `driverTreesOf` lists them. */
   readonly treesByDriver: Map<string, ProjectedThread[]>;
 };
 
 function featureIndex(projection: ThreadProjection): FeatureIndex {
-  const byRoot = new Map<string, { done: number; total: number; needsYou: number }>();
+  const byRoot = new Map<string, Tally>();
   const treesByDriver = new Map<string, ProjectedThread[]>();
   for (const thread of projection.threads()) {
     const { rootId, featureOf } = thread.doc;
@@ -249,12 +250,12 @@ function featureIndex(projection: ThreadProjection): FeatureIndex {
       continue;
     }
     if (!isLive(thread)) continue;
-    let progress = byRoot.get(rootId);
-    if (progress === undefined) {
-      progress = { done: 0, total: 0, needsYou: 0 };
-      byRoot.set(rootId, progress);
+    let tally = byRoot.get(rootId);
+    if (tally === undefined) {
+      tally = emptyTally();
+      byRoot.set(rootId, tally);
     }
-    countNode(progress, statusOf(projection, thread.id).kind);
+    countNode(tally, thread, statusOf(projection, thread.id).kind);
   }
   for (const trees of treesByDriver.values()) {
     trees.sort((a, b) => a.doc.createdAt - b.doc.createdAt || a.id.localeCompare(b.id));
@@ -282,26 +283,38 @@ export function featureProgress(
   projection: Pick<ThreadProjection, "threads" | "status">,
   rootId: string,
 ): DriverProgress {
-  const progress = { done: 0, total: 0, needsYou: 0 };
+  const tally = emptyTally();
   for (const thread of projection.threads()) {
     if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
-    countNode(progress, statusOf(projection, thread.id).kind);
+    countNode(tally, thread, statusOf(projection, thread.id).kind);
   }
-  return progress;
+  return progressOf(tally);
+}
+
+/** A feature's progress while it is counted; `progressOf` turns it into the wire shape. */
+type Tally = { done: number; total: number; needsYou: number; dropped: number };
+
+function emptyTally(): Tally {
+  return { done: 0, total: 0, needsYou: 0, dropped: 0 };
 }
 
 /**
- * Adds one live node to a feature's progress. A dropped node is settled and lands nothing, so it
- * stays out of the count: otherwise one dropped node holds the feature at 28/29 and blocks merge.
+ * Adds one live node to a feature's progress. A dropped node lands nothing (`landsNothing`, the
+ * rule the HEAD's tree-done check settles on too), so it counts toward neither `total` nor `done`:
+ * otherwise one dropped node holds the feature at 28/29 and blocks merge forever.
  */
-function countNode(
-  progress: { done: number; total: number; needsYou: number },
-  kind: ThreadStatus["kind"],
-): void {
-  if (kind === "dropped") return;
-  progress.total += 1;
-  if (kind === "done") progress.done += 1;
-  else if (kind === "needs_you") progress.needsYou += 1;
+function countNode(tally: Tally, thread: ProjectedThread, kind: ThreadStatus["kind"]): void {
+  if (landsNothing(thread.doc.lifecycle)) {
+    tally.dropped += 1;
+    return;
+  }
+  tally.total += 1;
+  if (kind === "done") tally.done += 1;
+  else if (kind === "needs_you") tally.needsYou += 1;
+}
+
+function progressOf({ dropped, ...counts }: Tally): DriverProgress {
+  return dropped > 0 ? { ...counts, dropped } : counts;
 }
 
 export function rowIndex(projection: ThreadProjection): RowIndex {
@@ -310,7 +323,7 @@ export function rowIndex(projection: ThreadProjection): RowIndex {
     shortIds: liveShortIds(projection),
     progressOf: (rootId) => {
       built ??= featureIndex(projection);
-      return { ...(built.byRoot.get(rootId) ?? { done: 0, total: 0, needsYou: 0 }) };
+      return progressOf(built.byRoot.get(rootId) ?? emptyTally());
     },
     treesOf: (driverId) => {
       built ??= featureIndex(projection);

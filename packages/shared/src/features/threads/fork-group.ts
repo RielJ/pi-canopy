@@ -53,7 +53,20 @@ export const ForksDocSchema = z
   });
 export type ForksDoc = z.infer<typeof ForksDocSchema>;
 
-/** FR-9: a branch counts as settled when it is completed or dropped. */
+/**
+ * A dropped node is settled and lands nothing on the feature branch, so Merge into base leaves it
+ * out (`featureProgress`, `featureMergeBlocker`). It reads the lifecycle, not the derived status: a
+ * status such as `archived` outranks `dropped`.
+ */
+export function landsNothing(lifecycle: ThreadLifecycle): boolean {
+  return lifecycle === "dropped";
+}
+
+/**
+ * FR-9: a branch counts as settled when it is completed or dropped. The HEAD's tree-done check
+ * (`finishedTree`) reads this, and Merge into base skips the same dropped nodes (`landsNothing`),
+ * so the two agree on a tree with dropped nodes.
+ */
 export function isSettledLifecycle(lifecycle: ThreadLifecycle): boolean {
-  return lifecycle === "completed" || lifecycle === "dropped";
+  return lifecycle === "completed" || landsNothing(lifecycle);
 }

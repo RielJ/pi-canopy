@@ -171,7 +171,7 @@ describe(
           (r) => r.id === rootId,
         )?.feature?.progress;
       await vi.waitFor(async () =>
-        expect(await progress()).toEqual({ done: 1, total: 1, needsYou: 0 }),
+        expect(await progress()).toEqual({ done: 1, total: 1, needsYou: 0, dropped: 1 }),
       );
     });
   },
@@ -222,6 +222,7 @@ describe("driver on a driver row (FR-I2, FR-I12)", { timeout: 30_000 }, () => {
         done: 1,
         total: 1,
         needsYou: 0,
+        dropped: 1,
       }),
     );
   });

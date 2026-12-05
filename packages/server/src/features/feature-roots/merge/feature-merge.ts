@@ -26,6 +26,7 @@ import {
   featureMergeBlocker,
   type MergeFeatureResult,
 } from "@pi-canopy/shared/feature-roots/feature-root";
+import { landsNothing } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
 import type { Logger } from "pino";
@@ -223,11 +224,8 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     const open = projection
       .threads()
       .filter((t) => t.doc.rootId === rootId && t.id !== rootId && isLive(t))
-      // A dropped node is settled and lands nothing (`featureProgress` leaves it out too).
-      .filter((t) => {
-        const kind = projection.status(t.id)?.kind;
-        return kind !== "done" && kind !== "dropped";
-      })
+      // A dropped node lands nothing (`featureProgress` leaves it out too).
+      .filter((t) => !landsNothing(t.doc.lifecycle) && projection.status(t.id)?.kind !== "done")
       .map((t) => `"${t.doc.title}"`);
     return open.length === 0 ? blocker : `${blocker} Not done: ${open.join(", ")}.`;
   }

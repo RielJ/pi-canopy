@@ -70,10 +70,15 @@ export type QueuedMessage = z.infer<typeof QueuedMessageSchema>;
 export const DriverProgressSchema = z.object({
   /** Live nodes whose status is `done`. */
   done: z.int().min(0),
-  /** Live nodes. */
+  /** Live nodes that were not dropped. */
   total: z.int().min(0),
   /** Live nodes whose status is `needs_you`. */
   needsYou: z.int().min(0),
+  /**
+   * Live nodes that were dropped (`landsNothing`), absent when none. They count toward neither
+   * `total` nor `done`: a dropped node lands nothing on the feature branch.
+   */
+  dropped: z.int().min(1).optional(),
 });
 export type DriverProgress = z.infer<typeof DriverProgressSchema>;
 
