@@ -94,7 +94,7 @@ describe("cardFacts unblocks (FR-13)", () => {
   const deps = (pairs: [string, string][]) =>
     pairs.map(([source, target]) => graphEdge("dependency", source, target));
 
-  it("lists dependents transitively, once each, without done threads", () => {
+  it("lists the threads that depend on it directly, once each, without done threads", () => {
     // 4 depends on 2 and 3; 3 depends on 2 (a diamond); 5 depends on 4 but is done.
     const g = state(
       [
@@ -115,7 +115,7 @@ describe("cardFacts unblocks (FR-13)", () => {
     expect(cardFacts(g, "4").unblocks).toEqual([]);
   });
 
-  it("passes through a done thread to what still waits behind it", () => {
+  it("does not cascade through a chain or a done thread", () => {
     const g = state(
       [
         graphNode("1"),
@@ -127,7 +127,8 @@ describe("cardFacts unblocks (FR-13)", () => {
         ["2", "3"],
       ]),
     );
-    expect(cardFacts(g, "1").unblocks).toEqual(["3"]);
+    expect(cardFacts(g, "1").unblocks).toEqual([]);
+    expect(cardFacts(g, "2").unblocks).toEqual(["3"]);
   });
 
   it("neither counts nor passes through a dropped thread, which itself unblocks nothing", () => {
@@ -148,11 +149,11 @@ describe("cardFacts unblocks (FR-13)", () => {
     expect(cardFacts(g, "2").unblocks).toEqual([]);
   });
 
-  it("orders them by when they can start, then by title", () => {
+  it("names only direct dependents, ordered by tree number, then title", () => {
     // Stormline: 11 waits on 02; 12b on 11; 13, 14 and 15b on 12b; 15a on 14; 16 on 13-15b.
     const ids = ["02", "11", "12b", "13", "14", "15a", "15b", "16"];
     const g = state(
-      ids.map((id) => graphNode(id, { title: `${id} ticket` })),
+      ids.map((id, index) => graphNode(id, { title: `${id} ticket`, number: 20 - index })),
       deps([
         ["02", "11"],
         ["11", "12b"],
@@ -167,6 +168,9 @@ describe("cardFacts unblocks (FR-13)", () => {
         ["15b", "16"],
       ]),
     );
-    expect(cardFacts(g, "02").unblocks).toEqual(["11", "12b", "13", "14", "15b", "15a", "16"]);
+    expect(cardFacts(g, "02").unblocks).toEqual(["11"]);
+    expect(cardFacts(g, "11").unblocks).toEqual(["15b", "12b"]);
+    expect(cardFacts(g, "12b").unblocks).toEqual(["15b", "14", "13"]);
+    expect(cardFacts(g, "13").unblocks).toEqual(["16"]);
   });
 });

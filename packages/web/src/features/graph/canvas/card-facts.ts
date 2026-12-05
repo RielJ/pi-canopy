@@ -17,8 +17,8 @@ export type CardFacts = {
   /** Children whose status is Needs you. */
   readonly needsYou: number;
   /**
-   * FR-13: the ids behind the card's `unblocks N`, the same threads the server counts
-   * (`unblocksOf` in server/src/features/sync/graph.ts), in the order they can start.
+   * FR-13: the ids behind the card's `unblocks`, the same threads the server counts
+   * (`unblocksOf` in server/src/features/sync/graph.ts), by tree number.
    */
   readonly unblocks: readonly string[];
 };
@@ -49,56 +49,26 @@ function push(map: Map<string, string[]>, key: string, value: string): void {
   else list.push(value);
 }
 
-/** The threads whose dependencies transitively include `id`, `id` excluded. */
-function reachable(id: string, dependents: ReadonlyMap<string, readonly string[]>): Set<string> {
-  const seen = new Set<string>([id]);
-  const stack = [...(dependents.get(id) ?? [])];
-  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-    if (seen.has(next)) continue;
-    seen.add(next);
-    stack.push(...(dependents.get(next) ?? []));
-  }
-  seen.delete(id);
-  return seen;
-}
-
 /**
- * Every thread's `unblocks`: the waiting threads whose dependencies transitively include it,
- * ordered by their longest wait chain from it (what can start first comes first), then by title.
+ * Every thread's `unblocks`: the waiting threads that depend on it directly, ordered by tree number,
+ * then title. A thread further down a chain is listed by the thread it waits on.
  */
 function unblocksOf(state: GraphState): Map<string, string[]> {
   const { nodes } = state;
-  const dependents = new Map<string, string[]>();
-  const blockers = new Map<string, string[]>();
-  for (const edge of state.edges.values()) {
-    if (edge.kind !== "dependency" || !nodes.has(edge.target)) continue;
-    if (isDropped(nodes, edge.target)) continue;
-    push(dependents, edge.source, edge.target);
-    push(blockers, edge.target, edge.source);
-  }
-  const title = (key: string) => nodes.get(key)?.title ?? key;
   const result = new Map<string, string[]>();
-  for (const id of dependents.keys()) {
-    if (isDropped(nodes, id)) continue;
-    const after = reachable(id, dependents);
-    // Longest chain from `id`, memoised; plans reject cycles, and a bad row reads as depth 0.
-    const depth = new Map<string, number>([[id, 0]]);
-    const depthOf = (key: string): number => {
-      const known = depth.get(key);
-      if (known !== undefined) return known;
-      depth.set(key, 0);
-      const inside = (blockers.get(key) ?? []).filter((b) => b === id || after.has(b));
-      const value = 1 + Math.max(0, ...inside.map(depthOf));
-      depth.set(key, value);
-      return value;
-    };
-    const waiting = [...after]
-      .filter((key) => stillWaits(nodes, key))
-      .sort(
-        (a, b) =>
-          depthOf(a) - depthOf(b) || title(a).localeCompare(title(b), undefined, { numeric: true }),
-      );
-    if (waiting.length > 0) result.set(id, waiting);
+  for (const edge of state.edges.values()) {
+    if (edge.kind !== "dependency" || isDropped(nodes, edge.source)) continue;
+    if (!stillWaits(nodes, edge.target)) continue;
+    if (result.get(edge.source)?.includes(edge.target) === true) continue;
+    push(result, edge.source, edge.target);
+  }
+  const number = (id: string) => nodes.get(id)?.number ?? Number.MAX_SAFE_INTEGER;
+  const title = (id: string) => nodes.get(id)?.title ?? id;
+  for (const list of result.values()) {
+    list.sort(
+      (a, b) =>
+        number(a) - number(b) || title(a).localeCompare(title(b), undefined, { numeric: true }),
+    );
   }
   return result;
 }

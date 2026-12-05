@@ -101,9 +101,25 @@ describe("buildGraph", () => {
   ];
   const graph = buildGraph(projectionOf(threads), options);
 
-  it("counts unblocks transitively, once per thread, without done or deleted threads", () => {
+  it("counts the threads that depend on it directly, without done or deleted ones", () => {
     const unblocks = Object.fromEntries([...graph.nodes.values()].map((n) => [n.id, n.unblocks]));
     expect(unblocks).toEqual({ "1": 0, "2": 2, "3": 1, "4": 0, "5": 0, "7": 0 });
+  });
+
+  it("does not cascade: a chain or a done thread in between counts only the next thread", () => {
+    // 2 waits on 1 and 3 on 2: 1 unblocks 2 only. 5 waits on 4, which is done: 4 unblocks 0.
+    const built = buildGraph(
+      projectionOf([
+        thread("1", {}),
+        thread("2", { dependsOn: ["1"] }),
+        thread("3", { dependsOn: ["2"] }),
+        thread("4", { dependsOn: ["1"], lifecycle: "completed" }),
+        thread("5", { dependsOn: ["4"] }),
+      ]),
+      options,
+    );
+    const unblocks = Object.fromEntries([...built.nodes.values()].map((n) => [n.id, n.unblocks]));
+    expect(unblocks).toEqual({ "1": 1, "2": 1, "3": 0, "4": 1, "5": 0 });
   });
 
   it("gives a dropped thread unblocks 0 and does not count or pass through it (FR-13)", () => {
@@ -132,7 +148,7 @@ describe("buildGraph", () => {
       options,
     );
     const unblocks = Object.fromEntries([...tree.nodes.values()].map((n) => [n.id, n.unblocks]));
-    expect(unblocks).toEqual({ "1": 0, "2": 0, "3": 2, "4": 1 });
+    expect(unblocks).toEqual({ "1": 0, "2": 0, "3": 1, "4": 1 });
     expect([...tree.edges.keys()].filter((id) => id.startsWith("dependency:")).sort()).toEqual([
       "dependency:3:4",
       "dependency:4:2",

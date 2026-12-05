@@ -188,7 +188,6 @@ export function ThreadCard({
   emphasis,
   tabbable,
   focused = false,
-  unblockedOrder,
   blocking = false,
   buttonRef,
   onOpen,
@@ -210,8 +209,6 @@ export function ThreadCard({
   tabbable: boolean;
   /** The URL's `?focus=` thread: ringed and `aria-current`. */
   focused?: boolean;
-  /** Which of the hovered card's `unblocks N` this card is, 1 starting first; absent otherwise. */
-  unblockedOrder?: number;
   /** The hovered card waits on this one: it shows a `blocking` badge. */
   blocking?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
@@ -285,17 +282,6 @@ export function ThreadCard({
         </span>
       )}
       <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} unblocksIds={unblocksIds} />
-      {/* Hover a card with `unblocks N`: each card it unblocks shows its start order here, in
-          the accent colour of `unblocks N`. Visual only; the hovered card's name lists the IDs. */}
-      {unblockedOrder === undefined ? null : (
-        <span
-          aria-hidden
-          data-unblocked-order
-          className="absolute -top-2.5 -left-2.5 grid size-5 place-items-center rounded-full bg-primary text-micro font-semibold text-primary-foreground tabular-nums shadow-sm"
-        >
-          {unblockedOrder}
-        </span>
-      )}
       {/* Hover a waiting card: each card it waits on says so here. Visual only; the hovered
           card's name and its chip's tooltip list them. */}
       {blocking ? (

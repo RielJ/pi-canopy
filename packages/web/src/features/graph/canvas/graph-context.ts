@@ -12,7 +12,6 @@ export type GraphViewState = {
    * The threads the hovered or focused card unblocks, each with its 1-based start order, so each
    * of those cards can show which of `unblocks N` it is. Null when no card is hovered.
    */
-  readonly unblocked: ReadonlyMap<string, number> | null;
   /** The threads the hovered or focused card waits on (`GraphNode.waitingOn`). Null: none. */
   readonly blocking: ReadonlySet<string> | null;
   /** The card that holds the roving tab stop. */
@@ -30,7 +29,6 @@ export type GraphViewState = {
 export function createGraphViewStore(): StoreApi<GraphViewState> {
   return createStore<GraphViewState>(() => ({
     lineage: null,
-    unblocked: null,
     blocking: null,
     activeId: null,
     focusPending: false,

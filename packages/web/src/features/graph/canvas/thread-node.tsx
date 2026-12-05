@@ -24,7 +24,6 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const emphasis = useNodeEmphasis(view, id, node === undefined || matchesFilter(node, filter));
   const active = useStore(view, (s) => s.activeId === id);
   const focused = useStore(view, (s) => s.focusId === id);
-  const unblockedOrder = useStore(view, (s) => s.unblocked?.get(id));
   const blocking = useStore(view, (s) => s.blocking?.has(id) === true);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const task = useCardTask(node?.taskId);
@@ -94,7 +93,6 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
           emphasis={emphasis}
           tabbable={active}
           focused={focused}
-          unblockedOrder={unblockedOrder}
           blocking={blocking}
           buttonRef={buttonRef}
           onOpen={() => open(id)}

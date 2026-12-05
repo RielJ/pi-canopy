@@ -41,11 +41,10 @@ function labelOf(thread: ProjectedThread): GraphNode["label"] {
 }
 
 /**
- * FR-13 for every thread at once: the number of distinct threads whose dependencies transitively
- * include it and that still wait (`isBlockingDependency`: not Done, dropped, or deleted). A dropped
- * or deleted thread waits on nothing, so its dependency edges are skipped: it is never counted, never
- * passed through, and itself unblocks 0. Cycles are rejected at write; the visited set keeps a bad
- * row from looping anyway.
+ * FR-13 for every thread at once: the number of distinct threads that list it in `dependsOn` and
+ * still wait (`isBlockingDependency`: not Done, dropped, or deleted). Direct dependents only: a
+ * thread further down a chain is counted by the thread it waits on. A dropped or deleted thread
+ * waits on nothing, so its dependency edges are skipped, and it itself unblocks 0.
  */
 function unblocksOf(live: readonly ProjectedThread[]): Map<string, number> {
   const dependents = new Map<string, string[]>();
@@ -66,16 +65,8 @@ function unblocksOf(live: readonly ProjectedThread[]): Map<string, number> {
       counts.set(thread.id, 0);
       continue;
     }
-    const seen = new Set<string>([thread.id]);
-    const stack = [...(dependents.get(thread.id) ?? [])];
-    let count = 0;
-    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      if (seen.has(next)) continue;
-      seen.add(next);
-      if (waiting.has(next)) count += 1;
-      stack.push(...(dependents.get(next) ?? []));
-    }
-    counts.set(thread.id, count);
+    const direct = new Set(dependents.get(thread.id) ?? []);
+    counts.set(thread.id, [...direct].filter((id) => waiting.has(id)).length);
   }
   return counts;
 }
