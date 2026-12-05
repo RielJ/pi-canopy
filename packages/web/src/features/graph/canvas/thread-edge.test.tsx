@@ -58,9 +58,10 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
 describe("ThreadEdge", () => {
   it("runs down from the parent, along the bar halfway between rows, then down to the child (FR-G3)", () => {
     const { edge } = renderEdge();
-    // Parent bottom centre (130,96), bar at y 132, line stops DOT_GAP above the child's top (168).
+    // Parent bottom centre (130,96), bar at y 132; the card's border is 3 below the handle (171),
+    // and the line stops on top of the 4.5 cap that sits on it.
     expect(edge()?.getAttribute("d")).toBe(
-      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V161",
+      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V166.5",
     );
   });
 
@@ -82,12 +83,16 @@ describe("ThreadEdge", () => {
     [{ kind: "done" } as const, "done"],
     [{ kind: "ready" } as const, "pending"],
     [{ kind: "waiting_on_sibling", on: [] } as const, "pending"],
-  ])("puts a dot for the child's status %j where the line meets it", (status, tone) => {
-    const { container } = renderEdge({ child: { status } });
-    const dot = container.querySelector<SVGCircleElement>("circle.thread-edge-dot");
-    expect(dot).toHaveAttribute("data-tone", tone);
-    expect([dot?.getAttribute("cx"), dot?.getAttribute("cy")]).toEqual(["430", "161"]);
-  });
+  ])(
+    "caps the line with a half circle for the child's status %j, joined to the card",
+    (status, tone) => {
+      const { container } = renderEdge({ child: { status } });
+      const cap = container.querySelector<SVGPathElement>("path.thread-edge-dot");
+      expect(cap).toHaveAttribute("data-tone", tone);
+      // A half circle whose flat side sits on the card's top border, with no gap to the line.
+      expect(cap).toHaveAttribute("d", "M425.5,171 A4.5,4.5 0 0 1 434.5,171");
+    },
+  );
 
   it("pulses the dot while the child works and rings it when the child needs you", () => {
     const building = renderEdge({ child: { status: { kind: "building" } } }).container;

@@ -68,8 +68,25 @@ const DOT: Record<Exclude<SignalTone, "pending" | "dropped">, string> = {
   done: "var(--status-done)",
 };
 
-/** How far above the child card the line stops and the dot sits, in flow units. */
-const DOT_GAP = 7;
+/**
+ * React Flow centres its 6px target handle on the card's top border, so `targetY` sits 3 flow
+ * units above the card. The cap's flat side goes on the border itself.
+ */
+const HANDLE_OFFSET = 3;
+
+/** Radius of the half-circle cap that joins the line to the child card, in flow units. */
+const CAP = 4.5;
+
+/** Radius of the soft ring around the cap of a child that needs you. */
+const RING = 7.5;
+
+/**
+ * The upper half of a circle centred on (x, base). Left open along the base so a hollow cap's
+ * stroke never draws over the card's border; the fill still closes it.
+ */
+function capPath(x: number, base: number, r: number): string {
+  return `M${round(x - r)},${round(base)} A${r},${r} 0 0 1 ${round(x + r)},${round(base)}`;
+}
 
 /** Radius of the bar's two corners, in flow units. */
 const CORNER = 10;
@@ -105,9 +122,9 @@ export function busPath(
 
 /**
  * A parent edge (FR-G3, FR-G7 to FR-G9): one grey org-chart line for every edge, whatever the
- * state. The child's state sits in one dot where the line meets the child, so the cards stay the
- * loudest thing. On hover the lineage's lines get brighter and thicker, draw above their
- * siblings, and a flow runs along them; no edge dims for a hover.
+ * state. The child's state sits in a half-circle cap that joins the line to the child's top border,
+ * so the cards stay the loudest thing. On hover the lineage's lines get brighter, draw above their
+ * siblings, and a flow runs along them; the width never changes and no edge dims for a hover.
  */
 export function ThreadEdge({
   id,
@@ -125,7 +142,8 @@ export function ThreadEdge({
     edgeMatchesFilter(s.nodes, { source, target }, filter),
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
-  const end = { x: targetX, y: targetY - DOT_GAP };
+  const base = targetY + HANDLE_OFFSET;
+  const end = { x: targetX, y: base - CAP };
   const path = busPath({ x: sourceX, y: sourceY }, end, sourceY + (targetY - sourceY) / 2);
   const lit = emphasis === "lit";
   const dim = emphasis === "dim";
@@ -143,36 +161,41 @@ export function ThreadEdge({
         data-tone={tone}
       />
       {lit ? <path d={path} className="thread-edge-flow" /> : null}
-      <SignalDot tone={tone} x={end.x} y={end.y} dim={dim} />
+      <SignalCap tone={tone} x={targetX} base={base} dim={dim} />
     </>
   );
 }
 
-function SignalDot({ tone, x, y, dim }: { tone: SignalTone; x: number; y: number; dim: boolean }) {
+function SignalCap({
+  tone,
+  x,
+  base,
+  dim,
+}: {
+  tone: SignalTone;
+  x: number;
+  base: number;
+  dim: boolean;
+}) {
   if (tone === "dropped") return null;
   const className = cn("thread-edge-dot", dim && "thread-edge-dim");
-  if (tone === "pending") {
-    return <circle className={className} data-tone={tone} cx={x} cy={y} r={3.25} />;
-  }
+  const cap = capPath(x, base, CAP);
+  if (tone === "pending") return <path className={className} data-tone={tone} d={cap} />;
   return (
     <>
       {tone === "attention" ? (
-        <circle
+        <path
           className={cn("thread-edge-ring", dim && "thread-edge-dim")}
-          cx={x}
-          cy={y}
-          r={6.5}
+          d={capPath(x, base, RING)}
         />
       ) : null}
-      <circle
+      <path
         className={cn(
           className,
           (tone === "building" || tone === "running") && "thread-edge-pulse",
         )}
         data-tone={tone}
-        cx={x}
-        cy={y}
-        r={3.5}
+        d={cap}
         style={{ fill: DOT[tone] }}
       />
     </>
