@@ -142,6 +142,27 @@
   animation: thread-edge-flow 900ms linear infinite;
 }
 
+/* Band: a Building card's band runs a short bar along its bottom edge. */
+.thread-graph .card-band-bar {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  background: var(--status-building);
+  pointer-events: none;
+  animation: card-band-bar 1.6s ease-in-out infinite;
+}
+
+@keyframes card-band-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
 /* The tree-finished moment: the head folds in a touch and glows Done for about 300ms. */
 .thread-graph [data-finished="true"] {
   animation: tree-finished 320ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -176,6 +197,7 @@
   .thread-graph .thread-edge-tint-from,
   .thread-graph .thread-edge-tint-to,
   .thread-graph .thread-edge-flow,
+  .thread-graph .card-band-bar,
   .thread-graph [data-finished="true"] {
     animation: none;
     transition: none;

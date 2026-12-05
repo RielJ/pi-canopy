@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { graphNode } from "@/mocks/graph-mock";
 import type { Emphasis } from "./graph-context";
@@ -66,15 +66,65 @@ function needsYouCard(emphasis: Emphasis): HTMLElement {
   return screen.getByRole("button", { name: /Cookie sessions/ });
 }
 
-describe("ThreadCard: outline by status", () => {
+describe("ThreadCard: Band", () => {
   it.each([
-    [{ kind: "done" }, "border-status-done"],
-    [{ kind: "building" }, "border-status-building"],
-    [{ kind: "discussing" }, "border-status-running"],
-    [{ kind: "failed", reason: "boom" }, "border-destructive"],
+    [{ kind: "done" }, "border-border"],
+    [{ kind: "building" }, "border-border"],
+    [{ kind: "discussing" }, "border-border"],
+    [{ kind: "failed", reason: "boom" }, "border-destructive/60"],
     [{ kind: "idle" }, "border-border"],
-  ] as const)("outlines %o with %s", (status, border) => {
+  ] as const)("outlines %o with %s: the band carries the state", (status, border) => {
     expect(renderCard(graphNode("n", { status }))).toHaveClass(border);
+  });
+
+  it.each([
+    [{ kind: "done" }, "bg-status-done/12"],
+    [{ kind: "building" }, "bg-status-building/12"],
+    [{ kind: "discussing" }, "bg-status-running/12"],
+    [{ kind: "failed", reason: "boom" }, "bg-destructive/12"],
+    [{ kind: "needs_you", cause: "ask_user" }, "bg-status-attention/15"],
+  ] as const)("tints the band of %o with %s", (status, fill) => {
+    const card = renderCard(graphNode("n", { status }));
+    expect(card.querySelector("[data-band]")).toHaveClass(fill);
+  });
+
+  it("leaves a waiting band unfilled, with a dashed rule", () => {
+    const card = renderCard(graphNode("n", { status: { kind: "queued", position: 1 } }));
+    expect(card.querySelector("[data-band]")).toHaveClass("border-dashed");
+    expect(card.querySelector("[data-band]")?.className).not.toMatch(/\bbg-/);
+  });
+
+  it("puts the label, tag and task kind in the band, and shows when it last did something", () => {
+    const card = renderCard(
+      graphNode("n", {
+        status: { kind: "building" },
+        number: 6,
+        lastActivityAt: Date.now() - 5 * 60_000,
+      }),
+    );
+    const band = card.querySelector("[data-band]");
+    expect(band).toHaveTextContent("HEAD");
+    expect(band).toHaveTextContent("#6");
+    expect(band).toHaveTextContent("· 5m");
+  });
+
+  it("shows no time on a card that has not started", () => {
+    const card = renderCard(graphNode("n", { status: { kind: "queued", position: 1 } }));
+    expect(card.querySelector("[data-band]")).not.toHaveTextContent("·");
+  });
+
+  it("runs a bar along a Building band only", () => {
+    expect(
+      renderCard(graphNode("n", { status: { kind: "building" } })).querySelector(
+        "[data-testid=building-bar]",
+      ),
+    ).not.toBeNull();
+    cleanup();
+    expect(
+      renderCard(graphNode("n", { status: { kind: "done" } })).querySelector(
+        "[data-testid=building-bar]",
+      ),
+    ).toBeNull();
   });
 
   it.each([
@@ -91,10 +141,9 @@ describe("ThreadCard: outline by status", () => {
     expect(screen.getByTestId("building-dot")).toHaveClass("bg-status-building");
   });
 
-  it("shows the status as a filled chip, never grey text", () => {
+  it("writes Your turn in full-contrast text on the amber band, never grey", () => {
     renderCard(graphNode("n", { status: { kind: "needs_you", cause: "turn_finished" } }));
-    const chip = screen.getByText("Your turn").parentElement;
-    expect(chip).toHaveClass("rounded-full", "bg-muted", "text-foreground");
+    expect(screen.getByText("Your turn").parentElement).toHaveClass("text-foreground");
   });
 });
 
@@ -205,13 +254,13 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(card).toHaveTextContent("build");
   });
 
-  it("counts a sibling wait in the chip and names the blockers in the accessible name", () => {
+  it("counts a sibling wait in the band and names the blockers in the accessible name", () => {
     const card = contentCard({
       node: graphNode("n", { title: "Wire-up", status: { kind: "waiting_on_sibling" } }),
       waitingOn: "Parser, Lexer",
       wait: { settled: 1, total: 3 },
     });
-    expect(screen.getByText("Waiting 1/3").parentElement).toHaveClass("rounded-full");
+    expect(screen.getByText("Waiting 1/3").closest("[data-band]")).not.toBeNull();
     expect(card).not.toHaveTextContent("Parser");
     expect(card).toHaveAccessibleName(/, waiting on Parser, Lexer/);
     expect(screen.getByText("Waiting 1/3").parentElement).toHaveAttribute(

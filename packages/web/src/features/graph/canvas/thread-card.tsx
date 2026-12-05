@@ -3,6 +3,8 @@ import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { useState, type KeyboardEvent, type Ref } from "react";
 import { StatusGlyph, statusTone } from "@/features/threads/status-chip";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
+import { formatRelativeTime } from "@/features/chat-list/relative-time";
+import { useNow } from "@/features/chat-list/use-now";
 import { cn } from "@/lib/utils";
 import type { CardTask } from "./card-task";
 import type { Emphasis } from "./graph-context";
@@ -99,41 +101,66 @@ export function cardTone(status: GraphNode["status"], waitsFor?: GraphNode["wait
 }
 
 /**
- * The card's outline by tone: amber with a glow for Needs you (its own colour, never the brand's), a colour of its own for Building,
- * the other running statuses, Done and Failed, and a dashed line while it waits to start. Dimmed,
- * the outline fades to 40% and drops the glow.
+ * The card's outline by tone (Band). The band across the top carries the state, so the border
+ * stays quiet: amber with a glow for Your turn (its own colour, never the brand's), red for
+ * Failed, a dashed line while it waits to start, and the plain border otherwise. Dimmed, the
+ * outline fades to 40% and drops the glow.
  */
 const OUTLINE: Record<
-  Exclude<CardTone, "neutral">,
+  "attention" | "failed" | "waiting",
   { readonly full: string; readonly dim: string }
 > = {
   attention: {
     full: "border-status-attention shadow-[0_0_0_1px_var(--status-attention)]",
     dim: "border-status-attention/40",
   },
-  building: { full: "border-status-building", dim: "border-status-building/40" },
-  running: { full: "border-status-running", dim: "border-status-running/40" },
-  done: { full: "border-status-done", dim: "border-status-done/40" },
-  failed: { full: "border-destructive", dim: "border-destructive/40" },
+  failed: { full: "border-destructive/60", dim: "border-destructive/30" },
   waiting: { full: "border-dashed border-foreground/40", dim: "border-dashed border-border/40" },
 };
 
 function outlineClass(tone: CardTone, emphasis: Emphasis): string {
-  if (tone !== "neutral") return OUTLINE[tone][emphasis === "dim" ? "dim" : "full"];
+  if (tone === "attention" || tone === "failed" || tone === "waiting")
+    return OUTLINE[tone][emphasis === "dim" ? "dim" : "full"];
   if (emphasis === "lit") return "border-foreground/40";
   return emphasis === "dim" ? "border-border/40" : "border-border";
 }
 
-/** The chip's fill and text by tone. Neutral, waiting and Needs you use full-contrast text, never grey. */
-const CHIP: Record<CardTone, string> = {
-  building: "bg-status-building/15 text-status-building",
-  running: "bg-status-running/15 text-status-running",
-  done: "bg-status-done/15 text-status-done",
-  failed: "bg-destructive/15 text-destructive",
-  attention: "bg-muted text-foreground",
-  waiting: "bg-muted text-foreground",
-  neutral: "bg-muted text-foreground",
+/**
+ * The band's fill and bottom rule by tone: a tint of the state colour, so the edge that fades into
+ * that colour (thread-edge.tsx) runs on into it. Not started and neutral cards get no fill.
+ */
+const BAND: Record<CardTone, string> = {
+  building: "bg-status-building/12 border-status-building/25",
+  running: "bg-status-running/12 border-status-running/25",
+  done: "bg-status-done/12 border-status-done/25",
+  failed: "bg-destructive/12 border-destructive/25",
+  attention: "bg-status-attention/15 border-status-attention/30",
+  waiting: "border-dashed border-border",
+  neutral: "border-border",
 };
+
+/**
+ * The band's status text by tone. Amber, the waiting grey and neutral fail 4.5:1 as text on the
+ * light theme, so those use full-contrast text, never grey (FR-G11).
+ */
+const BAND_TEXT: Record<CardTone, string> = {
+  building: "text-status-building",
+  running: "text-status-running",
+  done: "text-status-done",
+  failed: "text-destructive",
+  attention: "text-foreground",
+  waiting: "text-foreground",
+  neutral: "text-foreground",
+};
+
+/** Tones whose band shows how long ago the node last did something; a waiting card has not started. */
+const SHOWS_TIME: ReadonlySet<CardTone> = new Set([
+  "building",
+  "running",
+  "attention",
+  "failed",
+  "done",
+]);
 
 /** The card's accessible name: §8's label, then the task's kind, roll-ups and "unblocks N". */
 function cardAriaLabel({
@@ -219,7 +246,6 @@ export function ThreadCard({
   const unblocks = unblocksCount(node, task);
   const tone = cardTone(node.status, node.waitsFor);
   const finished = useTreeFinished(node);
-  const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
   return (
     <button
       ref={buttonRef}
@@ -238,7 +264,7 @@ export function ThreadCard({
       onBlur={() => onHighlight(false)}
       style={{ width: CARD_WIDTH, height: CARD_HEIGHT, pointerEvents: "auto" }}
       className={cn(
-        "relative flex cursor-pointer flex-col gap-1 rounded-lg border bg-card px-3 py-2 text-left text-card-foreground outline-none",
+        "relative flex cursor-pointer flex-col rounded-lg border bg-card text-left text-card-foreground outline-none",
         "transition-[border-color,box-shadow,background-color,scale] duration-150 ease-out motion-reduce:transition-none",
         // FR-G7: the hovered card scales up about 3%; nothing else dims.
         "hover:scale-[1.03] hover:bg-muted/50 focus-visible:scale-[1.03] focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -247,41 +273,33 @@ export function ThreadCard({
         focused && "ring-2 ring-primary ring-offset-2 ring-offset-background",
       )}
     >
-      <span className="flex h-4 items-center justify-between gap-2 text-micro">
-        <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-          <span className="font-semibold tracking-wider">{node.label}</span>
-          {/* The tag other cards name (`unblocks #6`, `waiting on #3`): `#N` in the tree. */}
-          {nodeTag(node) === undefined ? null : (
-            <span aria-hidden className="font-mono">
-              {nodeTag(node)}
-            </span>
+      <CardBand
+        node={node}
+        tone={tone}
+        task={task}
+        wait={wait}
+        waitingOn={waitingOn}
+        emphasis={emphasis}
+      />
+      <span className="flex min-h-0 flex-1 flex-col gap-1 px-3 pt-1.5 pb-2">
+        {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
+        <span
+          dir="auto"
+          className={cn(
+            "min-h-0 text-start text-small font-semibold",
+            node.goal === undefined ? "line-clamp-2" : "line-clamp-1",
+            emphasis === "dim" ? "text-muted-foreground" : "text-foreground",
           )}
-          {task === undefined || KindIcon === null ? null : (
-            <span className="flex items-center gap-0.5 rounded-sm bg-muted px-1 font-medium text-foreground">
-              <KindIcon aria-hidden className="size-2.5" />
-              {KIND_LABELS[task.kind]}
-            </span>
-          )}
+        >
+          {node.title}
         </span>
-        <StatusChip node={node} tone={tone} wait={wait} waitingOn={waitingOn} />
-      </span>
-      {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
-      <span
-        dir="auto"
-        className={cn(
-          "min-h-0 text-start text-small font-semibold",
-          node.goal === undefined ? "line-clamp-2" : "line-clamp-1",
-          emphasis === "dim" ? "text-muted-foreground" : "text-foreground",
+        {node.goal === undefined ? null : (
+          <span dir="auto" className="truncate text-start text-micro text-muted-foreground">
+            {node.goal}
+          </span>
         )}
-      >
-        {node.title}
+        <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} unblocksIds={unblocksIds} />
       </span>
-      {node.goal === undefined ? null : (
-        <span dir="auto" className="truncate text-start text-micro text-muted-foreground">
-          {node.goal}
-        </span>
-      )}
-      <CardFooter node={node} needsYou={needsYou} unblocks={unblocks} unblocksIds={unblocksIds} />
       {/* Hover a waiting card: each card it waits on says so here. Visual only; the hovered
           card's name and its chip's tooltip list them. */}
       {blocking ? (
@@ -313,37 +331,80 @@ function useTreeFinished(node: Pick<GraphNode, "kind" | "status">): boolean {
   return finished;
 }
 
-/** The status chip: a filled pill in the tone's colour, FR-G10's Building dot, and Waiting n/m. */
-function StatusChip({
+/**
+ * Band: the state as a tinted strip across the top of the card. Left: the status (FR-G10's
+ * Building dot, Done's leaf, Waiting n/m) and how long ago the node last did something. Right:
+ * the card's label, its `#N` tag and the task's kind. A Building band runs a bar along its
+ * bottom edge (graph.css); both stop under reduced motion.
+ */
+function CardBand({
   node,
   tone,
+  task,
   wait,
   waitingOn,
+  emphasis,
 }: {
   node: GraphNode;
   tone: CardTone;
+  task: CardTask | undefined;
   wait?: SiblingWait;
-  /** `#3 Parser, #5 Lexer`: the chip's tooltip names them. "" for none. */
+  /** `#3 Parser, #5 Lexer`: the status's tooltip names them. "" for none. */
   waitingOn: string;
+  emphasis: Emphasis;
 }) {
+  const KindIcon = task === undefined ? null : KIND_ICONS[task.kind];
+  const building = node.status.kind === "building";
   return (
     <span
-      title={waitingOn === "" ? undefined : `Waiting on ${waitingOn}`}
+      data-band={tone}
       className={cn(
-        "flex h-4 min-w-0 items-center gap-1 rounded-full px-1.5 font-medium",
-        CHIP[tone],
+        "relative flex h-6 shrink-0 items-center gap-2 overflow-hidden rounded-t-[inherit] border-b px-3 text-micro",
+        emphasis === "dim" ? "border-border/40" : BAND[tone],
       )}
     >
-      {node.status.kind === "building" ? (
-        // FR-G10: a pulsing dot beside Building; it holds still under reduced motion.
-        <span
-          aria-hidden
-          data-testid="building-dot"
-          className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-building motion-reduce:animate-none"
-        />
-      ) : null}
-      {node.status.kind === "done" ? <StatusGlyph tone="done" /> : null}
-      <span className="truncate">{cardStatusText(node, wait)}</span>
+      <span
+        title={waitingOn === "" ? undefined : `Waiting on ${waitingOn}`}
+        className={cn("flex min-w-0 items-center gap-1 font-semibold", BAND_TEXT[tone])}
+      >
+        {building ? (
+          // FR-G10: a pulsing dot beside Building; it holds still under reduced motion.
+          <span
+            aria-hidden
+            data-testid="building-dot"
+            className="size-1.5 shrink-0 animate-pulse rounded-full bg-status-building motion-reduce:animate-none"
+          />
+        ) : null}
+        {node.status.kind === "done" ? <StatusGlyph tone="done" /> : null}
+        <span className="truncate">{cardStatusText(node, wait)}</span>
+        {SHOWS_TIME.has(tone) ? <BandTime at={node.lastActivityAt} /> : null}
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1.5 text-muted-foreground">
+        <span className="font-semibold tracking-wider">{node.label}</span>
+        {/* The tag other cards name (`unblocks #6`, `waiting on #3`): `#N` in the tree. */}
+        {nodeTag(node) === undefined ? null : (
+          <span aria-hidden className="font-mono">
+            {nodeTag(node)}
+          </span>
+        )}
+        {task === undefined || KindIcon === null ? null : (
+          <span className="flex items-center gap-0.5 rounded-sm bg-muted px-1 font-medium text-foreground">
+            <KindIcon aria-hidden className="size-2.5" />
+            {KIND_LABELS[task.kind]}
+          </span>
+        )}
+      </span>
+      {building ? <span aria-hidden data-testid="building-bar" className="card-band-bar" /> : null}
+    </span>
+  );
+}
+
+/** `· 2m`: how long ago the node last did something. Its own component, so only it re-renders. */
+function BandTime({ at }: { at: number }) {
+  const now = useNow(60_000);
+  return (
+    <span className="shrink-0 font-mono font-normal text-muted-foreground">
+      · {formatRelativeTime(at, now)}
     </span>
   );
 }
