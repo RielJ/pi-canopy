@@ -6,6 +6,7 @@
  */
 import type { Message } from "@earendil-works/pi-ai";
 import { CompactionEntry } from "@earendil-works/pi-durable";
+import { isBriefUpdate, stripCoordination } from "./coordination";
 import { AUTHORED_KINDS, stripUserWords, userText } from "./user-words";
 
 /** The fields of a Durable `EntryRecord` the mapping reads; every `EntryRecord` is one. */
@@ -31,7 +32,7 @@ export type VccInput = {
   readonly messages: readonly Message[];
   /** Durable entry id per message, parallel to `messages`. */
   readonly sourceIndices: readonly number[];
-  /** The earlier summary without its `[Task]` block and the user-words block after it. */
+  /** The earlier summary without its `[Task]` block and the coordination and user-words blocks. */
   readonly previousSummary: string | undefined;
   readonly task: VccTask | undefined;
 };
@@ -95,7 +96,7 @@ export function vccInput(entries: readonly VccEntry[]): VccInput {
       if (earlier === undefined) return;
       const split = splitTask(earlier);
       task = split.task;
-      const rest = stripUserWords(split.rest);
+      const rest = stripCoordination(stripUserWords(split.rest));
       previousSummary = rest.trim() === "" ? undefined : rest;
       return;
     }
@@ -113,6 +114,10 @@ export function vccInput(entries: readonly VccEntry[]): VccInput {
       if (message.role === "user" && !AUTHORED_KINDS.has(entry.kind)) {
         const injected: Message & { readonly injected: true } = { ...message, injected: true };
         messages.push(injected);
+      } else if (message.role === "user" && isBriefUpdate(userText(message))) {
+        // Only the pointer line: the brief is in canopy_context, and its diff would repeat it.
+        const head = userText(message).split("\n")[0] ?? "";
+        messages.push({ ...message, content: head });
       } else {
         messages.push(message);
       }

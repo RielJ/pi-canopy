@@ -1,6 +1,6 @@
 /**
  * FR-12a auto-start and W11.2 Start (`POST /threads/:id/start`): a Ready thread with `autoStart`
- * sends its brief as its first message once; Start does the same on demand and shares the
+ * sends its first message (a pointer to the brief in `canopy_context`) once; Start does the same on demand and shares the
  * idempotency key, so a click during auto-start sends nothing more. Real server and Harness on temp
  * SQLite with the scripted faux provider.
  */
@@ -13,6 +13,7 @@ import {
   CreateRootResponseSchema,
 } from "@pi-canopy/shared/api/endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTO_START_MESSAGE } from "@/features/threads/lifecycle/auto-start";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import {
   answer,
@@ -20,6 +21,7 @@ import {
   createScriptedProvider,
   type ScriptedProvider,
 } from "@/lib/durable/testing/scripted-provider";
+import { CANOPY_CONTEXT_SECTION_KEY } from "./canopy-context";
 import { bootRunsServer, callApi, type RunsServer } from "./testing/runs-server";
 import { createTempRepo, removeDir, tempDir, type TempRepo } from "./tools/testing/temp-repo";
 
@@ -65,8 +67,20 @@ function lastUserText(request: CapturedRequest): string | undefined {
     .at(-1);
 }
 
-function requestsFor(text: string): CapturedRequest[] {
-  return provider.requests.filter((request) => lastUserText(request) === text);
+/**
+ * Requests that start the node whose brief is `brief`. Node context rec #1: the first message is
+ * the auto-start pointer, and the brief rides in `canopy_context`.
+ */
+function requestsFor(brief: string): CapturedRequest[] {
+  return provider.requests.filter(
+    (request) =>
+      lastUserText(request) === AUTO_START_MESSAGE &&
+      request.messages.some(
+        (m) =>
+          m.role === "system" &&
+          (m.sections?.[CANOPY_CONTEXT_SECTION_KEY] ?? "").includes(`Brief: ${brief}`),
+      ),
+  );
 }
 
 async function waitIdle(booted: RunsServer, threadId: string): Promise<void> {

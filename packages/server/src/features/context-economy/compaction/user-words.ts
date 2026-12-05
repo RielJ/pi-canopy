@@ -16,6 +16,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { EntryId, EntryRecord, HookApi } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
+import { BRIEF_UPDATE_PREFIX } from "@/features/threads/tree-edit/brief-change";
 import { HEADER as STANDING_RULES_HEADER, standingRules } from "../vendor/standing-rules/inject";
 
 /**
@@ -46,7 +47,11 @@ export function userText(message: Extract<Message, { role: "user" }>): string {
     : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
-/** Authored messages among `entries` with an id below `before`, oldest first. */
+/**
+ * Authored messages among `entries` with an id below `before`, oldest first. A brief update
+ * (`[Brief updated by …]`) is the server's: the coordination block keeps its pointer line, and the
+ * brief itself is in `canopy_context`, so its diff is left out here.
+ */
 export function authoredMessages(
   entries: readonly AuthoredSource[],
   before: number,
@@ -57,26 +62,30 @@ export function authoredMessages(
     const first = entry.model?.[0];
     if (first?.role !== "user") continue;
     const text = userText(first);
-    if (text.trim() !== "") out.push({ entryId: entry.id, text });
+    if (text.trim() !== "" && !text.startsWith(BRIEF_UPDATE_PREFIX)) {
+      out.push({ entryId: entry.id, text });
+    }
   }
   return out.toSorted((a, b) => a.entryId - b.entryId);
 }
 
 /**
- * The authored messages a compaction summarizes: every one before `firstKept` in the
- * conversation's raw history, including those earlier compactions already replaced.
+ * The conversation's raw history, newest first, up to `HISTORY_SCAN_ENTRIES_MAX` entries: every
+ * entry up to `maxEntryId`, or all of them, including those earlier compactions replaced. Forks
+ * include their parent's entries. `authoredMessages(entries, firstKept)` picks the authored
+ * messages a compaction summarizes.
  */
-export async function summarizedAuthored(input: {
+export async function historyEntries(input: {
   readonly api: Pick<HookApi, "entries">;
-  readonly firstKept: EntryId;
+  readonly maxEntryId?: EntryId | undefined;
   readonly context: Context;
-}): Promise<AuthoredMessage[]> {
-  const { api, firstKept, context } = input;
+}): Promise<EntryRecord[]> {
+  const { api, maxEntryId, context } = input;
   const entries: EntryRecord[] = [];
   let cursor: Parameters<HookApi["entries"]>[2];
   do {
     const page = await api.entries(
-      { order: "descending", maxEntryId: firstKept },
+      maxEntryId === undefined ? { order: "descending" } : { order: "descending", maxEntryId },
       Math.min(SCAN_PAGE, HISTORY_SCAN_ENTRIES_MAX - entries.length),
       cursor,
       context,
@@ -84,7 +93,7 @@ export async function summarizedAuthored(input: {
     entries.push(...page.items);
     cursor = page.next;
   } while (cursor !== undefined && entries.length < HISTORY_SCAN_ENTRIES_MAX);
-  return authoredMessages(entries, firstKept);
+  return entries;
 }
 
 /** How many chars of the user's latest messages the block quotes verbatim. */

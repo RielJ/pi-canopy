@@ -278,7 +278,12 @@ export function createFeatureLauncher({
       if (node === undefined || node.doc.skills !== undefined) return;
       const picked = branch.skills ?? [];
       const runFirst = branch.runFirst ?? [];
-      const enabled = projectId === undefined ? [] : await enabledExtensions(projectId);
+      // A Build leaf gets only the extensions its plan branch names; project-enabled ones go to
+      // Discuss nodes (the HEAD and sub-heads), so a leaf's tool list stays short.
+      const enabled =
+        projectId === undefined || branch.mode === "build"
+          ? []
+          : await enabledExtensions(projectId);
       const extensions = [...new Set([...enabled, ...(branch.extensions ?? [])])];
       await harness.commit(async (tx) => {
         const row = await tx.doc(ThreadDocs, nodeId, node.doc);

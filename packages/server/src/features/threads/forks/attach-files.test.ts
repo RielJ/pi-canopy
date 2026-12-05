@@ -1,15 +1,21 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { BriefAttachment } from "@pi-canopy/shared/threads/brief-attachments";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createBlobStore, type BlobStore } from "@/features/context-economy/blob-store";
+import { createRecallTool } from "@/features/context-economy/recall-tool";
+import { openToolHarness, resultText } from "@/features/runs/tools/testing/tool-harness";
 import { attachFiles, MAX_EXCERPT_BYTES, readExcerpt } from "./attach-files";
 
 let dir: string;
 let repoPath: string;
+let blobs: BlobStore;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "pi-canopy-attach-"));
   repoPath = join(dir, "repo");
+  blobs = createBlobStore({ dataDir: join(dir, "data") });
   await mkdir(join(repoPath, ".pi"), { recursive: true });
   await mkdir(join(repoPath, ".git"), { recursive: true });
   await writeFile(join(repoPath, ".pi/v6.js"), "a\nb\nc\nd\ne\n");
@@ -69,35 +75,87 @@ describe("readExcerpt", () => {
 });
 
 describe("attachFiles", () => {
-  const node = (title: string, attach?: { path: string }[]) => ({
+  const node = (title: string, attach?: BriefAttachment[]) => ({
     title,
     brief: `${title} brief`,
     mode: "build" as const,
     ...(attach === undefined ? {} : { attach }),
   });
 
-  it("appends the copies to the brief and drops attach; a node without it is unchanged", async () => {
+  it("stores the copies and puts one reference line each in the brief; a node without attach is unchanged", async () => {
     const result = await attachFiles({
       repoPath,
-      threads: [node("A", [{ path: ".pi/v6.js" }]), node("B")],
+      blobs,
+      threads: [
+        node("A", [{ path: ".pi/v6.js", from: 2, to: 3, purpose: "the board logic" }]),
+        node("B"),
+      ],
     });
     if (!result.ok) throw new Error(result.message);
     expect(result.threads[0]).not.toHaveProperty("attach");
-    expect(result.threads[0]?.brief).toContain("A brief\n\n## Attached files: 1,");
-    expect(result.threads[0]?.brief).toContain("### `.pi/v6.js`, all 5 lines");
+    const brief = result.threads[0]?.brief ?? "";
+    expect(brief).toContain("A brief\n\n## Attached files: 1,");
+    expect(brief).toContain("- `.pi/v6.js`, lines 2-3 of 5: the board logic. REQUIRED: recall(");
     expect(result.threads[1]).toEqual(node("B"));
+    const sha = /"id": "([0-9a-f]{64})"/.exec(brief)?.[1] ?? "";
+    expect(await blobs.get(sha as Parameters<BlobStore["get"]>[0])).toBe("b\nc");
+  });
+
+  it("keeps the brief small however much is attached, and the node can recall every byte", async () => {
+    const big = Array.from({ length: 1500 }, (_, i) => `line ${i + 1} ${"x".repeat(40)}`).join(
+      "\n",
+    );
+    await writeFile(join(repoPath, "big.js"), big);
+    const result = await attachFiles({
+      repoPath,
+      blobs,
+      threads: [node("Port", [{ path: "big.js", purpose: "the whole prototype" }])],
+    });
+    if (!result.ok) throw new Error(result.message);
+    const brief = result.threads[0]?.brief ?? "";
+    expect(Buffer.byteLength(big)).toBeGreaterThan(70_000);
+    expect(Buffer.byteLength(brief)).toBeLessThan(800);
+    expect(brief).not.toContain("line 1000");
+
+    const sha = /"id": "([0-9a-f]{64})"/.exec(brief)?.[1] ?? "";
+    const tools = await openToolHarness({
+      dir,
+      tools: [createRecallTool({ blobs, commandTools: {} })],
+    });
+    try {
+      const recalled = await tools.call("recall", { id: sha, offset: 1000, limit: 1 });
+      expect(recalled.isError).toBe(false);
+      expect(resultText(recalled)).toContain(`line 1000 ${"x".repeat(40)}`);
+    } finally {
+      await tools.close();
+    }
   });
 
   it("names the node and file on failure, and needs a repository only when something is attached", async () => {
     expect(
-      await attachFiles({ repoPath, threads: [node("A"), node("Port", [{ path: "nope" }])] }),
+      await attachFiles({
+        repoPath,
+        blobs,
+        threads: [node("A"), node("Port", [{ path: "nope" }])],
+      }),
     ).toEqual({ ok: false, message: '"Port": attach "nope" does not exist in the repository' });
-    expect(await attachFiles({ repoPath: undefined, threads: [node("A")] })).toMatchObject({
-      ok: true,
-    });
     expect(
-      await attachFiles({ repoPath: undefined, threads: [node("A", [{ path: "x" }])] }),
+      await attachFiles({ repoPath: undefined, blobs: undefined, threads: [node("A")] }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await attachFiles({
+        repoPath: undefined,
+        blobs,
+        threads: [node("A", [{ path: "x" }])],
+      }),
     ).toMatchObject({ ok: false });
+    expect(
+      await attachFiles({
+        repoPath,
+        blobs: undefined,
+        threads: [node("A", [{ path: ".pi/v6.js" }])],
+      }),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("blob store") });
   });
 
   it("caps the attached bytes per node", async () => {
@@ -105,6 +163,7 @@ describe("attachFiles", () => {
     for (const name of ["p1", "p2", "p3"]) await writeFile(join(repoPath, name), chunk);
     const result = await attachFiles({
       repoPath,
+      blobs,
       threads: [node("Big", [{ path: "p1" }, { path: "p2" }, { path: "p3" }])],
     });
     expect(result).toMatchObject({

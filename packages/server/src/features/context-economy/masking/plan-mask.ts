@@ -159,6 +159,13 @@ export function planMask(input: {
   readonly entries: readonly MaskEntry[];
   readonly policy: MaskPolicy;
   readonly commandTools: CommandTools;
+  /**
+   * A result at least this long is masked even when it is the newest of its label, once it is
+   * older than the recent window (NC3). Without it a unique command (most `bash` calls: `cd x &&
+   * cat …`) is always the newest of its label, so its output never masks (thread 17588: 0 of 47
+   * results over 1,500 chars were maskable). The newest error stays either way.
+   */
+  readonly largeResultChars?: number | undefined;
 }): MaskPlan | undefined {
   const { policy, commandTools } = input;
   const indexed = indexEntries(input.entries);
@@ -185,7 +192,7 @@ export function planMask(input: {
     newestByLabel.set(`${message.toolName}\u0000${label}`, index);
     if (message.isError) newestError = index;
   });
-  const protectedIndexes = new Set([...newestByLabel.values(), newestError]);
+  const newestOfLabel = new Set(newestByLabel.values());
 
   const edits: ContextEdit[] = [];
   const savedByTarget = new Map<EntryId, number>();
@@ -206,9 +213,11 @@ export function planMask(input: {
       continue;
     }
     if (message?.role !== "toolResult") continue;
-    if (protectedIndexes.has(index) || !policy.maskableTools.has(message.toolName)) continue;
+    if (!policy.maskableTools.has(message.toolName)) continue;
     const text = toolResultText(message);
     if (text.length < policy.minResultChars || isPlaceholder(text)) continue;
+    const large = input.largeResultChars !== undefined && text.length >= input.largeResultChars;
+    if (index === newestError || (!large && newestOfLabel.has(index))) continue;
     const masked = maskResultMessage({ message, label: labelOf.get(index) ?? message.toolName });
     if (masked === undefined) continue;
     edits.push({ target: item.entry.id, action: "replace", messages: [masked] });
@@ -224,6 +233,72 @@ export function planMask(input: {
     savedByTarget,
     results,
     args,
+  };
+}
+
+/**
+ * When a request on a warm cache masks anyway (NC3). A node working steadily never goes cold, so
+ * without this its whole-file reads ride in every request until compaction (thread 17588: 150 KB of
+ * `cat`/`sed` output, never masked).
+ */
+export type WarmMaskPolicy = {
+  /** A result at least this long is large: it alone can justify re-writing the cache. */
+  readonly minResultChars: number;
+  /** A warm pass runs only when its large results remove at least this many chars together. */
+  readonly minGainChars: number;
+};
+
+export const DEFAULT_WARM_MASK_POLICY: WarmMaskPolicy = {
+  // arbitrary: about two screens of output; a ranged `read` of 100 lines stays under it.
+  minResultChars: 4_000,
+  // Measured (`replay-masking --no-near`, 130 threads, 5,756 calls): 32 KB takes 168 warm passes
+  // and loses $7.36 net, because each re-writes the cache from the cut on; 64 KB takes 50 and saves
+  // $13.85 net (3.4%); 96 KB saves less. Thread 17588: one pass, request chars -20%.
+  minGainChars: 65_536,
+};
+
+/**
+ * The part of `plan` worth sending on a warm cache, or `undefined` when its large results remove
+ * less than `warm.minGainChars`.
+ *
+ * One pass breaks the cached prefix once, at its oldest edit, and every later message is re-written
+ * anyway. So the pass cuts at the oldest large result and batches every planned edit from there on,
+ * small ones included (they are free), and leaves edits older than the cut for the next cold
+ * request (masking them would re-write more of the cache for little gain). Because the gate counts
+ * only results not yet masked, the next warm pass waits until another `minGainChars` of large output
+ * has left the recent window: never one pass per turn.
+ */
+export function warmMaskPlan(input: {
+  readonly plan: MaskPlan;
+  readonly entries: readonly MaskEntry[];
+  readonly warm: WarmMaskPolicy;
+}): MaskPlan | undefined {
+  const { plan, warm } = input;
+  const byId = new Map(input.entries.map((entry) => [entry.id, entry]));
+  const large = plan.edits.filter((edit) => {
+    const message = soleMessage(byId.get(edit.target)?.model);
+    return message?.role === "toolResult" && toolResultText(message).length >= warm.minResultChars;
+  });
+  const gainChars = large.reduce(
+    (sum, edit) => sum + (plan.savedByTarget.get(edit.target) ?? 0) * CHARS_PER_TOKEN,
+    0,
+  );
+  if (gainChars < warm.minGainChars) return undefined;
+  const cut = Math.min(...large.map((edit) => edit.target));
+  const edits = plan.edits.filter((edit) => edit.target >= cut);
+  const savedByTarget = new Map<EntryId, number>();
+  let results = 0;
+  for (const edit of edits) {
+    savedByTarget.set(edit.target, plan.savedByTarget.get(edit.target) ?? 0);
+    if (soleMessage(byId.get(edit.target)?.model)?.role === "toolResult") results++;
+  }
+  const savedTokens = [...savedByTarget.values()].reduce((sum, tokens) => sum + tokens, 0);
+  return {
+    edits,
+    savedTokens: Math.round(savedTokens),
+    savedByTarget,
+    results,
+    args: edits.length - results,
   };
 }
 

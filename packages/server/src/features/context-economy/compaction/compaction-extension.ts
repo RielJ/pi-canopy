@@ -14,7 +14,8 @@ import {
   type Extension,
   hook,
 } from "@earendil-works/pi-durable";
-import { type AuthoredMessage, summarizedAuthored } from "./user-words";
+import { coordinationBlock } from "./coordination";
+import { type AuthoredMessage, authoredMessages, historyEntries } from "./user-words";
 import { vccInput, type VccEntry } from "./vcc-input";
 import { vccSummary } from "./vcc-summary";
 
@@ -44,12 +45,15 @@ export function vccDecision(input: {
   readonly authored?: readonly AuthoredMessage[];
   /** How many chars of the latest authored messages the block quotes verbatim. */
   readonly recentCharsMax?: number;
+  /** The coordination block (./coordination.ts), or "". */
+  readonly coordination?: string;
 }): { readonly summary: string } | undefined {
   if (input.reason === "manual") return undefined;
-  const summary = vccSummary(vccInput(input.entries), {
-    authored: input.authored ?? [],
-    recentCharsMax: input.recentCharsMax,
-  });
+  const summary = vccSummary(
+    vccInput(input.entries),
+    { authored: input.authored ?? [], recentCharsMax: input.recentCharsMax },
+    input.coordination,
+  );
   return summary.trim() === "" ? undefined : { summary };
 }
 
@@ -72,14 +76,12 @@ export function createVccCompactionExtension(
           };
           if (compaction.reason === "manual") return undefined;
           try {
-            const authored = await summarizedAuthored({
-              api,
-              firstKept: compaction.firstKept,
-              context,
-            });
+            // The whole history: an answer after the cut still closes an ask before it.
+            const history = await historyEntries({ api, context });
             const decision = vccDecision({
               ...compaction,
-              authored,
+              authored: authoredMessages(history, compaction.firstKept),
+              coordination: coordinationBlock({ entries: history, before: compaction.firstKept }),
               recentCharsMax: options.recentCharsMax,
             });
             if (decision !== undefined) {

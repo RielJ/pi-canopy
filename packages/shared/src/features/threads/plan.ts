@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AttachedRefListSchema } from "./brief-attachments";
 import { ModelTierSchema } from "./model-tier";
 import { AcceptListSchema, AcceptManualListSchema } from "./accept";
 import { findDependencyCycle } from "./dependencies";
@@ -119,6 +120,12 @@ export const PlanBranchSchema = z.strictObject({
   review: z.boolean().optional(),
   /** K9: the node's model size. Absent: its role's (a Build node's is `mid`). */
   model: ModelTierSchema.optional(),
+  /**
+   * The files `propose_threads` `attach` stored for the node, with their blob shas: the data behind
+   * the brief's "Attached files" lines. Set by the server only (Edit plan keeps what the plan had).
+   * Absent: `[]`.
+   */
+  attached: AttachedRefListSchema.optional(),
 });
 export type PlanBranch = z.infer<typeof PlanBranchSchema>;
 

@@ -215,7 +215,7 @@ describe("the Improve driver in the live server (FR-I3, FR-I4)", { timeout: 30_0
     );
   });
 
-  it("stamps the project's enabled extension on a launched driver node (FR-E8)", async () => {
+  it("stamps the extension a driver plan names on its launched Build node (FR-E8, NC2)", async () => {
     const target = join(home, ".pi", "agent", "extensions");
     await mkdir(target, { recursive: true });
     await copyFile(
@@ -224,7 +224,8 @@ describe("the Improve driver in the live server (FR-I3, FR-I4)", { timeout: 30_0
     );
     const booted = await boot();
     const project = await addProject(booted, { "global:supported": true });
-    provider.enqueue(proposal(), answer("proposed"));
+    // NC2: a Build leaf gets only the extensions its plan branch names, not the project's enabled ones.
+    provider.enqueue(proposal({ extensions: ["global:supported"] }), answer("proposed"));
     const driverId = await startDriver(booted, project.id);
 
     const listed = await callApi(booted, "GET", `/threads/${driverId}/plans`);

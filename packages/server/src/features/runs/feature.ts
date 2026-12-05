@@ -732,7 +732,10 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
                   log: {
                     step: (step) => {
                       if (step.applied > 0) economy.telemetry?.markMasked(step.conversationId);
-                      log.info(step, "masking: placeholders on a cold request, write scheduled");
+                      log.info(
+                        step,
+                        "masking: placeholders sent (cold cache or large results), write scheduled",
+                      );
                     },
                     writeFailed: ({ conversationId, error }) =>
                       log.warn({ conversationId, err: error }, "masking: write failed"),

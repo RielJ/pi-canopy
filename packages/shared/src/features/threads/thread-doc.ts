@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AttachedRefListSchema } from "./brief-attachments";
 import { ModelTierSchema } from "./model-tier";
 import { AreaReviewSchema, GateRecordSchema, LandingRecordSchema } from "../gate/gate";
 import { TaskClosedSchema } from "../tasks/task";
@@ -232,6 +233,12 @@ export const ThreadDocSchema = z.object({
   autoStart: z.boolean().optional(),
   /** The plan whose Launch created this thread (W12). */
   planId: z.string().min(1).optional(),
+  /**
+   * NC6: the files `propose_threads` `attach` stored for this thread (path, range, purpose, blob
+   * sha), copied from its plan branch at Launch. The brief names them in prose for the agent; this
+   * is the data a blob sweep reads (`attachedBlobShas`). Absent on older rows: read as `[]`.
+   */
+  attached: AttachedRefListSchema.optional(),
   // ---- loop factory (LF) ----
   /**
    * Heads: the project the root belongs to (FR-P3). Absent on rows from before LF; the server's

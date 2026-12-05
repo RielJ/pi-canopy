@@ -30,6 +30,7 @@ import {
   ProviderDoc,
   type Tx,
 } from "@earendil-works/pi-durable";
+import type { AttachedRef } from "@pi-canopy/shared/threads/brief-attachments";
 import type { BuildExecution } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadDoc, ThreadSkills } from "@pi-canopy/shared/threads/thread-doc";
 import { type ThreadMode, threadTags } from "@pi-canopy/shared/threads/thread-fields";
@@ -115,6 +116,8 @@ export type AddBranchInput = {
   readonly autoStart?: boolean;
   /** W12.2 Launch: the plan the branch came from. */
   readonly planId?: string;
+  /** NC6: the files attached to the node's brief, kept as data on the thread. */
+  readonly attached?: readonly AttachedRef[];
 };
 
 export type BranchService = {
@@ -161,6 +164,8 @@ export function branchRow(input: {
   tags?: readonly string[] | undefined;
   autoStart?: boolean | undefined;
   planId?: string | undefined;
+  /** NC6: written only when not empty. */
+  attached?: readonly AttachedRef[] | undefined;
   /** FR-I4, FR-E8: the branch's skills and extension set, fixed at creation. */
   skills?: ThreadSkills | undefined;
   extensions?: readonly string[] | undefined;
@@ -193,6 +198,9 @@ export function branchRow(input: {
     ...(tags.length === 0 ? {} : { tags }),
     ...(input.autoStart === true ? { autoStart: true } : {}),
     ...(input.planId === undefined ? {} : { planId: input.planId }),
+    ...(input.attached === undefined || input.attached.length === 0
+      ? {}
+      : { attached: input.attached.map((ref) => ({ ...ref })) }),
     ...(input.skills === undefined
       ? {}
       : { skills: { picked: [...input.skills.picked], runFirst: [...input.skills.runFirst] } }),
@@ -454,6 +462,7 @@ export function createBranchService({
                 tags: input.tags,
                 autoStart: input.autoStart,
                 planId: input.planId,
+                attached: input.attached,
               }),
           });
           await tx.doc(BranchRequests, input.requestId, { threadId: branchId });

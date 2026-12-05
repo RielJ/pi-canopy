@@ -73,12 +73,15 @@ export function capSummary(summary: string, max = SUMMARY_CHARS_MAX): string {
 }
 
 /**
- * `[Task]` block, pi-vcc summary, then the user-words block from `userWords.authored`, the
- * authored messages the compaction summarizes (./user-words.ts).
+ * `[Task]` block, pi-vcc summary, the coordination block (./coordination.ts), then the user-words
+ * block from `userWords.authored`, the authored messages the compaction summarizes
+ * (./user-words.ts). Only the pi-vcc part goes through `capSummary`; the other blocks cap
+ * themselves.
  */
 export function vccSummary(
   input: VccInput,
   userWords: Omit<UserWords, "taskEntryId"> = { authored: [] },
+  coordination = "",
 ): string {
   const { charsPerToken } = calibration(input);
   const summary = compileRanked({
@@ -94,7 +97,7 @@ export function vccSummary(
   const capped = capSummary(summary);
   const withTask = input.task === undefined ? capped : `${taskBlock(input.task)}\n\n${capped}`;
   return withUserWords(
-    withTask,
+    coordination === "" ? withTask : `${withTask}\n\n${coordination}`,
     userWordsBlock({ ...userWords, taskEntryId: input.task?.entryId }),
   );
 }

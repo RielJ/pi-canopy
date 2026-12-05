@@ -23,9 +23,11 @@ import {
   type ColdReason,
   type MaskEntry,
   type MaskPolicy,
+  type WarmMaskPolicy,
   coldReason,
   messageChars,
   planMask,
+  warmMaskPlan,
 } from "./plan-mask";
 
 /** A stored entry as the replay reads it. */
@@ -94,6 +96,13 @@ export type MaskReplayRow = {
   readonly steps: Readonly<Record<ColdReason, number>>;
   /** Warm steps: the prompt was near the compaction threshold and masking brought it back under. */
   readonly nearThresholdSteps: number;
+  /** Warm steps of the large-result rule (`warmMaskPlan`). */
+  readonly warmSteps: number;
+  /** Steps on a call the recording shows reading a warm cache: each is one extra cache break. */
+  readonly addedBreaks: number;
+  /** Request text characters (images not counted), summed over the calls, recorded and masked. */
+  readonly requestChars: number;
+  readonly requestCharsMasked: number;
   /** Cold requests where the plan found nothing to mask. */
   readonly emptySteps: number;
   /** Cold steps on a call the recording shows reading a warm cache: the trigger misjudged it. */
@@ -146,6 +155,8 @@ export function replayMasking(input: {
    * compacting), when the mask brings it back under: the compaction would break the cache anyway.
    */
   readonly nearThreshold?: { readonly threshold: number; readonly margin: number };
+  /** Also step on a warm request when `warmMaskPlan` accepts the plan, as the live trigger does. */
+  readonly warm?: WarmMaskPolicy;
   /** Characters per billed token, to turn removed text into tokens. Default: measured. */
   readonly charsPerToken?: number;
 }): MaskReplayRow {
@@ -158,9 +169,16 @@ export function replayMasking(input: {
     return usage === undefined ? [] : [{ index, usage }];
   });
   const prices = pricesFor(ownCalls.map((call) => call.usage));
-  const kept = new Map<EntryId, { readonly edit: ContextEdit; readonly tokens: number }>();
+  const kept = new Map<
+    EntryId,
+    { readonly edit: ContextEdit; readonly tokens: number; readonly chars: number }
+  >();
   const steps: Record<ColdReason, number> = { first: 0, tools: 0, compaction: 0, ttl: 0 };
   let nearThresholdSteps = 0;
+  let warmSteps = 0;
+  let addedBreaks = 0;
+  let requestChars = 0;
+  let requestCharsMasked = 0;
   let emptySteps = 0;
   let misjudgedSteps = 0;
   let warmStepCost = 0;
@@ -184,6 +202,11 @@ export function replayMasking(input: {
       for (const [target, { tokens: saved }] of kept) if (ids.has(target)) sum += saved;
       return sum;
     };
+    const removedChars = () => {
+      let sum = 0;
+      for (const [target, { chars }] of kept) if (ids.has(target)) sum += chars;
+      return sum;
+    };
     // A fork's first request never reuses the parent's cache (plan "Forks", measured).
     const reason =
       callIndex === 0
@@ -193,26 +216,37 @@ export function replayMasking(input: {
     const before = promptTokens(usage) - removedTokens();
     const nearNow =
       reason === undefined && near !== undefined && before >= near.threshold * (1 - near.margin);
-    if (reason !== undefined || nearNow) {
-      const plan = planMask({
-        entries: withEdits(range, kept),
+    if (reason !== undefined || nearNow || input.warm !== undefined) {
+      const entries = withEdits(range, kept);
+      const full = planMask({
+        entries,
         policy: input.policy,
         commandTools: input.commandTools,
+        largeResultChars: input.warm?.minResultChars,
       });
-      const accepted =
-        plan !== undefined &&
-        (reason !== undefined || before - billed(plan.savedTokens) < (near?.threshold ?? 0));
-      if (!accepted) {
+      const nearAccepted =
+        nearNow && full !== undefined && before - billed(full.savedTokens) < (near?.threshold ?? 0);
+      const warmPlan =
+        reason !== undefined || nearAccepted || full === undefined || input.warm === undefined
+          ? undefined
+          : warmMaskPlan({ plan: full, entries, warm: input.warm });
+      const plan = reason !== undefined || nearAccepted ? full : warmPlan;
+      if (plan === undefined) {
         if (reason !== undefined) emptySteps++;
       } else {
-        if (reason === undefined) nearThresholdSteps++;
-        else steps[reason]++;
-        for (const edit of plan.edits)
+        if (reason !== undefined) steps[reason]++;
+        else if (nearAccepted) nearThresholdSteps++;
+        else warmSteps++;
+        for (const edit of plan.edits) {
+          const saved = plan.savedByTarget.get(edit.target) ?? 0;
           kept.set(edit.target, {
             edit,
-            tokens: billed(plan.savedByTarget.get(edit.target) ?? 0),
+            tokens: billed(saved),
+            chars: saved * PLANNER_CHARS_PER_TOKEN,
           });
+        }
         if (!isCacheBreak(usage)) {
+          addedBreaks++;
           if (reason !== undefined) misjudgedSteps++;
           const first = Math.min(...plan.edits.map((edit) => edit.target));
           const rewriteChars = range
@@ -231,6 +265,9 @@ export function replayMasking(input: {
     savedCost += removedTokensSaving({ usage, removedTokens: removed, prices });
     tokens += prompt;
     tokensMasked += masked;
+    const chars = range.flatMap((e) => e.model ?? []).reduce((sum, m) => sum + messageChars(m), 0);
+    requestChars += chars;
+    requestCharsMasked += Math.max(0, chars - removedChars());
     peakTokens = Math.max(peakTokens, prompt);
     peakTokensMasked = Math.max(peakTokensMasked, masked);
     imageTokensSum += range
@@ -254,6 +291,10 @@ export function replayMasking(input: {
     calls,
     steps,
     nearThresholdSteps,
+    warmSteps,
+    addedBreaks,
+    requestChars,
+    requestCharsMasked,
     emptySteps,
     misjudgedSteps,
     baselineCost,
@@ -326,6 +367,8 @@ export function formatMaskReplay(input: {
     ...lines,
     "",
     `${rows.length} threads, ${calls} calls: ${coldSteps} cold mask steps (${sum((r) => r.misjudgedSteps)} on a call the recording shows warm; ${sum((r) => r.emptySteps)} cold requests had nothing to mask), ${sum((r) => r.nearThresholdSteps)} near-threshold steps.`,
+    `${sum((r) => r.warmSteps)} warm large-result steps; ${sum((r) => r.addedBreaks)} steps on a call the recording shows warm (one extra cache break each).`,
+    `Request chars summed over calls: ${sum((r) => r.requestChars)} → ${sum((r) => r.requestCharsMasked)} (mean ${k(sum((r) => r.requestChars) / Math.max(1, calls))} → ${k(sum((r) => r.requestCharsMasked) / Math.max(1, calls))} per call).`,
     `Mean prompt ${k(meanTokens)} → ${k(meanMasked)} tokens; images ${(images * 100).toFixed(1)}% of prompt tokens (est.).`,
     `Cost ${money(baseline)} recorded; masking saves ${money(saved)} (est.), minus ${money(warmCost)} for steps on a warm cache: net ${money(saved - warmCost)} (${((100 * (saved - warmCost)) / Math.max(baseline, 1e-9)).toFixed(1)}%).`,
     `${compactions.length} compactions; ${pushedBack} of the ${compactions.filter((c) => c.contextTokens >= input.threshold).length} above the ${k(input.threshold)} threshold would have stayed under it after masking:`,

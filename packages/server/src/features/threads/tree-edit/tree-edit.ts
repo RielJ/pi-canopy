@@ -9,7 +9,8 @@
  *   summary. A draft follows FR-P1: it waits for a Build parent, not for the parent it left. A
  *   started node keeps its branch and worktree; only the node it reports to changes.
  * - Update changes the title, the dependencies of a draft, or the brief. A draft starts from the new
- *   brief; a started node gets it as its next message.
+ *   brief; a started node gets a pointer to it and a short line diff as its next message
+ *   (`brief-change.ts`): the brief itself is in `canopy_context`.
  */
 import { agentRole } from "@pi-canopy/shared/threads/thread-role";
 import { applyAgentFor } from "@/features/runs/agent-for";
@@ -25,6 +26,7 @@ import { isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { FEATURE_NODE_ANCHOR_ENTRY } from "@/features/feature-roots/launch/feature-launch";
 import { checkDependsOn } from "../dependencies";
+import { briefUpdateMessage } from "./brief-change";
 import { joinOpenGroup } from "../forks/fork-groups";
 import { settleInTx } from "../lifecycle/lifecycle";
 import type { LifecycleService } from "../lifecycle/lifecycle-service";
@@ -307,17 +309,22 @@ export function createTreeEdits({
         if (args.title !== undefined) row.title = args.title;
         if (dependsOn !== undefined) row.dependsOn = dependsOn;
         if (args.brief === undefined) return;
+        const before = row.brief;
         row.brief = args.brief;
         await conversation?.submit(tx, {
           type: "input",
-          content: `[Brief updated by "${editor.doc.title}"]\n\n${args.brief}`,
+          content: briefUpdateMessage({ editor: editor.doc.title, before, after: args.brief }),
           requestId: `${BRIEF_UPDATE_REQUEST_PREFIX}${node.id}:${callId}`,
         } satisfies SubmissionDraft);
       }, context);
       const changed = [
         args.title === undefined ? null : "title",
         dependsOn === undefined ? null : "dependsOn",
-        args.brief === undefined ? null : started ? "brief (sent as its next message)" : "brief",
+        args.brief === undefined
+          ? null
+          : started
+            ? "brief (its next message says what changed)"
+            : "brief",
       ].filter((part) => part !== null);
       return done(`Updated "${args.title ?? node.doc.title}": ${changed.join(", ")}.`);
     },

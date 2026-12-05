@@ -50,7 +50,8 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
-import { attachFiles } from "./attach-files";
+import type { BlobStore } from "@/features/context-economy/blob-store";
+import { type AttachedThread, attachFiles } from "./attach-files";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
 import type { RoleModels } from "../role-model";
@@ -257,7 +258,7 @@ export function createProposeThreads({
  * A failure names the bad node.
  */
 export function proposalBranches(input: {
-  readonly threads: readonly ProposedThread[];
+  readonly threads: readonly AttachedThread[];
 }): { ok: true; branches: PlanBranch[] } | { ok: false; message: string } {
   const branches: PlanBranch[] = input.threads.map((thread, index) => ({
     key: thread.key ?? planBranchKey(index),
@@ -276,6 +277,7 @@ export function proposalBranches(input: {
     ...(thread.acceptManual === undefined ? {} : { acceptManual: thread.acceptManual }),
     ...(thread.review === undefined ? {} : { review: thread.review }),
     ...(thread.model === undefined ? {} : { model: thread.model }),
+    ...(thread.attached === undefined ? {} : { attached: [...thread.attached] }),
   }));
   const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {
@@ -481,10 +483,13 @@ export function createProposePlan({
   plans,
   check,
   inUserTurn,
+  blobs,
   now = Date.now,
 }: {
   projection: ThreadProjection;
   plans: PlanStore;
+  /** Where `attach` stores file copies. Unset: a call that attaches anything fails. */
+  blobs?: BlobStore;
   /** Read per call, so it may name a feature built later (the Improve driver check). */
   check?: () => ProposeCheck | undefined;
   /** U7: true when the user's own message started `threadId`'s current run (`user-turn.ts`). */
@@ -501,6 +506,7 @@ export function createProposePlan({
       const waits = afterProblem({ projection, plans, callerId, after });
       if (waits !== null) return { ok: false, message: waits };
       const attached = await attachFiles({
+        blobs,
         repoPath: caller && projection.thread(caller.doc.rootId)?.doc.repo?.path,
         threads,
       });

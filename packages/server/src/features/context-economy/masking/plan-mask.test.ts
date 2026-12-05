@@ -12,6 +12,7 @@ import {
   type MaskPolicy,
   coldReason,
   planMask,
+  warmMaskPlan,
 } from "./plan-mask";
 
 /** Durable assigns entry ids as positive integers; the brand only marks where they came from. */
@@ -195,6 +196,63 @@ describe("planMask", () => {
     const result = plan(t);
     expect(result?.savedTokens).toBeGreaterThan(900);
     expect(result?.savedTokens).toBeLessThan(1_100);
+  });
+});
+
+describe("large results (NC3)", () => {
+  const huge = (tag: string) => `${tag}\n${"x".repeat(10_000)}`;
+
+  function largePlan(thread: Thread) {
+    return planMask({
+      entries: thread.entries,
+      policy: POLICY,
+      commandTools: DEFAULT_COMMAND_TOOLS,
+      largeResultChars: 8_000,
+    });
+  }
+
+  it("masks an old large result even when it is the newest of its label, but never the newest error", () => {
+    const t = new Thread();
+    t.user("go");
+    const unique = t.call({ name: "read", args: { path: "a.ts" }, result: huge("a") });
+    t.call({ name: "read", args: { path: "b.ts" }, result: big("b") });
+    t.call({ name: "run", args: { argv: ["tsc"] }, result: huge("e"), isError: true });
+    t.call({ name: "read", args: { path: "c.ts" }, result: big("c") });
+    t.call({ name: "read", args: { path: "d.ts" }, result: big("d") });
+    // b.ts is old but under the large size and the newest of its label; the error is the newest.
+    expect(largePlan(t)?.edits.map((edit) => edit.target)).toEqual([unique]);
+    expect(targets(t)).toEqual([]);
+  });
+
+  it("a warm pass needs the gain, cuts at the oldest large result and batches everything after it", () => {
+    const t = new Thread();
+    t.user("go");
+    const staleSmall = t.call({ name: "read", args: { path: "s.ts" }, result: big("s1") });
+    t.call({ name: "read", args: { path: "s.ts" }, result: big("s2") });
+    const large = t.call({ name: "read", args: { path: "a.ts" }, result: huge("a") });
+    const staleAfter = t.call({ name: "read", args: { path: "b.ts" }, result: big("b1") });
+    t.call({ name: "read", args: { path: "b.ts" }, result: big("b2") });
+    t.call({ name: "read", args: { path: "c.ts" }, result: big("c") });
+    t.call({ name: "read", args: { path: "d.ts" }, result: big("d") });
+    const full = largePlan(t);
+    if (full === undefined) throw new Error("no plan");
+    expect(full.edits.map((edit) => edit.target)).toEqual([staleSmall, large, staleAfter]);
+
+    const warm = { minResultChars: 8_000, minGainChars: 9_000 };
+    const pass = warmMaskPlan({ plan: full, entries: t.entries, warm });
+    // The stale read before the cut waits for a cold request; the one after it rides along free.
+    expect(pass?.edits.map((edit) => edit.target)).toEqual([large, staleAfter]);
+    expect(pass?.results).toBe(2);
+    expect(
+      warmMaskPlan({ plan: full, entries: t.entries, warm: { ...warm, minGainChars: 20_000 } }),
+    ).toBeUndefined();
+
+    // Once the pass is written, the same large result never counts toward the next pass.
+    t.apply(pass?.edits ?? []);
+    const next = largePlan(t);
+    expect(
+      next === undefined ? undefined : warmMaskPlan({ plan: next, entries: t.entries, warm }),
+    ).toBeUndefined();
   });
 });
 

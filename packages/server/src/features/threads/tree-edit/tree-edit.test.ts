@@ -314,6 +314,9 @@ describe("tree edits", () => {
     );
     const page = await conversation?.entries({ order: "descending" }, 5, undefined, ctx);
     expect(JSON.stringify(page?.items)).toContain('[Brief updated by \\"Root\\"]');
+    // Node context rec #1: a pointer and the changed lines; the brief itself is in canopy_context.
+    expect(JSON.stringify(page?.items)).toContain("canopy_context");
+    expect(JSON.stringify(page?.items)).toContain("+ Do Y");
   });
 
   it("refuses remove, move and update in a closed tree, naming the feature; list still reads", async () => {

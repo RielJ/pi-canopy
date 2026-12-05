@@ -71,9 +71,15 @@ describe("a draft branch's brief (W5.1)", () => {
     expect(within(brief).queryByRole("status")).toBeNull();
   });
 
-  it("shows no brief once the branch started, or on a fork that never had one", async () => {
+  it("keeps the brief once the branch started: the transcript only points to it", async () => {
     openBranch(thread(QUEST, { lifecycle: "active", status: { kind: "idle" }, brief: "Goal." }));
-    await screen.findByText("Side quest from");
+    const brief = await screen.findByRole("region", { name: "Brief" });
+    expect(within(brief).getByText("Goal.")).toBeVisible();
+  });
+
+  it("shows no brief on a started fork that never had one", async () => {
+    openBranch(thread(QUEST, { kind: "fork", lifecycle: "active", status: { kind: "idle" } }));
+    await screen.findByText("Forked from");
     expect(screen.queryByRole("region", { name: "Brief" })).toBeNull();
   });
 

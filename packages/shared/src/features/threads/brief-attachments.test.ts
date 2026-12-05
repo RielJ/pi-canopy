@@ -3,15 +3,16 @@ import {
   BriefAttachmentSchema,
   splitAttachedFiles,
   withAttachedFiles,
-  type AttachedExcerpt,
+  type AttachedRef,
 } from "./brief-attachments";
 
-const excerpt = (over: Partial<AttachedExcerpt> = {}): AttachedExcerpt => ({
+const SHA = "a".repeat(64);
+const excerpt = (over: Partial<AttachedRef> = {}): AttachedRef => ({
   path: ".pi/v6.js",
   from: 1,
   to: 2,
   lines: 2,
-  text: "const a = 1;\nconst b = 2;",
+  sha: SHA,
   ...over,
 });
 
@@ -20,23 +21,18 @@ describe("withAttachedFiles", () => {
     expect(withAttachedFiles("Do it.", [])).toBe("Do it.");
   });
 
-  it("appends one fenced block per file under a counted heading", () => {
+  it("appends one reference line per file under a counted heading", () => {
     const brief = withAttachedFiles("Do it.", [
       excerpt(),
-      excerpt({ path: "spec.md", from: 3, to: 4, lines: 9, text: "x\ny" }),
+      excerpt({ path: "spec.md", from: 3, to: 4, lines: 9, purpose: "the\nrules" }),
     ]);
+    expect(brief).toContain("Do it.\n\n## Attached files: 2, stored for recall\n");
     expect(brief).toContain(
-      "Do it.\n\n## Attached files: 2, copied verbatim from the repository\n",
+      `- \`.pi/v6.js\`, all 2 lines. REQUIRED: recall({ "id": "${SHA}" }) before you start.`,
     );
     expect(brief).toContain(
-      "### `.pi/v6.js`, all 2 lines\n\n```js\nconst a = 1;\nconst b = 2;\n```",
+      `- \`spec.md\`, lines 3-4 of 9: the rules. REQUIRED: recall({ "id": "${SHA}" }) before you start.`,
     );
-    expect(brief).toContain("### `spec.md`, lines 3-4 of 9\n\n```md\nx\ny\n```");
-  });
-
-  it("fences text holding backticks with a longer fence", () => {
-    const brief = withAttachedFiles("b", [excerpt({ path: "README", text: "```ts\nx\n```" })]);
-    expect(brief).toContain("````\n```ts\nx\n```\n````");
   });
 });
 
@@ -48,6 +44,9 @@ describe("splitAttachedFiles", () => {
     expect(split.attached?.count).toBe(1);
     expect(split.attached?.body.startsWith("The planner attached these files.")).toBe(true);
     expect(splitAttachedFiles("No files.")).toEqual({ text: "No files." });
+    // A brief stored before attachments went by reference still splits.
+    const old = "Do it.\n\n## Attached files: 3, copied verbatim from the repository\n\nbody";
+    expect(splitAttachedFiles(old).attached).toEqual({ count: 3, body: "body" });
   });
 });
 

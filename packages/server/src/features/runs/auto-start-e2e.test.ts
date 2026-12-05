@@ -1,8 +1,8 @@
 /**
- * FR-12a auto-start end to end: the boot pass sends a Ready thread's brief once, and a launched
- * plan's branches (W12.2, `autoStart: true`) each send their brief exactly once, a dependent branch
- * only after its dependency is Done. Real server and Harness on temp SQLite with the scripted faux
- * provider.
+ * FR-12a auto-start end to end: the boot pass starts a Ready thread once, and a launched plan's
+ * branches (W12.2, `autoStart: true`) each start exactly once, a dependent branch only after its
+ * dependency is Done. The start message is a pointer; the brief rides once, in `canopy_context`
+ * (node context rec #1). Real server and Harness on temp SQLite with the scripted faux provider.
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import {
 } from "@pi-canopy/shared/api/endpoints";
 import type { PlanBranch } from "@pi-canopy/shared/threads/plan";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTO_START_MESSAGE } from "@/features/threads/lifecycle/auto-start";
 import { ThreadDocs } from "@/features/threads/thread-docs";
 import {
   answer,
@@ -73,29 +74,52 @@ function lastUserText(request: CapturedRequest): string | undefined {
     .at(-1);
 }
 
-function requestsFor(text: string): CapturedRequest[] {
-  return provider.requests.filter((request) => lastUserText(request) === text);
+/** True when `request` belongs to the node whose brief is `brief`: its `canopy_context` says so. */
+function carriesBrief(request: CapturedRequest, brief: string): boolean {
+  return request.messages.some(
+    (m) => m.role === "system" && m.sections?.canopy_context?.includes(`Brief: ${brief}`) === true,
+  );
 }
 
 /**
- * How many times `text` was sent as a user message: the most copies any one request carries. A
- * second send can join the same request (a busy steer), so counting requests alone would miss it.
+ * The requests whose newest user message is `text`, or, for a brief, the auto-start pointer sent
+ * to the node with that brief.
  */
-function timesSent(text: string): number {
+function requestsFor(text: string): CapturedRequest[] {
+  return provider.requests.filter((request) => {
+    const last = lastUserText(request);
+    return last === text || (last === AUTO_START_MESSAGE && carriesBrief(request, text));
+  });
+}
+
+/**
+ * How many times the node with `brief` was started: the most auto-start pointers any one of its
+ * requests carries. A second send can join the same request (a busy steer), so counting requests
+ * alone would miss it.
+ */
+function timesSent(brief: string): number {
   return Math.max(
     0,
-    ...provider.requests.map(
-      (request) =>
-        request.messages.filter(
-          (m) =>
-            m.role === "user" &&
-            (typeof m.content === "string"
-              ? m.content
-              : m.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")) ===
-              text,
-        ).length,
-    ),
+    ...provider.requests
+      .filter((request) => carriesBrief(request, brief))
+      .map(
+        (request) =>
+          request.messages.filter(
+            (m) =>
+              m.role === "user" &&
+              (typeof m.content === "string"
+                ? m.content
+                : m.content
+                    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                    .join("")) === AUTO_START_MESSAGE,
+          ).length,
+      ),
   );
+}
+
+/** How many times `text` appears anywhere in `request`'s messages. */
+function occurrences(request: CapturedRequest, text: string): number {
+  return JSON.stringify(request.messages).split(text).length - 1;
 }
 
 async function waitIdle(booted: RunsServer, threadId: string): Promise<void> {
@@ -172,6 +196,8 @@ describe("auto-start at boot (FR-12a)", () => {
     await vi.waitFor(() => expect(requestsFor("Pick a cache.")).toHaveLength(1), {
       timeout: 10_000,
     });
+    // Node context rec #1: the first request carries the brief once, in canopy_context only.
+    expect(occurrences(requestsFor("Pick a cache.")[0]!, "Pick a cache.")).toBe(1);
     await waitIdle(booted, branchId);
     const projection = booted.threads.projection();
     await vi.waitFor(() => expect(projection.thread(branchId)?.doc.autoStart).toBeUndefined());

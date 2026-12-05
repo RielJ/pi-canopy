@@ -159,17 +159,24 @@ describe("PlanCard", () => {
 
   it("keeps a brief's attached files behind a toggle that opens and closes", async () => {
     const brief = withAttachedFiles("Port the board.", [
-      { path: ".pi/v6.js", from: 1, to: 1, lines: 9, text: "const board = 1;" },
+      {
+        path: ".pi/v6.js",
+        from: 1,
+        to: 1,
+        lines: 9,
+        sha: "b".repeat(64),
+        purpose: "const board = 1;",
+      },
     ]);
     const plan = pendingPlan({ branches: [planBranch({ key: "a", title: "Port", brief })] });
     const card = await renderInRouter(<PlanCard plan={plan} />);
     expect(within(card).getByText("Port the board.")).toBeTruthy();
-    expect(within(card).queryByText("const board = 1;")).toBeNull();
+    expect(within(card).queryByText(".pi/v6.js")).toBeNull();
     const toggle = within(card).getByRole("button", { name: "1 attached file" });
     fireEvent.click(toggle);
-    expect(within(card).getByText("const board = 1;")).toBeTruthy();
+    expect(within(card).getByText(".pi/v6.js")).toBeTruthy();
     fireEvent.click(toggle);
-    expect(within(card).queryByText("const board = 1;")).toBeNull();
+    expect(within(card).queryByText(".pi/v6.js")).toBeNull();
   });
 
   it("collapses a discarded plan to one line", async () => {
