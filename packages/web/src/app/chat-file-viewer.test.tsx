@@ -98,7 +98,7 @@ async function findFileLink(path: string): Promise<HTMLElement> {
   );
 }
 
-/** The chat page's side columns (outline and graph), which take `w-64` (wider on wide screens) each when shown. */
+/** The chat page's side columns (outline and graph), which take `w-64` each when shown. */
 function sideColumns(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>("[data-column]")];
 }

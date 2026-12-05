@@ -130,11 +130,9 @@ const EMPTY_IDS: readonly string[] = [];
 
 /**
  * A side column (lg+ only): as tall as the page frame, which does not scroll; its sections scroll
- * on their own. 256 px, growing to 320 px from 1536 px and 384 px from 1800 px, so wide screens
- * give the outline and the panel the room instead of empty margins.
+ * on their own.
  */
-const SIDE_COLUMN =
-  "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden py-4 2xl:w-80 min-[112.5rem]:w-96";
+const SIDE_COLUMN = "h-full w-64 shrink-0 flex-col gap-6 overflow-hidden py-4";
 
 /**
  * From lg up the page does not scroll: the frame is the viewport under the app header
