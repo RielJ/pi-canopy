@@ -667,6 +667,16 @@ function inOutline(message: AssistantMessage): boolean {
  * The outline of a transcript: its user messages, and for each turn the final reply (plus any
  * question or plan on the way) with its headings.
  */
+/** Whether `outlineOf(rows)` lists anything, without lexing a reply's headings. */
+export function hasOutline(rows: readonly TranscriptRow[]): boolean {
+  return rows.some(
+    (row) =>
+      row.kind === "user" ||
+      row.kind === "synthesis" ||
+      (row.kind === "assistant" && inOutline(row.message)),
+  );
+}
+
 export function outlineOf(rows: readonly TranscriptRow[]): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
   rows.forEach((row, index) => {

@@ -195,6 +195,29 @@ async function openDiscussHead() {
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
 }
 
+describe("outline sidebar", () => {
+  it("opens with a thread that has messages", async () => {
+    await openHead();
+    expect(screen.getByRole("navigation", { name: "Outline" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show outline" })).toBeNull();
+  });
+
+  it("stays closed while a build turn has nothing to list, and opens on request", async () => {
+    const user = userEvent.setup();
+    const working = assistantMessage({
+      content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+      stopReason: "toolUse",
+    });
+    await openHead([], STATS, [assistantEntry(1, working)]);
+    expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show outline" }));
+    const outline = within(screen.getByRole("navigation", { name: "Outline" }));
+    expect(outline.getByText(/^Nothing to outline yet\./)).toBeVisible();
+    await user.click(outline.getByRole("button", { name: "Hide outline" }));
+    expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
+  });
+});
+
 describe("thread side panel", () => {
   it("shows a build node's checklist from the transcript's latest todo_write", async () => {
     const call = assistantEntry(

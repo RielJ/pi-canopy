@@ -30,6 +30,7 @@ import {
   OUTPUT_LIMIT_REPLY_TEXT,
   OUTPUT_LIMIT_ROW_TEXT,
   outlineItems,
+  hasOutline,
   outlineOf,
   queuedRows,
   reconcileRows,
@@ -353,6 +354,27 @@ describe("headingsOf", () => {
       ["In a list", 2],
       ["Two", 3],
     ]);
+  });
+});
+
+describe("hasOutline", () => {
+  it("agrees with outlineOf: a build turn of tool calls lists nothing, a message or final reply does", () => {
+    const working = assistantMessage({
+      content: [
+        { type: "text", text: "Reading the spec." },
+        { type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } },
+      ],
+      stopReason: "toolUse",
+    });
+    const final = assistantMessage({ content: [{ type: "text", text: "Done." }] });
+    const cases = [
+      [],
+      [assistantEntry(1, working)],
+      [assistantEntry(1, working), assistantEntry(2, final)],
+      [userEntry(1, "Go")],
+    ].map((entries) => toRows(itemsOf(entries)));
+    expect(cases.map(hasOutline)).toEqual([false, false, true, true]);
+    expect(cases.map((rows) => outlineOf(rows).length > 0)).toEqual(cases.map(hasOutline));
   });
 });
 

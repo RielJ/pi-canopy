@@ -50,7 +50,7 @@ import {
   openBranchCount,
 } from "./composer/composer-toolbar";
 import { canStartBranch, useOriginNotice } from "./header/origin-notice";
-import { JumpBar, Outline, OutlineSheet } from "./transcript/outline";
+import { JumpBar, Outline, OutlineSheet, useHasOutline } from "./transcript/outline";
 import { useThreadPath } from "./header/thread-crumbs";
 import { composerPlaceholder } from "./header/thread-header";
 import { ApprovalCards } from "./approvals/approval-card";
@@ -92,8 +92,9 @@ export function ChatPage({
   const sync = useThreadSync(threadId);
   const { status, error } = useSyncStatus();
   const notice = STATUS_TEXT[status];
-  // Outside the keyed body, so a hidden outline stays hidden across threads.
-  const [outlineOpen, setOutlineOpen] = useState(true);
+  // Outside the keyed body, so a hidden outline stays hidden across threads. Until the user
+  // hides or shows it, the outline opens only once it has something to list.
+  const [outlineChoice, setOutlineChoice] = useState<boolean | undefined>();
   const [graphOpen, setGraphOpen] = useState(true);
 
   return (
@@ -107,8 +108,8 @@ export function ChatPage({
         strip={strip}
         executionInSubline={executionInSubline}
         sync={sync}
-        outlineOpen={outlineOpen}
-        onOutlineOpenChange={setOutlineOpen}
+        outlineChoice={outlineChoice}
+        onOutlineOpenChange={setOutlineChoice}
         graphOpen={graphOpen}
         onGraphOpenChange={setGraphOpen}
         notice={
@@ -158,7 +159,7 @@ function ChatBody({
   executionInSubline,
   sync,
   notice,
-  outlineOpen,
+  outlineChoice,
   onOutlineOpenChange,
   graphOpen,
   onGraphOpenChange,
@@ -171,12 +172,15 @@ function ChatBody({
   executionInSubline: boolean;
   sync: ThreadSync;
   notice: ReactNode;
-  outlineOpen: boolean;
+  /** The user's hide or show; `undefined` follows whether the outline has anything to list. */
+  outlineChoice: boolean | undefined;
   onOutlineOpenChange: (open: boolean) => void;
   graphOpen: boolean;
   onGraphOpenChange: (open: boolean) => void;
 }) {
   const [nav] = useState(createTranscriptNav);
+  const hasOutline = useHasOutline(sync.store);
+  const outlineOpen = outlineChoice ?? hasOutline;
   const graphSide = useGraphSide(graphOpen);
   // The composer's lineage chip shows only while no Graph section is on screen.
   const graphShown = graphSide !== undefined;

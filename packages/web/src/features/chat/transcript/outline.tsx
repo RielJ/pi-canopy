@@ -13,8 +13,20 @@ import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { rowsSelectorFor } from "./rows-selector";
-import { activeOutlineItem, outlineItems, outlineOf, type OutlineItem } from "./transcript-model";
+import {
+  activeOutlineItem,
+  hasOutline,
+  outlineItems,
+  outlineOf,
+  type OutlineItem,
+} from "./transcript-model";
 import { useRequiredNav, type TranscriptNav } from "./scroll/transcript-nav";
+
+/** Whether the thread's outline lists anything yet; the desktop sidebar stays closed until it does. */
+export function useHasOutline(store: StoreApi<ThreadState>): boolean {
+  const rows = useStore(store, rowsSelectorFor(store));
+  return useMemo(() => hasOutline(rows), [rows]);
+}
 
 /** Runs an outline move: right away in the sidebar, after the sheet closes on a phone. */
 type Navigate = (move: () => void) => void;
@@ -111,7 +123,9 @@ export function Outline({
       ) : null}
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
         {items.length === 0 ? (
-          <p className="px-2 text-muted-foreground">No messages yet.</p>
+          <p className="px-2 text-small text-muted-foreground">
+            Nothing to outline yet. Your messages and the node's final replies show up here.
+          </p>
         ) : (
           <ol ref={list} className="flex flex-col">
             {items.map((item) => {
