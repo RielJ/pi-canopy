@@ -1,27 +1,101 @@
 import type { TaskRow } from "@pi-canopy/shared/tasks/task";
 import { describe, expect, it } from "vitest";
-import { cacheHitPercent, contextBar, linkedSeeds, totalCalls } from "./overview-model";
+import {
+  cacheHitPercent,
+  contextBar,
+  formatReadout,
+  linkedSeeds,
+  promptMix,
+  shortOwn,
+  totalCalls,
+} from "./overview-model";
 
 const model = { provider: "anthropic", model: "opus" };
 
 describe("contextBar", () => {
-  it("shows the prompt over the window, and warns past the compaction point", () => {
-    expect(contextBar({ ...model, tokens: 124_000, window: 200_000, compactAt: 147_232 })).toEqual({
-      percent: 62,
-      label: "124k of 200k",
+  it("shows the prompt over the window, where compaction starts, and how far off it is", () => {
+    expect(contextBar({ ...model, tokens: 86_400, window: 200_000, compactAt: 147_232 })).toEqual({
+      percent: 43,
+      tokens: "86.4k",
+      window: "200k",
+      compactMarker: 74,
+      compactAt: "147.2k",
+      untilCompaction: "60.8k",
       compactionSoon: false,
     });
-    expect(
-      contextBar({ ...model, tokens: 150_000, window: 200_000, compactAt: 147_232 }),
-    ).toMatchObject({ percent: 75, compactionSoon: true });
   });
 
-  it("has no percentage without a window and never warns without a compaction point", () => {
+  it("warns once the prompt passes the compaction point, with nothing left to count down", () => {
+    expect(
+      contextBar({ ...model, tokens: 150_000, window: 200_000, compactAt: 147_232 }),
+    ).toMatchObject({ percent: 75, untilCompaction: null, compactionSoon: true });
+  });
+
+  it("has no percentage without a window and no marker without a compaction point", () => {
     expect(contextBar({ ...model, tokens: 9_600, window: null, compactAt: null })).toEqual({
       percent: null,
-      label: "9.6k",
+      tokens: "9.6k",
+      window: null,
+      compactMarker: null,
+      compactAt: null,
+      untilCompaction: null,
       compactionSoon: false,
     });
+  });
+});
+
+describe("formatReadout", () => {
+  it("keeps one decimal from 10k up to the millions", () => {
+    expect([950, 9_600, 86_400, 200_000, 1_234_000].map(formatReadout)).toEqual([
+      "950",
+      "9.6k",
+      "86.4k",
+      "200k",
+      "1.2M",
+    ]);
+  });
+});
+
+describe("promptMix", () => {
+  const usage = {
+    requests: 6,
+    input: 18_200,
+    output: 9_400,
+    cacheRead: 1_200_000,
+    cacheWrite: 64_300,
+    cost: 1.84,
+  };
+
+  it("splits what was sent into cache read, cache write and uncached input, in that order", () => {
+    expect(promptMix(usage).map((part) => [part.kind, part.tokens])).toEqual([
+      ["cacheRead", 1_200_000],
+      ["cacheWrite", 64_300],
+      ["input", 18_200],
+    ]);
+  });
+
+  it("is empty before anything was sent", () => {
+    expect(promptMix({ ...usage, input: 0, cacheRead: 0, cacheWrite: 0 })).toEqual([]);
+  });
+});
+
+describe("shortOwn", () => {
+  it("drops the package and features prefix and names the package", () => {
+    expect(shortOwn("packages/web/src/features/chat-list/**")).toEqual({
+      package: "web",
+      short: "chat-list/**",
+      folder: true,
+    });
+    expect(shortOwn("packages/shared/src/threads/chat-list-item.ts")).toEqual({
+      package: "shared",
+      short: "threads/chat-list-item.ts",
+      folder: false,
+    });
+  });
+
+  it("keeps a glob outside a package as it is", () => {
+    expect(shortOwn("docs/*.md")).toEqual({ package: null, short: "docs/*.md", folder: true });
+    expect(shortOwn("justfile")).toEqual({ package: null, short: "justfile", folder: false });
   });
 });
 

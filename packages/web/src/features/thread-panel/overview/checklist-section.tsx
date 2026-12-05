@@ -1,4 +1,3 @@
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toRows } from "@/features/chat/transcript/transcript-model";
 import type { GraphSync } from "@/features/sync/graph-store";
 import { useThreadSync } from "@/features/sync/sync-provider";
@@ -6,35 +5,11 @@ import { ThreadStatusChip } from "@/features/threads/status-chip";
 import { cn } from "@/lib/utils";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import type { TodoItem, TodoStatus } from "@pi-canopy/shared/todos/todo";
-import { CheckIcon, ChevronRightIcon, CircleDotIcon, CircleIcon } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { CheckIcon, CircleDotIcon, CircleIcon, ListChecksIcon } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
 import { useStore } from "zustand";
+import { Fold } from "./fold";
 import { checklistOf, childrenOf, isFinished, liveTodos } from "./checklist-model";
-
-const COLLAPSED_KEY = "pi-canopy.thread-panel.checklist-collapsed.";
-
-function readCollapsed(threadId: string): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY + threadId) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Open or collapsed, remembered per thread on this device (SP-9); open the first time. */
-function useRememberedOpen(threadId: string) {
-  const [open, setOpen] = useState(() => !readCollapsed(threadId));
-  const change = (next: boolean) => {
-    try {
-      if (next) localStorage.removeItem(COLLAPSED_KEY + threadId);
-      else localStorage.setItem(COLLAPSED_KEY + threadId, "1");
-    } catch {
-      // Storage full or blocked: it still toggles, it is just not remembered.
-    }
-    setOpen(next);
-  };
-  return [open, change] as const;
-}
 
 function Shell({
   threadId,
@@ -45,19 +20,17 @@ function Shell({
   aside: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useRememberedOpen(threadId);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1.5 px-2">
-      <CollapsibleTrigger className="section-label -mx-2 flex items-center gap-1 rounded-md px-2 py-0.5 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 transition-transform duration-150", open && "rotate-90")}
-        />
-        <span className="flex-1">Checklist</span>
-        <span className="font-mono tracking-normal normal-case tabular-nums">{aside}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
-    </Collapsible>
+    <Fold
+      fold="checklist"
+      threadId={threadId}
+      icon={ListChecksIcon}
+      title="Checklist"
+      summary={aside}
+      defaultOpen
+    >
+      {children}
+    </Fold>
   );
 }
 
@@ -92,8 +65,8 @@ function TodoList({ items }: { items: readonly TodoItem[] }) {
     <ul className="flex flex-col gap-1">
       {items.map((item, index) => (
         // The list has no ids; the agent resends it whole, so position is the identity.
-        <li key={index} className="flex items-start gap-1.5 text-xs">
-          <span className="mt-0.5">
+        <li key={index} className="flex items-start gap-2">
+          <span className="mt-[3px]">
             <StatusIcon status={item.status} />
           </span>
           <span
@@ -141,10 +114,10 @@ function ChildrenChecklist({ threadId, graph }: { threadId: string; graph: Graph
     <Shell threadId={threadId} aside={`${finished}/${children.length}`}>
       <ul className="flex flex-col gap-1">
         {children.map((child: GraphNode) => (
-          <li key={child.id} className="flex items-center gap-1.5 text-xs">
+          <li key={child.id} className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
               {child.number === undefined ? null : (
-                <span className="mr-1 font-mono text-muted-foreground tabular-nums">
+                <span className="mr-1.5 font-mono text-xs text-muted-foreground tabular-nums">
                   #{child.number}
                 </span>
               )}

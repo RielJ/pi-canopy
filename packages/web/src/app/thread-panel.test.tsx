@@ -80,11 +80,11 @@ const STATS: ThreadStats = {
   todos: null,
   skills: {
     picked: [
-      { name: "a", bytes: 2_048, runFirst: true },
-      { name: "b", bytes: 500, runFirst: false },
+      { name: "tdd", bytes: 2_048, runFirst: true },
+      { name: "design", bytes: 500, runFirst: false },
     ],
-    read: ["c"],
-    missing: [{ name: "d", reason: "missing" }],
+    read: ["pi-durable"],
+    missing: [{ name: "react-flow", reason: "missing" }],
   },
 };
 
@@ -217,7 +217,7 @@ describe("thread side panel", () => {
     expect(panel.getByText("Older step")).toBeInTheDocument();
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(localStorage.getItem(`pi-canopy.thread-panel.checklist-collapsed.${HEAD.id}`)).toBe("1");
+    expect(localStorage.getItem(`pi-canopy.thread-panel.fold.checklist.${HEAD.id}`)).toBe("0");
   });
 
   it("hides a build node's checklist while it has no list", async () => {
@@ -264,28 +264,44 @@ describe("thread side panel", () => {
       "aria-valuenow",
       "62",
     );
-    expect(panel.getByText("124k of 200k")).toBeInTheDocument();
-    expect(panel.getByText("$1.50")).toBeInTheDocument();
-    expect(panel.getByText("Cache hit").nextSibling).toHaveTextContent("70%");
+    const context = within(panel.getByRole("region", { name: "Context & usage" }));
+    expect(context.getByText("124k")).toHaveTextContent("124k of 200k");
+    expect(context.getByText("Compacts at 147.2k")).toBeInTheDocument();
+    expect(context.getByText("23.2k left")).toBeInTheDocument();
+    expect(context.getByText("$1.50")).toBeInTheDocument();
+    expect(context.getByText("70%").parentElement).toHaveTextContent("70% from cache");
+    expect(context.getByText("Cache read").nextSibling).toHaveTextContent("7k");
+    expect(context.getByText("Turns").nextSibling).toHaveTextContent("2");
     const tools = within(panel.getByRole("region", { name: "Tool calls" }));
-    expect(tools.getByText("30")).toBeInTheDocument();
-    expect(tools.getByText("rg")).toBeInTheDocument();
-    expect(panel.getByText("packages/web/src/features/thread-panel/**")).toBeInTheDocument();
+    expect(tools.getByText("rg").nextSibling).toHaveTextContent("18");
+    expect(panel.getByRole("button", { name: /Tool calls\s*30/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await userEvent.click(panel.getByRole("button", { name: /Owns\s*1 path/ }));
+    const owns = within(panel.getByRole("region", { name: "Owns" }));
+    expect(owns.getByTitle("packages/web/src/features/thread-panel/**")).toHaveTextContent(
+      "thread-panel/",
+    );
+    expect(owns.getByText("web")).toBeInTheDocument();
   });
 
-  it("lists picked skills with size and run first, skills read during the run, and missing picks", async () => {
+  it("lists picked, read and missing skills behind a fold, and opens a skill's file", async () => {
+    const user = userEvent.setup();
     const panel = await openHead();
-    const skills = within(await panel.findByRole("region", { name: "Skills" }));
-    const picked = within(skills.getByRole("list", { name: "Picked" }));
-    const [first, second] = picked.getAllByRole("listitem");
-    expect(first).toHaveTextContent(/^aRun first2\.0 KB$/);
-    expect(second).toHaveTextContent(/^b0\.5 KB$/);
-    expect(
-      within(skills.getByRole("list", { name: "Read during run" })).getByText("c"),
-    ).toBeInTheDocument();
-    const missing = within(skills.getByRole("list", { name: "Missing" }));
-    expect(missing.getByText("d")).toBeInTheDocument();
-    expect(missing.getByText("Not on disk")).toBeInTheDocument();
+    const toggle = await panel.findByRole("button", { name: /Skills\s*2 picked · 1 read · 1 off/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    const skills = within(panel.getByRole("region", { name: "Skills" }));
+    const rows = skills.getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "tddRun first2.0 KB",
+      "design0.5 KB",
+      "pi-durableRead",
+      "react-flowNot on disk",
+    ]);
+    await user.click(skills.getByRole("button", { name: "View tdd" }));
+    expect(await screen.findByRole("dialog", { name: "tdd" })).toBeVisible();
   });
 
   it("remembers the last tab chosen on this device", async () => {
@@ -397,7 +413,8 @@ describe("thread side panel", () => {
       seed({ id: "t-1", title: "Side panel stats", takenBy: HEAD.id, threads: [HEAD.id] }),
       seed({ id: "t-2", title: "Somebody else's seed", takenBy: "other", threads: ["other"] }),
     ]);
-    const seeds = within(await panel.findByRole("region", { name: "Seeds" }));
+    await userEvent.click(await panel.findByRole("button", { name: /Seeds\s*1 linked/ }));
+    const seeds = within(panel.getByRole("region", { name: "Seeds" }));
     const link = seeds.getByRole("link", { name: /Side panel stats/ });
     expect(link).toHaveAttribute("href", expect.stringContaining("/tracker?task=t-1"));
     expect(link).toHaveTextContent("Working on");
