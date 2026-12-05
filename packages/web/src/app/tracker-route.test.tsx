@@ -20,10 +20,22 @@ function renderTracker(path = "/tracker", tasks = sampleTasks(Date.now())) {
 
 /** The row titles in the list, in order. */
 function titles(): string[] {
-  return within(screen.getByRole("list", { name: "Seeds" }))
-    .getAllByRole("button", { name: /.+/ })
-    .filter((b) => !b.getAttribute("aria-label")?.endsWith(" in graph"))
-    .map((b) => b.getAttribute("aria-label")?.split(", ")[0] ?? "");
+  return [...screen.getByRole("list", { name: "Seeds" }).querySelectorAll("[data-card-open]")].map(
+    (b) => b.getAttribute("aria-label")?.split(", ")[0] ?? "",
+  );
+}
+
+/** Counts PATCH /tasks/:id calls and remembers their bodies. */
+function recordPatches(app: ReturnType<typeof renderTracker>) {
+  const bodies: unknown[] = [];
+  app.server.events.on("request:start", ({ request }) => {
+    if (request.method === "PATCH" && /\/api\/tasks\/[^/]+$/.test(new URL(request.url).pathname))
+      void request
+        .clone()
+        .json()
+        .then((body: unknown) => bodies.push(body));
+  });
+  return bodies;
 }
 
 describe("Tracker route (AC-R1)", () => {
@@ -37,7 +49,7 @@ describe("Tracker route (AC-R1)", () => {
       "Sync socket drops after the phone resumes from sleep",
     ]);
     expect(screen.getByText("2 bugs · 1 question · 1 feature")).toBeTruthy();
-    expect(screen.getByText("unblocks 2")).toBeTruthy();
+    expect(screen.getByText("Unblocks 2")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /, Waiting,/ })).toHaveLength(2);
     expect(screen.getByRole("button", { name: /Show Two tabs .* in graph/ })).toBeTruthy();
     expect(app.router.state.location.pathname).toBe(inProject("/tracker"));
@@ -105,6 +117,29 @@ describe("Tracker route (AC-R1)", () => {
     expect(titles()[0]).toBe("Sync socket drops after the phone resumes from sleep");
   });
 
+  it("adds a tag from a card pill without opening the sheet (SP-15)", async () => {
+    const app = renderTracker();
+    await screen.findByRole("list", { name: "Seeds" });
+    await userEvent.click(screen.getAllByRole("button", { name: "Filter by #sync" })[0]!);
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ tag: ["sync"] }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sets a priority from the ⋯ menu with one PATCH (SP-20)", async () => {
+    const app = renderTracker();
+    const patches = recordPatches(app);
+    const title = "Sync socket drops after the phone resumes from sleep";
+    await userEvent.click(await screen.findByRole("button", { name: `Actions for ${title}` }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Priority" }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Urgent" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ edit: { priority: "urgent" } });
+    expect(
+      await screen.findByRole("button", { name: new RegExp(`^${title}, Bug, .*Priority: Urgent`) }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("loads filters from the URL and clears them from No tasks match", async () => {
     renderTracker("/tracker?q=nothing-matches-this");
     expect(await screen.findByText("No tasks match")).toBeTruthy();
@@ -126,7 +161,7 @@ describe("Tracker route (AC-R1)", () => {
   it("opens the task sheet from a row and from ?task=", async () => {
     const app = renderTracker();
     await userEvent.click(
-      await screen.findByRole("button", { name: /^Sync socket drops after the phone/ }),
+      await screen.findByRole("button", { name: /^Sync socket drops after the phone.*, Bug,/ }),
     );
     const sheet = await screen.findByRole("dialog");
     await waitFor(() => expect(app.router.state.location.search).toEqual({ task: "task-1" }));

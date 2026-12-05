@@ -263,14 +263,14 @@ describe("Chats' Closed & archived", () => {
     expect(screen.queryByRole("link", { name: /^Paste (handler|screenshots)/ })).toBeNull();
     expect(screen.getByRole("link", { name: /^Plain question/ })).toBeInTheDocument();
 
-    // The task the driver took is Done: off the open tracker, under the Done chip.
+    // The task the driver took is Done: off the open tracker, under Closed.
     await app.router.navigate({ to: "/p/$projectId/tracker", params: { projectId: PROJECT } });
-    const states = await screen.findByRole("radiogroup", { name: "State" });
+    const status = await screen.findByRole("radiogroup", { name: "Status" });
     await waitFor(() =>
-      expect(within(states).getByRole("radio", { name: /All open\s*0/ })).toBeInTheDocument(),
+      expect(within(status).getByRole("radio", { name: /Open\s*0/ })).toBeInTheDocument(),
     );
     expect(screen.queryByRole("button", { name: /^Paste screenshots,/ })).toBeNull();
-    await userEvent.click(within(states).getByRole("radio", { name: /Done\s*1/ }));
+    await userEvent.click(within(status).getByRole("radio", { name: /Closed\s*1/ }));
     expect(await screen.findByRole("button", { name: /^Paste screenshots,/ })).toBeInTheDocument();
 
     // Reopen from the Closed & archived row puts it all back.

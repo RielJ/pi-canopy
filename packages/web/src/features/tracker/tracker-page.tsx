@@ -10,14 +10,16 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useThreads } from "@/features/chat-list/queries";
+import { useNow } from "@/features/chat-list/use-now";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { SeedCard } from "./card/seed-card";
 import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
-import { TrackerTaskRow } from "./task-row";
 import { TrackerToolbar } from "./toolbar/tracker-toolbar";
 import {
   clearTrackerFilters,
@@ -26,6 +28,7 @@ import {
   filterTrackerRows,
   isFiltered,
   kindSummary,
+  pruneSelection,
   sortTrackerRows,
   statusCounts,
   trackerFilter,
@@ -43,6 +46,12 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
   const all = tasks.data;
   const filter = useMemo(() => trackerFilter(search), [search]);
   const sort = search.sort ?? "newest";
+  const now = useNow();
+  const threads = useThreads(false).data;
+  const threadsById = useMemo(
+    () => (threads === undefined ? undefined : new Map(threads.map((t) => [t.id, t]))),
+    [threads],
+  );
 
   const view = useMemo(() => {
     if (all === undefined) return undefined;
@@ -51,8 +60,26 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       facets: facetCounts(all, filter),
       rows: sortTrackerRows(filterTrackerRows(all, filter), sort),
       summary: kindSummary(all),
+      rowsById: new Map(all.map((row) => [row.id, row])),
+      allTags: [...new Set(all.flatMap((row) => row.tags))].toSorted(),
     };
   }, [all, filter, sort]);
+
+  // SP-23: the selection is local state, never in the URL, and keeps only seeds still in view.
+  const [rawSelected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const selected = useMemo(
+    () => (view === undefined ? rawSelected : pruneSelection(rawSelected, view.rows)),
+    [rawSelected, view],
+  );
+  const toggleSelected = (id: string, on: boolean) =>
+    setSelected(() => {
+      const next = new Set(selected);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const addTag = (tag: string) =>
+    setSearch({ ...search, tag: [...new Set([...filter.tags, tag])] });
 
   const setSearch = (next: TrackerSearch, replace = true) =>
     void navigate({
@@ -126,11 +153,20 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
           className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"
         >
           {view.rows.map((row) => (
-            <TrackerTaskRow
+            <SeedCard
               key={row.id}
               projectId={projectId}
               row={row}
+              rowsById={view.rowsById}
+              threadsById={threadsById}
+              allTags={view.allTags}
+              now={now}
+              selected={selected.has(row.id)}
+              selecting={selected.size > 0}
+              onSelect={(on) => toggleSelected(row.id, on)}
               onOpen={() => openTask(row.id)}
+              onOpenTask={openTask}
+              onTag={addTag}
             />
           ))}
         </ul>
