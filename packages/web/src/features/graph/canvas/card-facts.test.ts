@@ -36,7 +36,7 @@ describe("cardFacts", () => {
   );
 
   it("names only the dependencies that are not Done", () => {
-    expect(cardFacts(graph, "w").waitingOn).toEqual(["Parser"]);
+    expect(cardFacts(graph, "w").waitingOn).toEqual(["a"]);
   });
 
   it("counts settled and total dependencies for Waiting n/m", () => {
@@ -57,7 +57,7 @@ describe("cardFacts", () => {
       ],
     );
     expect(cardFacts(g, "w")).toEqual({
-      waitingOn: ["Open"],
+      waitingOn: ["y"],
       waitSettled: 1,
       waitTotal: 2,
       needsYou: 0,

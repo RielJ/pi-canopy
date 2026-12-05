@@ -75,7 +75,12 @@ function setup(
     graphPatch({
       reset: true,
       upsertNodes: [
-        graphNode("head", { title: "Root", status: { kind: "waiting", settled: 0, total: 2 } }),
+        graphNode("head", {
+          title: "Root",
+          status: { kind: "waiting", settled: 0, total: 2 },
+          number: 1,
+          waitingOn: ["a", "b"],
+        }),
         graphNode("a", {
           parentId: "head",
           kind: "fork",
@@ -83,6 +88,7 @@ function setup(
           title: "Alpha",
           status: { kind: "building" },
           unblocks: 1,
+          number: 2,
         }),
         graphNode("b", {
           parentId: "head",
@@ -91,6 +97,8 @@ function setup(
           title: "Beta",
           mode: "build",
           status: { kind: "waiting_on_sibling" },
+          number: 3,
+          waitingOn: ["a"],
         }),
         graphNode("c", {
           parentId: "a",
@@ -98,6 +106,7 @@ function setup(
           label: "THREAD",
           title: "Gamma",
           status: { kind: "done" },
+          number: 4,
         }),
       ],
       upsertEdges: [
@@ -167,7 +176,9 @@ describe("GraphCanvas", () => {
     await waitFor(() => expect(card(/^Thread Alpha, Building/)).toBeInTheDocument());
     expect(card(/^Head Root, Waiting 0\/2/)).toBeInTheDocument();
     expect(card(/^Draft Beta/)).toHaveTextContent("TaskCard");
-    expect(card(/^Thread Alpha/)).toHaveTextContent("unblocks 1");
+    expect(card(/^Thread Alpha/)).toHaveTextContent("unblocks #3");
+    expect(card(/^Thread Alpha/)).toHaveTextContent("THREAD#2");
+    expect(card(/^Draft Beta/)).toHaveAccessibleName(/, waiting on #2 Alpha, .*ID #3$/);
     expect(card(/^Thread Gamma, Done/)).not.toHaveTextContent("unblocks");
   });
 
@@ -197,6 +208,23 @@ describe("GraphCanvas", () => {
     expect(order(/^Thread Alpha/)).toBeNull();
     await user.unhover(card(/^Thread Alpha/));
     expect(order(/^Draft Beta/)).toBeNull();
+  });
+
+  it("marks the cards the hovered card waits on, and clears them on leave", async () => {
+    const user = userEvent.setup();
+    setup();
+    await waitFor(() => expect(card(/^Head Root/)).toBeInTheDocument());
+    const blocking = (name: RegExp) => card(name).querySelector("[data-blocking]");
+    await user.hover(card(/^Head Root/));
+    expect(blocking(/^Thread Alpha/)).toHaveTextContent("blocking");
+    expect(blocking(/^Draft Beta/)).not.toBeNull();
+    expect(blocking(/^Thread Gamma/)).toBeNull();
+    await user.hover(card(/^Draft Beta/));
+    expect(blocking(/^Thread Alpha/)).not.toBeNull();
+    expect(blocking(/^Head Root/)).toBeNull();
+    expect(blocking(/^Draft Beta/)).toBeNull();
+    await user.unhover(card(/^Draft Beta/));
+    expect(blocking(/^Thread Alpha/)).toBeNull();
   });
 
   it("opens a chat on click", async () => {
@@ -450,7 +478,7 @@ describe("GraphCanvas", () => {
           }),
         ),
       );
-      await waitFor(() => expect(screen.queryByRole("button", { name: /Beta/ })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Draft Beta/ })).toBeNull());
       setFilter({});
       await waitFor(() => expect(card(/^Thread Gamma/)).toBeInTheDocument());
     });

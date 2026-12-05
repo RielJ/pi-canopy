@@ -8,7 +8,7 @@
 import type { GraphState } from "@/features/sync/graph-store";
 
 export type CardFacts = {
-  /** Titles of the dependencies that are not Done yet, in edge order. */
+  /** Ids of the dependencies that are not Done yet, in edge order. */
   readonly waitingOn: readonly string[];
   /** Dependencies that no longer block (Done or dropped): the n of the chip's "Waiting n/m". */
   readonly waitSettled: number;
@@ -119,7 +119,7 @@ function build(state: GraphState): ReadonlyMap<string, CardFacts> {
     wait.total += 1;
     // The server's rule (`isBlockingDependency`): Done and dropped dependencies no longer block.
     if (blocker.status.kind === "done" || blocker.status.kind === "dropped") wait.settled += 1;
-    else wait.waitingOn.push(blocker.title);
+    else wait.waitingOn.push(edge.source);
   }
   const needsYou = new Map<string, number>();
   for (const node of state.nodes.values()) {
@@ -149,4 +149,15 @@ export function cardFacts(state: GraphState, id: string): CardFacts {
     cache.set(state, facts);
   }
   return facts.get(id) ?? NONE;
+}
+
+/**
+ * The threads a card waits on: the server's `waitingOn`, which covers every waiting status. A
+ * node without it (an older server, a fixture) falls back to its open dependencies on the graph.
+ */
+export function waitingOnIds(state: GraphState, id: string): readonly string[] {
+  const node = state.nodes.get(id);
+  if (node === undefined) return [];
+  if (node.waitingOn !== undefined) return node.waitingOn;
+  return node.status.kind === "waiting_on_sibling" ? cardFacts(state, id).waitingOn : [];
 }

@@ -3,12 +3,12 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import { useStore } from "zustand";
 import { useGraphNode, useGraphState } from "@/features/sync/sync-provider";
 import { matchesFilter } from "../filter/filter";
-import { cardFacts } from "./card-facts";
+import { cardFacts, waitingOnIds } from "./card-facts";
 import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
 import { NodeMenu } from "./node-menu";
-import { ThreadCard, unblocksCount } from "./thread-card";
+import { nodeTag, ThreadCard, unblocksCount } from "./thread-card";
 import { TreeWaitChip } from "./tree-wait-chip";
 
 /** React Flow node: carries no data; the card reads its own thread from the graph store by id. */
@@ -25,14 +25,28 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
   const active = useStore(view, (s) => s.activeId === id);
   const focused = useStore(view, (s) => s.focusId === id);
   const unblockedOrder = useStore(view, (s) => s.unblocked?.get(id));
+  const blocking = useStore(view, (s) => s.blocking?.has(id) === true);
   const focusPending = useStore(view, (s) => s.activeId === id && s.focusPending);
   const task = useCardTask(node?.taskId);
   // Primitive selections, so a patch that leaves them equal does not re-render the card.
-  const waitingOn = useGraphState(graph, (s) => cardFacts(s, id).waitingOn.join(", "));
+  // `#3 Parser, #5 Lexer`: the tag other cards show, then the title.
+  const waitingOn = useGraphState(graph, (s) =>
+    waitingOnIds(s, id)
+      .flatMap((other) => {
+        const blocker = s.nodes.get(other);
+        if (blocker === undefined) return [];
+        const tag = nodeTag(blocker);
+        return [tag === undefined ? blocker.title : `${tag} ${blocker.title}`];
+      })
+      .join(", "),
+  );
   const needsYou = useGraphState(graph, (s) => cardFacts(s, id).needsYou);
   const unblocksIds = useGraphState(graph, (s) =>
     cardFacts(s, id)
-      .unblocks.map((other) => s.nodes.get(other)?.shortId ?? other)
+      .unblocks.map((other) => {
+        const unblocked = s.nodes.get(other);
+        return (unblocked === undefined ? undefined : nodeTag(unblocked)) ?? other;
+      })
       .join(", "),
   );
   const waitSettled = useGraphState(graph, (s) => cardFacts(s, id).waitSettled);
@@ -81,6 +95,7 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
           tabbable={active}
           focused={focused}
           unblockedOrder={unblockedOrder}
+          blocking={blocking}
           buttonRef={buttonRef}
           onOpen={() => open(id)}
           onKeyDown={onKeyDown}

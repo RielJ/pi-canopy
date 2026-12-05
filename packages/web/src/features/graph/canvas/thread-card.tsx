@@ -31,6 +31,24 @@ export function threadFooter(node: Pick<GraphNode, "label" | "mode" | "modelShor
  * FR-13: shown only when N > 0 and the thread is not Done. Tracker FR-G2: a thread that has taken
  * a task shows the task's count instead, when that is above 0.
  */
+/**
+ * The tag a card shows beside its label and that other cards name it by (`unblocks #6`,
+ * `waiting on #3`): its number in the tree, `#N`, else its short ID. Undefined: neither was sent.
+ */
+export function nodeTag(node: Pick<GraphNode, "number" | "shortId">): string | undefined {
+  return node.number === undefined ? node.shortId : `#${node.number}`;
+}
+
+/** How many tags `unblocks` shows on the card before `+N`; the tooltip lists them all. */
+const UNBLOCKS_SHOWN = 3;
+
+/** `#6, #7, #8 +2`: the first tags of a comma-joined list, then how many more. */
+function shownTags(tags: string): string {
+  const all = tags.split(", ");
+  const rest = all.length - UNBLOCKS_SHOWN;
+  return rest <= 0 ? tags : `${all.slice(0, UNBLOCKS_SHOWN).join(", ")} +${rest}`;
+}
+
 export function unblocksCount(
   node: Pick<GraphNode, "unblocks" | "status">,
   task?: Pick<CardTask, "unblocks">,
@@ -126,7 +144,10 @@ function cardAriaLabel({
   unblocks,
   unblocksIds,
 }: {
-  node: Pick<GraphNode, "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId">;
+  node: Pick<
+    GraphNode,
+    "label" | "title" | "status" | "reopens" | "waitsFor" | "shortId" | "number"
+  >;
   task: CardTask | undefined;
   waitingOn: string;
   needsYou: number;
@@ -136,16 +157,14 @@ function cardAriaLabel({
   return [
     threadAriaLabel(node),
     ...(node.waitsFor === undefined ? [] : [treeWaitText(node.waitsFor)]),
-    ...(waitingOn === "" || node.status.kind !== "waiting_on_sibling"
-      ? []
-      : [`waiting on ${waitingOn}`]),
+    ...(waitingOn === "" ? [] : [`waiting on ${waitingOn}`]),
     ...(task === undefined ? [] : [`${KIND_LABELS[task.kind]} task`]),
     ...(needsYou > 0 ? [`${needsYou} need you`] : []),
     ...(node.reopens === undefined ? [] : [`reopened ${node.reopens}`]),
     ...(unblocks > 0
       ? [unblocksIds === "" ? `unblocks ${unblocks}` : `unblocks ${unblocks}: ${unblocksIds}`]
       : []),
-    ...(node.shortId === undefined ? [] : [`ID ${node.shortId}`]),
+    ...(nodeTag(node) === undefined ? [] : [`ID ${nodeTag(node)}`]),
   ].join(", ");
 }
 
@@ -170,6 +189,7 @@ export function ThreadCard({
   tabbable,
   focused = false,
   unblockedOrder,
+  blocking = false,
   buttonRef,
   onOpen,
   onKeyDown,
@@ -192,6 +212,8 @@ export function ThreadCard({
   focused?: boolean;
   /** Which of the hovered card's `unblocks N` this card is, 1 starting first; absent otherwise. */
   unblockedOrder?: number;
+  /** The hovered card waits on this one: it shows a `blocking` badge. */
+  blocking?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   onOpen(): void;
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void;
@@ -231,10 +253,10 @@ export function ThreadCard({
       <span className="flex h-4 items-center justify-between gap-2 text-micro">
         <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
           <span className="font-semibold tracking-wider">{node.label}</span>
-          {/* The ID other cards and plans name (`unblocks 11, 12b`), as the chat list shows it. */}
-          {node.shortId === undefined ? null : (
+          {/* The tag other cards name (`unblocks #6`, `waiting on #3`): `#N` in the tree. */}
+          {nodeTag(node) === undefined ? null : (
             <span aria-hidden className="font-mono">
-              {node.shortId}
+              {nodeTag(node)}
             </span>
           )}
           {task === undefined || KindIcon === null ? null : (
@@ -244,7 +266,7 @@ export function ThreadCard({
             </span>
           )}
         </span>
-        <StatusChip node={node} tone={tone} wait={wait} />
+        <StatusChip node={node} tone={tone} wait={wait} waitingOn={waitingOn} />
       </span>
       {/* `dir="auto"`: a right-to-left title reads and clamps from its own start. */}
       <span
@@ -274,6 +296,17 @@ export function ThreadCard({
           {unblockedOrder}
         </span>
       )}
+      {/* Hover a waiting card: each card it waits on says so here. Visual only; the hovered
+          card's name and its chip's tooltip list them. */}
+      {blocking ? (
+        <span
+          aria-hidden
+          data-blocking
+          className="absolute -top-2.5 -left-2.5 flex h-5 items-center rounded-full bg-foreground px-2 text-micro font-semibold text-background shadow-sm"
+        >
+          blocking
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -295,9 +328,21 @@ function useTreeFinished(node: Pick<GraphNode, "kind" | "status">): boolean {
 }
 
 /** The status chip: a filled pill in the tone's colour, FR-G10's Building dot, and Waiting n/m. */
-function StatusChip({ node, tone, wait }: { node: GraphNode; tone: CardTone; wait?: SiblingWait }) {
+function StatusChip({
+  node,
+  tone,
+  wait,
+  waitingOn,
+}: {
+  node: GraphNode;
+  tone: CardTone;
+  wait?: SiblingWait;
+  /** `#3 Parser, #5 Lexer`: the chip's tooltip names them. "" for none. */
+  waitingOn: string;
+}) {
   return (
     <span
+      title={waitingOn === "" ? undefined : `Waiting on ${waitingOn}`}
       className={cn(
         "flex h-4 min-w-0 items-center gap-1 rounded-full px-1.5 font-medium",
         CHIP[tone],
@@ -349,7 +394,7 @@ function CardFooter({
             title={unblocksIds === "" ? undefined : `Unblocks ${unblocksIds}`}
             className="font-semibold text-primary"
           >
-            unblocks {unblocks}
+            unblocks {unblocksIds === "" ? unblocks : shownTags(unblocksIds)}
           </span>
         ) : null}
       </span>

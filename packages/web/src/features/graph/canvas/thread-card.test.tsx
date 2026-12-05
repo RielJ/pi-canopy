@@ -155,7 +155,16 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.getByText("Parser")).toHaveClass("line-clamp-2");
   });
 
-  it("shows the short ID beside the label, so `unblocks 11, 12b` can be found on the tree", () => {
+  it("shows the tree number beside the label, so `unblocks #6` can be found on the tree", () => {
+    const card = contentCard({
+      node: graphNode("n", { title: "Parser", shortId: "17398", number: 6 }),
+    });
+    expect(screen.getByText("#6")).toHaveClass("font-mono");
+    expect(screen.queryByText("17398")).toBeNull();
+    expect(card).toHaveAccessibleName(/^Head Parser, .*, ID #6$/);
+  });
+
+  it("shows the short ID when the server sent no number", () => {
     const card = contentCard({ node: graphNode("n", { title: "Parser", shortId: "17398" }) });
     expect(screen.getByText("17398")).toHaveClass("font-mono");
     expect(card).toHaveAccessibleName(/^Head Parser, .*, ID 17398$/);
@@ -164,10 +173,26 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
   it("names the IDs behind unblocks N in the accessible name and the tooltip", () => {
     const card = contentCard({
       node: graphNode("n", { title: "Parser", unblocks: 2 }),
-      unblocksIds: "11, 12b",
+      unblocksIds: "#11, #12",
     });
-    expect(card).toHaveAccessibleName(/, unblocks 2: 11, 12b$/);
-    expect(screen.getByText("unblocks 2")).toHaveAttribute("title", "Unblocks 11, 12b");
+    expect(card).toHaveAccessibleName(/, unblocks 2: #11, #12$/);
+    expect(screen.getByText("unblocks #11, #12")).toHaveAttribute("title", "Unblocks #11, #12");
+  });
+
+  it("shows the first three unblocked tags on the card and all of them in the tooltip", () => {
+    contentCard({
+      node: graphNode("n", { unblocks: 5 }),
+      unblocksIds: "#2, #3, #4, #5, #6",
+    });
+    expect(screen.getByText("unblocks #2, #3, #4 +2")).toHaveAttribute(
+      "title",
+      "Unblocks #2, #3, #4, #5, #6",
+    );
+  });
+
+  it("shows the count when the tags are not known", () => {
+    contentCard({ node: graphNode("n", { unblocks: 2 }) });
+    expect(screen.getByText("unblocks 2")).toBeInTheDocument();
   });
 
   it("shows no ID when the server sent none", () => {
@@ -189,6 +214,18 @@ describe("ThreadCard: content and roll-ups (thread-structure FR-G4, FR-G5, FR-G1
     expect(screen.getByText("Waiting 1/3").parentElement).toHaveClass("rounded-full");
     expect(card).not.toHaveTextContent("Parser");
     expect(card).toHaveAccessibleName(/, waiting on Parser, Lexer/);
+    expect(screen.getByText("Waiting 1/3").parentElement).toHaveAttribute(
+      "title",
+      "Waiting on Parser, Lexer",
+    );
+  });
+
+  it("names what a parent waits on, not only a sibling wait", () => {
+    const card = contentCard({
+      node: graphNode("n", { status: { kind: "waiting", settled: 0, total: 1 } }),
+      waitingOn: "#4 Lexer",
+    });
+    expect(card).toHaveAccessibleName(/, waiting on #4 Lexer/);
   });
 
   it("keeps the plain label when the names are not known", () => {
