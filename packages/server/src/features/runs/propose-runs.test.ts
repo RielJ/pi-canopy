@@ -151,7 +151,7 @@ describe("propose_threads (FR-15)", () => {
     expect(booted.threads.plans().all()).toEqual([]);
   });
 
-  it("copies attached files from the repository into the brief, untracked ones included", async () => {
+  it("stores attached files, untracked ones included, and the brief points at them", async () => {
     await repo.write(".pi/proto.js", "one\ntwo\nthree\nfour\n");
     const booted = await boot();
     await rootProposing(booted, {
@@ -169,7 +169,12 @@ describe("propose_threads (FR-15)", () => {
     const [plan] = booted.threads.plans().all();
     const brief = plan?.branches[0]?.brief ?? "";
     expect(brief.startsWith("Port the prototype.\n")).toBe(true);
-    expect(brief).toContain("### `.pi/proto.js`, lines 2-3 of 4\n\n```js\ntwo\nthree\n```");
+    // Node context rec #4: the brief lists the stored copy for `recall`, not the text itself.
+    expect(brief).toContain("## Attached files: 1, stored for recall");
+    expect(brief).toMatch(
+      /- `\.pi\/proto\.js`, lines 2-3 of 4\. REQUIRED: recall\(\{ "id": "[0-9a-f]{64}" \}\) before you start\./,
+    );
+    expect(brief).not.toContain("two\nthree");
     expect(plan?.branches[0]).not.toHaveProperty("attach");
   });
 
