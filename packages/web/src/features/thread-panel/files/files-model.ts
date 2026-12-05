@@ -135,3 +135,48 @@ export function fileTree(files: readonly DiffFile[]): FileTreeNode[] {
   }
   return toNodes(root, "");
 }
+
+/** One line of a hunk as the diff view shows it (SP-19). */
+export type DiffRow =
+  | {
+      readonly kind: "context";
+      readonly oldLine: number;
+      readonly newLine: number;
+      readonly text: string;
+    }
+  | { readonly kind: "added"; readonly newLine: number; readonly text: string }
+  | { readonly kind: "removed"; readonly oldLine: number; readonly text: string };
+
+/**
+ * Pure: a hunk's lines with their old and new line numbers. Drops the "\ No newline at end of
+ * file" markers, which are not lines of either file.
+ */
+export function hunkRows(hunk: StructuredPatchHunk): DiffRow[] {
+  let oldLine = hunk.oldStart;
+  let newLine = hunk.newStart;
+  const rows: DiffRow[] = [];
+  for (const line of hunk.lines) {
+    const text = line.slice(1);
+    if (line.startsWith("+")) {
+      rows.push({ kind: "added", newLine, text });
+      newLine += 1;
+    } else if (line.startsWith("-")) {
+      rows.push({ kind: "removed", oldLine, text });
+      oldLine += 1;
+    } else if (line.startsWith(" ")) {
+      rows.push({ kind: "context", oldLine, newLine, text });
+      oldLine += 1;
+      newLine += 1;
+    }
+  }
+  return rows;
+}
+
+/** Pure: the new file's line numbers that the diff added or changed, for the full-file view. */
+export function changedLines(file: DiffFile): ReadonlySet<number> {
+  const lines = new Set<number>();
+  for (const hunk of file.hunks) {
+    for (const row of hunkRows(hunk)) if (row.kind === "added") lines.add(row.newLine);
+  }
+  return lines;
+}

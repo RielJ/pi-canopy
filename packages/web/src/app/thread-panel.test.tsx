@@ -5,13 +5,14 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
 
 let server: SetupServer | undefined;
+let router: ReturnType<typeof renderApp>["router"] | undefined;
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -114,6 +115,7 @@ async function openHead(tasks: Task[] = [], stats: ThreadStats = STATS) {
     },
   });
   server = app.server;
+  router = app.router;
   app.server.use(mockRoute("threadStats", () => stats));
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
@@ -192,6 +194,58 @@ describe("thread side panel", () => {
     expect(panel.getByText("one.ts").closest("li")).not.toHaveTextContent("outside owns");
     await userEvent.click(folder);
     expect(panel.queryByText("one.ts")).toBeNull();
+  });
+
+  it("opens a changed file's diff over the chat, toggles the full file, and Esc or Back return", async () => {
+    const panel = await openHead();
+    server?.use(
+      mockRoute("diff", () => ({
+        branch: "canopy/head-1",
+        startSha: "a",
+        headSha: "b",
+        patch: [
+          "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
+          "diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0000000..5555555\nBinary files /dev/null and b/img.png differ\n",
+        ].join(""),
+      })),
+      mockRoute("file", () => ({
+        path: "src/app/one.ts",
+        source: "worktree",
+        content: "y\nz\nkept\n",
+        truncated: false,
+        binary: false,
+        size: 9,
+      })),
+    );
+    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    const open = async (name: string) => {
+      const row = (await panel.findByText(name)).closest("button");
+      if (row === null) throw new Error(`no row for ${name}`);
+      await userEvent.click(row);
+    };
+
+    await open("one.ts");
+    const diff = within(await screen.findByRole("region", { name: "Changes in src/app/one.ts" }));
+    expect(router?.state.location.search).toMatchObject({ diff: "src/app/one.ts" });
+    expect(diff.getAllByTestId("diff-line").map((row) => row.dataset.kind)).toEqual([
+      "removed",
+      "added",
+      "added",
+    ]);
+    await userEvent.click(diff.getByRole("button", { name: "Full file" }));
+    const lines = await diff.findAllByTestId("file-line");
+    expect(lines.map((row) => row.dataset.changed ?? "")).toEqual(["true", "true", ""]);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Changes in/ })).toBeNull());
+    expect(router?.state.location.search).not.toHaveProperty("diff", expect.anything());
+    expect(screen.getByRole("form", { name: "Message" })).toBeVisible();
+
+    await open("img.png");
+    const binary = within(await screen.findByRole("region", { name: "Changes in img.png" }));
+    expect(binary.getByText("Binary file changed")).toBeVisible();
+    expect(binary.queryByRole("button", { name: "Full file" })).toBeNull();
+    router?.history.back();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Changes in/ })).toBeNull());
   });
 
   it("shows No changes yet for a build node without a build", async () => {

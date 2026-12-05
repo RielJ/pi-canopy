@@ -107,6 +107,19 @@ function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   return { q, status, mode, hideSettled, showMerged, tag, view, focus };
 }
 
+/** A chat's search: `diff` names the changed file open in the centre column (side panel SP-18). */
+interface ChatSearch {
+  diff?: string;
+}
+
+const ChatSearchSchema = z.object({ diff: z.string().min(1).optional().catch(undefined) });
+
+function validateChatSearch(search: Record<string, unknown>): ChatSearch {
+  // Every key, even when undefined, for the same reason as `validateGraphSearch`.
+  const { diff } = ChatSearchSchema.parse(search);
+  return { diff };
+}
+
 /**
  * `/` and every pre-LF path (`/chats`, `/r/…`, `/next`, …) open the same page under the last
  * project used on this device (FR-P4). The redirect needs the project list, so it runs in a
@@ -177,12 +190,14 @@ const improveRoute = createRoute({
 const improveChatRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/improve/t/$threadId",
+  validateSearch: validateChatSearch,
   component: lazyRouteComponent(() => import("./improve-chat-route"), "ImproveChatRoute"),
 });
 
 const threadRoute = createRoute({
   getParentRoute: () => projectRoute,
   path: "/r/$rootId/t/$threadId",
+  validateSearch: validateChatSearch,
   component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 

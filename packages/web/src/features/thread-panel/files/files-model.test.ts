@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileTree, parseDiff, type FileTreeNode } from "./files-model";
+import { changedLines, fileTree, hunkRows, parseDiff, type FileTreeNode } from "./files-model";
 
 const PATCH = `diff --git a/src/features/trip/a.ts b/src/features/trip/a.ts
 index 1111111..2222222 100644
@@ -123,5 +123,34 @@ describe("fileTree (SP-14)", () => {
       undefined,
     );
     expect(shape(fileTree(files))).toEqual([{ a: [{ b: ["c.ts"] }, { d: ["e.ts"] }] }]);
+  });
+});
+
+describe("hunkRows", () => {
+  it("numbers context, added and removed lines and drops the no-newline marker", () => {
+    const [file] = parseDiff(
+      [
+        "diff --git a/a.ts b/a.ts",
+        "--- a/a.ts",
+        "+++ b/a.ts",
+        "@@ -3,3 +3,3 @@",
+        " keep",
+        "-old",
+        "+new",
+        " last",
+        "\\ No newline at end of file",
+        "",
+      ].join("\n"),
+      undefined,
+    );
+    const hunk = file?.hunks[0];
+    if (file === undefined || hunk === undefined) throw new Error("no hunk");
+    expect(hunkRows(hunk)).toEqual([
+      { kind: "context", oldLine: 3, newLine: 3, text: "keep" },
+      { kind: "removed", oldLine: 4, text: "old" },
+      { kind: "added", newLine: 4, text: "new" },
+      { kind: "context", oldLine: 5, newLine: 5, text: "last" },
+    ]);
+    expect([...changedLines(file)]).toEqual([4]);
   });
 });

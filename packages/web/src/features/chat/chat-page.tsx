@@ -16,6 +16,8 @@ import { GraphSection } from "@/features/lineage/lineage-list";
 import { OverviewPanel } from "@/features/thread-panel/overview/overview-panel";
 import { ThreadFilesPane } from "@/features/thread-panel/files/files-panel";
 import type { ThreadPanes } from "@/features/thread-panel/panel-tabs";
+import { DiffView } from "@/features/thread-panel/files/diff-view";
+import type { DiffFile } from "@/features/thread-panel/files/files-model";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
@@ -30,9 +32,16 @@ import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { useFileViewerOpen } from "@/features/files/file-viewer-context";
 import { cn } from "@/lib/utils";
-import { useLocation, useParams } from "@tanstack/react-router";
+import {
+  useCanGoBack,
+  useLocation,
+  useNavigate,
+  useParams,
+  useRouter,
+  useSearch,
+} from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import type { ChatBack } from "./header/back-target";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
@@ -188,12 +197,29 @@ function ChatBody({
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
+  const diffPath = useSearch({ strict: false, select: (search) => search.diff });
+  const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const openDiff = useCallback(
+    (file: DiffFile) => {
+      void navigate({ to: ".", search: (prev) => ({ ...prev, diff: file.path }) });
+    },
+    [navigate],
+  );
+  // Back, so the browser's history and this button agree; a link that opened on the diff has no
+  // chat entry behind it, so it swaps the diff for the chat instead.
+  const closeDiff = useCallback(() => {
+    if (canGoBack) router.history.back();
+    else
+      void navigate({ to: ".", search: (prev) => ({ ...prev, diff: undefined }), replace: true });
+  }, [canGoBack, navigate, router]);
   const panes: ThreadPanes | undefined =
     params.projectId === undefined
       ? undefined
       : {
           overview: <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />,
-          files: <ThreadFilesPane threadId={threadId} node={node} />,
+          files: <ThreadFilesPane threadId={threadId} node={node} onOpen={openDiff} />,
         };
   const approvals = node?.approvals;
   const ask = node?.ask;
@@ -223,6 +249,18 @@ function ChatBody({
         <FileViewerProvider threadId={threadId}>
           <ChatColumns
             graphSide={graphSide}
+            overlay={
+              diffPath === undefined ? null : (
+                <DiffView
+                  key={diffPath}
+                  threadId={threadId}
+                  path={diffPath}
+                  activityAt={node?.lastActivityAt}
+                  nodeTitle={node?.title}
+                  onClose={closeDiff}
+                />
+              )
+            }
             outline={
               outlineOpen ? (
                 <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
@@ -406,11 +444,17 @@ function ChatColumns({
   graphSide,
   outline,
   graph,
+  overlay,
   children,
 }: {
   graphSide: Side | undefined;
   outline: ReactNode;
   graph: (side: Side, className?: string) => ReactNode;
+  /**
+   * Covers the chat column (full screen below lg) while the chat stays mounted underneath, so
+   * closing it returns to the same scroll position (side panel SP-18, SP-20).
+   */
+  overlay?: ReactNode;
   children: ReactNode;
 }) {
   const graphInLeft = graphSide === "left";
@@ -436,12 +480,20 @@ function ChatColumns({
         {graphInLeft ? graph("left", outline === null ? undefined : "max-h-[45%] shrink-0") : null}
         {outline}
       </div>
-      <div
-        ref={setCard}
-        data-chat-column=""
-        className="flex min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-x"
-      >
-        <ScrollerContext value={scroller}>{children}</ScrollerContext>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          ref={setCard}
+          data-chat-column=""
+          inert={overlay === undefined || overlay === null ? undefined : true}
+          className="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:overscroll-contain lg:border-x"
+        >
+          <ScrollerContext value={scroller}>{children}</ScrollerContext>
+        </div>
+        {overlay === undefined || overlay === null ? null : (
+          <div className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:absolute lg:z-10 lg:border-x lg:pt-0 lg:pb-0">
+            {overlay}
+          </div>
+        )}
       </div>
       <div
         data-column="right"

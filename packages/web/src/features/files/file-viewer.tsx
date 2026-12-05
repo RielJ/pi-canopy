@@ -270,14 +270,20 @@ function tokenStyle(token: HighlightToken): Record<string, string> {
   return style;
 }
 
-function CodeLines({
+/**
+ * A file's text with line numbers, highlighted. `lines` is selected and scrolled to; `marked`
+ * tints the lines a diff changed (side panel SP-19).
+ */
+export function CodeLines({
   code,
   path,
   lines,
+  marked,
 }: {
   code: string;
   path: string;
   lines: LineRange | undefined;
+  marked?: ReadonlySet<number>;
 }) {
   const highlighted = useHighlighted(code, languageForPath(path));
   const firstSelected = useRef<HTMLDivElement>(null);
@@ -296,13 +302,19 @@ function CodeLines({
         {rows.map((tokens, index) => {
           const number = index + 1;
           const selected = lines !== undefined && number >= lines.start && number <= lines.end;
+          const changed = marked?.has(number) === true;
           return (
             <div
               key={number}
               ref={number === lines?.start ? firstSelected : undefined}
               data-testid="file-line"
               data-selected={selected ? "true" : undefined}
-              className={cn("flex pr-4", selected && "bg-primary/12")}
+              data-changed={changed ? "true" : undefined}
+              className={cn(
+                "flex pr-4",
+                changed && "bg-emerald-500/10",
+                selected && "bg-primary/12",
+              )}
             >
               {/* Sticky on an opaque background, so the numbers and the range marker stay put
                   while a long line scrolls sideways; the inset shadow repaints the row's tint. */}
@@ -310,6 +322,9 @@ function CodeLines({
                 aria-hidden
                 className={cn(
                   "sticky left-0 shrink-0 bg-background pr-4 pl-2 text-right text-muted-foreground/70 select-none",
+                  changed &&
+                    !selected &&
+                    "text-emerald-700 shadow-[inset_2px_0_0_var(--color-emerald-500)] dark:text-emerald-400",
                   selected &&
                     "text-primary shadow-[inset_2px_0_0_var(--color-primary),inset_0_0_0_100vmax_color-mix(in_oklab,var(--color-primary)_12%,transparent)]",
                 )}
