@@ -2,11 +2,13 @@ import { mockRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
 import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { PreviewCommand, PreviewView } from "@pi-canopy/shared/previews/preview";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { HttpHandler } from "msw";
 import type { SetupServer } from "msw/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "./render-app";
@@ -121,6 +123,8 @@ async function openHead(
   entries: unknown[] = [userEntry(1, "Hi")],
   /** The build node's diff; served from the first request, since the Files tab count loads it. */
   patch = "",
+  /** More handlers, installed before the panel's first requests. */
+  extra: readonly HttpHandler[] = [],
 ) {
   const app = renderApp({
     path: `/r/${HEAD.id}/t/${HEAD.id}`,
@@ -141,6 +145,7 @@ async function openHead(
       headSha: patch === "" ? null : "b",
       patch,
     })),
+    ...extra,
   );
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
@@ -495,5 +500,113 @@ describe("thread side panel", () => {
     const panel = await openHead([], { ...STATS, access: { kind: "none" } });
     await panel.findByRole("button", { name: /Owns/ });
     expect(panel.queryByRole("button", { name: /Commands/ })).toBeNull();
+  });
+});
+
+/** A ready preview of `dev` on port 7431, published on the tailnet. */
+function readyPreview(overrides: Partial<PreviewView> = {}): PreviewView {
+  return {
+    id: "pv-1",
+    threadId: HEAD.id,
+    name: "dev",
+    command: "pnpm dev --port 7431",
+    state: "ready",
+    source: { kind: "worktree", path: "/tmp/head-1" },
+    url: "https://mac.tail1.ts.net:7431/",
+    localUrl: "http://127.0.0.1:7431/",
+    startedAt: 1_700_000_000_000,
+    lastRequestAt: null,
+    exit: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+/** Handlers serving `GET /threads/:id/previews` from `state`; Start and Stop change it. */
+function previewHandlers(state: {
+  entries: PreviewCommand[];
+  previews: PreviewView[];
+  available?: boolean;
+}): HttpHandler[] {
+  return [
+    mockRoute("threadPreviews", () => ({
+      entries: state.entries,
+      previews: state.previews,
+      available: state.available ?? true,
+    })),
+    mockRoute("startPreview", ({ body }) => {
+      const preview = readyPreview({ name: body.name });
+      state.previews = [preview];
+      return preview;
+    }),
+    mockRoute("stopPreview", () => {
+      const preview = readyPreview({ state: "stopped", exit: { code: null, signal: "SIGTERM" } });
+      state.previews = [preview];
+      return preview;
+    }),
+    mockRoute("previewLog", () => ({ lines: ["> vite", "  ready in 812 ms"] })),
+  ];
+}
+
+function openWithPreviews(state: Parameters<typeof previewHandlers>[0]) {
+  return openHead([], STATS, undefined, undefined, previewHandlers(state));
+}
+
+describe("Previews fold", () => {
+  it("starts a preview, links its tailnet URL, shows its log, and stops it", async () => {
+    const panel = await openWithPreviews({
+      entries: [{ name: "dev", command: "pnpm dev --port {port}" }],
+      previews: [],
+    });
+    const toggle = await panel.findByRole("button", { name: /Previews\s*None/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    await userEvent.click(await panel.findByRole("button", { name: "Start dev" }));
+
+    const link = await panel.findByRole("link", { name: /mac:7431/ });
+    expect(link).toHaveAttribute("href", "https://mac.tail1.ts.net:7431/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(panel.getByText("Live worktree: edits show as they land")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: /Previews\s*1 running/ })).toBeInTheDocument();
+
+    await userEvent.click(panel.getByRole("button", { name: "Log" }));
+    expect(await panel.findByLabelText("dev log")).toHaveTextContent("ready in 812 ms");
+
+    await userEvent.click(panel.getByRole("button", { name: "Stop dev" }));
+    expect(await panel.findByRole("button", { name: "Start dev" })).toBeInTheDocument();
+    expect(panel.queryByRole("link", { name: /mac:7431/ })).toBeNull();
+  });
+
+  it("offers Refresh when a commit preview is behind, and says when it is local only", async () => {
+    const panel = await openWithPreviews({
+      entries: [{ name: "dev", command: "pnpm dev --port {port}" }],
+      previews: [
+        readyPreview({ url: null, source: { kind: "commit", commit: "abcdef1234", behind: 2 } }),
+      ],
+    });
+    await userEvent.click(await panel.findByRole("button", { name: /Previews\s*1 running/ }));
+    expect(await panel.findByText(/2 commits behind/)).toBeInTheDocument();
+    expect(panel.getByText("abcdef1")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(panel.getByText("this Mac only")).toBeInTheDocument();
+    expect(panel.getByRole("link", { name: /127:7431|127\.0\.0\.1|^127/ })).toHaveAttribute(
+      "href",
+      "http://127.0.0.1:7431/",
+    );
+  });
+
+  it("points to Settings when the project has no preview commands", async () => {
+    const panel = await openWithPreviews({ entries: [], previews: [] });
+    await userEvent.click(await panel.findByRole("button", { name: /Previews/ }));
+    expect(await panel.findByRole("link", { name: "Add one in Settings" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/settings#previews"),
+    );
+  });
+
+  it("says a thread with no repository has nothing to run", async () => {
+    const panel = await openWithPreviews({ entries: [], previews: [], available: false });
+    await userEvent.click(await panel.findByRole("button", { name: /Previews/ }));
+    expect(await panel.findByText("This thread has no repository to run.")).toBeInTheDocument();
   });
 });

@@ -22,6 +22,7 @@ import { ChecklistSection } from "./checklist-section";
 import { ContextUsageSection } from "./context-usage-section";
 import { Attention, Fold } from "./fold";
 import { linkedSeeds, shortOwn, totalCalls, type SeedLink } from "./overview-model";
+import { PreviewsSection } from "./previews-section";
 import { useThreadStats } from "./queries";
 import { ROW_BUTTON, SkillsSection, Tag } from "./skills-section";
 
@@ -196,6 +197,7 @@ export function OverviewPanel({
   return (
     <div className="flex flex-col pb-4">
       <ChecklistSection threadId={threadId} node={node} graph={graph} stored={stats.data?.todos} />
+      <PreviewsSection projectId={projectId} threadId={threadId} />
       {stats.data === undefined ? (
         stats.isError ? (
           <div className="flex flex-col items-start gap-1 px-1.5 py-2 text-xs">

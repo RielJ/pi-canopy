@@ -38,6 +38,7 @@ import {
 } from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
+import { previewsHandlers } from "./previews-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
 import { diffHandlers } from "./diff-mock";
 import { mockError, mockRoute } from "./mock-route";
@@ -1073,6 +1074,14 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...tasks.handlers,
     ...treeClose.handlers,
     ...threadStatsHandlers({ threads: () => state.threads, wait }),
+    ...previewsHandlers({
+      threads: () => state.threads,
+      entriesOf: (thread) =>
+        thread.projectId === undefined
+          ? undefined
+          : (state.settings.projectSettings.get(thread.projectId)?.previews ?? []),
+      wait,
+    }),
     ...diffHandlers({ threads: () => state.threads, wait }),
   ];
 
