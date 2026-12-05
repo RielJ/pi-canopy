@@ -4,6 +4,7 @@ import { isPanelTab, usePanelTab, type PanelTab } from "./panel-tab";
 
 const LABELS = {
   overview: "Overview",
+  files: "Files",
   lineage: "Lineage",
 } as const satisfies Record<PanelTab, string>;
 
@@ -11,18 +12,21 @@ const LABELS = {
  * The side panel's tabs (chat side panel SP-1 to SP-4). Each tab scrolls on its own; the tab last
  * chosen on this device opens first.
  */
+/** The panes the lineage components host without knowing them. */
+export type ThreadPanes = { readonly overview: ReactNode; readonly files: ReactNode };
+
 export function PanelTabs({
-  overview,
+  panes: hosted,
   lineage,
   opensOn,
 }: {
-  overview: ReactNode;
+  panes: ThreadPanes;
   lineage: ReactNode;
   /** The tab to open on instead of the remembered one: the mobile sheet's openers ask for Lineage. */
   opensOn?: PanelTab;
 }) {
   const [tab, setTab] = usePanelTab(opensOn);
-  const panes = { overview, lineage } as const satisfies Record<PanelTab, ReactNode>;
+  const panes = { ...hosted, lineage } as const satisfies Record<PanelTab, ReactNode>;
   return (
     <Tabs
       value={tab}

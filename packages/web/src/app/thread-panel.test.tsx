@@ -103,7 +103,7 @@ function seed(fields: Partial<Task> & Pick<Task, "id" | "title">): Task {
   };
 }
 
-async function openHead(tasks: Task[] = []) {
+async function openHead(tasks: Task[] = [], stats: ThreadStats = STATS) {
   const app = renderApp({
     path: `/r/${HEAD.id}/t/${HEAD.id}`,
     api: {
@@ -114,7 +114,7 @@ async function openHead(tasks: Task[] = []) {
     },
   });
   server = app.server;
-  app.server.use(mockRoute("threadStats", () => STATS));
+  app.server.use(mockRoute("threadStats", () => stats));
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
 }
@@ -165,7 +165,42 @@ describe("thread side panel", () => {
     const panel = await openHead();
     panel.getByRole("tab", { name: "Overview" }).focus();
     await userEvent.keyboard("{ArrowRight}");
+    expect(panel.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowRight}");
     expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists a build node's changed files as a tree, marking files outside owns", async () => {
+    const panel = await openHead([], { ...STATS, owns: ["src/app"] });
+    server?.use(
+      mockRoute("diff", () => ({
+        branch: "canopy/head-1",
+        startSha: "a",
+        headSha: "b",
+        patch: [
+          "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
+          "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-x\n+y\n",
+        ].join(""),
+      })),
+    );
+    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    expect(await panel.findByText("2 files changed")).toBeVisible();
+    const folder = panel.getByRole("button", { name: "src/app" });
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    const readme = panel.getByText("README.md").closest("li");
+    expect(readme).toHaveTextContent("outside owns");
+    expect(panel.getByText("one.ts").closest("li")).not.toHaveTextContent("outside owns");
+    await userEvent.click(folder);
+    expect(panel.queryByText("one.ts")).toBeNull();
+  });
+
+  it("shows No changes yet for a build node without a build", async () => {
+    const panel = await openHead();
+    server?.use(
+      mockRoute("diff", () => ({ branch: "b", startSha: "a", headSha: null, patch: "" })),
+    );
+    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    expect(await panel.findByText("No changes yet")).toBeVisible();
   });
 
   it("lists the thread's linked seeds, each linking to the tracker", async () => {

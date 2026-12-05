@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { z } from "zod";
 
-export const PANEL_TABS = ["overview", "lineage"] as const;
+export const PANEL_TABS = ["overview", "files", "lineage"] as const;
 const PanelTabSchema = z.enum(PANEL_TABS);
 export type PanelTab = z.infer<typeof PanelTabSchema>;
 

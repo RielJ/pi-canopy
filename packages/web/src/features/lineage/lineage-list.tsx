@@ -7,7 +7,7 @@ import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
-import { PanelTabs } from "@/features/thread-panel/panel-tabs";
+import { PanelTabs, type ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { Link } from "@tanstack/react-router";
 import {
   ChevronRightIcon,
@@ -263,7 +263,7 @@ export function GraphSection({
   side,
   onCollapse,
   className,
-  overview,
+  panes,
 }: {
   rootId: string;
   threadId: string;
@@ -273,8 +273,8 @@ export function GraphSection({
   side: "left" | "right";
   onCollapse: () => void;
   className?: string;
-  /** The thread's Overview; when given, the section shows Overview and Lineage as tabs. */
-  overview?: ReactNode;
+  /** The thread's Overview and Files panes; when given, they show as tabs next to Lineage. */
+  panes?: ThreadPanes;
 }) {
   const titleId = useId();
   const CollapseIcon = side === "right" ? PanelRightCloseIcon : PanelLeftCloseIcon;
@@ -335,10 +335,10 @@ export function GraphSection({
           </Button>
         </span>
       </div>
-      {overview === undefined ? (
+      {panes === undefined ? (
         <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">{lineage}</div>
       ) : (
-        <PanelTabs overview={overview} lineage={lineage} />
+        <PanelTabs panes={panes} lineage={lineage} />
       )}
     </nav>
   );

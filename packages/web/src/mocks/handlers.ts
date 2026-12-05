@@ -39,6 +39,7 @@ import {
 import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
 import { threadStatsHandlers } from "./thread-stats-mock";
+import { diffHandlers } from "./diff-mock";
 import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
@@ -1072,6 +1073,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...tasks.handlers,
     ...treeClose.handlers,
     ...threadStatsHandlers({ threads: () => state.threads, wait }),
+    ...diffHandlers({ threads: () => state.threads, wait }),
   ];
 
   return {

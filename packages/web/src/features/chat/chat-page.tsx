@@ -14,6 +14,8 @@ import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-m
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
 import { GraphSection } from "@/features/lineage/lineage-list";
 import { OverviewPanel } from "@/features/thread-panel/overview/overview-panel";
+import { ThreadFilesPane } from "@/features/thread-panel/files/files-panel";
+import type { ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
@@ -186,6 +188,13 @@ function ChatBody({
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
+  const panes: ThreadPanes | undefined =
+    params.projectId === undefined
+      ? undefined
+      : {
+          overview: <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />,
+          files: <ThreadFilesPane threadId={threadId} node={node} />,
+        };
   const approvals = node?.approvals;
   const ask = node?.ask;
   const mode = path.at(-1)?.mode ?? thread?.mode ?? "discuss";
@@ -228,11 +237,7 @@ function ChatBody({
                 side={side}
                 onCollapse={() => onGraphOpenChange(false)}
                 className={className}
-                overview={
-                  params.projectId === undefined ? undefined : (
-                    <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />
-                  )
-                }
+                panes={panes}
               />
             )}
           >
@@ -281,15 +286,7 @@ function ChatBody({
                       path={path}
                       driver={thread?.driver}
                       pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
-                      overview={
-                        params.projectId === undefined ? undefined : (
-                          <OverviewPanel
-                            projectId={params.projectId}
-                            threadId={threadId}
-                            node={node}
-                          />
-                        )
-                      }
+                      panes={panes}
                     >
                       {graphShown ? undefined : (
                         <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />

@@ -19,7 +19,7 @@ import { Link } from "@tanstack/react-router";
 import { CheckIcon, LinkIcon, XIcon } from "lucide-react";
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { dependsOnOf, linkCandidates, pullPrompts, siblingsOf, waitsOnOf } from "./lineage";
-import { PanelTabs } from "@/features/thread-panel/panel-tabs";
+import { PanelTabs, type ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { DriverLineage } from "./driver-lineage";
 import { DOT_TONE, ThreadLink } from "./lineage-list";
 import { useDismissedPulls, usePatchDependsOn, usePullSummary } from "./queries";
@@ -44,7 +44,7 @@ export function LineagePanel({
   driver,
   pulledFrom,
   children,
-  overview,
+  panes,
 }: {
   panel: LineagePanelState;
   rootId: string;
@@ -56,8 +56,8 @@ export function LineagePanel({
   /** Threads whose summaries this one pulled (`ChatListItem.pulledFrom`). */
   pulledFrom: readonly string[];
   children?: ReactNode;
-  /** The thread's Overview (chat side panel SP-4): shown as a tab next to Lineage, which opens first. */
-  overview?: ReactNode;
+  /** The thread's Overview and Files panes; when given, they show as tabs next to Lineage. */
+  panes?: ThreadPanes;
 }) {
   const lineage =
     driver === undefined ? (
@@ -72,10 +72,10 @@ export function LineagePanel({
       description="Where this thread sits in its root and what it waits on."
       anchor={children ?? "trigger"}
     >
-      {overview === undefined ? (
+      {panes === undefined ? (
         lineage
       ) : (
-        <PanelTabs overview={overview} lineage={lineage} opensOn="lineage" />
+        <PanelTabs panes={panes} lineage={lineage} opensOn="lineage" />
       )}
     </ResponsivePanel>
   );

@@ -50,7 +50,6 @@ describe("the mock's handler list", () => {
       "graph",
       "compact",
       "deleteThread",
-      "diff",
       "listEntries",
       "next",
       "listPlans",
