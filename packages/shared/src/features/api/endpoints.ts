@@ -49,6 +49,13 @@ import {
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
 import { CreatePairLinkRequestSchema, CreatePairLinkResponseSchema } from "../auth/pair-link";
 import { ThreadStatsSchema } from "../tree-metrics/thread-stats";
+import {
+  PreviewLogResponseSchema,
+  PreviewNameSchema,
+  PreviewParamsSchema,
+  PreviewViewSchema,
+  ThreadPreviewsResponseSchema,
+} from "../previews/preview";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import { GateLogResponseSchema, GateViewSchema } from "../gate/gate";
 import {
@@ -240,6 +247,12 @@ export type RemoveProjectRequest = z.infer<typeof RemoveProjectRequestSchema>;
 
 /** POST /projects/:id/stop-all (FR-P6): abort every run and drop every queued build. */
 export const StopAllProjectRequestSchema = z.object({ requestId: RequestIdSchema });
+
+export const StartPreviewRequestSchema = z.object({
+  requestId: RequestIdSchema,
+  name: PreviewNameSchema,
+});
+export const PreviewActionRequestSchema = z.object({ requestId: RequestIdSchema });
 export type StopAllProjectRequest = z.infer<typeof StopAllProjectRequestSchema>;
 
 /** POST /projects/:id/stop-all response: thread ids whose run was aborted or build dequeued. */
@@ -1876,6 +1889,47 @@ export const apiRoutes = {
     path: "/threads/:id/stats",
     params: ThreadParamsSchema,
     response: ThreadStatsSchema,
+  },
+  /** Previews (`.pi/plans/preview-spec.md`): the project's commands and this thread's previews. */
+  threadPreviews: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/previews",
+    params: ThreadParamsSchema,
+    response: ThreadPreviewsResponseSchema,
+  },
+  /** Starts preview `name` for the thread, or returns the one already running. */
+  startPreview: {
+    milestone: "later",
+    method: "POST",
+    path: "/threads/:id/previews",
+    params: ThreadParamsSchema,
+    body: StartPreviewRequestSchema,
+    response: PreviewViewSchema,
+  },
+  stopPreview: {
+    milestone: "later",
+    method: "POST",
+    path: "/previews/:previewId/stop",
+    params: PreviewParamsSchema,
+    body: PreviewActionRequestSchema,
+    response: PreviewViewSchema,
+  },
+  /** A scratch-worktree preview moves to the thread's newest commit and restarts. */
+  refreshPreview: {
+    milestone: "later",
+    method: "POST",
+    path: "/previews/:previewId/refresh",
+    params: PreviewParamsSchema,
+    body: PreviewActionRequestSchema,
+    response: PreviewViewSchema,
+  },
+  previewLog: {
+    milestone: "later",
+    method: "GET",
+    path: "/previews/:previewId/log",
+    params: PreviewParamsSchema,
+    response: PreviewLogResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

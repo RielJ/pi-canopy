@@ -10,6 +10,7 @@ import { RestartBanner } from "./installs/restart/restart-banner";
 import { applyDraft, draftFromSettings, type GeneralDraft } from "./project-general";
 import { ProjectGeneralFields } from "./project-general-fields";
 import { ProjectChecksSection } from "./project-checks-section";
+import { PreviewsSection } from "./previews-section";
 import {
   useGlobalSettings,
   useProjectSettings,
@@ -53,8 +54,14 @@ export function ProjectSettingsTab({
   // Remount the forms when the server's copy changes, so they show what was saved. A switch flip
   // leaves the General form alone, so it keeps an unsaved draft.
   const version = JSON.stringify(current);
-  // runCommands is left out too: saving a command from an approval card keeps an unsaved draft.
-  const { skills, extensions, runCommands: _runCommands, ...general } = current;
+  // runCommands and previews are left out too: saving either keeps an unsaved General draft.
+  const {
+    skills,
+    extensions,
+    runCommands: _runCommands,
+    previews: _previews,
+    ...general
+  } = current;
   const generalVersion = JSON.stringify(general);
   const buildCap = global.data?.settings.buildCap ?? DEFAULT_BUILD_CAP;
   const globalSwitches = global.data?.settings;
@@ -93,6 +100,7 @@ export function ProjectSettingsTab({
         error={setSwitch.error}
       />
       <AllowedCommandsSection projectId={projectId} settings={current} />
+      <PreviewsSection projectId={projectId} settings={current} />
       <ProjectChecksSection projectId={projectId} />
       <SettingsSection
         id="config"

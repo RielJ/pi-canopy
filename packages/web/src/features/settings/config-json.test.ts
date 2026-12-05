@@ -14,6 +14,7 @@ describe("parseConfig", () => {
         extensions: {},
         driverWaveCap: 5,
         runCommands: [],
+        previews: [],
       },
     });
   });

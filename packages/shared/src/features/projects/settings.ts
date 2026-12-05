@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PreviewCommandsSchema } from "../previews/preview";
 import { type ModelRef, ModelRefSchema } from "../threads/run-settings";
 import { ThreadModeSchema } from "../threads/thread-fields";
 import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "./project";
@@ -104,6 +105,8 @@ export const ProjectSettingsSchema = z.object({
   driverWaveCap: z.int().min(1).default(DEFAULT_DRIVER_WAVE_CAP),
   /** Commands `run` starts without asking, saved from an approval card ("Always allow"). */
   runCommands: z.array(RunCommandSchema).max(MAX_RUN_COMMANDS).default([]),
+  /** Long-running app commands a thread can preview (`.pi/plans/preview-spec.md`). */
+  previews: PreviewCommandsSchema.default([]),
 });
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;
 

@@ -66,6 +66,46 @@ describe("SettingsPage", () => {
     await waitFor(() => expect(allowed.queryByText("pnpm lint")).not.toBeInTheDocument());
   });
 
+  it("adds a preview command and removes it", async () => {
+    const { state } = renderPage();
+    const previews = within(await screen.findByRole("region", { name: "Previews" }));
+    expect(await previews.findByText("None yet.")).toBeInTheDocument();
+    await userEvent.type(previews.getByLabelText("Preview name"), "web");
+    // userEvent reads `{` as a key descriptor; `{{` types one brace.
+    await userEvent.type(previews.getByLabelText("Preview command"), "pnpm dev --port {{port}");
+    await userEvent.type(previews.getByLabelText("Preview folder (optional)"), "frontend");
+    await userEvent.click(previews.getByRole("button", { name: "Add preview" }));
+    await waitFor(() =>
+      expect(state.projectSettings.get("p-ship")).toMatchObject({
+        name: "shop",
+        previews: [{ name: "web", command: "pnpm dev --port {port}", cwd: "frontend" }],
+      }),
+    );
+    expect(await previews.findByText("frontend$ pnpm dev --port {port}")).toBeInTheDocument();
+    expect(previews.getByLabelText("Preview name")).toHaveValue("");
+    await userEvent.click(previews.getByRole("button", { name: "Remove web" }));
+    await waitFor(() => expect(state.projectSettings.get("p-ship")?.previews).toEqual([]));
+  });
+
+  it("refuses a second preview with the same name", async () => {
+    const { state } = renderPage();
+    const shop = state.projectSettings.get("p-ship");
+    if (shop === undefined) throw new Error("no p-ship settings");
+    state.projectSettings.set("p-ship", {
+      ...shop,
+      previews: [{ name: "dev", command: "pnpm dev" }],
+    });
+    const previews = within(await screen.findByRole("region", { name: "Previews" }));
+    await previews.findByText("pnpm dev");
+    await userEvent.type(previews.getByLabelText("Preview name"), "Dev");
+    await userEvent.type(previews.getByLabelText("Preview command"), "pnpm start");
+    await userEvent.click(previews.getByRole("button", { name: "Add preview" }));
+    expect(await previews.findByText("A preview named Dev exists already")).toBeInTheDocument();
+    expect(state.projectSettings.get("p-ship")?.previews).toEqual([
+      { name: "dev", command: "pnpm dev" },
+    ]);
+  });
+
   it("edits shared pi-check settings", async () => {
     const { state } = renderPage();
     const checks = within(await screen.findByRole("region", { name: "Checks" }));
