@@ -18,27 +18,23 @@ function renderTracker(path = "/tracker", tasks = sampleTasks(Date.now())) {
   return app;
 }
 
-/** The row titles under a group heading, in order. */
-function titlesIn(group: string): string[] {
-  return within(screen.getByRole("list", { name: group }))
+/** The row titles in the list, in order. */
+function titles(): string[] {
+  return within(screen.getByRole("list", { name: "Seeds" }))
     .getAllByRole("button", { name: /.+/ })
     .filter((b) => !b.getAttribute("aria-label")?.endsWith(" in graph"))
     .map((b) => b.getAttribute("aria-label")?.split(", ")[0] ?? "");
 }
 
 describe("Tracker route (AC-R1)", () => {
-  it("groups open tasks by kind and orders by unblocks, then newest", async () => {
+  it("lists open tasks flat, newest first, ties by id (SP-4, SP-10)", async () => {
     const app = renderTracker();
-    await screen.findByRole("list", { name: "Bugs" });
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Bugs2",
-      "Questions1",
-      "Features1",
-    ]);
-    // task-1 unblocks 2, so it leads though task-4 is newer.
-    expect(titlesIn("Bugs")).toEqual([
-      "Sync socket drops after the phone resumes from sleep",
+    await screen.findByRole("list", { name: "Seeds" });
+    expect(titles()).toEqual([
+      "Show an offline banner while the socket reconnects",
+      expect.stringMatching(/^Should a reconnect replay/),
       "Two tabs refresh the session cookie at once and one logs out",
+      "Sync socket drops after the phone resumes from sleep",
     ]);
     expect(screen.getByText("2 bugs · 1 question · 1 feature")).toBeTruthy();
     expect(screen.getByText("unblocks 2")).toBeTruthy();
@@ -47,15 +43,27 @@ describe("Tracker route (AC-R1)", () => {
     expect(app.router.state.location.pathname).toBe(inProject("/tracker"));
   });
 
-  it("filters by state chip and keeps it in the URL", async () => {
+  it("switches to Closed and keeps it in the URL (SP-1)", async () => {
     const app = renderTracker();
-    const states = await screen.findByRole("radiogroup", { name: "State" });
-    expect(within(states).getByRole("radio", { name: /All open\s*4/ })).toBeTruthy();
-    await userEvent.click(within(states).getByRole("radio", { name: /Done\s*2/ }));
-    await waitFor(() => expect(app.router.state.location.search).toEqual({ state: "done" }));
-    expect(titlesIn("Features")).toEqual(["Dark theme tokens for the chat surfaces"]);
-    expect(titlesIn("Questions")).toEqual(["Which router: TanStack or React Router?"]);
-    expect(screen.queryByRole("list", { name: "Bugs" })).toBeNull();
+    const status = await screen.findByRole("radiogroup", { name: "Status" });
+    expect(within(status).getByRole("radio", { name: /Open\s*4/ })).toBeTruthy();
+    await userEvent.click(within(status).getByRole("radio", { name: /Closed\s*2/ }));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ status: "closed" }));
+    expect(titles()).toEqual([
+      "Dark theme tokens for the chat surfaces",
+      "Which router: TanStack or React Router?",
+    ]);
+  });
+
+  it("maps a legacy ?state=done link to Closed (SP-8)", async () => {
+    renderTracker("/tracker?state=done");
+    const status = await screen.findByRole("radiogroup", { name: "Status" });
+    expect(
+      within(status)
+        .getByRole("radio", { name: /Closed/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(titles()).toHaveLength(2);
   });
 
   it("filters by tag chips and search together", async () => {
@@ -63,24 +71,26 @@ describe("Tracker route (AC-R1)", () => {
     const tags = await screen.findByRole("toolbar", { name: "Tags" });
     await userEvent.click(within(tags).getByRole("button", { name: "#sync, 2" }));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ tag: ["sync"] }));
-    expect(titlesIn("Bugs")).toEqual(["Sync socket drops after the phone resumes from sleep"]);
-    expect(titlesIn("Features")).toEqual(["Show an offline banner while the socket reconnects"]);
+    expect(titles()).toEqual([
+      "Show an offline banner while the socket reconnects",
+      "Sync socket drops after the phone resumes from sleep",
+    ]);
 
     await userEvent.type(screen.getByRole("searchbox", { name: "Search tasks" }), "banner");
-    await waitFor(() => expect(screen.queryByRole("list", { name: "Bugs" })).toBeNull());
-    expect(titlesIn("Features")).toEqual(["Show an offline banner while the socket reconnects"]);
+    await waitFor(() => expect(titles()).toHaveLength(1));
+    expect(titles()).toEqual(["Show an offline banner while the socket reconnects"]);
   });
 
   it("loads filters from the URL and clears them from No tasks match", async () => {
     renderTracker("/tracker?q=nothing-matches-this");
     expect(await screen.findByText("No tasks match")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(await screen.findByRole("list", { name: "Bugs" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Seeds" })).toBeTruthy();
   });
 
   it("loads an old chat-tracker link as the Tracker, dropping params it does not know", async () => {
     const app = renderTracker("/tracker?root=r-1&status=needs_you&sort=status");
-    expect(await screen.findByRole("list", { name: "Bugs" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Seeds" })).toBeTruthy();
     expect(app.router.state.location.pathname).toBe(inProject("/tracker"));
   });
 

@@ -1,7 +1,6 @@
 import { Sapling } from "@/lib/icons/sapling";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { GroupHeader } from "@/components/ui/group-header";
 import {
   Empty,
   EmptyContent,
@@ -21,34 +20,17 @@ import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
 import { TrackerTaskRow } from "./task-row";
 import {
-  chipCounts,
+  clearTrackerFilters,
+  compactTrackerSearch,
+  facetCounts,
   filterTrackerRows,
-  groupTrackerRows,
+  isFiltered,
   kindSummary,
-  tagCounts,
-  TRACKER_CHIPS,
-  type TrackerChip,
+  sortTrackerRows,
+  statusCounts,
+  trackerFilter,
   type TrackerSearch,
 } from "./tracker-list";
-
-const CHIP_LABEL = {
-  open: "All open",
-  ready: "Ready",
-  taken: "Taken",
-  waiting: "Waiting",
-  done: "Done",
-} as const satisfies Record<TrackerChip, string>;
-
-/** Drop empty values, so the URL carries only what is set. */
-function compactTrackerSearch(search: TrackerSearch): TrackerSearch {
-  const q = search.q?.trim() === "" ? undefined : search.q;
-  return {
-    ...(q === undefined ? {} : { q }),
-    ...(search.state === undefined ? {} : { state: search.state }),
-    ...(search.tag === undefined || search.tag.length === 0 ? {} : { tag: search.tag }),
-    ...(search.task === undefined ? {} : { task: search.task }),
-  };
-}
 
 /**
  * The Tracker (tracker spec FR-R1–R12): the project's tasks, filtered by search, state chip and
@@ -59,20 +41,18 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
   const navigate = useNavigate();
   const tasks = useTasks(projectId);
   const all = tasks.data;
-  const chip: TrackerChip = search.state ?? "open";
-  const q = search.q ?? "";
-  const selectedTags = useMemo(() => search.tag ?? [], [search.tag]);
+  const filter = useMemo(() => trackerFilter(search), [search]);
+  const sort = search.sort ?? "newest";
 
   const view = useMemo(() => {
     if (all === undefined) return undefined;
-    const filter = { chip, tags: selectedTags, q };
     return {
-      counts: chipCounts(all, filter),
-      tags: tagCounts(all, filter),
-      groups: groupTrackerRows(filterTrackerRows(all, filter)),
+      counts: statusCounts(all, filter),
+      facets: facetCounts(all, filter),
+      rows: sortTrackerRows(filterTrackerRows(all, filter), sort),
       summary: kindSummary(all),
     };
-  }, [all, chip, selectedTags, q]);
+  }, [all, filter, sort]);
 
   const setSearch = (next: TrackerSearch, replace = true) =>
     void navigate({
@@ -82,8 +62,8 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       replace,
     });
   const openTask = (task: string | undefined) => setSearch({ ...search, task }, false);
-  const clearFilters = () => setSearch({ task: search.task });
-  const filtered = q !== "" || chip !== "open" || selectedTags.length > 0;
+  const clearFilters = () => setSearch(clearTrackerFilters(search, { resetStatus: true }));
+  const filtered = isFiltered(search);
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
@@ -114,32 +94,31 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
               variant="outline"
               size="sm"
               spacing={1}
-              aria-label="State"
-              value={chip}
+              aria-label="Status"
+              value={filter.status}
               onValueChange={(value) => {
-                const next = TRACKER_CHIPS.find((c) => c === value);
-                if (next !== undefined)
-                  setSearch({ ...search, state: next === "open" ? undefined : next });
+                if (value === "open") setSearch({ ...search, status: undefined });
+                if (value === "closed") setSearch({ ...search, status: "closed" });
               }}
             >
-              {TRACKER_CHIPS.map((c) => (
-                <ToggleGroupItem key={c} value={c} className="tabular-nums">
-                  {CHIP_LABEL[c]}
-                  <span className="text-muted-foreground">{view.counts[c]}</span>
-                </ToggleGroupItem>
-              ))}
+              <ToggleGroupItem value="open" className="tabular-nums">
+                Open <span className="text-muted-foreground">{view.counts.open}</span>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="closed" className="tabular-nums">
+                Closed <span className="text-muted-foreground">{view.counts.closed}</span>
+              </ToggleGroupItem>
             </ToggleGroup>
-            {view.tags.length === 0 ? null : (
+            {view.facets.tags.length === 0 ? null : (
               <ToggleGroup
                 type="multiple"
                 variant="outline"
                 size="sm"
                 spacing={1}
                 aria-label="Tags"
-                value={[...selectedTags]}
+                value={[...filter.tags]}
                 onValueChange={(tag) => setSearch({ ...search, tag })}
               >
-                {view.tags.map(({ tag, count }) => (
+                {view.facets.tags.map(({ tag, count }) => (
                   <ToggleGroupItem
                     key={tag}
                     value={tag}
@@ -175,41 +154,26 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
         </Alert>
       ) : view === undefined ? (
         <TrackerSkeleton />
-      ) : view.groups.length === 0 ? (
+      ) : view.rows.length === 0 ? (
         all !== undefined && all.length > 0 && filtered ? (
           <NoTasksMatch onClear={clearFilters} />
         ) : (
           <NoTasksYet projectId={projectId} onCreated={openTask} />
         )
       ) : (
-        <div className="flex flex-col gap-4">
-          {view.groups.map((group) => (
-            <section
-              key={group.kind}
-              aria-labelledby={`tracker-group-${group.kind}`}
-              className="flex flex-col gap-2"
-            >
-              <GroupHeader
-                id={`tracker-group-${group.kind}`}
-                label={group.label}
-                count={group.rows.length}
-              />
-              <ul
-                aria-label={group.label}
-                className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"
-              >
-                {group.rows.map((row) => (
-                  <TrackerTaskRow
-                    key={row.id}
-                    projectId={projectId}
-                    row={row}
-                    onOpen={() => openTask(row.id)}
-                  />
-                ))}
-              </ul>
-            </section>
+        <ul
+          aria-label="Seeds"
+          className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"
+        >
+          {view.rows.map((row) => (
+            <TrackerTaskRow
+              key={row.id}
+              projectId={projectId}
+              row={row}
+              onOpen={() => openTask(row.id)}
+            />
           ))}
-        </div>
+        </ul>
       )}
       <TaskSheet
         projectId={projectId}
