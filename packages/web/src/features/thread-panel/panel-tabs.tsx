@@ -45,7 +45,7 @@ export function PanelTabs({
       }}
       className="min-h-0 flex-1 gap-3"
     >
-      <TabsList variant="line" className="mx-1 h-8 shrink-0">
+      <TabsList variant="line" className="mx-1 h-8 shrink-0 focus-visible:outline-0">
         {Object.entries(LABELS).map(([value, label]) => {
           const count = isPanelTab(value) ? counts[value] : undefined;
           return (
@@ -55,7 +55,7 @@ export function PanelTabs({
                 <>
                   <span
                     aria-hidden
-                    className="rounded-full bg-muted px-1.5 text-[11px] leading-4 font-medium text-muted-foreground tabular-nums"
+                    className="bg-muted text-muted-foreground rounded-full px-1.5 text-[11px] leading-4 font-medium tabular-nums"
                   >
                     {count}
                   </span>
