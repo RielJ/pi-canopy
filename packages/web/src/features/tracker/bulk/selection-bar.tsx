@@ -25,7 +25,7 @@ import {
 import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { PriorityGlyph } from "../card/priority-icon";
+import { PriorityDot } from "../card/priority-icon";
 import { PRIORITY_LABELS } from "../tracker-list";
 import { bulkFailureMessage, runBulk } from "./run-bulk";
 
@@ -165,12 +165,12 @@ export function SelectionBar(props: SelectionBarProps) {
           <DropdownMenuContent align="start">
             {TASK_PRIORITIES.map((priority) => (
               <DropdownMenuItem key={priority} onSelect={() => setPriority(priority)}>
-                <PriorityGlyph priority={priority} />
+                <PriorityDot priority={priority} />
                 {PRIORITY_LABELS[priority]}
               </DropdownMenuItem>
             ))}
             <DropdownMenuItem onSelect={() => setPriority(null)}>
-              <PriorityGlyph priority={undefined} />
+              <PriorityDot priority={undefined} />
               No priority
             </DropdownMenuItem>
           </DropdownMenuContent>

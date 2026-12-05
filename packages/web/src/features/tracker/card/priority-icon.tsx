@@ -2,57 +2,64 @@ import { cn } from "@/lib/utils";
 import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { PRIORITY_LABELS } from "../tracker-list";
 
-const BARS = { high: 3, medium: 2, low: 1 } as const satisfies Record<
-  Exclude<TaskPriority, "urgent">,
-  number
->;
-
-/** "Priority: High" or "No priority": the icon's accessible name and tooltip (SP-14). */
+/** "Priority: High" or "No priority": the chip's accessible name (SP-14). */
 export function priorityLabel(priority: TaskPriority | undefined): string {
   return priority === undefined ? "No priority" : `Priority: ${PRIORITY_LABELS[priority]}`;
 }
 
 /**
- * SP-14: Urgent is a filled red square with "!", High / Medium / Low are 3 / 2 / 1 filled signal
- * bars of three, unset is a dim dash. Shape carries the level, so color is never the only signal.
+ * SP-14: the chip's colors. Urgent is solid red; High orange, Medium amber and Low grey are tints.
+ * The chip always carries its label, so color is never the only signal.
  */
-export function PriorityGlyph({
+const CHIP_COLORS = {
+  urgent: "bg-red-600 text-white dark:bg-red-500",
+  high: "bg-orange-500/15 text-orange-800 dark:bg-orange-400/15 dark:text-orange-200",
+  medium: "bg-amber-400/25 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200",
+  low: "bg-muted text-muted-foreground",
+} as const satisfies Record<TaskPriority, string>;
+
+/** The same hues as a dot, for menus and pickers that print the label beside it. */
+const DOT_COLORS = {
+  urgent: "bg-red-600 dark:bg-red-500",
+  high: "bg-orange-500",
+  medium: "bg-amber-400",
+  low: "bg-muted-foreground/50",
+} as const satisfies Record<TaskPriority, string>;
+
+/**
+ * The chip's shape and colors. `rounded-md` and no `#` tell it apart from the round tag pills. The
+ * card renders it on a button; {@link PriorityChip} renders it as plain text.
+ */
+export function priorityChipClassName(priority: TaskPriority): string {
+  return cn(
+    "inline-flex shrink-0 items-center rounded-md px-1.5 py-px text-xs leading-4 font-medium",
+    CHIP_COLORS[priority],
+  );
+}
+
+export function PriorityChip({
   priority,
   className,
 }: {
-  priority: TaskPriority | undefined;
+  priority: TaskPriority;
   className?: string;
 }) {
-  const box = cn("size-4 shrink-0", className);
-  if (priority === undefined)
-    return (
-      <svg aria-hidden viewBox="0 0 16 16" className={cn(box, "text-muted-foreground/50")}>
-        <rect x="4" y="7.25" width="8" height="1.5" rx="0.75" fill="currentColor" />
-      </svg>
-    );
-  if (priority === "urgent")
-    return (
-      <svg aria-hidden viewBox="0 0 16 16" className={cn(box, "text-red-600 dark:text-red-500")}>
-        <rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="currentColor" />
-        <rect x="7.1" y="4" width="1.8" height="5" rx="0.9" fill="white" />
-        <circle cx="8" cy="11.25" r="1.1" fill="white" />
-      </svg>
-    );
-  const filled = BARS[priority];
   return (
-    <svg aria-hidden viewBox="0 0 16 16" className={cn(box, "text-foreground/80")}>
-      {[0, 1, 2].map((i) => (
-        <rect
-          key={i}
-          x={2 + i * 4.5}
-          y={10 - i * 3.5}
-          width="3"
-          height={4 + i * 3.5}
-          rx="1"
-          fill="currentColor"
-          opacity={i < filled ? 1 : 0.25}
-        />
-      ))}
-    </svg>
+    <span className={cn(priorityChipClassName(priority), className)}>
+      {PRIORITY_LABELS[priority]}
+    </span>
+  );
+}
+
+/** A colored dot beside a priority label; unset is a hollow ring. Decorative: the label speaks. */
+export function PriorityDot({ priority }: { priority: TaskPriority | undefined }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "size-2 shrink-0 rounded-full",
+        priority === undefined ? "border border-muted-foreground/50" : DOT_COLORS[priority],
+      )}
+    />
   );
 }

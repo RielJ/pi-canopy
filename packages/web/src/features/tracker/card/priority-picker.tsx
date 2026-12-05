@@ -1,7 +1,7 @@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TASK_PRIORITIES, type TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { PRIORITY_LABELS } from "../tracker-list";
-import { PriorityGlyph } from "./priority-icon";
+import { PriorityDot } from "./priority-icon";
 
 const NONE = "none";
 
@@ -35,7 +35,7 @@ export function PriorityPicker({
     >
       {TASK_PRIORITIES.map((priority) => (
         <ToggleGroupItem key={priority} value={priority}>
-          <PriorityGlyph priority={priority} />
+          <PriorityDot priority={priority} />
           {PRIORITY_LABELS[priority]}
         </ToggleGroupItem>
       ))}

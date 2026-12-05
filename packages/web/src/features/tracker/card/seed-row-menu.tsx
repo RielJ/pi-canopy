@@ -28,7 +28,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { StartTaskDialog } from "../compose/start-task-dialog";
 import { PRIORITY_LABELS } from "../tracker-list";
-import { PriorityGlyph } from "./priority-icon";
+import { PriorityDot } from "./priority-icon";
 
 const NO_PRIORITY = "none";
 
@@ -133,9 +133,9 @@ export function SeedRowMenu({
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label={`Actions for ${row.title}`}
-            className="text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+            className="text-muted-foreground pointer-coarse:size-11"
           >
             <EllipsisIcon />
           </Button>
@@ -157,12 +157,12 @@ export function SeedRowMenu({
               >
                 {TASK_PRIORITIES.map((priority) => (
                   <DropdownMenuRadioItem key={priority} value={priority}>
-                    <PriorityGlyph priority={priority} />
+                    <PriorityDot priority={priority} />
                     {PRIORITY_LABELS[priority]}
                   </DropdownMenuRadioItem>
                 ))}
                 <DropdownMenuRadioItem value={NO_PRIORITY}>
-                  <PriorityGlyph priority={undefined} />
+                  <PriorityDot priority={undefined} />
                   No priority
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>

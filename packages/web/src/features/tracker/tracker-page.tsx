@@ -14,6 +14,7 @@ import { useThreads } from "@/features/chat-list/queries";
 import { useNow } from "@/features/chat-list/use-now";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
+import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -81,6 +82,8 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
     });
   const addTag = (tag: string) =>
     setSearch({ ...search, tag: [...new Set([...filter.tags, tag])] });
+  const addPriority = (priority: TaskPriority) =>
+    setSearch({ ...search, priority: [...new Set([...filter.priorities, priority])] });
   const selecting = selected.size > 0;
   const selectedRows = view?.rows.filter((row) => selected.has(row.id)) ?? [];
 
@@ -107,7 +110,7 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
   const filtered = isFiltered(search);
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
+    <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 px-4 py-3">
       <h1 className="sr-only">Seeds</h1>
       <div className="flex items-center gap-2">
         <SearchField
@@ -182,7 +185,7 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       ) : (
         <ul
           aria-label="Seeds"
-          className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"
+          className="flex flex-col divide-y overflow-hidden rounded-xl border bg-background"
         >
           {view.rows.map((row) => (
             <SeedCard
@@ -199,6 +202,7 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
               onOpen={() => openTask(row.id)}
               onOpenTask={openTask}
               onTag={addTag}
+              onPriority={addPriority}
             />
           ))}
         </ul>
@@ -219,12 +223,12 @@ function TrackerSkeleton() {
     <ul
       aria-label="Loading tasks"
       aria-busy
-      className="flex flex-col gap-px rounded-xl border p-1.5"
+      className="flex flex-col divide-y overflow-hidden rounded-xl border"
     >
       {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-          <Skeleton className="size-4 rounded-full" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <li key={i} className="flex items-start gap-2.5 px-3 py-1.5">
+          <Skeleton className="mt-px size-4 rounded-sm" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 py-px">
             <Skeleton className="h-4 w-56 max-w-[70%]" />
             <Skeleton className="h-3 w-32 max-w-[40%]" />
           </div>

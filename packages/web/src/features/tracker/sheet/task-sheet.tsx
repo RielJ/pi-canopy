@@ -14,7 +14,7 @@ import { Markdown } from "@/features/chat/content/markdown";
 import { useThreads } from "@/features/chat-list/queries";
 import { useTaskWrites } from "@/features/tasks/queries";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
-import { PriorityGlyph, priorityLabel } from "../card/priority-icon";
+import { PriorityDot, priorityLabel } from "../card/priority-icon";
 import { errorMessage } from "@/lib/api/errors";
 import { PHONE_QUERY, useMediaQuery } from "@/lib/use-media-query";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
@@ -118,7 +118,7 @@ function TaskSheetBody({
           </span>
           {/* SP-29: the priority, or "No priority". */}
           <span className="inline-flex items-center gap-1">
-            <PriorityGlyph priority={task.priority} />
+            <PriorityDot priority={task.priority} />
             {priorityLabel(task.priority)}
           </span>
           <code className="min-w-0 truncate font-mono">{task.slug}</code>

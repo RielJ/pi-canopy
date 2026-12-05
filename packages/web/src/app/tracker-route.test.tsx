@@ -128,6 +128,21 @@ describe("Tracker route (AC-R1)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("filters by a card's priority chip without opening the sheet; unset shows no chip (SP-14)", async () => {
+    const tasks = sampleTasks(Date.now()).map((task) =>
+      task.id === "task-4" ? { ...task, priority: "high" as const } : task,
+    );
+    const app = renderTracker("/tracker", tasks);
+    await screen.findByRole("list", { name: "Seeds" });
+    const chips = screen.getAllByRole("button", { name: /^Priority: / });
+    expect(chips.map((chip) => [chip.getAttribute("aria-label"), chip.textContent])).toEqual([
+      ["Priority: High", "High"],
+    ]);
+    await userEvent.click(chips[0]!);
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ priority: ["high"] }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("sets a priority from the ⋯ menu with one PATCH (SP-20)", async () => {
     const app = renderTracker();
     const patches = recordPatches(app);

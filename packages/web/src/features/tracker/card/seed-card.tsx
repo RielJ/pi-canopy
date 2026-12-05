@@ -4,10 +4,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { cn } from "@/lib/utils";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
-import type { TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { NetworkIcon } from "lucide-react";
-import { PriorityGlyph, priorityLabel } from "./priority-icon";
+import { PRIORITY_LABELS } from "../tracker-list";
+import { priorityChipClassName, priorityLabel } from "./priority-icon";
 import { fullDate, relativeDate } from "./relative-date";
 import { SeedRowMenu } from "./seed-row-menu";
 import { tagColor } from "./tag-color";
@@ -63,6 +64,7 @@ export interface SeedCardProps {
   onOpen(): void;
   onOpenTask(taskId: string): void;
   onTag(tag: string): void;
+  onPriority(priority: TaskPriority): void;
 }
 
 function ThreadName({
@@ -90,10 +92,21 @@ function ThreadName({
   );
 }
 
+/** The pressable pills on a card: priority chip and tags. */
+const PILL_FOCUS =
+  "outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:py-0.5";
+
 /**
- * One seed card (SP-13 … SP-20): checkbox, priority, kind icon, title and tag pills, then the meta
- * line. A full-size button behind the content opens the sheet; pills, links, the checkbox and the
- * ⋯ menu sit above it, so a click on them never opens the sheet.
+ * One seed card (SP-13 … SP-20): one leading slot, then the title with its priority chip and tag
+ * pills, then the meta line under the title. A full-size button behind the content opens the
+ * sheet; pills, links, the checkbox and the ⋯ menu sit above it, so a click on them never opens
+ * the sheet.
+ *
+ * The leading slot shows the kind icon and swaps to the checkbox on hover, on focus anywhere in the
+ * card, and on every card once any seed is selected; both share one box, so nothing shifts. On a
+ * coarse pointer the slot always holds the checkbox (44 px hit area from a negative inset, not
+ * layout width) and the kind icon moves inline before the title. The ⋯ menu and Show in graph
+ * overlay the right edge on a fine pointer and reserve no width; on touch they stay in flow.
  */
 export function SeedCard(props: SeedCardProps) {
   const { projectId, row, rowsById, threadsById, now, selected, selecting } = props;
@@ -108,79 +121,92 @@ export function SeedCard(props: SeedCardProps) {
           .find((r) => r !== undefined && r.closed === null)
       : undefined;
   const revealed = selecting || selected;
+  const priority = row.priority;
   return (
     <li
       data-task-id={row.id}
       data-selected={selected || undefined}
-      className="group/card relative flex items-start gap-1 rounded-lg px-1 py-1.5 hover:bg-muted/50 data-selected:bg-muted/60 has-[[data-card-open]:focus-visible]:ring-3 has-[[data-card-open]:focus-visible]:ring-ring/50"
+      className="group/card relative flex items-start gap-2.5 px-3 py-1.5 hover:bg-muted/50 data-selected:bg-muted/60 has-[[data-card-open]:focus-visible]:ring-3 has-[[data-card-open]:focus-visible]:ring-ring/50 has-[[data-card-open]:focus-visible]:ring-inset"
     >
       <button
         type="button"
         data-card-open
         aria-label={seedCardLabel(row, now)}
         onClick={props.onOpen}
-        className="absolute inset-0 rounded-lg outline-none"
+        className="absolute inset-0 outline-none"
       />
-      <label
-        className={cn(
-          LIFT,
-          "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md pointer-coarse:size-11",
-          // Shown on hover, on focus, always on touch, and on every card once any is selected.
-          revealed
-            ? "opacity-100"
-            : "opacity-0 group-hover/card:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
-        )}
-      >
-        <Checkbox
-          checked={selected}
-          aria-label={`Select ${row.title}`}
-          onCheckedChange={(checked) => props.onSelect(checked === true)}
+      {/* The leading slot: one 18 px box, the height of the title line. */}
+      <div className="relative flex h-[1.125rem] w-4 shrink-0 items-center justify-center">
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-4 text-muted-foreground pointer-coarse:hidden",
+            revealed ? "opacity-0" : "group-focus-within/card:opacity-0 group-hover/card:opacity-0",
+          )}
         />
-      </label>
-      <div className="pointer-events-none relative flex min-w-0 flex-1 flex-col gap-1 py-1.5 pr-1">
-        <div className="flex min-w-0 items-start gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                role="img"
-                aria-label={priorityLabel(row.priority)}
-                className={cn(LIFT, "mt-0.5 flex")}
-              >
-                <PriorityGlyph priority={row.priority} />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>{priorityLabel(row.priority)}</TooltipContent>
-          </Tooltip>
-          <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              dir="auto"
-              className={
-                closed
-                  ? "text-sm text-muted-foreground line-through text-pretty wrap-anywhere"
-                  : "text-sm font-medium text-pretty wrap-anywhere"
-              }
+        <label
+          className={cn(
+            "pointer-events-auto absolute inset-0 z-10 flex cursor-pointer items-center justify-center pointer-coarse:-inset-3.5",
+            revealed
+              ? "opacity-100"
+              : "opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100",
+          )}
+        >
+          <Checkbox
+            checked={selected}
+            aria-label={`Select ${row.title}`}
+            onCheckedChange={(checked) => props.onSelect(checked === true)}
+          />
+        </label>
+      </div>
+      <div className="pointer-events-none relative flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 leading-[1.125rem]">
+          <Icon
+            aria-hidden
+            className="hidden size-4 shrink-0 text-muted-foreground pointer-coarse:block"
+          />
+          <span
+            dir="auto"
+            className={cn(
+              "mr-0.5 text-sm leading-[1.125rem] text-pretty wrap-anywhere",
+              closed ? "text-muted-foreground line-through" : "font-medium",
+            )}
+          >
+            {row.title}
+          </span>
+          {priority === undefined ? null : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={priorityLabel(priority)}
+                  onClick={() => props.onPriority(priority)}
+                  className={cn(LIFT, priorityChipClassName(priority), PILL_FOCUS)}
+                >
+                  {PRIORITY_LABELS[priority]}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{priorityLabel(priority)}</TooltipContent>
+            </Tooltip>
+          )}
+          {row.tags.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              aria-label={`Filter by #${tag}`}
+              onClick={() => props.onTag(tag)}
+              className={cn(
+                LIFT,
+                tagColor(tag),
+                "max-w-48 truncate rounded-full px-2 py-px text-xs leading-4 font-medium",
+                PILL_FOCUS,
+              )}
             >
-              {row.title}
-            </span>
-            {row.tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                aria-label={`Filter by #${tag}`}
-                onClick={() => props.onTag(tag)}
-                className={cn(
-                  LIFT,
-                  tagColor(tag),
-                  "max-w-48 truncate rounded-full px-2 py-0.5 text-xs font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:py-1",
-                )}
-              >
-                #{tag}
-              </button>
-            ))}
-          </div>
+              #{tag}
+            </button>
+          ))}
         </div>
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-12 text-xs text-muted-foreground">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs leading-4 text-muted-foreground">
           <span className="wrap-anywhere">
             {date.verb}{" "}
             <Tooltip>
@@ -240,14 +266,23 @@ export function SeedCard(props: SeedCardProps) {
           ) : null}
         </p>
       </div>
-      <div className={cn(LIFT, "flex shrink-0 items-center")}>
+      <div
+        className={cn(
+          "pointer-events-auto relative z-10 flex shrink-0 items-center",
+          // Touch: in flow at 44 px, pulled into the row's padding so the row stays short.
+          "pointer-coarse:-my-3",
+          // Fine pointer: overlays the right edge, reserves no width, shown on hover, focus or open.
+          "pointer-fine:absolute pointer-fine:top-1 pointer-fine:right-2 pointer-fine:gap-0.5 pointer-fine:rounded-md pointer-fine:border pointer-fine:bg-background pointer-fine:p-0.5 pointer-fine:shadow-xs",
+          "pointer-fine:opacity-0 pointer-fine:group-focus-within/card:opacity-100 pointer-fine:group-hover/card:opacity-100 pointer-fine:has-data-[state=open]:opacity-100",
+        )}
+      >
         {row.takenBy === null || closed ? null : (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
                 aria-label={`Show ${row.title} in graph`}
                 className="text-muted-foreground pointer-coarse:size-11"
                 onClick={() =>
