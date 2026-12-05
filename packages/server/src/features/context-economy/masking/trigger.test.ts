@@ -28,7 +28,7 @@ import {
   toolCall,
 } from "@/lib/durable/testing/scripted-provider";
 import { isPlaceholder } from "./mask-message";
-import type { MaskPolicy } from "./plan-mask";
+import type { MaskPolicy, WarmMaskPolicy } from "./plan-mask";
 import { createMaskingTrigger, MASK_ENTRY_KIND, type MaskStep } from "./trigger";
 
 const ctx = BACKGROUND_CONTEXT;
@@ -84,12 +84,16 @@ type Opened = {
   readonly extensions: readonly Extension[];
 };
 
-async function openHarness(provider: ScriptedProvider): Promise<Opened> {
+async function openHarness(
+  provider: ScriptedProvider,
+  warm?: WarmMaskPolicy | false,
+): Promise<Opened> {
   const steps: MaskStep[] = [];
   const writeErrors: unknown[] = [];
   let bound: Harness | undefined;
   const trigger = createMaskingTrigger({
     policy: POLICY,
+    ...(warm === undefined ? {} : { warm }),
     fallbackTtlMs: TTL_MS,
     onStep: (step) => steps.push(step),
     onWriteError: ({ error }) => writeErrors.push(error),
@@ -226,6 +230,63 @@ describe("masking trigger in a Harness", () => {
     await ask(opened, root, "cold");
     expect(opened.steps.map((step) => step.reason)).toEqual(["ttl"]);
     expect(await maskEntries(root)).toBe(1);
+  });
+
+  describe("large results on a warm cache", () => {
+    /** Each read returns about 2,040 chars, so three old ones clear the gain and two do not. */
+    const WARM: WarmMaskPolicy = { minResultChars: 1_500, minGainChars: 5_000 };
+
+    async function warmRun(
+      warm: WarmMaskPolicy | false,
+    ): Promise<{ opened: Opened; root: Conversation; provider: ScriptedProvider }> {
+      const provider = createScriptedProvider();
+      const opened = await openHarness(provider, warm);
+      const root = await opened.harness.root(ctx, {
+        agent: { model: provider.model, extensions: [...opened.extensions] },
+      });
+      provider.enqueue(
+        ...["a", "b", "c", "d", "e"].map((name) =>
+          callTools(toolCall("read", { path: `${name}.ts` }, `w-${name}`)),
+        ),
+        answer("done"),
+      );
+      await ask(opened, root, "go");
+      return { opened, root, provider };
+    }
+
+    it("masks old large results once, in one batch, without waiting for a cold cache", async () => {
+      const { opened, root } = await warmRun(WARM);
+      // Each read is the only one of its file, so the cold rule alone would never mask them.
+      expect(opened.steps).toEqual([
+        expect.objectContaining({ reason: "large", results: 3, applied: 3 }),
+      ]);
+      expect(await maskEntries(root)).toBe(1);
+      expect(opened.writeErrors).toEqual([]);
+    });
+
+    it("breaks the cached prefix once: later requests extend the masked one", async () => {
+      const { opened, root, provider } = await warmRun(WARM);
+      provider.enqueue(answer("next"));
+      await ask(opened, root, "next");
+
+      const counts = provider.requests.map((request) => placeholders(request).length);
+      // Requests 1-4 carry no placeholder; request 5 masks a, b and c; every later one keeps them.
+      expect(counts).toEqual([0, 0, 0, 0, 3, 3, 3]);
+      const breaks = provider.requests.slice(1).filter((request, index) => {
+        const previous = provider.requests[index];
+        if (previous === undefined) return false;
+        const prefix = bytes(request.messages).slice(0, previous.messages.length);
+        return JSON.stringify(prefix) !== JSON.stringify(bytes(previous.messages));
+      });
+      expect(breaks).toHaveLength(1);
+      for (const request of provider.requests) expect(pairingIsValid(request)).toBe(true);
+    });
+
+    it("masks nothing on a warm cache when the warm rule is off", async () => {
+      const { opened, root } = await warmRun(false);
+      expect(opened.steps).toEqual([]);
+      expect(await maskEntries(root)).toBe(0);
+    });
   });
 
   it("masks a read that a newer read of the same file made stale, on the next cold request", async () => {

@@ -38,6 +38,9 @@ import {
   type MaskPlan,
   type MaskPolicy,
   planMask,
+  DEFAULT_WARM_MASK_POLICY,
+  type WarmMaskPolicy,
+  warmMaskPlan,
 } from "./plan-mask";
 
 /** The entry a mask step writes: no model messages, only `edits` and a summary in `data`. */
@@ -51,7 +54,8 @@ const SCAN_PAGE_RECENT = 16;
 /** What one mask step did, for the server log and the per-node counters. */
 export type MaskStep = {
   readonly conversationId: ConversationId;
-  readonly reason: ColdReason;
+  /** Why the cache is cold, or `"large"` for a warm pass over large results (`warmMaskPlan`). */
+  readonly reason: ColdReason | "large";
   readonly results: number;
   readonly args: number;
   /** Planned saving, in chars/4 units. */
@@ -69,6 +73,8 @@ export type MaskWriter = (input: {
 export type MaskingTriggerOptions = {
   readonly write: MaskWriter;
   readonly policy?: MaskPolicy;
+  /** When a warm request masks large results anyway; `false` masks on a cold cache only. */
+  readonly warm?: WarmMaskPolicy | false;
   readonly commandTools?: CommandTools;
   /**
    * Cache lifetime for a model pi-ai's table has no `promptCache` entry for (the test provider).
@@ -206,6 +212,28 @@ function stepData(step: MaskStep): JsonObject {
   };
 }
 
+/**
+ * What a mask step sends: every planned edit on a cold cache; on a warm one only when large
+ * results pay for re-writing the cache from the oldest of them (`warmMaskPlan`).
+ */
+function stepPlan(input: {
+  readonly entries: readonly MaskEntry[];
+  readonly policy: MaskPolicy;
+  readonly commandTools: CommandTools;
+  readonly warm: WarmMaskPolicy | false;
+  readonly cold: boolean;
+}): MaskPlan | undefined {
+  const { entries, warm } = input;
+  const full = planMask({
+    entries,
+    policy: input.policy,
+    commandTools: input.commandTools,
+    largeResultChars: warm === false ? undefined : warm.minResultChars,
+  });
+  if (full === undefined || input.cold || warm === false) return full;
+  return warmMaskPlan({ plan: full, entries, warm });
+}
+
 export type MaskingTrigger = {
   /** The `GenerationTask.beforeRequest` hook. */
   readonly hook: HookRegistration;
@@ -217,6 +245,7 @@ export function createMaskingTrigger(options: MaskingTriggerOptions): MaskingTri
   const policy = options.policy ?? DEFAULT_MASK_POLICY;
   const commandTools = options.commandTools ?? DEFAULT_COMMAND_TOOLS;
   const fallbackTtlMs = options.fallbackTtlMs ?? Infinity;
+  const warm = options.warm ?? DEFAULT_WARM_MASK_POLICY;
   /** The plan whose write has not landed yet, per conversation. */
   const pending = new Map<ConversationId, MaskPlan>();
   const writes = new Set<Promise<void>>();
@@ -251,11 +280,12 @@ export function createMaskingTrigger(options: MaskingTriggerOptions): MaskingTri
         return again.applied === 0 ? undefined : { messages: again.messages };
       }
       const recent = await readSinceNewestAnswer(api, context);
-      const reason = requestColdReason({ api, entries: recent, fallbackTtlMs });
-      if (reason === undefined) return undefined;
+      const cold = requestColdReason({ api, entries: recent, fallbackTtlMs });
+      if (cold === undefined && warm === false) return undefined;
       const entries = await readActiveRange(api, context);
-      const plan = planMask({ entries, policy, commandTools });
+      const plan = stepPlan({ entries, policy, commandTools, warm, cold: cold !== undefined });
       if (plan === undefined) return undefined;
+      const reason = cold ?? "large";
       const masked = applyMaskPlan({ messages: request.messages, plan, entries });
       const step: MaskStep = {
         conversationId,

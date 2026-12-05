@@ -1,11 +1,14 @@
 /**
  * `pnpm --filter @pi-canopy/server replay-masking [--db <db>] [--conversation <id>]...
  *   [--keep-tokens <n>] [--keep-rounds <n>] [--min-chars <n>] [--threshold <n>] [--margin <f>]
- *   [--cold-only] [--chars-per-token <n>] [--ttl-min <n>] [--out <file.md>]`
+ *   [--cold-only] [--no-warm] [--no-near] [--warm-min-chars <n>] [--warm-gain <n>] [--chars-per-token <n>]
+ *   [--ttl-min <n>] [--out <file.md>]`
  *
  * Replays M3 masking over the recorded threads (slice 9) and prints, per thread, the mask steps
- * the trigger would take (on a cold request, or near the compaction threshold unless
- * `--cold-only`), the prompt tokens before and after, the image share, and
+ * the trigger would take (on a cold request; near the compaction threshold or on a warm request
+ * whose large results add up, unless `--cold-only`, `--no-near` or `--no-warm`; the live trigger takes cold and warm steps, not
+ * near-threshold ones), the request chars before and
+ * after, the prompt tokens before and after, the image share, and
  * the recorded cost next to the estimated saving. It reads a copy of the harness file (default:
  * the server's), so the live server is never touched. The policy flags override
  * `DEFAULT_MASK_POLICY`, to compare settings.
@@ -17,11 +20,16 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import { defaultServerPaths } from "@/app/config";
 import { DEFAULT_COMMAND_TOOLS } from "../command";
 import { conversationIds, visibleEntries, withStoreCopy } from "../replay-store";
-import { DEFAULT_MASK_POLICY, type MaskPolicy } from "./plan-mask";
+import {
+  DEFAULT_MASK_POLICY,
+  DEFAULT_WARM_MASK_POLICY,
+  type MaskPolicy,
+  type WarmMaskPolicy,
+} from "./plan-mask";
 import { MEASURED_CHARS_PER_TOKEN, formatMaskReplay, replayMasking } from "./replay";
 
 const USAGE =
-  "usage: replay-masking [--db <harness.sqlite>] [--conversation <id>]... [--keep-tokens <n>] [--keep-rounds <n>] [--min-chars <n>] [--threshold <n>] [--margin <f>] [--cold-only] [--chars-per-token <n>] [--ttl-min <n>] [--out <file.md>]";
+  "usage: replay-masking [--db <harness.sqlite>] [--conversation <id>]... [--keep-tokens <n>] [--keep-rounds <n>] [--min-chars <n>] [--threshold <n>] [--margin <f>] [--cold-only] [--no-warm] [--no-near] [--warm-min-chars <n>] [--warm-gain <n>] [--chars-per-token <n>] [--ttl-min <n>] [--out <file.md>]";
 
 /**
  * Where Durable starts a (background) compaction: window − reserveTokens − backgroundTokens
@@ -54,6 +62,10 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
       threshold: { type: "string" },
       margin: { type: "string" },
       "cold-only": { type: "boolean" },
+      "no-warm": { type: "boolean" },
+      "no-near": { type: "boolean" },
+      "warm-min-chars": { type: "string" },
+      "warm-gain": { type: "string" },
       "chars-per-token": { type: "string" },
       "ttl-min": { type: "string" },
       out: { type: "string" },
@@ -83,6 +95,16 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     ),
     minResultChars: positive("min-chars", values["min-chars"], DEFAULT_MASK_POLICY.minResultChars),
   };
+  const warm: WarmMaskPolicy = {
+    minResultChars: positive(
+      "warm-min-chars",
+      values["warm-min-chars"],
+      DEFAULT_WARM_MASK_POLICY.minResultChars,
+    ),
+    minGainChars: positive("warm-gain", values["warm-gain"], DEFAULT_WARM_MASK_POLICY.minGainChars),
+  };
+  const warmOn = values["cold-only"] !== true && values["no-warm"] !== true;
+  const nearOn = values["cold-only"] !== true && values["no-near"] !== true;
   const threshold = positive("threshold", values.threshold, DEFAULT_THRESHOLD);
   const charsPerToken = positive(
     "chars-per-token",
@@ -108,11 +130,12 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
           commandTools: DEFAULT_COMMAND_TOOLS,
           ttlMs,
           charsPerToken,
-          ...(values["cold-only"] === true ? {} : { nearThreshold: { threshold, margin } }),
+          ...(nearOn ? { nearThreshold: { threshold, margin } } : {}),
+          ...(warmOn ? { warm } : {}),
         }),
       );
     }
-    const settings = `policy: keep ${policy.keepRecentTokens} tokens and ${policy.keepRecentRounds} rounds, results ≥ ${policy.minResultChars} chars; ${charsPerToken} chars/token; TTL ${ttlMs / 60_000} min; ${values["cold-only"] === true ? "cold requests only" : `near-threshold steps within ${margin * 100}% of ${threshold}`}`;
+    const settings = `policy: keep ${policy.keepRecentTokens} tokens and ${policy.keepRecentRounds} rounds, results ≥ ${policy.minResultChars} chars; ${charsPerToken} chars/token; TTL ${ttlMs / 60_000} min; ${nearOn ? `near-threshold steps within ${margin * 100}% of ${threshold}` : "no near-threshold steps"}; ${warmOn ? `warm steps for results ≥ ${warm.minResultChars} chars once they remove ≥ ${warm.minGainChars}` : "no warm large-result steps"}`;
     const table = `${settings}\n\n${formatMaskReplay({ rows, threshold })}`;
     process.stdout.write(`${table}\n`);
     if (values.out !== undefined) {
