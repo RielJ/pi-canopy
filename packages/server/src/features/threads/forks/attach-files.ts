@@ -97,9 +97,15 @@ export async function readExcerpt({
   };
 }
 
+/** A proposed thread after `attach` is stored: the refs ride beside the brief that names them. */
+export type AttachedThread = Omit<ProposedThread, "attach"> & {
+  /** NC6: the stored files' shas as data, so the blob sweep need not read briefs. Absent: none. */
+  readonly attached?: readonly AttachedRef[];
+};
+
 /**
- * The call's threads with every `attach` stored and referenced from its brief, and the field
- * dropped. A failure names the node and the file. `repoPath` is the caller's repository and `blobs`
+ * The call's threads with every `attach` stored and referenced from its brief (and as `attached`
+ * data), and the `attach` field dropped. A failure names the node and the file. `repoPath` is the caller's repository and `blobs`
  * the store; without either, a call that attaches anything fails.
  */
 export async function attachFiles({
@@ -110,8 +116,8 @@ export async function attachFiles({
   readonly repoPath: string | undefined;
   readonly blobs: BlobStore | undefined;
   readonly threads: readonly ProposedThread[];
-}): Promise<{ ok: true; threads: ProposedThread[] } | { ok: false; message: string }> {
-  const out: ProposedThread[] = [];
+}): Promise<{ ok: true; threads: AttachedThread[] } | { ok: false; message: string }> {
+  const out: AttachedThread[] = [];
   let callBytes = 0;
   for (const thread of threads) {
     const { attach, ...rest } = thread;
@@ -147,9 +153,13 @@ export async function attachFiles({
     const refs: AttachedRef[] = [];
     for (const { excerpt, purpose } of excerpts) {
       const { text, ...place } = excerpt;
-      refs.push({ ...place, sha: await blobs.put(text), purpose });
+      refs.push({
+        ...place,
+        sha: await blobs.put(text),
+        ...(purpose === undefined ? {} : { purpose }),
+      });
     }
-    out.push({ ...rest, brief: withAttachedFiles(rest.brief, refs) });
+    out.push({ ...rest, brief: withAttachedFiles(rest.brief, refs), attached: refs });
   }
   return { ok: true, threads: out };
 }

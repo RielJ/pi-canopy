@@ -60,12 +60,26 @@ export type AttachedExcerpt = {
   readonly text: string;
 };
 
-/** An attached file once stored: the excerpt's place in the repository and where its text is. */
-export type AttachedRef = Omit<AttachedExcerpt, "text"> & {
+/**
+ * An attached file once stored: the excerpt's place in the repository and where its text is. Also
+ * kept as data on the plan branch and the launched thread (`attached`), so the blob store's sweep
+ * finds the blobs a thread references without reading briefs.
+ */
+export const AttachedRefSchema = z.strictObject({
+  /** Repository-relative, with `/` separators. */
+  path: z.string().min(1),
+  from: z.number().int().min(1),
+  to: z.number().int().min(1),
+  /** The file's line count. */
+  lines: z.number().int().min(1),
   /** The blob the text is stored under (SHA-256 hex), opened with `recall({ id })`. */
-  readonly sha: string;
-  readonly purpose?: string | undefined;
-};
+  sha: z.string().regex(/^[0-9a-f]{64}$/),
+  purpose: z.string().optional(),
+});
+export type AttachedRef = z.infer<typeof AttachedRefSchema>;
+
+/** `attached` on a plan branch or a thread: its refs, in brief order. Absent reads as `[]`. */
+export const AttachedRefListSchema = z.array(AttachedRefSchema);
 
 /**
  * The heading's tail is what the plan card keys on. Briefs written before attachments went by

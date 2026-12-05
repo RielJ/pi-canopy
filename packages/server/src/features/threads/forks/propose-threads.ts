@@ -51,7 +51,7 @@ import { z } from "zod";
 import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
 import type { BlobStore } from "@/features/context-economy/blob-store";
-import { attachFiles } from "./attach-files";
+import { type AttachedThread, attachFiles } from "./attach-files";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
 import type { RoleModels } from "../role-model";
@@ -258,7 +258,7 @@ export function createProposeThreads({
  * A failure names the bad node.
  */
 export function proposalBranches(input: {
-  readonly threads: readonly ProposedThread[];
+  readonly threads: readonly AttachedThread[];
 }): { ok: true; branches: PlanBranch[] } | { ok: false; message: string } {
   const branches: PlanBranch[] = input.threads.map((thread, index) => ({
     key: thread.key ?? planBranchKey(index),
@@ -277,6 +277,7 @@ export function proposalBranches(input: {
     ...(thread.acceptManual === undefined ? {} : { acceptManual: thread.acceptManual }),
     ...(thread.review === undefined ? {} : { review: thread.review }),
     ...(thread.model === undefined ? {} : { model: thread.model }),
+    ...(thread.attached === undefined ? {} : { attached: [...thread.attached] }),
   }));
   const checked = NewPlanBranchesSchema.safeParse(branches);
   if (!checked.success) {

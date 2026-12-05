@@ -138,6 +138,17 @@ function nodeParentId(
   }
 }
 
+/**
+ * NC6: `attached` is the server's record of stored files, never the client's. An edited branch
+ * keeps the refs its plan had under the same key, so Edit plan cannot orphan a blob a launched
+ * thread then needs, whatever the edited brief says.
+ */
+function keepAttached(branch: PlanBranch, before: readonly PlanBranch[]): PlanBranch {
+  const { attached: _client, ...rest } = branch;
+  const kept = before.find((old) => old.key === branch.key)?.attached;
+  return kept === undefined ? rest : { ...rest, attached: kept };
+}
+
 export function createPlanService({
   plans,
   projection,
@@ -299,6 +310,7 @@ export function createPlanService({
         // A feature node starts once `stampNode` gave it its skills and extensions.
         autoStart: feature === undefined,
         planId: plan.id,
+        ...(branch.attached === undefined ? {} : { attached: branch.attached }),
       });
       switch (result.kind) {
         case "created":
@@ -345,7 +357,7 @@ export function createPlanService({
         if (problem !== null) return { kind: "conflict", message: problem };
         // F52: a thread parent's title comes from the thread list, as on create, never the client.
         const branchList = withParentTitles({
-          branches: next,
+          branches: next.map((branch) => keepAttached(branch, plan.branches)),
           titleOf: (id) => projection.thread(id)?.doc.title,
         });
         return {

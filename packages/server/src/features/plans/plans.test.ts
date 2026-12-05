@@ -232,6 +232,26 @@ describe("PUT /plans/:id, discard and restore", () => {
     });
   });
 
+  it("NC6: Edit plan keeps a branch's attachment refs by key and ignores any the client sends", async () => {
+    const booted = await boot();
+    const rootId = await root(booted);
+    const ref = (sha: string) => ({ path: "f.ts", from: 1, to: 2, lines: 2, sha });
+    const kept = ref("a".repeat(64));
+    await seedPlan(booted, rootId, [branch("b1", { attached: [kept] }), branch("b2")]);
+    const edited = await call(booted, "PUT", "/plans/plan-1", {
+      requestId: "e1",
+      branches: [
+        // The client has no `attached` for b1 (its Edit plan form drops it); b2 tries to add one.
+        branch("b1", { brief: "A rewritten brief" }),
+        branch("b2", { attached: [ref("b".repeat(64))] }),
+      ],
+    });
+    expect(edited.status).toBe(200);
+    const stored = booted.threads.plans().get("plan-1")?.branches;
+    expect(stored?.[0]?.attached).toEqual([kept]);
+    expect(stored?.[1]).not.toHaveProperty("attached");
+  });
+
   it("F52: keeps parent, skills, runFirst and extensions as sent, with thread parent titles from the server", async () => {
     const booted = await boot();
     const rootId = await root(booted);
