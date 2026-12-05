@@ -7,6 +7,7 @@ import { cardFacts, waitingOnIds } from "./card-facts";
 import { useCardTask } from "./card-task";
 import { useGraphContext, useNodeEmphasis } from "./graph-context";
 import { arrowDirection } from "./graph-nav";
+import { HeadPreviewTab } from "./head-preview-tab";
 import { NodeMenu } from "./node-menu";
 import { nodeTag, ThreadCard, unblocksCount } from "./thread-card";
 import { TreeWaitChip } from "./tree-wait-chip";
@@ -79,6 +80,10 @@ export function ThreadNode({ id }: NodeProps<ThreadFlowNode>) {
         className={HANDLE_CLASS}
       />
       {node.waitsFor === undefined ? null : <TreeWaitChip wait={node.waitsFor} />}
+      {/* A HEAD runs its merged state as a preview: Run, the link, Stop (preview-spec). */}
+      {node.kind === "head" && !node.archived ? (
+        <HeadPreviewTab threadId={id} emphasis={emphasis} />
+      ) : null}
       <NodeMenu node={node} onOpen={() => open(id)} href={() => href(id)}>
         <ThreadCard
           node={node}

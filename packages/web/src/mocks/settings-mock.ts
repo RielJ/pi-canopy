@@ -70,7 +70,13 @@ export function createSettingsMockState(now: number = Date.now()): SettingsMockS
   const projectSettings = new Map<string, ProjectSettings>(
     records.map((project) => [
       project.id,
-      ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
+      ProjectSettingsSchema.parse({
+        name: project.name,
+        baseBranch: project.baseBranch,
+        // The demo's main project can run a preview, so a HEAD shows its Run preview tab.
+        previews:
+          project.id === "p-canopy" ? [{ name: "web", command: "pnpm dev --port {port}" }] : [],
+      }),
     ]),
   );
   const folders = new Map<string, MockFolder>([

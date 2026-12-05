@@ -1077,9 +1077,8 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...previewsHandlers({
       threads: () => state.threads,
       entriesOf: (thread) =>
-        thread.projectId === undefined
-          ? undefined
-          : (state.settings.projectSettings.get(thread.projectId)?.previews ?? []),
+        state.settings.projectSettings.get(thread.projectId ?? projectOfRoot(thread.rootId))
+          ?.previews ?? [],
       wait,
     }),
     ...diffHandlers({ threads: () => state.threads, wait }),

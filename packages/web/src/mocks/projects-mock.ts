@@ -80,7 +80,11 @@ function settingsFor(projects: ProjectView[]): SettingsMockState {
     projectSettings: new Map(
       projects.map((project) => [
         project.id,
-        ProjectSettingsSchema.parse({ name: project.name, baseBranch: project.baseBranch }),
+        ProjectSettingsSchema.parse({
+          name: project.name,
+          baseBranch: project.baseBranch,
+          previews: base.projectSettings.get(project.id)?.previews ?? [],
+        }),
       ]),
     ),
     liveThreads: new Map(first && threads ? [[first.id, threads]] : []),
