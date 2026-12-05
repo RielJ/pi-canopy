@@ -8,9 +8,10 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import type { ThreadState } from "@/features/sync/thread-store";
+import { BranchBrief } from "@/features/plans/branch-brief";
 import { cn } from "@/lib/utils";
 import { ArrowDownIcon, ListTreeIcon, PanelLeftCloseIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { rowsSelectorFor } from "./rows-selector";
 import {
@@ -26,6 +27,24 @@ import { useRequiredNav, type TranscriptNav } from "./scroll/transcript-nav";
 export function useHasOutline(store: StoreApi<ThreadState>): boolean {
   const rows = useStore(store, rowsSelectorFor(store));
   return useMemo(() => hasOutline(rows), [rows]);
+}
+
+/**
+ * The node's job while its outline is empty: a build node works one long turn of tool calls, so
+ * its brief is the one thing worth reading beside the transcript until it replies.
+ */
+function OutlineBrief({ brief }: { brief: string }) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-1 px-2">
+      <h3 id={headingId} className="section-label">
+        Brief
+      </h3>
+      <div className="min-w-0 text-small [overflow-wrap:anywhere]">
+        <BranchBrief brief={brief} />
+      </div>
+    </section>
+  );
 }
 
 /** Runs an outline move: right away in the sidebar, after the sheet closes on a phone. */
@@ -79,8 +98,11 @@ export function Outline({
   title = true,
   onNavigate = runNow,
   onCollapse,
+  brief,
 }: {
   store: StoreApi<ThreadState>;
+  /** The node's brief, shown in place of the list until the thread has something to outline. */
+  brief?: string;
   /** False inside the phone sheet, whose own title names it. */
   title?: boolean;
   onNavigate?: Navigate;
@@ -123,9 +145,13 @@ export function Outline({
       ) : null}
       <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
         {items.length === 0 ? (
-          <p className="px-2 text-small text-muted-foreground">
-            Nothing to outline yet. Your messages and the node's final replies show up here.
-          </p>
+          brief === undefined ? (
+            <p className="px-2 text-small text-muted-foreground">
+              Nothing to outline yet. Your messages and the node's final replies show up here.
+            </p>
+          ) : (
+            <OutlineBrief brief={brief} />
+          )
         ) : (
           <ol ref={list} className="flex flex-col">
             {items.map((item) => {
@@ -177,9 +203,11 @@ export function Outline({
  */
 export function OutlineSheet({
   store,
+  brief,
   className,
 }: {
   store: StoreApi<ThreadState>;
+  brief?: string;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -223,6 +251,7 @@ export function OutlineSheet({
         >
           <Outline
             store={store}
+            brief={brief}
             title={false}
             onNavigate={(move) => {
               pending.current = move;

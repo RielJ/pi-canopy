@@ -221,6 +221,36 @@ describe("outline sidebar", () => {
     await user.click(outline.getByRole("button", { name: "Hide outline" }));
     expect(screen.queryByRole("navigation", { name: "Outline" })).toBeNull();
   });
+
+  it("shows the brief while a build turn has nothing to list", async () => {
+    const working = assistantMessage({
+      content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "ls" } }],
+      stopReason: "toolUse",
+    });
+    const brief = [
+      "Fix the **pin drag** check.",
+      "",
+      "## Attached files: 1, stored for recall",
+      '- `docs/spec.md`, lines 1-9 of 40: the rules. REQUIRED: recall({ "id": "abc" }) before you start.',
+    ].join("\n");
+    const app = renderApp({
+      path: `/r/${HEAD.id}/t/${HEAD.id}`,
+      api: {
+        signedIn: true,
+        threads: [{ ...HEAD, brief }],
+        threadViews: { [HEAD.id]: threadView({ entries: [assistantEntry(1, working)] }) },
+      },
+    });
+    server = app.server;
+    router = app.router;
+    app.server.use(mockRoute("threadStats", () => STATS));
+    const outline = within(await screen.findByRole("navigation", { name: "Outline" }));
+    const section = within(outline.getByRole("region", { name: "Brief" }));
+    expect(section.getByText("pin drag")).toBeVisible();
+    // The attached files fold under one line, as on the plan card.
+    expect(section.getByRole("button", { name: "1 attached file" })).toBeVisible();
+    expect(section.queryByText(/REQUIRED/)).toBeNull();
+  });
 });
 
 describe("thread side panel", () => {

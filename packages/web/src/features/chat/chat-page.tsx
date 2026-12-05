@@ -180,7 +180,6 @@ function ChatBody({
 }) {
   const [nav] = useState(createTranscriptNav);
   const hasOutline = useHasOutline(sync.store);
-  const outlineOpen = outlineChoice ?? hasOutline;
   const graphSide = useGraphSide(graphOpen);
   // The composer's lineage chip shows only while no Graph section is on screen.
   const graphShown = graphSide !== undefined;
@@ -193,6 +192,8 @@ function ChatBody({
   const origin = useOriginNotice(threadId);
   const queued = useQueuedBubble({ threadId, rootId, store: sync.store });
   const thread = useThreadItem(threadId);
+  const brief = thread?.brief;
+  const outlineOpen = outlineChoice ?? (hasOutline || brief !== undefined);
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
@@ -258,7 +259,11 @@ function ChatBody({
             }
             outline={
               outlineOpen ? (
-                <Outline store={sync.store} onCollapse={() => onOutlineOpenChange(false)} />
+                <Outline
+                  store={sync.store}
+                  brief={brief}
+                  onCollapse={() => onOutlineOpenChange(false)}
+                />
               ) : null
             }
             graph={(side, className) => (
@@ -362,7 +367,7 @@ function ChatBody({
                 }
                 leading={
                   <>
-                    <OutlineSheet store={sync.store} className="lg:hidden" />
+                    <OutlineSheet store={sync.store} brief={brief} className="lg:hidden" />
                     {outlineOpen ? null : (
                       <Button
                         type="button"
