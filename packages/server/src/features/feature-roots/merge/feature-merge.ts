@@ -223,7 +223,11 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
     const open = projection
       .threads()
       .filter((t) => t.doc.rootId === rootId && t.id !== rootId && isLive(t))
-      .filter((t) => projection.status(t.id)?.kind !== "done")
+      // A dropped node is settled and lands nothing (`featureProgress` leaves it out too).
+      .filter((t) => {
+        const kind = projection.status(t.id)?.kind;
+        return kind !== "done" && kind !== "dropped";
+      })
       .map((t) => `"${t.doc.title}"`);
     return open.length === 0 ? blocker : `${blocker} Not done: ${open.join(", ")}.`;
   }

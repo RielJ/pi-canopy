@@ -254,10 +254,7 @@ function featureIndex(projection: ThreadProjection): FeatureIndex {
       progress = { done: 0, total: 0, needsYou: 0 };
       byRoot.set(rootId, progress);
     }
-    progress.total += 1;
-    const kind = statusOf(projection, thread.id).kind;
-    if (kind === "done") progress.done += 1;
-    else if (kind === "needs_you") progress.needsYou += 1;
+    countNode(progress, statusOf(projection, thread.id).kind);
   }
   for (const trees of treesByDriver.values()) {
     trees.sort((a, b) => a.doc.createdAt - b.doc.createdAt || a.id.localeCompare(b.id));
@@ -288,12 +285,23 @@ export function featureProgress(
   const progress = { done: 0, total: 0, needsYou: 0 };
   for (const thread of projection.threads()) {
     if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
-    progress.total += 1;
-    const kind = statusOf(projection, thread.id).kind;
-    if (kind === "done") progress.done += 1;
-    else if (kind === "needs_you") progress.needsYou += 1;
+    countNode(progress, statusOf(projection, thread.id).kind);
   }
   return progress;
+}
+
+/**
+ * Adds one live node to a feature's progress. A dropped node is settled and lands nothing, so it
+ * stays out of the count: otherwise one dropped node holds the feature at 28/29 and blocks merge.
+ */
+function countNode(
+  progress: { done: number; total: number; needsYou: number },
+  kind: ThreadStatus["kind"],
+): void {
+  if (kind === "dropped") return;
+  progress.total += 1;
+  if (kind === "done") progress.done += 1;
+  else if (kind === "needs_you") progress.needsYou += 1;
 }
 
 export function rowIndex(projection: ThreadProjection): RowIndex {

@@ -149,6 +149,31 @@ describe(
         expect(await progress()).toEqual({ done: 1, total: 2, needsYou: 0 }),
       );
     });
+
+    it("leaves a dropped node out, so a feature whose other nodes are done can merge", async () => {
+      const booted = await boot();
+      const project = await addProject(booted, dir);
+      const rootId = await createRoot(booted, project);
+      await writeThread(booted, rootId, (doc) => {
+        doc.featureOf = "42";
+        doc.featureBranch = "canopy/feat-login";
+      });
+      const kept = await addBranch(booted, rootId, { title: "Node A", mode: "discuss" });
+      const dropped = await addBranch(booted, rootId, { title: "Node B", mode: "discuss" });
+      await writeThread(booted, kept, (doc) => {
+        doc.lifecycle = "completed";
+      });
+      await writeThread(booted, dropped, (doc) => {
+        doc.lifecycle = "dropped";
+      });
+      const progress = async () =>
+        ListRootsResponseSchema.parse((await callApi(booted, "GET", "/roots")).json).roots.find(
+          (r) => r.id === rootId,
+        )?.feature?.progress;
+      await vi.waitFor(async () =>
+        expect(await progress()).toEqual({ done: 1, total: 1, needsYou: 0 }),
+      );
+    });
   },
 );
 
@@ -163,7 +188,7 @@ describe("driver on a driver row (FR-I2, FR-I12)", { timeout: 30_000 }, () => {
     const rootId = await createRoot(booted, project);
     expect(await row(booted, rootId)).not.toHaveProperty("driver");
     const first = await addBranch(booted, rootId, { title: "Node A", mode: "discuss" });
-    await addBranch(booted, rootId, { title: "Node B", mode: "discuss" });
+    const second = await addBranch(booted, rootId, { title: "Node B", mode: "discuss" });
     await writeThread(booted, driverId, (doc) => {
       doc.featureRootId = rootId;
       doc.waves = 1;
@@ -184,6 +209,18 @@ describe("driver on a driver row (FR-I2, FR-I12)", { timeout: 30_000 }, () => {
       expect((await row(booted, driverId)).driver?.progress).toEqual({
         done: 1,
         total: 2,
+        needsYou: 0,
+      }),
+    );
+
+    // A dropped node is settled and lands nothing: it leaves the count instead of holding it at 1/2.
+    await writeThread(booted, second, (doc) => {
+      doc.lifecycle = "dropped";
+    });
+    await vi.waitFor(async () =>
+      expect((await row(booted, driverId)).driver?.progress).toEqual({
+        done: 1,
+        total: 1,
         needsYou: 0,
       }),
     );
