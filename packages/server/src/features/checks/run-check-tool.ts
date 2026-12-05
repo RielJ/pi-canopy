@@ -1,6 +1,6 @@
 /**
  * `run_check({ command, timeoutSeconds? })` (tree workflow U3): a Build node runs a test or check
- * command through the check queue, in its own worktree, at `gate` priority. The command is one
+ * command through the check queue, in its own worktree, at `adhoc` priority (not a gate). The command is one
  * program with arguments (`check-command.ts`), run with no shell and no model. The result shows the
  * outcome and the first 40 lines; the full log stays in a file the node can read.
  *
@@ -88,7 +88,7 @@ export function createRunCheckTool(queue: CheckQueue): ToolRegistration {
       const result = await queue.run({
         argv: parsed.argv,
         cwd: worktree,
-        priority: "gate",
+        priority: "adhoc",
         callerRef: `thread:${threadId}`,
         ...(args.data.force === true ? { force: true } : {}),
         ...(args.data.timeoutSeconds === undefined

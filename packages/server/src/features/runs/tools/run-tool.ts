@@ -322,7 +322,7 @@ export function createRunTool(input: {
         const checked = await input.checks.run({
           argv: [program, ...rest],
           cwd: worktree.path,
-          priority: "gate",
+          priority: "adhoc",
           context,
         });
         api.output(checkResultText(checked));

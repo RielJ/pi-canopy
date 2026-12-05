@@ -100,7 +100,11 @@ describe("run_check", () => {
     };
     const { h } = await setUp(true, queue);
     const result = await h.call("run_check", { command: "pnpm test", force: true });
-    expect(jobs[0]).toMatchObject({ force: true, callerRef: expect.stringMatching(/^thread:/) });
+    expect(jobs[0]).toMatchObject({
+      force: true,
+      priority: "adhoc",
+      callerRef: expect.stringMatching(/^thread:/),
+    });
     expect(resultText(result)).toContain("reused: pnpm test");
     expect(resultText(result)).toContain("node:16846");
     expect(resultText(result)).toContain("Rerun with force: true");

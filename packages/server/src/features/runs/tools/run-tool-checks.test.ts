@@ -76,6 +76,8 @@ describe("run with a check queue (tree-roles FR-S3)", () => {
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.argv).toEqual(["vitest", "run", "src/a.test.ts"]);
     expect(jobs[0]?.cwd).toBe(join(dir, "data", "scratch", "root-1", "thread-1"));
+    // An agent's own run is not an acceptance gate (pi-check records the difference).
+    expect(jobs[0]?.priority).toBe("adhoc");
     expect(result.isError).toBe(true);
     expect(resultText(result)).toBe(
       "fail: vitest run src/a.test.ts (exit 1, 1.2 s)\n1 failed\nFull log: /logs/check.log",

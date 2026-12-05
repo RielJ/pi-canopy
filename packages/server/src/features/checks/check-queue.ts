@@ -19,8 +19,12 @@ import { z } from "zod";
 import { stream } from "@/features/runs/tools/exec";
 import { findPiCheckBin } from "./pi-check-bin";
 
-/** `gate`: a node's checks before it lands. `rerun`: regression and main-merge reruns. */
-export type CheckPriority = "gate" | "rerun";
+/**
+ * `gate`: a node's checks before it lands. `rerun`: regression and main-merge reruns. `adhoc`: a
+ * node's own test or debug run (`run_check`, heavy `run`). pi-check records it per run, so its
+ * history tells agent reruns from gates; it does not yet schedule by it.
+ */
+export type CheckPriority = "gate" | "rerun" | "adhoc";
 
 /**
  * `pass`: exit 0. `fail`: the command ran and failed, or timed out. `env`: the command could not
