@@ -6,6 +6,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { compactionPolicyFor, type ModelConfig } from "@/features/models/model-config";
 import type { DocumentReader, Storage } from "@earendil-works/pi-durable";
 import type {
+  ThreadAccess,
   ThreadSkillsView,
   ThreadStats,
   ToolCallCount,
@@ -87,7 +88,10 @@ function sortedCounts(counts: ReadonlyMap<string, number>): ToolCallCount[] {
     .toSorted((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-/** Pure: the stats of one thread. `entries` and `submissions` are its own, in id order. */
+/**
+ * Pure: the stats of one thread from its history. `entries` and `submissions` are its own, in id
+ * order. `access` comes from the runs feature; {@link collectThreadStats} adds it.
+ */
 export function threadStatsOf(input: {
   readonly threadId: string;
   readonly mode: "discuss" | "build";
@@ -97,7 +101,7 @@ export function threadStatsOf(input: {
   /** The window and compaction point of a model; see {@link ModelLimitsOf}. */
   readonly limitsOf: ModelLimitsOf;
   readonly skills: ThreadSkillsView;
-}): ThreadStats {
+}): Omit<ThreadStats, "access"> {
   const usage = { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const tools = new Map<string, number>();
   let last: { tokens: number; provider: string; model: string } | undefined;
@@ -191,24 +195,33 @@ export type ThreadSkillsOf = (input: {
 
 export const NO_SKILLS: ThreadSkillsView = { picked: [], read: [], missing: [] };
 
-/** Reads one thread's entries, submissions and plan node, then {@link threadStatsOf}. */
+/** What a thread's agent may run; the runs feature provides it. */
+export type ThreadAccessOf = (threadId: string) => Promise<ThreadAccess>;
+
+export const NO_ACCESS: ThreadAccess = { kind: "none" };
+
+/**
+ * Reads one thread's entries, submissions, plan node and access, then {@link threadStatsOf}.
+ */
 export async function collectThreadStats(input: {
   readonly storage: Storage;
   readonly read: DocumentReader;
   readonly thread: Pick<ProjectedThread, "id" | "conversationId" | "doc">;
   readonly limitsOf: ModelLimitsOf;
   readonly skillsOf: ThreadSkillsOf;
+  readonly accessOf: ThreadAccessOf;
   readonly context: Context;
 }): Promise<ThreadStats> {
-  const { storage, read, thread, limitsOf, skillsOf, context } = input;
+  const { storage, read, thread, limitsOf, skillsOf, accessOf, context } = input;
   const { conversationId } = thread;
-  const [submissions, entries, branch] = await Promise.all([
+  const [submissions, entries, branch, access] = await Promise.all([
     readSubmissions(storage, conversationId, context),
     readOwnEntries(storage, conversationId, context),
     planBranchOf(read, { threadId: thread.id, thread: thread.doc }, context),
+    accessOf(thread.id),
   ]);
   const skills = await skillsOf({ thread: thread.doc, readPaths: readPathsOf(entries) });
-  return threadStatsOf({
+  const stats = threadStatsOf({
     threadId: thread.id,
     mode: thread.doc.mode,
     submissions,
@@ -217,4 +230,5 @@ export async function collectThreadStats(input: {
     limitsOf,
     skills,
   });
+  return { ...stats, access };
 }

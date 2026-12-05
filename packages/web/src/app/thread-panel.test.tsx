@@ -78,6 +78,7 @@ const STATS: ThreadStats = {
   lastRunAt: 1_700_000_000_000,
   owns: ["packages/web/src/features/thread-panel/**"],
   todos: null,
+  access: { kind: "shell", run: "build" },
   skills: {
     picked: [
       { name: "tdd", bytes: 2_048, runFirst: true },
@@ -429,14 +430,39 @@ describe("thread side panel", () => {
     expect(seeds.queryByText("Somebody else's seed")).toBeNull();
   });
 
-  it("shows the project's allowed commands behind a toggle", async () => {
+  it("says a Build node has a shell with no allowlist, not zero allowed commands", async () => {
     const panel = await openHead();
-    const toggle = await panel.findByRole("button", { name: /Allowed commands/ });
+    const toggle = await panel.findByRole("button", { name: /Commands\s*Shell/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
-    expect(panel.getByRole("link", { name: "Edit in project settings" })).toHaveAttribute(
+    expect(panel.getByText(/There is no allowlist/)).toBeInTheDocument();
+    expect(panel.queryByRole("link", { name: "Edit saved commands" })).toBeNull();
+  });
+
+  it("lists a read-only Discuss node's repo scripts and saved commands", async () => {
+    const panel = await openHead([], {
+      ...STATS,
+      access: {
+        kind: "allowlist",
+        repo: [{ name: "test", argv: ["pnpm", "test"], extraArgs: "append" }],
+        saved: [["just", "check"]],
+      },
+    });
+    await userEvent.click(await panel.findByRole("button", { name: /Commands\s*2 allowed/ }));
+    const scripts = within(panel.getByRole("region", { name: "Repo scripts" }));
+    expect(scripts.getByText("pnpm test")).toBeInTheDocument();
+    expect(scripts.getByText("+ args")).toBeInTheDocument();
+    const saved = within(panel.getByRole("region", { name: "Saved" }));
+    expect(saved.getByText("just check")).toBeInTheDocument();
+    expect(panel.getByRole("link", { name: "Edit saved commands" })).toHaveAttribute(
       "href",
       expect.stringContaining("/settings#allowed-commands"),
     );
+  });
+
+  it("hides Commands for a thread with no repository", async () => {
+    const panel = await openHead([], { ...STATS, access: { kind: "none" } });
+    await panel.findByRole("button", { name: /Owns/ });
+    expect(panel.queryByRole("button", { name: /Commands/ })).toBeNull();
   });
 });

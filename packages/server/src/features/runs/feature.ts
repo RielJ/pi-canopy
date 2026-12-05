@@ -56,6 +56,8 @@ import { zValidator } from "@hono/zod-validator";
 import { apiRoutes, type AckResponse, type DiffResponse } from "@pi-canopy/shared/api/endpoints";
 import { DEFAULT_NEEDS_YOU_MODE, type NeedsYouMode } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
+import { agentRole } from "@pi-canopy/shared/threads/thread-role";
+import type { ThreadAccess } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
 import { type BuildLimits, DEFAULT_BUILD_CAP, type ProjectOf } from "@/features/build/queue";
@@ -155,6 +157,7 @@ import {
   runtimeOpenAsk,
   slotHoldingRuns,
 } from "./messaging/node-messaging";
+import { allowlistAccess } from "./thread-access";
 import { type RunAllowlist, withSavedCommands } from "./tools/argv-policy";
 import type { RunCommand } from "@pi-canopy/shared/projects/settings";
 import { CANOPY_EXTENSION } from "./agent-for";
@@ -299,7 +302,11 @@ export type RunsFeature = ServerFeature & {
    * run. Accepted when nothing is queued or running. Available from `routes` on; throws before.
    */
   stop(threadId: string): Promise<SendResult>;
+  /** What thread `threadId`'s agent may run (side panel): its shell or its `run` allowlist. */
+  threadAccess(threadId: string): Promise<ThreadAccess>;
 };
+
+const NO_ACCESS: ThreadAccess = { kind: "none" };
 
 /** Thread ids by what they are doing now. */
 export type RunActivity = {
@@ -504,6 +511,24 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     };
   }
 
+  async function threadAccess(threadId: string): Promise<ThreadAccess> {
+    const projection = await projectionReady;
+    await projection.ready();
+    const thread = projection.thread(threadId);
+    if (thread === undefined) return NO_ACCESS;
+    if (thread.doc.mode === "build") return { kind: "shell", run: "build" };
+    if (agentRole(thread.doc, (id) => projection.thread(id)?.doc).edits) {
+      return { kind: "shell", run: "discuss" };
+    }
+    const target = await resolveTarget({ conversationId: thread.conversationId });
+    if (target === undefined) return NO_ACCESS;
+    const [repo, saved] = await Promise.all([
+      allowlistFor({ rootId: target.rootId, repoPath: target.repoPath, commit: target.commit }),
+      options.savedRunCommands?.(target.rootId) ?? [],
+    ]);
+    return allowlistAccess({ repo: repo.commands, saved });
+  }
+
   async function resolveOutside({
     conversationId,
   }: {
@@ -530,6 +555,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       if (stopWith === undefined) throw new Error("runs: stop before routes");
       return stopWith(threadId);
     },
+    threadAccess,
     activity() {
       if (tracker === undefined || builds === undefined)
         throw new Error("runs: activity before routes");

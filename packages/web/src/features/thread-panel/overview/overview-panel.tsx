@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import { CopyButton, copyText } from "@/features/files/copy-button";
-import { useProjectSettings } from "@/features/settings/queries";
 import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { useTasks } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
@@ -15,10 +14,10 @@ import {
   FolderLockIcon,
   HandIcon,
   SproutIcon,
-  TerminalIcon,
   WrenchIcon,
 } from "lucide-react";
 import { useMemo } from "react";
+import { AccessSection } from "./access-section";
 import { ChecklistSection } from "./checklist-section";
 import { ContextUsageSection } from "./context-usage-section";
 import { Attention, Fold } from "./fold";
@@ -174,43 +173,6 @@ function SeedsSection({ projectId, threadId }: { projectId: string; threadId: st
   );
 }
 
-function AllowlistSection({ projectId, threadId }: { projectId: string; threadId: string }) {
-  const settings = useProjectSettings(projectId);
-  const commands = settings.data?.settings.runCommands;
-  if (commands === undefined) return null;
-  return (
-    <Fold
-      fold="commands"
-      threadId={threadId}
-      icon={TerminalIcon}
-      title="Allowed commands"
-      summary={commands.length}
-    >
-      {commands.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          None yet. Add one with Always allow on an approval card.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-0.5">
-          {commands.map((command) => (
-            <li key={JSON.stringify(command)} className="font-mono text-xs wrap-anywhere">
-              {command.join(" ")}
-            </li>
-          ))}
-        </ul>
-      )}
-      <Link
-        to="/p/$projectId/settings"
-        params={{ projectId }}
-        hash="allowed-commands"
-        className="mt-2 inline-block text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-      >
-        Edit in project settings
-      </Link>
-    </Fold>
-  );
-}
-
 /**
  * The side panel's Overview tab (chat side panel SP-5 to SP-12): every section folds, with a
  * summary in its header. Checklist, Context & usage and Tool calls start open.
@@ -257,10 +219,10 @@ export function OverviewPanel({
           />
           <OwnsSection threadId={threadId} owns={stats.data.owns} />
           <SkillsSection projectId={projectId} threadId={threadId} skills={stats.data.skills} />
+          <AccessSection projectId={projectId} threadId={threadId} access={stats.data.access} />
         </>
       )}
       <SeedsSection projectId={projectId} threadId={threadId} />
-      <AllowlistSection projectId={projectId} threadId={threadId} />
     </div>
   );
 }

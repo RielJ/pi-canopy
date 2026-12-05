@@ -48,7 +48,9 @@ async function boot(): Promise<RunsServer> {
   const booted = await bootRunsServer({
     dir,
     provider: provider.provider,
-    after: (_runs, threads) => [createTreeMetricsFeature({ threads })],
+    after: (runs, threads) => [
+      createTreeMetricsFeature({ threads, accessOf: (id) => runs.threadAccess(id) }),
+    ],
   });
   open.push(booted);
   return booted;
@@ -83,6 +85,23 @@ describe("GET /threads/:id/stats", () => {
     expect(body.context?.tokens).toBeGreaterThan(0);
     expect(body.lastRunAt).not.toBeNull();
     expect(body.owns).toBeNull();
+  });
+
+  it("reports a shell for a Discuss root with a repo: it edits, so bash runs any command", async () => {
+    const booted = await boot();
+    provider.enqueue(answer("Hi."));
+    const res = await callApi(booted, "POST", "/roots", {
+      requestId: "req-access",
+      title: "Root",
+      repoPath: repo.path,
+      message: "Hello",
+    });
+    expect(res.status).toBe(201);
+    const rootId = CreateRootResponseSchema.parse(res.json).root.id;
+    await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
+
+    const stats = await callApi(booted, "GET", `/threads/${rootId}/stats`);
+    expect(ThreadStatsSchema.parse(stats.json).access).toEqual({ kind: "shell", run: "discuss" });
   });
 
   it("answers 404 for an unknown thread", async () => {

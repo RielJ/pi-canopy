@@ -70,5 +70,13 @@ function mockThreadStats(thread: Pick<ChatListItem, "id" | "lastActivityAt">): T
       read: n % 2 === 0 ? ["design"] : [],
       missing: n % 5 === 0 ? [{ name: "react-flow", reason: "missing" as const }] : [],
     },
+    access:
+      n % 2 === 0
+        ? { kind: "shell", run: "build" }
+        : {
+            kind: "allowlist",
+            repo: [{ name: "test", argv: ["pnpm", "test"], extraArgs: "append" }],
+            saved: [["just", "check"]],
+          },
   };
 }

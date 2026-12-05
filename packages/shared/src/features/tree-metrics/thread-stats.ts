@@ -43,6 +43,38 @@ export const ThreadSkillsViewSchema = z.strictObject({
 });
 export type ThreadSkillsView = z.infer<typeof ThreadSkillsViewSchema>;
 
+const Argv = z.array(z.string()).min(1);
+
+/**
+ * What the thread's agent may run, by the tools its next run gets:
+ *
+ * - `shell`: `bash`, `write` and `edit` in the node's own worktree, under the Build guard (a push
+ *   never runs; remote, worktree and branch changes and writes outside the worktree ask first). A
+ *   Build node, or a Discuss node whose role edits (tree-roles FR-DE1).
+ * - `allowlist`: the Discuss `run` tool. The repo's scripts (at the commit the thread reads) and the
+ *   project's saved commands run at once; any other command waits for approval.
+ * - `none`: no repository, so no command tool.
+ */
+export const ThreadAccessSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("shell"), run: z.enum(["build", "discuss"]) }),
+  z.strictObject({
+    kind: z.literal("allowlist"),
+    /** One entry per script name, with the first argv that runs it. */
+    repo: z.array(
+      z.strictObject({
+        name: z.string(),
+        argv: Argv,
+        /** `append`: the model may add arguments after `argv`. */
+        extraArgs: z.enum(["none", "append", "paths"]),
+      }),
+    ),
+    /** Saved with Always allow on an approval card; they take plain arguments, never options. */
+    saved: z.array(Argv),
+  }),
+  z.strictObject({ kind: z.literal("none") }),
+]);
+export type ThreadAccess = z.infer<typeof ThreadAccessSchema>;
+
 /**
  * `GET /threads/:id/stats` (chat side panel SP-5 to SP-8, SP-10, SP-11): one thread's own requests, not
  * its children's, and not the entries a fork inherited from its parent.
@@ -66,5 +98,6 @@ export const ThreadStatsSchema = z.strictObject({
    * when it never made one. The panel prefers a newer call in its live transcript window.
    */
   todos: z.array(TodoItemSchema).nullable(),
+  access: ThreadAccessSchema,
 });
 export type ThreadStats = z.infer<typeof ThreadStatsSchema>;

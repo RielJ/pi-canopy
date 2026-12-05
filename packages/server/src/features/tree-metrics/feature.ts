@@ -19,7 +19,9 @@ import { collectTreeTurns } from "./collect-turns";
 import {
   collectThreadStats,
   modelLimitsFrom,
+  NO_ACCESS,
   NO_SKILLS,
+  type ThreadAccessOf,
   type ThreadSkillsOf,
 } from "./thread-stats";
 import type { SkillsFeature } from "@/features/skills/feature";
@@ -29,10 +31,13 @@ import { aggregateTreeMetrics } from "./tree-metrics";
 export function createTreeMetricsFeature({
   threads,
   skills,
+  accessOf = async () => NO_ACCESS,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
   /** Fills the stats' skills (SP-11); without it, every thread reports none. */
   skills?: Pick<SkillsFeature, "threadSkills">;
+  /** Fills the stats' access (the runs feature); without it, every thread reports none. */
+  accessOf?: ThreadAccessOf;
 }): ServerFeature {
   let spendWatch: SpendWatch | undefined;
   return {
@@ -86,6 +91,7 @@ export function createTreeMetricsFeature({
             thread,
             limitsOf,
             skillsOf,
+            accessOf,
             context,
           });
           return c.json(stats satisfies ThreadStats);
