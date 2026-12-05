@@ -3,6 +3,7 @@
  * submissions as `collect-turns.ts` reads them.
  */
 import type { Context } from "@earendil-works/chord/context";
+import { compactionPolicyFor, type ModelConfig } from "@/features/models/model-config";
 import type { DocumentReader, Storage } from "@earendil-works/pi-durable";
 import type { ThreadStats, ToolCallCount } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { z } from "zod";
@@ -43,10 +44,12 @@ export function threadStatsOf(input: {
   readonly submissions: readonly TurnSubmission[];
   readonly entries: readonly TurnEntry[];
   readonly owns: readonly string[] | undefined;
+  /** The window and compaction point of a model; see {@link ModelLimitsOf}. */
+  readonly limitsOf: ModelLimitsOf;
 }): ThreadStats {
   const usage = { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const tools = new Map<string, number>();
-  let context: ThreadStats["context"] = null;
+  let last: { tokens: number; provider: string; model: string } | undefined;
   for (const entry of input.entries) {
     for (const message of entry.model ?? []) {
       const parsed = AssistantSchema.safeParse(message);
@@ -64,7 +67,7 @@ export function threadStatsOf(input: {
       }
       const tokens = used.input + used.output + used.cacheRead + used.cacheWrite;
       // An aborted or failed request reports no usage; it says nothing about the prompt size.
-      if (tokens > 0) context = { tokens, provider, model };
+      if (tokens > 0) last = { tokens, provider, model };
     }
   }
 
@@ -84,7 +87,7 @@ export function threadStatsOf(input: {
   }
 
   return {
-    context,
+    context: last === undefined ? null : { ...last, ...input.limitsOf(last) },
     usage,
     toolCalls: sortedCounts(tools),
     turns: turns.length,
@@ -94,14 +97,48 @@ export function threadStatsOf(input: {
   };
 }
 
+/** A model's capped context window and where Durable starts compacting it; null when unknown. */
+export type ModelLimitsOf = (model: { provider: string; model: string }) => {
+  window: number | null;
+  compactAt: number | null;
+};
+
+/**
+ * {@link ModelLimitsOf} from the capped `Models` and the harness compaction settings. Durable starts
+ * a (background) compaction at window − reserveTokens − backgroundTokens (pi-durable 1.6.0
+ * `harness/generation.js`, thresholdCompaction).
+ */
+export function modelLimitsFrom(input: {
+  /** Capped `Models`; only the window is read. */
+  readonly models: {
+    getModel(provider: string, id: string): { readonly contextWindow?: number } | undefined;
+  };
+  readonly modelConfig: Pick<ModelConfig, "compaction">;
+}): ModelLimitsOf {
+  return ({ provider, model }) => {
+    const window = input.models.getModel(provider, model)?.contextWindow ?? null;
+    if (window === null) return { window, compactAt: null };
+    const policy = compactionPolicyFor({
+      config: input.modelConfig,
+      model: { provider, id: model },
+    });
+    if (!policy.enabled) return { window, compactAt: null };
+    return {
+      window,
+      compactAt: Math.max(0, window - policy.reserveTokens - policy.backgroundTokens),
+    };
+  };
+}
+
 /** Reads one thread's entries, submissions and plan node, then {@link threadStatsOf}. */
 export async function collectThreadStats(input: {
   readonly storage: Storage;
   readonly read: DocumentReader;
   readonly thread: Pick<ProjectedThread, "id" | "conversationId" | "doc">;
+  readonly limitsOf: ModelLimitsOf;
   readonly context: Context;
 }): Promise<ThreadStats> {
-  const { storage, read, thread, context } = input;
+  const { storage, read, thread, limitsOf, context } = input;
   const { conversationId } = thread;
   const [submissions, entries, branch] = await Promise.all([
     readSubmissions(storage, conversationId, context),
@@ -114,5 +151,6 @@ export async function collectThreadStats(input: {
     submissions,
     entries,
     owns: branch?.owns,
+    limitsOf,
   });
 }

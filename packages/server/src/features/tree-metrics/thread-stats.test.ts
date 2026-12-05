@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TurnEntry, TurnSubmission } from "./collect-turns";
-import { threadStatsOf } from "./thread-stats";
+import { modelLimitsFrom, threadStatsOf } from "./thread-stats";
 
 function user(id: number, timestamp: number): TurnEntry {
   return { id, model: [{ role: "user", content: "go", timestamp }] };
@@ -40,7 +40,39 @@ function input(entry: number, answer: number): TurnSubmission {
   return { type: "input", requestId: "uuid", entry, answer };
 }
 
-const base = { threadId: "7", mode: "build" as const, owns: undefined };
+const base = {
+  threadId: "7",
+  mode: "build" as const,
+  owns: undefined,
+  limitsOf: () => ({ window: 200_000, compactAt: 147_232 }),
+};
+
+describe("modelLimitsFrom", () => {
+  const models = {
+    getModel: (provider: string, id: string) =>
+      provider === "anthropic" && id === "opus" ? { contextWindow: 200_000 } : undefined,
+  };
+
+  it("starts compaction at window − reserveTokens − backgroundTokens", () => {
+    const limitsOf = modelLimitsFrom({
+      models,
+      modelConfig: { compaction: { reserveTokens: 20_000, backgroundTokens: 30_000 } },
+    });
+    expect(limitsOf({ provider: "anthropic", model: "opus" })).toEqual({
+      window: 200_000,
+      compactAt: 150_000,
+    });
+  });
+
+  it("has no compaction point when compaction is off or the model is unknown", () => {
+    const off = modelLimitsFrom({ models, modelConfig: { compaction: { enabled: false } } });
+    expect(off({ provider: "anthropic", model: "opus" })).toEqual({
+      window: 200_000,
+      compactAt: null,
+    });
+    expect(off({ provider: "openai", model: "nope" })).toEqual({ window: null, compactAt: null });
+  });
+});
 
 describe("threadStatsOf", () => {
   it("totals usage, counts tool calls largest first, and times each turn", () => {
@@ -75,6 +107,8 @@ describe("threadStatsOf", () => {
       tokens: 10 + 5 + 100 + 20,
       provider: "anthropic",
       model: "claude-sonnet-5-5",
+      window: 200_000,
+      compactAt: 147_232,
     });
   });
 

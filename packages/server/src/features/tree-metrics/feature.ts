@@ -16,7 +16,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { harnessThreadWriter } from "@/features/threads/thread-writes";
 import { type SpendWatch, watchSpend } from "./spend-watch";
 import { collectTreeTurns } from "./collect-turns";
-import { collectThreadStats } from "./thread-stats";
+import { collectThreadStats, modelLimitsFrom } from "./thread-stats";
 import { harnessSpend } from "./tree-spend";
 import { aggregateTreeMetrics } from "./tree-metrics";
 
@@ -28,7 +28,7 @@ export function createTreeMetricsFeature({
   let spendWatch: SpendWatch | undefined;
   return {
     name: "tree-metrics",
-    routes({ api, storage, harness, log }) {
+    routes({ api, storage, harness, models, modelConfig, log }) {
       const projection = threads.projection();
       const context = BACKGROUND_CONTEXT;
       const watch = watchSpend({
@@ -54,6 +54,7 @@ export function createTreeMetricsFeature({
         },
       );
 
+      const limitsOf = modelLimitsFrom({ models, modelConfig });
       const statsRoute = apiRoutes.threadStats;
       api.get(
         statsRoute.path,
@@ -65,7 +66,13 @@ export function createTreeMetricsFeature({
           if (thread === undefined) {
             return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
           }
-          const stats = await collectThreadStats({ storage, read: harness, thread, context });
+          const stats = await collectThreadStats({
+            storage,
+            read: harness,
+            thread,
+            limitsOf,
+            context,
+          });
           return c.json(stats satisfies ThreadStats);
         },
       );

@@ -5,13 +5,19 @@ const Count = z.int().min(0);
 
 /**
  * The last model request's prompt size, the way pi's footer measures context (`input + output +
- * cacheRead + cacheWrite` of the last assistant message), and the model that served it. The web
- * divides `tokens` by that model's `contextWindow`.
+ * cacheRead + cacheWrite` of the last assistant message), and the model that served it.
  */
 export const ThreadContextSchema = z.strictObject({
   tokens: Count,
   provider: z.string(),
   model: z.string(),
+  /** The model's context window after Canopy's cap; null when the model is not in the catalog. */
+  window: z.int().min(1).nullable(),
+  /**
+   * Where Durable starts an automatic compaction for this model: window − reserveTokens −
+   * backgroundTokens. Null when compaction is off or the window is unknown.
+   */
+  compactAt: Count.nullable(),
 });
 export type ThreadContext = z.infer<typeof ThreadContextSchema>;
 
