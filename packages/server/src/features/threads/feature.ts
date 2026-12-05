@@ -316,7 +316,13 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
       lifecycle.set(lifecycleService);
       judge.set(createJudge({ projection: built, context }));
       treeEdits.set(
-        createTreeEdits({ projection: built, lifecycle: lifecycle.get, context, rollUpTool }),
+        createTreeEdits({
+          projection: built,
+          lifecycle: lifecycle.get,
+          plans: planStore.get,
+          context,
+          rollUpTool,
+        }),
       );
       const pullService = createPullService({ harness, projection: built, context });
       openHarness.set(harness);

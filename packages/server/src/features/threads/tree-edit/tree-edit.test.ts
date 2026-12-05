@@ -319,6 +319,58 @@ describe("tree edits", () => {
     expect(JSON.stringify(page?.items)).toContain("+ Do Y");
   });
 
+  it("widens a started node's owns, tells it, and names the node the path is shared with", async () => {
+    const booted = await testing.boot();
+    const { rootId, area } = await testing.feature(booted);
+    const fixer = await node(booted, rootId, "Fixer", { lifecycle: "active" });
+    const owner = await node(booted, rootId, "Owner", {
+      lifecycle: "active",
+      ownsGranted: ["src/specs"],
+    });
+    const edits = editsOf(booted);
+    const api = apiOf(booted.server.harness);
+
+    const grant = await edits.update({
+      editorId: rootId,
+      args: { threadId: fixer, owns: ["./src/specs/home.spec.ts", "src/app/"] },
+      callId: "g1",
+      api,
+    });
+    expect(text(grant)).toBe(
+      'Updated "Fixer": owns (+src/specs/home.spec.ts, src/app; its next message says so). ' +
+        `Shared, not moved: src/specs with thread:${owner} "Owner". A write by either warns the other.`,
+    );
+    expect(docOf(booted, fixer).ownsGranted).toEqual(["src/specs/home.spec.ts", "src/app"]);
+    // Shared, not transferred: the other owner keeps its path.
+    expect(docOf(booted, owner).ownsGranted).toEqual(["src/specs"]);
+    const conversation = await booted.server.harness.conversation(
+      await conversationIdOf(booted.server.harness, fixer),
+      ctx,
+    );
+    const page = await conversation?.entries({ order: "descending" }, 5, undefined, ctx);
+    expect(JSON.stringify(page?.items)).toContain(
+      "You now also own: src/specs/home.spec.ts, src/app",
+    );
+
+    // A path it already owns, through a folder, is not added twice.
+    const again = await edits.update({
+      editorId: rootId,
+      args: { threadId: fixer, owns: ["src/app/main.ts"] },
+      callId: "g2",
+      api,
+    });
+    expect(text(again)).toBe('Updated "Fixer": owns (it already owned every path).');
+    expect(docOf(booted, fixer).ownsGranted).toEqual(["src/specs/home.spec.ts", "src/app"]);
+
+    const discuss = await edits.update({
+      editorId: rootId,
+      args: { threadId: area, owns: ["src"] },
+      callId: "g3",
+      api,
+    });
+    expect(text(discuss)).toBe('refused: "Area" is not a Build node; only Build nodes own paths.');
+  });
+
   it("refuses remove, move and update in a closed tree, naming the feature; list still reads", async () => {
     const booted = await testing.boot();
     const { rootId, area } = await testing.feature(booted);

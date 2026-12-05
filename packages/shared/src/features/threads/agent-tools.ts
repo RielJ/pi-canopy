@@ -414,10 +414,24 @@ export const UpdateNodeArgsSchema = z
       .array(NodeRef)
       .optional()
       .describe("Every node it waits for, replacing the old list. [] waits for none."),
+    owns: z
+      .array(OwnedPathSchema)
+      .min(1)
+      .optional()
+      .describe(
+        "Repo paths to add to a Build node's owns (files or folders, relative to the repo root). " +
+          "Use it when the node's fix needs a file outside what it owns, instead of removing it " +
+          "and proposing a new node. A path another node owns becomes shared: a write by either " +
+          "warns the other.",
+      ),
   })
   .refine(
-    (args) => args.title !== undefined || args.brief !== undefined || args.dependsOn !== undefined,
-    { message: "Give at least one of title, brief, dependsOn" },
+    (args) =>
+      args.title !== undefined ||
+      args.brief !== undefined ||
+      args.dependsOn !== undefined ||
+      args.owns !== undefined,
+    { message: "Give at least one of title, brief, dependsOn, owns" },
   );
 export type UpdateNodeArgs = z.infer<typeof UpdateNodeArgsSchema>;
 

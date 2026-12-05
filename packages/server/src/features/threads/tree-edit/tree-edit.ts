@@ -26,6 +26,9 @@ import { isSettledLifecycle } from "@pi-canopy/shared/threads/fork-group";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import { FEATURE_NODE_ANCHOR_ENTRY } from "@/features/feature-roots/launch/feature-launch";
 import { checkDependsOn } from "../dependencies";
+import type { PlanStore } from "@/features/plans/plan-store";
+import { nodeOwns, ownsOf, ownsViewOf } from "@/features/runs/owns-guard";
+import { ownedPathsOverlap, ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 import { briefUpdateMessage } from "./brief-change";
 import { joinOpenGroup } from "../forks/fork-groups";
 import { settleInTx } from "../lifecycle/lifecycle";
@@ -44,6 +47,27 @@ import {
 
 /** Request-id prefix of the nudge a node gets when its brief changes (tree metrics read it). */
 export const BRIEF_UPDATE_REQUEST_PREFIX = "brief-update:";
+
+/** Request-id prefix of the message a started node gets when its parent widens its owns. */
+export const OWNS_GRANT_REQUEST_PREFIX = "owns-grant:";
+
+/** The message a started node gets when `editor` adds `paths` to its owns. */
+export function ownsGrantMessage(input: {
+  editor: string;
+  paths: readonly string[];
+  shared: readonly { path: string; owner: string }[];
+}): string {
+  const lines = [
+    `[owns update from "${input.editor}"] You now also own: ${input.paths.join(", ")}. ` +
+      "Edit these paths as part of your brief; finish no longer lists them as outside your owns.",
+  ];
+  for (const { path, owner } of input.shared) {
+    lines.push(
+      `${path} is shared with ${owner}; your writes there warn it and its writes warn you.`,
+    );
+  }
+  return lines.join("\n");
+}
 
 export type TreeEditApi = Pick<ToolExecutionApi, "commit" | "conversation">;
 
@@ -137,6 +161,39 @@ function movedDependsOn(doc: ThreadDoc, from: ProjectedThread | undefined, to: P
   return [to.id, ...kept];
 }
 
+/** What `update_node` tells the editor it changed. */
+function updateText(input: {
+  title: string;
+  args: UpdateNodeArgs;
+  dependsOn: readonly string[] | undefined;
+  grant:
+    | { added: readonly string[]; shared: readonly { path: string; owner: string }[] }
+    | undefined;
+  started: boolean;
+}): string {
+  const { args, grant, started } = input;
+  const owns = (added: readonly string[]) =>
+    added.length === 0
+      ? "owns (it already owned every path)"
+      : `owns (+${added.join(", ")}${started ? "; its next message says so" : ""})`;
+  const changed = [
+    args.title === undefined ? null : "title",
+    input.dependsOn === undefined ? null : "dependsOn",
+    grant === undefined ? null : owns(grant.added),
+    args.brief === undefined
+      ? null
+      : started
+        ? "brief (its next message says what changed)"
+        : "brief",
+  ].filter((part) => part !== null);
+  const shared = grant?.shared ?? [];
+  const sharedText =
+    shared.length === 0
+      ? ""
+      : ` Shared, not moved: ${shared.map(({ path, owner }) => `${path} with ${owner}`).join("; ")}. A write by either warns the other.`;
+  return `Updated "${input.title}": ${changed.join(", ")}.${sharedText}`;
+}
+
 function label(projection: Pick<ThreadProjection, "status">, node: ProjectedThread): string {
   const status = projection.status(node.id)?.kind ?? "idle";
   const mode = node.doc.kind === "head" ? "head" : node.doc.mode;
@@ -148,17 +205,46 @@ function label(projection: Pick<ThreadProjection, "status">, node: ProjectedThre
 export function createTreeEdits({
   projection,
   lifecycle,
+  plans,
   context,
   rollUpTool,
   now = Date.now,
 }: {
   projection: ThreadProjection;
   lifecycle: () => Pick<LifecycleService, "removeSubtree">;
+  /** Plan owns, for naming the nodes a granted path is shared with. */
+  plans?: () => Pick<PlanStore, "get">;
   context: Context;
   rollUpTool?: ToolRegistration;
   now?: () => number;
 }): TreeEdits {
   const known = (id: string) => projection.thread(id);
+
+  /**
+   * The paths `node` does not own yet out of `paths`, and the other live owners they overlap.
+   * Only a Build node owns paths.
+   */
+  function ownsGrant(
+    node: ProjectedThread,
+    paths: readonly string[],
+  ): Scoped<{ added: string[]; shared: { path: string; owner: string }[] }> {
+    if (node.doc.mode !== "build" || node.doc.kind === "head") {
+      return failed(`"${node.doc.title}" is not a Build node; only Build nodes own paths.`);
+    }
+    const view = ownsViewOf(projection, plans?.());
+    const own = ownsOf(view, { ...node.doc, id: node.id });
+    const added = ownsWithGranted({ planned: [], granted: paths }).filter(
+      (path) => !own.some((owned) => owned === path || path.startsWith(`${owned}/`)),
+    );
+    const others = nodeOwns(view, node.id)?.others ?? [];
+    const shared = others
+      .filter(({ path }) => added.some((grant) => ownedPathsOverlap(grant, path)))
+      .map(({ ownerId, path }) => ({
+        path,
+        owner: `thread:${ownerId} "${known(ownerId)?.doc.title ?? ownerId}"`,
+      }));
+    return { ok: true, value: { added, shared } };
+  }
 
   /** The editor and the node it edits; nothing in a closed tree changes (remove, move, update). */
   function target(editorId: string, ref: string) {
@@ -300,14 +386,26 @@ export function createTreeEdits({
         });
         if (!check.ok) return failed(formatDependsOnError(check.error));
       }
+      const grant = args.owns === undefined ? undefined : ownsGrant(node, args.owns);
+      if (grant !== undefined && !grant.ok) return grant;
+      const added = grant?.value.added ?? [];
+      const shared = grant?.value.shared ?? [];
       const conversation =
-        started && args.brief !== undefined
+        started && (args.brief !== undefined || added.length > 0)
           ? await api.conversation(node.conversationId, context)
           : undefined;
       await api.commit(async (tx) => {
         const row = await tx.doc(ThreadDocs, node.id, node.doc);
         if (args.title !== undefined) row.title = args.title;
         if (dependsOn !== undefined) row.dependsOn = dependsOn;
+        if (added.length > 0) {
+          row.ownsGranted = [...(row.ownsGranted ?? []), ...added];
+          await conversation?.submit(tx, {
+            type: "input",
+            content: ownsGrantMessage({ editor: editor.doc.title, paths: added, shared }),
+            requestId: `${OWNS_GRANT_REQUEST_PREFIX}${node.id}:${callId}`,
+          } satisfies SubmissionDraft);
+        }
         if (args.brief === undefined) return;
         const before = row.brief;
         row.brief = args.brief;
@@ -317,16 +415,15 @@ export function createTreeEdits({
           requestId: `${BRIEF_UPDATE_REQUEST_PREFIX}${node.id}:${callId}`,
         } satisfies SubmissionDraft);
       }, context);
-      const changed = [
-        args.title === undefined ? null : "title",
-        dependsOn === undefined ? null : "dependsOn",
-        args.brief === undefined
-          ? null
-          : started
-            ? "brief (its next message says what changed)"
-            : "brief",
-      ].filter((part) => part !== null);
-      return done(`Updated "${args.title ?? node.doc.title}": ${changed.join(", ")}.`);
+      return done(
+        updateText({
+          title: args.title ?? node.doc.title,
+          args,
+          dependsOn,
+          grant: grant?.value,
+          started,
+        }),
+      );
     },
   };
 }
