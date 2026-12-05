@@ -121,7 +121,70 @@ async function openHead(tasks: Task[] = [], stats: ThreadStats = STATS) {
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
 }
 
+function child(id: string, parentId: string, title: string): ChatListItem {
+  return { ...HEAD, id, parentId, kind: "fork", title, mode: "build" };
+}
+
+/** A Discuss head with build children: A changed (and its child C), B unchanged. */
+async function openDiscussHead() {
+  const head: ChatListItem = { ...HEAD, mode: "discuss" };
+  const threads = [
+    head,
+    child("node-a", head.id, "Contract"),
+    child("node-b", head.id, "Docs"),
+    child("node-c", "node-a", "Adapters"),
+  ];
+  const patches: Record<string, string> = {
+    "node-a":
+      "diff --git a/src/api.ts b/src/api.ts\n--- a/src/api.ts\n+++ b/src/api.ts\n@@ -1 +1 @@\n-old\n+new\n",
+    "node-c":
+      "diff --git a/src/adapter.ts b/src/adapter.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/adapter.ts\n@@ -0,0 +1 @@\n+hi\n",
+  };
+  const app = renderApp({
+    path: `/r/${head.id}/t/${head.id}`,
+    api: {
+      signedIn: true,
+      threads,
+      threadViews: { [head.id]: threadView({ entries: [userEntry(1, "Hi")] }) },
+    },
+  });
+  server = app.server;
+  router = app.router;
+  app.server.use(
+    mockRoute("threadStats", () => STATS),
+    mockRoute("diff", ({ params }) => ({
+      branch: `canopy/${String(params.id)}`,
+      startSha: "a",
+      headSha: "b",
+      patch: patches[String(params.id)] ?? "",
+    })),
+  );
+  await screen.findByRole("form", { name: "Message" });
+  return within(await screen.findByRole("navigation", { name: "Canopy" }));
+}
+
 describe("thread side panel", () => {
+  it("lists a head's changes grouped by child, nested, without unchanged children", async () => {
+    const user = userEvent.setup();
+    const panel = await openDiscussHead();
+    await user.click(panel.getByRole("tab", { name: "Files" }));
+    const contract = await panel.findByRole("button", { name: /Contract\s*2 files/ });
+    expect(panel.queryByRole("button", { name: /Docs/ })).not.toBeInTheDocument();
+    if (contract.getAttribute("aria-expanded") !== "true") await user.click(contract);
+    const adapters = await panel.findByRole("button", { name: /Adapters\s*1 file/ });
+    if (adapters.getAttribute("aria-expanded") !== "true") await user.click(adapters);
+    await user.click(await panel.findByRole("button", { name: /adapter\.ts/ }));
+    await waitFor(() =>
+      expect(router?.state.location.search).toMatchObject({
+        diff: "src/adapter.ts",
+        node: "node-c",
+      }),
+    );
+    expect(await screen.findByRole("region", { name: /src\/adapter\.ts/ })).toHaveTextContent(
+      "Adapters",
+    );
+  });
+
   it("opens on Overview with the thread's context, usage, tool calls, turns and owns", async () => {
     const panel = await openHead();
     expect(panel.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");

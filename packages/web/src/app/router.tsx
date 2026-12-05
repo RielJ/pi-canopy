@@ -107,17 +107,24 @@ function validateGraphSearch(search: Record<string, unknown>): GraphSearch {
   return { q, status, mode, hideSettled, showMerged, tag, view, focus };
 }
 
-/** A chat's search: `diff` names the changed file open in the centre column (side panel SP-18). */
+/**
+ * A chat's search: `diff` names the changed file open in the centre column, and `node` the thread
+ * whose change it is when that is not the chat's own (a head's child; side panel SP-18).
+ */
 interface ChatSearch {
   diff?: string;
+  node?: string;
 }
 
-const ChatSearchSchema = z.object({ diff: z.string().min(1).optional().catch(undefined) });
+const ChatSearchSchema = z.object({
+  diff: z.string().min(1).optional().catch(undefined),
+  node: z.string().min(1).optional().catch(undefined),
+});
 
 function validateChatSearch(search: Record<string, unknown>): ChatSearch {
   // Every key, even when undefined, for the same reason as `validateGraphSearch`.
-  const { diff } = ChatSearchSchema.parse(search);
-  return { diff };
+  const { diff, node } = ChatSearchSchema.parse(search);
+  return { diff, node };
 }
 
 /**

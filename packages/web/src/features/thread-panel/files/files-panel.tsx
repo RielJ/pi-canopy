@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import { ChevronRightIcon, FileIcon, FolderIcon } from "lucide-react";
@@ -11,7 +10,6 @@ import {
   type FileChange,
   type FileTreeNode,
 } from "./files-model";
-import { useThreadStats } from "../overview/queries";
 import { useThreadDiff } from "./queries";
 
 const CHANGE_LABEL = {
@@ -21,7 +19,7 @@ const CHANGE_LABEL = {
   renamed: "Renamed",
 } as const satisfies Record<FileChange, string>;
 
-const ROW =
+export const ROW =
   "flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:outline-none pointer-coarse:py-2";
 
 function Counts({ file }: { file: DiffFile }) {
@@ -159,13 +157,16 @@ function TreeList({
 /** A changed-files tree with its totals (SP-14). */
 export function FileTreeView({
   files,
+  depth = 0,
   onOpen,
 }: {
   files: readonly DiffFile[];
+  /** The indent of the top level, for a tree nested in a head's node group. */
+  depth?: number;
   onOpen?: (file: DiffFile) => void;
 }) {
   const tree = useMemo(() => fileTree(files), [files]);
-  return <TreeList nodes={tree} depth={0} onOpen={onOpen} />;
+  return <TreeList nodes={tree} depth={depth} onOpen={onOpen} />;
 }
 
 /**
@@ -220,34 +221,5 @@ export function FilesPanel({
       </p>
       <FileTreeView files={files} onOpen={onOpen} />
     </div>
-  );
-}
-
-/**
- * The Files tab for any thread: a build node lists its own changes. Heads and Discuss threads
- * list their children's (SP-15), which lands with the head slice.
- */
-export function ThreadFilesPane({
-  threadId,
-  node,
-  onOpen,
-}: {
-  threadId: string;
-  node: GraphNode | undefined;
-  onOpen?: (file: DiffFile) => void;
-}) {
-  const stats = useThreadStats({ threadId, activityAt: node?.lastActivityAt });
-  if (node?.mode !== "build") {
-    return (
-      <p className="px-2 text-xs text-muted-foreground">This thread doesn't change files itself.</p>
-    );
-  }
-  return (
-    <FilesPanel
-      threadId={threadId}
-      activityAt={node.lastActivityAt}
-      owns={stats.data?.owns}
-      onOpen={onOpen}
-    />
   );
 }

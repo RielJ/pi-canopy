@@ -14,10 +14,11 @@ import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-m
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
 import { GraphSection } from "@/features/lineage/lineage-list";
 import { OverviewPanel } from "@/features/thread-panel/overview/overview-panel";
-import { ThreadFilesPane } from "@/features/thread-panel/files/files-panel";
+import { ThreadFilesPane } from "@/features/thread-panel/files/thread-files-pane";
 import type { ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { DiffView } from "@/features/thread-panel/files/diff-view";
-import type { DiffFile } from "@/features/thread-panel/files/files-model";
+import { useDiffRoute } from "@/features/thread-panel/files/diff-route";
+import { groupLabel } from "@/features/thread-panel/files/head-files-model";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
@@ -32,16 +33,9 @@ import { Button } from "@/components/ui/button";
 import { FileViewerProvider } from "@/features/files/file-viewer-provider";
 import { useFileViewerOpen } from "@/features/files/file-viewer-context";
 import { cn } from "@/lib/utils";
-import {
-  useCanGoBack,
-  useLocation,
-  useNavigate,
-  useParams,
-  useRouter,
-  useSearch,
-} from "@tanstack/react-router";
+import { useLocation, useParams } from "@tanstack/react-router";
 import { PanelLeftOpenIcon, PanelRightOpenIcon } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { ChatBack } from "./header/back-target";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
@@ -197,29 +191,16 @@ function ChatBody({
   const graph = useGraphSubscription(rootId);
   const path = useThreadPath(graph, threadId);
   const node = useGraphNode(graph, threadId);
-  const diffPath = useSearch({ strict: false, select: (search) => search.diff });
-  const navigate = useNavigate();
-  const router = useRouter();
-  const canGoBack = useCanGoBack();
-  const openDiff = useCallback(
-    (file: DiffFile) => {
-      void navigate({ to: ".", search: (prev) => ({ ...prev, diff: file.path }) });
-    },
-    [navigate],
-  );
-  // Back, so the browser's history and this button agree; a link that opened on the diff has no
-  // chat entry behind it, so it swaps the diff for the chat instead.
-  const closeDiff = useCallback(() => {
-    if (canGoBack) router.history.back();
-    else
-      void navigate({ to: ".", search: (prev) => ({ ...prev, diff: undefined }), replace: true });
-  }, [canGoBack, navigate, router]);
+  const diff = useDiffRoute(threadId);
+  const diffNode = useGraphNode(graph, diff.nodeId);
   const panes: ThreadPanes | undefined =
     params.projectId === undefined
       ? undefined
       : {
           overview: <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />,
-          files: <ThreadFilesPane threadId={threadId} node={node} onOpen={openDiff} />,
+          files: (
+            <ThreadFilesPane threadId={threadId} node={node} graph={graph} onOpen={diff.open} />
+          ),
         };
   const approvals = node?.approvals;
   const ask = node?.ask;
@@ -250,14 +231,14 @@ function ChatBody({
           <ChatColumns
             graphSide={graphSide}
             overlay={
-              diffPath === undefined ? null : (
+              diff.path === undefined ? null : (
                 <DiffView
-                  key={diffPath}
-                  threadId={threadId}
-                  path={diffPath}
-                  activityAt={node?.lastActivityAt}
-                  nodeTitle={node?.title}
-                  onClose={closeDiff}
+                  key={`${diff.nodeId}:${diff.path}`}
+                  threadId={diff.nodeId}
+                  path={diff.path}
+                  activityAt={diffNode?.lastActivityAt}
+                  nodeTitle={diffNode === undefined ? undefined : groupLabel(diffNode)}
+                  onClose={diff.close}
                 />
               )
             }
