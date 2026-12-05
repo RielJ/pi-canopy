@@ -5,7 +5,17 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { describe, expect, it } from "vitest";
 import { IDLE_RUNTIME } from "@/features/threads/lifecycle/derive-status";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
-import { buildGraph, chainOf, diffGraph, EMPTY_GRAPH, gateOf, scopeGraph } from "./graph";
+import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
+import {
+  buildGraph,
+  chainOf,
+  diffGraph,
+  EMPTY_GRAPH,
+  gateOf,
+  scopeGraph,
+  treeNumbers,
+  waitingOnOf,
+} from "./graph";
 
 function doc(overrides: Partial<ThreadDoc>): ThreadDoc {
   return {
@@ -382,5 +392,105 @@ describe("chainOf", () => {
     });
     const graph = buildGraph(projectionOf([one]), options);
     expect(graph.nodes.get("2")?.chain).toEqual({ step: 1, of: 3 });
+  });
+});
+
+describe("treeNumbers", () => {
+  it("numbers each tree from its HEAD in creation order, and keeps a deleted node's number", () => {
+    const threads = [
+      thread("12", { createdAt: 30 }),
+      thread("9", { createdAt: 20, deletedAt: 40 }),
+      // Same millisecond: the smaller id is first, by number, not by string ("100" < "11").
+      thread("100", { createdAt: 50 }),
+      thread("11", { createdAt: 50 }),
+      // The HEAD is 1 even when a row says it was created later.
+      thread("1", { kind: "head", parentId: null, createdAt: 99 }),
+      thread("7", { rootId: "7", kind: "head", parentId: null, createdAt: 5 }),
+      thread("8", { rootId: "7", parentId: "7", createdAt: 6 }),
+    ];
+    expect(Object.fromEntries(treeNumbers(threads))).toEqual({
+      "1": 1,
+      "9": 2,
+      "12": 3,
+      "11": 4,
+      "100": 5,
+      "7": 1,
+      "8": 2,
+    });
+  });
+
+  it("sends the number on every live node", () => {
+    const graph = buildGraph(
+      projectionOf([
+        thread("1", { kind: "head", parentId: null }),
+        thread("2", { createdAt: 1, deletedAt: 2 }),
+        thread("3", { createdAt: 3 }),
+      ]),
+      options,
+    );
+    expect([...graph.nodes.values()].map((node) => [node.id, node.number])).toEqual([
+      ["1", 1],
+      ["3", 3],
+    ]);
+  });
+});
+
+describe("waitingOnOf", () => {
+  const group = (branchIds: string[], state: ForkGroup["state"] = "open"): ForkGroup => ({
+    id: `fg-${branchIds.join("-")}`,
+    anchorEntryId: "e1",
+    branchIds,
+    state,
+    createdAt: 0,
+  });
+  function projectionWith(
+    threads: readonly ProjectedThread[],
+    groups: Record<string, ForkGroup[]>,
+  ): ThreadProjection {
+    return { ...projectionOf(threads), forkGroups: (id) => groups[id] ?? [] };
+  }
+  const head = thread("1", { kind: "head", parentId: null });
+
+  it("names the dependencies that still block, not the Done, dropped or deleted ones", () => {
+    const waiting = thread("6", { dependsOn: ["2", "3", "4", "5"] });
+    const projection = projectionOf([
+      head,
+      thread("2", {}),
+      thread("3", { lifecycle: "completed" }),
+      thread("4", { lifecycle: "dropped" }),
+      thread("5", { deletedAt: 1 }),
+      waiting,
+    ]);
+    expect(waitingOnOf(projection, waiting, { kind: "waiting_on_sibling" })).toEqual(["2"]);
+  });
+
+  it("names the open group's unsettled branches for a parent's Waiting n/m", () => {
+    const projection = projectionWith(
+      [head, thread("2", {}), thread("3", { lifecycle: "completed" }), thread("4", {})],
+      { "1": [group(["9"], "settled"), group(["2", "3", "4"])] },
+    );
+    expect(waitingOnOf(projection, head, { kind: "waiting", settled: 1, total: 3 })).toEqual([
+      "2",
+      "4",
+    ]);
+  });
+
+  it("names every unsettled descendant of a Done sub-head (tree workflow U1)", () => {
+    const sub = thread("2", { lifecycle: "completed" });
+    const projection = projectionWith(
+      [head, sub, thread("3", { lifecycle: "completed" }), thread("4", {})],
+      { "2": [group(["3"], "settled")], "3": [group(["4"])] },
+    );
+    expect(waitingOnOf(projection, sub, { kind: "waiting", settled: 1, total: 2 })).toEqual(["4"]);
+  });
+
+  it("names the node or the parent an ask went to, and nothing for other statuses", () => {
+    const child = thread("2", {});
+    const projection = projectionOf([head, child]);
+    expect(
+      waitingOnOf(projection, child, { kind: "waiting_on_node", nodeId: "7", title: "T" }),
+    ).toEqual(["7"]);
+    expect(waitingOnOf(projection, child, { kind: "waiting_on_parent" })).toEqual(["1"]);
+    expect(waitingOnOf(projection, child, { kind: "building" })).toEqual([]);
   });
 });

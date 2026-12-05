@@ -102,22 +102,34 @@ export function descendantProgress(
   groupsOf: (id: string) => ForksDoc | undefined,
   rowOf: (id: string) => ThreadDoc | undefined,
 ): { settled: number; total: number } {
+  const ids = descendantIds(threadId, (id) => groupsOf(id)?.groups ?? []);
+  const settled = ids.filter((id) => isSettledBranch(rowOf(id))).length;
+  return { settled, total: ids.length };
+}
+
+/**
+ * Every descendant of `threadId`: the branches of all its groups (open or settled), and theirs,
+ * recursively. Each thread once, so a doc that lists a thread twice or loops cannot repeat it or
+ * walk forever. `descendantProgress` counts these; the graph names the unsettled ones.
+ */
+export function descendantIds(
+  threadId: string,
+  groupsOf: (id: string) => readonly ForkGroup[],
+): string[] {
   const seen = new Set<string>([threadId]);
   const stack = [threadId];
-  let settled = 0;
-  let total = 0;
+  const ids: string[] = [];
   for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
-    for (const group of groupsOf(id)?.groups ?? []) {
+    for (const group of groupsOf(id)) {
       for (const branchId of group.branchIds) {
         if (seen.has(branchId)) continue;
         seen.add(branchId);
         stack.push(branchId);
-        total += 1;
-        if (isSettledBranch(rowOf(branchId))) settled += 1;
+        ids.push(branchId);
       }
     }
   }
-  return { settled, total };
+  return ids;
 }
 
 /** FR-9: the group is open, has at least one branch, and every branch has settled. */

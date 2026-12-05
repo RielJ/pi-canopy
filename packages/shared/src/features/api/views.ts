@@ -319,6 +319,18 @@ export const GraphNodeSchema = z.object({
   lastActivityAt: z.number(),
   /** Same as `ChatListItem.shortId`. Optional until the M5 server sets it. */
   shortId: ShortIdSchema.optional(),
+  /**
+   * The node's number in its tree: the HEAD is 1 and the other nodes follow in creation order.
+   * Deleted nodes keep theirs, so a number never moves to another node. The card shows it as
+   * `#N`, and so do `unblocks` and the waiting hover. Absent: the card shows `shortId`.
+   */
+  number: z.int().positive().optional(),
+  /**
+   * The threads this node waits on, by the rule its status came from: open dependencies
+   * (`waiting_on_sibling`), unsettled children (`waiting`), the node or parent an ask went to.
+   * Absent: it waits on none.
+   */
+  waitingOn: z.array(z.string().min(1)).min(1).optional(),
   /** User-set tags (FR-11a), for the card and the tag filter. Absent reads as `[]`. */
   tags: z.array(TagSchema).optional(),
   /** Starts by itself when Ready (FR-12a). Absent reads as false. */

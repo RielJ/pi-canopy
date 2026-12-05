@@ -16,6 +16,8 @@ import {
 import { reopenCount } from "@pi-canopy/shared/threads/thread-doc";
 import { threadAutoStart, threadTags } from "@pi-canopy/shared/threads/thread-fields";
 import type { ProjectedThread, ThreadProjection } from "@/features/threads/views/projection";
+import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
+import { descendantIds, isSettledBranch } from "@/features/threads/forks/fork-groups";
 import { chainMembers } from "@/features/runs/chain/chain";
 import { liveShortIds, shortIdOf } from "@/features/threads/views/short-ids";
 import { closedViewOf, isArchivedInTree, treeWaitOf } from "@/features/threads/views/views";
@@ -135,11 +137,71 @@ function waitsForOf(
   return waitsFor === undefined ? {} : { waitsFor };
 }
 
+/**
+ * Each thread's number in its tree: the HEAD is 1 and the rest follow in creation order (then id
+ * order, for rows written in the same millisecond). Pass every thread, deleted ones too: a deleted
+ * node keeps its number, so no number moves to another node.
+ */
+export function treeNumbers(threads: readonly ProjectedThread[]): Map<string, number> {
+  const byRoot = new Map<string, ProjectedThread[]>();
+  for (const thread of threads) {
+    const tree = byRoot.get(thread.doc.rootId);
+    if (tree === undefined) byRoot.set(thread.doc.rootId, [thread]);
+    else tree.push(thread);
+  }
+  // Thread ids are decimal conversation ids: a shorter one is a smaller number.
+  const byId = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+  const numbers = new Map<string, number>();
+  for (const [rootId, tree] of byRoot) {
+    tree.sort(
+      (a, b) =>
+        Number(b.id === rootId) - Number(a.id === rootId) ||
+        a.doc.createdAt - b.doc.createdAt ||
+        byId(a.id, b.id),
+    );
+    tree.forEach((thread, index) => numbers.set(thread.id, index + 1));
+  }
+  return numbers;
+}
+
+/**
+ * The threads a node waits on, by the same rule its status came from (`deriveStatus`): its open
+ * dependencies, the unsettled branches of its open group (a Done sub-head: of every descendant),
+ * or the node or parent its ask went to. Empty for any other status.
+ */
+export function waitingOnOf(
+  projection: ThreadProjection,
+  thread: ProjectedThread,
+  status: ThreadStatus,
+): string[] {
+  const rowOf = (id: string) => projection.thread(id)?.doc;
+  switch (status.kind) {
+    case "waiting_on_sibling":
+      return thread.doc.dependsOn.filter((id) => isBlockingDependency(rowOf(id)));
+    case "waiting_on_node":
+      return [status.nodeId];
+    case "waiting_on_parent":
+      return thread.doc.parentId === null ? [] : [thread.doc.parentId];
+    case "waiting": {
+      // Tree workflow U1: a Done sub-head waits on every descendant, any other on its open group.
+      const ids =
+        thread.doc.lifecycle === "completed"
+          ? descendantIds(thread.id, (id) => projection.forkGroups(id))
+          : (projection.forkGroups(thread.id).find((group) => group.state === "open")?.branchIds ??
+            []);
+      return ids.filter((id) => !isSettledBranch(rowOf(id)));
+    }
+    default:
+      return [];
+  }
+}
+
 export function buildGraph(projection: ThreadProjection, options: GraphOptions): Graph {
   const live = projection.threads().filter((thread) => thread.doc.deletedAt === undefined);
   const ids = new Set(live.map((thread) => thread.id));
   const unblocks = unblocksOf(live);
   const shortIds = liveShortIds(projection);
+  const numbers = treeNumbers(projection.threads());
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   for (const thread of live) {
@@ -148,6 +210,8 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     const { doc } = thread;
     const goal = goalOf(doc.brief);
     const reopens = reopenCount(doc.verdicts);
+    const number = numbers.get(thread.id);
+    const waitingOn = waitingOnOf(projection, thread, status);
     // Only the view's fields: the runtime's entries also carry the server's task handle.
     const approvals = projection
       .runtime(thread.id)
@@ -161,6 +225,8 @@ export function buildGraph(projection: ThreadProjection, options: GraphOptions):
     nodes.set(thread.id, {
       id: thread.id,
       shortId: shortIdOf(shortIds, thread.id),
+      ...(number === undefined ? {} : { number }),
+      ...(waitingOn.length === 0 ? {} : { waitingOn }),
       rootId: doc.rootId,
       parentId: doc.parentId,
       forkGroupId: doc.forkGroupId,
