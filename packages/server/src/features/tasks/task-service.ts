@@ -11,6 +11,7 @@ import type {
   TaskEdit,
   TaskFiledBy,
   TaskKind,
+  TaskPriority,
   TaskRef,
   TaskRow,
 } from "@pi-canopy/shared/tasks/task";
@@ -66,6 +67,8 @@ export type FileTaskInput = {
   readonly body: string;
   readonly kind: TaskKind;
   readonly tags?: TagList;
+  /** SP-28: absent leaves the task unset. */
+  readonly priority?: TaskPriority | undefined;
   /** Slugs of tasks in the same project. */
   readonly blockedBy?: readonly string[];
   readonly distinct?: boolean;
@@ -86,6 +89,8 @@ export type TaskService = {
      * choice and stays: Improve files a `feature` (FR-I2).
      */
     kind?: TaskKind;
+    /** SP-27: the user's choice in the New task dialog. The model call never sets or clears it. */
+    priority?: TaskPriority | undefined;
   }): Promise<TaskResult>;
   /** `file_task` (FR-A2). */
   fileTask(input: FileTaskInput): Promise<FileTaskOutcome>;
@@ -143,7 +148,7 @@ export type TaskService = {
   updateTaken(input: {
     requestId: string;
     threadId: string;
-    edit: Pick<TaskEdit, "body" | "kind" | "tags">;
+    edit: Pick<TaskEdit, "body" | "kind" | "tags" | "priority">;
   }): Promise<TaskResult>;
 };
 
@@ -254,6 +259,7 @@ export function createTaskService({
     body: string;
     kind: TaskKind;
     tags: TagList;
+    priority?: TaskPriority | undefined;
     blockedBy: string[];
     filedBy: TaskFiledBy;
     /** `file_task` `take: true`: the thread takes the task in the creating commit (FR-G1). */
@@ -269,6 +275,7 @@ export function createTaskService({
       body: input.body,
       kind: input.kind,
       tags: input.tags,
+      ...(input.priority === undefined ? {} : { priority: input.priority }),
       blockedBy: input.blockedBy,
       takenBy: input.takenBy?.threadId ?? null,
       threads: input.takenBy === undefined ? [] : [input.takenBy.threadId],
@@ -345,7 +352,7 @@ export function createTaskService({
   return {
     store,
 
-    createFromText({ requestId, projectId, text, kind }) {
+    createFromText({ requestId, projectId, text, kind, priority }) {
       return store.exclusive(async () => {
         const replay = replayed(requestId);
         if (replay !== undefined) return rowOf(replay.taskId);
@@ -357,6 +364,7 @@ export function createTaskService({
           body: text.trim(),
           kind: kind ?? "question",
           tags: [],
+          priority,
           blockedBy: [],
           filedBy: { kind: "user" },
         });
@@ -429,6 +437,7 @@ export function createTaskService({
               : input.body,
           kind: input.kind,
           tags: input.tags ?? [],
+          priority: input.priority,
           blockedBy,
           filedBy: { kind: "thread", threadId: input.threadId },
           ...(takes === undefined ? {} : { takenBy: { threadId: input.threadId, row: takes.row } }),
@@ -440,12 +449,18 @@ export function createTaskService({
     patch({ requestId, taskId, edit }) {
       return update(requestId, taskId, (task) => {
         markEdited(taskId, edit);
+        const { priority: _previous, ...rest } = task;
+        // SP-26: undefined keeps the priority, null removes the field, a level sets it.
+        const base = edit.priority === null ? rest : task;
         return {
-          ...task,
+          ...base,
           ...(edit.title === undefined ? {} : { title: edit.title }),
           ...(edit.body === undefined ? {} : { body: edit.body }),
           ...(edit.kind === undefined ? {} : { kind: edit.kind }),
           ...(edit.tags === undefined ? {} : { tags: edit.tags }),
+          ...(edit.priority === undefined || edit.priority === null
+            ? {}
+            : { priority: edit.priority }),
         };
       });
     },

@@ -189,7 +189,9 @@ export function createTaskTools({
 
   const update = defineTool({
     name: UPDATE_TASK_TOOL_NAME,
-    description: "Update the body, kind or tags of the task this thread has taken.",
+    description:
+      "Update the body, kind, tags or priority of the task this thread has taken. " +
+      "Set priority only when the evidence is clear; the user triages the rest.",
     parameters: parameters(UpdateTaskArgsSchema),
     replay: "safe",
     execute: async (rawArgs, api) => {

@@ -11,6 +11,14 @@ export const TASK_KINDS = ["bug", "question", "feature"] as const;
 export const TaskKindSchema = z.enum(TASK_KINDS);
 export type TaskKind = z.infer<typeof TaskKindSchema>;
 
+/**
+ * How much a task matters (seeds page spec SP-25), most urgent first. Absent means unset: the
+ * Tracker sorts unset tasks last and lists them under "No priority".
+ */
+export const TASK_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+export const TaskPrioritySchema = z.enum(TASK_PRIORITIES);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
 /** Derived state (FR-T2). `waiting` means an open blocker; unrelated to the thread status. */
 export const TASK_STATES = ["ready", "taken", "waiting", "done", "dropped"] as const;
 export const TaskStateSchema = z.enum(TASK_STATES);
@@ -56,6 +64,8 @@ export const TaskSchema = z.object({
   body: TaskBodySchema,
   kind: TaskKindSchema,
   tags: TagListSchema,
+  /** SP-25: absent means unset. Rows stored before priorities existed have none. */
+  priority: TaskPrioritySchema.optional(),
   /** Task ids this task waits on. No cycles (FR-T6). */
   blockedBy: z.array(TaskIdSchema).max(MAX_TASK_BLOCKERS),
   /** The one live thread working on it (FR-T3), or null. */
@@ -95,6 +105,8 @@ export const TaskEditSchema = z
     body: TaskBodySchema.optional(),
     kind: TaskKindSchema.optional(),
     tags: TagListInputSchema.optional(),
+    /** SP-26: a level sets it, `null` clears it. */
+    priority: TaskPrioritySchema.nullable().optional(),
   })
   .refine((e) => Object.values(e).some((v) => v !== undefined), {
     message: "change at least one field",

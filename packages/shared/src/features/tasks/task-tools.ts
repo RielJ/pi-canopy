@@ -4,6 +4,7 @@ import {
   MAX_TASK_BLOCKERS,
   TaskBodySchema,
   TaskKindSchema,
+  TaskPrioritySchema,
   TaskRefSchema,
   TaskSlugSchema,
   TaskTitleSchema,
@@ -53,6 +54,12 @@ export const SearchTasksResultSchema = z.object({
 });
 export type SearchTasksResult = z.infer<typeof SearchTasksResultSchema>;
 
+/** SP-28: optional; the description tells the agent when to use each level, and when to skip it. */
+const PRIORITY_ARG = TaskPrioritySchema.optional().describe(
+  "urgent: blocks the feature or breaks the main flow. high: a real defect users will hit. " +
+    "medium: a normal fix or feature. low: polish. Leave it out when unsure; the user triages.",
+);
+
 /** `file_task` arguments (FR-A2). */
 export const FileTaskArgsSchema = z
   .strictObject({
@@ -66,6 +73,7 @@ export const FileTaskArgsSchema = z
       "bug: something is broken. question: a design decision. feature: new behaviour.",
     ),
     tags: TagListInputSchema.optional(),
+    priority: PRIORITY_ARG,
     blockedBy: z
       .array(TaskSlugSchema)
       .max(MAX_TASK_BLOCKERS)
@@ -113,9 +121,10 @@ export const UpdateTaskArgsSchema = z
     body: TaskBodySchema.optional(),
     kind: TaskKindSchema.optional(),
     tags: TagListInputSchema.optional(),
+    priority: PRIORITY_ARG,
   })
-  .refine((a) => a.body !== undefined || a.kind !== undefined || a.tags !== undefined, {
-    message: "change at least one of body, kind, tags",
+  .refine((a) => Object.values(a).some((value) => value !== undefined), {
+    message: "change at least one of body, kind, tags, priority",
   });
 export type UpdateTaskArgs = z.infer<typeof UpdateTaskArgsSchema>;
 

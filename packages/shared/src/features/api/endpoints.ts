@@ -62,6 +62,7 @@ import {
   TaskEditSchema,
   TaskIdSchema,
   TaskKindSchema,
+  TaskPrioritySchema,
   TaskRowSchema,
 } from "../tasks/task";
 import {
@@ -1147,6 +1148,8 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 export const CreateTaskRequestSchema = z.object({
   requestId: RequestIdSchema,
   text: z.string().trim().min(1, { message: "Describe the task" }).max(MAX_TASK_BODY_LENGTH),
+  /** SP-27: set by the user in the New task dialog; the model call never sets it. */
+  priority: TaskPrioritySchema.optional(),
 });
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
 
