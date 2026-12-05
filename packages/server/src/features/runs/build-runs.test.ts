@@ -865,6 +865,42 @@ function gitOk(...args: string[]): boolean {
 }
 
 describe("build results, conflicts and cleanup (FR-24 to FR-26)", () => {
+  it("the diff shows a build's uncommitted files from its worktree before it commits", async () => {
+    const booted = await boot();
+    const threadId = await createChild(booted);
+    provider.enqueue(
+      callTools(toolCall("write", { path: "feature.txt", content: "built\n" })),
+      answer("done, not committed yet"),
+    );
+    expect((await sendBuild(booted, threadId, "write feature.txt")).status).toBe(202);
+    await waitBuildDone(booted, threadId);
+
+    const res = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ patch: expect.stringContaining("+++ b/feature.txt") });
+  });
+
+  it("in a shared chain worktree, an idle step's diff leaves out the live files", async () => {
+    const booted = await boot();
+    const threadId = await createChild(booted);
+    provider.enqueue(
+      callTools(toolCall("write", { path: "feature.txt", content: "built\n" })),
+      answer("done"),
+    );
+    expect((await sendBuild(booted, threadId, "write feature.txt")).status).toBe(202);
+    const build = await waitBuildDone(booted, threadId);
+    // A second chain step on the same worktree (U6): the uncommitted file may be its work.
+    const next = await createChild(booted, "Next step", thread(booted, threadId).doc.rootId);
+    await booted.server.harness.commit(async (tx) => {
+      const row = await tx.doc(ThreadDocs, next, thread(booted, next).doc);
+      row.build = { branch: build.branch, worktree: build.worktree, startSha: build.startSha };
+    }, ctx);
+
+    const res = await callApi(booted, "GET", `/threads/${threadId}/diff`);
+    expect(res.status).toBe(200);
+    expect(res.json).toMatchObject({ patch: "" });
+  });
+
   it("AC-6: a build commits on its pi-canopy branch, the thread records it, the base stays", async () => {
     const booted = await boot();
     const threadId = await createChild(booted);

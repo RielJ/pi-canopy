@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isCommitSha } from "@/lib/git/commit-sha";
@@ -44,6 +44,51 @@ describe("buildDiff (§12.4)", () => {
     expect(diff.headSha).toBe(head);
     expect(diff.patch).toContain("diff --git a/new.txt b/new.txt");
     expect(diff.patch).toContain("+two");
+  });
+
+  it("includes a running build's uncommitted and untracked files from its worktree", async () => {
+    const worktree = join(root, "wt");
+    repo.git("worktree", "add", "--quiet", "-b", "pi-canopy/x-000002", worktree, "main");
+    await writeFile(join(worktree, "shared.txt"), "one\nedited\n");
+    await writeFile(join(worktree, "untracked.txt"), "new\n");
+    const status = () => repo.git("-C", worktree, "status", "--porcelain");
+    const before = status();
+
+    const diff = await buildDiff({
+      repoPath: repo.path,
+      branch: "pi-canopy/x-000002",
+      startSha: sha(baseSha),
+      worktree,
+    });
+
+    expect(diff.kind).toBe("ok");
+    if (diff.kind !== "ok") return;
+    expect(diff.patch).toContain("+edited");
+    expect(diff.patch).toContain("diff --git a/untracked.txt b/untracked.txt");
+    // The build's own index is untouched: nothing got staged.
+    expect(status()).toBe(before);
+  });
+
+  it("falls back to committed work when the worktree is gone or on another branch", async () => {
+    repo.git("switch", "--quiet", "-c", "pi-canopy/x-000003", "main");
+    await repo.write("shared.txt", "one\ncommitted\n");
+    repo.commit("work");
+    repo.git("switch", "--quiet", "main");
+    // The repo checkout is on main, not the build branch: its edits are not this build's.
+    await repo.write("shared.txt", "one\nsomeone else's\n");
+
+    for (const worktree of [join(root, "gone"), repo.path]) {
+      const diff = await buildDiff({
+        repoPath: repo.path,
+        branch: "pi-canopy/x-000003",
+        startSha: sha(baseSha),
+        worktree,
+      });
+      expect(diff.kind).toBe("ok");
+      if (diff.kind !== "ok") return;
+      expect(diff.patch).toContain("+committed");
+      expect(diff.patch).not.toContain("someone else");
+    }
   });
 
   it("gives a null head and an empty patch when the branch does not exist", async () => {

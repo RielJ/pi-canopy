@@ -58,7 +58,8 @@
  *   (`removeWorktree`); the branch stays. Boot repeats it for retired threads (idempotent).
  *
  * Diff and Behind dep (§12.4):
- * - `diff(threadId)` is `git diff <startSha> <branch head>`: the committed work of the build.
+ * - `diff(threadId)` is `git diff <startSha> <branch head>`: the committed work of the build, or
+ *   the worktree's files against `startSha` while those edits are the thread's (`ownsWorktreeEdits`).
  * - `Behind dep`: a live build dependency's recorded head (`build.headSha`, FR-25) is not contained
  *   in this thread's start point. Nothing updates automatically. Ancestry answers are cached per
  *   (head, start) pair; the first ask runs git and the status follows when it answers.
@@ -711,6 +712,20 @@ export function createBuildRuns({
     return behind;
   }
 
+  /**
+   * Whether the worktree's uncommitted files are this thread's work, so its diff shows them: a
+   * build commits only when it finishes. Yes when no other live build thread shares the worktree;
+   * in a shared chain worktree (U6) only for the step whose run is active, since the others'
+   * edits are already committed and the live files belong to the running step.
+   */
+  function ownsWorktreeEdits(threadId: string, worktree: string): boolean {
+    for (const other of projection.threads()) {
+      if (other.id === threadId || isRetired(other.doc)) continue;
+      if (other.doc.build?.worktree === worktree) return isRunActive(threadId);
+    }
+    return true;
+  }
+
   /** A build thread's head moved: its dependents re-derive `Behind dep`. */
   function headChanged(threadId: string): void {
     const head = projection.thread(threadId)?.doc.build?.headSha;
@@ -962,10 +977,12 @@ export function createBuildRuns({
       if (build === undefined || repo === undefined || !isCommitSha(build.startSha)) {
         return { kind: "conflict", message: "The thread has no build" };
       }
+      const live = ownsWorktreeEdits(threadId, build.worktree);
       const result = await buildDiff({
         repoPath: repo.path,
         branch: build.branch,
         startSha: build.startSha,
+        ...(live ? { worktree: build.worktree } : {}),
         context,
       });
       if (result.kind === "failed") return result;
