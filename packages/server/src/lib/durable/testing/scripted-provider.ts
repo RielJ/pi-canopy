@@ -21,6 +21,8 @@ export type CapturedRequest = {
   readonly messages: readonly Message[];
   /** The names of the tool definitions the request carried, in order. */
   readonly toolNames: readonly string[];
+  /** UTF-8 bytes of the JSON tool definitions (name, description, parameters) the request carried. */
+  readonly toolBytes: number;
 };
 
 /** A scripted answer: a fixed message, or a function of the request that produced it. */
@@ -71,12 +73,14 @@ export function createScriptedProvider(options: ScriptedProviderOptions = {}): S
   const enqueue = (...steps: ScriptStep[]): void => {
     faux.appendResponses(
       steps.map((step) => async (context, streamOptions, _state, requestModel) => {
+        const tools = getCurrentTools(context.messages);
         const request: CapturedRequest = {
           index: requests.length,
           modelId: requestModel.id,
           sessionId: streamOptions?.sessionId,
           messages: structuredClone(context.messages),
-          toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
+          toolNames: tools.map((tool) => tool.name),
+          toolBytes: Buffer.byteLength(JSON.stringify(tools)),
         };
         requests.push(request);
         return typeof step === "function" ? step(request) : step;

@@ -8,6 +8,7 @@ import {
   DRIVER_EXTENSION,
   FEATURE_BUILD_EXTENSION,
   FEATURE_HEAD_EXTENSION,
+  THREAD_PLANNING_EXTENSION,
   TREE_LEAD_EXTENSION,
   withHiddenTools,
 } from "./agent-for";
@@ -42,7 +43,33 @@ describe("agentFor (tree-roles FR-T2)", () => {
     // I12: only a feature tree's Build node has a tree branch for tree_sync.
     expect(agentFor({ role: "feature_build", edits: false, run: "build" }).extensions).toEqual({
       add: [BUILD_EXTENSION, FEATURE_BUILD_EXTENSION],
-      remove: [CANOPY_EXTENSION, TREE_LEAD_EXTENSION, FEATURE_HEAD_EXTENSION, DRIVER_EXTENSION],
+      remove: [
+        CANOPY_EXTENSION,
+        TREE_LEAD_EXTENSION,
+        FEATURE_HEAD_EXTENSION,
+        DRIVER_EXTENSION,
+        THREAD_PLANNING_EXTENSION,
+      ],
+    });
+  });
+
+  it("removes the planning tools from a feature_build leaf only, in either run", () => {
+    const removed = (role: (typeof THREAD_ROLES)[number], run: "discuss" | "build") =>
+      agentFor({ role, edits: false, run }).extensions.remove.includes(THREAD_PLANNING_EXTENSION);
+    expect(
+      Object.fromEntries(
+        THREAD_ROLES.map((role) => [role, [removed(role, "discuss"), removed(role, "build")]]),
+      ),
+    ).toEqual({
+      improve_head: [false, false],
+      driver: [false, false],
+      feature_head: [false, false],
+      plain_root: [false, false],
+      sub_head: [false, false],
+      helper: [false, false],
+      feature_build: [true, true],
+      plain_discuss: [false, false],
+      plain_build: [false, false],
     });
   });
 

@@ -207,7 +207,8 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       rootId,
       parentId: rootId,
       skills: { picked: ["tdd", "design"], runFirst: ["tdd"] },
-      extensions: ["global:enabled", "global:picked"],
+      // A Build leaf gets only what its branch names, not the project's enabled extensions.
+      extensions: ["global:picked"],
       // K9: the plan node's model size.
       modelTier: "large",
     });
@@ -220,8 +221,31 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       parentId: b1,
       dependsOn: [b1],
       skills: { picked: [], runFirst: [] },
-      extensions: ["global:enabled"],
+      extensions: [],
     });
+  }, 30_000);
+
+  it("stamps project-enabled extensions on a Discuss node, not a Build leaf (NC2)", async () => {
+    const s = await setup();
+    await proposePlan(s, "p1", [
+      node("lead", { mode: "discuss", owns: [], extensions: ["global:picked"] }),
+      node("leaf", { extensions: ["global:picked"] }),
+    ]);
+    const result = await s.service().launch({
+      planId: "p1",
+      requestId: "r1",
+      brief: BRIEF,
+      confirmedWarnings: [
+        'discuss node "Node lead" owns no paths; only build nodes change code',
+        'discuss node "Node lead" has an acceptance bar; only build nodes are gated (use review)',
+      ],
+    });
+    if (result.kind !== "ok" || result.plan.state !== "launched") {
+      throw new Error(`not launched: ${JSON.stringify(result)}`);
+    }
+    const { lead, leaf } = result.plan.launched.threadIds;
+    expect(doc(s, lead ?? "").extensions).toEqual(["global:enabled", "global:picked"]);
+    expect(doc(s, leaf ?? "").extensions).toEqual(["global:picked"]);
   }, 30_000);
 
   it("a later plan launches its own tree and counts the wave (multi-tree Grow FR-T1, FR-I7)", async () => {
@@ -300,7 +324,7 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     const child = doc(s, Object.values(spawned.plan.launched.threadIds)[0] ?? "");
     expect(child).toMatchObject({ rootId, parentId: spawner, autoStart: true });
     expect(child.skills).toEqual({ picked: [], runFirst: [] });
-    expect(child.extensions).toEqual(["global:enabled"]);
+    expect(child.extensions).toEqual([]);
     expect(doc(s, s.driverId).waves).toBe(1);
     expect(featureRoots(s)).toHaveLength(1);
   }, 30_000);
@@ -343,7 +367,7 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     const child = doc(s, Object.values(launched.plan.launched.threadIds)[0] ?? "");
     expect(child).toMatchObject({ rootId, parentId: rootId, autoStart: true });
     expect(child.skills).toEqual({ picked: [], runFirst: [] });
-    expect(child.extensions).toEqual(["global:enabled"]);
+    expect(child.extensions).toEqual([]);
     expect(doc(s, s.driverId).waves).toBe(1);
     expect(featureRoots(s)).toHaveLength(1);
   }, 30_000);

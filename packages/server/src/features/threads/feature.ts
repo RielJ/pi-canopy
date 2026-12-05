@@ -60,7 +60,7 @@ import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { ThreadDocs } from "./thread-docs";
-import { TREE_LEAD_EXTENSION } from "@/features/runs/agent-for";
+import { THREAD_PLANNING_EXTENSION, TREE_LEAD_EXTENSION } from "@/features/runs/agent-for";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
 import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
@@ -211,7 +211,12 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         extensions: [
           defineExtension({
             name: THREADS_EXTENSION,
-            tools: [writeSummaryTool, proposeThreadsTool, suggestTagsTool],
+            tools: [writeSummaryTool],
+          }),
+          // Only a `feature_build` leaf drops it (`agentFor`): leaves report, they do not plan.
+          defineExtension({
+            name: THREAD_PLANNING_EXTENSION,
+            tools: [proposeThreadsTool, suggestTagsTool],
           }),
           // Tree-roles FR-T1: only HEADs and sub-heads select it (`agentFor`).
           defineExtension({

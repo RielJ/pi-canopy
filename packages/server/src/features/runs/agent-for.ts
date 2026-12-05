@@ -25,6 +25,11 @@ export const BUILD_EXTENSION = "canopy-build";
 export const TREE_LEAD_EXTENSION = "canopy-tree-lead";
 /** `mark_feature_done`, `merge_feature`, `cleanup_feature`. The feature HEAD. */
 export const FEATURE_HEAD_EXTENSION = "canopy-feature-merge";
+/**
+ * `propose_threads`, `suggest_tags`. Every role except a `feature_build` leaf: a leaf reports to
+ * its parent with `send` or `ask` and does not plan or tag (`agentFor` removes it).
+ */
+export const THREAD_PLANNING_EXTENSION = "canopy-thread-planning";
 /** `launch_plan`, `propose_complete`. The Improve driver. */
 export const DRIVER_EXTENSION = "canopy-improve-driver";
 
@@ -94,6 +99,7 @@ export function agentFor(input: {
   const remove = [
     ...(input.run === "build" ? [CANOPY_EXTENSION] : []),
     ...ROLE_EXTENSION_NAMES.filter((name) => !roleExtensions.includes(name)),
+    ...(input.role === "feature_build" ? [THREAD_PLANNING_EXTENSION] : []),
   ];
   const deferred = (input.deferred ?? []).filter(
     (tool) => tool !== "roll_up" || roleExtensions.includes(TREE_LEAD_EXTENSION),

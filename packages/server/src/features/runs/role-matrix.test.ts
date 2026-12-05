@@ -161,6 +161,8 @@ const DRIVER = ["launch_plan", "propose_complete", "split_request"];
 const DISCUSS_EDIT = ["write", "edit", "bash"];
 
 const EVERY_RUN = [...MESSAGING, ...THREADS, ...TASKS, ...ECONOMY];
+/** A `feature_build` leaf reports to its parent: no `propose_threads`, no `suggest_tags`. */
+const LEAF_RUN = [...MESSAGING, ...TASKS, ...ECONOMY];
 const DISCUSS = [...CANOPY, ...EVERY_RUN];
 const BUILD_RUN = [...BUILD, "ask_user_question", "record_decision", ...EVERY_RUN];
 
@@ -179,7 +181,10 @@ const ALLOWED: Readonly<Record<ThreadRole, Partial<Record<AgentRun, readonly str
   plain_root: { discuss: [...DISCUSS, ...DISCUSS_EDIT] },
   sub_head: { discuss: [...DISCUSS, ...DISCUSS_EDIT, ...TREE_LEAD] },
   helper: { discuss: [...DISCUSS, ...DISCUSS_EDIT] },
-  feature_build: { discuss: DISCUSS, build: [...BUILD_RUN, "tree_sync"] },
+  feature_build: {
+    discuss: [...CANOPY, ...LEAF_RUN],
+    build: [...BUILD, "ask_user_question", "record_decision", ...LEAF_RUN, "tree_sync"],
+  },
   // The fixture's plain_discuss is under a plain root, so it edits (FR-DE10).
   plain_discuss: { discuss: [...DISCUSS, ...DISCUSS_EDIT] },
   plain_build: { discuss: DISCUSS, build: BUILD_RUN },
