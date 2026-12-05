@@ -3,7 +3,8 @@
  *
  * - Tools: pi-durable's coding tools (`read`, `write`, `edit`, `bash`; the `CodingTools` set, built
  *   here from its parts so `bash` gets a `prepare`), plus `ask_user` and `finish` (the node's
- *   structured note, tree workflow K1a) and `run_check` (the check queue, U3). They act in the conversation's
+ *   structured note, tree workflow K1a), `run_check` (the check queue, U3) and `todo_write` (the
+ *   checklist the side panel shows, SP-22). They act in the conversation's
  *   environment, which `HarnessOptions.env` builds from the agent `cwd`: the thread's worktree.
  * - Section: `canopy_context` in its build form (worktree, branch, start commit, the rules).
  * - Hook: `ToolTask.afterTool` warns when a bash call left the node's branch (section 5).
@@ -58,6 +59,7 @@ import { AgentResolves } from "./agent-resolve";
 import { approvalGate } from "./approvals/approval-gate";
 import { type ApprovalGrants, grantCheck } from "./approvals/approval-grants";
 import { createAskUserTools } from "./ask-user";
+import { createTodoWriteTool } from "./todo-write-tool";
 import { type BuildGuardTarget, checkBuildToolCall, offBranchWarning } from "./build-guard";
 import { createCanopyContextSection, type ThreadGraph } from "./canopy-context";
 import { createOwnsGuard, type NodeOwns } from "./owns-guard";
@@ -211,6 +213,7 @@ export function createBuildExtension({
         ...(done === undefined ? {} : { done }),
       }),
       createRunCheckTool(checks),
+      createTodoWriteTool(),
       createRecordDecisionTool(),
       createTreeRecallTool(journal),
       ...(messaging === undefined ? [] : createMessagingTools(messaging)),

@@ -197,7 +197,14 @@ function ChatBody({
     params.projectId === undefined
       ? undefined
       : {
-          overview: <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />,
+          overview: (
+            <OverviewPanel
+              projectId={params.projectId}
+              threadId={threadId}
+              node={node}
+              graph={graph}
+            />
+          ),
           files: (
             <ThreadFilesPane threadId={threadId} node={node} graph={graph} onOpen={diff.open} />
           ),

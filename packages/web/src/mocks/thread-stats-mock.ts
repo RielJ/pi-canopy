@@ -55,6 +55,13 @@ function mockThreadStats(thread: Pick<ChatListItem, "id" | "lastActivityAt">): T
     workingMs: (2 + (n % 40)) * 60_000,
     lastRunAt: thread.lastActivityAt,
     owns: n % 2 === 0 ? ["packages/web/src/features/thread-panel/**"] : null,
+    todos: [
+      { content: "Add the stats route", status: "done" },
+      { content: "Render the Overview sections", status: "done" },
+      { content: "Wire the Files tab", status: "in_progress" },
+      { content: "Run the panel tests", status: "pending" },
+      { content: "Check it on mobile", status: "pending" },
+    ],
     skills: {
       picked: [
         { name: "typescript-best-practices", bytes: 9_400, runFirst: false },

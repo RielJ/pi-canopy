@@ -11,6 +11,11 @@ import type {
   ToolCallCount,
 } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { z } from "zod";
+import {
+  TODO_WRITE_TOOL_NAME,
+  TodoWriteArgsSchema,
+  type TodoItem,
+} from "@pi-canopy/shared/todos/todo";
 import { planBranchOf } from "@/features/plans/plan-docs";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import {
@@ -54,6 +59,26 @@ export function readPathsOf(entries: readonly TurnEntry[]): string[] {
     }
   }
   return paths;
+}
+
+/**
+ * Pure: the list of the latest `todo_write` call whose arguments are valid, or null. The tool's
+ * only failure is invalid arguments, so that call's list is the one it saved.
+ */
+export function latestTodosOf(entries: readonly TurnEntry[]): TodoItem[] | null {
+  let todos: TodoItem[] | null = null;
+  for (const entry of entries) {
+    for (const message of entry.model ?? []) {
+      const parsed = AssistantSchema.safeParse(message);
+      if (!parsed.success) continue;
+      for (const part of parsed.data.content) {
+        if (part.type !== "toolCall" || part.name !== TODO_WRITE_TOOL_NAME) continue;
+        const args = TodoWriteArgsSchema.safeParse(part.arguments);
+        if (args.success) todos = args.data.items;
+      }
+    }
+  }
+  return todos;
 }
 
 function sortedCounts(counts: ReadonlyMap<string, number>): ToolCallCount[] {
@@ -121,6 +146,7 @@ export function threadStatsOf(input: {
     lastRunAt,
     owns: input.owns === undefined || input.owns.length === 0 ? null : [...input.owns],
     skills: input.skills,
+    todos: latestTodosOf(input.entries),
   };
 }
 

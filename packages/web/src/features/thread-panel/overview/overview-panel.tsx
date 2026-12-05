@@ -8,6 +8,7 @@ import { KIND_ICONS, KIND_LABELS } from "@/features/tasks/task-kind";
 import { useTasks } from "@/features/tasks/queries";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
+import type { GraphSync } from "@/features/sync/graph-store";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
 import type { ThreadSkillsView, ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
@@ -21,6 +22,7 @@ import {
   totalCalls,
   type SeedLink,
 } from "./overview-model";
+import { ChecklistSection } from "./checklist-section";
 import { useThreadStats } from "./queries";
 
 /** A labelled Overview section, in the lineage list's style. */
@@ -328,24 +330,28 @@ function AllowlistSection({ projectId }: { projectId: string }) {
 }
 
 /**
- * The side panel's Overview tab (chat side panel SP-5 to SP-12): context, this thread's usage,
- * tool calls, turns, owns, linked seeds and the project's allowed commands.
+ * The side panel's Overview tab (chat side panel SP-5 to SP-12): checklist, context, this thread's
+ * usage, tool calls, turns, owns, skills, linked seeds and the project's allowed commands.
  */
 export function OverviewPanel({
   projectId,
   threadId,
   node,
+  graph,
 }: {
   projectId: string;
   threadId: string;
   /** The thread's graph node: its activity time refetches the stats; its approvals are counted. */
   node: GraphNode | undefined;
+  /** The thread's graph, for a head's checklist of children. */
+  graph: GraphSync;
 }) {
   const stats = useThreadStats({ threadId, activityAt: node?.lastActivityAt });
   // Relative times count from when these stats arrived, and move on when they refetch.
   const now = stats.dataUpdatedAt;
   return (
     <div className="flex flex-col gap-4">
+      <ChecklistSection threadId={threadId} node={node} graph={graph} stored={stats.data?.todos} />
       {stats.data === undefined ? (
         stats.isError ? (
           <div className="flex flex-col items-start gap-1 px-2 text-xs">

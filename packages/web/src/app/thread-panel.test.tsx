@@ -1,6 +1,6 @@
 import { mockRoute } from "@/mocks/mock-route";
 import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
-import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import { assistantEntry, assistantMessage, threadView, userEntry } from "@/mocks/thread-fixtures";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import type { Task } from "@pi-canopy/shared/tasks/task";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
@@ -30,6 +30,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  localStorage.removeItem(`pi-canopy.thread-panel.checklist-collapsed.${HEAD.id}`);
   server?.close();
   server = undefined;
   vi.unstubAllGlobals();
@@ -76,6 +77,7 @@ const STATS: ThreadStats = {
   workingMs: 5 * 60_000,
   lastRunAt: 1_700_000_000_000,
   owns: ["packages/web/src/features/thread-panel/**"],
+  todos: null,
   skills: {
     picked: [
       { name: "a", bytes: 2_048, runFirst: true },
@@ -104,13 +106,17 @@ function seed(fields: Partial<Task> & Pick<Task, "id" | "title">): Task {
   };
 }
 
-async function openHead(tasks: Task[] = [], stats: ThreadStats = STATS) {
+async function openHead(
+  tasks: Task[] = [],
+  stats: ThreadStats = STATS,
+  entries: unknown[] = [userEntry(1, "Hi")],
+) {
   const app = renderApp({
     path: `/r/${HEAD.id}/t/${HEAD.id}`,
     api: {
       signedIn: true,
       threads: [HEAD],
-      threadViews: { [HEAD.id]: threadView({ entries: [userEntry(1, "Hi")] }) },
+      threadViews: { [HEAD.id]: threadView({ entries }) },
       tasks,
     },
   });
@@ -119,6 +125,13 @@ async function openHead(tasks: Task[] = [], stats: ThreadStats = STATS) {
   app.server.use(mockRoute("threadStats", () => stats));
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
+}
+
+/** The Collapsible root around a checklist's toggle. */
+function checklistOf(toggle: HTMLElement): HTMLElement {
+  const root = toggle.parentElement;
+  if (!(root instanceof HTMLElement)) throw new Error("the checklist toggle has no parent");
+  return root;
 }
 
 function child(id: string, parentId: string, title: string): ChatListItem {
@@ -164,6 +177,65 @@ async function openDiscussHead() {
 }
 
 describe("thread side panel", () => {
+  it("shows a build node's checklist from the transcript's latest todo_write", async () => {
+    const call = assistantEntry(
+      2,
+      assistantMessage({
+        content: [
+          {
+            type: "toolCall",
+            id: "call-2",
+            name: "todo_write",
+            arguments: {
+              items: [
+                { content: "Parse the patch", status: "done" },
+                { content: "Draw the tree", status: "in_progress" },
+                { content: "Test it", status: "pending" },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    // The stats have no list, so what shows came over the thread's sync topic.
+    const panel = await openHead([], STATS, [userEntry(1, "Go"), call]);
+    const toggle = await panel.findByRole("button", { name: /Checklist\s*1\/3/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const list = within(checklistOf(toggle)).getAllByRole("listitem");
+    expect(list.map((item) => item.textContent)).toEqual([
+      "Parse the patchDone",
+      "Draw the treeIn progress",
+      "Test itPending",
+    ]);
+  });
+
+  it("falls back to the stats' list and remembers a collapsed checklist", async () => {
+    const user = userEvent.setup();
+    const stats = { ...STATS, todos: [{ content: "Older step", status: "done" as const }] };
+    const panel = await openHead([], stats);
+    const toggle = await panel.findByRole("button", { name: /Checklist\s*1\/1/ });
+    expect(panel.getByText("Older step")).toBeInTheDocument();
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(localStorage.getItem(`pi-canopy.thread-panel.checklist-collapsed.${HEAD.id}`)).toBe("1");
+  });
+
+  it("hides a build node's checklist while it has no list", async () => {
+    const panel = await openHead();
+    await panel.findByRole("meter", { name: "Context used" });
+    expect(panel.queryByRole("button", { name: /Checklist/ })).not.toBeInTheDocument();
+  });
+
+  it("lists a head's children with their status chips as its checklist", async () => {
+    const panel = await openDiscussHead();
+    const toggle = await panel.findByRole("button", { name: /Checklist\s*0\/2/ });
+    const items = within(checklistOf(toggle)).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Contract"),
+      expect.stringContaining("Docs"),
+    ]);
+  });
+
   it("lists a head's changes grouped by child, nested, without unchanged children", async () => {
     const user = userEvent.setup();
     const panel = await openDiscussHead();

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TodoItemSchema } from "../todos/todo";
 import { UsageTotalsSchema } from "./tree-metrics";
 
 const Count = z.int().min(0);
@@ -60,5 +61,10 @@ export const ThreadStatsSchema = z.strictObject({
   /** The plan node's `owns` globs; null when the thread has no plan node or the node sets none. */
   owns: z.array(z.string()).nullable(),
   skills: ThreadSkillsViewSchema,
+  /**
+   * The list of the thread's latest valid `todo_write` call (SP-9), from its whole history; null
+   * when it never made one. The panel prefers a newer call in its live transcript window.
+   */
+  todos: z.array(TodoItemSchema).nullable(),
 });
 export type ThreadStats = z.infer<typeof ThreadStatsSchema>;

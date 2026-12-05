@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { TurnEntry, TurnSubmission } from "./collect-turns";
-import { modelLimitsFrom, NO_SKILLS, readPathsOf, threadStatsOf } from "./thread-stats";
+import {
+  latestTodosOf,
+  modelLimitsFrom,
+  NO_SKILLS,
+  readPathsOf,
+  threadStatsOf,
+} from "./thread-stats";
 
 function user(id: number, timestamp: number): TurnEntry {
   return { id, model: [{ role: "user", content: "go", timestamp }] };
@@ -103,6 +109,46 @@ describe("readPathsOf", () => {
   });
 });
 
+describe("latestTodosOf", () => {
+  it("returns the latest valid todo_write list and skips an invalid later call", () => {
+    const call = (args: unknown) => ({ type: "toolCall", name: "todo_write", arguments: args });
+    const entry = (id: number, content: unknown[]): TurnEntry => ({
+      id,
+      model: [
+        {
+          role: "assistant",
+          provider: "anthropic",
+          model: "opus",
+          content,
+          usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+          timestamp: id,
+        },
+      ],
+    });
+    const first = { items: [{ content: "Parse", status: "in_progress" }] };
+    const second = {
+      items: [
+        { content: "Parse", status: "done" },
+        { content: "Render", status: "in_progress" },
+      ],
+    };
+    const twoInProgress = {
+      items: [
+        { content: "A", status: "in_progress" },
+        { content: "B", status: "in_progress" },
+      ],
+    };
+    expect(latestTodosOf([])).toBeNull();
+    expect(
+      latestTodosOf([
+        entry(1, [call(first)]),
+        entry(2, [call(second)]),
+        entry(3, [call(twoInProgress)]),
+      ]),
+    ).toEqual(second.items);
+  });
+});
+
 describe("threadStatsOf", () => {
   it("totals usage, counts tool calls largest first, and times each turn", () => {
     const stats = threadStatsOf({
@@ -174,6 +220,7 @@ describe("threadStatsOf", () => {
       lastRunAt: null,
       owns: null,
       skills: { picked: [], read: [], missing: [] },
+      todos: null,
     });
   });
 

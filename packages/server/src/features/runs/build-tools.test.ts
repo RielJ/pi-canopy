@@ -27,6 +27,7 @@ describe("createBuildExtension", () => {
         "bash",
         "finish",
         "run_check",
+        "todo_write",
         "record_decision",
         "tree_recall",
       ]),
