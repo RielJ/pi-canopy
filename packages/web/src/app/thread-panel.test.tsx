@@ -75,6 +75,14 @@ const STATS: ThreadStats = {
   workingMs: 5 * 60_000,
   lastRunAt: 1_700_000_000_000,
   owns: ["packages/web/src/features/thread-panel/**"],
+  skills: {
+    picked: [
+      { name: "a", bytes: 2_048, runFirst: true },
+      { name: "b", bytes: 500, runFirst: false },
+    ],
+    read: ["c"],
+    missing: [{ name: "d", reason: "missing" }],
+  },
 };
 
 function seed(fields: Partial<Task> & Pick<Task, "id" | "title">): Task {
@@ -126,6 +134,21 @@ describe("thread side panel", () => {
     expect(tools.getByText("30")).toBeInTheDocument();
     expect(tools.getByText("rg")).toBeInTheDocument();
     expect(panel.getByText("packages/web/src/features/thread-panel/**")).toBeInTheDocument();
+  });
+
+  it("lists picked skills with size and run first, skills read during the run, and missing picks", async () => {
+    const panel = await openHead();
+    const skills = within(await panel.findByRole("region", { name: "Skills" }));
+    const picked = within(skills.getByRole("list", { name: "Picked" }));
+    const [first, second] = picked.getAllByRole("listitem");
+    expect(first).toHaveTextContent(/^aRun first2\.0 KB$/);
+    expect(second).toHaveTextContent(/^b0\.5 KB$/);
+    expect(
+      within(skills.getByRole("list", { name: "Read during run" })).getByText("c"),
+    ).toBeInTheDocument();
+    const missing = within(skills.getByRole("list", { name: "Missing" }));
+    expect(missing.getByText("d")).toBeInTheDocument();
+    expect(missing.getByText("Not on disk")).toBeInTheDocument();
   });
 
   it("remembers the last tab chosen on this device", async () => {

@@ -361,7 +361,7 @@ export function composeFeatures({
     tasks,
     featureMerge,
     // Tree workflow M1: read-only per-tree metrics from Storage.
-    createTreeMetricsFeature({ threads }),
+    createTreeMetricsFeature({ threads, skills }),
     // The driver wake's and the plans feature's send hooks wrap this feature's send route;
     // `wrapRuntime` and `integration` read the feature-merge service. Its build scheduler reads
     // the project build limits.

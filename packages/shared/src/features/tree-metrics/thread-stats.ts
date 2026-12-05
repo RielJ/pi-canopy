@@ -29,7 +29,21 @@ export const ToolCallCountSchema = z.strictObject({
 export type ToolCallCount = z.infer<typeof ToolCallCountSchema>;
 
 /**
- * `GET /threads/:id/stats` (chat side panel SP-5 to SP-8, SP-10): one thread's own requests, not
+ * The thread's skills (SP-11). `picked` are the thread's picks that load, with their `SKILL.md`
+ * size; `read` are catalog skills whose `SKILL.md` the agent read with the read tool and that are
+ * not picked; `missing` are picks gone from disk or switched off in settings.
+ */
+export const ThreadSkillsViewSchema = z.strictObject({
+  picked: z.array(z.strictObject({ name: z.string(), bytes: Count, runFirst: z.boolean() })),
+  read: z.array(z.string()),
+  missing: z.array(
+    z.strictObject({ name: z.string(), reason: z.enum(["missing", "switched_off"]) }),
+  ),
+});
+export type ThreadSkillsView = z.infer<typeof ThreadSkillsViewSchema>;
+
+/**
+ * `GET /threads/:id/stats` (chat side panel SP-5 to SP-8, SP-10, SP-11): one thread's own requests, not
  * its children's, and not the entries a fork inherited from its parent.
  */
 export const ThreadStatsSchema = z.strictObject({
@@ -45,5 +59,6 @@ export const ThreadStatsSchema = z.strictObject({
   lastRunAt: z.number().nullable(),
   /** The plan node's `owns` globs; null when the thread has no plan node or the node sets none. */
   owns: z.array(z.string()).nullable(),
+  skills: ThreadSkillsViewSchema,
 });
 export type ThreadStats = z.infer<typeof ThreadStatsSchema>;

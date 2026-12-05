@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
 import { money } from "@pi-canopy/shared/tree-metrics/tree-budget";
-import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type { ThreadSkillsView, ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -168,6 +168,78 @@ function OwnsSection({ owns }: { owns: ThreadStats["owns"] }) {
   );
 }
 
+const MISSING_LABEL = {
+  missing: "Not on disk",
+  switched_off: "Switched off",
+} as const satisfies Record<ThreadSkillsView["missing"][number]["reason"], string>;
+
+function kb(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+/** A small labelled list inside the Skills section. */
+function SkillGroup({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-0.5">
+      <p id={id} className="text-[11px] text-muted-foreground">
+        {label}
+      </p>
+      <ul aria-labelledby={id} className="flex flex-col gap-0.5">
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+function SkillsSection({ skills }: { skills: ThreadSkillsView }) {
+  const count = skills.picked.length + skills.read.length + skills.missing.length;
+  if (count === 0) return null;
+  return (
+    <Section title="Skills" aside={skills.picked.length + skills.read.length}>
+      {skills.picked.length === 0 ? null : (
+        <SkillGroup label="Picked">
+          {skills.picked.map((skill) => (
+            <li key={skill.name} className="flex items-baseline gap-2 text-xs">
+              <span className="min-w-0 flex-1 truncate font-mono">{skill.name}</span>
+              {skill.runFirst ? (
+                <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">
+                  Run first
+                </span>
+              ) : null}
+              <span className="shrink-0 font-mono text-muted-foreground tabular-nums">
+                {kb(skill.bytes)}
+              </span>
+            </li>
+          ))}
+        </SkillGroup>
+      )}
+      {skills.read.length === 0 ? null : (
+        <SkillGroup label="Read during run">
+          {skills.read.map((name) => (
+            <li key={name} className="truncate font-mono text-xs">
+              {name}
+            </li>
+          ))}
+        </SkillGroup>
+      )}
+      {skills.missing.length === 0 ? null : (
+        <SkillGroup label="Missing">
+          {skills.missing.map((skill) => (
+            <li
+              key={skill.name}
+              className="flex items-baseline gap-2 text-xs text-amber-600 dark:text-amber-400"
+            >
+              <span className="min-w-0 flex-1 truncate font-mono">{skill.name}</span>
+              <span className="shrink-0">{MISSING_LABEL[skill.reason]}</span>
+            </li>
+          ))}
+        </SkillGroup>
+      )}
+    </Section>
+  );
+}
+
 const LINK_LABEL = {
   working: "Working on",
   worked: "Worked on",
@@ -297,6 +369,7 @@ export function OverviewPanel({
           />
           <TurnsSection stats={stats.data} now={now} />
           <OwnsSection owns={stats.data.owns} />
+          <SkillsSection skills={stats.data.skills} />
         </>
       )}
       <SeedsSection projectId={projectId} threadId={threadId} />

@@ -16,14 +16,23 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { harnessThreadWriter } from "@/features/threads/thread-writes";
 import { type SpendWatch, watchSpend } from "./spend-watch";
 import { collectTreeTurns } from "./collect-turns";
-import { collectThreadStats, modelLimitsFrom } from "./thread-stats";
+import {
+  collectThreadStats,
+  modelLimitsFrom,
+  NO_SKILLS,
+  type ThreadSkillsOf,
+} from "./thread-stats";
+import type { SkillsFeature } from "@/features/skills/feature";
 import { harnessSpend } from "./tree-spend";
 import { aggregateTreeMetrics } from "./tree-metrics";
 
 export function createTreeMetricsFeature({
   threads,
+  skills,
 }: {
   threads: Pick<ThreadsFeature, "projection">;
+  /** Fills the stats' skills (SP-11); without it, every thread reports none. */
+  skills?: Pick<SkillsFeature, "threadSkills">;
 }): ServerFeature {
   let spendWatch: SpendWatch | undefined;
   return {
@@ -55,6 +64,11 @@ export function createTreeMetricsFeature({
       );
 
       const limitsOf = modelLimitsFrom({ models, modelConfig });
+      const skillsOf: ThreadSkillsOf = async ({ thread, readPaths }) => {
+        const root = projection.thread(thread.rootId)?.doc;
+        if (skills === undefined || root === undefined) return NO_SKILLS;
+        return skills.threadSkills({ thread, root, readPaths });
+      };
       const statsRoute = apiRoutes.threadStats;
       api.get(
         statsRoute.path,
@@ -71,6 +85,7 @@ export function createTreeMetricsFeature({
             read: harness,
             thread,
             limitsOf,
+            skillsOf,
             context,
           });
           return c.json(stats satisfies ThreadStats);

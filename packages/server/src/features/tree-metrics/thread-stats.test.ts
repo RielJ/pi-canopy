@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TurnEntry, TurnSubmission } from "./collect-turns";
-import { modelLimitsFrom, threadStatsOf } from "./thread-stats";
+import { modelLimitsFrom, NO_SKILLS, readPathsOf, threadStatsOf } from "./thread-stats";
 
 function user(id: number, timestamp: number): TurnEntry {
   return { id, model: [{ role: "user", content: "go", timestamp }] };
@@ -45,6 +45,7 @@ const base = {
   mode: "build" as const,
   owns: undefined,
   limitsOf: () => ({ window: 200_000, compactAt: 147_232 }),
+  skills: NO_SKILLS,
 };
 
 describe("modelLimitsFrom", () => {
@@ -71,6 +72,34 @@ describe("modelLimitsFrom", () => {
       compactAt: null,
     });
     expect(off({ provider: "openai", model: "nope" })).toEqual({ window: null, compactAt: null });
+  });
+});
+
+describe("readPathsOf", () => {
+  it("lists the read tool's paths in order and skips other tools and bad arguments", () => {
+    const call = (name: string, args: unknown) => ({ type: "toolCall", name, arguments: args });
+    const entry = (id: number, content: unknown[]): TurnEntry => ({
+      id,
+      model: [
+        {
+          role: "assistant",
+          provider: "anthropic",
+          model: "opus",
+          content,
+          usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+          timestamp: id,
+        },
+      ],
+    });
+    expect(
+      readPathsOf([
+        entry(1, [
+          call("read", { path: ".agents/skills/tdd/SKILL.md" }),
+          call("rg", { path: "x" }),
+        ]),
+        entry(2, [call("read", { offset: 3 }), call("read", { path: "/a/SKILL.md" })]),
+      ]),
+    ).toEqual([".agents/skills/tdd/SKILL.md", "/a/SKILL.md"]);
   });
 });
 
@@ -144,6 +173,7 @@ describe("threadStatsOf", () => {
       workingMs: 0,
       lastRunAt: null,
       owns: null,
+      skills: { picked: [], read: [], missing: [] },
     });
   });
 

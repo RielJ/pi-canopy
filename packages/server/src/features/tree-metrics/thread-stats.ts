@@ -5,7 +5,11 @@
 import type { Context } from "@earendil-works/chord/context";
 import { compactionPolicyFor, type ModelConfig } from "@/features/models/model-config";
 import type { DocumentReader, Storage } from "@earendil-works/pi-durable";
-import type { ThreadStats, ToolCallCount } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import type {
+  ThreadSkillsView,
+  ThreadStats,
+  ToolCallCount,
+} from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { z } from "zod";
 import { planBranchOf } from "@/features/plans/plan-docs";
 import type { ProjectedThread } from "@/features/threads/views/projection";
@@ -21,7 +25,9 @@ const AssistantSchema = z.object({
   role: z.literal("assistant"),
   provider: z.string(),
   model: z.string(),
-  content: z.array(z.object({ type: z.string(), name: z.string().optional() })),
+  content: z.array(
+    z.object({ type: z.string(), name: z.string().optional(), arguments: z.unknown().optional() }),
+  ),
   usage: z.object({
     input: z.number(),
     output: z.number(),
@@ -30,6 +36,25 @@ const AssistantSchema = z.object({
     cost: z.object({ total: z.number() }),
   }),
 });
+
+const ReadArgsSchema = z.object({ path: z.string() });
+
+/** The read tool's `path` arguments in `entries`, in order (SP-11 "Read during run"). */
+export function readPathsOf(entries: readonly TurnEntry[]): string[] {
+  const paths: string[] = [];
+  for (const entry of entries) {
+    for (const message of entry.model ?? []) {
+      const parsed = AssistantSchema.safeParse(message);
+      if (!parsed.success) continue;
+      for (const part of parsed.data.content) {
+        if (part.type !== "toolCall" || part.name !== "read") continue;
+        const args = ReadArgsSchema.safeParse(part.arguments);
+        if (args.success) paths.push(args.data.path);
+      }
+    }
+  }
+  return paths;
+}
 
 function sortedCounts(counts: ReadonlyMap<string, number>): ToolCallCount[] {
   return [...counts]
@@ -46,6 +71,7 @@ export function threadStatsOf(input: {
   readonly owns: readonly string[] | undefined;
   /** The window and compaction point of a model; see {@link ModelLimitsOf}. */
   readonly limitsOf: ModelLimitsOf;
+  readonly skills: ThreadSkillsView;
 }): ThreadStats {
   const usage = { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
   const tools = new Map<string, number>();
@@ -94,6 +120,7 @@ export function threadStatsOf(input: {
     workingMs,
     lastRunAt,
     owns: input.owns === undefined || input.owns.length === 0 ? null : [...input.owns],
+    skills: input.skills,
   };
 }
 
@@ -130,21 +157,31 @@ export function modelLimitsFrom(input: {
   };
 }
 
+/** A thread's skills from its doc and the read tool's paths; the skills feature provides it. */
+export type ThreadSkillsOf = (input: {
+  readonly thread: ProjectedThread["doc"];
+  readonly readPaths: readonly string[];
+}) => Promise<ThreadSkillsView>;
+
+export const NO_SKILLS: ThreadSkillsView = { picked: [], read: [], missing: [] };
+
 /** Reads one thread's entries, submissions and plan node, then {@link threadStatsOf}. */
 export async function collectThreadStats(input: {
   readonly storage: Storage;
   readonly read: DocumentReader;
   readonly thread: Pick<ProjectedThread, "id" | "conversationId" | "doc">;
   readonly limitsOf: ModelLimitsOf;
+  readonly skillsOf: ThreadSkillsOf;
   readonly context: Context;
 }): Promise<ThreadStats> {
-  const { storage, read, thread, limitsOf, context } = input;
+  const { storage, read, thread, limitsOf, skillsOf, context } = input;
   const { conversationId } = thread;
   const [submissions, entries, branch] = await Promise.all([
     readSubmissions(storage, conversationId, context),
     readOwnEntries(storage, conversationId, context),
     planBranchOf(read, { threadId: thread.id, thread: thread.doc }, context),
   ]);
+  const skills = await skillsOf({ thread: thread.doc, readPaths: readPathsOf(entries) });
   return threadStatsOf({
     threadId: thread.id,
     mode: thread.doc.mode,
@@ -152,5 +189,6 @@ export async function collectThreadStats(input: {
     entries,
     owns: branch?.owns,
     limitsOf,
+    skills,
   });
 }

@@ -55,5 +55,13 @@ function mockThreadStats(thread: Pick<ChatListItem, "id" | "lastActivityAt">): T
     workingMs: (2 + (n % 40)) * 60_000,
     lastRunAt: thread.lastActivityAt,
     owns: n % 2 === 0 ? ["packages/web/src/features/thread-panel/**"] : null,
+    skills: {
+      picked: [
+        { name: "typescript-best-practices", bytes: 9_400, runFirst: false },
+        ...(n % 3 === 0 ? [{ name: "tdd", bytes: 3_100, runFirst: true }] : []),
+      ],
+      read: n % 2 === 0 ? ["design"] : [],
+      missing: n % 5 === 0 ? [{ name: "react-flow", reason: "missing" as const }] : [],
+    },
   };
 }

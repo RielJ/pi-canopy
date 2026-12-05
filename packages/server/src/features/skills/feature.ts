@@ -14,6 +14,7 @@
  * {@link SkillsFeature.runEnded} after every run, and its message service takes
  * {@link SkillsFeature.skillsAtSend} (FR-S5, FR-S7).
  */
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Extension } from "@earendil-works/pi-durable";
@@ -40,6 +41,8 @@ import { createLastSeenStore, type ForgetSeenSkill } from "./last-seen";
 import { NO_SEND_SKILLS, type SkillsAtSend, type UnloadedSkill } from "./send-skills";
 import { createSkillsExtension } from "./section";
 import { skillRefs } from "./skill-refs";
+import { threadSkillsView } from "./thread-skills-view";
+import type { ThreadSkillsView } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import { type ReadSkillFile, runFirstPrefix } from "./thread-skills";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -79,6 +82,15 @@ export type SkillsFeature = ServerFeature & {
    * (FR-S5) and the picks gone from disk (FR-S7).
    */
   readonly skillsAtSend: SkillsAtSend;
+  /**
+   * A thread's skills for the side panel (SP-11), read from disk now. `readPaths` are the read
+   * tool's paths in the thread's own entries.
+   */
+  threadSkills(input: {
+    readonly thread: ThreadDoc;
+    readonly root: ThreadDoc;
+    readonly readPaths: readonly string[];
+  }): Promise<ThreadSkillsView>;
 };
 
 export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsFeature {
@@ -134,6 +146,21 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     return { prefix: run.text, missing };
   };
 
+  async function threadSkills(input: {
+    readonly thread: ThreadDoc;
+    readonly root: ThreadDoc;
+    readonly readPaths: readonly string[];
+  }): Promise<ThreadSkillsView> {
+    const catalog = loadable(await catalogForRoot(input.thread.rootId, input.root));
+    return threadSkillsView({
+      skills: input.thread.skills,
+      catalog,
+      readPaths: input.readPaths,
+      homeDir,
+      read: options.readSkillFile ?? ((path) => readFileSync(path, "utf8")),
+    });
+  }
+
   const section = createSkillsExtension({ catalogForRoot, readSkillFile: options.readSkillFile });
 
   return {
@@ -142,6 +169,7 @@ export function createSkillsFeature(options: SkillsFeatureOptions = {}): SkillsF
     runEnded: section.runEnded,
     skillCatalog,
     skillsAtSend,
+    threadSkills,
     forgetLastSeen: (input) => lastSeen.forget(input),
     async harness(ctx) {
       log = ctx.log;
