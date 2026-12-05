@@ -121,6 +121,57 @@ describe("tasks routes", { timeout: 30_000 }, () => {
     expect(missingProject.status).toBe(404);
   });
 
+  it("round-trips priority through create, PATCH set, change and clear (SP-25–SP-27)", async () => {
+    const { booted, projectId } = await boot();
+    const plain = await createTask(booted, projectId, "No priority yet");
+    expect(plain).not.toHaveProperty("priority");
+
+    const res = await callApi(booted, "POST", `/projects/${projectId}/tasks`, {
+      requestId: nextRequestId(),
+      text: "Login is broken",
+      priority: "urgent",
+    });
+    expect(res.status).toBe(201);
+    const urgent = TaskResponseSchema.parse(res.json).task;
+    expect(urgent.priority).toBe("urgent");
+
+    const patch = async (id: string, edit: Record<string, unknown>) => {
+      const out = await callApi(booted, "PATCH", `/tasks/${id}`, {
+        requestId: nextRequestId(),
+        edit,
+      });
+      expect(out.status).toBe(200);
+      return TaskResponseSchema.parse(out.json).task;
+    };
+    expect((await patch(plain.id, { priority: "low" })).priority).toBe("low");
+    expect((await patch(plain.id, { priority: "high" })).priority).toBe("high");
+    // An edit without priority keeps it.
+    expect((await patch(plain.id, { body: "More detail" })).priority).toBe("high");
+    expect(await patch(plain.id, { priority: null })).not.toHaveProperty("priority");
+    expect((await getTask(booted, urgent.id)).priority).toBe("urgent");
+
+    const bad = await callApi(booted, "PATCH", `/tasks/${plain.id}`, {
+      requestId: nextRequestId(),
+      edit: { priority: "critical" },
+    });
+    expect(bad.status).toBe(400);
+
+    // Stored rows without priority still load after a restart.
+    await booted.server.close();
+    open.splice(open.indexOf(booted), 1);
+    const again = await bootTasksServer({ dir, provider: createScriptedProvider() });
+    open.push(again);
+    const list = ListTasksResponseSchema.parse(
+      (await callApi(again, "GET", `/projects/${projectId}/tasks`)).json,
+    );
+    expect(list.tasks.map((t) => [t.title, t.priority])).toEqual(
+      expect.arrayContaining([
+        ["No priority yet", undefined],
+        ["Login is broken", "urgent"],
+      ]),
+    );
+  });
+
   it("loads stored tasks after a restart", async () => {
     const { booted, projectId } = await boot();
     const a = await createTask(booted, projectId, "Survives a restart");

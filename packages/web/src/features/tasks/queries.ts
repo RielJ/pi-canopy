@@ -2,7 +2,7 @@ import { useSyncClient } from "@/features/sync/sync-provider";
 import { apiRequest } from "@/lib/api/client";
 import type { ListTasksResponse } from "@pi-canopy/shared/api/endpoints";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
-import type { TaskClosed, TaskEdit, TaskRow } from "@pi-canopy/shared/tasks/task";
+import type { TaskClosed, TaskEdit, TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -65,8 +65,21 @@ export function useTaskWrites(projectId: string) {
   return {
     create: useMutation({
       // The composer's `requestId`, so a retried Send replays rather than files a second task.
-      mutationFn: ({ requestId, text }: { requestId: string; text: string }) =>
-        apiRequest("createTask", { params: { id: projectId }, body: { text }, requestId }),
+      mutationFn: ({
+        requestId,
+        text,
+        priority,
+      }: {
+        requestId: string;
+        text: string;
+        /** Seeds spec SP-27: absent leaves the task unset. */
+        priority?: TaskPriority | undefined;
+      }) =>
+        apiRequest("createTask", {
+          params: { id: projectId },
+          body: { text, ...(priority === undefined ? {} : { priority }) },
+          requestId,
+        }),
       onSuccess: upsert,
     }),
     patch: useMutation({

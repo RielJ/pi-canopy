@@ -1,7 +1,6 @@
 import { Sapling } from "@/lib/icons/sapling";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { GroupHeader } from "@/components/ui/group-header";
 import {
   Empty,
   EmptyContent,
@@ -11,44 +10,32 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useThreads } from "@/features/chat-list/queries";
+import { useNow } from "@/features/chat-list/use-now";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
+import type { TaskPriority } from "@pi-canopy/shared/tasks/task";
 import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { SelectionBar } from "./bulk/selection-bar";
+import { SeedCard } from "./card/seed-card";
 import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
-import { TrackerTaskRow } from "./task-row";
+import { TrackerToolbar } from "./toolbar/tracker-toolbar";
 import {
-  chipCounts,
+  clearTrackerFilters,
+  compactTrackerSearch,
+  facetCounts,
   filterTrackerRows,
-  groupTrackerRows,
+  isFiltered,
   kindSummary,
-  tagCounts,
-  TRACKER_CHIPS,
-  type TrackerChip,
+  pruneSelection,
+  sortTrackerRows,
+  statusCounts,
+  trackerFilter,
   type TrackerSearch,
 } from "./tracker-list";
-
-const CHIP_LABEL = {
-  open: "All open",
-  ready: "Ready",
-  taken: "Taken",
-  waiting: "Waiting",
-  done: "Done",
-} as const satisfies Record<TrackerChip, string>;
-
-/** Drop empty values, so the URL carries only what is set. */
-function compactTrackerSearch(search: TrackerSearch): TrackerSearch {
-  const q = search.q?.trim() === "" ? undefined : search.q;
-  return {
-    ...(q === undefined ? {} : { q }),
-    ...(search.state === undefined ? {} : { state: search.state }),
-    ...(search.tag === undefined || search.tag.length === 0 ? {} : { tag: search.tag }),
-    ...(search.task === undefined ? {} : { task: search.task }),
-  };
-}
 
 /**
  * The Tracker (tracker spec FR-R1–R12): the project's tasks, filtered by search, state chip and
@@ -59,20 +46,57 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
   const navigate = useNavigate();
   const tasks = useTasks(projectId);
   const all = tasks.data;
-  const chip: TrackerChip = search.state ?? "open";
-  const q = search.q ?? "";
-  const selectedTags = useMemo(() => search.tag ?? [], [search.tag]);
+  const filter = useMemo(() => trackerFilter(search), [search]);
+  const sort = search.sort ?? "newest";
+  const now = useNow();
+  const threads = useThreads(false).data;
+  const threadsById = useMemo(
+    () => (threads === undefined ? undefined : new Map(threads.map((t) => [t.id, t]))),
+    [threads],
+  );
 
   const view = useMemo(() => {
     if (all === undefined) return undefined;
-    const filter = { chip, tags: selectedTags, q };
     return {
-      counts: chipCounts(all, filter),
-      tags: tagCounts(all, filter),
-      groups: groupTrackerRows(filterTrackerRows(all, filter)),
+      counts: statusCounts(all, filter),
+      facets: facetCounts(all, filter),
+      rows: sortTrackerRows(filterTrackerRows(all, filter), sort),
       summary: kindSummary(all),
+      rowsById: new Map(all.map((row) => [row.id, row])),
+      allTags: [...new Set(all.flatMap((row) => row.tags))].toSorted(),
     };
-  }, [all, chip, selectedTags, q]);
+  }, [all, filter, sort]);
+
+  // SP-23: the selection is local state, never in the URL, and keeps only seeds still in view.
+  const [rawSelected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const selected = useMemo(
+    () => (view === undefined ? rawSelected : pruneSelection(rawSelected, view.rows)),
+    [rawSelected, view],
+  );
+  const toggleSelected = (id: string, on: boolean) =>
+    setSelected(() => {
+      const next = new Set(selected);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const addTag = (tag: string) =>
+    setSearch({ ...search, tag: [...new Set([...filter.tags, tag])] });
+  const addPriority = (priority: TaskPriority) =>
+    setSearch({ ...search, priority: [...new Set([...filter.priorities, priority])] });
+  const selecting = selected.size > 0;
+  const selectedRows = view?.rows.filter((row) => selected.has(row.id)) ?? [];
+
+  // SP-24: Escape clears the selection, unless an open menu, dialog or sheet took the key first
+  // (Radix marks the Escape it handles with preventDefault).
+  useEffect(() => {
+    if (!selecting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSelected(new Set());
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selecting]);
 
   const setSearch = (next: TrackerSearch, replace = true) =>
     void navigate({
@@ -82,11 +106,11 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       replace,
     });
   const openTask = (task: string | undefined) => setSearch({ ...search, task }, false);
-  const clearFilters = () => setSearch({ task: search.task });
-  const filtered = q !== "" || chip !== "open" || selectedTags.length > 0;
+  const clearFilters = () => setSearch(clearTrackerFilters(search, { resetStatus: true }));
+  const filtered = isFiltered(search);
 
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-3">
+    <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 px-4 py-3">
       <h1 className="sr-only">Seeds</h1>
       <div className="flex items-center gap-2">
         <SearchField
@@ -104,57 +128,34 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       </div>
       {view === undefined ? null : (
         <>
+          {selecting ? (
+            <SelectionBar
+              projectId={projectId}
+              rows={selectedRows}
+              visibleCount={view.rows.length}
+              allTags={view.allTags}
+              onSelectAll={() => setSelected(new Set(view.rows.map((row) => row.id)))}
+              onClear={() => setSelected(new Set())}
+              onDone={(doneIds) =>
+                setSelected((current) => {
+                  const next = new Set(current);
+                  for (const id of doneIds) next.delete(id);
+                  return next;
+                })
+              }
+            />
+          ) : (
+            <TrackerToolbar
+              search={search}
+              filter={filter}
+              counts={view.counts}
+              facets={view.facets}
+              onSearch={setSearch}
+            />
+          )}
           {view.summary === "" ? null : (
             <p className="text-sm text-muted-foreground tabular-nums">{view.summary}</p>
           )}
-          {/* One row that scrolls sideways on a phone rather than wrapping into a wall of chips. */}
-          <div className="-mx-4 flex flex-col gap-2 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none]">
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              spacing={1}
-              aria-label="State"
-              value={chip}
-              onValueChange={(value) => {
-                const next = TRACKER_CHIPS.find((c) => c === value);
-                if (next !== undefined)
-                  setSearch({ ...search, state: next === "open" ? undefined : next });
-              }}
-            >
-              {TRACKER_CHIPS.map((c) => (
-                <ToggleGroupItem key={c} value={c} className="tabular-nums">
-                  {CHIP_LABEL[c]}
-                  <span className="text-muted-foreground">{view.counts[c]}</span>
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {view.tags.length === 0 ? null : (
-              <ToggleGroup
-                type="multiple"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label="Tags"
-                value={[...selectedTags]}
-                onValueChange={(tag) => setSearch({ ...search, tag })}
-              >
-                {view.tags.map(({ tag, count }) => (
-                  <ToggleGroupItem
-                    key={tag}
-                    value={tag}
-                    aria-label={`#${tag}, ${count}`}
-                    className="tabular-nums"
-                  >
-                    #{tag}
-                    <span aria-hidden className="text-muted-foreground">
-                      · {count}
-                    </span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-          </div>
         </>
       )}
       {tasks.error !== null && all === undefined ? (
@@ -175,41 +176,36 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
         </Alert>
       ) : view === undefined ? (
         <TrackerSkeleton />
-      ) : view.groups.length === 0 ? (
+      ) : view.rows.length === 0 ? (
         all !== undefined && all.length > 0 && filtered ? (
           <NoTasksMatch onClear={clearFilters} />
         ) : (
           <NoTasksYet projectId={projectId} onCreated={openTask} />
         )
       ) : (
-        <div className="flex flex-col gap-4">
-          {view.groups.map((group) => (
-            <section
-              key={group.kind}
-              aria-labelledby={`tracker-group-${group.kind}`}
-              className="flex flex-col gap-2"
-            >
-              <GroupHeader
-                id={`tracker-group-${group.kind}`}
-                label={group.label}
-                count={group.rows.length}
-              />
-              <ul
-                aria-label={group.label}
-                className="flex flex-col gap-px overflow-hidden rounded-xl border bg-background p-1.5"
-              >
-                {group.rows.map((row) => (
-                  <TrackerTaskRow
-                    key={row.id}
-                    projectId={projectId}
-                    row={row}
-                    onOpen={() => openTask(row.id)}
-                  />
-                ))}
-              </ul>
-            </section>
+        <ul
+          aria-label="Seeds"
+          className="flex flex-col divide-y overflow-hidden rounded-xl border bg-background"
+        >
+          {view.rows.map((row) => (
+            <SeedCard
+              key={row.id}
+              projectId={projectId}
+              row={row}
+              rowsById={view.rowsById}
+              threadsById={threadsById}
+              allTags={view.allTags}
+              now={now}
+              selected={selected.has(row.id)}
+              selecting={selecting}
+              onSelect={(on) => toggleSelected(row.id, on)}
+              onOpen={() => openTask(row.id)}
+              onOpenTask={openTask}
+              onTag={addTag}
+              onPriority={addPriority}
+            />
           ))}
-        </div>
+        </ul>
       )}
       <TaskSheet
         projectId={projectId}
@@ -227,12 +223,12 @@ function TrackerSkeleton() {
     <ul
       aria-label="Loading tasks"
       aria-busy
-      className="flex flex-col gap-px rounded-xl border p-1.5"
+      className="flex flex-col divide-y overflow-hidden rounded-xl border"
     >
       {Array.from({ length: 6 }, (_, i) => (
-        <li key={i} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-          <Skeleton className="size-4 rounded-full" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <li key={i} className="flex items-start gap-2.5 px-3 py-1.5">
+          <Skeleton className="mt-px size-4 rounded-sm" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 py-px">
             <Skeleton className="h-4 w-56 max-w-[70%]" />
             <Skeleton className="h-3 w-32 max-w-[40%]" />
           </div>

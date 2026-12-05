@@ -37,19 +37,34 @@ export function StartTaskButton({ task }: { task: TaskRow }) {
           Start
         </Button>
       ) : null}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Start a chat</DialogTitle>
-            <DialogDescription className="sr-only">
-              Start a chat that takes this task. The task's title and description are its brief.
-            </DialogDescription>
-          </DialogHeader>
-          {/* Mounted only while open, so a closed dialog forgets the draft and the last error. */}
-          {open ? <StartTaskForm task={task} onDone={() => setOpen(false)} /> : null}
-        </DialogContent>
-      </Dialog>
+      <StartTaskDialog task={task} open={open} onOpenChange={setOpen} />
     </>
+  );
+}
+
+/** The Start dialog, opened by the sheet's Start button or a card's ⋯ menu (SP-20). */
+export function StartTaskDialog({
+  task,
+  open,
+  onOpenChange,
+}: {
+  task: TaskRow;
+  open: boolean;
+  onOpenChange(open: boolean): void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Start a chat</DialogTitle>
+          <DialogDescription className="sr-only">
+            Start a chat that takes this task. The task's title and description are its brief.
+          </DialogDescription>
+        </DialogHeader>
+        {/* Mounted only while open, so a closed dialog forgets the draft and the last error. */}
+        {open ? <StartTaskForm task={task} onDone={() => onOpenChange(false)} /> : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 

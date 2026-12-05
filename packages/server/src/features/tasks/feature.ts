@@ -171,9 +171,9 @@ export function createTasksFeature({
         zValidator("json", apiRoutes.createTask.body, invalid),
         async (c) => {
           const { id } = c.req.valid("param");
-          const { requestId, text } = c.req.valid("json");
+          const { requestId, text, priority } = c.req.valid("json");
           await projects.service().ready();
-          const result = await tasks.createFromText({ requestId, projectId: id, text });
+          const result = await tasks.createFromText({ requestId, projectId: id, text, priority });
           if (result.kind === "error") return failureResponse(result);
           return Response.json({ task: result.task } satisfies TaskResponse, { status: 201 });
         },

@@ -6,6 +6,7 @@ import {
   type TaskFiledBy,
   type TaskKind,
   type TaskClosed,
+  type TaskPriority,
   type TaskRow,
 } from "@pi-canopy/shared/tasks/task";
 import { findBlockerCycle, slugifyTaskTitle, toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
@@ -220,6 +221,7 @@ export function createTasksMock({
     text: string;
     kind: TaskKind;
     filedBy: TaskFiledBy;
+    priority?: TaskPriority | undefined;
   }): TaskRow {
     const slugs = new Set(
       state.tasks.filter((t) => t.projectId === input.projectId).map((t) => t.slug),
@@ -234,6 +236,7 @@ export function createTasksMock({
       body: input.text,
       kind: input.kind,
       tags: [],
+      ...(input.priority === undefined ? {} : { priority: input.priority }),
       blockedBy: [],
       takenBy: null,
       threads: [],
@@ -270,6 +273,7 @@ export function createTasksMock({
             text: body.text,
             kind: "question",
             filedBy: { kind: "user" },
+            priority: body.priority,
           }),
         })),
       { status: 201 },
@@ -279,14 +283,18 @@ export function createTasksMock({
     mockRoute("patchTask", ({ params, body }) =>
       writes.patch(body.requestId, () =>
         withTask(params.id, (task) => {
-          const { title, body: text, kind, tags } = body.edit;
+          const { title, body: text, kind, tags, priority } = body.edit;
+          // SP-26: null clears the field, so drop it before the merge.
+          const { priority: _old, ...unset } = task;
+          const base = priority === null ? unset : task;
           return {
             task: rowOf(
-              update(task, {
+              update(base, {
                 ...(title === undefined ? {} : { title }),
                 ...(text === undefined ? {} : { body: text }),
                 ...(kind === undefined ? {} : { kind }),
                 ...(tags === undefined ? {} : { tags }),
+                ...(priority === undefined || priority === null ? {} : { priority }),
               }),
             ),
           };

@@ -229,4 +229,29 @@ describe("task tools", () => {
     const row = TaskResponseSchema.parse((await callApi(booted, "GET", `/tasks/${b!.id}`)).json);
     expect(row.task).toMatchObject({ body: "Clearer body", tags: ["ui"] });
   });
+
+  it("file_task stores a priority and update_task changes it alone (SP-28)", async () => {
+    const { booted, projectId, rootId } = await boot();
+    provider.enqueue(
+      callTools(
+        toolCall(FILE_TASK_TOOL_NAME, {
+          title: "Checkout crashes on submit",
+          body: "Every submit throws.",
+          kind: "bug",
+          priority: "urgent",
+          take: true,
+        }),
+      ),
+      callTools(toolCall(UPDATE_TASK_TOOL_NAME, { priority: "medium" })),
+      answer("filed"),
+    );
+    await send(booted, rootId, "file and retriage");
+    const [filed] = await toolResults(booted, rootId, FILE_TASK_TOOL_NAME);
+    const result = FileTaskResultSchema.parse(filed!.details);
+    expect(result.outcome).toBe("filed");
+    const [updated] = await toolResults(booted, rootId, UPDATE_TASK_TOOL_NAME);
+    expect(updated?.isError).toBe(false);
+    const [task] = await listTasks(booted, projectId);
+    expect(task).toMatchObject({ priority: "medium", body: "Every submit throws." });
+  });
 });

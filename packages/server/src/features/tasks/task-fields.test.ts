@@ -61,11 +61,12 @@ async function serviceWith(generate: GenerateTaskFields) {
       return run;
     },
   });
-  const create = async (text: string, kind?: "feature") => {
+  const create = async (text: string, kind?: "feature", priority?: "high") => {
     const result = await service!.createFromText({
       requestId: nextRequestId(),
       projectId: project.id,
       text,
+      priority,
       ...(kind === undefined ? {} : { kind }),
     });
     if (result.kind !== "ok") throw new Error(result.message);
@@ -112,6 +113,15 @@ describe("model fields for a task from text (FR-R10)", () => {
       // The slug stays: agents may already reference it.
       slug: task.slug,
     });
+  });
+
+  it("keeps the priority the user chose: the model call never sets or clears it", async () => {
+    const { create, settled, store } = await serviceWith(() => Promise.resolve(REPLY));
+    const withPriority = await create("cards overlap", undefined, "high");
+    const without = await create("other placeholder");
+    await settled();
+    expect(store.get(withPriority.id)).toMatchObject({ kind: "bug", priority: "high" });
+    expect(store.get(without.id)).not.toHaveProperty("priority");
   });
 
   it("keeps a kind the caller chose: Improve's feature task stays a feature (FR-I2)", async () => {
