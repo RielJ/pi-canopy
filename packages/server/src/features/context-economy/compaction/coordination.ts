@@ -114,13 +114,14 @@ export function exchanges(entries: readonly CoordinationEntry[], before: number)
     string,
     { entryId: number; message: Extract<Message, { role: "toolResult" }> }
   >();
-  const replies = new Map<string, { entryId: number; answer: string }>();
+  /** Answers to incoming asks, oldest first; a `reply` call carries its id so its result can be checked. */
+  const answers: { entryId: number; askId: string; answer: string; callId?: string }[] = [];
   const userMessages: { entryId: number; text: string }[] = [];
   for (const entry of sorted) {
     if (entry.kind === QUESTION_ANSWERED_ENTRY_KIND) {
       const data = QuestionAnsweredEntryDataSchema.safeParse(entry.data);
       if (data.success)
-        replies.set(data.data.askId, { entryId: entry.id, answer: data.data.answer });
+        answers.push({ entryId: entry.id, askId: data.data.askId, answer: data.data.answer });
     }
     for (const message of entry.model ?? []) {
       if (message.role === "toolResult")
@@ -134,9 +135,24 @@ export function exchanges(entries: readonly CoordinationEntry[], before: number)
         if (part.type !== "toolCall" || part.name !== REPLY_TOOL_NAME) continue;
         const args = ReplyArgs.safeParse(part.arguments);
         if (args.success)
-          replies.set(args.data.askId, { entryId: entry.id, answer: args.data.answer });
+          answers.push({
+            entryId: entry.id,
+            askId: args.data.askId,
+            answer: args.data.answer,
+            callId: part.id,
+          });
       }
     }
+  }
+  // A reply answers only once its result is in and is not an error: a refused or
+  // still-running reply leaves the ask open.
+  const replies = new Map<string, { entryId: number; answer: string }>();
+  for (const { callId, ...answer } of answers) {
+    if (callId !== undefined) {
+      const result = results.get(callId);
+      if (result === undefined || result.message.isError) continue;
+    }
+    replies.set(answer.askId, { entryId: answer.entryId, answer: answer.answer });
   }
   const userAfter = (entryId: number) => userMessages.find((message) => message.entryId > entryId);
   const out: Exchange[] = [];

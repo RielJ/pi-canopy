@@ -33,7 +33,11 @@ class Coordination {
   }
 
   /** A tool call; with `result`, its result entry too. Returns the call's entry id. */
-  call(name: string, args: JsonObject, result?: { text: string; details?: JsonValue }): number {
+  call(
+    name: string,
+    args: JsonObject,
+    result?: { text: string; details?: JsonValue; isError?: boolean },
+  ): number {
     const call: ToolCall = { type: "toolCall", id: `c${++this.#calls}`, name, arguments: args };
     const id = this.add("pi.assistant", [assistantMessage({ calls: [call] })]);
     if (result !== undefined) {
@@ -44,7 +48,7 @@ class Coordination {
           toolName: name,
           content: [{ type: "text", text: result.text }],
           details: result.details,
-          isError: false,
+          isError: result.isError ?? false,
           timestamp: 0,
         },
       ]);
@@ -136,6 +140,27 @@ describe("coordinationBlock", () => {
     expect(block).toContain(`#${asked} "Docs"`);
     expect(block).toContain("You replied");
     expect(block).not.toContain("Asked after the cut");
+  });
+
+  it("leaves an ask open while its reply is refused or still running", () => {
+    const c = new Coordination();
+    c.question("t-docs:a1", "Docs", "Which token names?");
+    c.call(
+      "reply",
+      { askId: "t-docs:a1", answer: "Refused answer" },
+      { text: "No open question with askId t-docs:a1.", isError: true },
+    );
+    c.question("t-docs:a2", "Docs", "Which font?");
+    c.call("reply", { askId: "t-docs:a2", answer: "In-flight answer" });
+    const block = coordinationBlock({ entries: c.entries, before: 100 });
+    expect(block).not.toContain("Refused answer");
+    expect(block).not.toContain("In-flight answer");
+    expect(block.match(/Pending: no answer yet\./g)).toHaveLength(2);
+
+    const retry = c.call("reply", { askId: "t-docs:a1", answer: "Use --canopy-*." }, { text: "ok" });
+    expect(coordinationBlock({ entries: c.entries, before: 100 })).toContain(
+      `You replied (#${retry}): Use --canopy-*.`,
+    );
   });
 
   it("is empty with nothing to keep", () => {
