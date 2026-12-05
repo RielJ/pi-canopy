@@ -21,6 +21,7 @@ import { createExtensionsFeature } from "@/features/extensions/feature";
 import { detectedEnabledExtensions } from "@/features/feature-roots/launch/feature-launch";
 import { createFeatureMergeFeature } from "@/features/feature-roots/merge/feature";
 import { createTreeMetricsFeature } from "@/features/tree-metrics/feature";
+import { createLivePreviewsFeature } from "@/features/previews/live-feature";
 import type { FeatureMerge } from "@/features/feature-roots/merge/feature-merge";
 import { createFilesFeature } from "@/features/files/feature";
 import { createCatalogsFeature } from "@/features/installs/catalogs/feature";
@@ -378,6 +379,21 @@ export function composeFeatures({
     ),
     // Close reads run state through the runtime source the runs feature installs.
     requiring(createTreeCloseFeature({ threads }), [runs.name]),
+    // Previews (`.pi/plans/preview-spec.md`): a project's dev command for a thread, behind a
+    // session-checking proxy. Where it runs comes from the runs feature, read per start.
+    requiring(
+      createLivePreviewsFeature({
+        entriesOf: async (threadId) => {
+          if (threads.projection().thread(threadId) === undefined) return undefined;
+          const projectId = projectOf(threadId);
+          if (projectId === undefined) return { entries: [], available: false };
+          const settings = await projects.service().projectSettings(projectId);
+          return { entries: settings?.previews ?? [], available: true };
+        },
+        targetOf: (threadId) => runs.previewTarget(threadId),
+      }),
+      [runs.name, projects.name],
+    ),
     next,
     createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
     createFilesFeature({ threads }),

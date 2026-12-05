@@ -13,7 +13,7 @@ import { createScriptedProvider } from "@/lib/durable/testing/scripted-provider"
 import { bootRunsServer, callApi, type RunsServer } from "@/features/runs/testing/runs-server";
 import { removeDir, tempDir } from "@/features/runs/tools/testing/temp-repo";
 import { createPreviewsFeature, type PreviewEntriesOf } from "./feature";
-import { createPreviewManager, type PreviewGateway } from "./preview-manager";
+import { createPreviewManager, type PreviewGateway, type PreviewSources } from "./preview-manager";
 
 const node = JSON.stringify(process.execPath);
 let dir: string;
@@ -53,10 +53,11 @@ const entriesOf: PreviewEntriesOf = async (threadId) => {
   };
 };
 
-async function boot(): Promise<RunsServer> {
-  const sources = {
-    prepare: async () => ({ cwd: dir, source: { kind: "worktree" as const, path: dir } }),
-  };
+async function boot(
+  sources: PreviewSources = {
+    prepare: async () => ({ cwd: dir, source: { kind: "worktree", path: dir } }),
+  },
+): Promise<RunsServer> {
   const booted = await bootRunsServer({
     dir,
     provider: createScriptedProvider().provider,
@@ -144,6 +145,23 @@ describe("preview routes", () => {
     expect((await callApi(booted, "GET", "/previews/nope/log")).status).toBe(404);
     expect((await callApi(booted, "POST", "/previews/nope/stop", { requestId: "r3" })).status).toBe(
       404,
+    );
+  });
+
+  it("counts how far a commit preview is behind when it lists", async () => {
+    const booted = await boot({
+      prepare: async () => ({ cwd: dir, source: { kind: "commit", commit: "c1", behind: 0 } }),
+      behind: async ({ threadId, commit }) => (threadId === "t1" && commit === "c1" ? 3 : -1),
+    });
+    await callApi(booted, "POST", "/threads/t1/previews", { requestId: "r1", name: "dev" });
+    await vi.waitFor(
+      async () => {
+        const listed = ThreadPreviewsResponseSchema.parse(
+          (await callApi(booted, "GET", "/threads/t1/previews")).json,
+        );
+        expect(listed.previews[0]?.source).toEqual({ kind: "commit", commit: "c1", behind: 3 });
+      },
+      { timeout: 10_000 },
     );
   });
 

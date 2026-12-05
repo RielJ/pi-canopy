@@ -73,9 +73,18 @@ export function createPreviewsFeature({
           const id = c.req.valid("param").id;
           const found = await entriesOf(id);
           if (found === undefined) return noThread();
+          // A commit preview's `behind` is counted now: the thread's target moves while it runs.
+          const previews = await Promise.all(
+            manager.list(id).map(async (view) => {
+              const source = view.source;
+              if (source?.kind !== "commit" || sources.behind === undefined) return view;
+              const behind = await sources.behind({ threadId: id, commit: source.commit });
+              return { ...view, source: { ...source, behind } };
+            }),
+          );
           return c.json({
             entries: [...found.entries],
-            previews: manager.list(id),
+            previews,
             available: found.available,
           } satisfies ThreadPreviewsResponse);
         },

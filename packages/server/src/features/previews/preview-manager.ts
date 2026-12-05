@@ -40,6 +40,8 @@ export type PreviewSources = {
     signal: AbortSignal;
     log: (line: string) => void;
   }): Promise<PreparedSource>;
+  /** Commits the thread's target gained past `commit`, for the Refresh hint; 0 when unknown. */
+  behind?(input: { threadId: string; commit: string }): Promise<number>;
 };
 
 /** One opened proxy port. */

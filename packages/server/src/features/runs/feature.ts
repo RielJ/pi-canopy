@@ -161,6 +161,7 @@ import { allowlistAccess } from "./thread-access";
 import { type RunAllowlist, withSavedCommands } from "./tools/argv-policy";
 import type { RunCommand } from "@pi-canopy/shared/projects/settings";
 import { CANOPY_EXTENSION } from "./agent-for";
+import { liveWorktreeOf, type PreviewTarget } from "./preview-target";
 
 /** C5b: the only extension a Done node's reply fork selects. */
 const REPLY_EXTENSION = "canopy-reply";
@@ -304,6 +305,8 @@ export type RunsFeature = ServerFeature & {
   stop(threadId: string): Promise<SendResult>;
   /** What thread `threadId`'s agent may run (side panel): its shell or its `run` allowlist. */
   threadAccess(threadId: string): Promise<ThreadAccess>;
+  /** Where thread `threadId`'s preview runs (`./preview-target`); undefined without a repo. */
+  previewTarget(threadId: string): Promise<PreviewTarget | undefined>;
 };
 
 const NO_ACCESS: ThreadAccess = { kind: "none" };
@@ -529,6 +532,24 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
     return allowlistAccess({ repo: repo.commands, saved });
   }
 
+  async function previewTarget(threadId: string): Promise<PreviewTarget | undefined> {
+    const projection = await projectionReady;
+    await projection.ready();
+    const thread = projection.thread(threadId);
+    if (thread === undefined || thread.doc.deletedAt !== undefined) return undefined;
+    const live = await liveWorktreeOf(thread.doc);
+    if (live !== undefined) return { kind: "worktree", path: live };
+    const target = await resolveTarget({ conversationId: thread.conversationId });
+    if (target === undefined) return undefined;
+    return {
+      kind: "commit",
+      repoPath: target.repoPath,
+      rootId: target.rootId,
+      threadId: target.threadId,
+      commit: target.commit,
+    };
+  }
+
   async function resolveOutside({
     conversationId,
   }: {
@@ -556,6 +577,7 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
       return stopWith(threadId);
     },
     threadAccess,
+    previewTarget,
     activity() {
       if (tracker === undefined || builds === undefined)
         throw new Error("runs: activity before routes");
