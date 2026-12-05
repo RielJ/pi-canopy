@@ -1,5 +1,5 @@
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
-import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, type Edge, type EdgeProps } from "@xyflow/react";
 import { useGraphState } from "@/features/sync/sync-provider";
 import { statusTone } from "@/features/threads/status-chip";
 import { useStore } from "zustand";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { edgeMatchesFilter } from "../filter/filter";
 import { useEdgeEmphasis, useGraphContext } from "./graph-context";
 
-/** A parent edge. It carries no data: its look comes from its two cards' threads. */
+/** A parent edge. It carries no data: its look comes from its child card's thread. */
 export type ThreadFlowEdge = Edge<Record<string, never>, "thread">;
 
 /** Minimap colour by status (spec §6.7): four groups only, failed counts as other. */
@@ -20,91 +20,94 @@ export function edgeTone(status: ThreadStatus | undefined): EdgeTone {
 }
 
 /**
- * An edge's colour by its child's status (thread-structure FR-G9): the accent when the child
- * needs you, the Building colour while it builds, the running colour while it otherwise works,
- * and the default edge colour otherwise.
+ * The state an edge's signal dot shows, from its child's status (thread-structure FR-G9).
+ * `pending` is a thread that has not started (a hollow dot); `dropped` shows no dot.
  */
-export type StrokeTone = "attention" | "building" | "running" | "neutral";
+export type SignalTone =
+  | "building"
+  | "running"
+  | "attention"
+  | "failed"
+  | "done"
+  | "pending"
+  | "dropped";
 
-export function strokeTone(status: ThreadStatus | undefined): StrokeTone {
-  if (status?.kind === "building") return "building";
-  const tone = edgeTone(status);
-  return tone === "attention" || tone === "running" ? tone : "neutral";
+const SIGNAL = {
+  building: "building",
+  discussing: "running",
+  splitting: "running",
+  completing: "running",
+  checking: "running",
+  needs_you: "attention",
+  failed: "failed",
+  done: "done",
+  merged: "done",
+  dropped: "dropped",
+  archived: "dropped",
+  queued: "pending",
+  checks_queued: "pending",
+  waiting: "pending",
+  waiting_on_node: "pending",
+  waiting_on_parent: "pending",
+  waiting_on_sibling: "pending",
+  behind_dep: "pending",
+  ready: "pending",
+  idle: "pending",
+} as const satisfies Record<ThreadStatus["kind"], SignalTone>;
+
+function signalTone(status: ThreadStatus | undefined): SignalTone {
+  return status === undefined ? "pending" : SIGNAL[status.kind];
 }
 
-const STROKE: Record<StrokeTone, string> = {
-  // The same primary colour as the Needs-you card outline it leads into.
-  attention: "var(--primary)",
+/** The signal dot's fill. The same colours as the card outlines (FR-G9a). */
+const DOT: Record<Exclude<SignalTone, "pending" | "dropped">, string> = {
   building: "var(--status-building)",
   running: "var(--status-running)",
-  neutral: "var(--graph-edge)",
+  attention: "var(--primary)",
+  failed: "var(--status-failed)",
+  done: "var(--status-done)",
 };
 
-/** Arrowhead size at a sub-head edge's parent end, in flow units. */
-const ARROW = { half: 4, length: 7 };
+/** How far above the child card the line stops and the dot sits, in flow units. */
+const DOT_GAP = 7;
 
-/** A solid edge's width at the parent and at the child, in flow units: thick to thin, like a branch. */
-const TAPER = { normal: { from: 4.5, to: 1 }, lit: { from: 6, to: 1.6 } };
-
-/** Points along the taper's centre line. Enough for a smooth outline at any zoom the graph allows. */
-const TAPER_STEPS = 24;
-
-const CUBIC =
-  /^M\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*C\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s+(-?[\d.]+)[\s,]+(-?[\d.]+)\s+(-?[\d.]+)[\s,]+(-?[\d.]+)\s*$/;
+/** Radius of the bar's two corners, in flow units. */
+const CORNER = 10;
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * The filled outline of a cubic bezier `path` (`M x,y C x,y x,y x,y`, as `getBezierPath` returns)
- * that is `from` wide at its start and `to` wide at its end. Points go down the left side and back
- * up the right. A path of any other shape draws nothing.
+ * An org-chart path (FR-G3): a trunk down from the parent's bottom centre to the bar halfway
+ * between the rows, along the bar, then a drop to the child. Every child of one parent sits in
+ * the next row, so siblings share the trunk and the bar and a wide fan reads as one row.
  */
-export function taperOutline(path: string, width: { from: number; to: number }): string {
-  const m = CUBIC.exec(path);
-  if (m === null) return "";
-  const [x0, y0, x1, y1, x2, y2, x3, y3] = m.slice(1).map(Number) as [
-    number,
-    number,
-    number,
+export function busPath(
+  source: { x: number; y: number },
+  target: { x: number; y: number },
+  bus: number,
+): string {
+  const [sx, sy, tx, ty, by] = [source.x, source.y, target.x, target.y, bus].map(round) as [
     number,
     number,
     number,
     number,
     number,
   ];
-  const left: string[] = [];
-  const right: string[] = [];
-  for (let i = 0; i <= TAPER_STEPS; i++) {
-    const t = i / TAPER_STEPS;
-    const u = 1 - t;
-    const x = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
-    const y = u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3;
-    const dx = 3 * u * u * (x1 - x0) + 6 * u * t * (x2 - x1) + 3 * t * t * (x3 - x2);
-    const dy = 3 * u * u * (y1 - y0) + 6 * u * t * (y2 - y1) + 3 * t * t * (y3 - y2);
-    const length = Math.hypot(dx, dy) || 1;
-    const half = (width.from + (width.to - width.from) * t) / 2;
-    const nx = (-dy / length) * half;
-    const ny = (dx / length) * half;
-    left.push(`${round(x + nx)},${round(y + ny)}`);
-    right.push(`${round(x - nx)},${round(y - ny)}`);
-  }
-  const [first, ...rest] = [...left, ...right.reverse()];
-  return `M${first} ${rest.map((point) => `L${point}`).join(" ")} Z`;
-}
-
-/** A solid edge's filled branch, or "" for a dashed one: a dash pattern can't follow a taper. */
-function branchOutline(edge: { path: string; subHead: boolean; tone: StrokeTone; lit: boolean }) {
-  if (edge.subHead || edge.tone === "building") return "";
-  return taperOutline(edge.path, edge.lit ? TAPER.lit : TAPER.normal);
+  const dx = tx - sx;
+  if (Math.abs(dx) < 0.5) return `M${sx},${sy} V${ty}`;
+  const side = Math.sign(dx);
+  const r = round(Math.min(CORNER, Math.abs(dx) / 2, by - sy, ty - by));
+  return (
+    `M${sx},${sy} V${round(by - r)} Q${sx},${by} ${round(sx + side * r)},${by} ` +
+    `H${round(tx - side * r)} Q${tx},${by} ${tx},${round(by + r)} V${ty}`
+  );
 }
 
 /**
- * A parent edge: a curve from the parent card's bottom centre to the child card's top centre
- * (FR-G3). An edge from a Discuss parent to a Discuss child (a
- * sub-head) is dashed, with an arrowhead at the parent and a slow flow toward it (FR-G8). An edge
- * into a Building child carries a dash that runs from parent to child (FR-G9). Every other edge
- * is a solid branch that tapers from the parent down to the child. On hover the lineage's edges get brighter and thicker and a flow runs
- * along them (FR-G7); no edge dims for a hover.
+ * A parent edge (FR-G3, FR-G7 to FR-G9): one grey org-chart line for every edge, whatever the
+ * state. The child's state sits in one dot where the line meets the child, so the cards stay the
+ * loudest thing. On hover the lineage's lines get brighter and thicker, draw above their
+ * siblings, and a flow runs along them; no edge dims for a hover.
  */
 export function ThreadEdge({
   id,
@@ -112,65 +115,66 @@ export function ThreadEdge({
   source,
   sourceX,
   sourceY,
-  sourcePosition,
   targetX,
   targetY,
-  targetPosition,
 }: EdgeProps<ThreadFlowEdge>) {
   const { graph, view } = useGraphContext();
-  const tone = useGraphState(graph, (s) => strokeTone(s.nodes.get(target)?.status));
-  const subHead = useGraphState(
-    graph,
-    (s) => s.nodes.get(source)?.mode === "discuss" && s.nodes.get(target)?.mode === "discuss",
-  );
+  const tone = useGraphState(graph, (s) => signalTone(s.nodes.get(target)?.status));
   const filter = useStore(view, (s) => s.filter);
   const matched = useGraphState(graph, (s) =>
     edgeMatchesFilter(s.nodes, { source, target }, filter),
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
-  const [path] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-  });
-  const start = { x: sourceX, y: sourceY };
+  const end = { x: targetX, y: targetY - DOT_GAP };
+  const path = busPath({ x: sourceX, y: sourceY }, end, sourceY + (targetY - sourceY) / 2);
   const lit = emphasis === "lit";
-  const stroke = lit ? `color-mix(in oklab, ${STROKE[tone]} 70%, var(--foreground))` : STROKE[tone];
-  const outline = branchOutline({ path, subHead, tone, lit });
+  const dim = emphasis === "dim";
   return (
     <>
-      {outline === "" ? null : (
-        <path
-          d={outline}
-          className={cn("thread-edge-taper", emphasis === "dim" && "thread-edge-dim")}
-          style={{ fill: stroke }}
-        />
-      )}
       <BaseEdge
         id={id}
         path={path}
         className={cn(
           "thread-edge",
-          subHead && "thread-edge-subhead",
-          tone === "building" && "thread-edge-building",
           lit && "thread-edge-lit",
-          emphasis === "dim" && "thread-edge-dim",
+          dim && "thread-edge-dim",
+          tone === "dropped" && "thread-edge-dropped",
         )}
         data-tone={tone}
-        // Under a taper the stroke only keeps the hit area and the hover width; the fill draws it.
-        style={{ stroke: outline === "" ? stroke : "transparent", strokeWidth: lit ? 2.5 : 1.5 }}
       />
-      {lit ? <path d={path} className="thread-edge-flow" style={{ stroke }} /> : null}
-      {subHead ? (
-        <path
-          className={cn("thread-edge-arrow", emphasis === "dim" && "thread-edge-dim")}
-          d={`M ${start.x} ${start.y} L ${start.x - ARROW.half} ${start.y + ARROW.length} L ${start.x + ARROW.half} ${start.y + ARROW.length} Z`}
-          style={{ fill: stroke }}
+      {lit ? <path d={path} className="thread-edge-flow" /> : null}
+      <SignalDot tone={tone} x={end.x} y={end.y} dim={dim} />
+    </>
+  );
+}
+
+function SignalDot({ tone, x, y, dim }: { tone: SignalTone; x: number; y: number; dim: boolean }) {
+  if (tone === "dropped") return null;
+  const className = cn("thread-edge-dot", dim && "thread-edge-dim");
+  if (tone === "pending") {
+    return <circle className={className} data-tone={tone} cx={x} cy={y} r={3.25} />;
+  }
+  return (
+    <>
+      {tone === "attention" ? (
+        <circle
+          className={cn("thread-edge-ring", dim && "thread-edge-dim")}
+          cx={x}
+          cy={y}
+          r={6.5}
         />
       ) : null}
+      <circle
+        className={cn(
+          className,
+          (tone === "building" || tone === "running") && "thread-edge-pulse",
+        )}
+        data-tone={tone}
+        cx={x}
+        cy={y}
+        r={3.5}
+        style={{ fill: DOT[tone] }}
+      />
     </>
   );
 }

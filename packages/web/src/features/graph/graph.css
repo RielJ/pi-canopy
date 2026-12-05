@@ -1,8 +1,12 @@
 /* Graph canvas (spec §6.7). Scoped to `.thread-graph` so React Flow elsewhere is untouched. */
 
 .thread-graph {
-  /* FR-G9's default edge colour: quiet, but visible against the dot grid. */
-  --graph-edge: color-mix(in oklab, var(--foreground) 32%, transparent);
+  /* Edge colours are opaque: siblings share a trunk and a bar, and a see-through stroke would
+     turn lighter wherever two edges overlap. */
+  --graph-edge: color-mix(in oklab, var(--foreground) 32%, var(--background));
+  --graph-edge-lit: color-mix(in oklab, var(--foreground) 70%, var(--background));
+  --graph-edge-faint: color-mix(in oklab, var(--foreground) 13%, var(--background));
+  --graph-edge-dim: color-mix(in oklab, var(--foreground) 9%, var(--background));
   /* The pane is see-through so the dappled light below shows behind the dots. */
   --xy-background-color: transparent;
   /* A faint dot grid: the text colour at 12%. */
@@ -69,42 +73,73 @@
 
 .thread-graph .thread-edge {
   fill: none;
-  transition:
-    opacity 150ms ease,
-    stroke-width 150ms ease;
+  stroke: var(--graph-edge);
+  /* One width in every state: hovering lights the line and runs the dots, it never thickens it. */
+  stroke-width: 1.25;
+  transition: stroke 150ms ease;
 }
 
-/* FR-G8: a sub-head reports up. The dash flows slowly toward the parent. */
-.thread-graph .thread-edge-subhead {
-  stroke-dasharray: 6 5;
-  animation: thread-edge-report 2.4s linear infinite;
+/* FR-G7: the hovered lineage draws above its siblings, whose trunk and bar it shares. Each edge
+   is its own svg with an inline z-index. */
+.thread-graph .react-flow__edges > svg:has(.thread-edge-lit) {
+  z-index: 1 !important;
 }
 
-/* FR-G9: work flows into a Building child: a dash runs from the parent down to the child. */
-.thread-graph .thread-edge-building {
-  stroke-dasharray: 8 6;
-  animation: thread-edge-build 1.2s linear infinite;
+.thread-graph .thread-edge-lit {
+  stroke: var(--graph-edge-lit);
 }
 
-/* A solid edge is a filled branch, thick at the parent and thin at the child. */
-.thread-graph .thread-edge-taper {
+/* A dropped child's line stays, faint, and has no dot. */
+.thread-graph .thread-edge-dropped {
+  stroke: var(--graph-edge-faint);
+}
+
+/* A filter or focus mutes the line with a colour, not opacity, so overlaps stay even. */
+.thread-graph .thread-edge.thread-edge-dim {
+  stroke: var(--graph-edge-dim);
+}
+
+/* FR-G7: a flow runs down the hovered lineage. */
+.thread-graph .thread-edge-flow {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 1 11;
+  pointer-events: none;
+  animation: thread-edge-flow 900ms linear infinite;
+}
+
+/* FR-G9: the child's state as one dot where its line meets it. */
+.thread-graph .thread-edge-dot {
   pointer-events: none;
   transition: opacity 150ms ease;
 }
 
-/* FR-G7: a flow runs down the hovered lineage, drawn over its solid or dashed edge. */
-.thread-graph .thread-edge-flow {
-  fill: none;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  stroke-dasharray: 1 11;
-  pointer-events: none;
-  filter: brightness(1.4);
-  animation: thread-edge-flow 900ms linear infinite;
+/* Not started: a hollow dot. */
+.thread-graph .thread-edge-dot[data-tone="pending"] {
+  fill: var(--background);
+  stroke: color-mix(in oklab, var(--foreground) 55%, var(--background));
+  stroke-width: 1.25;
 }
 
-.thread-graph .thread-edge-dim {
+/* Needs you: a soft ring around the dot. */
+.thread-graph .thread-edge-ring {
+  fill: none;
+  stroke: color-mix(in oklab, var(--primary) 40%, transparent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+/* Work in progress: the dot pulses. */
+.thread-graph .thread-edge-pulse {
+  animation: thread-edge-pulse 1.2s ease-in-out infinite;
+}
+
+.thread-graph .thread-edge-dot.thread-edge-dim,
+.thread-graph .thread-edge-ring.thread-edge-dim {
   opacity: 0.2;
+  animation: none;
 }
 
 /* The tree-finished moment: the head folds in a touch and glows Done for about 300ms. */
@@ -127,15 +162,9 @@
   }
 }
 
-@keyframes thread-edge-report {
-  to {
-    stroke-dashoffset: 22;
-  }
-}
-
-@keyframes thread-edge-build {
-  to {
-    stroke-dashoffset: -28;
+@keyframes thread-edge-pulse {
+  50% {
+    opacity: 0.35;
   }
 }
 
@@ -145,15 +174,14 @@
   }
 }
 
-/* FR-G12: reduced motion stops every animation; the colour, dash and width stay. */
+/* FR-G12: reduced motion stops every animation; the colour, dot and width stay. */
 @media (prefers-reduced-motion: reduce) {
   .thread-graph .react-flow__node {
     transition: none;
   }
   .thread-graph .thread-edge,
-  .thread-graph .thread-edge-taper,
-  .thread-graph .thread-edge-subhead,
-  .thread-graph .thread-edge-building,
+  .thread-graph .thread-edge-dot,
+  .thread-graph .thread-edge-pulse,
   .thread-graph .thread-edge-flow,
   .thread-graph [data-finished="true"] {
     animation: none;

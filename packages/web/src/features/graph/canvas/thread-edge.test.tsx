@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createGraphSync } from "@/features/sync/graph-store";
 import { graphEdge, graphNode, graphPatch } from "@/mocks/graph-mock";
 import { createGraphViewStore, GraphContext, type GraphContextValue } from "./graph-context";
-import { taperOutline, ThreadEdge } from "./thread-edge";
+import { busPath, ThreadEdge } from "./thread-edge";
 
 /** Renders the edge head → child, with `child` built from `overrides`. */
 function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<GraphNode> } = {}) {
@@ -56,44 +56,61 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
 }
 
 describe("ThreadEdge", () => {
-  it("curves from the parent's bottom centre to the child's top centre, solid under a Build child (FR-G3)", () => {
-    const { container, edge } = renderEdge();
-    // One cubic bezier: it leaves the parent heading down and reaches the child heading down.
-    expect(edge()?.getAttribute("d")).toMatch(/^M130,96 C130,\d+(\.\d+)? 430,\d+(\.\d+)? 430,168$/);
-    expect(edge()).not.toHaveClass("thread-edge-subhead");
-    expect(container.querySelector(".thread-edge-arrow")).toBeNull();
+  it("runs down from the parent, along the bar halfway between rows, then down to the child (FR-G3)", () => {
+    const { edge } = renderEdge();
+    // Parent bottom centre (130,96), bar at y 132, line stops DOT_GAP above the child's top (168).
+    expect(edge()?.getAttribute("d")).toBe(
+      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V161",
+    );
   });
 
-  it("is dashed with an arrowhead at the parent for a Discuss sub-head (FR-G8)", () => {
-    const { container, edge } = renderEdge({ child: { mode: "discuss" } });
-    expect(edge()).toHaveClass("thread-edge-subhead");
-    // The arrow's tip is the edge's start: the parent's bottom centre.
-    expect(container.querySelector(".thread-edge-arrow")?.getAttribute("d")).toMatch(/^M 130 96 /);
+  it("is the same grey line for every child state; only the dot changes (FR-G9)", () => {
+    const strokes = (["building", "needs_you", "done", "ready"] as const).map((kind) => {
+      const status =
+        kind === "needs_you" ? ({ kind, cause: "ask_user" } as const) : ({ kind } as const);
+      const { edge } = renderEdge({ child: { status } });
+      return [edge()?.getAttribute("class"), edge()?.style.stroke, edge()?.style.strokeWidth];
+    });
+    expect(new Set(strokes.map((s) => JSON.stringify(s))).size).toBe(1);
   });
 
   it.each([
     [{ kind: "needs_you", cause: "ask_user" } as const, "attention"],
     [{ kind: "building" } as const, "building"],
     [{ kind: "discussing" } as const, "running"],
-    [{ kind: "done" } as const, "neutral"],
-    [{ kind: "ready" } as const, "neutral"],
-  ])("takes its colour from the child's status %j (FR-G9)", (status, tone) => {
-    const { edge } = renderEdge({ child: { status } });
-    expect(edge()).toHaveAttribute("data-tone", tone);
+    [{ kind: "failed", reason: "x" } as const, "failed"],
+    [{ kind: "done" } as const, "done"],
+    [{ kind: "ready" } as const, "pending"],
+    [{ kind: "waiting_on_sibling", on: [] } as const, "pending"],
+  ])("puts a dot for the child's status %j where the line meets it", (status, tone) => {
+    const { container } = renderEdge({ child: { status } });
+    const dot = container.querySelector<SVGCircleElement>("circle.thread-edge-dot");
+    expect(dot).toHaveAttribute("data-tone", tone);
+    expect([dot?.getAttribute("cx"), dot?.getAttribute("cy")]).toEqual(["430", "161"]);
   });
 
-  it("runs a dash from parent to child while the child builds", () => {
-    const { edge } = renderEdge({ child: { status: { kind: "building" } } });
-    expect(edge()).toHaveClass("thread-edge-building");
-    const { edge: idle } = renderEdge({ child: { status: { kind: "ready" } } });
-    expect(idle()).not.toHaveClass("thread-edge-building");
+  it("pulses the dot while the child works and rings it when the child needs you", () => {
+    const building = renderEdge({ child: { status: { kind: "building" } } }).container;
+    expect(building.querySelector(".thread-edge-dot")).toHaveClass("thread-edge-pulse");
+    const asks = renderEdge({
+      child: { status: { kind: "needs_you", cause: "ask_user" } },
+    }).container;
+    expect(asks.querySelector(".thread-edge-ring")).not.toBeNull();
+    expect(asks.querySelector(".thread-edge-dot")).not.toHaveClass("thread-edge-pulse");
   });
 
-  it("brightens, thickens and adds a flow for a lit lineage; a hover elsewhere dims nothing (FR-G7)", () => {
+  it("draws a faint line and no dot for a dropped child", () => {
+    const { container, edge } = renderEdge({ child: { status: { kind: "dropped" } } });
+    expect(edge()).toHaveClass("thread-edge-dropped");
+    expect(container.querySelector(".thread-edge-dot")).toBeNull();
+  });
+
+  it("brightens and adds a flow for a lit lineage without thickening it; a hover elsewhere dims nothing (FR-G7)", () => {
     const { container, edge, view } = renderEdge();
+    const width = edge()?.style.strokeWidth;
     act(() => view.setState({ lineage: new Set(["head", "c"]) }));
     expect(edge()).toHaveClass("thread-edge-lit");
-    expect(edge()?.style.strokeWidth).toBe("2.5");
+    expect(edge()?.style.strokeWidth).toBe(width);
     expect(container.querySelector(".thread-edge-flow")).not.toBeNull();
 
     act(() => view.setState({ lineage: new Set(["head", "other"]) }));
@@ -101,45 +118,23 @@ describe("ThreadEdge", () => {
     expect(edge()).not.toHaveClass("thread-edge-dim");
     expect(container.querySelector(".thread-edge-flow")).toBeNull();
   });
-
-  it("draws a solid edge as a branch that tapers from parent to child", () => {
-    const { container } = renderEdge();
-    const taper = container.querySelector<SVGPathElement>("path.thread-edge-taper");
-    expect(taper?.getAttribute("d")).toMatch(/^M[\d.,-]+( L[\d.,-]+)+ Z$/);
-    expect(taper?.style.fill).not.toBe("");
-  });
-
-  it.each([
-    ["a sub-head", { mode: "discuss" } as const],
-    ["a Building child", { status: { kind: "building" } } as const],
-  ])("keeps a dashed stroke, not a taper, for %s", (_, child) => {
-    const { container } = renderEdge({ child });
-    expect(container.querySelector(".thread-edge-taper")).toBeNull();
-  });
 });
 
-describe("taperOutline", () => {
-  /** The outline's points, in order: down the left side, then back up the right. */
-  function points(d: string) {
-    return [...d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({
-      x: Number(m[1]),
-      y: Number(m[2]),
-    }));
-  }
-  const gap = (a: { x: number; y: number }, b: { x: number; y: number }) =>
-    Math.hypot(a.x - b.x, a.y - b.y);
-
-  it("is `from` wide at the parent and `to` wide at the child", () => {
-    const p = points(taperOutline("M130,96 C130,132 430,132 430,168", { from: 5, to: 1 }));
-    const half = p.length / 2;
-    expect(gap(p[0]!, p.at(-1)!)).toBeCloseTo(5, 1);
-    expect(gap(p[half - 1]!, p[half]!)).toBeCloseTo(1, 1);
-    // Both ends sit on the curve's ends.
-    expect((p[0]!.x + p.at(-1)!.x) / 2).toBeCloseTo(130, 1);
-    expect((p[half - 1]!.y + p[half]!.y) / 2).toBeCloseTo(168, 1);
+describe("busPath", () => {
+  it("drops straight down to a child right under its parent", () => {
+    expect(busPath({ x: 100, y: 0 }, { x: 100, y: 80 }, 40)).toBe("M100,0 V80");
   });
 
-  it("draws nothing for a path that is not one cubic", () => {
-    expect(taperOutline("M0,0 L10,10", { from: 5, to: 1 })).toBe("");
+  it("turns left for a child to the left, with corners no wider than half the offset", () => {
+    expect(busPath({ x: 100, y: 0 }, { x: 94, y: 80 }, 40)).toBe(
+      "M100,0 V37 Q100,40 97,40 H97 Q94,40 94,43 V80",
+    );
+  });
+
+  it("puts every sibling on the same trunk and bar", () => {
+    const parent = { x: 300, y: 96 };
+    const [left, right] = [100, 500].map((x) => busPath(parent, { x, y: 161 }, 132));
+    expect(left?.startsWith("M300,96 V122 Q300,132 ")).toBe(true);
+    expect(right?.startsWith("M300,96 V122 Q300,132 ")).toBe(true);
   });
 });
