@@ -62,6 +62,7 @@ import {
   stageResolved,
 } from "@/features/feature-roots/merge/landing";
 import type { LandingRecord } from "@pi-canopy/shared/gate/gate";
+import { ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 
 type GitRun = typeof git;
 
@@ -339,7 +340,10 @@ export function createFinishTool(options: FinishToolOptions = {}): ToolRegistrat
         return failed("Could not read the worktree's changes with git. Try again.");
       }
       const branch = await planBranchOf(api, { threadId, thread }, context);
-      const note = noteFrom({ args: args.data, filesChanged, owns: branch?.owns });
+      const allOwns = ownsWithGranted({ planned: branch?.owns, granted: thread.ownsGranted });
+      // No owns at all means no "outside owns" list, not "every file is outside".
+      const owns = allOwns.length === 0 ? undefined : allOwns;
+      const note = noteFrom({ args: args.data, filesChanged, owns });
       if (target !== undefined && landing === undefined) {
         const merged = await mergeTip({
           worktree: build.worktree,

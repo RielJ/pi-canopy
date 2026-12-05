@@ -3,6 +3,7 @@ import { NewPlanBranchesSchema, PlanBranchesInputSchema, PlanBranchesSchema } fr
 import {
   normalizeOwnedPath,
   OwnedPathSchema,
+  ownsWithGranted,
   childCountIssues,
   missingAcceptBarIssues,
   ownedPathsOverlap,
@@ -42,6 +43,14 @@ describe("owned paths (FR-P4)", () => {
     expect(ownedPathsOverlap("a/b", "a/b/c")).toBe(true);
     expect(ownedPathsOverlap("a/b/c", "a/b")).toBe(true);
     expect(ownedPathsOverlap("a/b", "a/bc")).toBe(false);
+  });
+
+  it("adds granted paths after the planned ones, normalized and without repeats", () => {
+    expect(ownsWithGranted({ planned: ["src/a"], granted: ["./src/b/", "src/a"] })).toEqual([
+      "src/a",
+      "src/b",
+    ]);
+    expect(ownsWithGranted({ planned: undefined, granted: undefined })).toEqual([]);
   });
 });
 

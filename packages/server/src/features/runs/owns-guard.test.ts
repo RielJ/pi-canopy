@@ -87,6 +87,25 @@ describe("nodeOwns", () => {
   it("is undefined for an unknown thread", () => {
     expect(nodeOwns(view, "zz")).toBeUndefined();
   });
+
+  it("adds the paths a parent granted after Launch, shared with their running owner", () => {
+    const granted: OwnsView = {
+      ...view,
+      thread: (id) => {
+        const found = view.thread(id);
+        return id === "c" && found !== undefined
+          ? { ...found, ownsGranted: ["src/s", "src/new"] }
+          : found;
+      },
+    };
+    expect(nodeOwns(granted, "c")?.own).toEqual(["src/c", "src/s", "src/new"]);
+    // A node no plan created can be granted paths too.
+    const unplanned: OwnsView = {
+      ...view,
+      thread: (id) => (id === "x" ? { ...node("x", "a"), ownsGranted: ["lib"] } : view.thread(id)),
+    };
+    expect(nodeOwns(unplanned, "x")?.own).toEqual(["lib"]);
+  });
 });
 
 describe("treeOwners", () => {
@@ -104,6 +123,35 @@ describe("treeOwners", () => {
         view.members(rootId).map((n) => (n.id === "d" ? { ...n, archived: true } : n)),
     };
     expect(treeOwners(archived, "r").map((owner) => owner.ownerId)).not.toContain("d");
+  });
+});
+
+describe("ownsHits with granted paths", () => {
+  it("a granted path is shared: a write by either owner warns the other", () => {
+    const granted: OwnsView = {
+      ...view,
+      thread: (id) => {
+        const found = view.thread(id);
+        return id === "c" && found !== undefined ? { ...found, ownsGranted: ["src/s"] } : found;
+      },
+      members: (rootId) =>
+        view.members(rootId).map((n) => (n.id === "c" ? { ...n, ownsGranted: ["src/s"] } : n)),
+    };
+    expect(ownsHits(nodeOwns(granted, "c")!, ["src/s/x.ts", "src/c/y.ts"])).toEqual([
+      { path: "src/s/x.ts", ownerId: "s" },
+    ]);
+    expect(ownsHits(nodeOwns(granted, "s")!, ["src/s/x.ts", "docs/s.md"])).toEqual([
+      { path: "src/s/x.ts", ownerId: "c" },
+    ]);
+    // Once the other owner is Done, the shared path is the grantee's alone.
+    const settled: OwnsView = {
+      ...granted,
+      members: (rootId) =>
+        granted
+          .members(rootId)
+          .map((n) => (n.id === "s" ? { ...n, lifecycle: "completed" as const } : n)),
+    };
+    expect(ownsHits(nodeOwns(settled, "c")!, ["src/s/x.ts"])).toEqual([]);
   });
 });
 

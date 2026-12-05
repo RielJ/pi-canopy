@@ -11,10 +11,13 @@
  *   not one of its ancestors, whose area contains its children's work by design.
  * - A path inside this node's own `owns`, or one no node owns, gets no warning.
  * - U7: a path a live node this node spawned owns was handed over: it warns, even inside `owns`.
+ * - A path a parent granted after Launch (`ThreadDoc.ownsGranted`) joins the node's `owns`. When
+ *   another live node owns it too, it is shared: a write by either warns the other.
  */
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { JournalEntry } from "@pi-canopy/shared/journal/journal";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
+import { ownedPathsOverlap, ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { PlanStore } from "@/features/plans/plan-store";
 import { git } from "@/features/threads/repo";
@@ -33,12 +36,17 @@ export type NodeOwns = {
    * write there warns. A planned child's paths stay shared with its parent (FR-P3 nesting).
    */
   readonly handed?: readonly TreeOwner[];
+  /**
+   * Other owners' paths that overlap a granted path on either side (`ThreadDoc.ownsGranted`).
+   * Shared, so a write there warns even inside `own`.
+   */
+  readonly shared?: readonly TreeOwner[];
 };
 
 /** The thread fields {@link nodeOwns} reads; `id` is the thread id. */
 export type OwnsNode = { readonly id: string } & Pick<
   ThreadDoc,
-  "rootId" | "parentId" | "planId" | "lifecycle" | "archived"
+  "rootId" | "parentId" | "planId" | "lifecycle" | "archived" | "ownsGranted"
 > & { readonly deletedAt?: number | undefined };
 
 /** The reads {@link nodeOwns} needs, so tests pass plain data. */
@@ -49,7 +57,7 @@ export type OwnsView = {
   plan(id: string): Plan | undefined;
 };
 
-type OwnsThread = Pick<OwnsNode, "id" | "planId">;
+type OwnsThread = Pick<OwnsNode, "id" | "planId" | "ownsGranted">;
 
 /** The {@link OwnsView} over the live projection and plan store. */
 export function ownsViewOf(
@@ -79,12 +87,21 @@ function isLiveOwner(thread: OwnsNode): boolean {
 }
 
 /** The `owns` of the launched plan branch that created `thread`. */
-export function ownsOf(view: OwnsView, thread: OwnsThread): readonly string[] {
+function plannedOwns(view: OwnsView, thread: OwnsThread): readonly string[] {
   if (thread.planId === undefined) return [];
   const plan = view.plan(thread.planId);
   if (plan?.state !== "launched") return [];
   const { threadIds } = plan.launched;
   return plan.branches.find((branch) => threadIds[branch.key] === thread.id)?.owns ?? [];
+}
+
+/** `thread`'s whole `owns`: its launched plan branch's, then the paths its parent granted. */
+export function ownsOf(view: OwnsView, thread: OwnsThread): readonly string[] {
+  return ownsWithGranted({ planned: plannedOwns(view, thread), granted: thread.ownsGranted });
+}
+
+function overlapsAny(path: string, paths: readonly string[] | undefined): boolean {
+  return (paths ?? []).some((other) => ownedPathsOverlap(path, other));
 }
 
 /** `threadId`'s own `owns` and the owners its writes are checked against. */
@@ -108,7 +125,21 @@ export function nodeOwns(view: OwnsView, threadId: string): NodeOwns | undefined
     )
     .flatMap(pathsOf);
   const own = ownsOf(view, self);
-  return { rootId: self.rootId, own, others, ...(handed.length === 0 ? {} : { handed }) };
+  const granted = ownsWithGranted({ planned: [], granted: self.ownsGranted });
+  const shared = owners.flatMap((member) => {
+    const theirGrants = ownsWithGranted({ planned: [], granted: member.ownsGranted });
+    return pathsOf(member).filter(
+      ({ path }) =>
+        overlapsAny(path, granted) || (theirGrants.includes(path) && overlapsAny(path, own)),
+    );
+  });
+  return {
+    rootId: self.rootId,
+    own,
+    others,
+    ...(handed.length === 0 ? {} : { handed }),
+    ...(shared.length === 0 ? {} : { shared }),
+  };
 }
 
 /**
@@ -138,12 +169,14 @@ export type OwnsHit = { readonly path: string; readonly ownerId: string };
 
 /** The paths among `paths` that land in another node's `owns`, one hit per path. */
 export function ownsHits(
-  owns: Pick<NodeOwns, "own" | "others" | "handed">,
+  owns: Pick<NodeOwns, "own" | "others" | "handed" | "shared">,
   paths: Iterable<string>,
 ): OwnsHit[] {
   const hits: OwnsHit[] = [];
   for (const path of new Set(paths)) {
-    const taker = owns.handed?.find((given) => inside(path, given.path));
+    const taker =
+      owns.handed?.find((given) => inside(path, given.path)) ??
+      owns.shared?.find((other) => inside(path, other.path));
     if (taker !== undefined) {
       hits.push({ path, ownerId: taker.ownerId });
       continue;

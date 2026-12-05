@@ -308,6 +308,13 @@ export const ThreadDocSchema = z.object({
   /** FR-R4: the fresh branch that replaced this dropped waiter; its row links there. */
   replacedBy: z.string().min(1).optional(),
   /**
+   * Paths a parent or HEAD added to this node's `owns` after Launch (`update_node` `owns`), so a
+   * fix that spills past the planned paths stays on this node instead of a new one. Read with the
+   * plan branch's `owns` through `ownsWithGranted`. A path another live node owns is shared: a
+   * write by either warns the other. Absent reads as `[]`.
+   */
+  ownsGranted: z.array(z.string().min(1)).optional(),
+  /**
    * Feature-root heads: the handoff doc's goal and acceptance bar (FR-H3), shown to the feature's
    * Discuss nodes. The whole doc is the HEAD's first entry.
    */

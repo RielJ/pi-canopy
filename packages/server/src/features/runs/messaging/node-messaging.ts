@@ -78,7 +78,7 @@ export function routeViewOf(input: {
     ownsOf: (id) => {
       const found = live(id);
       if (found === undefined) return [];
-      return ownsOf(ownsViewOf(projection, input.plans()), { id, planId: found.doc.planId });
+      return ownsOf(ownsViewOf(projection, input.plans()), { ...found.doc, id });
     },
     driverOf: (rootId) => {
       const driverId = live(rootId)?.doc.featureOf;

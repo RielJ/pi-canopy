@@ -60,6 +60,7 @@ import { registerUpdateRoutes } from "./update/update-routes";
 import { registerViewRoutes } from "./views/view-routes";
 import { chatListItem } from "./views/views";
 import { ThreadDocs } from "./thread-docs";
+import { ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 import { THREAD_PLANNING_EXTENSION, TREE_LEAD_EXTENSION } from "@/features/runs/agent-for";
 import { createAreaReviewer } from "./lifecycle/roll-up/area-review";
 import { createJudge, type ReopenChildHandler } from "./lifecycle/judge";
@@ -248,9 +249,10 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           store: journalStore.get,
           thread: (id) => built.thread(id)?.doc,
           ownsOf: (id) => {
-            const planId = built.thread(id)?.doc.planId;
-            const plan = planId === undefined ? undefined : planStore.get().get(planId);
-            return plan === undefined ? [] : (launchedBranch(plan, id)?.owns ?? []);
+            const doc = built.thread(id)?.doc;
+            const plan = doc?.planId === undefined ? undefined : planStore.get().get(doc.planId);
+            const planned = plan === undefined ? undefined : launchedBranch(plan, id)?.owns;
+            return ownsWithGranted({ planned, granted: doc?.ownsGranted });
           },
           moveCursor: async (threadId, at) => {
             await harness.commit(async (tx) => {

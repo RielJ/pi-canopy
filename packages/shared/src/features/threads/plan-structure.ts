@@ -61,6 +61,20 @@ export function normalizeOwnedPath(path: string): string {
     .join("/");
 }
 
+/**
+ * A node's whole `owns`: its plan branch's paths, then the ones its parent granted after Launch
+ * (`ThreadDoc.ownsGranted`). Normalized, first occurrence kept.
+ */
+export function ownsWithGranted(input: {
+  readonly planned: readonly string[] | undefined;
+  readonly granted: readonly string[] | undefined;
+}): string[] {
+  const all = [...(input.planned ?? []), ...(input.granted ?? [])]
+    .map(normalizeOwnedPath)
+    .filter((path) => path !== "");
+  return [...new Set(all)];
+}
+
 /** FR-P3: `a` equals `b`, or one is a path-segment prefix of the other (`a/b` ⊃ `a/b/c`). */
 export function ownedPathsOverlap(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);

@@ -18,6 +18,7 @@ import {
   type TodoItem,
 } from "@pi-canopy/shared/todos/todo";
 import { planBranchOf } from "@/features/plans/plan-docs";
+import { ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import {
   buildThreadTurns,
@@ -226,7 +227,7 @@ export async function collectThreadStats(input: {
     mode: thread.doc.mode,
     submissions,
     entries,
-    owns: branch?.owns,
+    owns: ownsWithGranted({ planned: branch?.owns, granted: thread.doc.ownsGranted }),
     limitsOf,
     skills,
   });

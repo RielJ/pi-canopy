@@ -153,6 +153,16 @@ describe("finish", () => {
     expect(subject).toEqual({ kind: "ok", stdout: "Uncommitted changes at finish" });
   });
 
+  it("counts a path the parent granted after Launch as owned", async () => {
+    const { h } = await setUp((repo) => ({
+      build: build(repo),
+      planId: "p1",
+      ownsGranted: ["src/b.ts"],
+    }));
+    const { note } = FinishResultSchema.parse((await h.call("finish", ARGS)).details);
+    expect(note.filesOutsideOwns).toEqual(["README.md"]);
+  });
+
   it("counts nothing as outside for a thread no plan created", async () => {
     const { h } = await setUp((repo) => ({ build: build(repo) }));
     const { note } = FinishResultSchema.parse((await h.call("finish", ARGS)).details);
