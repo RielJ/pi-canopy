@@ -157,7 +157,11 @@ describe("coordinationBlock", () => {
     expect(block).not.toContain("In-flight answer");
     expect(block.match(/Pending: no answer yet\./g)).toHaveLength(2);
 
-    const retry = c.call("reply", { askId: "t-docs:a1", answer: "Use --canopy-*." }, { text: "ok" });
+    const retry = c.call(
+      "reply",
+      { askId: "t-docs:a1", answer: "Use --canopy-*." },
+      { text: "ok" },
+    );
     expect(coordinationBlock({ entries: c.entries, before: 100 })).toContain(
       `You replied (#${retry}): Use --canopy-*.`,
     );
