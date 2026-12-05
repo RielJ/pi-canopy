@@ -13,7 +13,12 @@ const LABELS = {
  * chosen on this device opens first.
  */
 /** The panes the lineage components host without knowing them. */
-export type ThreadPanes = { readonly overview: ReactNode; readonly files: ReactNode };
+export type ThreadPanes = {
+  readonly overview: ReactNode;
+  readonly files: ReactNode;
+  /** Changed files the Files tab lists; shown beside its label once known and above zero. */
+  readonly filesCount?: number;
+};
 
 export function PanelTabs({
   panes: hosted,
@@ -26,7 +31,12 @@ export function PanelTabs({
   opensOn?: PanelTab;
 }) {
   const [tab, setTab] = usePanelTab(opensOn);
-  const panes = { ...hosted, lineage } as const satisfies Record<PanelTab, ReactNode>;
+  const panes = {
+    overview: hosted.overview,
+    files: hosted.files,
+    lineage,
+  } as const satisfies Record<PanelTab, ReactNode>;
+  const counts: Partial<Record<PanelTab, number>> = { files: hosted.filesCount };
   return (
     <Tabs
       value={tab}
@@ -36,11 +46,25 @@ export function PanelTabs({
       className="min-h-0 flex-1 gap-3"
     >
       <TabsList variant="line" className="mx-1 h-8 shrink-0">
-        {Object.entries(LABELS).map(([value, label]) => (
-          <TabsTrigger key={value} value={value} className="px-2 text-xs pointer-coarse:h-10">
-            {label}
-          </TabsTrigger>
-        ))}
+        {Object.entries(LABELS).map(([value, label]) => {
+          const count = isPanelTab(value) ? counts[value] : undefined;
+          return (
+            <TabsTrigger key={value} value={value} className="px-2 text-xs pointer-coarse:h-10">
+              {label}
+              {count === undefined || count === 0 ? null : (
+                <>
+                  <span
+                    aria-hidden
+                    className="rounded-full bg-muted px-1.5 text-[11px] leading-4 font-medium text-muted-foreground tabular-nums"
+                  >
+                    {count}
+                  </span>
+                  <span className="sr-only">, {count} changed</span>
+                </>
+              )}
+            </TabsTrigger>
+          );
+        })}
       </TabsList>
       {Object.entries(panes).map(([value, pane]) => (
         <TabsContent

@@ -119,6 +119,8 @@ async function openHead(
   tasks: Task[] = [],
   stats: ThreadStats = STATS,
   entries: unknown[] = [userEntry(1, "Hi")],
+  /** The build node's diff; served from the first request, since the Files tab count loads it. */
+  patch = "",
 ) {
   const app = renderApp({
     path: `/r/${HEAD.id}/t/${HEAD.id}`,
@@ -131,7 +133,15 @@ async function openHead(
   });
   server = app.server;
   router = app.router;
-  app.server.use(mockRoute("threadStats", () => stats));
+  app.server.use(
+    mockRoute("threadStats", () => stats),
+    mockRoute("diff", () => ({
+      branch: "canopy/head-1",
+      startSha: "a",
+      headSha: patch === "" ? null : "b",
+      patch,
+    })),
+  );
   await screen.findByRole("form", { name: "Message" });
   return within(await screen.findByRole("navigation", { name: "Canopy" }));
 }
@@ -248,7 +258,10 @@ describe("thread side panel", () => {
   it("lists a head's changes grouped by child, nested, without unchanged children", async () => {
     const user = userEvent.setup();
     const panel = await openDiscussHead();
-    await user.click(panel.getByRole("tab", { name: "Files" }));
+    // Before the tab opens, it already counts the descendants' changed files.
+    const tab = await panel.findByRole("tab", { name: "Files, 2 changed" });
+    expect(tab).toHaveTextContent(/^Files2/);
+    await user.click(tab);
     const contract = await panel.findByRole("button", { name: /Contract\s*2 files/ });
     expect(panel.queryByRole("button", { name: /Docs/ })).not.toBeInTheDocument();
     if (contract.getAttribute("aria-expanded") !== "true") await user.click(contract);
@@ -326,25 +339,22 @@ describe("thread side panel", () => {
     const panel = await openHead();
     panel.getByRole("tab", { name: "Overview" }).focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(panel.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(panel.getByRole("tab", { name: /^Files/ })).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{ArrowRight}");
     expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("lists a build node's changed files as a tree", async () => {
-    const panel = await openHead([], { ...STATS, owns: ["src/app"] });
-    server?.use(
-      mockRoute("diff", () => ({
-        branch: "canopy/head-1",
-        startSha: "a",
-        headSha: "b",
-        patch: [
-          "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
-          "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-x\n+y\n",
-        ].join(""),
-      })),
+    const panel = await openHead(
+      [],
+      { ...STATS, owns: ["src/app"] },
+      [userEntry(1, "Hi")],
+      [
+        "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
+        "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-x\n+y\n",
+      ].join(""),
     );
-    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    await userEvent.click(await panel.findByRole("tab", { name: "Files, 2 changed" }));
     expect(await panel.findByText("2 files changed")).toBeVisible();
     const folder = panel.getByRole("button", { name: "src/app" });
     expect(folder).toHaveAttribute("aria-expanded", "true");
@@ -357,17 +367,16 @@ describe("thread side panel", () => {
   });
 
   it("opens a changed file's diff over the chat, toggles the full file, and Esc or Back return", async () => {
-    const panel = await openHead();
+    const panel = await openHead(
+      [],
+      STATS,
+      [userEntry(1, "Hi")],
+      [
+        "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
+        "diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0000000..5555555\nBinary files /dev/null and b/img.png differ\n",
+      ].join(""),
+    );
     server?.use(
-      mockRoute("diff", () => ({
-        branch: "canopy/head-1",
-        startSha: "a",
-        headSha: "b",
-        patch: [
-          "diff --git a/src/app/one.ts b/src/app/one.ts\n--- a/src/app/one.ts\n+++ b/src/app/one.ts\n@@ -1 +1,2 @@\n-x\n+y\n+z\n",
-          "diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0000000..5555555\nBinary files /dev/null and b/img.png differ\n",
-        ].join(""),
-      })),
       mockRoute("file", () => ({
         path: "src/app/one.ts",
         source: "worktree",
@@ -377,7 +386,7 @@ describe("thread side panel", () => {
         size: 9,
       })),
     );
-    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    await userEvent.click(panel.getByRole("tab", { name: /^Files/ }));
     const open = async (name: string) => {
       const row = (await panel.findByText(name)).closest("button");
       if (row === null) throw new Error(`no row for ${name}`);
@@ -410,11 +419,10 @@ describe("thread side panel", () => {
 
   it("shows No changes yet for a build node without a build", async () => {
     const panel = await openHead();
-    server?.use(
-      mockRoute("diff", () => ({ branch: "b", startSha: "a", headSha: null, patch: "" })),
-    );
-    await userEvent.click(panel.getByRole("tab", { name: "Files" }));
+    await userEvent.click(panel.getByRole("tab", { name: /^Files/ }));
     expect(await panel.findByText("No changes yet")).toBeVisible();
+    // No changes, no count.
+    expect(panel.getByRole("tab", { name: "Files" })).toHaveTextContent(/^Files$/);
   });
 
   it("lists the thread's linked seeds, each linking to the tracker", async () => {

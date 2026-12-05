@@ -15,6 +15,7 @@ import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel"
 import { GraphSection } from "@/features/lineage/lineage-list";
 import { OverviewPanel } from "@/features/thread-panel/overview/overview-panel";
 import { ThreadFilesPane } from "@/features/thread-panel/files/thread-files-pane";
+import { useChangedFileCount } from "@/features/thread-panel/files/changed-file-count";
 import type { ThreadPanes } from "@/features/thread-panel/panel-tabs";
 import { DiffView } from "@/features/thread-panel/files/diff-view";
 import { useDiffRoute } from "@/features/thread-panel/files/diff-route";
@@ -193,6 +194,7 @@ function ChatBody({
   const node = useGraphNode(graph, threadId);
   const diff = useDiffRoute(threadId);
   const diffNode = useGraphNode(graph, diff.nodeId);
+  const filesCount = useChangedFileCount({ threadId, node, graph });
   const panes: ThreadPanes | undefined =
     params.projectId === undefined
       ? undefined
@@ -208,6 +210,7 @@ function ChatBody({
           files: (
             <ThreadFilesPane threadId={threadId} node={node} graph={graph} onOpen={diff.open} />
           ),
+          filesCount,
         };
   const approvals = node?.approvals;
   const ask = node?.ask;
