@@ -138,6 +138,7 @@ describe("A driver's panel (FR-I2)", () => {
       title: "Speed up sync",
       driver: { waves: 0, autoWake: true },
     });
+    await userEvent.click(await screen.findByRole("tab", { name: "Lineage" }));
     expect(await screen.findByText("Not launched yet")).toBeInTheDocument();
     for (const name of ["Ancestors", "Siblings", "Waits on"]) {
       expect(screen.queryByRole("heading", { name })).toBeNull();

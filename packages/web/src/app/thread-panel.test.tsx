@@ -1,0 +1,170 @@
+import { mockRoute } from "@/mocks/mock-route";
+import { MOCK_PROJECT_ID } from "@/mocks/projects-mock";
+import { threadView, userEntry } from "@/mocks/thread-fixtures";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { Task } from "@pi-canopy/shared/tasks/task";
+import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
+import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { SetupServer } from "msw/node";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderApp } from "./render-app";
+
+let server: SetupServer | undefined;
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    media: query,
+    matches: query === "(min-width: 1024px)" || query === "(min-width: 1280px)",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => {
+  server?.close();
+  server = undefined;
+  vi.unstubAllGlobals();
+});
+
+const HEAD: ChatListItem = {
+  id: "head-1",
+  rootId: "head-1",
+  parentId: null,
+  kind: "head",
+  title: "Side panel",
+  mode: "build",
+  lifecycle: "active",
+  archived: false,
+  messageCount: 1,
+  status: { kind: "idle" },
+  dependsOn: [],
+  pulledFrom: [],
+  settings: defaultRunSettingsView(),
+  lastActivityAt: 1_700_000_000_000,
+};
+
+const STATS: ThreadStats = {
+  context: {
+    tokens: 124_000,
+    provider: "anthropic",
+    model: "claude-opus-5-5",
+    window: 200_000,
+    compactAt: 147_232,
+  },
+  usage: {
+    requests: 3,
+    input: 1_000,
+    output: 2_000,
+    cacheRead: 7_000,
+    cacheWrite: 2_000,
+    cost: 1.5,
+  },
+  toolCalls: [
+    { name: "rg", count: 18 },
+    { name: "read", count: 12 },
+  ],
+  turns: 2,
+  workingMs: 5 * 60_000,
+  lastRunAt: 1_700_000_000_000,
+  owns: ["packages/web/src/features/thread-panel/**"],
+};
+
+function seed(fields: Partial<Task> & Pick<Task, "id" | "title">): Task {
+  return {
+    projectId: MOCK_PROJECT_ID,
+    slug: fields.id,
+    body: "",
+    kind: "feature",
+    tags: [],
+    blockedBy: [],
+    takenBy: null,
+    threads: [],
+    closed: null,
+    filedBy: { kind: "user" },
+    createdAt: 0,
+    updatedAt: 0,
+    ...fields,
+  };
+}
+
+async function openHead(tasks: Task[] = []) {
+  const app = renderApp({
+    path: `/r/${HEAD.id}/t/${HEAD.id}`,
+    api: {
+      signedIn: true,
+      threads: [HEAD],
+      threadViews: { [HEAD.id]: threadView({ entries: [userEntry(1, "Hi")] }) },
+      tasks,
+    },
+  });
+  server = app.server;
+  app.server.use(mockRoute("threadStats", () => STATS));
+  await screen.findByRole("form", { name: "Message" });
+  return within(await screen.findByRole("navigation", { name: "Canopy" }));
+}
+
+describe("thread side panel", () => {
+  it("opens on Overview with the thread's context, usage, tool calls, turns and owns", async () => {
+    const panel = await openHead();
+    expect(panel.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(await panel.findByRole("meter", { name: "Context used" })).toHaveAttribute(
+      "aria-valuenow",
+      "62",
+    );
+    expect(panel.getByText("124k of 200k")).toBeInTheDocument();
+    expect(panel.getByText("$1.50")).toBeInTheDocument();
+    expect(panel.getByText("Cache hit").nextSibling).toHaveTextContent("70%");
+    const tools = within(panel.getByRole("region", { name: "Tool calls" }));
+    expect(tools.getByText("30")).toBeInTheDocument();
+    expect(tools.getByText("rg")).toBeInTheDocument();
+    expect(panel.getByText("packages/web/src/features/thread-panel/**")).toBeInTheDocument();
+  });
+
+  it("remembers the last tab chosen on this device", async () => {
+    const panel = await openHead();
+    await userEvent.click(panel.getByRole("tab", { name: "Lineage" }));
+    expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
+    expect(localStorage.getItem("pi-canopy.thread-panel.tab")).toBe("lineage");
+    server?.close();
+    const again = await openHead();
+    expect(again.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("switches tabs from the keyboard", async () => {
+    const panel = await openHead();
+    panel.getByRole("tab", { name: "Overview" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists the thread's linked seeds, each linking to the tracker", async () => {
+    const panel = await openHead([
+      seed({ id: "t-1", title: "Side panel stats", takenBy: HEAD.id, threads: [HEAD.id] }),
+      seed({ id: "t-2", title: "Somebody else's seed", takenBy: "other", threads: ["other"] }),
+    ]);
+    const seeds = within(await panel.findByRole("region", { name: "Seeds" }));
+    const link = seeds.getByRole("link", { name: /Side panel stats/ });
+    expect(link).toHaveAttribute("href", expect.stringContaining("/tracker?task=t-1"));
+    expect(link).toHaveTextContent("Working on");
+    expect(seeds.queryByText("Somebody else's seed")).toBeNull();
+  });
+
+  it("shows the project's allowed commands behind a toggle", async () => {
+    const panel = await openHead();
+    const toggle = await panel.findByRole("button", { name: /Allowed commands/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(panel.getByRole("link", { name: "Edit in project settings" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/settings#allowed-commands"),
+    );
+  });
+});

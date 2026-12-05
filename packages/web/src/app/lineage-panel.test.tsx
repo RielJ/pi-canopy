@@ -244,6 +244,7 @@ describe("lineage panel", () => {
     }));
     await open("match");
     const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
+    await userEvent.click(graph.getByRole("tab", { name: "Lineage" }));
     expect(
       within(graph.getByRole("region", { name: "Siblings 1/3 done" })).getAllByRole("link"),
     ).toHaveLength(3);
@@ -264,6 +265,7 @@ describe("lineage panel", () => {
     }));
     await open(ROOT);
     const graph = within(await screen.findByRole("navigation", { name: "Canopy" }));
+    await userEvent.click(graph.getByRole("tab", { name: "Lineage" }));
     const children = within(graph.getByRole("region", { name: "Children 0/2 done" }));
     expect(children.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Syntax: literals and pattern matching, Idle",
@@ -328,6 +330,9 @@ describe("lineage panel", () => {
       "data-side",
       "bottom",
     );
+    // The sheet's openers ask for lineage, so it opens on Lineage; Overview is the other tab.
+    expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
+    expect(panel.getByRole("tab", { name: "Overview" })).toBeInTheDocument();
     expect(section(panel, "Siblings · 1/2 done").getAllByRole("link")).toHaveLength(2);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(trigger).toHaveFocus());

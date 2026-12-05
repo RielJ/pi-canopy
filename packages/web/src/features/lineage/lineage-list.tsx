@@ -7,6 +7,7 @@ import { DriverLineage } from "./driver-lineage";
 import { LINK } from "./link-style";
 import { formatThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import { CanopyIcon } from "@/lib/icons/canopy-icons";
+import { PanelTabs } from "@/features/thread-panel/panel-tabs";
 import { Link } from "@tanstack/react-router";
 import {
   ChevronRightIcon,
@@ -262,6 +263,7 @@ export function GraphSection({
   side,
   onCollapse,
   className,
+  overview,
 }: {
   rootId: string;
   threadId: string;
@@ -271,9 +273,17 @@ export function GraphSection({
   side: "left" | "right";
   onCollapse: () => void;
   className?: string;
+  /** The thread's Overview; when given, the section shows Overview and Lineage as tabs. */
+  overview?: ReactNode;
 }) {
   const titleId = useId();
   const CollapseIcon = side === "right" ? PanelRightCloseIcon : PanelLeftCloseIcon;
+  const lineage =
+    driver === undefined ? (
+      <LineageList rootId={rootId} threadId={threadId} path={path} />
+    ) : (
+      <DriverLineage driver={driver} />
+    );
   // A `nav`, like the outline: it lists links between threads, and it sits inside the app's
   // `main`, where an `aside` would break axe's landmark-complementary-is-top-level.
   return (
@@ -325,13 +335,11 @@ export function GraphSection({
           </Button>
         </span>
       </div>
-      <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">
-        {driver === undefined ? (
-          <LineageList rootId={rootId} threadId={threadId} path={path} />
-        ) : (
-          <DriverLineage driver={driver} />
-        )}
-      </div>
+      {overview === undefined ? (
+        <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1">{lineage}</div>
+      ) : (
+        <PanelTabs overview={overview} lineage={lineage} />
+      )}
     </nav>
   );
 }

@@ -13,6 +13,7 @@ import { ForkGroupCardWithActions } from "@/features/thread-actions/fork-group-a
 import { CompleteBranchButton } from "@/features/thread-actions/thread-actions-menu";
 import { LineagePanel, useLineagePanel } from "@/features/lineage/lineage-panel";
 import { GraphSection } from "@/features/lineage/lineage-list";
+import { OverviewPanel } from "@/features/thread-panel/overview/overview-panel";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { ModelChip } from "@/features/run-settings/model-chip";
 import { ModeChip, RunSettingsPanel } from "@/features/run-settings/run-settings-panel";
@@ -227,6 +228,11 @@ function ChatBody({
                 side={side}
                 onCollapse={() => onGraphOpenChange(false)}
                 className={className}
+                overview={
+                  params.projectId === undefined ? undefined : (
+                    <OverviewPanel projectId={params.projectId} threadId={threadId} node={node} />
+                  )
+                }
               />
             )}
           >
@@ -275,6 +281,15 @@ function ChatBody({
                       path={path}
                       driver={thread?.driver}
                       pulledFrom={thread?.pulledFrom ?? EMPTY_IDS}
+                      overview={
+                        params.projectId === undefined ? undefined : (
+                          <OverviewPanel
+                            projectId={params.projectId}
+                            threadId={threadId}
+                            node={node}
+                          />
+                        )
+                      }
                     >
                       {graphShown ? undefined : (
                         <ForkCountChip count={openBranchCount(groups)} onOpen={lineage.openFrom} />

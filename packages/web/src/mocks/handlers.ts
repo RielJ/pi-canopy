@@ -38,6 +38,7 @@ import {
 } from "./build-queue-mock";
 import { streamFakeReply } from "./fake-reply";
 import { interruptMockRun } from "./live-mock";
+import { threadStatsHandlers } from "./thread-stats-mock";
 import { mockError, mockRoute } from "./mock-route";
 import { plansHandlers } from "./plans-mock";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
@@ -1070,6 +1071,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     // Tracker tasks (tracker spec FR-T*, FR-A5, FR-R10).
     ...tasks.handlers,
     ...treeClose.handlers,
+    ...threadStatsHandlers({ threads: () => state.threads, wait }),
   ];
 
   return {
