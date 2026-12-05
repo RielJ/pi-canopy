@@ -30,6 +30,10 @@ async function start(auth: Record<string, unknown>) {
   const agentDir = join(dir, "pi-agent");
   await mkdir(agentDir, { recursive: true });
   await writeFile(join(agentDir, "auth.json"), JSON.stringify(auth));
+  // A built web app, so a checkout without `just build` logs no "web app not built" warning.
+  const webDistDir = join(dir, "web");
+  await mkdir(webDistDir, { recursive: true });
+  await writeFile(join(webDistDir, "index.html"), "<!doctype html>");
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const lines: { level: number; msg: string }[] = [];
   const log = pino({ level: "info" }, { write: (line: string) => lines.push(JSON.parse(line)) });
@@ -45,6 +49,7 @@ async function start(auth: Record<string, unknown>) {
     features: [modelsFeature],
     log,
     authContext: EMPTY_AUTH_CONTEXT,
+    webDistDir,
   });
   await server.listen();
   const { token } = await pair(server);
