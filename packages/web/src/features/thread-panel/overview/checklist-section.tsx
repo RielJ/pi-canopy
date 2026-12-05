@@ -27,7 +27,6 @@ function Shell({
       icon={ListChecksIcon}
       title="Checklist"
       summary={aside}
-      defaultOpen
     >
       {children}
     </Fold>

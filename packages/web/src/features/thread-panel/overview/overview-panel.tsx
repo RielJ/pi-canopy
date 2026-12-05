@@ -58,7 +58,6 @@ function ToolCallsSection({
           )}
         </>
       }
-      defaultOpen
     >
       <ul className="flex flex-wrap gap-1.5">
         {toolCalls.map((each) => (

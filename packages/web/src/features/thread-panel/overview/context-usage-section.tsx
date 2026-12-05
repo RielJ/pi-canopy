@@ -192,7 +192,6 @@ export function ContextUsageSection({
       icon={GaugeIcon}
       title="Context & usage"
       summary={percent === null ? money(usage.cost) : `${percent}% · ${money(usage.cost)}`}
-      defaultOpen
     >
       {context === null ? (
         <p className="text-xs text-muted-foreground">No requests yet.</p>

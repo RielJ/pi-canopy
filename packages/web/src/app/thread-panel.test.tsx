@@ -106,6 +106,14 @@ function seed(fields: Partial<Task> & Pick<Task, "id" | "title">): Task {
   };
 }
 
+/** Opens one of the Overview's folds, which all start closed, and returns its toggle. */
+async function openFold(panel: ReturnType<typeof within>, name: RegExp): Promise<HTMLElement> {
+  const toggle = await panel.findByRole("button", { name });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(toggle);
+  return toggle;
+}
+
 async function openHead(
   tasks: Task[] = [],
   stats: ThreadStats = STATS,
@@ -199,8 +207,7 @@ describe("thread side panel", () => {
     );
     // The stats have no list, so what shows came over the thread's sync topic.
     const panel = await openHead([], STATS, [userEntry(1, "Go"), call]);
-    const toggle = await panel.findByRole("button", { name: /Checklist\s*1\/3/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const toggle = await openFold(panel, /Checklist\s*1\/3/);
     const list = within(checklistOf(toggle)).getAllByRole("listitem");
     expect(list.map((item) => item.textContent)).toEqual([
       "Parse the patchDone",
@@ -209,12 +216,13 @@ describe("thread side panel", () => {
     ]);
   });
 
-  it("falls back to the stats' list and remembers a collapsed checklist", async () => {
+  it("falls back to the stats' list and remembers the checklist's fold", async () => {
     const user = userEvent.setup();
     const stats = { ...STATS, todos: [{ content: "Older step", status: "done" as const }] };
     const panel = await openHead([], stats);
-    const toggle = await panel.findByRole("button", { name: /Checklist\s*1\/1/ });
+    const toggle = await openFold(panel, /Checklist\s*1\/1/);
     expect(panel.getByText("Older step")).toBeInTheDocument();
+    expect(localStorage.getItem(`pi-canopy.thread-panel.fold.checklist.${HEAD.id}`)).toBe("1");
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(localStorage.getItem(`pi-canopy.thread-panel.fold.checklist.${HEAD.id}`)).toBe("0");
@@ -222,13 +230,13 @@ describe("thread side panel", () => {
 
   it("hides a build node's checklist while it has no list", async () => {
     const panel = await openHead();
-    await panel.findByRole("meter", { name: "Context used" });
+    await panel.findByRole("button", { name: /Context & usage/ });
     expect(panel.queryByRole("button", { name: /Checklist/ })).not.toBeInTheDocument();
   });
 
   it("lists a head's children with their status chips as its checklist", async () => {
     const panel = await openDiscussHead();
-    const toggle = await panel.findByRole("button", { name: /Checklist\s*0\/2/ });
+    const toggle = await openFold(panel, /Checklist\s*0\/2/);
     const items = within(checklistOf(toggle)).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       expect.stringContaining("Contract"),
@@ -257,9 +265,11 @@ describe("thread side panel", () => {
     );
   });
 
-  it("opens on Overview with the thread's context, usage, tool calls, turns and owns", async () => {
+  it("opens on Overview with every fold closed, each showing its contents when opened", async () => {
     const panel = await openHead();
     expect(panel.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    // Closed, a fold still reads its summary.
+    await openFold(panel, /Context & usage\s*62% · \$1\.50/);
     expect(await panel.findByRole("meter", { name: "Context used" })).toHaveAttribute(
       "aria-valuenow",
       "62",
@@ -272,13 +282,10 @@ describe("thread side panel", () => {
     expect(context.getByText("70%").parentElement).toHaveTextContent("70% from cache");
     expect(context.getByText("Cache read").nextSibling).toHaveTextContent("7k");
     expect(context.getByText("Turns").nextSibling).toHaveTextContent("2");
+    await openFold(panel, /Tool calls\s*30/);
     const tools = within(panel.getByRole("region", { name: "Tool calls" }));
     expect(tools.getByText("rg").nextSibling).toHaveTextContent("18");
-    expect(panel.getByRole("button", { name: /Tool calls\s*30/ })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await userEvent.click(panel.getByRole("button", { name: /Owns\s*1 path/ }));
+    await openFold(panel, /Owns\s*1 path/);
     const owns = within(panel.getByRole("region", { name: "Owns" }));
     expect(owns.getByTitle("packages/web/src/features/thread-panel/**")).toHaveTextContent(
       "thread-panel/",

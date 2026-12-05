@@ -19,7 +19,7 @@ function readOpen(key: string, defaultOpen: boolean): boolean {
   }
 }
 
-/** Open or closed, remembered per fold and thread on this device (SP-9); `defaultOpen` until toggled. */
+/** Open or closed, remembered per fold and thread on this device (SP-9); closed until first toggled. */
 function useRememberedOpen({
   fold,
   threadId,
@@ -52,7 +52,6 @@ export function Fold({
   icon: Icon,
   title,
   summary,
-  defaultOpen = false,
   children,
 }: {
   fold: FoldName;
@@ -61,10 +60,9 @@ export function Fold({
   title: string;
   /** What the section holds, readable while it is closed ("3/5", "43% · $1.84"). */
   summary?: ReactNode;
-  defaultOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useRememberedOpen({ fold, threadId, defaultOpen });
+  const [open, setOpen] = useRememberedOpen({ fold, threadId, defaultOpen: false });
   const titleId = useId();
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-b border-border/70">
