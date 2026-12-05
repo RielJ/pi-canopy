@@ -59,34 +59,17 @@ function signalTone(status: ThreadStatus | undefined): SignalTone {
   return status === undefined ? "pending" : SIGNAL[status.kind];
 }
 
-/** The signal dot's fill. The same colours as the card outlines (FR-G9a). */
-const DOT: Record<Exclude<SignalTone, "pending" | "dropped">, string> = {
-  building: "var(--status-building)",
-  running: "var(--status-running)",
-  attention: "var(--primary)",
-  failed: "var(--status-failed)",
-  done: "var(--status-done)",
-};
-
 /**
  * React Flow centres its 6px target handle on the card's top border, so `targetY` sits 3 flow
- * units above the card. The cap's flat side goes on the border itself.
+ * units above the card. The line ends on the border itself.
  */
 const HANDLE_OFFSET = 3;
 
-/** Radius of the half-circle cap that joins the line to the child card, in flow units. */
-const CAP = 4.5;
+/** How far above the card the line starts taking the child's colour, in flow units. */
+const TINT = 24;
 
-/** Radius of the soft ring around the cap of a child that needs you. */
-const RING = 7.5;
-
-/**
- * The upper half of a circle centred on (x, base). Left open along the base so a hollow cap's
- * stroke never draws over the card's border; the fill still closes it.
- */
-function capPath(x: number, base: number, r: number): string {
-  return `M${round(x - r)},${round(base)} A${r},${r} 0 0 1 ${round(x + r)},${round(base)}`;
-}
+/** A gradient id that is safe in `url(#…)` whatever characters the edge id holds. */
+const tintId = (id: string) => `thread-edge-tint-${id.replace(/[^\w-]/g, "_")}`;
 
 /** Radius of the bar's two corners, in flow units. */
 const CORNER = 10;
@@ -121,10 +104,11 @@ export function busPath(
 }
 
 /**
- * A parent edge (FR-G3, FR-G7 to FR-G9): one grey org-chart line for every edge, whatever the
- * state. The child's state sits in a half-circle cap that joins the line to the child's top border,
- * so the cards stay the loudest thing. On hover the lineage's lines get brighter, draw above their
- * siblings, and a flow runs along them; the width never changes and no edge dims for a hover.
+ * A parent edge (FR-G3, FR-G7 to FR-G9): one grey org-chart line for every edge. Over its last
+ * few units the drop fades into the child's status colour and meets the card's top border flush,
+ * so the edge arrives in the card's colour with no mark of its own. On hover the lineage's lines
+ * get brighter, draw above their siblings, and a flow runs along them; the width never changes
+ * and no edge dims for a hover.
  */
 export function ThreadEdge({
   id,
@@ -142,13 +126,36 @@ export function ThreadEdge({
     edgeMatchesFilter(s.nodes, { source, target }, filter),
   );
   const emphasis = useEdgeEmphasis(view, source, target, matched);
-  const base = targetY + HANDLE_OFFSET;
-  const end = { x: targetX, y: base - CAP };
-  const path = busPath({ x: sourceX, y: sourceY }, end, sourceY + (targetY - sourceY) / 2);
+  const end = { x: targetX, y: targetY + HANDLE_OFFSET };
+  const bus = sourceY + (targetY - sourceY) / 2;
+  const path = busPath({ x: sourceX, y: sourceY }, end, bus);
   const lit = emphasis === "lit";
   const dim = emphasis === "dim";
+  const gradient = tintId(id);
+  const from = round(end.y - Math.min(TINT, end.y - bus));
   return (
-    <>
+    <g
+      className={cn(
+        "thread-edge-tint",
+        lit && "thread-edge-lit",
+        dim && "thread-edge-dim",
+        tone === "dropped" && "thread-edge-dropped",
+      )}
+      data-tone={tone}
+    >
+      <defs>
+        <linearGradient
+          id={gradient}
+          gradientUnits="userSpaceOnUse"
+          x1={round(end.x)}
+          y1={from}
+          x2={round(end.x)}
+          y2={round(end.y)}
+        >
+          <stop offset="0" className="thread-edge-tint-from" />
+          <stop offset="1" className="thread-edge-tint-to" />
+        </linearGradient>
+      </defs>
       <BaseEdge
         id={id}
         path={path}
@@ -159,45 +166,9 @@ export function ThreadEdge({
           tone === "dropped" && "thread-edge-dropped",
         )}
         data-tone={tone}
+        style={{ stroke: `url(#${gradient})` }}
       />
       {lit ? <path d={path} className="thread-edge-flow" /> : null}
-      <SignalCap tone={tone} x={targetX} base={base} dim={dim} />
-    </>
-  );
-}
-
-function SignalCap({
-  tone,
-  x,
-  base,
-  dim,
-}: {
-  tone: SignalTone;
-  x: number;
-  base: number;
-  dim: boolean;
-}) {
-  if (tone === "dropped") return null;
-  const className = cn("thread-edge-dot", dim && "thread-edge-dim");
-  const cap = capPath(x, base, CAP);
-  if (tone === "pending") return <path className={className} data-tone={tone} d={cap} />;
-  return (
-    <>
-      {tone === "attention" ? (
-        <path
-          className={cn("thread-edge-ring", dim && "thread-edge-dim")}
-          d={capPath(x, base, RING)}
-        />
-      ) : null}
-      <path
-        className={cn(
-          className,
-          (tone === "building" || tone === "running") && "thread-edge-pulse",
-        )}
-        data-tone={tone}
-        d={cap}
-        style={{ fill: DOT[tone] }}
-      />
-    </>
+    </g>
   );
 }

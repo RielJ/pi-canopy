@@ -58,19 +58,19 @@ function renderEdge(overrides: { head?: Partial<GraphNode>; child?: Partial<Grap
 describe("ThreadEdge", () => {
   it("runs down from the parent, along the bar halfway between rows, then down to the child (FR-G3)", () => {
     const { edge } = renderEdge();
-    // Parent bottom centre (130,96), bar at y 132; the card's border is 3 below the handle (171),
-    // and the line stops on top of the 4.5 cap that sits on it.
+    // Parent bottom centre (130,96), bar at y 132; the line ends flush on the card's top border,
+    // 3 below the handle (171).
     expect(edge()?.getAttribute("d")).toBe(
-      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V166.5",
+      "M130,96 V122 Q130,132 140,132 H420 Q430,132 430,142 V171",
     );
   });
 
-  it("is the same grey line for every child state; only the dot changes (FR-G9)", () => {
+  it("is the same line for every child state; only the tint at its end changes (FR-G9)", () => {
     const strokes = (["building", "needs_you", "done", "ready"] as const).map((kind) => {
       const status =
         kind === "needs_you" ? ({ kind, cause: "ask_user" } as const) : ({ kind } as const);
       const { edge } = renderEdge({ child: { status } });
-      return [edge()?.getAttribute("class"), edge()?.style.stroke, edge()?.style.strokeWidth];
+      return [edge()?.getAttribute("class"), edge()?.getAttribute("d"), edge()?.style.strokeWidth];
     });
     expect(new Set(strokes.map((s) => JSON.stringify(s))).size).toBe(1);
   });
@@ -83,31 +83,25 @@ describe("ThreadEdge", () => {
     [{ kind: "done" } as const, "done"],
     [{ kind: "ready" } as const, "pending"],
     [{ kind: "waiting_on_sibling", on: [] } as const, "pending"],
-  ])(
-    "caps the line with a half circle for the child's status %j, joined to the card",
-    (status, tone) => {
-      const { container } = renderEdge({ child: { status } });
-      const cap = container.querySelector<SVGPathElement>("path.thread-edge-dot");
-      expect(cap).toHaveAttribute("data-tone", tone);
-      // A half circle whose flat side sits on the card's top border, with no gap to the line.
-      expect(cap).toHaveAttribute("d", "M425.5,171 A4.5,4.5 0 0 1 434.5,171");
-    },
-  );
-
-  it("pulses the dot while the child works and rings it when the child needs you", () => {
-    const building = renderEdge({ child: { status: { kind: "building" } } }).container;
-    expect(building.querySelector(".thread-edge-dot")).toHaveClass("thread-edge-pulse");
-    const asks = renderEdge({
-      child: { status: { kind: "needs_you", cause: "ask_user" } },
-    }).container;
-    expect(asks.querySelector(".thread-edge-ring")).not.toBeNull();
-    expect(asks.querySelector(".thread-edge-dot")).not.toHaveClass("thread-edge-pulse");
+    [{ kind: "dropped" } as const, "dropped"],
+  ])("tints the end of the line for the child's status %j", (status, tone) => {
+    const { container, edge } = renderEdge({ child: { status } });
+    expect(container.querySelector(".thread-edge-tint")).toHaveAttribute("data-tone", tone);
+    // The stroke is a gradient over the drop's last 24 units, ending on the card's border.
+    const gradient = container.querySelector("linearGradient");
+    expect(edge()?.style.stroke).toContain(`#${gradient?.id}`);
+    expect([gradient?.getAttribute("y1"), gradient?.getAttribute("y2")]).toEqual(["147", "171"]);
+    expect(container.querySelector(".thread-edge-dot, .thread-edge-ring")).toBeNull();
   });
 
-  it("draws a faint line and no dot for a dropped child", () => {
-    const { container, edge } = renderEdge({ child: { status: { kind: "dropped" } } });
+  it("gives every edge its own gradient id, safe inside url(#…)", () => {
+    const { container } = renderEdge();
+    expect(container.querySelector("linearGradient")?.id).toBe("thread-edge-tint-e");
+  });
+
+  it("draws a faint line for a dropped child", () => {
+    const { edge } = renderEdge({ child: { status: { kind: "dropped" } } });
     expect(edge()).toHaveClass("thread-edge-dropped");
-    expect(container.querySelector(".thread-edge-dot")).toBeNull();
   });
 
   it("brightens and adds a flow for a lit lineage without thickening it; a hover elsewhere dims nothing (FR-G7)", () => {

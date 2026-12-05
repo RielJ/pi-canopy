@@ -76,7 +76,6 @@
   stroke: var(--graph-edge);
   /* One width in every state: hovering lights the line and runs the dots, it never thickens it. */
   stroke-width: 1.25;
-  transition: stroke 150ms ease;
 }
 
 /* FR-G7: the hovered lineage draws above its siblings, whose trunk and bar it shares. Each edge
@@ -85,18 +84,51 @@
   z-index: 1 !important;
 }
 
-.thread-graph .thread-edge-lit {
-  stroke: var(--graph-edge-lit);
+/* FR-G9: the line is grey (--tint-from) until its last few units, where it fades into the child's
+   status colour (--tint-to) and meets the card's top border in that colour. The stops read these
+   from the edge's <g>. Not started fades into the dashed outline's grey; dropped stays grey. */
+.thread-graph .thread-edge-tint {
+  --tint-from: var(--graph-edge);
+  --tint-to: var(--graph-edge);
 }
-
-/* A dropped child's line stays, faint, and has no dot. */
-.thread-graph .thread-edge-dropped {
-  stroke: var(--graph-edge-faint);
+.thread-graph .thread-edge-tint[data-tone="building"] {
+  --tint-to: var(--status-building);
 }
-
+.thread-graph .thread-edge-tint[data-tone="running"] {
+  --tint-to: var(--status-running);
+}
+.thread-graph .thread-edge-tint[data-tone="attention"] {
+  --tint-to: var(--status-attention);
+}
+.thread-graph .thread-edge-tint[data-tone="failed"] {
+  --tint-to: var(--status-failed);
+}
+.thread-graph .thread-edge-tint[data-tone="done"] {
+  --tint-to: var(--status-done);
+}
+.thread-graph .thread-edge-tint[data-tone="pending"] {
+  --tint-to: color-mix(in oklab, var(--foreground) 45%, var(--background));
+}
+.thread-graph .thread-edge-tint.thread-edge-lit {
+  --tint-from: var(--graph-edge-lit);
+}
+/* A dropped child's line stays, faint, with no colour. */
+.thread-graph .thread-edge-tint.thread-edge-dropped {
+  --tint-from: var(--graph-edge-faint);
+  --tint-to: var(--graph-edge-faint);
+}
 /* A filter or focus mutes the line with a colour, not opacity, so overlaps stay even. */
-.thread-graph .thread-edge.thread-edge-dim {
-  stroke: var(--graph-edge-dim);
+.thread-graph .thread-edge-tint.thread-edge-dim {
+  --tint-from: var(--graph-edge-dim);
+  --tint-to: var(--graph-edge-dim);
+}
+.thread-graph .thread-edge-tint-from {
+  stop-color: var(--tint-from);
+  transition: stop-color 150ms ease;
+}
+.thread-graph .thread-edge-tint-to {
+  stop-color: var(--tint-to);
+  transition: stop-color 150ms ease;
 }
 
 /* FR-G7: a flow runs down the hovered lineage. */
@@ -108,38 +140,6 @@
   stroke-dasharray: 1 11;
   pointer-events: none;
   animation: thread-edge-flow 900ms linear infinite;
-}
-
-/* FR-G9: the child's state as one dot where its line meets it. */
-.thread-graph .thread-edge-dot {
-  pointer-events: none;
-  transition: opacity 150ms ease;
-}
-
-/* Not started: a hollow dot. */
-.thread-graph .thread-edge-dot[data-tone="pending"] {
-  fill: var(--background);
-  stroke: color-mix(in oklab, var(--foreground) 55%, var(--background));
-  stroke-width: 1.25;
-}
-
-/* Needs you: a soft ring around the dot. */
-.thread-graph .thread-edge-ring {
-  fill: none;
-  stroke: color-mix(in oklab, var(--primary) 40%, transparent);
-  stroke-width: 2;
-  pointer-events: none;
-}
-
-/* Work in progress: the dot pulses. */
-.thread-graph .thread-edge-pulse {
-  animation: thread-edge-pulse 1.2s ease-in-out infinite;
-}
-
-.thread-graph .thread-edge-dot.thread-edge-dim,
-.thread-graph .thread-edge-ring.thread-edge-dim {
-  opacity: 0.2;
-  animation: none;
 }
 
 /* The tree-finished moment: the head folds in a touch and glows Done for about 300ms. */
@@ -162,26 +162,19 @@
   }
 }
 
-@keyframes thread-edge-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
 @keyframes thread-edge-flow {
   to {
     stroke-dashoffset: -24;
   }
 }
 
-/* FR-G12: reduced motion stops every animation; the colour, dot and width stay. */
+/* FR-G12: reduced motion stops every animation; the colour and width stay. */
 @media (prefers-reduced-motion: reduce) {
   .thread-graph .react-flow__node {
     transition: none;
   }
-  .thread-graph .thread-edge,
-  .thread-graph .thread-edge-dot,
-  .thread-graph .thread-edge-pulse,
+  .thread-graph .thread-edge-tint-from,
+  .thread-graph .thread-edge-tint-to,
   .thread-graph .thread-edge-flow,
   .thread-graph [data-finished="true"] {
     animation: none;
