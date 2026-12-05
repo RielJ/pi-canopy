@@ -119,7 +119,8 @@ import {
   type SendInput,
   type SendResult,
 } from "./messages";
-import { createRunTracker, type RunTracker } from "./run-tracker";
+import { createRunTracker, recentRequestIds, type RunTracker } from "./run-tracker";
+import { turnStarterOf } from "@/features/tree-metrics/classify-turn";
 import { registerApprovalRoute, type SaveRunCommandResult } from "./approvals/approval-route";
 import { registerAskAnswerRoute } from "./messaging/ask-answer-route";
 import { type ApprovalTracker, createApprovalTracker } from "./approvals/approval-tracker";
@@ -793,6 +794,8 @@ export function createRunsFeature(options: RunsFeatureOptions): RunsFeature {
           reaper?.runEnded(threadId);
           options.runEnded?.(threadId);
         },
+        turnStarter: turnStarterOf,
+        bootRequestIds: (conversationId) => recentRequestIds(storage, conversationId, context),
         log,
         context,
       });

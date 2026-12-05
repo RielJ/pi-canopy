@@ -26,6 +26,7 @@ import { AUTO_COMPLETE_REQUEST_PREFIX } from "@/features/threads/lifecycle/lifec
 import { REBASE_REQUEST_PREFIX } from "@/features/threads/lifecycle/rebase-cascade";
 import { TREE_DONE_REQUEST_PREFIX } from "@/features/threads/lifecycle/tree-done";
 import { BRIEF_UPDATE_REQUEST_PREFIX } from "@/features/threads/tree-edit/tree-edit";
+import type { TurnStarter } from "@/features/threads/lifecycle/derive-status";
 
 /** One submission that started a turn, with what the classifier needs about its thread. */
 export type TurnStart = {
@@ -67,6 +68,17 @@ const BY_PREFIX: readonly (readonly [prefix: string, kind: TurnKind])[] = [
 ];
 
 const COMPLETION_TEXTS: readonly string[] = [COMPLETION_PROMPT, DRIVER_COMPLETION_PROMPT];
+
+/**
+ * Whether a node or the server sent the input under `requestId` (a child question or report, a
+ * relayed answer, a wake), or you did (your message, Done, Start). Only the request id counts: a
+ * server-sent input always carries one of the prefixes above.
+ */
+export function turnStarterOf(requestId: string | undefined): TurnStarter {
+  if (requestId === undefined) return "you";
+  if (requestId.startsWith(SYNTHESIS_REQUEST_PREFIX)) return "node";
+  return BY_PREFIX.some(([prefix]) => requestId.startsWith(prefix)) ? "node" : "you";
+}
 
 export function classifyTurn(turn: TurnStart): ClassifiedTurn {
   const { requestId, text } = turn;

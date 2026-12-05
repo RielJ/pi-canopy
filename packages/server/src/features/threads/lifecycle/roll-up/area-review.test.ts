@@ -60,6 +60,7 @@ function area(setup: Setup) {
       thread: (id) => (rows[id] === undefined ? undefined : { doc: rows[id] }),
       forkGroups: (id) => (id === "sub" ? [group(Object.keys(setup.children))] : []),
       status: () => ({ kind: "idle" }),
+      runtime: () => ({ turnStartedBy: null }),
     },
     read: { snapshot: async () => undefined } as unknown as DocumentReader,
     context: {} as Context,

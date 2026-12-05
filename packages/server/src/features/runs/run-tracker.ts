@@ -24,9 +24,11 @@ import {
   AssistantEntry,
   type CommitPublication,
   type ConversationId,
+  type EntryId,
   type EntryRecord,
   type Harness,
   LiveDoc,
+  type Storage,
   ToolResultEntry,
 } from "@earendil-works/pi-durable";
 import { OUTSIDE_READ_REQUEST_KIND } from "@pi-canopy/shared/api/endpoints";
@@ -44,13 +46,19 @@ import {
   IDLE_RUNTIME,
   type NeedsYouCause,
   type ThreadRuntime,
+  type TurnStarter,
 } from "@/features/threads/lifecycle/derive-status";
 import type { ThreadProjection } from "@/features/threads/views/projection";
 
 /** The part of `ThreadRuntime` this tracker owns. */
-export type RunState = Pick<ThreadRuntime, "run" | "lastRunFailure" | "needsYou">;
+export type RunState = Pick<ThreadRuntime, "run" | "lastRunFailure" | "needsYou" | "turnStartedBy">;
 
-export const IDLE_RUN_STATE: RunState = { run: "idle", lastRunFailure: null, needsYou: null };
+export const IDLE_RUN_STATE: RunState = {
+  run: "idle",
+  lastRunFailure: null,
+  needsYou: null,
+  turnStartedBy: null,
+};
 
 /** Ends that are the user's own doing, not failures: the status goes back to idle (FR-22). */
 const NOT_A_FAILURE: ReadonlySet<string> = new Set(["aborted", "reset"]);
@@ -117,8 +125,76 @@ export function needsYouAfter(
   return current;
 }
 
+/** Who started the newest turn, and whether that turn has a final answer yet. */
+export type TurnTrack = { readonly by: TurnStarter | null; readonly answered: boolean };
+
+export const NO_TURN: TurnTrack = { by: null, answered: false };
+
+/**
+ * Pure: the turn after one more transcript entry. A placed input (not a passive message) after an
+ * answer starts a turn whose starter is `starter`; one placed into an open turn steers it, and any
+ * input of yours makes the turn yours. A missing starter (no request id) counts as yours.
+ */
+export function turnAfter(
+  current: TurnTrack,
+  entry: Pick<EntryRecord, "kind" | "model" | "data">,
+  starter: TurnStarter | undefined,
+): TurnTrack {
+  const message = entry.model?.[0];
+  if (message?.role === "user") {
+    if (isPassiveMessage(entry)) return current;
+    const by = starter ?? "you";
+    const fresh = current.by === null || current.answered;
+    return { by: fresh || by === "you" ? by : current.by, answered: false };
+  }
+  if (entry.kind === AssistantEntry.kind && message?.role === "assistant") {
+    return message.stopReason === "stop" ? { ...current, answered: true } : current;
+  }
+  return current;
+}
+
 function sameState(a: RunState, b: RunState): boolean {
-  return a.run === b.run && a.lastRunFailure === b.lastRunFailure && a.needsYou === b.needsYou;
+  return (
+    a.run === b.run &&
+    a.lastRunFailure === b.lastRunFailure &&
+    a.needsYou === b.needsYou &&
+    a.turnStartedBy === b.turnStartedBy
+  );
+}
+
+/**
+ * The newest inputs and writes of a conversation from Storage, by entry: the request id each was
+ * sent under. Reads as many as the boot reads entries, which covers every input among them.
+ */
+export async function recentRequestIds(
+  storage: Pick<Storage, "scanSubmissions">,
+  conversationId: ConversationId,
+  context: Context,
+): Promise<Map<EntryId, string | undefined>> {
+  const page = await storage.scanSubmissions(
+    { conversationId, order: "descending" },
+    BOOT_ENTRIES,
+    undefined,
+    context,
+  );
+  const out = new Map<EntryId, string | undefined>();
+  for (const record of page.items) {
+    if (record.type !== "continue" && record.entry !== undefined)
+      out.set(record.entry, record.requestId);
+  }
+  return out;
+}
+
+/** Each placed input's or write's entry in one publication, with the request id it was sent under. */
+function requestIdsByEntry(publication: CommitPublication): Map<EntryId, string | undefined> {
+  const out = new Map<EntryId, string | undefined>();
+  for (const change of publication.changes) {
+    if (change.type !== "submission") continue;
+    const { value } = change;
+    if (value.type === "continue" || value.entry === undefined) continue;
+    out.set(value.entry, value.requestId);
+  }
+  return out;
 }
 
 export type RunTracker = {
@@ -135,7 +211,7 @@ export type RunTracker = {
 const BOOT_ENTRIES = 100;
 
 type Pending = {
-  readonly entries: EntryRecord[];
+  readonly entries: { readonly entry: EntryRecord; readonly requestId: string | undefined }[];
   /** The newest `pi.live` value seen while booting, per conversation. */
   readonly live: Map<string, unknown>;
   /** The newest `canopy.completions` value seen while booting. */
@@ -165,6 +241,8 @@ export function createRunTracker({
   projection,
   needsYouMode,
   runEnded,
+  turnStarter,
+  bootRequestIds,
   log,
   context,
 }: {
@@ -177,12 +255,27 @@ export function createRunTracker({
    * projection heard of it. A run that ended while the server was down calls nothing.
    */
   runEnded?: (threadId: string) => void;
+  /**
+   * Who sent an input, from its request id: `node` for a server or node wake, else `you`. Without
+   * it every turn counts as yours.
+   */
+  turnStarter?: (requestId: string | undefined) => TurnStarter;
+  /**
+   * At boot, the request id of each recent input or write of a conversation, by its entry, so a
+   * restart keeps who started the newest turn. Without it every turn read at boot counts as yours.
+   */
+  bootRequestIds?: (
+    conversationId: ConversationId,
+  ) => Promise<ReadonlyMap<EntryId, string | undefined>>;
   log: Logger;
   context: Context;
 }): RunTracker {
   const states = new Map<string, RunState>();
   /** Newest entry folded per conversation, so a buffered entry is applied once. */
   const lastEntry = new Map<string, number>();
+  const turns = new Map<string, TurnTrack>();
+  const starterOf = (requestIds: ReadonlyMap<EntryId, string | undefined>, entry: EntryRecord) =>
+    requestIds.has(entry.id) ? turnStarter?.(requestIds.get(entry.id)) : undefined;
   let pending: Pending | undefined = { entries: [], live: new Map() };
   const liveKind = LiveDoc.definition.kind;
   const completionsKind = Completions.definition.kind;
@@ -220,20 +313,29 @@ export function createRunTracker({
     set(key, { ...(states.get(key) ?? IDLE_RUN_STATE), ...runFromLive(value) });
   }
 
-  function applyEntry(entry: EntryRecord): void {
+  function applyEntry(entry: EntryRecord, requestId: string | undefined): void {
     const key = String(entry.conversationId);
     const seen = lastEntry.get(key);
     if (seen !== undefined && entry.id <= seen) return;
     lastEntry.set(key, entry.id);
     const before = states.get(key) ?? IDLE_RUN_STATE;
-    set(key, { ...before, needsYou: needsYouAfter(before.needsYou, entry, needsYouMode(key)) });
+    const turn = turnAfter(turns.get(key) ?? NO_TURN, entry, turnStarter?.(requestId));
+    turns.set(key, turn);
+    set(key, {
+      ...before,
+      needsYou: needsYouAfter(before.needsYou, entry, needsYouMode(key)),
+      turnStartedBy: turn.by,
+    });
   }
 
   function advance(publication: CommitPublication): void {
+    // pi-durable places an input's entry and its submission in one commit.
+    const requestIds = requestIdsByEntry(publication);
     for (const change of publication.changes) {
       if (change.type === "entry") {
-        if (pending === undefined) applyEntry(change.value);
-        else pending.entries.push(change.value);
+        const requestId = requestIds.get(change.value.id);
+        if (pending === undefined) applyEntry(change.value, requestId);
+        else pending.entries.push({ entry: change.value, requestId });
       } else if (
         change.type === "document" &&
         change.kind === "change" &&
@@ -273,12 +375,18 @@ export function createRunTracker({
       undefined,
       context,
     );
+    const requestIds = (await bootRequestIds?.(conversationId)) ?? new Map();
     const mode = needsYouMode(key);
     let needsYou: NeedsYouCause | null = null;
-    for (const entry of [...page.items].reverse()) needsYou = needsYouAfter(needsYou, entry, mode);
+    let turn = NO_TURN;
+    for (const entry of [...page.items].reverse()) {
+      needsYou = needsYouAfter(needsYou, entry, mode);
+      turn = turnAfter(turn, entry, starterOf(requestIds, entry));
+    }
     const newest = page.items[0];
     if (newest !== undefined) lastEntry.set(key, newest.id);
-    set(key, { ...runFromLive(live), needsYou });
+    turns.set(key, turn);
+    set(key, { ...runFromLive(live), needsYou, turnStartedBy: turn.by });
   }
 
   const booted = (async () => {
@@ -299,7 +407,7 @@ export function createRunTracker({
     const buffered = pending;
     pending = undefined;
     if (buffered === undefined) return;
-    for (const entry of buffered.entries) applyEntry(entry);
+    for (const { entry, requestId } of buffered.entries) applyEntry(entry, requestId);
     // Observed publications arrive in commit order, so the newest one seen is the current value.
     for (const [key, value] of buffered.live) applyLive(key, value);
     if ("completions" in buffered) applyCompletions(buffered.completions);

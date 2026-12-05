@@ -2,7 +2,7 @@ import type { QueuedMessage } from "@pi-canopy/shared/api/views";
 import type { OpenAskView } from "@pi-canopy/shared/journal/messaging";
 import type { PendingApproval } from "@pi-canopy/shared/threads/approval";
 import { reopenStop, type ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
-import { isHeadLed } from "@pi-canopy/shared/threads/thread-role";
+import { isHeadLed, threadRole } from "@pi-canopy/shared/threads/thread-role";
 import {
   THREAD_STATUS_PRECEDENCE,
   type ThreadStatus,
@@ -34,6 +34,8 @@ export type GateState =
   | { readonly state: "checking" };
 
 /** Run state the graph documents do not hold. M1.6 (runs) and M4 (build queue) supply it. */
+export type TurnStarter = "you" | "node";
+
 export type ThreadRuntime = {
   /** `active` while a run works on an input. */
   readonly run: "idle" | "active";
@@ -49,6 +51,11 @@ export type ThreadRuntime = {
    */
   readonly completionFailure: string | null;
   readonly needsYou: NeedsYouCause | null;
+  /**
+   * Who started the newest turn: `you` (your message, or Done), `node` (a child question or report,
+   * a relayed answer, any server wake), or null when unknown. A turn you steered into counts as yours.
+   */
+  readonly turnStartedBy: TurnStarter | null;
   /** A dependency got new commits after this worktree started (§12.4). */
   readonly behindDep: boolean;
   /** The build message waiting in the queue (W7.2); null when no build waits. */
@@ -67,6 +74,7 @@ export const IDLE_RUNTIME: ThreadRuntime = {
   completing: false,
   completionFailure: null,
   needsYou: null,
+  turnStartedBy: null,
   behindDep: false,
   queuedMessage: null,
   approvals: [],
@@ -241,22 +249,30 @@ const RULES: { readonly [K in ThreadStatusKind]: (input: StatusInput) => StatusO
 };
 
 /** Why the user must act on the thread, or null. */
-function needsYouCause({ thread, runtime }: StatusInput): NeedsYouCause | null {
+function needsYouCause(input: StatusInput): NeedsYouCause | null {
+  const { thread, runtime } = input;
   if (runtime.approvals.length > 0) return "approval";
-  return runTurnCause(thread, runtime) ?? reopenStop(thread.verdicts) ?? editStop(thread);
+  return runTurnCause(input) ?? reopenStop(thread.verdicts) ?? editStop(thread);
 }
 
 /**
- * The run's own Needs-you cause. A draft has not started its brief: a turn it ran early (an ask
- * from another node answered before its dependencies were Done) is not the user's move, so its
- * finished turn neither hides Waiting on sibling nor keeps it from Ready and auto-start.
+ * The run's own Needs-you cause. A finished turn is the user's move only when it answered them:
+ * - A draft has not started its brief: a turn it ran early (an ask from another node answered
+ *   before its dependencies were Done) neither hides Waiting on sibling nor keeps it from Ready.
+ * - A HEAD or sub-head of a HEAD-led tree whose turn a node started (a child question or report,
+ *   a relayed answer, a server wake) asked you nothing, so it can still roll up (K6).
  */
-function runTurnCause(
-  thread: Pick<ThreadDoc, "lifecycle">,
-  runtime: Pick<ThreadRuntime, "needsYou">,
-): NeedsYouCause | null {
-  if (thread.lifecycle === "draft" && runtime.needsYou === "turn_finished") return null;
+function runTurnCause({ thread, graph, runtime }: StatusInput): NeedsYouCause | null {
+  if (runtime.needsYou !== "turn_finished") return runtime.needsYou;
+  if (thread.lifecycle === "draft") return null;
+  if (runtime.turnStartedBy === "node" && leadsHeadLedGroup(thread, graph)) return null;
   return runtime.needsYou;
+}
+
+/** The HEAD or a sub-head of a HEAD-led tree; not its Build nodes, helpers, or the Improve driver. */
+function leadsHeadLedGroup(thread: ThreadDoc, graph: ThreadGraph): boolean {
+  const role = threadRole(thread, (id) => graph.thread(id));
+  return role === "feature_head" || role === "sub_head";
 }
 
 /** Tree-roles FR-DE6: a Discuss node whose edits stopped landing needs you. */

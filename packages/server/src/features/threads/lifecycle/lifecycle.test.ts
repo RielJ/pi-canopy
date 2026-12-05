@@ -34,6 +34,7 @@ import {
   synthesisRequestId,
 } from "./lifecycle";
 import { createWriteSummaryTool } from "../write-summary";
+import { IDLE_RUNTIME, type ThreadRuntime, type TurnStarter } from "./derive-status";
 import { appendUserMessage, conversationIdOf, createTestRepo, type TestRepo } from "../testing";
 import { Completions, ForksDocs, ThreadDocs } from "../thread-docs";
 
@@ -625,6 +626,124 @@ async function headLed(
     }
   }, ctx);
 }
+
+/**
+ * A HEAD-led tree for the sub-head turn-cause tests: HEAD → sub-head "Area" (discuss) → two
+ * passing Build children, plus a sibling Build branch "Other" so the HEAD's group stays open.
+ * `runtimes` stands in for the run tracker, which this server does not boot.
+ */
+async function subHeadTree(booted: Booted) {
+  const { harness } = booted.server;
+  const runtimes = new Map<string, ThreadRuntime>();
+  const projection = booted.threads.projection();
+  projection.setRuntimeSource((id) => runtimes.get(id) ?? IDLE_RUNTIME);
+  const { rootId, branchIds } = await groupOf(booted, ["Area", "Other"]);
+  const [area] = branchIds;
+  if (area === undefined) throw new Error("no area");
+  await headLed(booted, rootId, {}, [area]);
+  await appendUserMessage({
+    harness,
+    conversationId: await conversationIdOf(harness, area),
+    text: "a0",
+    timestamp: 2,
+  });
+  const childIds: string[] = [];
+  for (const title of ["One", "Two"]) {
+    const created = await call(booted, `/threads/${area}/fork`, { requestId: rid(), title });
+    childIds.push(CreatedThreadResponseSchema.parse(created.json).threadId);
+  }
+  await headLed(booted, rootId, Object.fromEntries(childIds.map((id) => [id, gateOf("pass")])));
+  await harness.commit(async (tx) => {
+    for (const id of childIds) {
+      const thread = projection.thread(id);
+      if (thread !== undefined) (await tx.doc(ThreadDocs, id, thread.doc)).mode = "build";
+    }
+  }, ctx);
+  /** The sub-head is mid-turn, which holds off any roll-up. */
+  const startTurn = () => {
+    runtimes.set(area, { ...IDLE_RUNTIME, run: "active", turnStartedBy: "node" });
+    projection.runtimeChanged(area);
+  };
+  /** The sub-head's last turn ended on a text answer, started by `starter`, or on `ask_user`. */
+  const endTurn = (needsYou: ThreadRuntime["needsYou"], turnStartedBy: TurnStarter) => {
+    runtimes.set(area, { ...IDLE_RUNTIME, needsYou, turnStartedBy });
+    projection.runtimeChanged(area);
+  };
+  const completeChildren = async () => {
+    for (const id of childIds) {
+      expect(
+        (await call(booted, `/threads/${id}/complete`, { requestId: rid(), summary: `${id}.` }))
+          .status,
+      ).toBe(200);
+    }
+  };
+  /**
+   * The roll-up watcher runs a pass per projection change. Completing "Other" changes the
+   * projection after everything else, so once it is Done each earlier pass has had its turn.
+   */
+  const settleOther = async () => {
+    const other = branchIds[1];
+    if (other === undefined) throw new Error("no other");
+    expect(
+      (await call(booted, `/threads/${other}/complete`, { requestId: rid(), summary: "x." }))
+        .status,
+    ).toBe(200);
+  };
+  return { projection, rootId, area, startTurn, endTurn, completeChildren, settleOther };
+}
+
+describe("a sub-head whose turn a node started still rolls up", () => {
+  it("answered a child's question in text: rolls up once its children are Done", async () => {
+    const booted = await boot();
+    const tree = await subHeadTree(booted);
+    expect(tree.projection.status(tree.rootId)).toEqual({
+      kind: "waiting",
+      settled: 0,
+      total: 2,
+    });
+    // A child asked; the sub-head answered in text. The server sent that input, not you.
+    tree.endTurn("turn_finished", "node");
+    await tree.completeChildren();
+    await vi.waitFor(() => {
+      expect(tree.projection.thread(tree.area)?.doc.lifecycle).toBe("completed");
+    });
+    expect(tree.projection.thread(tree.area)?.doc.rolledUp).toBe("server");
+    // The HEAD's group settles by one: the sub-head; "Other" is still open.
+    expect(tree.projection.status(tree.rootId)).toEqual({
+      kind: "waiting",
+      settled: 1,
+      total: 2,
+    });
+  });
+
+  it("answered your message in text: stays Needs you and does not roll up", async () => {
+    const booted = await boot();
+    const tree = await subHeadTree(booted);
+    tree.endTurn("turn_finished", "you");
+    await tree.completeChildren();
+    await tree.settleOther();
+    expect(tree.projection.status(tree.area)).toEqual({
+      kind: "needs_you",
+      cause: "turn_finished",
+    });
+    expect(tree.projection.thread(tree.area)?.doc.lifecycle).toBe("active");
+  });
+
+  it("called ask_user after its children settled: stays Needs you and does not roll up", async () => {
+    const booted = await boot();
+    const tree = await subHeadTree(booted);
+    // Its children settle while it runs; that turn then ends on ask_user.
+    tree.startTurn();
+    await tree.completeChildren();
+    tree.endTurn("ask_user", "node");
+    await tree.settleOther();
+    expect(tree.projection.status(tree.area)).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+    expect(tree.projection.thread(tree.area)?.doc.lifecycle).toBe("active");
+  });
+});
 
 describe("tree workflow K5 and K6: the parent runs only for nodes that need it", () => {
   it("K5: when every gate passed, the settle lists no node; tree done still wakes the HEAD", async () => {

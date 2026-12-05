@@ -12,11 +12,13 @@ import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
 import type { ForkGroup } from "@pi-canopy/shared/threads/fork-group";
 import { needsParent } from "./needs-parent";
 import type { RollUpChild } from "./roll-up-writer";
+import type { ThreadRuntime } from "../derive-status";
 
 export type RollUpView = {
   thread(id: string): { readonly doc: ThreadDoc } | undefined;
   forkGroups(threadId: string): readonly ForkGroup[];
   status(id: string): ThreadStatus | undefined;
+  runtime(id: string): Pick<ThreadRuntime, "turnStartedBy">;
 };
 
 /**
@@ -31,13 +33,29 @@ function childIds(view: RollUpView, threadId: string): string[] {
   return view.forkGroups(threadId).flatMap((group) => group.branchIds);
 }
 
+/**
+ * Whether `threadId` is between turns with nothing open. A `turn_finished` that no message of
+ * yours started (a child question, a relayed answer, a wake, or a turn whose starter is unknown)
+ * counts as idle: it asks you nothing. Any other Needs you cause (`ask_user`, an approval, a
+ * blocked edit) still holds the roll-up, and so does an answer to your own message.
+ */
+function betweenTurns(view: RollUpView, threadId: string): boolean {
+  const status = view.status(threadId);
+  if (status === undefined) return false;
+  if (IDLE_KINDS.has(status.kind)) return true;
+  return (
+    status.kind === "needs_you" &&
+    status.cause === "turn_finished" &&
+    view.runtime(threadId).turnStartedBy !== "you"
+  );
+}
+
 /** Whether the server should roll up `threadId` now. */
 export function rollUpReady(view: RollUpView, threadId: string): boolean {
   const row = view.thread(threadId)?.doc;
   if (row === undefined || row.deletedAt !== undefined || row.lifecycle !== "active") return false;
   if (threadRole(row, (id) => view.thread(id)?.doc) !== "sub_head") return false;
-  const status = view.status(threadId)?.kind;
-  if (status === undefined || !IDLE_KINDS.has(status)) return false;
+  if (!betweenTurns(view, threadId)) return false;
   const groups = view.forkGroups(threadId);
   if (groups.length === 0 || groups.some((group) => group.state === "open")) return false;
   const ids = childIds(view, threadId);

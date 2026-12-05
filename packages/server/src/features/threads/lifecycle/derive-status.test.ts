@@ -531,3 +531,53 @@ describe("deriveStatus: a driver that handed its feature to a HEAD (thread-struc
     });
   });
 });
+
+describe("deriveStatus: a turn a node started in a HEAD-led tree", () => {
+  const head = doc({ kind: "head", lead: "head", rootId: "1", parentId: null, featureOf: "d" });
+  const tree = graph({ threads: { "1": head } });
+  const subHead = { mode: "discuss", planId: "p" } as const;
+  const finished = { needsYou: "turn_finished" } as const;
+
+  it("a sub-head that answered a child's question is Idle, not Needs you", () => {
+    expect(status(subHead, { ...finished, turnStartedBy: "node" }, tree)).toEqual({ kind: "idle" });
+  });
+
+  it("a HEAD that answered a sub-head is Idle, not Needs you", () => {
+    const g = graph({ threads: { t: { ...head, rootId: "t" } } });
+    const asHead = { kind: "head", lead: "head", rootId: "t", parentId: null } as const;
+    expect(status(asHead, { ...finished, turnStartedBy: "node" }, g)).toEqual({ kind: "idle" });
+  });
+
+  it("a sub-head still needs you after a turn you started", () => {
+    for (const turnStartedBy of ["you", null] as const) {
+      expect(status(subHead, { ...finished, turnStartedBy }, tree)).toEqual({
+        kind: "needs_you",
+        cause: "turn_finished",
+      });
+    }
+  });
+
+  it("a sub-head's own ask_user still needs you after a node started the turn", () => {
+    expect(status(subHead, { needsYou: "ask_user", turnStartedBy: "node" }, tree)).toEqual({
+      kind: "needs_you",
+      cause: "ask_user",
+    });
+  });
+
+  it("other roles keep turn_finished from a node-started turn", () => {
+    const plainRoot = graph({
+      threads: { "1": doc({ kind: "head", rootId: "1", parentId: null }) },
+    });
+    const cases: [Partial<ThreadDoc>, ThreadGraph][] = [
+      [{ mode: "build", planId: "p" }, tree], // feature Build node
+      [{ mode: "discuss" }, tree], // helper: no plan
+      [subHead, plainRoot], // Discuss node under a plain root
+    ];
+    for (const [thread, g] of cases) {
+      expect(status(thread, { ...finished, turnStartedBy: "node" }, g)).toEqual({
+        kind: "needs_you",
+        cause: "turn_finished",
+      });
+    }
+  });
+});

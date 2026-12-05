@@ -4,9 +4,17 @@ import {
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { ToolResultEntry } from "@earendil-works/pi-durable";
+import { AssistantEntry, type EntryRecord, ToolResultEntry } from "@earendil-works/pi-durable";
+import { assistantMessage } from "@/features/context-economy/compaction/vcc-fixtures";
 import { describe, expect, it } from "vitest";
-import { completingFrom, completionFailuresFrom, needsYouAfter } from "./run-tracker";
+import {
+  completingFrom,
+  completionFailuresFrom,
+  NO_TURN,
+  needsYouAfter,
+  type TurnTrack,
+  turnAfter,
+} from "./run-tracker";
 
 describe("completingFrom (canopy.completions)", () => {
   it("lists the threads with an active completion turn", () => {
@@ -90,5 +98,72 @@ describe("needsYouAfter (§12.3)", () => {
 
   it("keeps the state for other tool results", () => {
     expect(needsYouAfter(null, toolResult("read", { truncated: false }), "ask_user")).toBeNull();
+  });
+});
+
+describe("turnAfter: who started the newest turn", () => {
+  type Entry = Pick<EntryRecord, "kind" | "model" | "data">;
+  const user = (passive = false): Entry => ({
+    kind: passive ? NODE_MESSAGE_ENTRY_KIND : "pi.user",
+    model: [{ role: "user", content: "next", timestamp: 1 }],
+    data: passive ? { fromThreadId: "7", title: "Docs", summary: "moved", passive } : null,
+  });
+  const answer: Entry = {
+    kind: AssistantEntry.kind,
+    model: [assistantMessage({ text: "done" })],
+    data: null,
+  };
+  const fold = (steps: [Entry, "you" | "node" | undefined][]) =>
+    steps.reduce<TurnTrack>((turn, [entry, by]) => turnAfter(turn, entry, by), NO_TURN);
+
+  it("is the starter of a fresh turn's input, and a missing request id counts as yours", () => {
+    expect(fold([[user(), "node"]]).by).toBe("node");
+    expect(fold([[user(), "you"]]).by).toBe("you");
+    expect(fold([[user(), undefined]]).by).toBe("you");
+  });
+
+  it("a new turn after an answer takes its own starter", () => {
+    expect(
+      fold([
+        [user(), "you"],
+        [answer, undefined],
+        [user(), "node"],
+        [answer, undefined],
+      ]).by,
+    ).toBe("node");
+    expect(
+      fold([
+        [user(), "node"],
+        [answer, undefined],
+        [user(), "you"],
+      ]).by,
+    ).toBe("you");
+  });
+
+  it("you steering into a node's open turn makes it yours, and a node steering into yours keeps it", () => {
+    expect(
+      fold([
+        [user(), "node"],
+        [user(), "you"],
+        [answer, undefined],
+      ]).by,
+    ).toBe("you");
+    expect(
+      fold([
+        [user(), "you"],
+        [user(), "node"],
+        [answer, undefined],
+      ]).by,
+    ).toBe("you");
+  });
+
+  it("a passive message starts no turn", () => {
+    expect(
+      fold([
+        [user(), "node"],
+        [answer, undefined],
+        [user(true), "you"],
+      ]).by,
+    ).toBe("node");
   });
 });
