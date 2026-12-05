@@ -21,6 +21,7 @@ import {
   type PreviewView,
 } from "@pi-canopy/shared/previews/preview";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
+import { PREVIEW_PORTS } from "./leftovers";
 import {
   LogLines,
   type PreviewExit,
@@ -108,10 +109,11 @@ const LIVE: ReadonlySet<PreviewState> = new Set(["preparing", "starting", "ready
 export function createPreviewManager({
   sources,
   gateway,
-  ports = { from: 7431, to: 7438 },
+  ports = PREVIEW_PORTS,
   readyTimeoutMs = 120_000,
   idleMs = 30 * 60_000,
   stopGraceMs = 5000,
+  processEnv = () => ({}),
   now = Date.now,
 }: {
   sources: PreviewSources;
@@ -120,6 +122,8 @@ export function createPreviewManager({
   readyTimeoutMs?: number;
   idleMs?: number;
   stopGraceMs?: number;
+  /** Extra environment for a thread's command, e.g. the tag that finds leftovers after a crash. */
+  processEnv?: (threadId: string) => Record<string, string>;
   now?: () => number;
 }): PreviewManager {
   const previews = new Map<string, Preview>();
@@ -244,7 +248,12 @@ export function createPreviewManager({
     const process = spawnPreview({
       command,
       cwd,
-      env: { ...scrubbedEnv(), PORT: String(appPort), HOST: "127.0.0.1" },
+      env: {
+        ...scrubbedEnv(),
+        ...processEnv(preview.threadId),
+        PORT: String(appPort),
+        HOST: "127.0.0.1",
+      },
       onLine: (line) => preview.log.push(line),
     });
     run.process = process;

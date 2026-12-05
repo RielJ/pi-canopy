@@ -232,6 +232,15 @@ describe("createPreviewManager", () => {
     expect(first).toBeTypeOf("number");
   });
 
+  it("adds the thread's process environment to the command", async () => {
+    const { manager } = boot({ processEnv: (threadId) => ({ PREVIEW_TAG: `tag-${threadId}` }) });
+    const started = await manager.start("t9", entry("dev", "echo $PREVIEW_TAG; exit 4"));
+    await vi.waitFor(() => expect(manager.get(started.id)?.state).toBe("failed"), {
+      timeout: 10_000,
+    });
+    expect(manager.log(started.id)).toContain("tag-t9");
+  });
+
   it("stops a ready preview after the idle time without a request", async () => {
     let clock = 1_000_000;
     const { manager, gateway } = boot({ idleMs: 60_000, now: () => clock });
