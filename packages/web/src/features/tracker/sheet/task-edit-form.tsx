@@ -11,9 +11,11 @@ import {
   TASK_KINDS,
   TaskEditSchema,
   type TaskKind,
+  type TaskPriority,
   type TaskRow,
 } from "@pi-canopy/shared/tasks/task";
 import { useId, useState, type FormEvent } from "react";
+import { PriorityPicker } from "../card/priority-picker";
 
 /** `#sync, mobile` or `sync mobile` → `["sync", "mobile"]`. */
 export function parseTagText(text: string): string[] {
@@ -26,7 +28,7 @@ export function parseTagText(text: string): string[] {
 const sameTags = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((tag, i) => tag === b[i]);
 
-/** FR-R8 Edit: title, kind, tags and body. Only changed fields are sent; the slug stays. */
+/** FR-R8 Edit: title, kind, priority, tags and body. Only changed fields are sent; the slug stays. */
 export function TaskEditForm({
   projectId,
   task,
@@ -40,6 +42,7 @@ export function TaskEditForm({
   const { patch } = useTaskWrites(projectId);
   const [title, setTitle] = useState(task.title);
   const [kind, setKind] = useState<TaskKind>(task.kind);
+  const [priority, setPriority] = useState<TaskPriority | undefined>(task.priority);
   const [tags, setTags] = useState(task.tags.map((tag) => `#${tag}`).join(" "));
   const [body, setBody] = useState(task.body);
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export function TaskEditForm({
     const candidate = {
       ...(title.trim() === task.title ? {} : { title }),
       ...(kind === task.kind ? {} : { kind }),
+      // SP-26: null clears a priority the task had.
+      ...(priority === task.priority ? {} : { priority: priority ?? null }),
       ...(sameTags(nextTags, task.tags) ? {} : { tags: nextTags }),
       ...(body === task.body ? {} : { body }),
     };
@@ -95,6 +100,10 @@ export function TaskEditForm({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+        </Field>
+        <Field>
+          <FieldLabel id={`${id}-priority`}>Priority</FieldLabel>
+          <PriorityPicker value={priority} onChange={setPriority} labelledBy={`${id}-priority`} />
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-tags`}>Tags</FieldLabel>

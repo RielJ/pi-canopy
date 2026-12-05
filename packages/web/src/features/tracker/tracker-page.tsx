@@ -16,7 +16,8 @@ import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { SelectionBar } from "./bulk/selection-bar";
 import { SeedCard } from "./card/seed-card";
 import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
@@ -80,6 +81,19 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
     });
   const addTag = (tag: string) =>
     setSearch({ ...search, tag: [...new Set([...filter.tags, tag])] });
+  const selecting = selected.size > 0;
+  const selectedRows = view?.rows.filter((row) => selected.has(row.id)) ?? [];
+
+  // SP-24: Escape clears the selection, unless an open menu, dialog or sheet took the key first
+  // (Radix marks the Escape it handles with preventDefault).
+  useEffect(() => {
+    if (!selecting) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setSelected(new Set());
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selecting]);
 
   const setSearch = (next: TrackerSearch, replace = true) =>
     void navigate({
@@ -111,13 +125,31 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       </div>
       {view === undefined ? null : (
         <>
-          <TrackerToolbar
-            search={search}
-            filter={filter}
-            counts={view.counts}
-            facets={view.facets}
-            onSearch={setSearch}
-          />
+          {selecting ? (
+            <SelectionBar
+              projectId={projectId}
+              rows={selectedRows}
+              visibleCount={view.rows.length}
+              allTags={view.allTags}
+              onSelectAll={() => setSelected(new Set(view.rows.map((row) => row.id)))}
+              onClear={() => setSelected(new Set())}
+              onDone={(doneIds) =>
+                setSelected((current) => {
+                  const next = new Set(current);
+                  for (const id of doneIds) next.delete(id);
+                  return next;
+                })
+              }
+            />
+          ) : (
+            <TrackerToolbar
+              search={search}
+              filter={filter}
+              counts={view.counts}
+              facets={view.facets}
+              onSearch={setSearch}
+            />
+          )}
           {view.summary === "" ? null : (
             <p className="text-sm text-muted-foreground tabular-nums">{view.summary}</p>
           )}
@@ -162,7 +194,7 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
               allTags={view.allTags}
               now={now}
               selected={selected.has(row.id)}
-              selecting={selected.size > 0}
+              selecting={selecting}
               onSelect={(on) => toggleSelected(row.id, on)}
               onOpen={() => openTask(row.id)}
               onOpenTask={openTask}

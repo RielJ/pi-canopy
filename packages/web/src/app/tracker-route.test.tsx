@@ -1,8 +1,10 @@
+import { Toaster } from "@/components/ui/sonner";
 import { sampleTasks } from "@/mocks/fixtures";
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import type { SetupServer } from "msw/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inProject, renderApp } from "./render-app";
 import "./tracker-route";
 
@@ -10,6 +12,7 @@ let server: SetupServer | undefined;
 afterEach(() => {
   server?.close();
   server = undefined;
+  vi.unstubAllGlobals();
 });
 
 function renderTracker(path = "/tracker", tasks = sampleTasks(Date.now())) {
@@ -292,5 +295,97 @@ describe("Tracker route (AC-R1)", () => {
       expect(task?.tags).toEqual(["sync", "ui"]);
       expect(task?.slug).toBe("offline-banner");
     });
+  });
+
+  it("sets and clears the priority from the sheet's Edit form (SP-29)", async () => {
+    const app = renderTracker("/tracker?task=task-2");
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText("No priority")).toBeTruthy();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Edit" }));
+    const group = within(sheet).getByRole("radiogroup", { name: "Priority" });
+    await userEvent.click(within(group).getByRole("radio", { name: "High" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(app.mock.state.tasks.find((t) => t.id === "task-2")?.priority).toBe("high"),
+    );
+    expect(await within(sheet).findByText("Priority: High")).toBeTruthy();
+
+    await userEvent.click(within(sheet).getByRole("button", { name: "Edit" }));
+    const again = within(sheet).getByRole("radiogroup", { name: "Priority" });
+    await userEvent.click(within(again).getByRole("radio", { name: "None" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(app.mock.state.tasks.find((t) => t.id === "task-2")).not.toHaveProperty("priority"),
+    );
+  });
+
+  it("files a new task with the picked priority (SP-27)", async () => {
+    const app = renderTracker("/tracker", []);
+    await screen.findByText("No tasks yet");
+    await userEvent.click(screen.getAllByRole("button", { name: "New task" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "New task" });
+    const group = within(dialog).getByRole("radiogroup", { name: "Priority" });
+    await userEvent.click(within(group).getByRole("radio", { name: "Urgent" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Task" }), "Login loops");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(app.mock.state.tasks[0]?.priority).toBe("urgent"));
+  });
+});
+
+describe("Seeds bulk actions (SP-21 … SP-24)", () => {
+  const SYNC = "Sync socket drops after the phone resumes from sleep";
+  const TABS = "Two tabs refresh the session cookie at once and one logs out";
+  const OFFLINE = "Show an offline banner while the socket reconnects";
+
+  it("keeps a seed whose PATCH failed selected and names it in a toast (SP-22)", async () => {
+    // Sonner's Toaster reads the colour scheme; jsdom has no matchMedia.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<Toaster />);
+    const app = renderTracker();
+    app.server.use(
+      http.patch("/api/tasks/task-4", () =>
+        HttpResponse.json({ error: { code: "internal", message: "Disk full." } }, { status: 500 }),
+      ),
+    );
+    await userEvent.click(await screen.findByRole("checkbox", { name: `Select ${SYNC}` }));
+    await userEvent.click(screen.getByRole("checkbox", { name: `Select ${TABS}` }));
+    const bar = screen.getByRole("toolbar", { name: "Selected seeds" });
+    expect(within(bar).getByText("2 selected")).toBeTruthy();
+    expect(screen.queryByRole("radiogroup", { name: "Status" })).toBeNull();
+
+    await userEvent.click(within(bar).getByRole("button", { name: "Set priority" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Low" }));
+
+    expect(await screen.findByText(`Couldn't set the priority of ${TABS}`)).toBeTruthy();
+    await waitFor(() => expect(within(bar).getByText("1 selected")).toBeTruthy());
+    expect(app.mock.state.tasks.find((t) => t.id === "task-1")?.priority).toBe("low");
+    expect(
+      screen.getByRole("checkbox", { name: `Select ${TABS}` }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      screen.getByRole("checkbox", { name: `Select ${SYNC}` }).getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("selects all in view, clears with Escape, and drops seeds that leave the view", async () => {
+    const app = renderTracker();
+    await userEvent.click(await screen.findByRole("checkbox", { name: `Select ${OFFLINE}` }));
+    const bar = screen.getByRole("toolbar", { name: "Selected seeds" });
+    await userEvent.click(within(bar).getByRole("button", { name: "Select all" }));
+    expect(within(bar).getByText("4 selected")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("toolbar", { name: "Selected seeds" })).toBeNull();
+
+    // SP-23: a filter that hides a selected seed deselects it.
+    await userEvent.click(screen.getByRole("checkbox", { name: `Select ${OFFLINE}` }));
+    await app.router.navigate({ to: ".", search: { kind: ["bug"] } });
+    await waitFor(() =>
+      expect(screen.queryByRole("toolbar", { name: "Selected seeds" })).toBeNull(),
+    );
   });
 });
