@@ -337,13 +337,14 @@ they test. `AGENTS.md` has the layout rules and the commit rules.
 
 Common tasks:
 
-| Command            | What it does                                                          |
-| ------------------ | --------------------------------------------------------------------- |
-| `just`             | Lists every recipe.                                                   |
-| `just check`       | Typecheck, lint, format check, and the folder rules. No tests.        |
-| `just test [path]` | Runs all tests, or the tests under one path.                          |
-| `just ci`          | `just check`, then all tests. Every commit on `main` passes it.       |
-| `just bench`       | The timing budgets, one file at a time, on an otherwise idle machine. |
+| Command              | What it does                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| `just`               | Lists every recipe.                                                                  |
+| `just check`         | Typecheck, lint, format check, and the folder rules. No tests.                       |
+| `just test [path]`   | Runs all tests, or the tests under one path.                                         |
+| `just test-affected` | Tests for what changed; the full suite after a lockfile or config change. Per slice. |
+| `just ci`            | `just check`, then all tests. Each merge batch passes it.                            |
+| `just bench`         | The timing budgets, one file at a time, on an otherwise idle machine.                |
 
 ## Specs
 

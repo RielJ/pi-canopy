@@ -50,6 +50,8 @@ export function scopeVerdict({ caller, files }: { caller: Caller; files: number 
       "  pnpm exec vitest run <path/to/changed.test.ts> ...",
       "  pnpm exec vitest run <your feature folder>",
       "  pnpm exec vitest related --run <changed source files>   (if it picks few files)",
+      "Your slice's gate, through the coordinator (tests for what changed, or the full suite after a lockfile or config change):",
+      '  request_test({"test": "just test-affected"})',
       "The full suite runs once per merge batch, through the coordinator:",
       '  request_test({"test": "just ci"})',
     ].join("\n"),

@@ -51,7 +51,7 @@ demo-deploy: demo-build
 # Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
 check: typecheck lint fmt-check no-barrels folder-size
 
-# The full gate every slice commit and merge batch passes: `check`, then all tests.
+# The full gate: `check`, then all tests. Runs once per merge batch; slices use `test-affected`.
 ci: check test
 
 typecheck:
@@ -77,6 +77,12 @@ no-barrels:
 # All tests, or one path: `just test packages/web`. Skips the timing budgets (`just bench`).
 test *args:
     pnpm exec vitest run {{args}}
+
+# A slice commit's tests: those whose imports changed since their last run, plus those that read
+# files they don't import. The full suite after a lockfile, tsconfig or config change, or in a
+# checkout that never ran it (scripts/test-affected.ts).
+test-affected:
+    node scripts/test-affected.ts
 
 # Timing budgets only (`*.bench.test.ts(x)`: AC-9 sync, 500-node layout, F20 projection startup),
 # one file at a time. Not part of `check`: machine load must not fail the gate.

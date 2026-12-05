@@ -59,7 +59,7 @@ For the agent that spawns builders. Measured cost of not doing this: `.pi/audit/
 
 The user asked for this (2026-11-23). It overrides the global "never commit unless asked" rule for slice work in this repo. Pushing still needs an explicit ask.
 
-- Commit each slice once its checks pass: `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, and `pnpm exec oxfmt --check <your paths>` (or `just ci`). `just check` runs only the static checks; `just test` runs the tests.
+- Commit each slice once its checks pass: `pnpm run typecheck`, `pnpm run lint`, `pnpm exec oxfmt --check <your paths>`, and `just test-affected`. It runs the tests whose imports changed since their last run plus the tests that read files they don't import, and the full suite after a lockfile, tsconfig or config change (`scripts/test-affected.ts`). The full suite (`just ci`) runs once per merge batch, not per slice. In a subagent the scope guard still applies; past 30 files, use `request_test`.
 - Commit only the paths your slice owns. Other agents work in the same tree, so never run `git add -A`, `git add .` or `git commit -a`. Use `git add <paths> && git commit -m "<msg>" -- <paths>`.
 - Name the folders your slice created, never a shared parent: `packages/web/src/features/chat-list`, not `packages/web/src/features`. A parent folder sweeps in other agents' unfinished files. After committing, run `git show --stat HEAD` and check that every file listed is yours.
 - Include your package's `package.json` and the root `pnpm-lock.yaml` if you changed dependencies. The lockfile can also carry another agent's in-flight dependencies; that is fine.
