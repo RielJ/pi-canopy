@@ -51,7 +51,7 @@ export async function bootRunsServer({
   runs?: Omit<RunsFeatureOptions, "threads" | "cavemanMode" | "participants"> &
     Partial<Pick<RunsFeatureOptions, "participants">>;
   /** Features listed after the runs feature (the status route), given the runs feature. */
-  after?: (runs: RunsFeature) => ServerFeature[];
+  after?: (runs: RunsFeature, threads: ThreadsFeature) => ServerFeature[];
 }): Promise<RunsServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
@@ -70,7 +70,7 @@ export async function bootRunsServer({
       cavemanMode: "off",
       projectContextAgentDir: runs?.projectContextAgentDir ?? false,
     });
-    features.push(runsFeature, ...(after?.(runsFeature) ?? []));
+    features.push(runsFeature, ...(after?.(runsFeature, threads) ?? []));
   }
   const server = await createServer({
     paths,

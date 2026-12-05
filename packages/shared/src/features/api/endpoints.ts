@@ -48,6 +48,7 @@ import {
 } from "../installs/install";
 import { UpdateRequestSchema, UpdateStatusSchema } from "../update/update";
 import { CreatePairLinkRequestSchema, CreatePairLinkResponseSchema } from "../auth/pair-link";
+import { ThreadStatsSchema } from "../tree-metrics/thread-stats";
 import { TreeMetricsSchema } from "../tree-metrics/tree-metrics";
 import { GateLogResponseSchema, GateViewSchema } from "../gate/gate";
 import {
@@ -1864,6 +1865,14 @@ export const apiRoutes = {
     path: "/roots/:id/metrics",
     params: ThreadParamsSchema,
     response: TreeMetricsSchema,
+  },
+  /** Chat side panel SP-5 to SP-8, SP-10: one thread's context, usage, tool calls and turns. */
+  threadStats: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/stats",
+    params: ThreadParamsSchema,
+    response: ThreadStatsSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

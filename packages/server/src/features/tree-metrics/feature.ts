@@ -8,6 +8,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { zValidator } from "@hono/zod-validator";
 import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
+import type { ThreadStats } from "@pi-canopy/shared/tree-metrics/thread-stats";
 import type { TreeMetrics } from "@pi-canopy/shared/tree-metrics/tree-metrics";
 import { apiErrorResponse, badRequest } from "@/app/errors";
 import type { ServerFeature } from "@/app/feature";
@@ -15,6 +16,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import { harnessThreadWriter } from "@/features/threads/thread-writes";
 import { type SpendWatch, watchSpend } from "./spend-watch";
 import { collectTreeTurns } from "./collect-turns";
+import { collectThreadStats } from "./thread-stats";
 import { harnessSpend } from "./tree-spend";
 import { aggregateTreeMetrics } from "./tree-metrics";
 
@@ -49,6 +51,22 @@ export function createTreeMetricsFeature({
             return apiErrorResponse({ status: 404, code: "not_found", message: "No such tree" });
           }
           return c.json(aggregateTreeMetrics(tree) satisfies TreeMetrics);
+        },
+      );
+
+      const statsRoute = apiRoutes.threadStats;
+      api.get(
+        statsRoute.path,
+        zValidator("param", statsRoute.params, (r) =>
+          r.success ? undefined : badRequest(r.error),
+        ),
+        async (c) => {
+          const thread = projection.thread(c.req.valid("param").id);
+          if (thread === undefined) {
+            return apiErrorResponse({ status: 404, code: "not_found", message: "No such thread" });
+          }
+          const stats = await collectThreadStats({ storage, read: harness, thread, context });
+          return c.json(stats satisfies ThreadStats);
         },
       );
     },

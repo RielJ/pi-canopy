@@ -169,7 +169,7 @@ function turnSubmissionOf(record: SubmissionRecord): TurnSubmission | undefined 
   };
 }
 
-async function readSubmissions(
+export async function readSubmissions(
   storage: Storage,
   conversationId: ConversationId,
   context: Context,
@@ -193,7 +193,7 @@ async function readSubmissions(
 }
 
 /** This conversation's own entries; a fork's scan also returns its parent's, which it skips. */
-async function readOwnEntries(
+export async function readOwnEntries(
   storage: Storage,
   conversationId: ConversationId,
   context: Context,

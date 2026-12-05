@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import type { TurnEntry, TurnSubmission } from "./collect-turns";
+import { threadStatsOf } from "./thread-stats";
+
+function user(id: number, timestamp: number): TurnEntry {
+  return { id, model: [{ role: "user", content: "go", timestamp }] };
+}
+
+function assistant(
+  id: number,
+  timestamp: number,
+  opts: { tools?: string[]; input?: number; output?: number; model?: string } = {},
+): TurnEntry {
+  return {
+    id,
+    model: [
+      {
+        role: "assistant",
+        provider: "anthropic",
+        model: opts.model ?? "claude-opus-5-5",
+        content: (opts.tools ?? []).map((name, index) => ({
+          type: "toolCall",
+          name,
+          id: `c${id}-${index}`,
+        })),
+        usage: {
+          input: opts.input ?? 10,
+          output: opts.output ?? 5,
+          cacheRead: 100,
+          cacheWrite: 20,
+          cost: { total: 0.25 },
+        },
+        timestamp,
+      },
+    ],
+  };
+}
+
+function input(entry: number, answer: number): TurnSubmission {
+  return { type: "input", requestId: "uuid", entry, answer };
+}
+
+const base = { threadId: "7", mode: "build" as const, owns: undefined };
+
+describe("threadStatsOf", () => {
+  it("totals usage, counts tool calls largest first, and times each turn", () => {
+    const stats = threadStatsOf({
+      ...base,
+      submissions: [input(1, 3), input(4, 5)],
+      entries: [
+        user(1, 1_000),
+        assistant(2, 2_000, { tools: ["rg", "read", "rg"] }),
+        assistant(3, 4_000, { tools: ["edit"] }),
+        user(4, 10_000),
+        assistant(5, 12_500, { tools: ["read", "rg"], model: "claude-sonnet-5-5" }),
+      ],
+    });
+    expect(stats.usage).toEqual({
+      requests: 3,
+      input: 30,
+      output: 15,
+      cacheRead: 300,
+      cacheWrite: 60,
+      cost: 0.75,
+    });
+    expect(stats.toolCalls).toEqual([
+      { name: "rg", count: 3 },
+      { name: "read", count: 2 },
+      { name: "edit", count: 1 },
+    ]);
+    expect(stats.turns).toBe(2);
+    expect(stats.workingMs).toBe(3_000 + 2_500);
+    expect(stats.lastRunAt).toBe(12_500);
+    expect(stats.context).toEqual({
+      tokens: 10 + 5 + 100 + 20,
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+    });
+  });
+
+  it("takes the context from the last request that reported usage", () => {
+    const failed: TurnEntry = {
+      id: 3,
+      model: [
+        {
+          role: "assistant",
+          provider: "anthropic",
+          model: "claude-opus-5-5",
+          content: [],
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } },
+          timestamp: 3_000,
+        },
+      ],
+    };
+    const stats = threadStatsOf({
+      ...base,
+      submissions: [input(1, 3)],
+      entries: [user(1, 1_000), assistant(2, 2_000, { input: 1_000 }), failed],
+    });
+    expect(stats.context?.tokens).toBe(1_000 + 5 + 100 + 20);
+  });
+
+  it("reports a thread that never ran with null context and times", () => {
+    const stats = threadStatsOf({ ...base, submissions: [], entries: [], owns: [] });
+    expect(stats).toEqual({
+      context: null,
+      usage: { requests: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+      toolCalls: [],
+      turns: 0,
+      workingMs: 0,
+      lastRunAt: null,
+      owns: null,
+    });
+  });
+
+  it("passes the plan node's owns through", () => {
+    const stats = threadStatsOf({
+      ...base,
+      submissions: [],
+      entries: [],
+      owns: ["src/features/trip-editor/**"],
+    });
+    expect(stats.owns).toEqual(["src/features/trip-editor/**"]);
+  });
+});
