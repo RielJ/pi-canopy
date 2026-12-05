@@ -323,7 +323,7 @@ describe("thread side panel", () => {
     expect(panel.getByRole("tab", { name: "Lineage" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("lists a build node's changed files as a tree, marking files outside owns", async () => {
+  it("lists a build node's changed files as a tree", async () => {
     const panel = await openHead([], { ...STATS, owns: ["src/app"] });
     server?.use(
       mockRoute("diff", () => ({
@@ -340,11 +340,12 @@ describe("thread side panel", () => {
     expect(await panel.findByText("2 files changed")).toBeVisible();
     const folder = panel.getByRole("button", { name: "src/app" });
     expect(folder).toHaveAttribute("aria-expanded", "true");
-    const readme = panel.getByText("README.md").closest("li");
-    expect(readme).toHaveTextContent("outside owns");
-    expect(panel.getByText("one.ts").closest("li")).not.toHaveTextContent("outside owns");
+    expect(panel.getByText("README.md")).toBeVisible();
+    expect(panel.queryByText("outside owns")).toBeNull();
     await userEvent.click(folder);
     expect(panel.queryByText("one.ts")).toBeNull();
+    // A closed folder shows how many changed files it hides.
+    expect(folder).toHaveTextContent("src/app1");
   });
 
   it("opens a changed file's diff over the chat, toggles the full file, and Esc or Back return", async () => {

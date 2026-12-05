@@ -36,7 +36,7 @@ Binary files /dev/null and b/img.png differ
 
 describe("parseDiff (SP-14, SP-21)", () => {
   it("reads each file's change, counts, rename source and binary flag, sorted by path", () => {
-    const files = parseDiff(PATCH, undefined);
+    const files = parseDiff(PATCH);
     expect(
       files.map(({ path, oldPath, change, binary, added, removed }) => ({
         path,
@@ -83,18 +83,8 @@ describe("parseDiff (SP-14, SP-21)", () => {
     ]);
   });
 
-  it("marks files outside owns, and none when the node owns nothing", () => {
-    const outside = (owns: string[] | null) =>
-      parseDiff(PATCH, owns)
-        .filter((file) => file.outsideOwns)
-        .map((file) => file.path);
-    expect(outside(["src/features/trip"])).toEqual(["img.png", "old.md", "x/to.ts"]);
-    expect(outside(null)).toEqual([]);
-    expect(outside([])).toEqual([]);
-  });
-
   it("is empty for an empty patch", () => {
-    expect(parseDiff("", ["src"])).toEqual([]);
+    expect(parseDiff("")).toEqual([]);
   });
 });
 
@@ -106,7 +96,7 @@ function shape(nodes: readonly FileTreeNode[]): unknown[] {
 
 describe("fileTree (SP-14)", () => {
   it("lists folders first, merges single-folder chains, and sorts each level", () => {
-    expect(shape(fileTree(parseDiff(PATCH, undefined)))).toEqual([
+    expect(shape(fileTree(parseDiff(PATCH)))).toEqual([
       { "src/features/trip": ["a.ts", "new.ts"] },
       { x: ["to.ts"] },
       "img.png",
@@ -120,7 +110,6 @@ describe("fileTree (SP-14)", () => {
         "diff --git a/a/b/c.ts b/a/b/c.ts\n--- a/a/b/c.ts\n+++ b/a/b/c.ts\n@@ -1 +1 @@\n-x\n+y\n",
         "diff --git a/a/d/e.ts b/a/d/e.ts\n--- a/a/d/e.ts\n+++ b/a/d/e.ts\n@@ -1 +1 @@\n-x\n+y\n",
       ].join(""),
-      undefined,
     );
     expect(shape(fileTree(files))).toEqual([{ a: [{ b: ["c.ts"] }, { d: ["e.ts"] }] }]);
   });
@@ -141,7 +130,6 @@ describe("hunkRows", () => {
         "\\ No newline at end of file",
         "",
       ].join("\n"),
-      undefined,
     );
     const hunk = file?.hunks[0];
     if (file === undefined || hunk === undefined) throw new Error("no hunk");

@@ -20,12 +20,28 @@ const CHANGE_LABEL = {
 } as const satisfies Record<FileChange, string>;
 
 export const ROW =
-  "flex w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1 text-left text-xs hover:bg-muted focus-visible:bg-muted focus-visible:outline-none pointer-coarse:py-2";
+  "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-left text-small hover:bg-muted focus-visible:bg-muted focus-visible:outline-none pointer-coarse:h-10";
+
+const INDENT_BASE = 4;
+const INDENT_STEP = 16;
+
+/** The left padding of a tree row at `depth`, shared with a head's node groups. */
+export function indent(depth: number): { paddingLeft: string } {
+  return { paddingLeft: `${INDENT_BASE + depth * INDENT_STEP}px` };
+}
+
+/** The chevron's slot; file rows keep it empty so their icons line up with sibling folders. */
+export const CHEVRON_SLOT =
+  "flex size-4 shrink-0 items-center justify-center text-muted-foreground";
+
+function fileCount(node: FileTreeNode): number {
+  return node.kind === "file" ? 1 : node.children.reduce((sum, child) => sum + fileCount(child), 0);
+}
 
 function Counts({ file }: { file: DiffFile }) {
-  if (file.binary) return <span className="shrink-0 text-muted-foreground">binary</span>;
+  if (file.binary) return <span className="shrink-0 text-xs text-muted-foreground">binary</span>;
   return (
-    <span className="shrink-0 font-mono tabular-nums">
+    <span className="shrink-0 font-mono text-xs tabular-nums">
       {file.added === 0 ? null : (
         <span className="text-emerald-600 dark:text-emerald-400">+{file.added}</span>
       )}
@@ -54,26 +70,22 @@ function FileRow({
       : file.path;
   const body = (
     <>
+      <span aria-hidden className={CHEVRON_SLOT} />
       <FileIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span
         className={cn(
-          "min-w-0 flex-1 truncate font-mono",
+          "min-w-0 flex-1 truncate",
           file.change === "deleted" && "text-muted-foreground line-through",
         )}
         title={label}
       >
         {name}
       </span>
-      {file.outsideOwns ? (
-        <span className="shrink-0 rounded-sm bg-amber-500/15 px-1 text-[10px] text-amber-700 dark:text-amber-300">
-          outside owns
-        </span>
-      ) : null}
       <span className="sr-only">{CHANGE_LABEL[file.change]}</span>
       <Counts file={file} />
     </>
   );
-  const style = { paddingLeft: `${depth * 12 + 4}px` };
+  const style = indent(depth);
   return (
     <li>
       {onOpen === undefined ? (
@@ -110,16 +122,22 @@ function FolderRow({
       <button
         type="button"
         className={ROW}
-        style={{ paddingLeft: `${depth * 12 + 4}px` }}
+        style={indent(depth)}
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
-        />
+        <span aria-hidden className={CHEVRON_SLOT}>
+          <ChevronRightIcon
+            className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
+          />
+        </span>
         <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
+        <span className="min-w-0 flex-1 truncate">{node.name}</span>
+        {open ? null : (
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {fileCount(node)}
+          </span>
+        )}
       </button>
       {open ? <TreeList nodes={node.children} depth={depth + 1} onOpen={onOpen} /> : null}
     </li>
@@ -136,7 +154,15 @@ function TreeList({
   onOpen?: (file: DiffFile) => void;
 }) {
   return (
-    <ul className="flex flex-col">
+    <ul className="relative flex flex-col">
+      {depth > 0 ? (
+        // A guide under the parent folder's chevron, so deep files show where they sit.
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 w-px bg-border"
+          style={{ left: `${INDENT_BASE + (depth - 1) * INDENT_STEP + 8}px` }}
+        />
+      ) : null}
       {nodes.map((node) =>
         node.kind === "folder" ? (
           <FolderRow key={node.path} node={node} depth={depth} onOpen={onOpen} />
@@ -176,23 +202,17 @@ export function FileTreeView({
 export function FilesPanel({
   threadId,
   activityAt,
-  owns,
   onOpen,
 }: {
   threadId: string;
   activityAt: number | undefined;
-  /** The plan node's owned paths; files outside them are marked. */
-  owns: readonly string[] | null | undefined;
   onOpen?: (file: DiffFile) => void;
 }) {
   const diff = useThreadDiff({ threadId, activityAt });
-  const files = useMemo(
-    () => (diff.data === undefined ? [] : parseDiff(diff.data, owns)),
-    [diff.data, owns],
-  );
+  const files = useMemo(() => (diff.data === undefined ? [] : parseDiff(diff.data)), [diff.data]);
   if (diff.data === undefined) {
     return diff.isError ? (
-      <div className="flex flex-col items-start gap-1 px-2 text-xs">
+      <div className="flex flex-col items-start gap-1 px-2 text-small">
         <p role="alert" className="text-destructive">
           Couldn't load the changes: {errorMessage(diff.error)}
         </p>
@@ -201,16 +221,16 @@ export function FilesPanel({
         </Button>
       </div>
     ) : (
-      <p className="px-2 text-xs text-muted-foreground">Loading…</p>
+      <p className="px-2 text-small text-muted-foreground">Loading…</p>
     );
   }
   if (files.length === 0)
-    return <p className="px-2 text-xs text-muted-foreground">No changes yet</p>;
+    return <p className="px-2 text-small text-muted-foreground">No changes yet</p>;
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);
   return (
-    <div className="flex flex-col gap-1.5">
-      <p className="flex items-baseline justify-between gap-2 px-2 text-xs text-muted-foreground">
+    <div className="flex flex-col gap-2">
+      <p className="flex items-baseline justify-between gap-2 px-2 text-small text-muted-foreground">
         <span>
           {files.length} {files.length === 1 ? "file" : "files"} changed
         </span>

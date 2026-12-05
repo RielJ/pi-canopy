@@ -1,6 +1,5 @@
 import type { GraphSync } from "@/features/sync/graph-store";
 import type { GraphNode } from "@pi-canopy/shared/api/views";
-import { useThreadStats } from "../overview/queries";
 import { FilesPanel } from "./files-panel";
 import type { DiffFile } from "./files-model";
 import { HeadFilesPanel } from "./head-files-panel";
@@ -20,7 +19,6 @@ export function ThreadFilesPane({
   graph: GraphSync;
   onOpen: (file: DiffFile, node: GraphNode | undefined) => void;
 }) {
-  const stats = useThreadStats({ threadId, activityAt: node?.lastActivityAt });
   if (node?.mode !== "build") {
     return <HeadFilesPanel threadId={threadId} graph={graph} onOpen={onOpen} />;
   }
@@ -28,7 +26,6 @@ export function ThreadFilesPane({
     <FilesPanel
       threadId={threadId}
       activityAt={node.lastActivityAt}
-      owns={stats.data?.owns}
       onOpen={(file) => onOpen(file, node)}
     />
   );

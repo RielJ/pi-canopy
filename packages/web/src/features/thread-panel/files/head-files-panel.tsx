@@ -5,7 +5,7 @@ import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
-import { FileTreeView, ROW } from "./files-panel";
+import { CHEVRON_SLOT, FileTreeView, indent, ROW } from "./files-panel";
 import { parseDiff, type DiffFile } from "./files-model";
 import {
   buildNodesIn,
@@ -77,14 +77,15 @@ function Group({
       <button
         type="button"
         className={ROW}
-        style={{ paddingLeft: `${depth * 12 + 4}px` }}
+        style={indent(depth)}
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
-        />
+        <span aria-hidden className={CHEVRON_SLOT}>
+          <ChevronRightIcon
+            className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
+          />
+        </span>
         <span className="min-w-0 flex-1 truncate font-medium">{groupLabel(group.node)}</span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {count} {count === 1 ? "file" : "files"}
@@ -146,7 +147,7 @@ export function HeadFilesPanel({
     const map = new Map<string, readonly DiffFile[]>();
     builds.forEach((node, index) => {
       const patch = diffs[index]?.patch;
-      if (patch !== undefined) map.set(node.id, parseDiff(patch, undefined));
+      if (patch !== undefined) map.set(node.id, parseDiff(patch));
     });
     return map;
   }, [builds, diffs]);
@@ -160,18 +161,18 @@ export function HeadFilesPanel({
   );
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       {failed.length === 0 ? null : (
-        <p role="alert" className="px-2 text-xs text-destructive">
+        <p role="alert" className="px-2 text-small text-destructive">
           Couldn't load the changes of {failed.map(groupLabel).join(", ")}.
         </p>
       )}
       {shown.length > 0 ? (
         <Groups groups={shown} filesById={filesById} depth={0} onOpen={onOpen} />
       ) : loading ? (
-        <p className="px-2 text-xs text-muted-foreground">Loading…</p>
+        <p className="px-2 text-small text-muted-foreground">Loading…</p>
       ) : failed.length === 0 ? (
-        <p className="px-2 text-xs text-muted-foreground">No child has changed files yet</p>
+        <p className="px-2 text-small text-muted-foreground">No child has changed files yet</p>
       ) : null}
     </div>
   );

@@ -1,4 +1,3 @@
-import { outsideOwns } from "@pi-canopy/shared/journal/finish";
 import { parsePatch, type StructuredPatchHunk } from "diff";
 
 export type FileChange = "added" | "modified" | "deleted" | "renamed";
@@ -14,8 +13,6 @@ export type DiffFile = {
   readonly added: number;
   readonly removed: number;
   readonly hunks: readonly StructuredPatchHunk[];
-  /** The path is not under any of the plan node's `owns` paths (`outsideOwns`). */
-  readonly outsideOwns: boolean;
 };
 
 /** `a/src/x.ts` → `src/x.ts`; `/dev/null` → undefined. */
@@ -35,11 +32,8 @@ function changeOf(patch: {
   return "modified";
 }
 
-/**
- * Pure: the files of a `git diff` patch, sorted by path. `owns` marks files outside the plan
- * node's owned paths; undefined or empty marks none.
- */
-export function parseDiff(patch: string, owns: readonly string[] | null | undefined): DiffFile[] {
+/** Pure: the files of a `git diff` patch, sorted by path. */
+export function parseDiff(patch: string): DiffFile[] {
   if (patch.trim() === "") return [];
   const files = parsePatch(patch).flatMap((each): DiffFile[] => {
     const oldName = stripPrefix(each.oldFileName);
@@ -64,22 +58,10 @@ export function parseDiff(patch: string, owns: readonly string[] | null | undefi
         added,
         removed,
         hunks: each.hunks,
-        outsideOwns: false,
       },
     ];
   });
-  const outside =
-    owns === null || owns === undefined || owns.length === 0
-      ? new Set<string>()
-      : new Set(
-          outsideOwns(
-            files.map((file) => file.path),
-            owns,
-          ),
-        );
-  return files
-    .map((file) => (outside.has(file.path) ? { ...file, outsideOwns: true } : file))
-    .toSorted((a, b) => a.path.localeCompare(b.path));
+  return files.toSorted((a, b) => a.path.localeCompare(b.path));
 }
 
 export type FileTreeNode =

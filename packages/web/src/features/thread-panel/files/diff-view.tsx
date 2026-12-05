@@ -11,7 +11,6 @@ import type { StructuredPatchHunk } from "diff";
 import { XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { HighlightToken } from "streamdown";
-import { useThreadStats } from "../overview/queries";
 import { changedLines, hunkRows, parseDiff, type DiffFile, type DiffRow } from "./files-model";
 import { useThreadDiff } from "./queries";
 
@@ -172,14 +171,10 @@ export function DiffView({
   onClose: () => void;
 }) {
   const diff = useThreadDiff({ threadId, activityAt });
-  const stats = useThreadStats({ threadId, activityAt });
-  const owns = stats.data?.owns;
   const file = useMemo(
     () =>
-      diff.data === undefined
-        ? undefined
-        : parseDiff(diff.data, owns).find((each) => each.path === path),
-    [diff.data, owns, path],
+      diff.data === undefined ? undefined : parseDiff(diff.data).find((each) => each.path === path),
+    [diff.data, path],
   );
   const [view, setView] = useState<"diff" | "file">("diff");
   const canShowFile = file !== undefined && !file.binary && file.change !== "deleted";
