@@ -3,9 +3,12 @@ import { z } from "zod";
 /**
  * Brief attachments: files a planner hands a node by path instead of pasting them into the brief.
  * `propose_threads` takes `attach` on a node; when the plan is written, the server copies each file
- * (or line range) from the project's repository into the end of the node's brief, under one
- * heading. The brief stays plain text, so the plan card, Edit plan and launch carry the copies
- * unchanged, and the node gets exactly what the user approved even if the file changes later.
+ * (or line range) from the project's repository into the blob store (`<dataDir>/blobs/<sha256>`,
+ * content-addressed, never deleted) and adds one line per file to the end of the node's brief,
+ * under one heading: path, range, purpose, and the sha256 the node opens with `recall`. The brief
+ * stays small and plain text, so the plan card, Edit plan and launch carry it unchanged, and the
+ * node gets exactly what the user approved even if the file changes later. The text is not pasted
+ * into the brief: every later request would carry it, and every fork would copy it.
  *
  * Why: a planner's output budget is what the context window leaves after its input. Pasting
  * prototype code into several briefs ran a whole-feature plan past it (thread 5772, #10820), and
@@ -32,6 +35,13 @@ export const BriefAttachmentSchema = z
       .min(1)
       .optional()
       .describe("Last line, inclusive. Default: the end of the file."),
+    purpose: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .optional()
+      .describe("Why the node needs this file, in one line. It is shown next to the path."),
   })
   .refine((a) => a.from === undefined || a.to === undefined || a.from <= a.to, {
     message: "from is after to",
@@ -50,50 +60,51 @@ export type AttachedExcerpt = {
   readonly text: string;
 };
 
-const HEADING = /\n## Attached files: (\d+), copied verbatim from the repository\n/;
+/** An attached file once stored: the excerpt's place in the repository and where its text is. */
+export type AttachedRef = Omit<AttachedExcerpt, "text"> & {
+  /** The blob the text is stored under (SHA-256 hex), opened with `recall({ id })`. */
+  readonly sha: string;
+  readonly purpose?: string | undefined;
+};
+
+/**
+ * The heading's tail is what the plan card keys on. Briefs written before attachments went by
+ * reference say "copied verbatim from the repository" and still split.
+ */
+const HEADING =
+  /\n## Attached files: (\d+), (?:stored for recall|copied verbatim from the repository)\n/;
 
 function heading(count: number): string {
-  return `## Attached files: ${count}, copied verbatim from the repository`;
+  return `## Attached files: ${count}, stored for recall`;
 }
 
-/** A backtick fence longer than any backtick run in `text`, so the text cannot close it. */
-function fenceFor(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  return "`".repeat(Math.max(3, longest + 1));
+function rangeLabel(ref: Omit<AttachedExcerpt, "text">): string {
+  if (ref.from === 1 && ref.to === ref.lines) return `all ${ref.lines} lines`;
+  return `lines ${ref.from}-${ref.to} of ${ref.lines}`;
 }
 
-function language(path: string): string {
-  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1];
-  return ext === undefined ? "" : ext.toLowerCase();
-}
-
-function rangeLabel(excerpt: AttachedExcerpt): string {
-  if (excerpt.from === 1 && excerpt.to === excerpt.lines) return `all ${excerpt.lines} lines`;
-  return `lines ${excerpt.from}-${excerpt.to} of ${excerpt.lines}`;
-}
-
-/** `brief` followed by the attached-files section; `brief` unchanged when nothing is attached. */
-export function withAttachedFiles(brief: string, excerpts: readonly AttachedExcerpt[]): string {
-  if (excerpts.length === 0) return brief;
-  const files = excerpts.map((excerpt) => {
-    const fence = fenceFor(excerpt.text);
-    return [
-      `### \`${excerpt.path}\`, ${rangeLabel(excerpt)}`,
-      "",
-      `${fence}${language(excerpt.path)}`,
-      excerpt.text,
-      fence,
-    ].join("\n");
-  });
+/**
+ * `brief` followed by the attached-files section, one line per file; `brief` unchanged when nothing
+ * is attached. The text lives in the blob store, so the section stays a few hundred bytes a file.
+ */
+export function withAttachedFiles(brief: string, refs: readonly AttachedRef[]): string {
+  if (refs.length === 0) return brief;
+  const lines = refs.map(
+    (ref) =>
+      `- \`${ref.path}\`, ${rangeLabel(ref)}` +
+      `${ref.purpose === undefined ? "" : `: ${ref.purpose.replace(/\s+/g, " ")}`}. ` +
+      `REQUIRED: recall({ "id": "${ref.sha}" }) before you start.`,
+  );
   return [
     brief,
     "",
-    heading(excerpts.length),
+    heading(refs.length),
     "",
     "The planner attached these files. They may be untracked (such as .pi/), so they may not be " +
-      "in your worktree: use these copies.",
+      "in your worktree: these stored copies are the ones to use. `recall` shows a copy exactly as " +
+      "stored; for a long one pass offset and limit.",
     "",
-    files.join("\n\n"),
+    lines.join("\n"),
   ].join("\n");
 }
 

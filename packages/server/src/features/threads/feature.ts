@@ -67,6 +67,7 @@ import { createReopenChildTool } from "./lifecycle/reopen-child-tool";
 import { createTreeEdits, type TreeEdits } from "./tree-edit/tree-edit";
 import { createTreeEditGate, createTreeEditTools } from "./tree-edit/tree-edit-tools";
 import { createRollUpTool } from "./lifecycle/roll-up-tool";
+import { createBlobStore } from "@/features/context-economy/blob-store";
 import { createWriteSummaryTool, type WriteSummaryHandler } from "./write-summary";
 
 /** The threads feature's harness extension (`write_summary`, `propose_threads`). */
@@ -228,7 +229,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
         optionalExtensions: [splitterExtension],
       };
     },
-    routes({ api, harness, storage, models, modelConfig, log }) {
+    routes({ api, harness, storage, models, modelConfig, log, paths }) {
       const { defaultModel } = modelConfig;
       ({ roleModels } = modelConfig);
       globalSettings = () => ({
@@ -344,6 +345,7 @@ export function createThreadsFeature(options: ThreadsFeatureOptions = {}): Threa
           projection: built,
           plans,
           inUserTurn: (threadId) => userInRun({ harness, projection: built, threadId, context }),
+          blobs: createBlobStore({ dataDir: paths.dataDir }),
           ...(options.proposeCheck === undefined ? {} : { check: options.proposeCheck }),
         }),
       );

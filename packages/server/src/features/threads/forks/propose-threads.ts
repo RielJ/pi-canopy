@@ -50,6 +50,7 @@ import type { ThreadMode } from "@pi-canopy/shared/threads/thread-fields";
 import { z } from "zod";
 import { isTreeNode } from "@/features/feature-roots/is-feature-root";
 import type { PlanStore } from "@/features/plans/plan-store";
+import type { BlobStore } from "@/features/context-economy/blob-store";
 import { attachFiles } from "./attach-files";
 import type { BranchService } from "./branches";
 import { openGroup, type SplitRef } from "./fork-groups";
@@ -481,10 +482,13 @@ export function createProposePlan({
   plans,
   check,
   inUserTurn,
+  blobs,
   now = Date.now,
 }: {
   projection: ThreadProjection;
   plans: PlanStore;
+  /** Where `attach` stores file copies. Unset: a call that attaches anything fails. */
+  blobs?: BlobStore;
   /** Read per call, so it may name a feature built later (the Improve driver check). */
   check?: () => ProposeCheck | undefined;
   /** U7: true when the user's own message started `threadId`'s current run (`user-turn.ts`). */
@@ -501,6 +505,7 @@ export function createProposePlan({
       const waits = afterProblem({ projection, plans, callerId, after });
       if (waits !== null) return { ok: false, message: waits };
       const attached = await attachFiles({
+        blobs,
         repoPath: caller && projection.thread(caller.doc.rootId)?.doc.repo?.path,
         threads,
       });

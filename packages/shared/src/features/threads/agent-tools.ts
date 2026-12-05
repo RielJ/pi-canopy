@@ -86,7 +86,7 @@ export const ProposedThreadSchema = z.strictObject({
   title: Title.describe("Short title for the branch card."),
   brief: Text.describe(
     "The node's first message: the goal, the acceptance bar, what is out of scope, and the " +
-      "context it needs. Put files it needs verbatim in attach instead of pasting them.",
+      "context it needs. Name files it needs verbatim in attach instead of pasting them.",
   ),
   attach: z
     .array(BriefAttachmentSchema)
@@ -94,9 +94,11 @@ export const ProposedThreadSchema = z.strictObject({
     .optional()
     .describe(
       "Files the node needs verbatim, such as prototype code it ports or spec sections it " +
-        "quotes. The server copies each file, or its from-to line range, from the repository " +
-        "into the end of the brief when the plan is written, so you never paste file contents " +
-        "into a brief. Works for untracked files (.pi/) that the node's worktree lacks.",
+        "quotes. The server stores a copy of each file, or its from-to line range, when the " +
+        "plan is written and adds one line per file to the end of the brief (path, range, your " +
+        "purpose) that tells the node to open the copy with recall, so you never paste file " +
+        "contents into a brief. Give each a purpose. Works for untracked files (.pi/) that the " +
+        "node's worktree lacks.",
     ),
   mode: ThreadModeSchema.describe("discuss to explore and decide; build to change code."),
   tags: TagListInputSchema.optional().describe(

@@ -1,11 +1,16 @@
 /**
- * `propose_threads` `attach` (brief attachments): copy each attached file, or its line range, from
- * the project's repository into the end of the node's brief when the plan is written. The planner
- * names a path instead of writing the file out, so a whole-feature plan fits its output budget.
+ * `propose_threads` `attach` (brief attachments): store each attached file, or its line range, from
+ * the project's repository in the blob store when the plan is written, and put one reference line
+ * per file in the node's brief (`brief-attachments.ts`). The planner names a path instead of
+ * writing the file out, so a whole-feature plan fits its output budget, and the node opens the copy
+ * with `recall`, so the text never rides in every request or fork.
+ *
+ * Why a blob and not a file: the data dir is protected from every node's `read` (build-guard.ts,
+ * outside-paths.ts), and `recall` of a bare sha is open to every role and needs no grant.
  *
  * Only files inside the repository are read (after resolving symlinks), never its `.git`, and
- * never a binary file. Sizes are capped per file, per node and per call, because every byte lands
- * in the node's first message and in the stored plan.
+ * never a binary file. Sizes stay capped per file, per node and per call: they bound what one plan
+ * writes to disk and what one `recall` page has to page through.
  */
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -13,8 +18,10 @@ import type { ProposedThread } from "@pi-canopy/shared/threads/agent-tools";
 import {
   withAttachedFiles,
   type AttachedExcerpt,
+  type AttachedRef,
   type BriefAttachment,
 } from "@pi-canopy/shared/threads/brief-attachments";
+import type { BlobStore } from "@/features/context-economy/blob-store";
 
 /** Most bytes one attached file or range copies; about 25k tokens. */
 export const MAX_EXCERPT_BYTES = 100_000;
@@ -91,15 +98,17 @@ export async function readExcerpt({
 }
 
 /**
- * The call's threads with every `attach` copied into its brief and the field dropped. A failure
- * names the node and the file. `repoPath` is the caller's repository; without one, a call that
- * attaches anything fails.
+ * The call's threads with every `attach` stored and referenced from its brief, and the field
+ * dropped. A failure names the node and the file. `repoPath` is the caller's repository and `blobs`
+ * the store; without either, a call that attaches anything fails.
  */
 export async function attachFiles({
   repoPath,
+  blobs,
   threads,
 }: {
   readonly repoPath: string | undefined;
+  readonly blobs: BlobStore | undefined;
   readonly threads: readonly ProposedThread[];
 }): Promise<{ ok: true; threads: ProposedThread[] } | { ok: false; message: string }> {
   const out: ProposedThread[] = [];
@@ -113,12 +122,13 @@ export async function attachFiles({
     const node = `"${thread.title}"`;
     if (repoPath === undefined)
       return failed(`${node}: attach needs the thread's repository, and it has none`);
-    const excerpts: AttachedExcerpt[] = [];
+    if (blobs === undefined) return failed(`${node}: attach needs the blob store, and it is off`);
+    const excerpts: { excerpt: AttachedExcerpt; purpose: string | undefined }[] = [];
     let nodeBytes = 0;
     for (const attachment of attach) {
       const read = await readExcerpt({ repoPath, attachment });
       if (!read.ok) return failed(`${node}: attach ${read.message}`);
-      excerpts.push(read.value);
+      excerpts.push({ excerpt: read.value, purpose: attachment.purpose });
       nodeBytes += Buffer.byteLength(read.value.text);
     }
     if (nodeBytes > MAX_NODE_ATTACHED_BYTES)
@@ -132,7 +142,14 @@ export async function attachFiles({
         `attached files across the plan pass ${kb(MAX_CALL_ATTACHED_BYTES)}; attach narrower ` +
           "line ranges, or attach a shared file to the node that ports it only",
       );
-    out.push({ ...rest, brief: withAttachedFiles(rest.brief, excerpts) });
+    // After every check, so a refused plan stores nothing. Content-addressed: a rerun rewrites
+    // nothing, and two nodes attaching one file share a blob.
+    const refs: AttachedRef[] = [];
+    for (const { excerpt, purpose } of excerpts) {
+      const { text, ...place } = excerpt;
+      refs.push({ ...place, sha: await blobs.put(text), purpose });
+    }
+    out.push({ ...rest, brief: withAttachedFiles(rest.brief, refs) });
   }
   return { ok: true, threads: out };
 }
