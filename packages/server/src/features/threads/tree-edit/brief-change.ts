@@ -3,6 +3,9 @@ import { diffLines } from "diff";
 /** Upper bound on the change summary a brief update sends; the full brief is in `canopy_context`. */
 export const BRIEF_CHANGE_MAX_CHARS = 400;
 
+/** How a brief update message starts; compaction finds the latest one by it. */
+export const BRIEF_UPDATE_PREFIX = "[Brief updated by ";
+
 /**
  * Node context rec #1: the message `update_node` sends a started node when its brief changes. The
  * brief lives only in `canopy_context`, so the message points there and summarizes the change as
@@ -17,7 +20,7 @@ export function briefUpdateMessage({
   before: string | null;
   after: string;
 }): string {
-  const head = `[Brief updated by "${editor}"] Your brief in canopy_context changed; re-read it there before you continue.`;
+  const head = `${BRIEF_UPDATE_PREFIX}"${editor}"] Your brief in canopy_context changed; re-read it there before you continue.`;
   const changes = briefChange(before ?? "", after);
   return changes === "" ? head : `${head}\nWhat changed:\n${changes}`;
 }
