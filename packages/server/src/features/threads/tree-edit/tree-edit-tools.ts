@@ -99,8 +99,10 @@ export function createTreeEditTools(edits: () => TreeEdits): ToolRegistration[] 
     defineTool({
       name: UPDATE_NODE_TOOL_NAME,
       description:
-        "HEAD and sub-heads only: change a node below you that is not Done: its title, its brief, or what a draft waits " +
-        "for. A started node gets the new brief as its next message.",
+        "HEAD and sub-heads only: change a node below you that is not Done: its title, its brief, what a draft waits " +
+        "for, or the paths a Build node owns (owns adds paths). A started node gets the new brief or owns as its " +
+        "next message. When a node's fix needs files outside its owns, grant them here instead of removing the " +
+        "node and proposing a new one.",
       parameters: parameters(UpdateNodeArgsSchema),
       replay: "safe",
       execute: async (rawArgs, api) => {

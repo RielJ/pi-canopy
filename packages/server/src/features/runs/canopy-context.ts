@@ -448,6 +448,11 @@ function escalationLines(
       "When the plan below you changes, edit it: list_nodes, then remove_node, move_node or " +
         "update_node. Remove drops a node's whole subtree; move a child out first to keep it.",
     );
+    lines.push(
+      "When a Build child needs files outside its owns, add them with update_node({ threadId, " +
+        "owns }). Do not remove it and propose a new node for the same work: a path another node " +
+        "owns becomes shared, and a write by either warns the other.",
+    );
   }
   if (depth === 0) {
     lines.push(

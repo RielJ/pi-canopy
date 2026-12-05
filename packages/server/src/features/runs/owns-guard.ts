@@ -194,7 +194,8 @@ export function ownsWarning(hits: readonly OwnsHit[], shortId: (id: string) => s
   return [
     "Outside your owns. The write went through, and each owner is told at its next turn:",
     ...lines,
-    "Expect a merge conflict on these files, or leave them to their owner.",
+    "Expect a merge conflict on these files, or leave them to their owner. If your brief needs " +
+      'these files, ask your parent (to: "parent") to add them to your owns with update_node.',
   ].join("\n");
 }
 

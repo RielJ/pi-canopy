@@ -401,7 +401,7 @@ export const MoveNodeArgsSchema = z.strictObject({
 });
 export type MoveNodeArgs = z.infer<typeof MoveNodeArgsSchema>;
 
-/** `update_node` arguments (tree edits): at least one of title, brief, dependsOn. */
+/** `update_node` arguments (tree edits): at least one of title, brief, dependsOn, owns. */
 export const UpdateNodeArgsSchema = z
   .strictObject({
     threadId: NodeRef,

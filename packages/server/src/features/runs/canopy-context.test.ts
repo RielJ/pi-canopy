@@ -423,6 +423,9 @@ describe("question routing lines (thread-structure FR-E1, FR-E2)", () => {
     expect(head).toContain("answer it with reply({ askId, answer })");
     expect(head).toContain("call reopen_child with a tag");
     expect(head).toContain("list_nodes, then remove_node, move_node or update_node");
+    // A child that needs files outside its owns gets them; it is not replaced by a new node.
+    expect(head).toContain("add them with update_node({ threadId, owns })");
+    expect(render(leaf, [ledRoot, subHead])).not.toContain("update_node({ threadId, owns })");
     expect(head).toContain('ask the user (ask with to: "you") first');
     expect(head).not.toContain('to: "parent"');
   });
