@@ -40,6 +40,7 @@ export async function bootRunsServer({
   withPlans = false,
   runs = {},
   after,
+  settings = {},
 }: {
   dir: string;
   provider: Provider;
@@ -52,12 +53,15 @@ export async function bootRunsServer({
     Partial<Pick<RunsFeatureOptions, "participants">>;
   /** Features listed after the runs feature (the status route), given the runs feature. */
   after?: (runs: RunsFeature, threads: ThreadsFeature) => ServerFeature[];
+  /** More `settings.json` fields, such as `compaction`. */
+  settings?: Readonly<Record<string, unknown>>;
 }): Promise<RunsServer> {
   const paths = serverPathsFor({ dataDir: join(dir, "data"), configDir: join(dir, "config") });
   const agentDir = join(dir, "pi-agent");
   await writeJson(join(agentDir, "settings.json"), {
     defaultProvider: provider.id,
     defaultModel: modelId,
+    ...settings,
   });
   const threads = createThreadsFeature({ needsYouMode: () => needsYouMode });
   const features: ServerFeature[] = [modelsFeature, threads];
