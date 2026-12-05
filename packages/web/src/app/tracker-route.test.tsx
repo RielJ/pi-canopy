@@ -68,8 +68,8 @@ describe("Tracker route (AC-R1)", () => {
 
   it("filters by tag chips and search together", async () => {
     const app = renderTracker();
-    const tags = await screen.findByRole("toolbar", { name: "Tags" });
-    await userEvent.click(within(tags).getByRole("button", { name: "#sync, 2" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Tags" }));
+    await userEvent.click(await screen.findByRole("option", { name: /#sync\s*2/ }));
     await waitFor(() => expect(app.router.state.location.search).toEqual({ tag: ["sync"] }));
     expect(titles()).toEqual([
       "Show an offline banner while the socket reconnects",
@@ -79,6 +79,30 @@ describe("Tracker route (AC-R1)", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Search tasks" }), "banner");
     await waitFor(() => expect(titles()).toHaveLength(1));
     expect(titles()).toEqual(["Show an offline banner while the socket reconnects"]);
+  });
+
+  it("filters by a Kind dropdown, shows a token, and removes it (SP-2, SP-6)", async () => {
+    const app = renderTracker();
+    await userEvent.click(await screen.findByRole("button", { name: "Kind" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Bug\s*2/ }));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ kind: ["bug"] }));
+    await userEvent.keyboard("{Escape}");
+    expect(titles()).toEqual([
+      "Two tabs refresh the session cookie at once and one logs out",
+      "Sync socket drops after the phone resumes from sleep",
+    ]);
+    const tokens = screen.getByRole("list", { name: "Active filters" });
+    await userEvent.click(within(tokens).getByRole("button", { name: "Remove Kind: Bug" }));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({}));
+    expect(screen.queryByRole("list", { name: "Active filters" })).toBeNull();
+  });
+
+  it("sorts by the Sort menu and keeps it in the URL (SP-4)", async () => {
+    const app = renderTracker();
+    await userEvent.click(await screen.findByRole("button", { name: "Sort: Newest" }));
+    await userEvent.click(await screen.findByRole("menuitemradio", { name: "Most unblocks" }));
+    await waitFor(() => expect(app.router.state.location.search).toEqual({ sort: "unblocks" }));
+    expect(titles()[0]).toBe("Sync socket drops after the phone resumes from sleep");
   });
 
   it("loads filters from the URL and clears them from No tasks match", async () => {

@@ -10,7 +10,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTasks } from "@/features/tasks/queries";
 import { SearchField } from "@/features/threads/search-field";
 import { useNavigate } from "@tanstack/react-router";
@@ -19,6 +18,7 @@ import { useMemo } from "react";
 import { NewTaskButton } from "./compose/new-task-dialog";
 import { TaskSheet } from "./sheet/task-sheet";
 import { TrackerTaskRow } from "./task-row";
+import { TrackerToolbar } from "./toolbar/tracker-toolbar";
 import {
   clearTrackerFilters,
   compactTrackerSearch,
@@ -84,56 +84,16 @@ export function TrackerPage({ projectId, search }: { projectId: string; search: 
       </div>
       {view === undefined ? null : (
         <>
+          <TrackerToolbar
+            search={search}
+            filter={filter}
+            counts={view.counts}
+            facets={view.facets}
+            onSearch={setSearch}
+          />
           {view.summary === "" ? null : (
             <p className="text-sm text-muted-foreground tabular-nums">{view.summary}</p>
           )}
-          {/* One row that scrolls sideways on a phone rather than wrapping into a wall of chips. */}
-          <div className="-mx-4 flex flex-col gap-2 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none]">
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              spacing={1}
-              aria-label="Status"
-              value={filter.status}
-              onValueChange={(value) => {
-                if (value === "open") setSearch({ ...search, status: undefined });
-                if (value === "closed") setSearch({ ...search, status: "closed" });
-              }}
-            >
-              <ToggleGroupItem value="open" className="tabular-nums">
-                Open <span className="text-muted-foreground">{view.counts.open}</span>
-              </ToggleGroupItem>
-              <ToggleGroupItem value="closed" className="tabular-nums">
-                Closed <span className="text-muted-foreground">{view.counts.closed}</span>
-              </ToggleGroupItem>
-            </ToggleGroup>
-            {view.facets.tags.length === 0 ? null : (
-              <ToggleGroup
-                type="multiple"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                aria-label="Tags"
-                value={[...filter.tags]}
-                onValueChange={(tag) => setSearch({ ...search, tag })}
-              >
-                {view.facets.tags.map(({ tag, count }) => (
-                  <ToggleGroupItem
-                    key={tag}
-                    value={tag}
-                    aria-label={`#${tag}, ${count}`}
-                    className="tabular-nums"
-                  >
-                    #{tag}
-                    <span aria-hidden className="text-muted-foreground">
-                      · {count}
-                    </span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-          </div>
         </>
       )}
       {tasks.error !== null && all === undefined ? (
