@@ -75,10 +75,11 @@ describe("Start a draft branch (W5.1)", () => {
     await waitFor(() => expect(app.mock.state.sentMessages).toHaveLength(1));
     expect(app.mock.state.sentMessages[0]).toMatchObject({ threadId: BRANCH });
     expect(app.mock.state.sentMessages[0]).not.toHaveProperty("startAnyway");
-    // The list refetch after the send shows the branch started: no Ready chip, no Start, no brief.
+    // The list refetch after the send shows the branch started: no Ready chip, no Start. The brief
+    // stays, since the transcript's first message only points to it.
     expect(await headerChip("Idle")).toBeVisible();
     expect(within(form).queryByRole("button", { name: "Start" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Brief" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Brief" })).toBeVisible();
   });
 
   it("a typed first message is sent as is and activates the branch", async () => {

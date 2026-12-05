@@ -134,6 +134,11 @@ describe("sections after compaction (node context rec #7)", () => {
     const stacked = canopyContexts(provider.requests.at(-1)!);
     expect(stacked.length).toBeGreaterThanOrEqual(2);
     expect(stacked.join("\n")).toContain(OLD_BRIEF);
+    // Node context rec #1: until a compaction drops it, the old brief rides only in the section
+    // baseline it was rendered into, once; no user message repeats it.
+    const messages = JSON.stringify(provider.requests.at(-1)!.messages);
+    expect(messages.split(OLD_BRIEF).length - 1).toBe(1);
+    expect(messages.split(NEW_BRIEF).length - 1).toBe(1);
 
     await send(booted, leaf, `third turn ${"filler ".repeat(60)}`);
     const conversation = await conversationOf(booted, leaf);

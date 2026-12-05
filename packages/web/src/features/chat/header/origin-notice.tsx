@@ -7,15 +7,16 @@ import { type ReactNode, useId } from "react";
 import { Markdown } from "../content/markdown";
 
 /**
- * What a draft branch shows of its brief (W5.1): the text, `pending` while the parent agent is
- * still writing a side quest's brief (W4.2; the server lists it without `brief` until then), or
- * nothing. A started branch has its brief in the transcript; a fork has none.
+ * What a branch shows of its brief (W5.1): the text, `pending` while the parent agent is still
+ * writing a side quest's brief (W4.2; the server lists it without `brief` until then), or nothing.
+ * A started branch keeps showing it: its first message is only a pointer to the brief, which the
+ * agent reads from its context (node context rec #1). A fork has none.
  */
 type BriefState = { kind: "text"; text: string } | { kind: "pending" } | { kind: "none" };
 
 function briefState(thread: ChatListItem): BriefState {
-  if (thread.lifecycle !== "draft") return { kind: "none" };
   if (thread.brief !== undefined) return { kind: "text", text: thread.brief };
+  if (thread.lifecycle !== "draft") return { kind: "none" };
   return thread.kind === "side_quest" ? { kind: "pending" } : { kind: "none" };
 }
 
@@ -30,7 +31,7 @@ export function canStartBranch(thread: ChatListItem | undefined): boolean {
 
 /**
  * The system line at the top of a branch (spec §1): "Forked from <parent>" or "Side quest from
- * <parent>", the parent's title linking back to it, then a draft branch's brief (W5.1). One quiet
+ * <parent>", the parent's title linking back to it, then the branch's brief (W5.1). One quiet
  * line with no divider rules, since the header's rule sits just above it. Undefined
  * for a HEAD, or while the thread list that names the parent is loading. While a brief is pending
  * the thread list is polled, because no socket message announces the brief.

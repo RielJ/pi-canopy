@@ -44,6 +44,12 @@ import {
 /** Request-id prefix of a node's auto-start input (tree metrics read it). */
 export const AUTO_START_REQUEST_PREFIX = "autostart:";
 
+/**
+ * An auto-started node's first message. The brief itself lives only in `canopy_context`, which the
+ * agent reads every request; repeating it here would send it twice (node context rec #1).
+ */
+export const AUTO_START_MESSAGE = "Start on your brief in canopy_context.";
+
 /** Why Start, auto-start and a draft's first send refuse a thread under an archived ancestor. */
 export const TREE_ARCHIVED = "The thread's tree is archived";
 
@@ -169,7 +175,7 @@ export function createAutoStart({
       threadId,
       mode: thread.doc.mode,
       requestId: autoStartRequestId(threadId),
-      text: brief,
+      text: AUTO_START_MESSAGE,
     });
     if (sent.kind === "waiting_on_sibling") return { kind: "conflict", message: sent.message };
     if (sent.kind !== "accepted") return sent;
