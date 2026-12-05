@@ -17,6 +17,7 @@ import {
   TREE_DONE_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
 import { OUTPUT_LIMIT_NOTICE } from "@pi-canopy/shared/threads/output-limit";
+import { FINISH_TOOL_NAME } from "@pi-canopy/shared/journal/finish";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { Lexer } from "marked";
 import { describe, expect, it, vi } from "vitest";
@@ -375,6 +376,21 @@ describe("hasOutline", () => {
     ].map((entries) => toRows(itemsOf(entries)));
     expect(cases.map(hasOutline)).toEqual([false, false, true, true]);
     expect(cases.map((rows) => outlineOf(rows).length > 0)).toEqual(cases.map(hasOutline));
+  });
+
+  it("lists a build node's final reply, which carries the finish call", () => {
+    const finished = assistantMessage({
+      content: [
+        { type: "text", text: "Filed it as a flake. No code of mine to fix." },
+        { type: "toolCall", id: "f1", name: FINISH_TOOL_NAME, arguments: {} },
+      ],
+      stopReason: "toolUse",
+    });
+    const rows = toRows(itemsOf([assistantEntry(1, finished)]));
+    expect(hasOutline(rows)).toBe(true);
+    expect(outlineOf(rows).map((entry) => entry.label)).toEqual([
+      "Filed it as a flake. No code of mine to fix.",
+    ]);
   });
 });
 

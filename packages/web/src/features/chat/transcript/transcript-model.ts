@@ -26,6 +26,7 @@ import {
   QuestionAnsweredEntryDataSchema,
   SYNTHESIS_ENTRY_KIND,
 } from "@pi-canopy/shared/threads/transcript-entries";
+import { FINISH_TOOL_NAME } from "@pi-canopy/shared/journal/finish";
 import { PROPOSE_THREADS_TOOL_NAME } from "@pi-canopy/shared/threads/agent-tools";
 import { AskUserArgsSchema, isAskUserToolName } from "@pi-canopy/shared/threads/ask-user";
 import { isOutputLimitNotice } from "@pi-canopy/shared/threads/output-limit";
@@ -658,8 +659,12 @@ function inOutline(message: AssistantMessage): boolean {
   if (stopReason === "error" || stopReason === "aborted" || stopReason === "length") return true;
   const calls = message.content.filter((part) => part.type === "toolCall");
   if (calls.length === 0) return true;
+  // A build node's final reply carries its `finish` call, so it ends on a tool call too.
   return calls.some(
-    (part) => isAskUserToolName(part.name) || part.name === PROPOSE_THREADS_TOOL_NAME,
+    (part) =>
+      isAskUserToolName(part.name) ||
+      part.name === PROPOSE_THREADS_TOOL_NAME ||
+      part.name === FINISH_TOOL_NAME,
   );
 }
 
