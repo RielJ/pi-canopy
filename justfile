@@ -97,7 +97,8 @@ build:
 # (the released server is `just canopy`). It serves the web
 # app and prints a pairing link that opens on the same origin. NODE_ENV=production: the menu chip
 # says prod, and better-auth rate-limits its own /api/auth routes. A restart request from the app
-# (exit code 75) starts the server again; any other exit stops (scripts/relaunch.sh). `--dir`, not
+# (exit code 75) starts the server again, a crash is retried with backoff, and Ctrl-C stops
+# (scripts/relaunch.sh). `--dir`, not
 # `--filter`: a filtered (recursive) run turns every failing exit code into 1.
 start: build
     {{dev_env}} NODE_ENV=production scripts/relaunch.sh pnpm --dir packages/server start

@@ -96,7 +96,7 @@ export async function runServer({
 
   const network = await loadNetworkConfig({ paths });
   // One server per data dir: taken before the harness opens, released after it closes. Exit 1
-  // when another server holds it, which also ends the relaunch loop.
+  // when another server holds it; the relaunch loop retries a few times with backoff, then stops.
   const release = await readReleaseSha();
   const dataDirLock = await acquireDataDirLock({
     dataDir: paths.dataDir,
@@ -111,8 +111,8 @@ export async function runServer({
     log.error(error.message);
     process.exit(1);
   });
-  // A taken port fails here in a second, before the harness and every feature start. Exit 1 ends
-  // the relaunch loop, as above.
+  // A taken port fails here in a second, before the harness and every feature start. Exit 1, retried
+  // by the relaunch loop as above.
   const address = { bind: network.bind, port: network.port, configJson: paths.configJson };
   await assertPortFree(address).catch(async (error: unknown) => {
     if (!(error instanceof PortUnavailableError)) throw error;
