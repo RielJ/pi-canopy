@@ -3,7 +3,7 @@ import { apiRequest } from "@/lib/api/client";
 import type { ListTasksResponse } from "@pi-canopy/shared/api/endpoints";
 import type { TasksPatchMessage } from "@pi-canopy/shared/sync/messages";
 import type { TaskClosed, TaskEdit, TaskPriority, TaskRow } from "@pi-canopy/shared/tasks/task";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 export const tasksQueryKey = (projectId: string) => ["tasks", projectId] as const;
@@ -28,6 +28,59 @@ export function applyTasksPatch(
   return { tasks: [...kept, ...upserts.values()] };
 }
 
+type TasksPatch = Pick<TasksPatchMessage, "reset" | "upsert" | "removeIds">;
+
+/** Per query client: the patches already applied, and the patches each open list request missed. */
+type TasksFeed = {
+  readonly applied: WeakSet<TasksPatch>;
+  readonly fetching: Map<string, Set<TasksPatch[]>>;
+};
+const feeds = new WeakMap<QueryClient, TasksFeed>();
+
+function feedOf(queryClient: QueryClient): TasksFeed {
+  let feed = feeds.get(queryClient);
+  if (feed === undefined) {
+    feed = { applied: new WeakSet(), fetching: new Map() };
+    feeds.set(queryClient, feed);
+  }
+  return feed;
+}
+
+/**
+ * Applies a `tasks.patch` to the cached list once. Every mounted `useTasks` of the project hears
+ * the same message, so only the first one changes the cache.
+ */
+function landTasksPatch(queryClient: QueryClient, projectId: string, patch: TasksPatch): void {
+  const feed = feedOf(queryClient);
+  if (feed.applied.has(patch)) return;
+  feed.applied.add(patch);
+  for (const missed of feed.fetching.get(projectId) ?? []) missed.push(patch);
+  queryClient.setQueryData<ListTasksResponse>(tasksQueryKey(projectId), (current) =>
+    applyTasksPatch(current, patch),
+  );
+}
+
+/**
+ * The list, with the patches that arrived while it was on the wire applied on top: the server may
+ * have read the list before the write a patch reports, and the reply would put the old row back.
+ */
+async function fetchTasks(
+  queryClient: QueryClient,
+  projectId: string,
+  signal: AbortSignal,
+): Promise<ListTasksResponse> {
+  const { fetching } = feedOf(queryClient);
+  const missed: TasksPatch[] = [];
+  const open = fetching.get(projectId) ?? new Set();
+  fetching.set(projectId, open.add(missed));
+  try {
+    const listed = await apiRequest("listTasks", { params: { id: projectId }, signal });
+    return missed.reduce<ListTasksResponse>(applyTasksPatch, listed);
+  } finally {
+    open.delete(missed);
+  }
+}
+
 /**
  * Every task of `projectId`, with derived state, kept fresh by the `tasks` topic: the subscribe
  * answers with a `reset`, and each write's patch lands in the cache without a refetch.
@@ -36,17 +89,12 @@ export function useTasks(projectId: string) {
   const queryClient = useQueryClient();
   const sync = useSyncClient();
   useEffect(
-    () =>
-      sync.subscribeTasks(projectId, (patch) => {
-        queryClient.setQueryData<ListTasksResponse>(tasksQueryKey(projectId), (current) =>
-          applyTasksPatch(current, patch),
-        );
-      }),
+    () => sync.subscribeTasks(projectId, (patch) => landTasksPatch(queryClient, projectId, patch)),
     [sync, queryClient, projectId],
   );
   return useQuery({
     queryKey: tasksQueryKey(projectId),
-    queryFn: ({ signal }) => apiRequest("listTasks", { params: { id: projectId }, signal }),
+    queryFn: ({ signal }) => fetchTasks(queryClient, projectId, signal),
     select: (data) => data.tasks,
   });
 }
