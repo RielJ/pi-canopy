@@ -325,10 +325,14 @@ export function createTreeClose({
     const closed = rootRow.closed;
     if (closed === undefined) return;
     const { prior } = closed;
+    const closedAs = TASK_CLOSED_BY[closed.outcome];
     for (const saved of prior.tasks) {
       if (!indexHasTask(await tx.doc(TaskIndex), saved.id)) continue;
       const task = (await tx.doc(TaskDocs, saved.id, null)).task;
       if (task === null) continue;
+      // Restored only while it is as the close left it. A task someone closed another way,
+      // reopened or handed to another thread since then keeps that change.
+      if (task.closed !== closedAs || task.takenBy !== saved.takenBy) continue;
       task.closed = saved.closed;
       task.takenBy = saved.takenBy;
       task.updatedAt = now();

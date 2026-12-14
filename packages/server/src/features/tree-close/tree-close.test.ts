@@ -473,6 +473,26 @@ describe("Close a plain root chat", { timeout: 60_000 }, () => {
   });
 });
 
+describe("Reopen and a task changed while the tree was closed", { timeout: 60_000 }, () => {
+  it("keeps the task as the user left it", async () => {
+    const booted = await boot();
+    const project = await addProject(booted, dir);
+    const root = await createRoot(booted, project);
+    const task = await takenTask(booted, project.id, root);
+    expect((await close(booted, root, { outcome: "done" })).status).toBe(200);
+
+    // In the tracker, after the close: the user drops the task the close marked Done.
+    const dropped = await callApi(booted, "POST", `/tasks/${task.id}/close`, {
+      requestId: nextRequestId(),
+      closed: "dropped",
+    });
+    expect(dropped.status).toBe(200);
+
+    expect((await reopen(booted, root)).status).toBe(200);
+    expect(await getTask(booted, task.id)).toMatchObject({ closed: "dropped" });
+  });
+});
+
 describe("Close's git step and a build after Reopen", { timeout: 60_000 }, () => {
   it("commits dirty work as WIP on the node, removes the worktree, keeps the branch; a build recreates it", async () => {
     const booted = await boot();
