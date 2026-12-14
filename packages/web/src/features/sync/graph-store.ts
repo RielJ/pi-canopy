@@ -76,6 +76,13 @@ function upsert<T extends { id: string }>(
   return old === undefined;
 }
 
+/** The same ids holding the same objects. `upsert` reuses an unchanged object, so `===` is enough. */
+function sameEntries<T>(a: ReadonlyMap<string, T>, b: ReadonlyMap<string, T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, value] of a) if (b.get(id) !== value) return false;
+  return true;
+}
+
 export function createGraphSync(rootId: string | undefined, projectId?: string): GraphSync {
   const store = createStore<GraphState>()(() => ({
     nodes: new Map(),
@@ -109,9 +116,15 @@ export function createGraphSync(rootId: string | undefined, projectId?: string):
           a.size === b.size && [...a.keys()].every((id) => b.has(id));
         changedShape = !sameIds(nodes, state.nodes) || !sameIds(edges, state.edges);
       }
+      // A map that ends up with the objects it had keeps its identity, so what reads the whole
+      // map (the Chats refetch, crumbs, changed-file counts) does not rerun for the other map's
+      // change, nor for a patch that repeats what the store holds (the reset after a reconnect).
+      const sameNodes = sameEntries(nodes, state.nodes);
+      const sameEdges = sameEntries(edges, state.edges);
+      if (sameNodes && sameEdges && state.loaded && state.error === undefined) return;
       store.setState({
-        nodes,
-        edges,
+        nodes: sameNodes ? state.nodes : nodes,
+        edges: sameEdges ? state.edges : edges,
         topology: changedShape || !state.loaded ? state.topology + 1 : state.topology,
         loaded: true,
         error: undefined,

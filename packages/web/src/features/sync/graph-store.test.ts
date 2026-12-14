@@ -64,4 +64,55 @@ describe("graph store", () => {
     expect(after.nodes.get("a")).toBe(before.nodes.get("a"));
     expect(after.topology).toBe(before.topology);
   });
+
+  it("tells nobody about a patch that changes nothing, such as the reset after a reconnect", () => {
+    const graph = createGraphSync(undefined);
+    const first = graphPatch({
+      reset: true,
+      upsertNodes: [graphNode("a"), graphNode("b", { parentId: "a" })],
+      upsertEdges: [graphEdge("parent", "a", "b")],
+    });
+    graph.applyPatch(first);
+    const before = graph.store.getState();
+    let notified = 0;
+    graph.store.subscribe(() => (notified += 1));
+
+    graph.applyPatch(first);
+
+    expect(notified).toBe(0);
+    expect(graph.store.getState().nodes).toBe(before.nodes);
+    expect(graph.store.getState().edges).toBe(before.edges);
+  });
+
+  it("keeps the edges map when a patch changes only a node", () => {
+    const graph = createGraphSync(undefined);
+    graph.applyPatch(
+      graphPatch({
+        reset: true,
+        upsertNodes: [graphNode("a"), graphNode("b", { parentId: "a" })],
+        upsertEdges: [graphEdge("parent", "a", "b")],
+      }),
+    );
+    const before = graph.store.getState();
+
+    graph.applyPatch(
+      graphPatch({ upsertNodes: [graphNode("b", { parentId: "a", title: "New" })] }),
+    );
+
+    const after = graph.store.getState();
+    expect(after.nodes).not.toBe(before.nodes);
+    expect(after.nodes.get("a")).toBe(before.nodes.get("a"));
+    expect(after.edges).toBe(before.edges);
+  });
+
+  it("clears an error with a patch that changes nothing else", () => {
+    const graph = createGraphSync(undefined);
+    const first = graphPatch({ reset: true, upsertNodes: [graphNode("a")] });
+    graph.applyPatch(first);
+    graph.fail("Lost the connection");
+
+    graph.applyPatch(first);
+
+    expect(graph.store.getState().error).toBeUndefined();
+  });
 });
