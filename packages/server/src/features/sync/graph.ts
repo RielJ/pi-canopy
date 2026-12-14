@@ -283,6 +283,22 @@ export function scopeGraph(
 export const EMPTY_GRAPH: Graph = { nodes: new Map(), edges: new Map() };
 
 /**
+ * A node's JSON, kept for as long as the node object lives. A flush compares every node of every
+ * subscription with the one it sent before, and the sent one is the previous flush's object, so
+ * each node is serialized once instead of twice per subscription. Nodes are never mutated.
+ */
+const serialized = new WeakMap<GraphNode, string>();
+
+function jsonOf(node: GraphNode): string {
+  let json = serialized.get(node);
+  if (json === undefined) {
+    json = JSON.stringify(node);
+    serialized.set(node, json);
+  }
+  return json;
+}
+
+/**
  * The `graph.patch` that turns `before` into `after`, or undefined when nothing changed. Nodes
  * compare by value; a node that changed is upserted whole.
  */
@@ -299,7 +315,7 @@ export function diffGraph({
 }): GraphPatchMessage | undefined {
   const upsertNodes = [...after.nodes.values()].filter((node) => {
     const old = before.nodes.get(node.id);
-    return old === undefined || JSON.stringify(old) !== JSON.stringify(node);
+    return old !== node && (old === undefined || jsonOf(old) !== jsonOf(node));
   });
   const removeNodeIds = [...before.nodes.keys()].filter((id) => !after.nodes.has(id));
   const upsertEdges = [...after.edges.values()].filter((edge) => !before.edges.has(edge.id));
