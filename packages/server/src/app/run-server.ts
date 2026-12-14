@@ -98,14 +98,23 @@ export async function runServer({
   // One server per data dir: taken before the harness opens, released after it closes. Exit 1
   // when another server holds it; the relaunch loop retries a few times with backoff, then stops.
   const release = await readReleaseSha();
+  // Set once the graceful shutdown exists. Until then a server that lost the data dir just exits.
+  let stopAfterLostLock = (): void => process.exit(1);
   const dataDirLock = await acquireDataDirLock({
     dataDir: paths.dataDir,
     port: network.port,
     release,
-    onCompromised: ({ reacquired, error }) =>
-      reacquired
-        ? log.warn({ err: error }, "data dir lock was lost and taken again")
-        : log.error({ err: error }, "data dir lock was lost and could not be taken again"),
+    onCompromised: ({ reacquired, heldByOther, error }) => {
+      if (reacquired) {
+        log.warn({ err: error }, "data dir lock was lost and taken again");
+        return;
+      }
+      log.error({ err: error }, "data dir lock was lost and could not be taken again");
+      if (!heldByOther) return;
+      // Two servers on one harness.sqlite each run the same conversations: this one stops.
+      log.error("another pi-canopy server took the data dir; shutting down");
+      stopAfterLostLock();
+    },
   }).catch((error: unknown) => {
     if (!(error instanceof DataDirLockedError)) throw error;
     log.error(error.message);
@@ -142,6 +151,7 @@ export async function runServer({
     ...(providers === undefined ? {} : { providers }),
   });
 
+  let lostLock = false;
   const grace = closeWithGrace({ delay: 10_000, logger: log }, async ({ signal, err }) => {
     restart.shuttingDown();
     // A port taken after the check above: its message says what to do, so no stack.
@@ -152,8 +162,14 @@ export async function runServer({
     await server.close();
     await dataDirLock.release();
     restart.afterClose();
+    // A failure for the relaunch loop: its retry is refused while the other server lives.
+    if (lostLock) process.exit(1);
   });
   restart.attach(() => void grace.close());
+  stopAfterLostLock = () => {
+    lostLock = true;
+    grace.close();
+  };
 
   const { port } = await server.listen().catch((error: unknown) => {
     throw portUnavailable(error, address) ?? error;
