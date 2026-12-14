@@ -259,3 +259,89 @@ describe("createPreviewManager", () => {
     expect(manager.log(started.id)).toContain("[pi-canopy] Stopped after 1 min without a request");
   });
 });
+
+/** Like SERVER, and appends its pid to "pids": the tests below count every process started. */
+const COUNTED = `
+const http = require("node:http");
+const fs = require("node:fs");
+fs.appendFileSync("pids", process.pid + "\\n");
+http.createServer((_req, res) => res.end("hi")).listen(Number(process.argv[2]), "127.0.0.1");
+`;
+
+async function livePids(): Promise<number[]> {
+  const text = await readFile(join(dir, "pids"), "utf8").catch(() => "");
+  return text
+    .split("\n")
+    .filter((line) => line !== "")
+    .map(Number)
+    .filter(alive);
+}
+
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("createPreviewManager: calls that overlap", { timeout: 30_000 }, () => {
+  const counted = () => entry("dev", `${node} counted.js {port}`);
+  const untilReady = (manager: PreviewManager, id: string) =>
+    vi.waitFor(() => expect(manager.get(id)?.state).toBe("ready"), { timeout: 10_000 });
+
+  beforeEach(async () => {
+    await writeFile(join(dir, "counted.js"), COUNTED);
+  });
+
+  it("two starts of one command at once make one preview and one process", async () => {
+    const { manager, gateway } = boot();
+    const [a, b] = await Promise.all([
+      manager.start("t1", counted()),
+      manager.start("t1", counted()),
+    ]);
+    expect(b.id).toBe(a.id);
+    await untilReady(manager, a.id);
+    expect(manager.list("t1")).toHaveLength(1);
+    expect(gateway.opened).toEqual([47431]);
+    expect(await livePids()).toHaveLength(1);
+  });
+
+  it("a stop during a refresh leaves the preview stopped with no process", async () => {
+    const { manager, gateway } = boot();
+    const started = await manager.start("t1", counted());
+    await untilReady(manager, started.id);
+    await Promise.all([manager.refresh(started.id), manager.stop(started.id)]);
+    // Long enough for a wrongly restarted command to spawn.
+    await settle(800);
+    expect(manager.get(started.id)?.state).toBe("stopped");
+    expect(gateway.closed).toEqual([47431]);
+    expect(await livePids()).toEqual([]);
+  });
+
+  it("two refreshes at once leave one process, and stop ends it", async () => {
+    const { manager } = boot();
+    const started = await manager.start("t1", counted());
+    await untilReady(manager, started.id);
+    await Promise.all([manager.refresh(started.id), manager.refresh(started.id)]);
+    await untilReady(manager, started.id);
+    await vi.waitFor(async () => expect(await livePids()).toHaveLength(1), { timeout: 5000 });
+    await manager.stop(started.id);
+    expect(await livePids()).toEqual([]);
+  });
+
+  it("a refresh while the port opens still starts one process", async () => {
+    const { manager, gateway } = boot();
+    const open = gateway.open.bind(gateway);
+    let opening: (() => void) | undefined;
+    gateway.open = async (input) => {
+      await new Promise<void>((resolve) => {
+        opening = resolve;
+      });
+      return open(input);
+    };
+    const start = manager.start("t1", counted());
+    await vi.waitFor(() => expect(opening).toBeDefined());
+    const [early] = manager.list("t1");
+    if (early === undefined) throw new Error("the preview is not listed yet");
+    await manager.refresh(early.id);
+    opening?.();
+    const started = await start;
+    await untilReady(manager, started.id);
+    expect(await livePids()).toHaveLength(1);
+  });
+});

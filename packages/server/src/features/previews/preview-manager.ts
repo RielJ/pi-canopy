@@ -216,7 +216,13 @@ export function createPreviewManager({
     void run.process?.stop(stopGraceMs).then(() => release(preview));
   }
 
-  async function launch(preview: Preview): Promise<void> {
+  /**
+   * Starts the command of a live preview, replacing the run it has. The new run claims the
+   * preview before the first await, and whoever replaces a run stops it: two calls that overlap
+   * (a refresh during a start, two refreshes) leave one process, never one nobody owns.
+   */
+  function launch(preview: Preview): void {
+    const previous = preview.run;
     const run: Run = { abort: new AbortController() };
     preview.run = run;
     preview.state = "preparing";
@@ -225,6 +231,18 @@ export function createPreviewManager({
     preview.exit = null;
     preview.error = null;
     preview.gateway?.setTarget(null);
+    previous?.abort.abort();
+    void (async () => {
+      await previous?.process?.stop(stopGraceMs);
+      // Stopped or replaced while the old process ended.
+      if (preview.run !== run) return;
+      await runCommand(preview, run);
+    })().catch(async (err: unknown) => {
+      if (preview.run === run) await fail(preview, messageOf(err));
+    });
+  }
+
+  async function runCommand(preview: Preview, run: Run): Promise<void> {
     let prepared: PreparedSource;
     try {
       prepared = await sources.prepare({
@@ -291,44 +309,63 @@ export function createPreviewManager({
     await release(preview);
   }
 
-  return {
-    async start(threadId, entry) {
-      const existing = byKey(threadId, entry.name);
-      if (existing !== undefined && LIVE.has(existing.state)) return view(existing);
-      if (existing !== undefined) previews.delete(existing.id);
-      const proxyPort = await reservePort();
-      const preview: Preview = {
-        id: randomUUID(),
-        threadId,
-        entry,
+  const starting = new Map<string, Promise<PreviewView>>();
+
+  async function startOne(threadId: string, entry: PreviewCommand): Promise<PreviewView> {
+    const existing = byKey(threadId, entry.name);
+    if (existing !== undefined && LIVE.has(existing.state)) return view(existing);
+    if (existing !== undefined) previews.delete(existing.id);
+    const proxyPort = await reservePort();
+    const preview: Preview = {
+      id: randomUUID(),
+      threadId,
+      entry,
+      proxyPort,
+      startedAt: now(),
+      log: new LogLines(),
+      state: "preparing",
+      source: null,
+      gateway: undefined,
+      url: null,
+      readyAt: null,
+      lastRequestAt: null,
+      exit: null,
+      error: null,
+      run: null,
+    };
+    previews.set(preview.id, preview);
+    try {
+      preview.gateway = await gateway.open({
         proxyPort,
-        startedAt: now(),
-        log: new LogLines(),
-        state: "preparing",
-        source: null,
-        gateway: undefined,
-        url: null,
-        readyAt: null,
-        lastRequestAt: null,
-        exit: null,
-        error: null,
-        run: null,
-      };
-      previews.set(preview.id, preview);
-      try {
-        preview.gateway = await gateway.open({
-          proxyPort,
-          onRequest: () => {
-            preview.lastRequestAt = now();
-          },
-        });
-        preview.url = preview.gateway.url;
-      } catch (err) {
-        await fail(preview, `Could not open the preview port ${proxyPort}: ${messageOf(err)}`);
-        return view(preview);
-      }
-      void launch(preview).catch((err: unknown) => fail(preview, messageOf(err)));
+        onRequest: () => {
+          preview.lastRequestAt = now();
+        },
+      });
+      preview.url = preview.gateway.url;
+    } catch (err) {
+      await fail(preview, `Could not open the preview port ${proxyPort}: ${messageOf(err)}`);
       return view(preview);
+    }
+    // Stopped while the port opened: `stop` saw no gateway yet, so it is closed here.
+    if (!LIVE.has(preview.state)) {
+      await release(preview);
+      return view(preview);
+    }
+    // A refresh may have started the command already.
+    if (preview.run === null) launch(preview);
+    return view(preview);
+  }
+
+  return {
+    start(threadId, entry) {
+      // One start per thread and name at a time: the second caller gets the first one's preview
+      // instead of reserving a second port and starting a second process.
+      const key = `${threadId}\n${entry.name}`;
+      const pending = starting.get(key);
+      if (pending !== undefined) return pending;
+      const started = startOne(threadId, entry).finally(() => starting.delete(key));
+      starting.set(key, started);
+      return started;
     },
 
     async stop(previewId) {
@@ -344,12 +381,8 @@ export function createPreviewManager({
       if (!LIVE.has(preview.state)) {
         throw new PreviewRefused("not_found", "This preview is not running; start it again");
       }
-      const run = preview.run;
-      preview.run = null;
-      run?.abort.abort();
       preview.log.push("[pi-canopy] Refreshing");
-      await run?.process?.stop(stopGraceMs);
-      void launch(preview).catch((err: unknown) => fail(preview, messageOf(err)));
+      launch(preview);
       return view(preview);
     },
 
