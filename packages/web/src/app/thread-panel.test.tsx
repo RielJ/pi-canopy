@@ -245,7 +245,7 @@ describe("outline sidebar", () => {
     router = app.router;
     app.server.use(mockRoute("threadStats", () => STATS));
     const outline = within(await screen.findByRole("navigation", { name: "Outline" }));
-    const section = within(outline.getByRole("region", { name: "Brief" }));
+    const section = within(outline.getByRole("group", { name: "Brief" }));
     expect(section.getByText("pin drag")).toBeVisible();
     // The attached files fold under one line, as on the plan card.
     expect(section.getByRole("button", { name: "1 attached file" })).toBeVisible();

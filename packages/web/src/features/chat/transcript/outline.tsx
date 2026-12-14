@@ -36,14 +36,16 @@ export function useHasOutline(store: StoreApi<ThreadState>): boolean {
 function OutlineBrief({ brief }: { brief: string }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-1 px-2">
+    // A group, not a region: the page already has a "Brief" region (the draft branch's brief), and
+    // two landmarks with one name cannot be told apart.
+    <div role="group" aria-labelledby={headingId} className="flex min-w-0 flex-col gap-1 px-2">
       <h3 id={headingId} className="section-label">
         Brief
       </h3>
       <div className="min-w-0 text-small [overflow-wrap:anywhere]">
         <BranchBrief brief={brief} />
       </div>
-    </section>
+    </div>
   );
 }
 
