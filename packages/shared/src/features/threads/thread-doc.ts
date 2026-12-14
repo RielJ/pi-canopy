@@ -328,6 +328,8 @@ export const ThreadDocSchema = z.object({
   /**
    * Feature-root heads, after a squash Merge (tree workflow U8): the squash commit on base, and each
    * tree branch's sha recorded before it. Clean up deletes only branches still at their sha.
+   * Written just before base moves to the commit, so it can name a commit base never got: read it
+   * only together with a check that base contains `commit`.
    */
   squash: z
     .strictObject({

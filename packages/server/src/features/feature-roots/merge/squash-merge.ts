@@ -92,6 +92,12 @@ export function squashIntoBase(input: {
   readonly message: string;
   readonly identity?: GitIdentity;
   readonly git?: Git;
+  /**
+   * Called with the squash commit and the recorded branches after the commit exists and before
+   * base moves to it. A caller that stores the record here still has it when the process dies
+   * between the move and its own bookkeeping.
+   */
+  readonly beforeMove?: (squash: SquashRecord) => Promise<void>;
 }): Promise<SquashResult | StepFailure> {
   const git = input.git ?? defaultGit();
   return guarded(async (): Promise<SquashResult> => {
@@ -152,6 +158,7 @@ export function squashIntoBase(input: {
     const tree = (await must(git, repo, ["rev-parse", `${commit}^{tree}`])).trim();
     if (tree !== merged.tree)
       throw new StepStop({ kind: "failed", message: "The squash commit's tree is not the merge." });
+    await input.beforeMove?.({ commit, branches });
     const reflog = `canopy: squash ${input.featureBranch} into ${input.baseBranch}`;
     if (holder === undefined) {
       await must(git, repo, [

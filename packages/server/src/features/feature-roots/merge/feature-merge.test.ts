@@ -148,6 +148,50 @@ function setup(extra: Pick<FeatureMergeOptions, "owners" | "wake"> = {}) {
   return { fake, service, notices };
 }
 
+describe("a graft the server did not finish", () => {
+  it("keeps the squash record when the server stops after base moved", async () => {
+    const fake = fakeProjection();
+    let dying = true;
+    const service = createFeatureMerge({
+      projection: fake.projection,
+      dataDir: join(root, "data"),
+      // The process dies in the write that would mark the feature merged.
+      updateThread: async (id, patch) => {
+        const probe = structuredClone(fake.docs.get(id)!);
+        patch(probe);
+        if (dying && probe.mergeState === "merged") throw new Error("the server stopped");
+        await fake.update(id, patch);
+      },
+      notice: async () => {},
+    });
+    fake.set("1", rootDoc());
+    await service.start();
+    const worktree = await node("pi-canopy/a-000002", "a.txt", "a\n");
+    fake.set("2", nodeDoc("pi-canopy/a-000002", worktree), { kind: "done" });
+    await service.idle();
+    const before = tip("main");
+
+    await expect(service.mergeFeature("1")).rejects.toThrow("the server stopped");
+    expect(tip("main")).not.toBe(before);
+    expect(fake.docs.get("1")?.mergeState).toBeUndefined();
+
+    // After the restart the user clicks Graft again.
+    dying = false;
+    expect(await service.mergeFeature("1")).toEqual({ result: "already_merged" });
+    expect(fake.docs.get("1")).toMatchObject({
+      mergeState: "merged",
+      cleanup: "offered",
+      squash: { commit: tip("main"), branches: { "pi-canopy/a-000002": expect.any(String) } },
+    });
+    // The record is what lets Clean up delete the squashed node branch.
+    expect(await service.cleanupFeature("1")).toMatchObject({
+      cleanup: "done",
+      deletedBranches: [FEATURE, "pi-canopy/a-000002"],
+      unmergedBranches: [],
+    });
+  });
+});
+
 describe("feature merge (AC-M1, AC-M2)", () => {
   it("integrates Done nodes, merges into base, and cleans up keeping an unmerged branch", async () => {
     const { fake, service } = setup();

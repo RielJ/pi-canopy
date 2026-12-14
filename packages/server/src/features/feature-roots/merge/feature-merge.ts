@@ -453,6 +453,13 @@ export function createFeatureMerge(options: FeatureMergeOptions): FeatureMerge {
         ),
         message: squashMessage(root.doc),
         ...git,
+        // Stored before base moves: a restart between the move and `markMerged` below would
+        // otherwise leave a merged feature with no record, and Clean up could not delete the
+        // squashed branches. Every reader checks that base contains the commit first.
+        beforeMove: (pending) =>
+          options.updateThread(rootId, (row) => {
+            row.squash = { commit: pending.commit, branches: { ...pending.branches } };
+          }),
       });
       switch (result.kind) {
         case "squashed":
