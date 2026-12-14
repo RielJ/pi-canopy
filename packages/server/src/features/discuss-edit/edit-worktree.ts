@@ -174,10 +174,12 @@ export async function worktreeSnapshot(
   worktree: string,
   context: Context,
 ): Promise<CommitSha | undefined> {
-  const head = await headOf(worktree, context);
-  if (head === undefined) return undefined;
-  const status = await runGit({ cwd: worktree, args: ["status", "--porcelain"], context });
-  if (status.kind !== "ok") return undefined;
+  // Every Discuss-edit tool call pays for these two, and neither needs the other's answer.
+  const [head, status] = await Promise.all([
+    headOf(worktree, context),
+    runGit({ cwd: worktree, args: ["status", "--porcelain"], context }),
+  ]);
+  if (head === undefined || status.kind !== "ok") return undefined;
   if (status.stdout.trim() === "") return head;
   const indexPath = await runGit({
     cwd: worktree,
