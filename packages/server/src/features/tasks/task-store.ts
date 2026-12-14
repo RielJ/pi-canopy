@@ -10,6 +10,7 @@ import type { Task, TaskRow } from "@pi-canopy/shared/tasks/task";
 import { toTaskRows } from "@pi-canopy/shared/tasks/task-graph";
 import type { Logger } from "pino";
 import {
+  indexHasTask,
   MAX_TASK_REPLAYS,
   TaskDocSchema,
   TaskDocs,
@@ -22,6 +23,12 @@ import {
 /** The write surface one store commit gets. Every task change goes through it. */
 export type TaskWriter = {
   readonly tx: Tx;
+  /**
+   * The task as this commit sees it, or undefined when the index does not list it. Change a task
+   * from this, not from `store.get`: a commit from outside the store (a thread going Done, a tree
+   * closing) can land after the cache was read, and writing the cached task back would undo it.
+   */
+  current(id: string): Promise<Task | undefined>;
   /** Writes `task`, adding it to its project's list when it is new. */
   put(task: Task): Promise<void>;
   /** Retires `task`'s document and removes it from its project's list. */
@@ -180,6 +187,15 @@ export function createTaskStore({
       };
       return {
         tx,
+        async current(id) {
+          const written = put.get(id);
+          if (written !== undefined) return written;
+          // `tx.doc` on a family member creates it when absent: read only a listed task.
+          if (removed.has(id) || !indexHasTask(draft, id)) return undefined;
+          const doc = await tx.doc(TaskDocs, id, null);
+          // Copied: the draft is not readable after the commit.
+          return TaskDocSchema.parse(JSON.parse(JSON.stringify(doc))).task ?? undefined;
+        },
         async put(task) {
           const doc = await tx.doc(TaskDocs, task.id, task);
           doc.task = task;

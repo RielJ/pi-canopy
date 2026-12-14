@@ -226,7 +226,8 @@ export function createTaskService({
 
   /**
    * Replaces the stored task `taskId` with `change(task)` (or fails), records `requestId`, and
-   * returns the row. Runs in the exclusive queue; replays first.
+   * returns the row. Runs in the exclusive queue; replays first. `change` gets the task as the
+   * commit reads it, so a write from outside the store that landed meanwhile is kept.
    */
   function update(
     requestId: string,
@@ -236,18 +237,22 @@ export function createTaskService({
   ): Promise<TaskResult> {
     return store.exclusive(async () => {
       if (replayed(requestId) !== undefined) return rowOf(taskId);
-      const task = store.get(taskId);
-      if (task === undefined) return fail("not_found", "No such task");
-      const changed = change(task);
-      if (isFailure(changed)) return changed;
-      const parsed = TaskSchema.safeParse({ ...changed, updatedAt: now() });
-      if (!parsed.success) return fail("bad_request", parsed.error.issues[0]?.message ?? "invalid");
-      await store.write(async (writer) => {
+      if (store.get(taskId) === undefined) return fail("not_found", "No such task");
+      const failure = await store.write(async (writer): Promise<TaskFailure | null> => {
+        const task = await writer.current(taskId);
+        if (task === undefined) return fail("not_found", "No such task");
+        const changed = change(task);
+        if (isFailure(changed)) return changed;
+        const parsed = TaskSchema.safeParse({ ...changed, updatedAt: now() });
+        if (!parsed.success) {
+          return fail("bad_request", parsed.error.issues[0]?.message ?? "invalid");
+        }
         await writer.put(parsed.data);
         await within?.(writer, parsed.data);
         await writer.remember({ requestId, taskId, outcome: "task" });
+        return null;
       });
-      return rowOf(taskId);
+      return failure ?? rowOf(taskId);
     });
   }
 
@@ -382,24 +387,28 @@ export function createTaskService({
       return store.exclusive(async () => {
         const open = awaitingModel.get(taskId);
         awaitingModel.delete(taskId);
-        const task = store.get(taskId);
-        if (task === undefined) return "not_found";
+        const cached = store.get(taskId);
+        if (cached === undefined) return "not_found";
         if (open === undefined || fields === null) return "kept";
-        const next: Task = {
-          ...task,
+        const changed = {
           ...(open.has("title") ? { title: fields.title } : {}),
           ...(open.has("kind") ? { kind: fields.kind } : {}),
           ...(open.has("tags") ? { tags: [...fields.tags] } : {}),
         };
+        const next: Task = { ...cached, ...changed };
         const same =
-          next.title === task.title &&
-          next.kind === task.kind &&
-          next.tags.join("\n") === task.tags.join("\n");
+          next.title === cached.title &&
+          next.kind === cached.kind &&
+          next.tags.join("\n") === cached.tags.join("\n");
         if (same) return "kept";
-        const parsed = TaskSchema.safeParse({ ...next, updatedAt: now() });
-        if (!parsed.success) return "kept";
-        await store.write((writer) => writer.put(parsed.data));
-        return "updated";
+        return store.write(async (writer) => {
+          const task = await writer.current(taskId);
+          if (task === undefined) return "not_found";
+          const parsed = TaskSchema.safeParse({ ...task, ...changed, updatedAt: now() });
+          if (!parsed.success) return "kept";
+          await writer.put(parsed.data);
+          return "updated";
+        });
       });
     },
 
@@ -520,9 +529,9 @@ export function createTaskService({
           });
           return { kind: "undone", outcome: "deleted" };
         }
-        const dropped = { ...task, closed: "dropped" as const, updatedAt: now() };
         await store.write(async (writer) => {
-          await writer.put(dropped);
+          const fresh = (await writer.current(taskId)) ?? task;
+          await writer.put({ ...fresh, closed: "dropped", updatedAt: now() });
           await writer.remember({ requestId, taskId, outcome: "dropped" });
         });
         return { kind: "undone", outcome: "dropped" };
@@ -559,7 +568,7 @@ export function createTaskService({
         const result = await store.writeVia((attach) =>
           create(task, async (tx, threadId) => {
             const writer = await attach(tx);
-            await writer.put(takenTask(task, threadId));
+            await writer.put(takenTask((await writer.current(task.id)) ?? task, threadId));
           }),
         );
         return { kind: "ok", result };
@@ -576,13 +585,17 @@ export function createTaskService({
         const takes = taker(threadId);
         if (takes.kind === "error") return takes;
         const { row } = takes;
-        const taken = takenTask(task, threadId);
-        await store.write(async (writer) => {
-          await writer.put(taken);
+        const late = await store.write(async (writer): Promise<TaskFailure | null> => {
+          const fresh = await writer.current(taskId);
+          if (fresh === undefined) return fail("not_found", "No such task");
+          const lateRefusal = takeRefusal(fresh);
+          if (lateRefusal !== null) return lateRefusal;
+          await writer.put(takenTask(fresh, threadId));
           const doc = await writer.tx.doc(ThreadDocs, threadId, row);
           doc.taskId = taskId;
+          return null;
         });
-        return rowOf(taskId);
+        return late ?? rowOf(taskId);
       });
     },
 
