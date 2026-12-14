@@ -36,7 +36,10 @@ type Draft = {
   readonly error: string | undefined;
   add(files: readonly File[]): void;
   remove(id: string): void;
-  clear(): void;
+  /** A send starts with these attachments: files still being read are not part of it or of the next draft. */
+  seal(): void;
+  /** The send went out: its attachments leave, the ones added since stay. */
+  clearSent(ids: readonly string[]): void;
 };
 
 /** The images waiting to be sent, and the last reason one was turned away. */
@@ -45,7 +48,7 @@ function useDraftAttachments(): Draft {
   const [error, setError] = useState<string | undefined>();
   // Files can arrive while an earlier batch is still being read; the count reserves their room.
   const count = useRef(0);
-  // Bumped by `clear`, so a read that finishes after a send doesn't land in the next draft.
+  // Bumped by `seal`, so a read that finishes after a send doesn't land in the next draft.
   const generation = useRef(0);
 
   const add = useCallback((files: readonly File[]) => {
@@ -66,14 +69,18 @@ function useDraftAttachments(): Draft {
     setAttachments((current) => current.filter((attachment) => attachment.id !== id));
     setError(undefined);
   }, []);
-  const clear = useCallback(() => {
+  const held = attachments.length;
+  const seal = useCallback(() => {
     generation.current += 1;
-    count.current = 0;
-    setAttachments([]);
+    count.current = held;
+  }, [held]);
+  const clearSent = useCallback((ids: readonly string[]) => {
+    count.current = Math.max(0, count.current - ids.length);
+    setAttachments((current) => current.filter((attachment) => !ids.includes(attachment.id)));
     setError(undefined);
   }, []);
 
-  return { attachments, error, add, remove, clear };
+  return { attachments, error, add, remove, seal, clearSent };
 }
 
 /**
@@ -265,11 +272,18 @@ function Composer({
   // A build thread keeps building: its plain send goes in build mode (the server's default).
   const sendLabel = mode === "build" ? "Build" : "Send";
 
-  const deliver = (input: SendInput) =>
+  const deliver = (input: SendInput) => {
+    // What the composer held when this send left. The textbox stays editable while the request
+    // is on the wire, so only this much is cleared when it succeeds: the rest is the next draft.
+    const typed = text;
+    const sentIds = draft.attachments.map((attachment) => attachment.id);
+    draft.seal();
     send.mutate(input, {
       onSuccess: () => {
-        setText("");
-        draft.clear();
+        setText((current) =>
+          current.startsWith(typed) ? current.slice(typed.length).trimStart() : current,
+        );
+        draft.clearSent(sentIds);
         attempt.current = null;
         setRefused(undefined);
         setWhenBusy("steer");
@@ -280,6 +294,7 @@ function Composer({
         }
       },
     });
+  };
 
   const submit = (mode?: ThreadMode) => {
     if (!canSend) return;

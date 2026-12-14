@@ -107,8 +107,8 @@ afterEach(() => {
 });
 
 /** The composer against the mock API, with or without a run in flight. */
-function renderComposer({ running }: { running: boolean }) {
-  const mock = createMockApi({ signedIn: true });
+function renderComposer({ running, latency = 0 }: { running: boolean; latency?: number }) {
+  const mock = createMockApi({ signedIn: true, latencyMs: latency });
   server = setupServer(...mock.handlers);
   server.listen({ onUnhandledFrame: "error" });
   const sync = createThreadSync("t1");
@@ -202,5 +202,20 @@ describe("Composer while a run is active (FR-22a)", () => {
     await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
     expect(mock.state.sentMessages[0]).toMatchObject({ text: "hello" });
     expect(mock.state.sentMessages[0]?.whenBusy).toBeUndefined();
+  });
+});
+
+describe("Composer while a send is on the wire", () => {
+  it("clears what was sent and keeps what was typed since", async () => {
+    const user = userEvent.setup();
+    const { mock, textbox } = renderComposer({ running: false, latency: 400 });
+    await user.type(textbox, "first");
+    await user.keyboard("{Enter}");
+    await user.type(textbox, " and then more");
+    expect(mock.state.sentMessages).toHaveLength(0);
+
+    await waitFor(() => expect(mock.state.sentMessages).toHaveLength(1));
+    expect(mock.state.sentMessages[0]).toMatchObject({ text: "first" });
+    await waitFor(() => expect(textbox).toHaveValue("and then more"));
   });
 });
