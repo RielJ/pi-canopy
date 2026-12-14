@@ -13,6 +13,7 @@ import { open } from "node:fs/promises";
 import { join } from "node:path";
 import type { UpdateStatus } from "@pi-canopy/shared/update/update";
 import type { Logger } from "pino";
+import { readReleaseInfo } from "@/features/status/build-info";
 import { scrubbedEnv } from "@/lib/git/scrubbed-env";
 import { commitsBehind, readMain, UPDATE_REF } from "./repo-main";
 import {
@@ -133,6 +134,9 @@ export function createUpdateService({
   const files = updateFiles(dataDir);
   let record: UpdateRecord = IDLE;
   let starting = false;
+  /** Whether this server started the running `release.sh` and so hears it exit. */
+  let watching = false;
+  let settling: Promise<void> | undefined;
 
   async function save(next: UpdateRecord): Promise<void> {
     record = next;
@@ -151,8 +155,41 @@ export function createUpdateService({
     });
   }
 
+  /**
+   * A build an earlier server started ends without telling this one: nothing here holds its exit.
+   * Once its child is gone, `current` says how it ended. `release.sh` signals the server after the
+   * swap, so a finished build can be seen here just before the restart; that one must not be
+   * recorded as failed, or the restarted server would show a failure for the release it runs.
+   */
+  async function settleUnwatched(): Promise<void> {
+    const job = record.job;
+    if (watching || job.state !== "building") return;
+    if (record.pid !== undefined && isAlive(record.pid)) return;
+    const current = await readReleaseInfo(join(dataDir, "current", "RELEASE"));
+    if (current?.sha !== job.target) {
+      log?.warn({ target: job.target }, "update: a build this server did not start failed");
+      await failed(job.target, job.startedAt);
+      return;
+    }
+    log?.info({ target: job.target }, "update: a build this server did not start is done");
+    await save({
+      job: { state: "restarting", target: job.target, startedAt: job.startedAt },
+      ...(record.from === undefined ? {} : { from: record.from }),
+    });
+    onBuilt();
+  }
+
+  /** One settle at a time: two status requests must not restart twice. */
+  function settle(): Promise<void> {
+    settling ??= settleUnwatched().finally(() => {
+      settling = undefined;
+    });
+    return settling;
+  }
+
   async function status(): Promise<UpdateStatus> {
     if (!availability.available) return { available: false, reason: availability.reason };
+    await settle();
     const { repo, running } = availability;
     const latest = await readMain(repo).catch(() => undefined);
     if (latest === undefined) {
@@ -188,6 +225,7 @@ export function createUpdateService({
     status,
     async start() {
       if (!availability.available) return { kind: "unavailable", reason: availability.reason };
+      await settle();
       const state = record.job.state;
       if (starting || state === "building" || state === "restarting") return { kind: "running" };
       starting = true;
@@ -203,11 +241,13 @@ export function createUpdateService({
           log: files.log,
         });
         log?.info({ pid, target }, "update: release.sh started");
+        watching = true;
         await save({ job: { state: "building", target, startedAt }, pid, from: running });
         // Nothing awaits this chain, so a failed write (the data dir gone, a full disk) is logged
         // here instead of becoming an unhandled rejection, which would stop the server.
         void exited
           .then(async (code) => {
+            watching = false;
             if (code === 0) {
               log?.info({ target }, "update: release built, restarting");
               await save({ job: { state: "restarting", target, startedAt }, from: running });

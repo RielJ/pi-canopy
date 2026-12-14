@@ -265,6 +265,51 @@ describe("createUpdateService.init", () => {
     });
   });
 
+  /** A server that booted while an earlier server's `release.sh` (pid 4242) was still building. */
+  async function adopted(onBuilt = () => {}) {
+    const data = dataDir();
+    await mkdir(data, { recursive: true });
+    await writeUpdateRecord(updateFiles(data).json, {
+      job: { state: "building", target: "new", startedAt },
+      pid: 4242,
+      from: "old",
+    });
+    await writeFile(updateFiles(data).log, "release: pnpm install failed\n");
+    const child = { alive: true };
+    const service = createUpdateService({
+      dataDir: data,
+      availability: { ...availability, repo: repo.path },
+      isAlive: () => child.alive,
+      onBuilt,
+    });
+    await service.init();
+    return { data, child, service };
+  }
+
+  it("fails a build it did not start once that build's child is gone", async () => {
+    const { child, service } = await adopted();
+    expect(await service.status()).toMatchObject({ state: "building" });
+
+    child.alive = false;
+    expect(await service.status()).toMatchObject({
+      state: "failed",
+      error: "release: pnpm install failed",
+    });
+  });
+
+  it("restarts when a build it did not start swapped the release", async () => {
+    const onBuilt = vi.fn<() => void>();
+    const { data, child, service } = await adopted(onBuilt);
+    await mkdir(join(data, "current"), { recursive: true });
+    await writeFile(join(data, "current", "RELEASE"), `sha=new\nref=main\nbuilt=${startedAt}\n`);
+
+    child.alive = false;
+    const [one, two] = await Promise.all([service.status(), service.status()]);
+    expect(one).toMatchObject({ state: "restarting", target: "new" });
+    expect(two).toMatchObject({ state: "restarting" });
+    expect(onBuilt).toHaveBeenCalledTimes(1);
+  });
+
   it("marks building idle when its sha now runs", async () => {
     await settle(false, "new");
     expect(JSON.parse(await readFile(updateFiles(dataDir()).json, "utf8")).job.state).toBe("idle");
