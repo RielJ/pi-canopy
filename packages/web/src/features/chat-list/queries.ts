@@ -5,6 +5,7 @@ import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { useGraphSubscription } from "@/features/sync/sync-provider";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import throttle from "throttleit";
 
 /**
  * One project's thread list (FR-P4); `null` is every project. Partial matching on
@@ -87,6 +88,9 @@ export function useCreateRoot() {
   });
 }
 
+/** At most one Chats refetch per this many ms while graph patches keep arriving. */
+export const CHAT_ROWS_REFETCH_MS = 250;
+
 const chatRowsQueryKey = ({
   projectId,
   rootId,
@@ -99,21 +103,26 @@ const chatRowsQueryKey = ({
 
 /**
  * The Chats list: `GET /tracker` for one root or every root of the active project (W11.1, FR-P4). The rows are server-computed (`waitsOn`,
- * short ids), so the query refetches whenever the graph topic for the same scope applies a
- * `graph.patch` (a status, title, tag or dependency change).
+ * short ids), so the query refetches when the graph topic for the same scope applies a
+ * `graph.patch` (a status, title, tag or dependency change), at most once per
+ * {@link CHAT_ROWS_REFETCH_MS}.
  */
 export function useChatRows({ rootId, archived }: { rootId?: string; archived: boolean }) {
   const queryClient = useQueryClient();
   const projectId = useActiveProjectId();
   const graph = useGraphSubscription(rootId);
-  useEffect(
-    () =>
-      graph.store.subscribe((next, prev) => {
-        if (next.nodes === prev.nodes && next.edges === prev.edges) return;
-        void queryClient.invalidateQueries({ queryKey: ["tracker"] });
-      }),
-    [graph, queryClient],
-  );
+  useEffect(() => {
+    // A streaming run sends a patch per message, and each refetch cancels the one before it.
+    // The first patch of a burst refetches at once and the last one is always followed by one.
+    const refetch = throttle(
+      () => void queryClient.invalidateQueries({ queryKey: ["tracker"] }),
+      CHAT_ROWS_REFETCH_MS,
+    );
+    return graph.store.subscribe((next, prev) => {
+      if (next.nodes === prev.nodes && next.edges === prev.edges) return;
+      refetch();
+    });
+  }, [graph, queryClient]);
   return useQuery({
     queryKey: chatRowsQueryKey({ projectId, rootId, archived }),
     queryFn: ({ signal }) =>

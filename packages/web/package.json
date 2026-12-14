@@ -45,6 +45,7 @@
     "shiki": "4.6.0",
     "sonner": "2.0.8",
     "streamdown": "2.8.0",
+    "throttleit": "3.0.0",
     "tree-sitter-bash": "0.25.1",
     "tree-sitter-css": "0.25.0",
     "tree-sitter-go": "0.25.0",
