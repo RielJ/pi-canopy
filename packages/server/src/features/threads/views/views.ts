@@ -283,12 +283,29 @@ export function featureProgress(
   projection: Pick<ThreadProjection, "threads" | "status">,
   rootId: string,
 ): DriverProgress {
+  return progressOfMembers(projection, rootId, liveMembersOf(projection, rootId));
+}
+
+/** `featureProgress` over a root's live members, already collected (the HEAD may be among them). */
+function progressOfMembers(
+  projection: Pick<ThreadProjection, "status">,
+  rootId: string,
+  members: readonly ProjectedThread[],
+): DriverProgress {
   const tally = emptyTally();
-  for (const thread of projection.threads()) {
-    if (thread.doc.rootId !== rootId || thread.id === rootId || !isLive(thread)) continue;
+  for (const thread of members) {
+    if (thread.id === rootId) continue;
     countNode(tally, thread, statusOf(projection, thread.id).kind);
   }
   return progressOf(tally);
+}
+
+/** Live threads whose tree is `rootId`, the HEAD included. */
+function liveMembersOf(
+  projection: Pick<ThreadProjection, "threads">,
+  rootId: string,
+): ProjectedThread[] {
+  return projection.threads().filter((thread) => isLive(thread) && thread.doc.rootId === rootId);
 }
 
 /** A feature's progress while it is counted; `progressOf` turns it into the wire shape. */
@@ -511,22 +528,35 @@ export function listThreads(
 function withFeature(
   projection: ThreadProjection,
   root: ProjectedThread,
+  members: readonly ProjectedThread[],
 ): { feature?: FeatureRootView } {
   if (!isFeatureRoot(root.doc)) return {};
   const base = featureBaseOf(root.doc, (id) => projection.thread(id)?.doc);
-  const feature = featureRootView(root.doc, featureProgress(projection, root.id), base);
+  const progress = progressOfMembers(projection, root.id, members);
+  const feature = featureRootView(root.doc, progress, base);
   return feature === undefined ? {} : { feature };
 }
 
 /** One root with its summary counts. Undefined when `rootId` is not a live HEAD. */
 export function rootSummary(projection: ThreadProjection, rootId: string): RootSummary | undefined {
   const root = projection.thread(rootId);
-  if (root === undefined || !isLive(root) || root.doc.kind !== "head") return undefined;
+  if (root === undefined) return undefined;
+  return summarize(projection, root, () => liveMembersOf(projection, rootId));
+}
+
+/**
+ * `rootSummary` for `root`. `membersOf` returns its live members; `listRoots` passes them
+ * pre-grouped so a list of N roots walks the threads once, not N times (or 2N for features).
+ */
+function summarize(
+  projection: ThreadProjection,
+  root: ProjectedThread,
+  membersOf: () => readonly ProjectedThread[],
+): RootSummary | undefined {
+  if (!isLive(root) || root.doc.kind !== "head") return undefined;
   const repo = root.doc.repo;
   if (repo === undefined) return undefined;
-  const members = projection
-    .threads()
-    .filter((thread) => isLive(thread) && thread.doc.rootId === rootId);
+  const members = membersOf();
   const statusCounts: RootSummary["statusCounts"] = {};
   let lastActivityAt = root.lastActivityAt;
   for (const member of members) {
@@ -545,7 +575,7 @@ export function rootSummary(projection: ThreadProjection, rootId: string): RootS
     statusCounts,
     ...(root.doc.system === undefined ? {} : { system: root.doc.system }),
     ...(root.doc.projectId === undefined ? {} : { projectId: root.doc.projectId }),
-    ...withFeature(projection, root),
+    ...withFeature(projection, root, members),
     ...(root.doc.archived === true ? { archived: true } : {}),
     ...closedViewOf(projection, root),
   };
@@ -556,11 +586,18 @@ export function listRoots(
   projection: ThreadProjection,
   { projectId }: { projectId?: string | undefined } = {},
 ): RootSummary[] {
-  return projection
-    .threads()
+  const all = projection.threads();
+  const membersByRoot = new Map<string, ProjectedThread[]>();
+  for (const thread of all) {
+    if (!isLive(thread)) continue;
+    const members = membersByRoot.get(thread.doc.rootId);
+    if (members === undefined) membersByRoot.set(thread.doc.rootId, [thread]);
+    else members.push(thread);
+  }
+  return all
     .flatMap((thread) => {
       if (projectId !== undefined && thread.doc.projectId !== projectId) return [];
-      const summary = rootSummary(projection, thread.id);
+      const summary = summarize(projection, thread, () => membersByRoot.get(thread.id) ?? []);
       return summary === undefined ? [] : [summary];
     })
     .toSorted(byLastActivity);
