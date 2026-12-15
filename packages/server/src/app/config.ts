@@ -41,6 +41,8 @@ export type ServerPaths = {
   readonly configDir: string;
   /** `<dataDir>/harness.sqlite`: the Pi Durable session. */
   readonly harnessDb: string;
+  /** `<dataDir>/canopy.sqlite`: the pi engine's store (`features/store`). */
+  readonly canopyDb: string;
   /** `<dataDir>/auth.sqlite`: better-auth tables, separate from the harness. */
   readonly authDb: string;
   /** `<dataDir>/logs`. */
@@ -64,6 +66,7 @@ export function serverPathsFor({
     dataDir,
     configDir,
     harnessDb: join(dataDir, "harness.sqlite"),
+    canopyDb: join(dataDir, "canopy.sqlite"),
     authDb: join(dataDir, "auth.sqlite"),
     logsDir: join(dataDir, "logs"),
     authSecret: join(configDir, "auth-secret"),
