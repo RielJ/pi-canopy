@@ -33,12 +33,18 @@ import { createUiContext } from "./ui-context";
 import * as controls from "./session-controls";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
 import { listSessions, type SessionListDeps, terminalPiFor } from "./session-list";
+import { RequestMarkers } from "./requests";
 
-/** `requestId` belongs to the connection, which answers a repeated request; the registry never sees it. */
+/**
+ * Most methods ignore `requestId`. The ones that send a message into the session take it as
+ * optional ({@link MessageParams}) and skip a repeat (`requests.ts`); tests may leave it out.
+ */
 type Params<M extends keyof typeof ServerToHost> = Omit<
   ParamsOut<typeof ServerToHost, M>,
   "requestId"
 >;
+type MessageParams<M extends "session.prompt" | "session.steer" | "session.followUp"> =
+  Params<M> & { requestId?: string };
 type Result<M extends keyof typeof ServerToHost> = ResultIn<typeof ServerToHost, M>;
 
 export interface StatusUpdate {
@@ -84,6 +90,10 @@ interface LiveSession {
   status: SessionStatus;
   /** Between `agent_start` and `agent_settled`. */
   running: boolean;
+  /** `requestId`s pi already accepted (`canopy.request` entries). */
+  markers: RequestMarkers;
+  /** Sends still waiting on pi, so a concurrent resend waits for the first instead of doubling. */
+  inFlight: Map<string, Promise<void>>;
   unsubscribe: () => void;
   release: () => Promise<void>;
 }
@@ -223,6 +233,8 @@ export class SessionRegistry {
       tail: new EntryTail(() => sessionManager.getEntries(), loaded, send),
       status: "idle",
       running: false,
+      markers: new RequestMarkers(sessionManager),
+      inFlight: new Map(),
       unsubscribe: () => {},
       release,
     };
@@ -252,38 +264,73 @@ export class SessionRegistry {
     };
   }
 
-  /** Accepted once pi has started or queued the prompt; the run itself streams as events. */
-  async prompt(params: Params<"session.prompt">): Promise<Result<"session.prompt">> {
+  /**
+   * Accepted once pi has started or queued the prompt; the run itself streams as events. A
+   * `requestId` pi already accepted is answered `ok` without sending again (`requests.ts`).
+   */
+  async prompt(params: MessageParams<"session.prompt">): Promise<Result<"session.prompt">> {
     const live = this.require(params.sessionKey);
-    await new Promise<void>((resolve, reject) => {
-      let accepted = false;
-      live.opened.session
-        .prompt(params.text, {
-          images: toImages(params.images),
-          source: "rpc",
-          preflightResult: () => {
-            accepted = true;
-            resolve();
-          },
-        })
-        .catch((error: unknown) => {
-          if (!accepted) reject(error);
-          else this.setStatus(live, "error", errorText(error));
-        });
+    await this.once(live, params.requestId, async () => {
+      await new Promise<void>((resolve, reject) => {
+        let accepted = false;
+        live.opened.session
+          .prompt(params.text, {
+            images: toImages(params.images),
+            source: "rpc",
+            preflightResult: () => {
+              accepted = true;
+              resolve();
+            },
+          })
+          .catch((error: unknown) => {
+            if (!accepted) reject(error);
+            else this.setStatus(live, "error", errorText(error));
+          });
+      });
     });
     return { ok: true };
   }
 
-  async steer(params: Params<"session.steer">): Promise<Result<"session.steer">> {
+  async steer(params: MessageParams<"session.steer">): Promise<Result<"session.steer">> {
     const live = this.require(params.sessionKey);
-    await live.opened.session.steer(params.text, toImages(params.images), { source: "rpc" });
+    await this.once(live, params.requestId, async () => {
+      await live.opened.session.steer(params.text, toImages(params.images), { source: "rpc" });
+    });
     return { ok: true };
   }
 
-  async followUp(params: Params<"session.followUp">): Promise<Result<"session.followUp">> {
+  async followUp(params: MessageParams<"session.followUp">): Promise<Result<"session.followUp">> {
     const live = this.require(params.sessionKey);
-    await live.opened.session.followUp(params.text, toImages(params.images), { source: "rpc" });
+    await this.once(live, params.requestId, async () => {
+      await live.opened.session.followUp(params.text, toImages(params.images), { source: "rpc" });
+    });
     return { ok: true };
+  }
+
+  /** Whether pi accepted a message with this id (it may still be waiting in pi's queue). */
+  hasRequest(
+    params: ParamsOut<typeof ServerToHost, "session.hasRequest">,
+  ): Result<"session.hasRequest"> {
+    return { found: this.require(params.sessionKey).markers.has(params.requestId) };
+  }
+
+  /** Runs `send` unless `requestId` was accepted before, then marks it accepted. */
+  private async once(
+    live: LiveSession,
+    requestId: string | undefined,
+    send: () => Promise<void>,
+  ): Promise<void> {
+    if (requestId === undefined) return send();
+    if (live.markers.has(requestId)) return;
+    const pending = live.inFlight.get(requestId);
+    if (pending !== undefined) return pending;
+    const sending = send().then(() => live.markers.mark(requestId));
+    live.inFlight.set(requestId, sending);
+    try {
+      await sending;
+    } finally {
+      live.inFlight.delete(requestId);
+    }
   }
 
   async abort(params: Params<"session.abort">): Promise<Result<"session.abort">> {
