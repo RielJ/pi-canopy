@@ -53,6 +53,8 @@ export const HOST_ERROR = {
   unsupported: -32013,
   /** The requested model is not registered. */
   unknownModel: -32014,
+  /** The host is draining (`host.drain`) and opens no new sessions. */
+  draining: -32015,
 } as const;
 
 export const SessionStatus = z.enum(["opening", "idle", "running", "waiting", "closed", "error"]);

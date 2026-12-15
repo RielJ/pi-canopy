@@ -15,6 +15,13 @@ export interface LoadedSdk {
   /** True when sessions in different cwds share extension factories (the patch is in effect). */
   patched: boolean;
   importMs: number;
+  /**
+   * pi's `killTrackedDetachedChildren` from this SDK copy (`dist/utils/shell.js`, not exported).
+   * pi's bash tool starts every command in its own process group, so killing the host's group
+   * misses them (SP12). A no-op when the file is missing; `shellCleanup` says which.
+   */
+  killDetachedChildren: () => void;
+  shellCleanup: "loaded" | "missing";
 }
 
 let loading: Promise<LoadedSdk> | undefined;
@@ -35,9 +42,11 @@ async function load(release: ReleaseChoice): Promise<LoadedSdk> {
   const started = performance.now();
   let sdk: Sdk;
   let chosen = release;
+  let entryUrl = import.meta.resolve("@earendil-works/pi-coding-agent");
   if (release.source === "installed") {
     try {
       sdk = await import(pathToFileURL(release.entry).href);
+      entryUrl = pathToFileURL(release.entry).href;
     } catch (error) {
       chosen = {
         source: "bundled",
@@ -51,13 +60,30 @@ async function load(release: ReleaseChoice): Promise<LoadedSdk> {
     sdk = await import("@earendil-works/pi-coding-agent");
   }
   const extensionCache = hook.state().status;
+  const shell = await importShellCleanup(entryUrl);
   return {
     sdk,
     release: chosen,
     extensionCache,
     patched: extensionCache === "applied" || extensionCache === "already-patched",
     importMs: Math.round(performance.now() - started),
+    killDetachedChildren: shell ?? (() => {}),
+    shellCleanup: shell ? "loaded" : "missing",
   };
+}
+
+async function importShellCleanup(entryUrl: string): Promise<(() => void) | undefined> {
+  let shell: unknown;
+  try {
+    shell = await import(new URL("./utils/shell.js", entryUrl).href);
+  } catch {
+    return undefined;
+  }
+  if (typeof shell !== "object" || shell === null || !("killTrackedDetachedChildren" in shell)) {
+    return undefined;
+  }
+  const kill = shell.killTrackedDetachedChildren;
+  return typeof kill === "function" ? () => void kill() : undefined;
 }
 
 /** One line for logs and `pnpm load-sdk`: `installed 1.10.0 patched=true`. */

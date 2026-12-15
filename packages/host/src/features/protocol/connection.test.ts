@@ -202,4 +202,31 @@ describe("connectProtocol over a unix socket", () => {
     server.onClose(() => (serverClosed = true));
     expect(serverClosed).toBe(true);
   });
+
+  it("delivers the reply to the request that made the peer end the connection", async () => {
+    const { host, server } = await connected();
+    host.onRequest("host.drain", () => {
+      setImmediate(() => void host.end());
+      return { ok: true as const };
+    });
+
+    await expect(server.request("host.drain", {})).resolves.toEqual({ ok: true });
+  });
+
+  it("rejects a pending request when the peer goes away without answering", async () => {
+    const { hostSocket, serverSocket } = await socketPair();
+    const server = connectProtocol(serverSocket, {
+      outgoing: ServerToHost,
+      incoming: HostToServer,
+    });
+    cleanups.push(() => server.dispose());
+    hostSocket.once("data", () => hostSocket.destroy());
+
+    const outcome = await server.request("host.drain", {}).then(
+      () => "answered",
+      (error: unknown) => (error instanceof Error ? "rejected" : "threw a non-error"),
+    );
+
+    expect(outcome).toBe("rejected");
+  }, 5_000);
 });

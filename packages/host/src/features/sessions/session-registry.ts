@@ -3,6 +3,8 @@
  * session file (one writer per file, option1-rewrite.md "Durability"), numbers events, keeps the
  * replay buffer and reports status.
  */
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { InlineExtension, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { lock } from "proper-lockfile";
@@ -71,6 +73,11 @@ export class SessionRegistry {
 
   constructor(private readonly options: SessionRegistryOptions) {}
 
+  /** Open sessions plus those still opening. */
+  get size(): number {
+    return this.sessions.size + this.opening.size;
+  }
+
   summaries(): Result<"host.hello">["sessions"] {
     return [...this.sessions.values()].map((live) => ({
       sessionKey: live.key,
@@ -110,6 +117,9 @@ export class SessionRegistry {
       : sdk.SessionManager.create(cwd, params.sessionDir);
     const file = sessionManager.getSessionFile();
     if (!file) throw new Error(`session manager for ${sessionKey} has no file`);
+    // pi writes a new session's file (and its folder) only after the first reply; the lock needs
+    // the folder now.
+    await mkdir(dirname(file), { recursive: true });
 
     const release = await this.takeLock(sessionKey, file);
     let opened: OpenedSession;

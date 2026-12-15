@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProtocolError } from "@/features/protocol/connection";
 import { HOST_ERROR, type SessionEvent } from "@/features/protocol/messages";
@@ -73,6 +74,15 @@ describe("SessionRegistry", () => {
     );
     // The transcript reached the session file.
     expect(readFileSync(opened.file, "utf8")).toContain("hello from the script");
+  });
+
+  it("opens a new session in a session folder pi has not created yet", async () => {
+    const h = await host();
+    const sessionDir = join(h.tempDir("root"), "not-yet", "sessions");
+
+    const opened = await h.registry.open(openParams(h, "terminal:new", { sessionDir }));
+
+    expect(dirname(opened.file)).toBe(sessionDir);
   });
 
   it("replays from the middle of a stream", async () => {

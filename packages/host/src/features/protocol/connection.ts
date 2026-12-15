@@ -11,6 +11,7 @@ import {
   CancellationTokenSource,
   createMessageConnection,
   ErrorCodes,
+  type Message,
   type MessageConnection,
   ResponseError,
   StreamMessageReader,
@@ -47,6 +48,11 @@ export interface ProtocolConnection<Out extends MethodTable, In extends MethodTa
   ): void;
   /** Fires once when the peer goes away or `dispose` is called. */
   onClose(listener: () => void): void;
+  /**
+   * Closes after the replies already written reach the peer (`socket.end`), so a reply to the
+   * request that caused the close still arrives. Destroys the socket after `timeoutMs`.
+   */
+  end(timeoutMs?: number): Promise<void>;
   dispose(): void;
 }
 
@@ -68,15 +74,16 @@ export function connectProtocol<Out extends MethodTable, In extends MethodTable>
   socket: Socket,
   tables: { outgoing: Out; incoming: In },
 ): ProtocolConnection<Out, In> {
-  const conn: MessageConnection = createMessageConnection(
-    new StreamMessageReader(socket),
-    new StreamMessageWriter(socket),
-  );
+  const writer = new TrackingWriter(socket);
+  const conn: MessageConnection = createMessageConnection(new StreamMessageReader(socket), writer);
   let closed = false;
   const closeListeners: Array<() => void> = [];
   const close = () => {
     if (closed) return;
     closed = true;
+    // vscode-jsonrpc rejects pending requests only on dispose, not when the stream closes; without
+    // this a request to a peer that died waits forever.
+    conn.dispose();
     for (const listener of closeListeners.splice(0)) listener();
   };
   conn.onClose(close);
@@ -136,6 +143,18 @@ export function connectProtocol<Out extends MethodTable, In extends MethodTable>
       if (closed) listener();
       else closeListeners.push(listener);
     },
+    async end(timeoutMs = 1_000) {
+      if (closed) return;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => untyped.dispose(), timeoutMs);
+        untyped.onClose(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+        // A reply vscode-jsonrpc has started may still wait on its write lock; end after it.
+        void writer.flushed().then(() => socket.end());
+      });
+    },
     dispose() {
       conn.dispose();
       socket.destroy();
@@ -154,7 +173,27 @@ interface UntypedConnection {
   onRequest(method: string, handler: (params: unknown, signal: AbortSignal) => unknown): void;
   onNotification(method: string, handler: (params: unknown) => void): void;
   onClose(listener: () => void): void;
+  end(timeoutMs?: number): Promise<void>;
   dispose(): void;
+}
+
+/** Knows which writes are still in flight, so `end` can close after the last one. */
+class TrackingWriter extends StreamMessageWriter {
+  private readonly inFlight = new Set<Promise<void>>();
+
+  override write(message: Message): Promise<void> {
+    const written = super.write(message);
+    this.inFlight.add(written);
+    const forget = () => this.inFlight.delete(written);
+    written.then(forget, forget);
+    return written;
+  }
+
+  async flushed(): Promise<void> {
+    // Let replies whose handler just settled call `write` first.
+    await new Promise((resolve) => setImmediate(resolve));
+    await Promise.allSettled(this.inFlight);
+  }
 }
 
 function specFor(table: MethodTable, method: string) {
