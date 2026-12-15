@@ -1,0 +1,122 @@
+/**
+ * Builds one pi `AgentSession` on the user's config (spikes/sp6.md, sp11.md): settings minus the
+ * deny list, the shared model runtime, extensions loaded one session at a time, then the model
+ * and thinking level the server asked for.
+ */
+import type {
+  AgentSession,
+  InlineExtension,
+  ModelRuntime,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
+import { HOST_ERROR, type ModelRef, type ThinkingLevel } from "@/features/protocol/messages";
+import { ProtocolError } from "@/features/protocol/connection";
+import type { Sdk } from "@/features/sdk/load-sdk";
+import { type DeniedExtension, type DenyEntry, loadSessionSettings } from "./deny-list-loader";
+
+export interface SessionFactoryOptions {
+  sdk: Sdk;
+  agentDir: string;
+  modelRuntime: ModelRuntime;
+  /** Inline extensions every session loads after the user's (tests: the scripted provider). */
+  extensionFactories: readonly InlineExtension[];
+  /** Merged over the user's global settings for every session. */
+  settingsOverrides?: Record<string, unknown>;
+}
+
+export interface OpenedSession {
+  session: AgentSession;
+  sessionManager: SessionManager;
+  denied: DeniedExtension[];
+  warnings: string[];
+}
+
+/**
+ * Runs extension loads one at a time. Two loads in different cwds at once still miss pi's
+ * extension cache even with canopy's patch, because the cache token carries the cwd
+ * (.pi/plans/upstream/pi-extension-cache-pr.md).
+ */
+export class LoadQueue {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(task, task);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+}
+
+export async function createPiSession(
+  factory: SessionFactoryOptions & { loads: LoadQueue },
+  request: {
+    cwd: string;
+    sessionManager: SessionManager;
+    deny: readonly DenyEntry[];
+    model?: ModelRef;
+    thinking?: ThinkingLevel;
+    activeTools?: string[];
+  },
+): Promise<OpenedSession> {
+  const { sdk, agentDir, modelRuntime } = factory;
+  const { cwd, sessionManager } = request;
+  const { settingsManager, denied } = await loadSessionSettings({
+    sdk,
+    agentDir,
+    cwd,
+    deny: request.deny,
+    overrides: factory.settingsOverrides,
+  });
+  const resourceLoader = new sdk.DefaultResourceLoader({
+    cwd,
+    agentDir,
+    settingsManager,
+    extensionFactories: [...factory.extensionFactories],
+  });
+  await factory.loads.run(() => resourceLoader.reload());
+  const warnings = resourceLoader
+    .getExtensions()
+    .errors.map((error) => `${error.path}: ${error.error}`);
+
+  const { session } = await sdk.createAgentSession({
+    cwd,
+    agentDir,
+    modelRuntime,
+    settingsManager,
+    resourceLoader,
+    sessionManager,
+    ...(request.activeTools ? { tools: request.activeTools } : {}),
+  });
+  try {
+    await session.bindExtensions({});
+    // Providers from extensions register during bindExtensions, so look the model up after it.
+    if (request.model) {
+      const model = modelRuntime.getModel(request.model.provider, request.model.modelId);
+      if (!model) {
+        throw new ProtocolError(
+          HOST_ERROR.unknownModel,
+          `unknownModel: ${request.model.provider}/${request.model.modelId}`,
+        );
+      }
+      await session.setModel(model);
+    }
+    if (request.thinking) session.setThinkingLevel(request.thinking);
+  } catch (error) {
+    await disposePiSession(session);
+    throw error;
+  }
+  return { session, sessionManager, denied, warnings };
+}
+
+/**
+ * Stops a session the way pi's own runtime does (`agent-session-runtime.js` `dispose`): abort,
+ * `session_shutdown` so extension services stop, then dispose. `session.dispose()` alone skips
+ * the shutdown event (SP4).
+ */
+export async function disposePiSession(session: AgentSession): Promise<void> {
+  await session.abort();
+  const runner = session.extensionRunner;
+  if (runner.hasHandlers("session_shutdown")) {
+    await runner.emit({ type: "session_shutdown", reason: "quit" });
+  }
+  session.dispose();
+}

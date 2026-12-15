@@ -1,0 +1,168 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { ProtocolError } from "@/features/protocol/connection";
+import { HOST_ERROR, type SessionEvent } from "@/features/protocol/messages";
+import { writeFolderExtension } from "@/features/testing/fixture-extensions";
+import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
+import { createTestHost, type TestHost } from "@/features/testing/test-host";
+
+const hosts: TestHost[] = [];
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((host) => host.dispose()));
+});
+
+async function host(options: Parameters<typeof createTestHost>[0] = {}): Promise<TestHost> {
+  const created = await createTestHost(options);
+  hosts.push(created);
+  return created;
+}
+
+function openParams(
+  h: TestHost,
+  sessionKey: string,
+  extra: { file?: string; sessionDir?: string } = {},
+) {
+  return {
+    sessionKey,
+    cwd: h.tempDir("cwd"),
+    sessionDir: extra.sessionDir ?? h.tempDir("sessions"),
+    role: "terminal" as const,
+    readOnly: false,
+    canopyTools: [],
+    model: SCRIPTED_MODEL_REF,
+    ...(extra.file ? { file: extra.file } : {}),
+  };
+}
+
+function eventType(event: SessionEvent): unknown {
+  const inner: unknown = event.event;
+  return typeof inner === "object" && inner !== null && "type" in inner ? inner.type : undefined;
+}
+
+const isAgentEnd = (key: string) => (event: SessionEvent) =>
+  event.sessionKey === key && eventType(event) === "agent_end";
+
+/** The protocol error code `promise` rejects with, or "resolved"/"not a ProtocolError". */
+async function rejectionCode(promise: Promise<unknown>): Promise<number | string> {
+  const error: unknown = await promise.then(
+    () => "resolved",
+    (caught: unknown) => caught,
+  );
+  if (error === "resolved") return error;
+  return error instanceof ProtocolError ? error.code : "not a ProtocolError";
+}
+
+describe("SessionRegistry", () => {
+  it("streams a scripted prompt to agent_end with seqs counting up from 1", async () => {
+    const h = await host();
+    h.provider.push({ kind: "text", text: "hello from the script" });
+    const opened = await h.registry.open(openParams(h, "pt_a"));
+    expect(opened.lastSeq).toBe(0);
+
+    await h.registry.prompt({ sessionKey: "pt_a", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_a"));
+
+    const seqs = h.events.map((event) => event.seq);
+    expect(seqs).toEqual(seqs.map((_, i) => i + 1));
+    expect(h.events.map(eventType)).toEqual(
+      expect.arrayContaining(["agent_start", "message_update", "agent_end"]),
+    );
+    expect(h.provider.requests).toHaveLength(1);
+    expect(h.statuses.map((update) => update.status)).toEqual(
+      expect.arrayContaining(["idle", "running"]),
+    );
+    // The transcript reached the session file.
+    expect(readFileSync(opened.file, "utf8")).toContain("hello from the script");
+  });
+
+  it("replays from the middle of a stream", async () => {
+    const h = await host();
+    h.provider.push({ kind: "text", text: "one two three" });
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_a"));
+
+    const middle = Math.floor(h.events.length / 2);
+    const replay = h.registry.replay({ sessionKey: "pt_a", sinceSeq: middle });
+    expect(replay.gap).toBeUndefined();
+    expect(replay.events).toEqual(h.events.slice(middle));
+  });
+
+  it("reports a gap when the replay buffer dropped events", async () => {
+    const h = await host({ replayCapacity: 2 });
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_a"));
+
+    const replay = h.registry.replay({ sessionKey: "pt_a", sinceSeq: 0 });
+    expect(replay.events).toHaveLength(2);
+    expect(replay.gap?.fromSeq).toBe(1);
+  });
+
+  it("refuses a second host on a file another host holds, with `locked`", async () => {
+    const first = await host();
+    first.provider.push({ kind: "text", text: "saved" });
+    const sessionDir = first.tempDir("shared-sessions");
+    const opened = await first.registry.open(openParams(first, "pt_a", { sessionDir }));
+    await first.registry.prompt({ sessionKey: "pt_a", text: "hi" });
+    await first.waitForEvent(isAgentEnd("pt_a"));
+
+    const second = await host();
+    expect(
+      await rejectionCode(
+        second.registry.open(openParams(second, "pt_b", { file: opened.file, sessionDir })),
+      ),
+    ).toBe(HOST_ERROR.locked);
+
+    // After the first host closes the session, the second one can take it.
+    await first.registry.close({ sessionKey: "pt_a" });
+    const reopened = await second.registry.open(
+      openParams(second, "pt_b", { file: opened.file, sessionDir }),
+    );
+    expect(reopened.file).toBe(opened.file);
+  });
+
+  it("refuses a second open of the same key, and calls on unknown keys", async () => {
+    const h = await host();
+    const params = openParams(h, "pt_a");
+    await h.registry.open(params);
+    expect(await rejectionCode(h.registry.open(params))).toBe(HOST_ERROR.alreadyOpen);
+    expect(await rejectionCode(h.registry.prompt({ sessionKey: "pt_missing", text: "hi" }))).toBe(
+      HOST_ERROR.unknownSession,
+    );
+  });
+
+  it("refuses a model nobody registered", async () => {
+    const h = await host();
+    expect(
+      await rejectionCode(
+        h.registry.open({ ...openParams(h, "pt_a"), model: { provider: "nope", modelId: "x" } }),
+      ),
+    ).toBe(HOST_ERROR.unknownModel);
+    // The failed open released its lock and key.
+    await h.registry.open(openParams(h, "pt_a"));
+  });
+
+  it("keeps denied extensions away from the model and reports them", async () => {
+    const h = await host({
+      denyLists: { node: [{ name: "denied-ext", reason: "for the test" }], terminal: [] },
+    });
+    writeFolderExtension(h.agentDir, "denied-ext", "denied_tool");
+    writeFolderExtension(h.agentDir, "kept-ext", "kept_tool");
+
+    const opened = await h.registry.open({ ...openParams(h, "pt_node"), role: "node" });
+    await h.registry.prompt({ sessionKey: "pt_node", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_node"));
+
+    expect(opened.warnings).toContain("denied denied-ext: for the test");
+    const tools = h.provider.requests[0]?.toolNames ?? [];
+    expect(tools).toContain("kept_tool");
+    expect(tools).not.toContain("denied_tool");
+
+    // The terminal role has no deny list, so the same extension loads there.
+    await h.registry.open(openParams(h, "pt_term"));
+    await h.registry.prompt({ sessionKey: "pt_term", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_term"));
+    expect(h.provider.requests[1]?.toolNames).toContain("denied_tool");
+  });
+});

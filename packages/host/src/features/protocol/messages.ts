@@ -38,6 +38,23 @@ export const ToolDescriptor = z.object({
 });
 export type ToolDescriptor = z.infer<typeof ToolDescriptor>;
 
+/**
+ * JSON-RPC error codes a host returns, in the server-defined range (-32000 to -32099). The message
+ * starts with the key (`locked: …`) so logs read without the table.
+ */
+export const HOST_ERROR = {
+  /** Another canopy host holds the session file's write lock. */
+  locked: -32010,
+  /** No open session has this key. */
+  unknownSession: -32011,
+  /** This host already has a session open under this key. */
+  alreadyOpen: -32012,
+  /** The request needs a later slice (read-only opens, canopy tools). */
+  unsupported: -32013,
+  /** The requested model is not registered. */
+  unknownModel: -32014,
+} as const;
+
 export const SessionStatus = z.enum(["opening", "idle", "running", "waiting", "closed", "error"]);
 export type SessionStatus = z.infer<typeof SessionStatus>;
 

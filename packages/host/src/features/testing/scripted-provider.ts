@@ -1,0 +1,185 @@
+/**
+ * A pi model provider that answers from a script, for tests (spikes/sp6.md). It registers through
+ * `pi.registerProvider` from an inline extension factory, so a real `AgentSession` runs the real
+ * agent loop and tools while nothing reaches the network.
+ */
+import {
+  type AssistantMessage,
+  createAssistantMessageEventStream,
+  getCurrentSystemPrompt,
+  getCurrentTools,
+  type JsonObject,
+  type ToolCall,
+} from "@earendil-works/pi-ai";
+import type { ExtensionFactory, ProviderConfig } from "@earendil-works/pi-coding-agent";
+
+export const SCRIPTED_PROVIDER = "scripted";
+export const SCRIPTED_MODEL = "s1";
+export const SCRIPTED_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: SCRIPTED_MODEL } as const;
+const SCRIPTED_API = "scripted-api";
+
+export interface ScriptedUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export type ScriptStep =
+  | { kind: "text"; text: string; usage?: Partial<ScriptedUsage>; delayMs?: number }
+  | {
+      kind: "tools";
+      calls: { name: string; arguments: JsonObject; id?: string }[];
+      text?: string;
+      usage?: Partial<ScriptedUsage>;
+      delayMs?: number;
+    };
+
+/** One provider request, as the model would have seen it. */
+export interface ScriptedRequest {
+  n: number;
+  system: string;
+  toolNames: string[];
+  messageRoles: string[];
+  sessionId: string | undefined;
+}
+
+type StreamSimple = NonNullable<ProviderConfig["streamSimple"]>;
+type Stream = ReturnType<StreamSimple>;
+
+export class ScriptedProvider {
+  readonly requests: ScriptedRequest[] = [];
+  private readonly queue: ScriptStep[] = [];
+  /** Answers a request when the queue is empty. Default: a short text reply. */
+  fallback: (request: ScriptedRequest) => ScriptStep = () => ({ kind: "text", text: "ok" });
+
+  push(...steps: ScriptStep[]): void {
+    this.queue.push(...steps);
+  }
+
+  /** Put this in `DefaultResourceLoader`'s `extensionFactories`. */
+  readonly factory: ExtensionFactory = (pi) => {
+    pi.registerProvider(SCRIPTED_PROVIDER, {
+      name: "Scripted",
+      baseUrl: "http://127.0.0.1:9",
+      apiKey: "scripted-key",
+      api: SCRIPTED_API,
+      models: [
+        {
+          id: SCRIPTED_MODEL,
+          name: "Scripted",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 1, output: 1, cacheRead: 0.1, cacheWrite: 1 },
+          contextWindow: 100_000,
+          maxTokens: 4096,
+        },
+      ],
+      streamSimple: (model, context, options) => this.stream(model, context, options),
+    });
+  };
+
+  private stream(...[model, context, options]: Parameters<StreamSimple>): Stream {
+    const request: ScriptedRequest = {
+      n: this.requests.length + 1,
+      system: getCurrentSystemPrompt(context.messages),
+      toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
+      messageRoles: context.messages.map((message) => message.role),
+      sessionId: options?.sessionId,
+    };
+    this.requests.push(request);
+    const step = this.queue.shift() ?? this.fallback(request);
+
+    const usage: ScriptedUsage = {
+      input: 100,
+      output: 20,
+      cacheRead: 0,
+      cacheWrite: 0,
+      ...step.usage,
+    };
+    const message: AssistantMessage = {
+      role: "assistant",
+      content: [],
+      api: model.api,
+      provider: model.provider,
+      model: model.id,
+      usage: {
+        ...usage,
+        totalTokens: usage.input + usage.output + usage.cacheRead + usage.cacheWrite,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    };
+    const stream = createAssistantMessageEventStream();
+    // Push from a later task so the caller attaches to the stream first (sp6.md).
+    queueMicrotask(() => {
+      void (async () => {
+        if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
+        stream.push({ type: "start", partial: snapshot(message) });
+        const text = step.text;
+        if (text !== undefined) {
+          const index = message.content.length;
+          const block = { type: "text" as const, text: "" };
+          message.content.push(block);
+          stream.push({ type: "text_start", contentIndex: index, partial: snapshot(message) });
+          for (const chunk of text.match(/[\s\S]{1,8}/g) ?? []) {
+            block.text += chunk;
+            stream.push({
+              type: "text_delta",
+              contentIndex: index,
+              delta: chunk,
+              partial: snapshot(message),
+            });
+          }
+          stream.push({
+            type: "text_end",
+            contentIndex: index,
+            content: text,
+            partial: snapshot(message),
+          });
+        }
+        if (step.kind === "tools") {
+          step.calls.forEach((call, k) => {
+            const index = message.content.length;
+            const toolCall: ToolCall = {
+              type: "toolCall",
+              id: call.id ?? `call_${request.n}_${k}`,
+              name: call.name,
+              arguments: call.arguments,
+            };
+            message.content.push({ ...toolCall, arguments: {} });
+            stream.push({
+              type: "toolcall_start",
+              contentIndex: index,
+              partial: snapshot(message),
+            });
+            stream.push({
+              type: "toolcall_delta",
+              contentIndex: index,
+              delta: JSON.stringify(call.arguments),
+              partial: snapshot(message),
+            });
+            message.content[index] = toolCall;
+            stream.push({
+              type: "toolcall_end",
+              contentIndex: index,
+              toolCall,
+              partial: snapshot(message),
+            });
+          });
+          message.stopReason = "toolUse";
+          stream.push({ type: "done", reason: "toolUse", message });
+        } else {
+          stream.push({ type: "done", reason: "stop", message });
+        }
+        stream.end(message);
+      })();
+    });
+    return stream;
+  }
+}
+
+function snapshot(message: AssistantMessage): AssistantMessage {
+  return structuredClone(message);
+}
