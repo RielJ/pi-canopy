@@ -1,0 +1,15 @@
+diff --git a/dist/core/extensions/loader.js b/dist/core/extensions/loader.js
+index 9b9339ad4dd8bf5037a572d31c683ff40dedd63b..73be96d73a7289d5d791a0cf4239b2bb52da757e 100644
+--- a/dist/core/extensions/loader.js
++++ b/dist/core/extensions/loader.js
+@@ -98,9 +98,7 @@ export function clearExtensionCache() {
+ }
+ function useExtensionCacheCwd(cwd) {
+     const resolvedCwd = resolvePath(cwd);
+-    if (extensionCacheCwd !== undefined && !pathsEqual(extensionCacheCwd, resolvedCwd)) {
+-        clearExtensionCache();
+-    }
++    // pi-canopy: keep the extension cache across cwds (extension-cache patch)
+     extensionCacheCwd = resolvedCwd;
+     return { cwd: resolvedCwd, generation: extensionCacheGeneration };
+ }

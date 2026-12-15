@@ -35,3 +35,10 @@ allowBuilds:
   tree-sitter-python: false
   tree-sitter-rust: false
   tree-sitter-typescript: false
+
+# The bundled pi SDK keeps its extension cache across cwds. Hosts that run the
+# user's installed release get the same change from a Node load hook. Both use
+# packages/host/src/features/sdk/extension-cache-patch.ts; delete both when pi
+# fixes this upstream (plan slice 49).
+patchedDependencies:
+  "@earendil-works/pi-coding-agent@1.10.0": patches/@earendil-works__pi-coding-agent@1.10.0.patch
