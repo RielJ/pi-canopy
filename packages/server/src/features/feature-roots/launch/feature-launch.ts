@@ -74,8 +74,30 @@ export function planBrief({ driver, plan }: { driver: ProjectedThread; plan: Pla
   return { title: driver.doc.title, text };
 }
 
+/**
+ * Launches feature roots on the pi engine when the project's setting says so (option1-rewrite.md
+ * R4). The HEAD gets the brief, plan included, and proposes the plan's nodes itself.
+ */
+export type PiRootLauncher = {
+  runsOnPi(projectId: string): boolean;
+  /** Whether `rootId` is a pi tree. */
+  isPiRoot(rootId: string): boolean;
+  /** Writes the tree and queues the brief; returns the tree id, which is the root id. */
+  launch(input: {
+    readonly projectId: string;
+    readonly title: string;
+    readonly brief: string;
+    readonly cwd: string;
+  }): string;
+};
+
 export type EnsureRootResult =
-  | { readonly kind: "ok"; readonly rootId: string }
+  | {
+      readonly kind: "ok";
+      readonly rootId: string;
+      /** The root is a pi tree: its HEAD spawns the plan's nodes, not the plan service. */
+      readonly pi?: true;
+    }
   | { readonly kind: "conflict"; readonly message: string };
 
 export type FeatureLauncher = {
@@ -125,6 +147,7 @@ export function createFeatureLauncher({
   projects,
   enabledExtensions = async () => [],
   writeBrief = async (input) => planBrief(input),
+  piRoots,
   context,
   now = Date.now,
 }: {
@@ -133,6 +156,8 @@ export function createFeatureLauncher({
   projects?: Pick<ProjectService, "get"> | undefined;
   enabledExtensions?: EnabledExtensions | undefined;
   writeBrief?: FeatureBriefWriter | undefined;
+  /** Read per launch: the pi-trees feature starts after this one. Absent: Durable only. */
+  piRoots?: (() => PiRootLauncher) | undefined;
   context: Context;
   now?: () => number;
 }): FeatureLauncher {
@@ -174,6 +199,23 @@ export function createFeatureLauncher({
     if (gitProblem !== null) return { kind: "conflict", message: gitProblem };
     const check = await resolveRepo({ repoPath: repo.path, baseBranch: featureBranch });
     if (check.kind === "invalid") return { kind: "conflict", message: check.message };
+
+    const pi = piRoots?.();
+    if (pi !== undefined && projectId !== undefined && pi.runsOnPi(projectId)) {
+      const rootId = pi.launch({
+        projectId,
+        title: brief.title,
+        brief: brief.text,
+        cwd: check.repo.path,
+      });
+      // A crash before this commit leaves the tree without its record; a retry launches another.
+      await harness.commit(async (tx) => {
+        await tx.doc(RootRequests, featureRootRequestId(plan.id), { threadId: rootId });
+        const driverRow = await tx.doc(ThreadDocs, driver.id, driver.doc);
+        driverRow.featureRootId ??= rootId;
+      }, context);
+      return { kind: "ok", rootId, pi: true };
+    }
 
     const conversation = await harness.createConversation(
       {
@@ -257,7 +299,11 @@ export function createFeatureLauncher({
           featureRootRequestId(plan.id),
           context,
         );
-        if (earlier !== undefined) return { kind: "ok", rootId: earlier.threadId };
+        if (earlier !== undefined) {
+          return piRoots?.().isPiRoot(earlier.threadId) === true
+            ? { kind: "ok", rootId: earlier.threadId, pi: true }
+            : { kind: "ok", rootId: earlier.threadId };
+        }
         return createRoot({ driver, improve, plan, brief, waitsOn });
       }),
 

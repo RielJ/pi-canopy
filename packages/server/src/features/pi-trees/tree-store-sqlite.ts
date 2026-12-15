@@ -9,6 +9,7 @@
  * applies nothing. Keep bodies short: a slow one holds up every other tree write.
  */
 import { z } from "zod";
+import { enqueueDeliveries } from "@/features/engine/outbox/outbox";
 import type { NodeDelivery } from "@/features/engine/ports/node-engine";
 import type {
   DocKey,
@@ -51,10 +52,6 @@ export function sqliteTreeStore({
   readonly now?: () => number;
 }): SqliteTreeStore {
   const docs = createDocsRepo({ db: store.db, now });
-  const insertOutbox = store.db.prepare(
-    `INSERT INTO outbox (node_id, request_id, kind, payload, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  );
   let queue: Promise<unknown> = Promise.resolve();
 
   function nodeRecord(nodeId: string): NodeRecord | undefined {
@@ -88,18 +85,7 @@ export function sqliteTreeStore({
         docs.remove(sql, spec, change.key, { expectedVersion: version });
       }
     }
-    const at = now();
-    for (const delivery of sent) {
-      insertOutbox.run(
-        delivery.nodeId,
-        delivery.requestId,
-        delivery.kind,
-        JSON.stringify({ text: delivery.text }),
-        at,
-        at,
-      );
-      sql.changed({ table: "outbox", key: delivery.requestId, op: "insert" });
-    }
+    enqueueDeliveries(sql, sent, now());
   }
 
   function transactWith<R>(

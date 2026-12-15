@@ -22,7 +22,7 @@ import {
   createTestRepo,
   type TestRepo,
 } from "@/features/threads/testing";
-import { createFeatureLauncher, FEATURE_BRIEF_ENTRY } from "./feature-launch";
+import { createFeatureLauncher, FEATURE_BRIEF_ENTRY, type PiRootLauncher } from "./feature-launch";
 
 const ctx = BACKGROUND_CONTEXT;
 let dir: string;
@@ -47,7 +47,7 @@ type Setup = {
 };
 
 /** A server with an Improve root and one driver in it; `service` launches its plans. */
-async function setup(): Promise<Setup> {
+async function setup(piRoots?: () => PiRootLauncher): Promise<Setup> {
   const threads = createThreadsFeature();
   const server = await bootTestServer({ dir, features: [modelsFeature, threads] });
   open.push(server);
@@ -89,6 +89,7 @@ async function setup(): Promise<Setup> {
     harness,
     projection,
     enabledExtensions: async (projectId) => (projectId === "proj" ? ["global:enabled"] : []),
+    piRoots,
     context: ctx,
   });
   return {
@@ -150,6 +151,43 @@ function featureRoots(s: Setup) {
 const BRIEF = { title: "Faster search", text: "# Faster search\n\nGoal: search under 100 ms." };
 
 describe("feature launch (FR-I6, FR-I7)", () => {
+  it("a project on the pi engine launches a pi tree with the brief and spawns no nodes", async () => {
+    const launched: Parameters<PiRootLauncher["launch"]>[0][] = [];
+    const piRoots: PiRootLauncher = {
+      runsOnPi: (projectId) => projectId === "proj",
+      isPiRoot: (rootId) => rootId === "9001",
+      launch: (input) => {
+        launched.push(input);
+        return "9001";
+      },
+    };
+    const s = await setup(() => piRoots);
+    await proposePlan(s, "p1", [node("b1")]);
+    const result = await s.service().launch({ planId: "p1", requestId: "r1", brief: BRIEF });
+    if (result.kind !== "ok" || result.plan.state !== "launched") {
+      throw new Error(`not launched: ${JSON.stringify(result)}`);
+    }
+    expect(launched).toEqual([
+      { projectId: "proj", title: BRIEF.title, brief: BRIEF.text, cwd: repo.path },
+    ]);
+    // The HEAD proposes the plan's nodes itself; Launch spawned none and no Durable root.
+    expect(result.plan.launched).toMatchObject({ threadIds: {}, piRootId: "9001" });
+    expect(featureRoots(s)).toHaveLength(0);
+    expect(doc(s, s.driverId)).toMatchObject({ featureRootId: "9001", waves: 1 });
+    expect(repo.git("rev-parse", "canopy/feat-faster-search")).toBe(repo.git("rev-parse", "main"));
+
+    // A retry finds the record and launches nothing new.
+    await expect(
+      createFeatureLauncher({
+        harness: s.server.harness,
+        projection: s.threads.projection(),
+        piRoots: () => piRoots,
+        context: ctx,
+      }).ensureRoot({ driverId: s.driverId, plan: result.plan, brief: BRIEF }),
+    ).resolves.toEqual({ kind: "ok", rootId: "9001", pi: true });
+    expect(launched).toHaveLength(1);
+  }, 30_000);
+
   it("first launch creates the feature root, branch and nodes under their parents (AC-I3)", async () => {
     const s = await setup();
     await proposePlan(s, "p1", [

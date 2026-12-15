@@ -12,6 +12,7 @@ type Projection = Pick<ThreadProjection, "thread">;
 /** The root a launched plan's nodes went into. */
 export function launchedRootOf(plan: Plan, projection: Projection): string | undefined {
   if (plan.state !== "launched") return undefined;
+  if (plan.launched.piRootId !== undefined) return plan.launched.piRootId;
   return Object.values(plan.launched.threadIds)
     .map((id) => projection.thread(id)?.doc.rootId)
     .find((id) => id !== undefined);

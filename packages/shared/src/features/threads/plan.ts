@@ -270,6 +270,11 @@ export const PlanLaunchSchema = z.object({
   requestId: z.string().min(1),
   /** Branch key → created thread id, one entry per branch. */
   threadIds: z.record(PlanBranchKeySchema, z.string().min(1)),
+  /**
+   * The plan launched a pi tree (option1-rewrite.md R4): its HEAD got the plan in its brief and
+   * proposes the nodes itself, so `threadIds` may name fewer branches, or none.
+   */
+  piRootId: z.string().min(1).optional(),
 });
 export type PlanLaunch = z.infer<typeof PlanLaunchSchema>;
 
@@ -278,7 +283,9 @@ export const PlanSchema = z.discriminatedUnion("state", [
   PlanBase.extend({ state: z.literal("pending") }),
   PlanBase.extend({ state: z.literal("discarded") }),
   PlanBase.extend({ state: z.literal("launched"), launched: PlanLaunchSchema }).refine(
-    (plan) => plan.branches.every((branch) => plan.launched.threadIds[branch.key] !== undefined),
+    (plan) =>
+      plan.launched.piRootId !== undefined ||
+      plan.branches.every((branch) => plan.launched.threadIds[branch.key] !== undefined),
     { message: "launched.threadIds must name a thread for every branch", path: ["launched"] },
   ),
 ]);

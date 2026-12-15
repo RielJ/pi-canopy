@@ -142,13 +142,19 @@ export class TreeRows {
     });
   }
 
-  /** A new tree and its root, node 1. */
-  createTree(input: {
-    readonly projectId: string;
-    readonly engine: TreeEngine;
-    readonly title: string;
-    readonly root: { readonly role: ThreadRole; readonly title: string; readonly cwd?: string };
-  }): { tree: TreeRow; root: NodeRow } {
+  /**
+   * A new tree and its root, node 1. `within` runs in the same transaction after the inserts, so
+   * its writes commit with them or not at all.
+   */
+  createTree(
+    input: {
+      readonly projectId: string;
+      readonly engine: TreeEngine;
+      readonly title: string;
+      readonly root: { readonly role: ThreadRole; readonly title: string; readonly cwd?: string };
+    },
+    within?: (tx: StoreTx, created: { tree: TreeRow; root: NodeRow }) => void,
+  ): { tree: TreeRow; root: NodeRow } {
     const legacyMax = this.options.legacyMaxTreeId();
     const at = this.options.now();
     return this.store.transaction((tx) => {
@@ -170,6 +176,7 @@ export class TreeRows {
       });
       const tree = this.tree(id);
       if (tree === undefined) throw new Error(`tree ${id} vanished inside its transaction`);
+      within?.(tx, { tree, root });
       return { tree, root };
     });
   }

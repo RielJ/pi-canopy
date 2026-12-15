@@ -18,6 +18,7 @@ import type { ServerFeature } from "@/app/feature";
 import {
   createFeatureLauncher,
   type EnabledExtensions,
+  type PiRootLauncher,
 } from "@/features/feature-roots/launch/feature-launch";
 import { createRootPromoter } from "@/features/feature-roots/promote/promote-root";
 import type { ProjectService } from "@/features/projects/project-service";
@@ -47,8 +48,11 @@ export function createPlansFeature({
   threads,
   projects,
   enabledExtensions,
+  piRoots,
 }: {
   threads: Pick<ThreadsFeature, "plans" | "branches" | "projection">;
+  /** Pi-engine feature roots; read per Launch, since that feature starts after this one. */
+  piRoots?: () => PiRootLauncher;
   /** The project registry; feature roots read the project's base branch from it (FR-I6). */
   projects?: { readonly service: () => Pick<ProjectService, "get"> };
   /** The project's enabled extensions, stamped on each feature node (FR-E8). */
@@ -89,6 +93,7 @@ export function createPlansFeature({
         projection,
         projects: projects?.service(),
         enabledExtensions,
+        piRoots,
         context: BACKGROUND_CONTEXT,
       });
       const service = createPlanService({

@@ -347,7 +347,19 @@ export function composeFeatures({
     projects: lazyProjects,
     detect: (projectPath) => detectExtensions({ homeDir, projectPath }),
   });
-  const plans = createPlansFeature({ threads, projects, enabledExtensions });
+  // The pi engine (option1-rewrite.md): canopy.sqlite and the pi host processes. Terminal tabs
+  // run plain pi sessions on it, outside any tree.
+  const engine = createEngineFeature();
+  const terminal = createTerminalFeature({ engine, projects });
+  // Pi-engine trees (R4): rows, engine switch, node runtime and outbox. A project switched to pi
+  // launches its feature roots there.
+  const piTrees = createPiTreesFeature({ engine, threads });
+  const plans = createPlansFeature({
+    threads,
+    projects,
+    enabledExtensions,
+    piRoots: () => piTrees.rootLauncher(),
+  });
   // Tracker tasks (FR-T1–T8): per project; a taken task names its thread.
   // FR-R10: tasks filed from text get model-written fields on the project's default model.
   const tasks = createTasksFeature({
@@ -363,12 +375,6 @@ export function composeFeatures({
     enabledExtensions,
     tasks: () => tasks.service(),
   });
-  // The pi engine (option1-rewrite.md): canopy.sqlite and the pi host processes. Terminal tabs
-  // run plain pi sessions on it, outside any tree.
-  const engine = createEngineFeature();
-  const terminal = createTerminalFeature({ engine, projects });
-  // Pi-engine trees: their rows and the per-project engine switch (R4). Nothing routes to them yet.
-  const piTrees = createPiTreesFeature({ engine, threads });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).

@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import type { NodeDelivery } from "@/features/engine/ports/node-engine";
-import type { Store } from "@/features/store/open-store";
+import type { Store, StoreTx } from "@/features/store/open-store";
 
 export interface OutboxRow {
   readonly id: number;
@@ -82,4 +82,30 @@ export function createOutbox({
       });
     },
   };
+}
+
+/**
+ * Queues `deliveries` inside `tx`: they are sent after it commits, and never when it rolls back.
+ * Nested in a caller's transaction, they commit with the caller's writes.
+ */
+export function enqueueDeliveries(
+  tx: StoreTx,
+  deliveries: readonly NodeDelivery[],
+  at: number,
+): void {
+  const insert = tx.db.prepare(
+    `INSERT INTO outbox (node_id, request_id, kind, payload, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  for (const delivery of deliveries) {
+    insert.run(
+      delivery.nodeId,
+      delivery.requestId,
+      delivery.kind,
+      JSON.stringify({ text: delivery.text }),
+      at,
+      at,
+    );
+    tx.changed({ table: "outbox", key: delivery.requestId, op: "insert" });
+  }
 }

@@ -217,6 +217,8 @@ export function createPlanService({
     readonly projectId: string | undefined;
     /** U7: a node inside the tree proposed the plan (a spawn), not the tree's driver. */
     readonly spawn: boolean;
+    /** A pi tree: its HEAD proposes the plan's nodes from its brief, so Launch spawns none. */
+    readonly pi?: boolean;
   };
 
   async function featureTarget(
@@ -256,6 +258,7 @@ export function createPlanService({
       rootId: root.rootId,
       projectId: improve.doc.projectId,
       spawn: false,
+      pi: root.pi === true,
     };
   }
 
@@ -285,7 +288,8 @@ export function createPlanService({
       const doc = projection.thread(threadId)?.doc;
       return doc === undefined || doc.kind === "head" ? undefined : doc.mode;
     };
-    for (const branch of dependenciesFirst(plan.branches)) {
+    const spawned = feature?.pi === true ? [] : dependenciesFirst(plan.branches);
+    for (const branch of spawned) {
       const parentId = nodeParentId(branch, feature?.rootId ?? plan.threadId, threadIds);
       if (parentId === undefined) {
         return { kind: "conflict", message: `"${branch.title}" has no parent node` };
@@ -336,7 +340,16 @@ export function createPlanService({
       }
     }
     const launched = await plans.put(
-      { ...plan, state: "launched", launched: { requestId, threadIds }, updatedAt: now() },
+      {
+        ...plan,
+        state: "launched",
+        launched: {
+          requestId,
+          threadIds,
+          ...(feature?.pi === true ? { piRootId: feature.rootId } : {}),
+        },
+        updatedAt: now(),
+      },
       feature === undefined || feature.spawn
         ? undefined
         : (tx) => feature.launcher.countWave(tx, plan.threadId),
