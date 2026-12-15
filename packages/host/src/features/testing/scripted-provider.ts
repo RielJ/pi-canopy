@@ -18,6 +18,11 @@ export const SCRIPTED_MODEL = "s1";
 export const SCRIPTED_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: SCRIPTED_MODEL } as const;
 /** A reasoning model that supports `xhigh` but not `max`, for the thinking picker. */
 export const SCRIPTED_REASONING_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: "s2" } as const;
+/**
+ * A model with a 12 s prompt cache, so pi's cache warmer checks 2 s after a request (SP7). Answer
+ * with 100k input tokens to make warming worth it in pi's sums.
+ */
+export const SCRIPTED_CACHING_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: "s3" } as const;
 const SCRIPTED_API = "scripted-api";
 
 export interface ScriptedUsage {
@@ -50,6 +55,8 @@ export interface ScriptedRequest {
   lastUserText: string;
   /** Assistant messages after the newest user message: the step of a multi-step script. */
   answersSinceUser: number;
+  /** A cache-warming replay (`maxTokens: 1`), not a real turn. */
+  warm: boolean;
 }
 
 type StreamSimple = NonNullable<ProviderConfig["streamSimple"]>;
@@ -92,6 +99,17 @@ export class ScriptedProvider {
           contextWindow: 200_000,
           maxTokens: 4096,
         },
+        {
+          id: SCRIPTED_CACHING_MODEL_REF.modelId,
+          name: "Scripted caching",
+          reasoning: false,
+          input: ["text"],
+          // At 100k prompt tokens: miss 1.9, warm 0.1, expected savings 0.185 (over pi's 0.05).
+          cost: { input: 10, output: 10, cacheRead: 1, cacheWrite: 20 },
+          promptCache: { short: 12, long: 12 },
+          contextWindow: 200_000,
+          maxTokens: 4096,
+        },
       ],
       streamSimple: (model, context, options) => this.stream(model, context, options),
     });
@@ -104,6 +122,7 @@ export class ScriptedProvider {
       toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
       messageRoles: context.messages.map((message) => message.role),
       sessionId: options?.sessionId,
+      warm: options?.maxTokens === 1,
       ...lastUserTurn(context.messages),
     };
     this.requests.push(request);

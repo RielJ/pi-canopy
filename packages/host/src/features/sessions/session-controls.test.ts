@@ -6,6 +6,7 @@ import { ProtocolError } from "@/features/protocol/connection";
 import { HOST_ERROR } from "@/features/protocol/messages";
 import {
   SCRIPTED_MODEL_REF,
+  SCRIPTED_CACHING_MODEL_REF,
   SCRIPTED_REASONING_MODEL_REF,
 } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
@@ -101,6 +102,13 @@ describe("session controls", { timeout: 20_000 }, () => {
         reasoning: true,
         contextWindow: 200_000,
         thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+      },
+      {
+        ...SCRIPTED_CACHING_MODEL_REF,
+        name: "Scripted caching",
+        reasoning: false,
+        contextWindow: 200_000,
+        thinkingLevels: ["off"],
       },
     ]);
     expect(listed.current).toEqual({ model: SCRIPTED_REASONING_MODEL_REF, thinking: "high" });

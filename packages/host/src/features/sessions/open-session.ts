@@ -10,6 +10,7 @@ import type {
   ModelRuntime,
   ResourceLoader,
   SessionManager,
+  ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { HOST_ERROR, type ModelRef, type ThinkingLevel } from "@/features/protocol/messages";
 import { ProtocolError } from "@/features/protocol/connection";
@@ -60,6 +61,10 @@ export async function createPiSession(
     activeTools?: string[];
     /** The session's `ctx.ui`; without one, `ctx.hasUI` is false. */
     uiContext?: ExtensionUIContext;
+    /** Loaded after the user's extensions and the factory's (a node's `canopy-node`). */
+    extensions?: readonly InlineExtension[];
+    /** Tools pi registers next to its own (a node's canopy proxy tools). */
+    customTools?: ToolDefinition[];
   },
 ): Promise<OpenedSession> {
   const { sdk, agentDir, modelRuntime } = factory;
@@ -75,7 +80,7 @@ export async function createPiSession(
     cwd,
     agentDir,
     settingsManager,
-    extensionFactories: [...factory.extensionFactories],
+    extensionFactories: [...factory.extensionFactories, ...(request.extensions ?? [])],
   });
   await factory.loads.run(() => resourceLoader.reload());
   const extensions = resourceLoader.getExtensions();
@@ -92,6 +97,7 @@ export async function createPiSession(
     settingsManager,
     resourceLoader,
     sessionManager,
+    ...(request.customTools ? { customTools: request.customTools } : {}),
     ...(request.activeTools ? { tools: request.activeTools } : {}),
   });
   try {

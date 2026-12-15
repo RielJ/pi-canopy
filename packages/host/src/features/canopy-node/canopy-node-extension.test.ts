@@ -1,0 +1,193 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ModelRef, NodePolicy, SessionEvent } from "@/features/protocol/messages";
+import type { SendCanopyHook, SendCanopyTool } from "@/features/sessions/session-registry";
+import {
+  SCRIPTED_CACHING_MODEL_REF,
+  SCRIPTED_MODEL_REF,
+} from "@/features/testing/scripted-provider";
+import { createTestHost, type TestHost } from "@/features/testing/test-host";
+
+const hosts: TestHost[] = [];
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((host) => host.dispose()));
+});
+
+async function host(options: Parameters<typeof createTestHost>[0] = {}): Promise<TestHost> {
+  const created = await createTestHost(options);
+  hosts.push(created);
+  return created;
+}
+
+const NOTE_TOOL = {
+  name: "note",
+  label: "Note",
+  description: "Writes a note to the tree",
+  parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+};
+
+async function openNode(
+  h: TestHost,
+  sessionKey: string,
+  extra: { policy?: (cwd: string) => NodePolicy; model?: ModelRef } = {},
+) {
+  const cwd = h.tempDir("cwd");
+  await h.registry.open({
+    sessionKey,
+    cwd,
+    sessionDir: h.tempDir("sessions"),
+    role: "node",
+    readOnly: false,
+    checkTerminalPi: false,
+    canopyTools: [NOTE_TOOL],
+    model: extra.model ?? SCRIPTED_MODEL_REF,
+    ...(extra.policy ? { policy: extra.policy(cwd) } : {}),
+  });
+  return cwd;
+}
+
+function inner(event: SessionEvent): Record<string, unknown> {
+  const value: unknown = event.event;
+  return typeof value === "object" && value !== null ? { ...value } : {};
+}
+
+/** pi takes the next prompt only after `agent_settled`, not `agent_end`. */
+const settled = (key: string) => (event: SessionEvent) =>
+  event.sessionKey === key && inner(event)["type"] === "agent_settled";
+
+/** Waits for the session's `n`th settled run. */
+function settledRuns(h: TestHost, key: string, n: number): Promise<SessionEvent> {
+  return h.waitForEvent(() => h.events.filter(settled(key)).length >= n);
+}
+
+function toolResults(h: TestHost, key: string): { isError: unknown; text: string }[] {
+  return h.events
+    .filter((event) => event.sessionKey === key && inner(event)["type"] === "tool_execution_end")
+    .map((event) => {
+      const { isError, result } = inner(event);
+      return { isError, text: JSON.stringify(result) };
+    });
+}
+
+const policy =
+  (extra: Partial<NodePolicy> = {}) =>
+  (cwd: string): NodePolicy => ({
+    root: cwd,
+    writes: true,
+    readable: [],
+    readTools: ["read"],
+    commands: [],
+    maxTurns: 30,
+    ...extra,
+  });
+
+describe("canopy-node", () => {
+  it("round-trips a canopy tool call through the server", async () => {
+    const sendTool = vi.fn<SendCanopyTool>(() =>
+      Promise.resolve({ content: [{ type: "text", text: "noted: hi" }], isError: false }),
+    );
+    const h = await host({ sendTool });
+    await openNode(h, "pt_1");
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "note", arguments: { text: "hi" }, id: "tc-1" }] },
+      { kind: "text", text: "done" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_1", text: "write a note" });
+    await settledRuns(h, "pt_1", 1);
+
+    expect(h.provider.requests[0]?.toolNames).toContain("note");
+    expect(sendTool).toHaveBeenCalledWith(
+      { sessionKey: "pt_1", toolCallId: "tc-1", name: "note", args: { text: "hi" } },
+      expect.any(AbortSignal),
+    );
+    expect(toolResults(h, "pt_1")).toEqual([
+      { isError: false, text: expect.stringContaining("noted: hi") },
+    ]);
+  });
+
+  it("appends the server's prompt text once per run and delivers the inbox", async () => {
+    const sendHook = vi.fn<SendCanopyHook>(() =>
+      Promise.resolve({ systemPromptAppend: "\n\nCANOPY-NODE pt_2", messages: ["from pt_1"] }),
+    );
+    const h = await host({ sendHook });
+    await openNode(h, "pt_2");
+    for (const [index, text] of ["one", "two"].entries()) {
+      await h.registry.prompt({ sessionKey: "pt_2", text });
+      await settledRuns(h, "pt_2", index + 1);
+    }
+    const [first, second] = h.provider.requests;
+    expect(first?.system.endsWith("\n\nCANOPY-NODE pt_2")).toBe(true);
+    expect(second?.system).toBe(first?.system);
+    expect(sendHook).toHaveBeenCalledWith(
+      { sessionKey: "pt_2", hook: "before_agent_start" },
+      expect.any(AbortSignal),
+    );
+    expect(first?.lastUserText).toContain("from pt_1");
+  });
+
+  it("blocks writes outside the worktree and follows a pushed policy", async () => {
+    const h = await host();
+    const cwd = await openNode(h, "pt_3", { policy: policy() });
+    const outside = join(h.tempDir("outside"), "x.txt");
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "write", arguments: { path: outside, content: "x" } }] },
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_3", text: "write outside" });
+    await settledRuns(h, "pt_3", 1);
+    expect(existsSync(outside)).toBe(false);
+    expect(toolResults(h, "pt_3")[0]).toEqual({
+      isError: true,
+      text: expect.stringContaining("outside the node's worktree"),
+    });
+
+    h.registry.setPolicy({ sessionKey: "pt_3", policy: policy({ writes: false })(cwd) });
+    const inside = join(cwd, "y.txt");
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "write", arguments: { path: inside, content: "y" } }] },
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_3", text: "write inside" });
+    await settledRuns(h, "pt_3", 2);
+    expect(existsSync(inside)).toBe(false);
+    expect(toolResults(h, "pt_3")[1]?.text).toContain("this node only reads");
+  });
+
+  it("aborts a run after maxTurns turns", async () => {
+    const h = await host();
+    await openNode(h, "pt_4", { policy: policy({ maxTurns: 2 }) });
+    h.provider.fallback = () => ({ kind: "tools", calls: [{ name: "ls", arguments: {} }] });
+    await h.registry.prompt({ sessionKey: "pt_4", text: "loop" });
+    await settledRuns(h, "pt_4", 1);
+    expect(h.provider.requests).toHaveLength(2);
+  });
+
+  it("sends no cache-warming requests while a node idles", { timeout: 15_000 }, async () => {
+    const h = await host();
+    await openNode(h, "pt_5", { model: SCRIPTED_CACHING_MODEL_REF });
+    // Positive control: a terminal session on the same model warms.
+    await h.registry.open({
+      sessionKey: "terminal:1",
+      cwd: h.tempDir("cwd"),
+      sessionDir: h.tempDir("sessions"),
+      role: "terminal",
+      readOnly: false,
+      checkTerminalPi: false,
+      canopyTools: [],
+      model: SCRIPTED_CACHING_MODEL_REF,
+    });
+    const big = { kind: "text" as const, text: "ok", usage: { input: 100_000 } };
+    h.provider.push(big, big);
+    await h.registry.prompt({ sessionKey: "pt_5", text: "node" });
+    await h.registry.prompt({ sessionKey: "terminal:1", text: "terminal" });
+    await settledRuns(h, "pt_5", 1);
+    await settledRuns(h, "terminal:1", 1);
+    await vi.waitFor(
+      () => expect(h.provider.requests.filter((r) => r.warm).length).toBeGreaterThan(0),
+      { timeout: 5_000, interval: 100 },
+    );
+    const warm = h.provider.requests.filter((request) => request.warm);
+    expect(warm.every((request) => request.lastUserText === "terminal")).toBe(true);
+  });
+});

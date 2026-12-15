@@ -11,7 +11,10 @@ import type { SessionEvent } from "@/features/protocol/messages";
 import type { DenyEntry } from "@/features/protocol/deny-defaults";
 import type { SendDialog } from "@/features/sessions/host-dialogs";
 import type { TerminalPi } from "@/features/sessions/terminal-pis";
+import type { ProxyRetry } from "@/features/canopy-node/proxy-tools";
 import {
+  type SendCanopyHook,
+  type SendCanopyTool,
   SessionRegistry,
   type StatusUpdate,
   type UiUpdate,
@@ -43,6 +46,10 @@ export async function createTestHost(
     replayCapacity?: number;
     /** Stands in for the server's side of `dialog.request`; without it, dialogs are refused. */
     sendDialog?: SendDialog;
+    /** Stands in for the server's `canopy.tool` and `canopy.hook`. */
+    sendTool?: SendCanopyTool;
+    sendHook?: SendCanopyHook;
+    proxyRetry?: ProxyRetry;
     /** The `pi` processes the host sees; default none, so tests never read the real process list. */
     terminalPis?: () => Promise<TerminalPi[]>;
   } = {},
@@ -80,6 +87,9 @@ export async function createTestHost(
     onStatus: (update) => statuses.push(update),
     onUi: (update) => uis.push(update),
     ...(options.sendDialog ? { sendDialog: options.sendDialog } : {}),
+    ...(options.sendTool ? { sendTool: options.sendTool } : {}),
+    ...(options.sendHook ? { sendHook: options.sendHook } : {}),
+    ...(options.proxyRetry ? { proxyRetry: options.proxyRetry } : {}),
     terminalPis: options.terminalPis ?? (() => Promise.resolve([])),
   });
 

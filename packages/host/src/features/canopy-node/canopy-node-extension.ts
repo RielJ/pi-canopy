@@ -1,0 +1,111 @@
+/**
+ * The inline extension every node session loads after the user's extensions (option1-rewrite.md,
+ * "`canopy-node`"). It holds no canopy logic: it asks the server (`canopy.hook`) and the pushed
+ * {@link NodePolicy}.
+ *
+ * - `cache_warming_decision` → stop: an idle node never sends warm requests (SP7).
+ * - `before_agent_start` → the server's prompt text, drained inbox and active tools. The text is
+ *   appended to `event.systemPrompt`, not to `sections`: `caveman-milk` and `superpowers` return a
+ *   whole `systemPrompt`, which drops `sections` edits (SP11). Rebuilt from the event each run, so
+ *   the prefix stays byte-stable and appends never stack.
+ * - `tool_call` → `node-guard.ts`. An `ask` becomes a confirm dialog (a card); no answer blocks.
+ * - `turn_end` → the run aborts after `maxTurns` turns.
+ * - `session_compact` → the server's coordination text, delivered with the next turn.
+ *
+ * A hook the server cannot answer (not connected, restarting, an old server without the method)
+ * changes nothing: the run goes ahead with pi's prompt.
+ */
+import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
+import type { HostToServer, NodePolicy, ParamsOut, ResultOut } from "@/features/protocol/messages";
+import { checkToolCall } from "./node-guard";
+
+type HookParams = ParamsOut<typeof HostToServer, "canopy.hook">;
+type HookCall = HookParams extends infer P
+  ? P extends unknown
+    ? Omit<P, "sessionKey">
+    : never
+  : never;
+type HookReply = ResultOut<typeof HostToServer, "canopy.hook">;
+
+/** Sends one `canopy.hook` request; `undefined` when no server is connected. */
+export type SendHook = (call: HookCall) => Promise<HookReply> | undefined;
+
+export const DEFAULT_MAX_TURNS = 30;
+
+export interface CanopyNodeOptions {
+  cwd: string;
+  /** The policy now in effect (`session.setPolicy` replaces it); none: calls go unchecked. */
+  policy: () => NodePolicy | undefined;
+  sendHook: SendHook;
+}
+
+export function canopyNodeExtension(options: CanopyNodeOptions): InlineExtension {
+  return { name: "canopy-node", factory: (pi) => register(pi, options) };
+}
+
+function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
+  const hook = async (call: HookCall): Promise<HookReply | undefined> => {
+    try {
+      return await options.sendHook(call);
+    } catch {
+      return undefined;
+    }
+  };
+
+  pi.on("cache_warming_decision", () => ({ action: "stop" }));
+
+  pi.on("before_agent_start", async (event) => {
+    const reply = await hook({ hook: "before_agent_start" });
+    if (reply === undefined) return undefined;
+    if (reply.activeTools !== undefined) pi.setActiveTools(reply.activeTools);
+    return {
+      ...(reply.systemPromptAppend
+        ? { systemPrompt: event.systemPrompt + reply.systemPromptAppend }
+        : {}),
+      ...(reply.messages.length > 0
+        ? {
+            message: {
+              customType: "canopy.inbox",
+              content: reply.messages.join("\n\n"),
+              display: true,
+            },
+          }
+        : {}),
+    };
+  });
+
+  pi.on("tool_call", async (event, ctx) => {
+    const policy = options.policy();
+    if (policy === undefined) return undefined;
+    const decision = await checkToolCall({
+      policy,
+      cwd: options.cwd,
+      toolName: event.toolName,
+      input: event.input,
+    });
+    if (decision.kind === "allowed") return undefined;
+    if (decision.kind === "blocked") return { block: true, reason: decision.reason };
+    const allowed = ctx.hasUI
+      ? await ctx.ui.confirm(`Allow ${event.toolName}?`, `${event.toolName} ${decision.reason}.`)
+      : false;
+    return allowed ? undefined : { block: true, reason: `${decision.reason}; not allowed` };
+  });
+
+  let turns = 0;
+  pi.on("agent_start", () => {
+    turns = 0;
+  });
+  pi.on("turn_end", (_event, ctx) => {
+    turns += 1;
+    if (turns >= (options.policy()?.maxTurns ?? DEFAULT_MAX_TURNS)) ctx.abort();
+  });
+
+  pi.on("session_compact", async (event) => {
+    const reply = await hook({ hook: "session_compact", summary: event.compactionEntry.summary });
+    if (!reply?.summaryAppend) return;
+    pi.sendMessage(
+      { customType: "canopy.compact", content: reply.summaryAppend, display: false },
+      { deliverAs: "nextTurn" },
+    );
+  });
+}

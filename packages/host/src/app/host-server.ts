@@ -20,7 +20,13 @@ import {
   ServerToHost,
 } from "@/features/protocol/messages";
 import type { SendDialog } from "@/features/sessions/host-dialogs";
-import type { SessionRegistry, StatusUpdate, UiUpdate } from "@/features/sessions/session-registry";
+import type {
+  SendCanopyHook,
+  SendCanopyTool,
+  SessionRegistry,
+  StatusUpdate,
+  UiUpdate,
+} from "@/features/sessions/session-registry";
 import { HOST_PROTOCOL_VERSION } from "@/features/protocol/versions";
 
 type HostConnection = ProtocolConnection<typeof HostToServer, typeof ServerToHost>;
@@ -31,6 +37,8 @@ export interface RegistrySinks {
   onStatus: (update: StatusUpdate) => void;
   onUi: (update: UiUpdate) => void;
   sendDialog: SendDialog;
+  sendTool: SendCanopyTool;
+  sendHook: SendCanopyHook;
 }
 
 export interface HostServerOptions {
@@ -72,6 +80,8 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     onStatus: (update) => current?.notify("session.status", update),
     onUi: (update) => current?.notify("session.ui", update),
     sendDialog: (params, signal) => current?.request("dialog.request", params, { signal }),
+    sendTool: (params, signal) => current?.request("canopy.tool", params, { signal }),
+    sendHook: (params, signal) => current?.request("canopy.hook", params, { signal }),
   });
   const later = (fn: () => void) => setImmediate(fn);
   const exitIfDrained = () => {
@@ -118,6 +128,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     conn.onRequest("models.list", (params) => registry.models(params));
     conn.onRequest("sessions.list", (params) => registry.listSessions(params));
     conn.onRequest("session.setModel", (params) => registry.setModel(params));
+    conn.onRequest("session.setPolicy", (params) => registry.setPolicy(params));
     conn.onRequest("session.setThinking", (params) => registry.setThinking(params));
     conn.onRequest("session.compact", (params) => registry.compact(params));
     conn.onRequest("dialog.answer", ({ dialogId, answer }) => ({

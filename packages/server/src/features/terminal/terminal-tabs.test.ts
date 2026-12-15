@@ -360,6 +360,7 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
     expect(models.map((model) => [model.id, model.thinkingLevels.at(-1)])).toEqual([
       ["s1", "off"],
       ["s2", "xhigh"],
+      ["s3", "off"],
     ]);
 
     await tabs.setModel(tab.id, { provider: "scripted", id: "s2" });

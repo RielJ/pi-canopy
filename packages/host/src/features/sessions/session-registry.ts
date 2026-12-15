@@ -12,9 +12,12 @@ import { INVALID_PARAMS, ProtocolError } from "@/features/protocol/connection";
 import {
   HOST_ERROR,
   type HostClass,
+  type HostToServer,
+  type NodePolicy,
   type ParamsOut,
   type PiEvent,
   type ResultIn,
+  type ResultOut,
   type ServerToHost,
   type SessionEvent,
   type SessionHolder,
@@ -34,6 +37,22 @@ import * as controls from "./session-controls";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
 import { listSessions, type SessionListDeps, terminalPiFor } from "./session-list";
 import { RequestMarkers } from "./requests";
+import { canopyNodeExtension } from "@/features/canopy-node/canopy-node-extension";
+import { createProxyTools, type ProxyRetry } from "@/features/canopy-node/proxy-tools";
+
+/** Sends a `canopy.tool` request to the server; `undefined` when none is connected. */
+export type SendCanopyTool = (
+  params: ParamsOut<typeof HostToServer, "canopy.tool">,
+  signal: AbortSignal,
+) => Promise<ResultOut<typeof HostToServer, "canopy.tool">> | undefined;
+/** Sends a `canopy.hook` request to the server; `undefined` when none is connected. */
+export type SendCanopyHook = (
+  params: ParamsOut<typeof HostToServer, "canopy.hook">,
+  signal: AbortSignal,
+) => Promise<ResultOut<typeof HostToServer, "canopy.hook">> | undefined;
+
+/** A hook the server has not answered by then is skipped, so a stuck server cannot hold a run. */
+const HOOK_TIMEOUT_MS = 30_000;
 
 /**
  * Most methods ignore `requestId`. The ones that send a message into the session take it as
@@ -69,6 +88,12 @@ export interface SessionRegistryOptions {
   onUi?: (update: UiUpdate) => void;
   /** Sends an extension dialog to the server. Without it, every dialog is refused. */
   sendDialog?: SendDialog;
+  /** Node sessions' canopy tools; without it, every call waits for a server, then fails soft. */
+  sendTool?: SendCanopyTool;
+  /** Node sessions' `canopy.hook`; without it, hooks change nothing. */
+  sendHook?: SendCanopyHook;
+  /** How long canopy tools retry while no server answers (tests shorten it). */
+  proxyRetry?: ProxyRetry;
   /** The `pi` processes running now (`terminal-pis.ts`); tests pass a fixed list. */
   terminalPis?: SessionListDeps["terminalPis"];
   /** Whether a canopy host holds a file's lock; tests pass a stub. */
@@ -83,6 +108,7 @@ export interface UiUpdate {
 
 interface LiveSession {
   key: string;
+  role: "terminal" | "node";
   file: string;
   opened: OpenedSession;
   stream: EventStream;
@@ -94,6 +120,8 @@ interface LiveSession {
   markers: RequestMarkers;
   /** Sends still waiting on pi, so a concurrent resend waits for the first instead of doubling. */
   inFlight: Map<string, Promise<void>>;
+  /** A node's guard policy; `canopy-node` reads it on every tool call. */
+  policy: { current: NodePolicy | undefined };
   unsubscribe: () => void;
   release: () => Promise<void>;
 }
@@ -146,8 +174,8 @@ export class SessionRegistry {
         "unsupported: read-only opens (the server reads idle session files itself)",
       );
     }
-    if (params.canopyTools.length > 0) {
-      throw new ProtocolError(HOST_ERROR.unsupported, "unsupported: canopy tools (slice 25)");
+    if (params.role !== "node" && (params.canopyTools.length > 0 || params.policy)) {
+      throw new ProtocolError(INVALID_PARAMS, "canopy tools and policies are for node sessions");
     }
     this.opening.add(sessionKey);
     try {
@@ -186,6 +214,8 @@ export class SessionRegistry {
     await mkdir(dirname(file), { recursive: true });
 
     const release = await this.takeLock(sessionKey, file);
+    const policy = { current: params.policy };
+    const node = params.role === "node" ? this.nodeWiring(sessionKey, cwd, params, policy) : {};
     let opened: OpenedSession;
     try {
       opened = await createPiSession(
@@ -200,7 +230,10 @@ export class SessionRegistry {
           deny: params.deny ?? this.denyList(params.role),
           ...(params.model ? { model: params.model } : {}),
           ...(params.thinking ? { thinking: params.thinking } : {}),
-          ...(params.activeTools ? { activeTools: params.activeTools } : {}),
+          ...(params.activeTools
+            ? { activeTools: withCanopyTools(params.activeTools, params.canopyTools) }
+            : {}),
+          ...node,
           uiContext: createUiContext({
             sdk,
             sessionKey,
@@ -227,6 +260,7 @@ export class SessionRegistry {
     };
     const live: LiveSession = {
       key: sessionKey,
+      role: params.role,
       file,
       opened,
       stream,
@@ -235,6 +269,7 @@ export class SessionRegistry {
       running: false,
       markers: new RequestMarkers(sessionManager),
       inFlight: new Map(),
+      policy,
       unsubscribe: () => {},
       release,
     };
@@ -304,6 +339,40 @@ export class SessionRegistry {
     await this.once(live, params.requestId, async () => {
       await live.opened.session.followUp(params.text, toImages(params.images), { source: "rpc" });
     });
+    return { ok: true };
+  }
+
+  /** `canopy-node` and the proxy tools for a node session. */
+  private nodeWiring(
+    sessionKey: string,
+    cwd: string,
+    params: Params<"session.open">,
+    policy: LiveSession["policy"],
+  ) {
+    const { sendTool, sendHook, proxyRetry } = this.options;
+    return {
+      extensions: [
+        canopyNodeExtension({
+          cwd,
+          policy: () => policy.current,
+          sendHook: (call) =>
+            sendHook?.({ sessionKey, ...call }, AbortSignal.timeout(HOOK_TIMEOUT_MS)),
+        }),
+      ],
+      customTools: createProxyTools(
+        params.canopyTools,
+        (call, signal) => sendTool?.({ sessionKey, ...call }, signal),
+        proxyRetry,
+      ),
+    };
+  }
+
+  setPolicy(params: Params<"session.setPolicy">): Result<"session.setPolicy"> {
+    const live = this.require(params.sessionKey);
+    if (live.role !== "node") {
+      throw new ProtocolError(INVALID_PARAMS, `${params.sessionKey} is not a node session`);
+    }
+    live.policy.current = params.policy;
     return { ok: true };
   }
 
@@ -443,6 +512,17 @@ function toImages(
   images: { mimeType: string; data: string }[] | undefined,
 ): ImageContent[] | undefined {
   return images?.map((image) => ({ type: "image", mimeType: image.mimeType, data: image.data }));
+}
+
+/** `createAgentSession({ tools })` is an allowlist, so it must name the proxy tools (SP11). */
+function withCanopyTools(
+  activeTools: string[],
+  canopyTools: readonly { name: string }[],
+): string[] {
+  const missing = canopyTools
+    .map((tool) => tool.name)
+    .filter((name) => !activeTools.includes(name));
+  return [...activeTools, ...missing];
 }
 
 function isLockedError(error: unknown): boolean {

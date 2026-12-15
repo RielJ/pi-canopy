@@ -50,6 +50,45 @@ export const ToolDescriptor = z.object({
 export type ToolDescriptor = z.infer<typeof ToolDescriptor>;
 
 /**
+ * What a node's tool calls may touch, pushed by the server (`canopy-node/node-guard.ts`). The host
+ * checks every path- and command-bearing argument of every tool against it, not a fixed tool list.
+ */
+export const NodePolicy = z.object({
+  /** The node's worktree. A write outside it asks the user; `.git` inside it is refused. */
+  root: z.string().min(1),
+  /** False for nodes that only read (discuss, plan): every write is refused. */
+  writes: z.boolean(),
+  /** Folders outside `root` the node may read (granted outside reads). */
+  readable: z.array(z.string().min(1)).default([]),
+  /** Tools that only read; their paths check against `root` plus `readable`. */
+  readTools: z
+    .array(z.string().min(1))
+    .default(["read", "grep", "find", "ls", "ffgrep", "fffind", "read_ranges", "code_outline"]),
+  /** Shell-command rules (JavaScript regex source), checked in order; the first match wins. */
+  commands: z
+    .array(
+      z.object({
+        pattern: z.string().min(1).refine(isRegExp, "not a valid regular expression"),
+        action: z.enum(["block", "ask"]),
+        reason: z.string().min(1),
+      }),
+    )
+    .default([]),
+  /** Turns per run before the host aborts it. */
+  maxTurns: z.int().positive().default(30),
+});
+export type NodePolicy = z.infer<typeof NodePolicy>;
+
+function isRegExp(source: string): boolean {
+  try {
+    new RegExp(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * JSON-RPC error codes a host returns, in the server-defined range (-32000 to -32099). The message
  * starts with the key (`locked: …`) so logs read without the table.
  */
@@ -176,6 +215,8 @@ export const ServerToHost = {
       /** Active tool names; omit for pi's defaults plus every extension tool. */
       activeTools: z.array(z.string().min(1)).optional(),
       canopyTools: z.array(ToolDescriptor).default([]),
+      /** Node sessions only; without one, a node's tool calls go unchecked. */
+      policy: NodePolicy.optional(),
       /** Extensions to leave out (Settings' deny-list); omit for the role's default list. */
       deny: z.array(DenyEntrySchema).optional(),
     }),
@@ -216,6 +257,7 @@ export const ServerToHost = {
     }),
     Ok,
   ),
+  "session.setPolicy": request(z.object({ sessionKey: SessionKey, policy: NodePolicy }), Ok),
   /** pi clamps the thinking level to the new model; `thinking` is the level now in effect. */
   "session.setModel": request(
     z.object({ sessionKey: SessionKey, model: ModelRef }),

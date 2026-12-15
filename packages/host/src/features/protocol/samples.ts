@@ -77,6 +77,13 @@ export const PROTOCOL_SAMPLES = {
       params: { sessionKey: key, activeTools: ["read", "bash", "report"] },
       result: ok,
     },
+    "session.setPolicy": {
+      params: {
+        sessionKey: key,
+        policy: { root: "/repo/.canopy/worktrees/pt_1", writes: true },
+      },
+      result: ok,
+    },
     "session.setModel": {
       params: { sessionKey: key, model: { provider: "anthropic", modelId: "claude-opus-5-5" } },
       result: { thinking: "high" },

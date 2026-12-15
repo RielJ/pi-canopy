@@ -70,6 +70,19 @@ export class ProtocolError extends Error {
 
 export const INVALID_PARAMS = ErrorCodes.InvalidParams;
 
+/** Codes vscode-jsonrpc rejects pending requests with when the connection goes away. */
+const LOST_CONNECTION: ReadonlySet<number> = new Set([
+  ErrorCodes.MessageWriteError,
+  ErrorCodes.MessageReadError,
+  ErrorCodes.PendingResponseRejected,
+  ErrorCodes.ConnectionInactive,
+]);
+
+/** Whether a request failed because the peer went away, not because it answered with an error. */
+export function isLostConnection(error: unknown): boolean {
+  return !(error instanceof ProtocolError) || LOST_CONNECTION.has(error.code);
+}
+
 export function connectProtocol<Out extends MethodTable, In extends MethodTable>(
   socket: Socket,
   tables: { outgoing: Out; incoming: In },

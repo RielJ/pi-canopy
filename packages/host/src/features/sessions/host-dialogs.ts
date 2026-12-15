@@ -13,21 +13,8 @@
  * with a new prompt.
  */
 import { randomUUID } from "node:crypto";
-import { ErrorCodes } from "vscode-jsonrpc/node";
-import { ProtocolError } from "@/features/protocol/connection";
+import { isLostConnection } from "@/features/protocol/connection";
 import type { HostToServer, ParamsOut } from "@/features/protocol/messages";
-
-/** Codes vscode-jsonrpc rejects pending requests with when the connection goes away. */
-const LOST_CONNECTION: ReadonlySet<number> = new Set([
-  ErrorCodes.MessageWriteError,
-  ErrorCodes.MessageReadError,
-  ErrorCodes.PendingResponseRejected,
-  ErrorCodes.ConnectionInactive,
-]);
-
-function lostConnection(error: unknown): boolean {
-  return !(error instanceof ProtocolError) || LOST_CONNECTION.has(error.code);
-}
 
 export type DialogParams = ParamsOut<typeof HostToServer, "dialog.request">;
 export type DialogAsk = Omit<DialogParams, "dialogId" | "timeoutMs">;
@@ -104,7 +91,7 @@ export class HostDialogs {
         (error: unknown) => {
           // A lost connection leaves the dialog waiting: a restarted server answers with
           // `dialog.answer`, or the hold runs out. A server that failed the request refused it.
-          if (!lostConnection(error)) finish(undefined);
+          if (!isLostConnection(error)) finish(undefined);
         },
       );
     });
