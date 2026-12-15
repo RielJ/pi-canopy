@@ -107,6 +107,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     conn.onRequest("session.followUp", (params) => registry.followUp(params));
     conn.onRequest("session.abort", (params) => registry.abort(params));
     conn.onRequest("session.replay", (params) => registry.replay(params));
+    conn.onRequest("session.compact", (params) => registry.compact(params));
     conn.onRequest("session.close", async (params) => {
       const result = await registry.close(params);
       exitIfDrained();

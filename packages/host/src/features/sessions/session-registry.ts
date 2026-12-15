@@ -13,12 +13,14 @@ import {
   HOST_ERROR,
   type HostClass,
   type ParamsOut,
+  type PiEvent,
   type ResultIn,
   type ServerToHost,
   type SessionEvent,
   type SessionStatus,
 } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
+import { EntryTail } from "./entry-tail";
 import { type DenyEntry, NODE_DENY_LIST, TERMINAL_DENY_LIST } from "./deny-list-loader";
 import { EventStream, type Replay } from "./event-stream";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
@@ -55,6 +57,7 @@ interface LiveSession {
   file: string;
   opened: OpenedSession;
   stream: EventStream;
+  tail: EntryTail;
   status: SessionStatus;
   unsubscribe: () => void;
   release: () => Promise<void>;
@@ -115,6 +118,7 @@ export class SessionRegistry {
     const sessionManager = params.file
       ? sdk.SessionManager.open(params.file, params.sessionDir)
       : sdk.SessionManager.create(cwd, params.sessionDir);
+    const loaded = sessionManager.getEntries().length;
     const file = sessionManager.getSessionFile();
     if (!file) throw new Error(`session manager for ${sessionKey} has no file`);
     // pi writes a new session's file (and its folder) only after the first reply; the lock needs
@@ -148,23 +152,29 @@ export class SessionRegistry {
       ...(this.options.replayCapacity ? { capacity: this.options.replayCapacity } : {}),
       lastSeq: this.lastSeqs.get(sessionKey) ?? 0,
     });
+    const send = (event: PiEvent): void => {
+      const numbered = stream.push(event);
+      this.lastSeqs.set(sessionKey, numbered.seq);
+      this.options.onEvent(numbered);
+    };
     const live: LiveSession = {
       key: sessionKey,
       file,
       opened,
       stream,
+      tail: new EntryTail(() => sessionManager.getEntries(), loaded, send),
       status: "idle",
       unsubscribe: () => {},
       release,
     };
     live.unsubscribe = opened.session.subscribe((event) => {
-      const numbered = stream.push({ ...event });
-      this.lastSeqs.set(sessionKey, numbered.seq);
-      this.options.onEvent(numbered);
+      send({ ...event });
+      live.tail.after(event.type);
       if (event.type === "agent_start") this.setStatus(live, "running");
       else if (event.type === "agent_settled") this.setStatus(live, "idle");
     });
     this.sessions.set(sessionKey, live);
+    live.tail.flush();
     this.options.onStatus({ sessionKey, status: "idle" });
     return {
       file,
@@ -216,6 +226,14 @@ export class SessionRegistry {
     return { ok: true };
   }
 
+  /** Resolves once the compaction finished; its entry arrives as a `canopy_entries` event. */
+  async compact(params: Params<"session.compact">): Promise<Result<"session.compact">> {
+    const live = this.require(params.sessionKey);
+    await live.opened.session.compact(params.instructions);
+    live.tail.flush();
+    return { ok: true };
+  }
+
   replay(params: Params<"session.replay">): Replay {
     return this.require(params.sessionKey).stream.replay(params.sinceSeq);
   }
@@ -232,6 +250,7 @@ export class SessionRegistry {
 
   private async closeLive(live: LiveSession): Promise<void> {
     this.sessions.delete(live.key);
+    live.tail.flush();
     try {
       await disposePiSession(live.opened.session);
     } finally {

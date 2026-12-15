@@ -33,7 +33,9 @@ export type ScriptStep =
       text?: string;
       usage?: Partial<ScriptedUsage>;
       delayMs?: number;
-    };
+    }
+  /** The provider fails: the answer ends with `stopReason: "error"` and this message. */
+  | { kind: "error"; message: string; usage?: Partial<ScriptedUsage>; delayMs?: number };
 
 /** One provider request, as the model would have seen it. */
 export interface ScriptedRequest {
@@ -42,6 +44,10 @@ export interface ScriptedRequest {
   toolNames: string[];
   messageRoles: string[];
   sessionId: string | undefined;
+  /** Text of the newest user message, for scripts keyed by prompt. */
+  lastUserText: string;
+  /** Assistant messages after the newest user message: the step of a multi-step script. */
+  answersSinceUser: number;
 }
 
 type StreamSimple = NonNullable<ProviderConfig["streamSimple"]>;
@@ -86,6 +92,7 @@ export class ScriptedProvider {
       toolNames: getCurrentTools(context.messages).map((tool) => tool.name),
       messageRoles: context.messages.map((message) => message.role),
       sessionId: options?.sessionId,
+      ...lastUserTurn(context.messages),
     };
     this.requests.push(request);
     const step = this.queue.shift() ?? this.fallback(request);
@@ -117,6 +124,13 @@ export class ScriptedProvider {
       void (async () => {
         if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
         stream.push({ type: "start", partial: snapshot(message) });
+        if (step.kind === "error") {
+          message.stopReason = "error";
+          message.errorMessage = step.message;
+          stream.push({ type: "error", reason: "error", error: message });
+          stream.end(message);
+          return;
+        }
         const text = step.text;
         if (text !== undefined) {
           const index = message.content.length;
@@ -178,6 +192,26 @@ export class ScriptedProvider {
     });
     return stream;
   }
+}
+
+type ContextMessage = Parameters<StreamSimple>[1]["messages"][number];
+
+function lastUserTurn(
+  messages: readonly ContextMessage[],
+): Pick<ScriptedRequest, "lastUserText" | "answersSinceUser"> {
+  let answersSinceUser = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "assistant") answersSinceUser += 1;
+    if (message?.role !== "user") continue;
+    const content = message.content;
+    const lastUserText =
+      typeof content === "string"
+        ? content
+        : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    return { lastUserText, answersSinceUser };
+  }
+  return { lastUserText: "", answersSinceUser };
 }
 
 function snapshot(message: AssistantMessage): AssistantMessage {

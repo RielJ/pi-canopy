@@ -1,0 +1,179 @@
+{
+  "text": {
+    "entries": [
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "say hello"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "Hello from the script.",
+            "toolCalls": [],
+            "stopReason": "stop"
+          }
+        ]
+      }
+    ],
+    "busy": false
+  },
+  "tool": {
+    "entries": [
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "use the probe"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "",
+            "toolCalls": [
+              {
+                "id": "call_probe",
+                "name": "probe",
+                "arguments": {}
+              }
+            ],
+            "stopReason": "toolUse"
+          }
+        ]
+      },
+      {
+        "kind": "pi.tool-result",
+        "messages": [
+          {
+            "role": "toolResult",
+            "toolCallId": "call_probe",
+            "toolName": "probe",
+            "text": "PROBE OUTPUT",
+            "isError": false
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "The probe said PROBE OUTPUT.",
+            "toolCalls": [],
+            "stopReason": "stop"
+          }
+        ]
+      }
+    ],
+    "busy": false
+  },
+  "error": {
+    "entries": [
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "fail now"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "",
+            "toolCalls": [],
+            "stopReason": "error",
+            "errorMessage": "scripted failure"
+          }
+        ]
+      }
+    ],
+    "busy": false,
+    "runFailure": {
+      "reason": "model_error",
+      "detail": "scripted failure"
+    }
+  },
+  "compaction": {
+    "entries": [
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "ok",
+            "toolCalls": [],
+            "stopReason": "stop"
+          }
+        ]
+      },
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "ok",
+            "toolCalls": [],
+            "stopReason": "stop"
+          }
+        ]
+      },
+      {
+        "kind": "pi.user",
+        "messages": [
+          {
+            "role": "user",
+            "text": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        ]
+      },
+      {
+        "kind": "pi.assistant",
+        "messages": [
+          {
+            "role": "assistant",
+            "text": "ok",
+            "toolCalls": [],
+            "stopReason": "stop"
+          }
+        ]
+      },
+      {
+        "kind": "pi.compaction"
+      }
+    ],
+    "busy": false
+  }
+}

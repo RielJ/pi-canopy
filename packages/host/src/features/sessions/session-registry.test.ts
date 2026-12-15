@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProtocolError } from "@/features/protocol/connection";
 import { HOST_ERROR, type SessionEvent } from "@/features/protocol/messages";
+import { readSessionFile } from "@/features/protocol/read-session";
+import { CanopyEntriesEvent } from "@/features/protocol/session-entries";
 import { writeFolderExtension } from "@/features/testing/fixture-extensions";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
@@ -58,7 +60,8 @@ describe("SessionRegistry", () => {
     const h = await host();
     h.provider.push({ kind: "text", text: "hello from the script" });
     const opened = await h.registry.open(openParams(h, "pt_a"));
-    expect(opened.lastSeq).toBe(0);
+    // Opening sends the entries pi appended while creating the session.
+    expect(opened.lastSeq).toBe(h.events.length);
 
     await h.registry.prompt({ sessionKey: "pt_a", text: "hi" });
     await h.waitForEvent(isAgentEnd("pt_a"));
@@ -74,6 +77,34 @@ describe("SessionRegistry", () => {
     );
     // The transcript reached the session file.
     expect(readFileSync(opened.file, "utf8")).toContain("hello from the script");
+  });
+
+  it("sends each appended entry once, with the ordinal it has in the session file", async () => {
+    const h = await host();
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "ls", arguments: { path: "." } }] },
+      { kind: "text", text: "listed" },
+      { kind: "text", text: "second answer" },
+    );
+    const opened = await h.registry.open(openParams(h, "pt_a"));
+    const settled = (times: number) => () =>
+      h.events.filter((event) => eventType(event) === "agent_settled").length >= times;
+    await h.registry.prompt({ sessionKey: "pt_a", text: "list it" });
+    await h.waitForEvent(settled(1));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "again" });
+    await h.waitForEvent(settled(2));
+    await h.registry.close({ sessionKey: "pt_a" });
+
+    const sent = h.events.flatMap((event) => {
+      const parsed = CanopyEntriesEvent.safeParse(event.event);
+      return parsed.success
+        ? parsed.data.entries.map((entry, i) => [parsed.data.first + i, entry.id])
+        : [];
+    });
+    const inFile = (await readSessionFile(opened.file)).entries.map((e) => [e.ordinal, e.entry.id]);
+    expect(sent).toEqual(inFile);
+    // user, assistant(tool call), tool result, assistant, user, assistant, plus pi's own entries.
+    expect(inFile.length).toBeGreaterThanOrEqual(6);
   });
 
   it("opens a new session in a session folder pi has not created yet", async () => {
