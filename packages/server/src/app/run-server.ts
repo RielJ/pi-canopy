@@ -54,6 +54,7 @@ import { createTreeCloseFeature } from "@/features/tree-close/feature";
 import { createSyncFeature } from "@/features/sync/feature";
 import { createEngineFeature } from "@/features/engine/feature";
 import { createTerminalFeature } from "@/features/terminal/feature";
+import { createPiTreesFeature } from "@/features/pi-trees/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
@@ -366,6 +367,8 @@ export function composeFeatures({
   // run plain pi sessions on it, outside any tree.
   const engine = createEngineFeature();
   const terminal = createTerminalFeature({ engine, projects });
+  // Pi-engine trees: their rows and the per-project engine switch (R4). Nothing routes to them yet.
+  const piTrees = createPiTreesFeature({ engine, threads });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).
@@ -419,6 +422,7 @@ export function composeFeatures({
     next,
     engine,
     terminal,
+    piTrees,
     createSyncFeature({ threads, next, projects, tasks, terminal, shortName: shortNameOf }),
     createFilesFeature({ threads }),
     // FR-I2: each new driver takes a feature task.

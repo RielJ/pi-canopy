@@ -1,0 +1,227 @@
+/**
+ * The `trees` and `nodes` tables (option1-rewrite.md, "Store"). Creating a tree writes the tree and
+ * its root (node 1) in one transaction; `addNodes` numbers a batch of nodes consecutively in one
+ * transaction, so two batches never share or skip a number.
+ */
+import { THREAD_ROLES, type ThreadRole } from "@pi-canopy/shared/threads/thread-role";
+import { type TreeEngine, TreeEngineSchema } from "@pi-canopy/shared/engine/tree-engine";
+import { z } from "zod";
+import type { Store, StoreTx } from "@/features/store/open-store";
+import { newPiNodeId, nextTreeId, type PiNodeId, PiNodeIdSchema } from "./ids";
+
+export const NODE_STATUSES = ["running", "waiting", "idle", "closed", "interrupted"] as const;
+export type NodeStatus = (typeof NODE_STATUSES)[number];
+
+export interface TreeRow {
+  id: number;
+  projectId: string;
+  engine: TreeEngine;
+  title: string;
+  createdAt: number;
+  archived: boolean;
+}
+
+export interface NodeRow {
+  id: PiNodeId;
+  treeId: number;
+  /** 1 for the root, then 2..N in creation order. */
+  nodeNo: number;
+  parentId: PiNodeId | undefined;
+  role: ThreadRole;
+  title: string;
+  cwd: string | undefined;
+  sessionFile: string | undefined;
+  hostId: string | undefined;
+  status: NodeStatus;
+  createdAt: number;
+}
+
+export interface NodeDraft {
+  readonly parentId: PiNodeId;
+  readonly role: ThreadRole;
+  readonly title: string;
+  readonly cwd?: string;
+}
+
+const TreeSql = z.object({
+  id: z.int(),
+  project_id: z.string(),
+  engine: TreeEngineSchema,
+  title: z.string(),
+  created_at: z.int(),
+  archived: z.union([z.literal(0), z.literal(1)]),
+});
+
+const NodeSql = z.object({
+  id: PiNodeIdSchema,
+  tree_id: z.int(),
+  node_no: z.int(),
+  parent_id: PiNodeIdSchema.nullable(),
+  role: z.enum(THREAD_ROLES),
+  title: z.string(),
+  cwd: z.string().nullable(),
+  session_file: z.string().nullable(),
+  host_id: z.string().nullable(),
+  status: z.enum(NODE_STATUSES),
+  created_at: z.int(),
+});
+
+function toTree(raw: unknown): TreeRow {
+  const row = TreeSql.parse(raw);
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    engine: row.engine,
+    title: row.title,
+    createdAt: row.created_at,
+    archived: row.archived === 1,
+  };
+}
+
+function toNode(raw: unknown): NodeRow {
+  const row = NodeSql.parse(raw);
+  return {
+    id: row.id,
+    treeId: row.tree_id,
+    nodeNo: row.node_no,
+    parentId: row.parent_id ?? undefined,
+    role: row.role,
+    title: row.title,
+    cwd: row.cwd ?? undefined,
+    sessionFile: row.session_file ?? undefined,
+    hostId: row.host_id ?? undefined,
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+export class TreeRows {
+  constructor(
+    private readonly store: Store,
+    private readonly options: {
+      /** The largest Durable root id now; new tree ids go above it. */
+      legacyMaxTreeId: () => number;
+      now: () => number;
+    },
+  ) {}
+
+  tree(id: number): TreeRow | undefined {
+    const row = this.store.db.prepare("SELECT * FROM trees WHERE id = ?").get(id);
+    return row === undefined ? undefined : toTree(row);
+  }
+
+  node(id: string): NodeRow | undefined {
+    const row = this.store.db.prepare("SELECT * FROM nodes WHERE id = ?").get(id);
+    return row === undefined ? undefined : toNode(row);
+  }
+
+  /** The tree's nodes by number. */
+  nodes(treeId: number): NodeRow[] {
+    return this.store.db
+      .prepare("SELECT * FROM nodes WHERE tree_id = ? ORDER BY node_no")
+      .all(treeId)
+      .map(toNode);
+  }
+
+  /** A new tree and its root, node 1. */
+  createTree(input: {
+    readonly projectId: string;
+    readonly engine: TreeEngine;
+    readonly title: string;
+    readonly root: { readonly role: ThreadRole; readonly title: string; readonly cwd?: string };
+  }): { tree: TreeRow; root: NodeRow } {
+    const legacyMax = this.options.legacyMaxTreeId();
+    const at = this.options.now();
+    return this.store.transaction((tx) => {
+      const id = nextTreeId(tx.db, legacyMax);
+      tx.db
+        .prepare(
+          "INSERT INTO trees (id, project_id, engine, title, created_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(id, input.projectId, input.engine, input.title, at);
+      tx.changed({ table: "trees", key: String(id), op: "insert" });
+      const root = insertNode(tx, {
+        treeId: id,
+        nodeNo: 1,
+        parentId: undefined,
+        role: input.root.role,
+        title: input.root.title,
+        cwd: input.root.cwd,
+        at,
+      });
+      const tree = this.tree(id);
+      if (tree === undefined) throw new Error(`tree ${id} vanished inside its transaction`);
+      return { tree, root };
+    });
+  }
+
+  /**
+   * Adds `drafts` to the tree, numbered after its last node and in order. All or none: a draft whose
+   * parent is in another tree rolls back the batch.
+   */
+  addNodes(treeId: number, drafts: readonly NodeDraft[]): NodeRow[] {
+    const at = this.options.now();
+    return this.store.transaction((tx) => {
+      const row = tx.db
+        .prepare("SELECT COALESCE(MAX(node_no), 0) AS last FROM nodes WHERE tree_id = ?")
+        .get(treeId);
+      const last = z.object({ last: z.int() }).parse(row).last;
+      if (last === 0) throw new Error(`tree ${treeId} has no root`);
+      return drafts.map((draft, index) =>
+        insertNode(tx, {
+          treeId,
+          nodeNo: last + index + 1,
+          parentId: draft.parentId,
+          role: draft.role,
+          title: draft.title,
+          cwd: draft.cwd,
+          at,
+        }),
+      );
+    });
+  }
+}
+
+function insertNode(
+  tx: StoreTx,
+  input: {
+    treeId: number;
+    nodeNo: number;
+    parentId: PiNodeId | undefined;
+    role: ThreadRole;
+    title: string;
+    cwd: string | undefined;
+    at: number;
+  },
+): NodeRow {
+  const id = newPiNodeId();
+  tx.db
+    .prepare(
+      `INSERT INTO nodes (id, tree_id, node_no, parent_id, role, title, cwd, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      input.treeId,
+      input.nodeNo,
+      input.parentId ?? null,
+      input.role,
+      input.title,
+      input.cwd ?? null,
+      input.at,
+    );
+  tx.changed({ table: "nodes", key: id, op: "insert" });
+  return {
+    id,
+    treeId: input.treeId,
+    nodeNo: input.nodeNo,
+    parentId: input.parentId,
+    role: input.role,
+    title: input.title,
+    cwd: input.cwd,
+    sessionFile: undefined,
+    hostId: undefined,
+    status: "idle",
+    createdAt: input.at,
+  };
+}

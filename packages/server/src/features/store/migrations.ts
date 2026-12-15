@@ -118,6 +118,65 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: "trees_nodes",
+    up(db) {
+      // Pi-engine trees (option1-rewrite.md R4). A tree's id is its number, above every legacy
+      // (Durable) tree's id when it was created; its engine never changes. Nodes are numbered 1..N
+      // in their tree, the root being 1.
+      db.exec(`
+        CREATE TABLE trees (
+          id INTEGER PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          engine TEXT NOT NULL CHECK (engine IN ('durable', 'pi', 'archive')),
+          title TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+        ) STRICT;
+        CREATE INDEX trees_project ON trees (project_id, created_at);
+        CREATE TRIGGER trees_engine_fixed BEFORE UPDATE OF engine ON trees
+          WHEN NEW.engine IS NOT OLD.engine
+          BEGIN SELECT RAISE(ABORT, 'engine_fixed: a tree''s engine is fixed at creation'); END;
+
+        CREATE TABLE nodes (
+          id TEXT PRIMARY KEY,
+          tree_id INTEGER NOT NULL REFERENCES trees (id),
+          node_no INTEGER NOT NULL CHECK (node_no >= 1),
+          parent_id TEXT REFERENCES nodes (id),
+          role TEXT NOT NULL,
+          title TEXT NOT NULL,
+          cwd TEXT,
+          session_file TEXT,
+          host_id TEXT,
+          status TEXT NOT NULL DEFAULT 'idle'
+            CHECK (status IN ('running', 'waiting', 'idle', 'closed', 'interrupted')),
+          created_at INTEGER NOT NULL,
+          UNIQUE (tree_id, node_no),
+          CHECK ((node_no = 1) = (parent_id IS NULL))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX nodes_parent ON nodes (parent_id);
+        CREATE TRIGGER nodes_parent_same_tree BEFORE INSERT ON nodes
+          WHEN NEW.parent_id IS NOT NULL
+            AND NEW.tree_id IS NOT (SELECT tree_id FROM nodes WHERE id = NEW.parent_id)
+          BEGIN SELECT RAISE(ABORT, 'parent_other_tree: a node''s parent is in its tree'); END;
+        CREATE TRIGGER nodes_reparent_same_tree BEFORE UPDATE OF parent_id ON nodes
+          WHEN NEW.parent_id IS NOT NULL
+            AND NEW.tree_id IS NOT (SELECT tree_id FROM nodes WHERE id = NEW.parent_id)
+          BEGIN SELECT RAISE(ABORT, 'parent_other_tree: a node''s parent is in its tree'); END;
+        CREATE TRIGGER nodes_number_fixed BEFORE UPDATE OF tree_id, node_no ON nodes
+          WHEN NEW.tree_id IS NOT OLD.tree_id OR NEW.node_no IS NOT OLD.node_no
+          BEGIN SELECT RAISE(ABORT, 'node_fixed: a node keeps its tree and number'); END;
+
+        -- What new trees in a project run on (Settings). No row: durable.
+        CREATE TABLE project_engines (
+          project_id TEXT PRIMARY KEY,
+          engine TEXT NOT NULL CHECK (engine IN ('durable', 'pi')),
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
