@@ -82,7 +82,7 @@ export type PiRootLauncher = {
   runsOnPi(projectId: string): boolean;
   /** Whether `rootId` is a pi tree. */
   isPiRoot(rootId: string): boolean;
-  /** Writes the tree and queues the brief; returns the tree id, which is the root id. */
+  /** Writes the tree and queues the brief; returns the HEAD's node id, which is the root id. */
   launch(input: {
     readonly projectId: string;
     readonly title: string;

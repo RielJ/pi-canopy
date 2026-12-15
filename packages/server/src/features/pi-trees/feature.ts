@@ -13,6 +13,7 @@ import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
 import { EngineSwitch } from "./engine-switch";
+import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
 import { NodeRuntime } from "./nodes/node-runtime";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
@@ -60,15 +61,10 @@ export function createPiTreesFeature({
     launch: (launch) => launchPiTree({ rows: rows.get(), launch, now }),
     rootLauncher: () => ({
       runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
-      isPiRoot: (rootId) => {
-        const id = Number(rootId);
-        return Number.isSafeInteger(id) && rows.get().tree(id) !== undefined;
-      },
+      // A pi tree is addressed by its HEAD's `pt_` id: its decimal tree id can match a Durable root.
+      isPiRoot: (rootId) => isPiThreadId(rootId) && rows.get().node(rootId) !== undefined,
       launch: (input) =>
-        String(
-          launchPiTree({ rows: rows.get(), launch: { ...input, role: "feature_head" }, now }).tree
-            .id,
-        ),
+        launchPiTree({ rows: rows.get(), launch: { ...input, role: "feature_head" }, now }).head.id,
     }),
     routes({ paths, log }) {
       const store = engine.store();

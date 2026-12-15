@@ -155,10 +155,10 @@ describe("feature launch (FR-I6, FR-I7)", () => {
     const launched: Parameters<PiRootLauncher["launch"]>[0][] = [];
     const piRoots: PiRootLauncher = {
       runsOnPi: (projectId) => projectId === "proj",
-      isPiRoot: (rootId) => rootId === "9001",
+      isPiRoot: (rootId) => rootId === "pt_00000000-0000-0000-0000-000000000001",
       launch: (input) => {
         launched.push(input);
-        return "9001";
+        return "pt_00000000-0000-0000-0000-000000000001";
       },
     };
     const s = await setup(() => piRoots);
@@ -171,9 +171,15 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       { projectId: "proj", title: BRIEF.title, brief: BRIEF.text, cwd: repo.path },
     ]);
     // The HEAD proposes the plan's nodes itself; Launch spawned none and no Durable root.
-    expect(result.plan.launched).toMatchObject({ threadIds: {}, piRootId: "9001" });
+    expect(result.plan.launched).toMatchObject({
+      threadIds: {},
+      piRootId: "pt_00000000-0000-0000-0000-000000000001",
+    });
     expect(featureRoots(s)).toHaveLength(0);
-    expect(doc(s, s.driverId)).toMatchObject({ featureRootId: "9001", waves: 1 });
+    expect(doc(s, s.driverId)).toMatchObject({
+      featureRootId: "pt_00000000-0000-0000-0000-000000000001",
+      waves: 1,
+    });
     expect(repo.git("rev-parse", "canopy/feat-faster-search")).toBe(repo.git("rev-parse", "main"));
 
     // A retry finds the record and launches nothing new.
@@ -184,7 +190,7 @@ describe("feature launch (FR-I6, FR-I7)", () => {
         piRoots: () => piRoots,
         context: ctx,
       }).ensureRoot({ driverId: s.driverId, plan: result.plan, brief: BRIEF }),
-    ).resolves.toEqual({ kind: "ok", rootId: "9001", pi: true });
+    ).resolves.toEqual({ kind: "ok", rootId: "pt_00000000-0000-0000-0000-000000000001", pi: true });
     expect(launched).toHaveLength(1);
   }, 30_000);
 
