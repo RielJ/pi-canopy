@@ -122,8 +122,15 @@ export class ScriptedProvider {
     // Push from a later task so the caller attaches to the stream first (sp6.md).
     queueMicrotask(() => {
       void (async () => {
-        if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
+        if (step.delayMs) await sleep(step.delayMs, options?.signal);
         stream.push({ type: "start", partial: snapshot(message) });
+        // An aborted request ends the way a real provider's does: an `aborted` error.
+        if (options?.signal?.aborted) {
+          message.stopReason = "aborted";
+          stream.push({ type: "error", reason: "aborted", error: message });
+          stream.end(message);
+          return;
+        }
         if (step.kind === "error") {
           message.stopReason = "error";
           message.errorMessage = step.message;
@@ -212,6 +219,19 @@ function lastUserTurn(
     return { lastUserText, answersSinceUser };
   }
   return { lastUserText: "", answersSinceUser };
+}
+
+/** Waits `ms`, or less when `signal` aborts first. */
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 function snapshot(message: AssistantMessage): AssistantMessage {

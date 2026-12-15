@@ -7,6 +7,7 @@ import type {
   AgentSession,
   InlineExtension,
   ModelRuntime,
+  ResourceLoader,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { HOST_ERROR, type ModelRef, type ThinkingLevel } from "@/features/protocol/messages";
@@ -73,9 +74,12 @@ export async function createPiSession(
     extensionFactories: [...factory.extensionFactories],
   });
   await factory.loads.run(() => resourceLoader.reload());
-  const warnings = resourceLoader
-    .getExtensions()
-    .errors.map((error) => `${error.path}: ${error.error}`);
+  const extensions = resourceLoader.getExtensions();
+  const warnings = extensions.errors.map((error) => `${error.path}: ${error.error}`);
+  // pi's CLI registers extension providers before it picks the session's model
+  // (`createAgentSessionServices`), so a settings default on an extension's provider resolves.
+  // Without this, that model is found only at bindExtensions, after the pick, with no auth.
+  warnings.push(...registerPendingProviders(modelRuntime, extensions.runtime));
 
   const { session } = await sdk.createAgentSession({
     cwd,
@@ -105,6 +109,33 @@ export async function createPiSession(
     throw error;
   }
   return { session, sessionManager, denied, warnings };
+}
+
+type ExtensionRuntime = ReturnType<ResourceLoader["getExtensions"]>["runtime"];
+
+/** Registers the providers and models extensions queued while loading; returns the failures. */
+function registerPendingProviders(modelRuntime: ModelRuntime, runtime: ExtensionRuntime): string[] {
+  const failures: string[] = [];
+  const attempt = (extensionPath: string, register: () => void) => {
+    try {
+      register();
+    } catch (error) {
+      failures.push(`${extensionPath}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  for (const { name, config, extensionPath } of runtime.pendingProviderRegistrations) {
+    attempt(extensionPath, () => modelRuntime.registerProvider(name, config));
+  }
+  runtime.pendingProviderRegistrations = [];
+  for (const { provider, extensionPath } of runtime.pendingNativeProviderRegistrations) {
+    attempt(extensionPath, () => modelRuntime.registerNativeProvider(provider));
+  }
+  runtime.pendingNativeProviderRegistrations = [];
+  for (const { definition, extensionPath } of runtime.pendingVirtualModelRegistrations) {
+    attempt(extensionPath, () => modelRuntime.registerVirtualModel(definition));
+  }
+  runtime.pendingVirtualModelRegistrations = [];
+  return failures;
 }
 
 /**

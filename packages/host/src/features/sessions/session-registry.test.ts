@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProtocolError } from "@/features/protocol/connection";
@@ -171,6 +171,24 @@ describe("SessionRegistry", () => {
     expect(await rejectionCode(h.registry.prompt({ sessionKey: "pt_missing", text: "hi" }))).toBe(
       HOST_ERROR.unknownSession,
     );
+  });
+
+  it("opens on a settings default model whose provider an extension registers", async () => {
+    const h = await host();
+    writeFileSync(
+      join(h.agentDir, "settings.json"),
+      JSON.stringify({
+        defaultProvider: SCRIPTED_MODEL_REF.provider,
+        defaultModel: SCRIPTED_MODEL_REF.modelId,
+      }),
+    );
+    const { model: _model, ...noModel } = openParams(h, "pt_default");
+
+    await h.registry.open(noModel);
+    await h.registry.prompt({ sessionKey: "pt_default", text: "hi" });
+
+    await h.waitForEvent(isAgentEnd("pt_default"));
+    expect(h.provider.requests).toHaveLength(1);
   });
 
   it("refuses a model nobody registered", async () => {

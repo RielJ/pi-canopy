@@ -21,6 +21,8 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     { kind: "text", text: "The probe said PROBE OUTPUT." },
   ],
   "fail now": [{ kind: "error", message: "scripted failure" }],
+  /** Answers after a minute, or ends `aborted` as soon as the run is aborted. */
+  "wait a minute": [{ kind: "text", text: "Done waiting.", delayMs: 60_000 }],
 };
 
 const provider = new ScriptedProvider();
