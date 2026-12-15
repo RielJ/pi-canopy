@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ThreadModeSchema } from "../threads/thread-fields";
+import { EngineStatusSchema, SetDenyListRequestSchema } from "../engine/engine-status";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
@@ -2067,6 +2068,24 @@ export const apiRoutes = {
     params: CardParamsSchema,
     body: AnswerCardRequestSchema,
     response: AnswerCardResponseSchema,
+  },
+  /** Settings: the pi release the hosts load, the running hosts, and the deny-lists. */
+  engineStatus: {
+    milestone: "later",
+    method: "GET",
+    path: "/engine/status",
+    response: EngineStatusSchema,
+  },
+  /**
+   * Replaces one host class's deny-list. Sessions opened afterwards use it; running sessions keep
+   * their extensions. Returns the new status.
+   */
+  setDenyList: {
+    milestone: "later",
+    method: "PUT",
+    path: "/engine/deny-list",
+    body: SetDenyListRequestSchema,
+    response: EngineStatusSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

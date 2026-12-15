@@ -77,6 +77,8 @@ export const EngineStatusSchema = z.object({
   cacheFix: CacheFixSchema,
   hosts: z.array(HostViewSchema),
   denyLists: DenyListsSchema,
+  /** canopy's own lists, for "Restore defaults". */
+  defaultDenyLists: DenyListsSchema,
 });
 export type EngineStatus = z.infer<typeof EngineStatusSchema>;
 

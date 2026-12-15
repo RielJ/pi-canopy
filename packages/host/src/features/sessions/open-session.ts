@@ -14,7 +14,8 @@ import type {
 import { HOST_ERROR, type ModelRef, type ThinkingLevel } from "@/features/protocol/messages";
 import { ProtocolError } from "@/features/protocol/connection";
 import type { Sdk } from "@/features/sdk/load-sdk";
-import { type DeniedExtension, type DenyEntry, loadSessionSettings } from "./deny-list-loader";
+import type { DenyEntry } from "@/features/protocol/deny-defaults";
+import { type DeniedExtension, loadSessionSettings } from "./deny-list-loader";
 
 export interface SessionFactoryOptions {
   sdk: Sdk;

@@ -54,6 +54,7 @@ export const PROTOCOL_SAMPLES = {
         warnings: [],
       },
     },
+    "host.stats": { params: {}, result: { rssBytes: 180_000_000 } },
     "session.prompt": {
       params: {
         sessionKey: key,

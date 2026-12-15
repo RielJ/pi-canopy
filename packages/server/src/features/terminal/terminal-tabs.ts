@@ -27,6 +27,7 @@ import {
   type TerminalTab,
   TERMINAL_CARDS_DOC as CARDS_DOC,
 } from "@pi-canopy/shared/terminal/terminal-api";
+import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
 import { z } from "zod";
 import type { Logger } from "pino";
 import type { CardRow } from "@/features/engine/cards/card-rows";
@@ -74,6 +75,8 @@ export interface TerminalTabsOptions {
   router: SessionRouter;
   cards: Cards;
   hosts: () => Promise<HostManager>;
+  /** Settings' deny-list for interactive hosts; omit for the host's defaults. */
+  denyList?: () => DenyEntry[];
   /** The project's checkout, or undefined for an unknown or removed project. */
   projectCwd: (projectId: string) => string | undefined;
   log: Pick<Logger, "info" | "warn">;
@@ -452,6 +455,7 @@ export class TerminalTabs {
             cwd: row.cwd,
             ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
             ...(forkFrom === undefined ? {} : { forkFrom }),
+            ...(this.options.denyList === undefined ? {} : { deny: this.options.denyList() }),
             // A file from History may be a terminal pi's; a tab's own file is checked by lock only.
             checkTerminalPi: row.resumed,
             // The tab's picks win over the file's last model change and pi's defaults.

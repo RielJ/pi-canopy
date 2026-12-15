@@ -285,6 +285,27 @@ describe("SessionRegistry", () => {
     await h.waitForEvent(isAgentEnd("pt_term"));
     expect(h.provider.requests[1]?.toolNames).toContain("denied_tool");
   });
+
+  it("uses the open's deny list over the role's default", async () => {
+    const h = await host({
+      denyLists: { node: [{ name: "denied-ext", reason: "default" }], terminal: [] },
+    });
+    writeFolderExtension(h.agentDir, "denied-ext", "denied_tool");
+    writeFolderExtension(h.agentDir, "kept-ext", "kept_tool");
+
+    const opened = await h.registry.open({
+      ...openParams(h, "pt_node"),
+      role: "node",
+      deny: [{ name: "kept-ext", reason: "from Settings" }],
+    });
+    await h.registry.prompt({ sessionKey: "pt_node", text: "hi" });
+    await h.waitForEvent(isAgentEnd("pt_node"));
+
+    expect(opened.warnings).toEqual(["denied kept-ext: from Settings"]);
+    const tools = h.provider.requests[0]?.toolNames ?? [];
+    expect(tools).toContain("denied_tool");
+    expect(tools).not.toContain("kept_tool");
+  });
 });
 
 async function rejection(promise: Promise<unknown>): Promise<ProtocolError> {

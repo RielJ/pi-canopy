@@ -107,6 +107,7 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
       }
       return registry.open(params);
     });
+    conn.onRequest("host.stats", () => ({ rssBytes: process.memoryUsage.rss() }));
     conn.onRequest("session.prompt", (params) => registry.prompt(params));
     conn.onRequest("session.steer", (params) => registry.steer(params));
     conn.onRequest("session.followUp", (params) => registry.followUp(params));

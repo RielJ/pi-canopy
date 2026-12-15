@@ -6,6 +6,7 @@
  * relative imports only: `@/` would resolve against the server (oxlint enforces this).
  */
 import { z } from "zod";
+import { DenyEntrySchema } from "./deny-defaults";
 
 // ── Shared pieces ──────────────────────────────────────────────────────────
 
@@ -175,6 +176,8 @@ export const ServerToHost = {
       /** Active tool names; omit for pi's defaults plus every extension tool. */
       activeTools: z.array(z.string().min(1)).optional(),
       canopyTools: z.array(ToolDescriptor).default([]),
+      /** Extensions to leave out (Settings' deny-list); omit for the role's default list. */
+      deny: z.array(DenyEntrySchema).optional(),
     }),
     z.object({
       file: z.string().min(1),
@@ -186,6 +189,8 @@ export const ServerToHost = {
       warnings: z.array(z.string()),
     }),
   ),
+  /** For Settings: the host's resident memory. */
+  "host.stats": request(z.object({}), z.object({ rssBytes: z.int().nonnegative() })),
   "session.prompt": request(MessageRequest, Ok),
   "session.steer": request(MessageRequest, Ok),
   "session.followUp": request(MessageRequest, Ok),

@@ -24,6 +24,10 @@ const status = {
       { extension: "pi-lens", reason: "answers from another session's cwd", origin: "user" },
     ],
   },
+  defaultDenyLists: {
+    interactive: [],
+    tree: [{ extension: "idle", reason: "SIGTERMs the whole host", origin: "default" }],
+  },
 };
 
 describe("EngineStatusSchema", () => {

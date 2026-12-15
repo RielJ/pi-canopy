@@ -46,7 +46,12 @@ export interface HostManagerOptions {
 }
 
 /** Where new hosts load pi from: a snapshot folder, or the SDK the host package ships. */
-type Target = { release: string; releaseDir: string | undefined; label: string };
+type Target = {
+  choice: ReleaseChoice;
+  release: string;
+  releaseDir: string | undefined;
+  label: string;
+};
 
 export class HostManager {
   private readonly hosts = new Map<string, HostClient>();
@@ -149,6 +154,11 @@ export class HostManager {
     return [...this.hosts.values()];
   }
 
+  /** The release new hosts load: the last one `checkRelease` picked. */
+  release(): ReleaseChoice {
+    return this.target?.choice ?? this.choose();
+  }
+
   /** Server shutdown: close the sockets and leave the hosts running for the next server. */
   detach(): void {
     this.watcher?.close();
@@ -174,14 +184,19 @@ export class HostManager {
 
   private async targetFor(choice: ReleaseChoice): Promise<Target> {
     if (choice.source === "bundled") {
-      return { release: "bundled", releaseDir: undefined, label: `bundled ${choice.version}` };
+      return {
+        choice,
+        release: "bundled",
+        releaseDir: undefined,
+        label: `bundled ${choice.version}`,
+      };
     }
     const snapshot = await snapshotRelease({
       dataDir: this.options.dataDir,
       releaseDir: choice.releaseDir,
       version: choice.version,
     });
-    return { release: snapshot, releaseDir: snapshot, label: choice.version };
+    return { choice, release: snapshot, releaseDir: snapshot, label: choice.version };
   }
 
   private async spawn(hostClass: HostClass, target: Target): Promise<HostClient> {
@@ -205,6 +220,12 @@ export class HostManager {
         "host did not load the pi snapshot; new hosts use the bundled SDK",
       );
       this.target = {
+        choice: {
+          source: "bundled",
+          version: client.hello.pi.version,
+          reason: "release-missing",
+          note: client.hello.pi.note ?? `The host could not load pi ${target.label}.`,
+        },
         release: "bundled",
         releaseDir: undefined,
         label: `bundled ${client.hello.pi.version}`,
@@ -252,8 +273,9 @@ export class HostManager {
     const alive = isHostAlive(client.record);
     if (!alive) removeHostFiles(this.options.dataDir, hostId);
     this.prune();
-    // A draining host exits by itself once its last session closes: expected.
-    if (!alive && client.draining && client.sessionCount === 0) {
+    // A draining host exits by itself once its last session closes: expected. Its socket can close
+    // before the process is gone, so it may still look alive here; a later `start` clears its files.
+    if (client.draining && client.sessionCount === 0) {
       this.options.log.info({ hostId }, "drained host exited");
       return;
     }

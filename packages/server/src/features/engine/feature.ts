@@ -11,6 +11,8 @@ import { Cards } from "@/features/engine/cards/cards";
 import { registerCardRoutes } from "@/features/engine/cards/cards-routes";
 import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
+import { DenyListStore } from "@/features/engine/status/deny-list";
+import { registerEngineStatusRoutes } from "@/features/engine/status/engine-status-routes";
 import { openStore, type Store } from "@/features/store/open-store";
 import type { ServerFeature } from "@/app/feature";
 import { late } from "@/lib/late";
@@ -21,6 +23,8 @@ export type EngineFeature = ServerFeature & {
   router(): SessionRouter;
   /** Dialogs, approvals and asks waiting on the user. */
   cards(): Cards;
+  /** The extension deny-lists Settings edits; `session.open` sends them to hosts. */
+  denyLists(): DenyListStore;
   /** The started host manager; the first call reattaches to running hosts and picks the release. */
   hosts(): Promise<HostManager>;
 };
@@ -33,27 +37,30 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
   const store = late<Store>("canopy store");
   const router = late<SessionRouter>("session router");
   const cards = late<Cards>("cards");
+  const denyLists = late<DenyListStore>("deny lists");
   const manager = late<HostManager>("host manager");
   let started: Promise<HostManager> | undefined;
+  const hosts = () => {
+    started ??= (async () => {
+      const hostManager = manager.get();
+      await hostManager.start();
+      hostManager.watchRelease();
+      return hostManager;
+    })();
+    // A failed start (an unreadable install) is retried by the next caller.
+    started.catch(() => {
+      started = undefined;
+    });
+    return started;
+  };
 
   return {
     name: "engine",
     store: store.get,
     router: router.get,
     cards: cards.get,
-    hosts() {
-      started ??= (async () => {
-        const hosts = manager.get();
-        await hosts.start();
-        hosts.watchRelease();
-        return hosts;
-      })();
-      // A failed start (an unreadable install) is retried by the next caller.
-      started.catch(() => {
-        started = undefined;
-      });
-      return started;
-    },
+    denyLists: denyLists.get,
+    hosts,
     async routes({ api, paths, log }) {
       store.set(
         await openStore({
@@ -65,6 +72,8 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       router.set(sessions);
       cards.set(new Cards({ store: store.get(), log }));
       registerCardRoutes({ api, cards: cards.get });
+      denyLists.set(new DenyListStore({ store: store.get() }));
+      registerEngineStatusRoutes({ api, hosts, denyLists: denyLists.get });
       manager.set(
         new HostManager({
           ...options,

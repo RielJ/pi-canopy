@@ -19,7 +19,7 @@ export function createTerminalFeature({
   engine,
   projects,
 }: {
-  engine: Pick<EngineFeature, "name" | "store" | "router" | "cards" | "hosts">;
+  engine: Pick<EngineFeature, "name" | "store" | "router" | "cards" | "hosts" | "denyLists">;
   projects: Pick<ProjectsFeature, "name" | "service">;
 }): TerminalFeature {
   const tabs = late<TerminalTabs>("terminal tabs");
@@ -34,6 +34,7 @@ export function createTerminalFeature({
           router: engine.router(),
           cards: engine.cards(),
           hosts: () => engine.hosts(),
+          denyList: () => engine.denyLists().forHost("interactive"),
           projectCwd: (projectId) => {
             const project = projects.service().get(projectId);
             return project === undefined || project.removedAt !== undefined

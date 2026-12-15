@@ -8,7 +8,7 @@ import { join } from "node:path";
 import * as sdk from "@earendil-works/pi-coding-agent";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { SessionEvent } from "@/features/protocol/messages";
-import type { DenyEntry } from "@/features/sessions/deny-list-loader";
+import type { DenyEntry } from "@/features/protocol/deny-defaults";
 import type { SendDialog } from "@/features/sessions/host-dialogs";
 import type { TerminalPi } from "@/features/sessions/terminal-pis";
 import {

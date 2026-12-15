@@ -102,6 +102,22 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec("ALTER TABLE terminal_tabs ADD COLUMN resumed INTEGER NOT NULL DEFAULT 0");
     },
   },
+  {
+    version: 5,
+    name: "deny_lists",
+    up(db) {
+      // One row per host class the user edited in Settings; a class with no row uses canopy's
+      // defaults, so new defaults reach users who never edited the list.
+      db.exec(`
+        CREATE TABLE deny_lists (
+          host_class TEXT PRIMARY KEY CHECK (host_class IN ('interactive', 'tree')),
+          -- JSON array of { extension, reason, origin }.
+          entries TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

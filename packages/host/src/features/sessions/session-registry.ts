@@ -22,7 +22,11 @@ import {
 } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
 import { EntryTail } from "./entry-tail";
-import { type DenyEntry, NODE_DENY_LIST, TERMINAL_DENY_LIST } from "./deny-list-loader";
+import {
+  type DenyEntry,
+  NODE_DENY_LIST,
+  TERMINAL_DENY_LIST,
+} from "@/features/protocol/deny-defaults";
 import { EventStream, type Replay } from "./event-stream";
 import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
 import { createUiContext } from "./ui-context";
@@ -183,7 +187,7 @@ export class SessionRegistry {
         {
           cwd,
           sessionManager,
-          deny: this.denyList(params.role),
+          deny: params.deny ?? this.denyList(params.role),
           ...(params.model ? { model: params.model } : {}),
           ...(params.thinking ? { thinking: params.thinking } : {}),
           ...(params.activeTools ? { activeTools: params.activeTools } : {}),
