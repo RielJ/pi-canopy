@@ -5,7 +5,7 @@ import { CONTRACT_NODE, describeTreeStore } from "./testing/tree-store-contract"
 describeTreeStore("memoryTreeStore", async () => {
   const store = memoryTreeStore();
   store.addNode(CONTRACT_NODE);
-  return { store, sent: async () => store.outbox };
+  return { store, node: CONTRACT_NODE, sent: async () => store.outbox };
 });
 
 describe("memoryNodeEngine", () => {

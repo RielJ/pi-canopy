@@ -177,6 +177,44 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: "outbox_tool_results",
+    up(db) {
+      // `outbox`: every message to a node's session, written in the transaction that caused it and
+      // sent after the commit. `request_id` makes a resend a no-op on the host.
+      // `tool_results`: canopy tool calls, written in the same transaction as the tool's effects,
+      // so a replayed call returns the stored result instead of running again. `started` marks an
+      // unsafe call in flight: a replay of it after a crash returns an error.
+      db.exec(`
+        CREATE TABLE outbox (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          node_id TEXT NOT NULL,
+          request_id TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL
+            CHECK (kind IN ('prompt', 'steer', 'followUp', 'open', 'fork', 'close')),
+          payload TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'sent', 'failed')),
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX outbox_pending ON outbox (state, id);
+
+        CREATE TABLE tool_results (
+          node_id TEXT NOT NULL,
+          tool_call_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('started', 'done')),
+          result_json TEXT,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (node_id, tool_call_id),
+          CHECK ((state = 'done') = (result_json IS NOT NULL))
+        ) STRICT, WITHOUT ROWID;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

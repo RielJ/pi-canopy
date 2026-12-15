@@ -1,6 +1,6 @@
 /**
  * The behaviour every {@link TreeStore} must have, as a vitest suite. Each implementation's test
- * calls `describeTreeStore` with a factory that returns a fresh store holding the given node and a
+ * calls `describeTreeStore` with a factory that returns a fresh store, the one node it holds, and a
  * way to read back what `send` committed.
  */
 import { describe, expect, it } from "vitest";
@@ -24,18 +24,27 @@ export function describeTreeStore(
   name: string,
   make: () => Promise<{
     readonly store: TreeStore;
+    readonly node: NodeRecord;
     readonly sent: () => Promise<readonly NodeDelivery[]>;
     readonly close?: () => Promise<void>;
   }>,
 ): void {
-  const delivery: NodeDelivery = { nodeId: "n1", requestId: "r1", kind: "prompt", text: "hi" };
-
   async function withStore(
-    body: (store: TreeStore, sent: () => Promise<readonly NodeDelivery[]>) => Promise<void>,
+    body: (
+      store: TreeStore,
+      sent: () => Promise<readonly NodeDelivery[]>,
+      delivery: NodeDelivery,
+      node: NodeRecord,
+    ) => Promise<void>,
   ): Promise<void> {
     const made = await make();
     try {
-      await body(made.store, made.sent);
+      await body(
+        made.store,
+        made.sent,
+        { nodeId: made.node.id, requestId: "r1", kind: "prompt", text: "hi" },
+        made.node,
+      );
     } finally {
       await made.close?.();
     }
@@ -43,13 +52,13 @@ export function describeTreeStore(
 
   describe(`${name} (TreeStore contract)`, () => {
     it("reads the node it holds and nothing for an unknown id", () =>
-      withStore(async (store) => {
-        expect(await store.node(CONTRACT_NODE.id)).toEqual(CONTRACT_NODE);
+      withStore(async (store, _sent, _delivery, node) => {
+        expect(await store.node(node.id)).toEqual(node);
         expect(await store.node("missing")).toBeUndefined();
       }));
 
     it("commits puts and sends together, and reads its own writes inside", () =>
-      withStore(async (store, sent) => {
+      withStore(async (store, sent, delivery) => {
         const inside = await store.transact(async (tx) => {
           await tx.put(Note, key, { text: "one" });
           await tx.send(delivery);
@@ -61,7 +70,7 @@ export function describeTreeStore(
       }));
 
     it("keeps nothing from a transaction that throws", () =>
-      withStore(async (store, sent) => {
+      withStore(async (store, sent, delivery) => {
         await expect(
           store.transact(async (tx) => {
             await tx.put(Note, key, { text: "lost" });
