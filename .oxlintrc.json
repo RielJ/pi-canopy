@@ -27,12 +27,21 @@
           {
             "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
             "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+          },
+          {
+            "regex": "^@pi-canopy/server(/|$)",
+            "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
           }
         ]
       }
     ],
     "import/no-cycle": "error",
-    "oxc/no-barrel-file": ["error", { "threshold": 0 }]
+    "oxc/no-barrel-file": [
+      "error",
+      {
+        "threshold": 0
+      }
+    ]
   },
   "overrides": [
     {
@@ -61,6 +70,10 @@
               {
                 "regex": "^\\.\\./",
                 "message": "Parent-relative import. Use the \"@/\" alias (siblings in the same folder may stay \"./\")."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -89,6 +102,10 @@
               {
                 "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
                 "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -117,6 +134,10 @@
               {
                 "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
                 "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -145,6 +166,10 @@
               {
                 "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
                 "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -177,6 +202,10 @@
               {
                 "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
                 "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -205,6 +234,10 @@
               {
                 "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
                 "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -234,6 +267,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -271,6 +308,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -304,6 +345,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -337,6 +382,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -370,6 +419,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }
@@ -407,6 +460,10 @@
                 "regex": "^@earendil-works/pi-durable/",
                 "allowTypeImports": true,
                 "message": "The web bundle must not pull Node code: import pi-durable runtime values from the package root only (subpaths such as \"env\", \"images/node\" and \"storage/*\" hold Node code). Type-only imports of a subpath are fine."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
               }
             ]
           }

@@ -30,8 +30,8 @@ const OFFLINE_GUARD = fileURLToPath(new URL("./scripts/vitest-offline-guard.ts",
 const WORKERS = { maxWorkers: "50%" } as const;
 const NODE_ONLY = { ...WORKERS, pool: "threads", isolate: false } as const;
 
-/** The server and shared packages: their own config, plus the bench exclusion. */
-function packageProject(name: "shared" | "server"): TestProjectInlineConfiguration {
+/** The server, shared and host packages: their own config, plus the bench exclusion. */
+function packageProject(name: "shared" | "server" | "host"): TestProjectInlineConfiguration {
   return {
     extends: `./packages/${name}/vitest.config.ts`,
     root: `./packages/${name}`,
@@ -57,6 +57,7 @@ export default defineConfig({
     projects: [
       packageProject("shared"),
       packageProject("server"),
+      packageProject("host"),
       webProject({
         name: "web-unit",
         include: ["src/**/*.test.ts"],
