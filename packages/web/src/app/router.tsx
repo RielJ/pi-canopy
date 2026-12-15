@@ -208,6 +208,22 @@ const threadRoute = createRoute({
   component: lazyRouteComponent(() => import("./thread-route"), "ThreadRoute"),
 });
 
+/**
+ * The project's Terminal: plain pi sessions outside every tree (option1-rewrite.md, "Terminal
+ * tab"). Without a tab id the page opens the most recent tab.
+ */
+const terminalRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/terminal",
+  component: lazyRouteComponent(() => import("./terminal-route"), "TerminalRoute"),
+});
+
+const terminalTabRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: "/terminal/$tabId",
+  component: lazyRouteComponent(() => import("./terminal-route"), "TerminalTabRoute"),
+});
+
 interface SettingsSearch {
   tab?: "global";
   /** `config` focuses the raw JSON editor (FR-U1 "Project config"). */
@@ -242,6 +258,8 @@ const routeTree = rootRoute.addChildren([
       improveRoute,
       improveChatRoute,
       threadRoute,
+      terminalRoute,
+      terminalTabRoute,
       settingsRoute,
     ]),
   ]),

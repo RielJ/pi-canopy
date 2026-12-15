@@ -19,9 +19,10 @@ import {
 } from "@/lib/icons/canopy-icons";
 import { cn } from "@/lib/utils";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { SquareTerminalIcon } from "lucide-react";
 import { useId, type ComponentType, type ReactNode } from "react";
 
-type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "settings";
+type Section = "next" | "graph" | "tracker" | "improve" | "chats" | "terminal" | "settings";
 
 const SECTION_TITLE = {
   next: "Your turn",
@@ -29,6 +30,7 @@ const SECTION_TITLE = {
   tracker: "Seeds",
   improve: "Grow",
   chats: "Threads",
+  terminal: "Terminal",
   settings: "Settings",
 } as const satisfies Record<Section, string>;
 
@@ -43,6 +45,7 @@ export function sectionOf(fullPath: string): Section {
   if (pathname.startsWith("/next")) return "next";
   if (pathname.startsWith("/tracker")) return "tracker";
   if (pathname.startsWith("/improve")) return "improve";
+  if (pathname.startsWith("/terminal")) return "terminal";
   return pathname.startsWith("/chats") || /^\/r\/[^/]+\/t\//.test(pathname) ? "chats" : "graph";
 }
 
@@ -85,7 +88,8 @@ function NavItem({
     | "/p/$projectId/chats"
     | "/p/$projectId/next"
     | "/p/$projectId/tracker"
-    | "/p/$projectId/improve";
+    | "/p/$projectId/improve"
+    | "/p/$projectId/terminal";
   projectId: string;
   label: string;
   icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
@@ -233,6 +237,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   active={section === "improve"}
                   badge={improveCount}
                   badgeLabel={`${improveCount} active`}
+                />
+                <NavItem
+                  projectId={projectId}
+                  to="/p/$projectId/terminal"
+                  label="Terminal"
+                  icon={SquareTerminalIcon}
+                  active={section === "terminal"}
                 />
               </nav>
             )}

@@ -95,6 +95,13 @@ import {
   type PairLinkMockOptions,
   type PairLinkMockState,
 } from "./pair-link-mock";
+import {
+  seedTerminalViews,
+  terminalHandlers,
+  terminalMockState,
+  type TerminalMockOptions,
+  type TerminalMockState,
+} from "./terminal-mock";
 
 /** Same shape the auth feature reads from better-auth `get-session` and `one-time-token/verify`. */
 export interface MockSession {
@@ -102,7 +109,8 @@ export interface MockSession {
   user: { id: string; name: string; email: string };
 }
 
-export interface MockApiOptions extends ImproveMockOptions, ProjectsMockOptions {
+export interface MockApiOptions
+  extends ImproveMockOptions, ProjectsMockOptions, TerminalMockOptions {
   /** The owner's sessions for `GET /api/auth/list-sessions`. Default: this Mac and an iPhone. */
   deviceSessions?: MockDeviceSession[];
   /**
@@ -243,6 +251,7 @@ export interface MockApi {
     ProjectsMockState &
     LineageMockState &
     TasksMockState &
+    TerminalMockState &
     DeviceSessionsMockState & {
       signedIn: boolean;
       tailscaleSignIn: NonNullable<MockApiOptions["tailscaleSignIn"]>;
@@ -385,7 +394,9 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...projectsMockState(options),
     ...deviceSessionsMockState(options.deviceSessions),
     ...tasksMockState(options),
+    ...terminalMockState(options),
   };
+  seedTerminalViews(state, state.threadViews);
   if (options.managedInstalls === true) addManagedFixtures(state.settings);
   const rootProjects = options.rootProjects ?? MOCK_ROOT_PROJECTS;
   const projectOfRoot = (rootId: string) => rootProjects[rootId] ?? MOCK_PROJECT_ID;
@@ -1059,6 +1070,22 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...settingsHandlers(state.settings),
     ...deviceSessionsHandlers({ state, signedIn: () => state.signedIn, wait }),
     ...pairLinkHandlers({ state: state.pairLink, wait }),
+    ...terminalHandlers({
+      state,
+      views: state.threadViews,
+      wait,
+      reply: (threadId, message) => {
+        if (options.fakeReplies === undefined) return;
+        void streamFakeReply({
+          views: state.threadViews,
+          threadId,
+          message,
+          stepMs: options.fakeReplies.stepMs,
+          broadcast: (frame) =>
+            state.sockets.filter((s) => s.subscribed.has(threadId)).forEach((s) => s.send(frame)),
+        });
+      },
+    }),
     // The update swaps the release `/api/status` reports, as the restarted server would.
     ...updateHandlers({
       state: state.update,
