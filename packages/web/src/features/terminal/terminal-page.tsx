@@ -11,14 +11,29 @@ import { PAGE_FRAME } from "@/features/chat/page-frame";
 import { Transcript } from "@/features/chat/transcript/transcript";
 import { useThreadSync } from "@/features/sync/sync-provider";
 import { HeaderSlot } from "@/lib/header-slot";
+import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import { terminalThreadId, type TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
+import {
+  TERMINAL_CARDS_DOC,
+  terminalThreadId,
+  type TerminalTab,
+} from "@pi-canopy/shared/terminal/terminal-api";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useCloseTerminalTab, useCreateTerminalTab, useTerminalTabs } from "./queries";
+import { type ReactNode, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { useStore } from "zustand";
+import {
+  useCloseTerminalTab,
+  useCompactTerminal,
+  useCreateTerminalTab,
+  useTerminalTabs,
+} from "./queries";
+import { useTerminalSlashCommands } from "./slash-commands";
+import { CardStepper, cardsOf, DeferredHint, stepperCards } from "./terminal-cards";
+import { TerminalHeader } from "./terminal-header";
+import { TerminalModelPicker } from "./terminal-model-picker";
 import { useTerminalChatSource } from "./terminal-source";
-import { TerminalTabStrip } from "./terminal-tabs";
 
 /**
  * The project's Terminal (option1-rewrite.md, "Terminal tab"): plain pi sessions in the project's
@@ -83,13 +98,13 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
   } else if (tab === undefined) {
     body = <Notice title="This tab is closed">Its session is still in History.</Notice>;
   } else {
-    body = <TerminalChat key={tab.id} projectId={projectId} tab={tab} />;
+    body = <TerminalChat key={tab.id} projectId={projectId} tab={tab} onNew={openNew} />;
   }
 
   return (
     <>
       <HeaderSlot>
-        <TerminalTabStrip
+        <TerminalHeader
           projectId={projectId}
           tabs={list}
           activeId={tabId}
@@ -123,18 +138,74 @@ function Notice({
   );
 }
 
-/** One tab's chat: its transcript on `terminal:<tabId>` and a composer that sends to pi. */
-function TerminalChat({ projectId, tab }: { projectId: string; tab: TerminalTab }) {
+/**
+ * One tab's chat: its transcript on `terminal:<tabId>` and a composer that sends to pi, with the
+ * model picker and pi's `/` commands. While the agent waits on cards, the card stepper takes the
+ * composer's place.
+ */
+function TerminalChat({
+  projectId,
+  tab,
+  onNew,
+}: {
+  projectId: string;
+  tab: TerminalTab;
+  onNew: () => void;
+}) {
   const sync = useThreadSync(terminalThreadId(tab.id));
   const source = useTerminalChatSource({ projectId, tabId: tab.id });
+  const [modelOpen, setModelOpen] = useState(false);
+  const compact = useCompactTerminal(tab.id);
+  const commands = useTerminalSlashCommands(tab.id, {
+    model: () => setModelOpen(true),
+    new: onNew,
+    compact: () =>
+      compact.mutate(undefined, {
+        onSuccess: () => toast.success("Context compacted"),
+        onError: (error) => toast.error(`Couldn't compact: ${errorMessage(error)}`),
+      }),
+  });
+
+  const cardsDoc = useStore(sync.store, (state) => state.docs[TERMINAL_CARDS_DOC]);
+  const cards = useMemo(() => cardsOf(cardsDoc), [cardsDoc]);
+  const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
+  const pending = stepperCards(cards, skipped);
+  const deferred = cards.length - pending.length;
+
   return (
     <section aria-label="Terminal" className={cn(PAGE_FRAME, "flex flex-1 flex-col")}>
       <ChatDropzone
         source={source}
         store={sync.store}
         projectId={projectId}
-        placeholder="Message pi"
-        slots={{ mode: <CwdChip cwd={tab.cwd} /> }}
+        commands={commands}
+        placeholder="Message pi, / for commands"
+        slots={{
+          mode: <CwdChip cwd={tab.cwd} />,
+          leading: (
+            <TerminalModelPicker
+              projectId={projectId}
+              tab={tab}
+              open={modelOpen}
+              onOpenChange={setModelOpen}
+            />
+          ),
+        }}
+        above={
+          deferred > 0 && pending.length === 0 ? (
+            <DeferredHint count={deferred} onReview={() => setSkipped(new Set())} />
+          ) : undefined
+        }
+        instead={
+          pending.length === 0 ? undefined : (
+            <CardStepper
+              cards={pending}
+              total={cards.length}
+              onSkip={(card) => setSkipped((set) => new Set(set).add(card.id))}
+              onWrite={() => setSkipped(new Set(cards.map((card) => card.id)))}
+            />
+          )
+        }
       >
         <Transcript sync={sync} />
       </ChatDropzone>

@@ -275,10 +275,12 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
         options: ["red", "blue"],
       });
       await waitFor("waiting", () => tabs.get(tab.id)?.status === "waiting");
+      expect(tabs.view(tab.id)?.docs["canopy.cards"].cards.map((c) => c.id)).toEqual([card?.id]);
 
       const res = await answer(card?.id ?? 0, "blue");
 
       expect(res.deliveredLive).toBe(true);
+      expect(tabs.view(tab.id)?.docs["canopy.cards"].cards).toEqual([]);
       await waitFor("the reply", () =>
         transcript(tabs.view(tab.id)).includes("pi.assistant: Thanks."),
       );
@@ -322,6 +324,15 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
 
       expect(cards.get(card?.id ?? 0)?.status.state).toBe("withdrawn");
       await expect(answer(card?.id ?? 0, "red")).rejects.toMatchObject({ status: 409 });
+    });
+  });
+
+  it("passes pi's compaction refusal on as a conflict", async () => {
+    const tab = await create();
+
+    await expect(tabs.compact(tab.id, newId())).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/Nothing to compact/),
     });
   });
 

@@ -82,6 +82,8 @@ function buildPath(route: ApiRoute, params: unknown): string {
   const values = toRecord(parsed.data);
   return route.path.replace(/:(\w+)/g, (_match, key: string) => {
     const value = values[key];
+    // A numeric id (`:cardId`) parses to a number; it goes in the path as its decimal form.
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
     if (typeof value !== "string") throw invalidRequest(route.path, `missing :${key}`);
     return encodeURIComponent(value);
   });

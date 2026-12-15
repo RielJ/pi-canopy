@@ -1,8 +1,13 @@
 import { apiRequest } from "@/lib/api/client";
+import type { AnswerCardRequest, CardId } from "@pi-canopy/shared/engine/cards";
+import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
 import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const terminalTabsKey = (projectId: string) => ["terminalTabs", projectId] as const;
+
+/** pi's command and model lists change only when extensions or logins do. */
+const LIST_STALE_MS = 5 * 60_000;
 
 /** The project's open Terminal tabs, oldest first. */
 export function useTerminalTabs(projectId: string) {
@@ -27,6 +32,76 @@ export function useCreateTerminalTab(projectId: string) {
         tab,
       ]);
     },
+  });
+}
+
+/** The `/` list for a tab: pi's commands, then the TUI built-ins. Loads on `enabled`. */
+export function useTerminalCommands(tabId: string, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["terminalCommands", tabId],
+    queryFn: ({ signal }) =>
+      apiRequest("terminalCommands", { params: { tabId }, signal }).then(
+        (response) => response.commands,
+      ),
+    enabled,
+    staleTime: LIST_STALE_MS,
+  });
+}
+
+/** The models a tab can switch to, with their thinking levels. Loads on `enabled`. */
+export function useTerminalModels(tabId: string, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: ["terminalModels", tabId],
+    queryFn: ({ signal }) =>
+      apiRequest("terminalModels", { params: { tabId }, signal }).then(
+        (response) => response.models,
+      ),
+    enabled,
+    staleTime: LIST_STALE_MS,
+  });
+}
+
+function useStoreTab(projectId: string) {
+  const queryClient = useQueryClient();
+  return (tab: TerminalTab) =>
+    queryClient.setQueryData<TerminalTab[]>(terminalTabsKey(projectId), (tabs) =>
+      tabs?.map((existing) => (existing.id === tab.id ? tab : existing)),
+    );
+}
+
+/** Switches a tab's model; the tab comes back with the thinking level clamped to it. */
+export function useSetTerminalModel(projectId: string, tabId: string) {
+  const storeTab = useStoreTab(projectId);
+  return useMutation({
+    mutationFn: (model: ModelRef) =>
+      apiRequest("setTerminalModel", { params: { tabId }, body: { model } }),
+    onSuccess: storeTab,
+  });
+}
+
+export function useSetTerminalThinking(projectId: string, tabId: string) {
+  const storeTab = useStoreTab(projectId);
+  return useMutation({
+    mutationFn: (level: ThinkingLevel) =>
+      apiRequest("setTerminalThinking", { params: { tabId }, body: { level } }),
+    onSuccess: storeTab,
+  });
+}
+
+/** `/compact`: compacts the tab's context; the transcript shows the compaction when done. */
+export function useCompactTerminal(tabId: string) {
+  return useMutation({
+    mutationKey: ["compactTerminal", tabId],
+    mutationFn: () => apiRequest("compactTerminal", { params: { tabId }, body: {} }),
+  });
+}
+
+/** Answers a card. The tab's view drops it once the server stored the answer. */
+export function useAnswerCard(cardId: CardId) {
+  return useMutation({
+    mutationKey: ["answerCard", cardId],
+    mutationFn: (answer: AnswerCardRequest["answer"]) =>
+      apiRequest("answerCard", { params: { cardId }, body: { answer } }),
   });
 }
 

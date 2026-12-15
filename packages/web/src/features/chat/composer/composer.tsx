@@ -25,7 +25,7 @@ import { ComposerActionsContext, type ComposerActions } from "./composer-actions
 import { COMPOSER_TEXTBOX_ID } from "./composer-textbox";
 import type { ChatSource, SendInput } from "../chat-source";
 import { useChatAbort, useChatSend } from "./queries";
-import { useSkillPicker } from "./skill-picker";
+import { type SlashCommands, useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { WhenBusyToggle } from "./when-busy-toggle";
 import { composerPlaceholder } from "../header/thread-header";
@@ -116,17 +116,18 @@ export function ChatDropzone({
   placeholder = composerPlaceholder("discuss", "queued"),
   projectId,
   mode = "discuss",
-  closed,
+  instead,
+  commands,
 }: {
   /** Where sends and Stop go: a thread, or a Terminal tab. */
   source: ChatSource;
   store: StoreApi<ThreadState>;
   children: ReactNode;
   /**
-   * In place of the composer, and no image drop: the thread's tree is closed
-   * (`POST /threads/:id/close-tree`) and takes no messages until Reopen.
+   * In place of the composer, and no image drop: the closed-tree banner (the tree takes no
+   * messages until Reopen), or the stepper of cards the agent waits on.
    */
-  closed?: ReactNode;
+  instead?: ReactNode;
   /**
    * The thread's mode. A message sent with no mode runs in it, so on a build thread the primary
    * button reads Build: the thread keeps building.
@@ -134,6 +135,8 @@ export function ChatDropzone({
   mode?: ThreadMode;
   /** FR-S6: the project whose enabled skills the `/` picker lists; no picker without one. */
   projectId?: string;
+  /** The `/` list in place of the project's skills: a Terminal tab's pi commands. */
+  commands?: SlashCommands;
   /** W10.6: from the thread's mode and execution, e.g. `Build (queued)…`. */
   placeholder?: string;
   slots?: ComposerSlots;
@@ -156,7 +159,7 @@ export function ChatDropzone({
     accept: ACCEPTED_IMAGE_TYPES,
     noClick: true,
     noKeyboard: true,
-    noDrag: closed !== undefined,
+    noDrag: instead !== undefined,
   });
 
   return (
@@ -173,10 +176,10 @@ export function ChatDropzone({
           </span>
         </div>
       ) : null}
-      {closed !== undefined ? (
+      {instead !== undefined ? (
         <div className="sticky bottom-0 z-10 mt-auto bg-background px-[env(safe-area-inset-left)] pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {above}
-          <div className="mx-auto w-full max-w-3xl px-4">{closed}</div>
+          <div className="mx-auto w-full max-w-3xl px-4">{instead}</div>
         </div>
       ) : (
         <Composer
@@ -191,6 +194,7 @@ export function ChatDropzone({
           queued={queued}
           placeholder={placeholder}
           projectId={projectId}
+          commands={commands}
           mode={mode}
         />
       )}
@@ -234,6 +238,7 @@ function Composer({
   queued,
   placeholder,
   projectId,
+  commands,
   mode,
 }: {
   source: ChatSource;
@@ -242,6 +247,7 @@ function Composer({
   mode: ThreadMode;
   placeholder: string;
   projectId: string | undefined;
+  commands: SlashCommands | undefined;
   onPickImages: () => void;
   above: ReactNode;
   banner: string | undefined;
@@ -360,6 +366,7 @@ function Composer({
 
   const picker = useSkillPicker({
     projectId,
+    commands,
     text,
     // The picker focuses the box and places the caret after the ref itself (F57).
     onPick: setText,

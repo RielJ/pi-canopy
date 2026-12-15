@@ -16,6 +16,9 @@ export const TerminalTabIdSchema = z
   .regex(/^tt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 export type TerminalTabId = z.infer<typeof TerminalTabIdSchema>;
 
+/** The view doc holding the open cards a tab's session waits on: `{ cards: Card[] }`. */
+export const TERMINAL_CARDS_DOC = "canopy.cards";
+
 /** The longest prompt a tab accepts, in characters. pi itself has no limit; this bounds a request. */
 export const TERMINAL_TEXT_MAX = 200_000;
 

@@ -88,6 +88,73 @@ export function skillPickRef(skill: Pick<SkillView, "name">): string {
   return `/skill:${skill.name} `;
 }
 
+/** One `/` row from a list other than the project's skills, e.g. a Terminal tab's pi commands. */
+export interface SlashCommand {
+  /** Without the slash: `review`, `skill:tdd`. A pick inserts `/name `. */
+  readonly name: string;
+  readonly description?: string;
+  /** A short word on the row's right: `skill`, `prompt`, `extension`, `built-in`. */
+  readonly tag: string;
+  /** Runs in place of inserting: the typed `/word` is removed from the draft. */
+  readonly run?: () => void;
+}
+
+/** The `/` list the picker shows in place of the project's skills. */
+export interface SlashCommands {
+  /** Undefined while loading. */
+  readonly items: readonly SlashCommand[] | undefined;
+  readonly error: unknown;
+  /** The picker opened: start loading the list. Called on every open. */
+  readonly load: () => void;
+}
+
+/**
+ * The commands that match `query`: name prefix first (a `skill:` name also by the part after the
+ * colon), then name, then description.
+ */
+export function matchCommands(commands: readonly SlashCommand[], query: string): SlashCommand[] {
+  const needle = query.toLowerCase();
+  const rank = (command: SlashCommand) => {
+    const name = command.name.toLowerCase();
+    const bare = name.slice(name.indexOf(":") + 1);
+    if (name.startsWith(needle) || bare.startsWith(needle)) return 0;
+    if (name.includes(needle)) return 1;
+    if (command.description?.toLowerCase().includes(needle)) return 2;
+    return 3;
+  };
+  return commands
+    .map((command) => ({ command, rank: rank(command) }))
+    .filter(({ rank }) => rank < 3)
+    .toSorted((a, b) => a.rank - b.rank)
+    .map(({ command }) => command);
+}
+
+/** A row of the list, from a skill or a command. */
+interface Row {
+  readonly key: string;
+  readonly name: string;
+  readonly description: string | undefined;
+  readonly tag: string | undefined;
+  /** What a pick does: insert text at the `/word`, or run a control. */
+  readonly action: { readonly insert: string } | { readonly run: () => void };
+}
+
+const skillRow = (skill: SkillView): Row => ({
+  key: skill.name,
+  name: skill.name,
+  description: skill.description === "" ? undefined : skill.description,
+  tag: undefined,
+  action: { insert: skillPickRef(skill) },
+});
+
+const commandRow = (command: SlashCommand): Row => ({
+  key: `${command.tag}:${command.name}`,
+  name: command.name,
+  description: command.description,
+  tag: command.tag,
+  action: command.run === undefined ? { insert: `/${command.name} ` } : { run: command.run },
+});
+
 export interface SkillPicker {
   /** True while the list shows. */
   open: boolean;
@@ -115,15 +182,20 @@ export interface SkillPicker {
  * skills enabled for the project; more letters filter it. A pick replaces the `/word` before the
  * caret with `/skill:name` and keeps the rest of the draft (F54).
  * Without a `projectId` (a composer outside a project route) it never opens.
+ *
+ * With `commands` it lists those instead (a Terminal tab's pi commands): a pick inserts `/name `,
+ * or runs the command's control and removes the typed `/word`.
  */
 export function useSkillPicker({
   projectId,
   text,
   onPick,
+  commands,
 }: {
   projectId: string | undefined;
   text: string;
   onPick: (nextText: string) => void;
+  commands?: SlashCommands;
 }): SkillPicker {
   const listId = useId();
   // The caret, with the draft it was read on. A draft changed some other way (a pick, a clear)
@@ -131,7 +203,8 @@ export function useSkillPicker({
   const [selection, setSelection] = useState({ text: "", caret: 0 });
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const caret = selection.text === text ? selection.caret : text.length;
-  const token = projectId === undefined ? undefined : slashQuery(text, caret);
+  const token =
+    projectId === undefined && commands === undefined ? undefined : slashQuery(text, caret);
   const query = token?.query;
   const trackCaret = (event: SyntheticEvent<HTMLTextAreaElement>) => {
     const box = event.currentTarget;
@@ -142,20 +215,41 @@ export function useSkillPicker({
   const [dismissedAt, setDismissedAt] = useState<string | undefined>();
   const [active, setActive] = useState({ query: "", index: 0 });
   const skills = useProjectSkills(projectId ?? "", {
-    enabled: projectId !== undefined && query !== undefined,
+    enabled: commands === undefined && projectId !== undefined && query !== undefined,
   });
   const open = query !== undefined && dismissedAt !== text;
-  const matches =
-    open && query !== undefined && skills.data ? matchSkills(skills.data.skills, query) : [];
+  const load = commands?.load;
+  useEffect(() => {
+    if (open) load?.();
+  }, [open, load]);
+  const loaded = commands === undefined ? skills.data?.skills : commands.items;
+  const loadError =
+    commands === undefined ? (skills.isError ? skills.error : null) : commands.error;
+  const noun = commands === undefined ? "skill" : "command";
+  let matches: Row[] = [];
+  if (open && query !== undefined) {
+    matches =
+      commands === undefined
+        ? matchSkills(skills.data?.skills ?? [], query).map(skillRow)
+        : matchCommands(commands.items ?? [], query).map(commandRow);
+  }
   const index =
     active.query === query ? Math.min(active.index, Math.max(0, matches.length - 1)) : 0;
   const optionId = (i: number) => `${listId}-option-${i}`;
 
-  const showList = open && (matches.length > 0 || skills.data === undefined || skills.isError);
+  const showList = open && (matches.length > 0 || loaded === undefined || Boolean(loadError));
 
-  const pick = (skill: SkillView) => {
+  const pick = (row: Row) => {
     if (token === undefined) return;
-    const next = insertSkillRef(text, token, skillPickRef(skill));
+    const { action } = row;
+    if ("run" in action) {
+      // A control: drop the typed `/word` and its following space, then run it.
+      const rest = text.slice(token.end).replace(/^ /, "");
+      onPick(`${text.slice(0, token.start)}${rest}`);
+      action.run();
+      return;
+    }
+    const next = insertSkillRef(text, token, action.insert);
     // F57: commit the new draft now and place the caret in this same event, so a key typed before
     // the next frame lands after the ref instead of at the end where React's value write left it.
     flushSync(() => onPick(next.text));
@@ -183,12 +277,12 @@ export function useSkillPicker({
       case "Enter":
       case "Tab": {
         if (event.shiftKey) return false;
-        const skill = matches[index];
-        if (skill === undefined) {
+        const row = matches[index];
+        if (row === undefined) {
           // Nothing to pick: Enter sends `/word` as typed, Tab moves focus as usual.
           return false;
         }
-        pick(skill);
+        pick(row);
         break;
       }
       case "Escape":
@@ -215,7 +309,7 @@ export function useSkillPicker({
       <>
         <p role="status" className="sr-only">
           {showList && matches.length > 0
-            ? `${matches.length} ${matches.length === 1 ? "skill" : "skills"}. Up and down to choose, Enter to insert, Escape to close.`
+            ? `${matches.length} ${matches.length === 1 ? noun : `${noun}s`}. Up and down to choose, Enter to insert, Escape to close.`
             : ""}
         </p>
         {showList ? (
@@ -224,8 +318,9 @@ export function useSkillPicker({
             matches={matches}
             activeIndex={index}
             optionId={optionId}
-            loading={skills.data === undefined && !skills.isError}
-            error={skills.isError ? skills.error : null}
+            noun={noun}
+            loading={loaded === undefined && !loadError}
+            error={loadError}
             onHover={(i) => setActive({ query: query ?? "", index: i })}
             onPick={pick}
           />
@@ -240,19 +335,21 @@ function SkillList({
   matches,
   activeIndex,
   optionId,
+  noun,
   loading,
   error,
   onHover,
   onPick,
 }: {
   id: string;
-  matches: readonly SkillView[];
+  matches: readonly Row[];
   activeIndex: number;
   optionId: (index: number) => string;
+  noun: string;
   loading: boolean;
   error: unknown;
   onHover: (index: number) => void;
-  onPick: (skill: SkillView) => void;
+  onPick: (row: Row) => void;
 }) {
   const activeRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -266,10 +363,12 @@ function SkillList({
         className="flex items-center gap-2 rounded-xl border bg-popover px-3 py-2.5 text-sm text-muted-foreground shadow-sm"
       >
         {error ? (
-          <span className="text-destructive">Couldn't load skills: {errorMessage(error)}</span>
+          <span className="text-destructive">
+            Couldn't load {noun}s: {errorMessage(error)}
+          </span>
         ) : (
           <>
-            <Spinner /> Loading skills…
+            <Spinner /> Loading {noun}s…
           </>
         )}
       </div>
@@ -279,14 +378,14 @@ function SkillList({
     <ul
       id={id}
       role="listbox"
-      aria-label="Skills"
+      aria-label={noun === "skill" ? "Skills" : "Commands"}
       className="max-h-[min(16rem,40dvh)] overflow-y-auto overscroll-contain rounded-xl border bg-popover p-1 text-popover-foreground shadow-sm"
     >
-      {matches.map((skill, index) => {
+      {matches.map((row, index) => {
         const active = index === activeIndex;
         return (
           <li
-            key={skill.name}
+            key={row.key}
             id={optionId(index)}
             ref={active ? activeRef : undefined}
             role="option"
@@ -296,17 +395,20 @@ function SkillList({
             onMouseMove={() => {
               if (!active) onHover(index);
             }}
-            onClick={() => onPick(skill)}
+            onClick={() => onPick(row)}
             className={cn(
               "flex min-h-11 cursor-pointer flex-col justify-center gap-0.5 rounded-lg px-2.5 py-1.5 select-none [-webkit-tap-highlight-color:transparent]",
               active && "bg-accent text-accent-foreground",
             )}
           >
-            <span className="truncate font-mono text-sm font-medium">{skill.name}</span>
-            {skill.description ? (
-              <span className="line-clamp-2 text-xs text-muted-foreground">
-                {skill.description}
-              </span>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate font-mono text-sm font-medium">{row.name}</span>
+              {row.tag === undefined ? null : (
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{row.tag}</span>
+              )}
+            </span>
+            {row.description ? (
+              <span className="line-clamp-2 text-xs text-muted-foreground">{row.description}</span>
             ) : null}
           </li>
         );

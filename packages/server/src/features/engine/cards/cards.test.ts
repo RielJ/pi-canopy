@@ -159,6 +159,29 @@ describe("Cards", () => {
     expect(cards.openInProject("p1")).toEqual([]);
   });
 
+  it("tells listeners when a card opens, is answered and is withdrawn", async () => {
+    const seen: string[] = [];
+    const stop = cards.onChange((card) => seen.push(`${card.id}:${card.status.state}`));
+    void cards.dialog(tab, pick, never());
+    const first = await openedCard();
+    await cards.answer(first.id, answerReq({ kind: "select", choice: "red" }));
+    void cards.dialog(tab, { ...pick, dialogId: "d2" }, never());
+    const second = await openedCard();
+    expect(cards.openInTab("p1", "tt_1").map((c) => c.id)).toEqual([second.id]);
+    expect(cards.openInTab("p1", "tt_2")).toEqual([]);
+    cards.withdraw("tt_1");
+    stop();
+    void cards.dialog(tab, { ...pick, dialogId: "d3" }, never());
+    await openedCard();
+
+    expect(seen).toEqual([
+      `${first.id}:open`,
+      `${first.id}:answered`,
+      `${second.id}:open`,
+      `${second.id}:withdrawn`,
+    ]);
+  });
+
   it("lists only the open cards of the project", async () => {
     const other: CardOwner = { type: "terminal", projectId: "p2", tabId: "tt_2" };
     void cards.dialog(tab, pick, never());

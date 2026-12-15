@@ -29,7 +29,7 @@ import {
   type RunSettingsBody,
 } from "./run-settings";
 
-const THINKING_LABEL: Record<ThinkingLevel, string> = {
+export const THINKING_LABEL: Record<ThinkingLevel, string> = {
   off: "Off",
   minimal: "Minimal",
   low: "Low",

@@ -1,14 +1,16 @@
 /**
- * The Terminal header's routes: the `/` command list, the model list, and the model and thinking
- * pickers. Each opens the tab's session first when it is not open.
+ * The Terminal header's routes: the `/` command list, the model list, the model and thinking
+ * pickers, and compaction. Each opens the tab's session first when it is not open.
  */
 import { zValidator } from "@hono/zod-validator";
-import { apiRoutes } from "@pi-canopy/shared/api/endpoints";
+import { type AckResponse, apiRoutes } from "@pi-canopy/shared/api/endpoints";
 import type { Hono } from "hono";
 import { badRequest } from "@/app/errors";
 import type { ApiEnv } from "@/app/feature";
 import { answer } from "./terminal-routes";
 import type { TerminalTabs } from "./terminal-tabs";
+
+const ACK: AckResponse = { ok: true };
 
 export function registerTerminalControlRoutes({
   api,
@@ -60,6 +62,18 @@ export function registerTerminalControlRoutes({
       answer(
         () => tabs().setThinking(c.req.valid("param").tabId, c.req.valid("json").level),
         (tab) => c.json(tab),
+      ),
+  );
+
+  const compact = apiRoutes.compactTerminal;
+  api.post(
+    compact.path,
+    zValidator("param", compact.params, (r) => (r.success ? undefined : badRequest(r.error))),
+    zValidator("json", compact.body, (r) => (r.success ? undefined : badRequest(r.error))),
+    (c) =>
+      answer(
+        () => tabs().compact(c.req.valid("param").tabId, c.req.valid("json").requestId),
+        () => c.json(ACK),
       ),
   );
 }

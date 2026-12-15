@@ -288,7 +288,7 @@ function ChatBody({
               projectId={params.projectId}
               above={<JumpBar />}
               banner={banner === null ? undefined : formatComposerBanner(banner)}
-              closed={
+              instead={
                 thread?.closed === undefined ? undefined : (
                   <ClosedTreeBanner closed={thread.closed} thread={thread} menu={menu} />
                 )

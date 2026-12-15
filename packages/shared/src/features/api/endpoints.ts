@@ -1983,6 +1983,15 @@ export const apiRoutes = {
     body: TerminalActionRequestSchema,
     response: AckResponseSchema,
   },
+  /** Compacts the tab's context; the ack comes once the compaction finished. */
+  compactTerminal: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/compact",
+    params: TerminalTabParamsSchema,
+    body: TerminalActionRequestSchema,
+    response: AckResponseSchema,
+  },
   /** `/` autocomplete: pi's `get_commands` for the tab's session, then the TUI built-ins. */
   terminalCommands: {
     milestone: "later",

@@ -149,6 +149,7 @@ export class Cards {
   private readonly rows: CardRows;
   private readonly waiters = new Map<number, Set<Waiter>>();
   private readonly resumers = new Map<CardOwner["type"], CardResumer>();
+  private readonly listeners = new Set<(card: Card) => void>();
   /** One answer at a time per card. */
   private readonly lock = createKeyedLock();
   private readonly now: () => number;
@@ -164,6 +165,19 @@ export class Cards {
 
   get(id: number): Card | undefined {
     return this.rows.get(id)?.card;
+  }
+
+  /** `listener` runs after a card opens, is answered or is withdrawn, until the returned call. */
+  onChange(listener: (card: Card) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** The open cards of one Terminal tab, oldest first. */
+  openInTab(projectId: string, tabId: string): Card[] {
+    return this.openInProject(projectId).filter(
+      (card) => card.owner.type === "terminal" && card.owner.tabId === tabId,
+    );
   }
 
   /** The open cards of a project's Terminal tabs, oldest first. */
@@ -184,14 +198,16 @@ export class Cards {
       if (earlier !== undefined) return earlier.card;
     }
     const now = this.now();
-    return this.rows.insert({
+    const { card } = this.rows.insert({
       owner: input.owner,
       sessionKey: input.sessionKey,
       dialogId: input.dialogId,
       prompt: input.prompt,
       createdAt: now,
       holdUntil: input.holdMs === undefined ? undefined : now + input.holdMs,
-    }).card;
+    });
+    this.emit(card.id);
+    return card;
   }
 
   /**
@@ -259,6 +275,7 @@ export class Cards {
         throw new CardRefusal(400, `that answer does not fit card #${id}`);
       }
       this.rows.answer(id, request.answer, request.requestId, this.now());
+      this.emit(id);
       const delivered = await this.deliver(row, request.answer);
       if (delivered) this.rows.markDelivered(id);
       const answered = this.rows.get(id);
@@ -272,6 +289,19 @@ export class Cards {
     for (const id of this.rows.withdrawOpen(sessionKey, this.now())) {
       // Each waiter deletes itself from the set being visited, which a Set iteration allows.
       for (const waiter of this.waiters.get(id) ?? []) waiter(undefined);
+      this.emit(id);
+    }
+  }
+
+  private emit(id: number): void {
+    const card = this.get(id);
+    if (card === undefined) return;
+    for (const listener of this.listeners) {
+      try {
+        listener(card);
+      } catch (err) {
+        this.options.log.warn({ err, cardId: id }, "card listener failed");
+      }
     }
   }
 

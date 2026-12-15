@@ -112,4 +112,93 @@ describe("Terminal page", () => {
     const tabs = screen.getByRole("navigation", { name: "Terminal tabs" });
     expect(within(tabs).queryByText("Fix the flaky test")).toBeNull();
   });
+
+  it("switches the tab's model and thinking level", async () => {
+    const app = renderApp({
+      path: inProject(`/terminal/${TAB.id}`),
+      api: { signedIn: true, terminalTabs: [TAB] },
+    });
+    server = app.server;
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^Model: .*Change model$/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: /GPT 5\.6/ }));
+    await waitFor(() =>
+      expect(app.mock.state.terminalTabs[0]?.model).toEqual({ provider: "openai", id: "gpt-5.6" }),
+    );
+    // GPT 5.6 has no reasoning, so pi drops thinking to off.
+    expect(app.mock.state.terminalTabs[0]?.thinking).toBe("off");
+  });
+
+  it("lists pi's commands on / and runs /model as a control", async () => {
+    const app = renderApp({
+      path: inProject(`/terminal/${TAB.id}`),
+      api: { signedIn: true, terminalTabs: [TAB] },
+    });
+    server = app.server;
+    const user = userEvent.setup();
+    const textbox = await screen.findByRole("textbox", { name: "Message text" });
+    await user.type(textbox, "/");
+    const list = await screen.findByRole("listbox", { name: "Commands" });
+    await within(list).findByRole("option", { name: /plan/ });
+    expect(within(list).getByRole("option", { name: /skill:tdd/ })).toBeVisible();
+
+    await user.type(textbox, "mod{Enter}");
+    expect(await screen.findByRole("menuitemradio", { name: /Claude Opus 5\.5/ })).toBeVisible();
+    expect(textbox).toHaveValue("");
+  });
+
+  it("puts waiting cards in place of the composer, one at a time", async () => {
+    const owner = { type: "terminal", projectId: MOCK_PROJECT_ID, tabId: TAB.id } as const;
+    const app = renderApp({
+      path: inProject(`/terminal/${TAB.id}`),
+      api: {
+        signedIn: true,
+        terminalTabs: [TAB],
+        terminalCards: [
+          {
+            id: 1,
+            owner,
+            source: "extension",
+            prompt: { kind: "select", title: "Which plan?", options: ["Plan A", "Plan B"] },
+            status: { state: "open" },
+            createdAt: 1,
+          },
+          {
+            id: 2,
+            owner,
+            source: "extension",
+            prompt: { kind: "confirm", title: "Push the branch?", message: "" },
+            status: { state: "open" },
+            createdAt: 2,
+          },
+        ],
+      },
+    });
+    server = app.server;
+    const user = userEvent.setup();
+    const stepper = await screen.findByRole("region", { name: "Agent is waiting" });
+    expect(within(stepper).getByText("· 1 of 2")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Message text" })).toBeNull();
+
+    // Skip sets the first aside; the second shows.
+    await user.click(within(stepper).getByRole("button", { name: "Skip for now" }));
+    expect(await within(stepper).findByText("Push the branch?")).toBeVisible();
+
+    // Write instead brings the composer back with a hint; Review reopens the stepper.
+    await user.click(within(stepper).getByRole("button", { name: "Write instead" }));
+    await screen.findByRole("textbox", { name: "Message text" });
+    expect(screen.getByText(/2 waiting on you/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review" }));
+
+    const again = await screen.findByRole("region", { name: "Agent is waiting" });
+    await user.click(within(again).getByRole("button", { name: "Plan B" }));
+    await waitFor(() =>
+      expect(app.mock.state.cardAnswers).toEqual([
+        { cardId: 1, answer: { kind: "select", choice: "Plan B" } },
+      ]),
+    );
+    // The answered card leaves; the next one is now the only one.
+    expect(await within(again).findByText("Push the branch?")).toBeVisible();
+    expect(within(again).queryByText(/of 2/)).toBeNull();
+  });
 });

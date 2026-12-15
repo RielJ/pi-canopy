@@ -13,7 +13,7 @@ import { ProtocolError } from "@pi-canopy/host/protocol/connection";
 import { HOST_ERROR } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
-import type { CardAnswer } from "@pi-canopy/shared/engine/cards";
+import type { Card, CardAnswer } from "@pi-canopy/shared/engine/cards";
 import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
 import {
   type CreateTerminalTabRequest,
@@ -22,6 +22,7 @@ import {
   type TerminalModel,
   type TerminalSendRequest,
   type TerminalTab,
+  TERMINAL_CARDS_DOC as CARDS_DOC,
 } from "@pi-canopy/shared/terminal/terminal-api";
 import type { Logger } from "pino";
 import type { CardRow } from "@/features/engine/cards/card-rows";
@@ -33,6 +34,11 @@ import type { Store } from "@/features/store/open-store";
 import { createKeyedLock } from "@/lib/keyed-lock";
 import { type TabRow, TabRows } from "./terminal-tab-rows";
 import { TerminalSession } from "./terminal-session";
+
+/** A tab's view: the session transcript plus the open cards its session waits on. */
+export interface TerminalView extends PiThreadView {
+  docs: PiThreadView["docs"] & { [CARDS_DOC]: { cards: Card[] } };
+}
 
 const NEW_TAB_TITLE = "New tab";
 const TITLE_MAX = 60;
@@ -77,6 +83,9 @@ export class TerminalTabs {
     this.rows = new TabRows(options.store);
     this.now = options.now ?? Date.now;
     options.cards.setResumer("terminal", (row, answer) => this.resume(row, answer));
+    options.cards.onChange((card) => {
+      if (card.owner.type === "terminal") this.notify(card.owner.tabId);
+    });
   }
 
   list(projectId: string): TerminalTab[] {
@@ -97,9 +106,21 @@ export class TerminalTabs {
     };
   }
 
-  /** The transcript of the tab's current or last session; undefined before one opened. */
-  view(tabId: string): PiThreadView | undefined {
-    return this.sessions.get(tabId)?.view();
+  /**
+   * The transcript of the tab's current or last session with the cards it waits on; undefined
+   * before a session opened.
+   */
+  view(tabId: string): TerminalView | undefined {
+    const view = this.sessions.get(tabId)?.view();
+    const row = this.rows.get(tabId);
+    if (view === undefined || row === undefined) return undefined;
+    return {
+      ...view,
+      docs: {
+        ...view.docs,
+        [CARDS_DOC]: { cards: this.options.cards.openInTab(row.projectId, tabId) },
+      },
+    };
   }
 
   /** An open tab, or undefined. */
@@ -214,6 +235,19 @@ export class TerminalTabs {
       this.sessions.delete(tabId);
       this.notify(tabId);
     });
+  }
+
+  /** Compacts the session's context. pi's refusals ("Nothing to compact") come back as 409. */
+  async compact(tabId: string, requestId: string): Promise<void> {
+    const host = await this.openHost(tabId);
+    await host.connection
+      .request("session.compact", { sessionKey: tabId, requestId })
+      .catch((error: unknown) => {
+        if (error instanceof ProtocolError && error.code !== HOST_ERROR.unknownSession) {
+          throw new TerminalRefusal(409, error.message);
+        }
+        throw error;
+      });
   }
 
   /** pi's `get_commands` for the tab's session, then the TUI built-ins. */
