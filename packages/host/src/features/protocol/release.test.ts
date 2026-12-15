@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BUNDLED_PI_VERSION } from "@/version";
-import { defaultAgentDir, resolveRelease, sdkEntry } from "./resolve-release";
+import { BUNDLED_PI_VERSION } from "./versions";
+import { defaultAgentDir, releaseFromDir, resolveRelease, sdkEntry } from "./release";
 
 /** An agent dir with `current-version` and, unless `sdkVersion` is null, an SDK in that release. */
 function agentDir(current: string | null, sdkVersion: string | null = current) {
@@ -58,6 +58,25 @@ describe("resolveRelease", () => {
 
   it("runs bundled when the selected release folder is gone", () => {
     expect(resolveRelease(agentDir("1.10.0", null))).toMatchObject({
+      source: "bundled",
+      reason: "release-missing",
+    });
+  });
+});
+
+describe("releaseFromDir", () => {
+  it("loads the folder the server chose, whatever current-version says", () => {
+    const releaseDir = join(agentDir("1.10.0"), "install", "releases", "1.10.0");
+    expect(releaseFromDir(releaseDir)).toEqual({
+      source: "installed",
+      version: "1.10.0",
+      releaseDir,
+      entry: sdkEntry(releaseDir),
+    });
+  });
+
+  it("runs bundled when the folder holds no SDK", () => {
+    expect(releaseFromDir(mkdtempSync(join(tmpdir(), "canopy-empty-")))).toMatchObject({
       source: "bundled",
       reason: "release-missing",
     });

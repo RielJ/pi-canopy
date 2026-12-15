@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import semver from "semver";
 import { z } from "zod";
-import { BUNDLED_PI_VERSION, TESTED_PI_RANGE } from "@/version";
+import { BUNDLED_PI_VERSION, TESTED_PI_RANGE } from "./versions";
 
 /** Where a host loads pi from. Settings shows `note` whenever the host runs the bundled SDK. */
 export type ReleaseChoice =
@@ -16,7 +16,9 @@ export type BundledReason =
   /** `current-version` names a release whose files are missing or unreadable. */
   | "release-missing"
   /** The installed release is outside `TESTED_PI_RANGE`. */
-  | "untested";
+  | "untested"
+  /** The server passed `--release bundled` (it resolved bundled for one of the reasons above). */
+  | "chosen";
 
 /** pi's own rule (`dist/config.js` `getAgentDir`): `PI_CODING_AGENT_DIR`, else `~/.pi/agent`. */
 export function defaultAgentDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -47,6 +49,21 @@ function readSdkVersion(releaseDir: string): string | undefined {
 
 function bundled(reason: BundledReason, note: string): ReleaseChoice {
   return { source: "bundled", version: BUNDLED_PI_VERSION, reason, note };
+}
+
+/**
+ * The release in `releaseDir`, which the server picked and snapshotted (`--release <dir>`). Falls
+ * back to the bundled SDK like `resolveRelease` when the folder holds no SDK.
+ */
+export function releaseFromDir(releaseDir: string): ReleaseChoice {
+  const version = readSdkVersion(releaseDir);
+  if (version === undefined || !existsSync(sdkEntry(releaseDir))) {
+    return bundled(
+      "release-missing",
+      `${releaseDir} has no pi SDK; running bundled ${BUNDLED_PI_VERSION}.`,
+    );
+  }
+  return { source: "installed", version, releaseDir, entry: sdkEntry(releaseDir) };
 }
 
 /**

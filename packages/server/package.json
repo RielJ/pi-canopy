@@ -24,6 +24,7 @@
     "@earendil-works/pi-schema": "1.6.0",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-validator": "0.9.1",
+    "@pi-canopy/host": "workspace:*",
     "@pi-canopy/shared": "workspace:*",
     "@sindresorhus/slugify": "4.0.1",
     "better-auth": "1.7.27",

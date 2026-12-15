@@ -2,6 +2,10 @@
  * Host process entry. The server starts it detached, in its own process group:
  *
  *   node --import tsx packages/host/src/app/main.ts --id <id> --class <tree|interactive> --data-dir <dir>
+ *     [--release <releaseDir|bundled>]
+ *
+ * `--release` is the server's pick (a snapshot under `<dataDir>/pi-runtime/`); without it the
+ * host resolves the user's installed release itself.
  *
  * It sanitizes the environment, loads pi, serves `<dataDir>/hosts/<id>.sock`, writes
  * `<dataDir>/hosts/<id>.json` and cleans both up on SIGTERM, SIGINT or `host.shutdown`.
@@ -11,7 +15,7 @@
  */
 import { parseArgs } from "node:util";
 import type { HostRecord } from "@/features/protocol/host-record";
-import { HOST_PROTOCOL_VERSION } from "@/version";
+import { BUNDLED_PI_VERSION, HOST_PROTOCOL_VERSION } from "@/features/protocol/versions";
 import { sanitizeHostEnv } from "./host-env";
 
 /** How long a graceful stop waits for sessions to abort and dispose before it exits anyway. */
@@ -24,13 +28,24 @@ const { values } = parseArgs({
     id: { type: "string" },
     class: { type: "string" },
     "data-dir": { type: "string" },
+    release: { type: "string" },
   },
   strict: true,
 });
 
-await main({ id: values.id, hostClass: values.class, dataDir: values["data-dir"] });
+await main({
+  id: values.id,
+  hostClass: values.class,
+  dataDir: values["data-dir"],
+  release: values.release,
+});
 
-async function main(args: { id?: string; hostClass?: string; dataDir?: string }): Promise<void> {
+async function main(args: {
+  id?: string;
+  hostClass?: string;
+  dataDir?: string;
+  release?: string;
+}): Promise<void> {
   const [
     { execFileSync },
     { mkdirSync, renameSync, rmSync, writeFileSync },
@@ -38,7 +53,7 @@ async function main(args: { id?: string; hostClass?: string; dataDir?: string })
     { HostClass },
     { HostId, HostRecord, hostRecordPath, hostSocketPath, hostsDir },
     { describeLoadedSdk, loadSdk },
-    { defaultAgentDir, resolveRelease },
+    { defaultAgentDir, releaseFromDir, resolveRelease },
     { SessionRegistry },
     { startHostServer },
   ] = await Promise.all([
@@ -48,7 +63,7 @@ async function main(args: { id?: string; hostClass?: string; dataDir?: string })
     import("@/features/protocol/messages"),
     import("@/features/protocol/host-record"),
     import("@/features/sdk/load-sdk"),
-    import("@/features/sdk/resolve-release"),
+    import("@/features/protocol/release"),
     import("@/features/sessions/session-registry"),
     import("./host-server"),
   ]);
@@ -62,7 +77,17 @@ async function main(args: { id?: string; hostClass?: string; dataDir?: string })
   if (removedEnv.length > 0) log(`removed env: ${removedEnv.join(" ")}`);
 
   const agentDir = defaultAgentDir();
-  const release = resolveRelease(agentDir);
+  const release =
+    args.release === undefined
+      ? resolveRelease(agentDir)
+      : args.release === "bundled"
+        ? {
+            source: "bundled" as const,
+            version: BUNDLED_PI_VERSION,
+            reason: "chosen" as const,
+            note: `canopy chose the bundled pi ${BUNDLED_PI_VERSION}.`,
+          }
+        : releaseFromDir(args.release);
   const loaded = await loadSdk(release);
   log(`pi ${describeLoadedSdk(loaded)}; shell cleanup ${loaded.shellCleanup}`);
   const modelRuntime = await loaded.sdk.ModelRuntime.create({

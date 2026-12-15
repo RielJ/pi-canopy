@@ -6,15 +6,12 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { connectProtocol, type ProtocolConnection } from "@/features/protocol/connection";
+import { hostLaunch } from "@/features/protocol/host-launch";
 import { HostRecord, hostRecordPath, hostSocketPath } from "@/features/protocol/host-record";
 import { HostToServer, ServerToHost } from "@/features/protocol/messages";
-
-const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MAIN = join(PACKAGE_DIR, "src", "app", "main.ts");
 
 type ServerConnection = ProtocolConnection<typeof ServerToHost, typeof HostToServer>;
 
@@ -47,38 +44,26 @@ export default function () {
 }
 `,
   );
-  const child = spawn(
-    process.execPath,
-    [
-      "--import",
-      import.meta.resolve("tsx"),
-      MAIN,
-      "--id",
-      hostId,
-      "--class",
-      "tree",
-      "--data-dir",
-      dataDir,
-    ],
-    {
-      // tsx reads the `@/` paths from the tsconfig in cwd.
-      cwd: PACKAGE_DIR,
-      detached: true,
-      stdio: ["ignore", "ignore", "pipe"],
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        PI_CODING_AGENT_DIR: agentDir,
-        PI_OFFLINE: "1",
-        TMUX: "/tmp/tmux-501/default,1,0",
-        TMUX_PANE: "%1",
-        PI_SUBAGENT_DEPTH: "2",
-        PI_SESSION_FILE: "/x.jsonl",
-        PI_TEST_FLAG: "1",
-        PI_CODING_AGENT: "1",
-      },
+  const launch = hostLaunch({ hostId, hostClass: "tree", dataDir });
+  const child = spawn(launch.command, launch.args, {
+    // Outside this package, as the server runs it: tsx must find the host's tsconfig on its own.
+    cwd: root,
+    detached: true,
+    stdio: ["ignore", "ignore", "pipe"],
+    env: {
+      ...launch.env,
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_OFFLINE: "1",
+      TMUX: "/tmp/tmux-501/default,1,0",
+      TMUX_PANE: "%1",
+      PI_SUBAGENT_DEPTH: "2",
+      PI_SESSION_FILE: "/x.jsonl",
+      PI_TEST_FLAG: "1",
+      PI_CODING_AGENT: "1",
     },
-  );
+  });
   let stderr = "";
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString();

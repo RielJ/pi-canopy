@@ -20,7 +20,7 @@ import {
   ServerToHost,
 } from "@/features/protocol/messages";
 import type { SessionRegistry, StatusUpdate } from "@/features/sessions/session-registry";
-import { HOST_PROTOCOL_VERSION } from "@/version";
+import { HOST_PROTOCOL_VERSION } from "@/features/protocol/versions";
 
 type HostConnection = ProtocolConnection<typeof HostToServer, typeof ServerToHost>;
 type HelloPi = ResultIn<typeof ServerToHost, "host.hello">["pi"];

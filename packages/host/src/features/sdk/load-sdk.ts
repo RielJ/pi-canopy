@@ -1,8 +1,8 @@
 import type * as PiSdk from "@earendil-works/pi-coding-agent";
 import { pathToFileURL } from "node:url";
-import { BUNDLED_PI_VERSION } from "@/version";
+import { BUNDLED_PI_VERSION } from "@/features/protocol/versions";
 import { installLoaderHook, type LoaderHookState } from "./loader-hook";
-import { resolveRelease, type ReleaseChoice } from "./resolve-release";
+import { resolveRelease, type ReleaseChoice } from "@/features/protocol/release";
 
 /** The SDK's runtime surface. Types always come from the bundled package (`import type`). */
 export type Sdk = typeof PiSdk;
