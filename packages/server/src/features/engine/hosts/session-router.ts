@@ -3,7 +3,12 @@
  * today, tree nodes later. `bind` is the `HostManager`'s `bind` option, so every host connection,
  * new or reattached, reports here.
  */
-import type { SessionEvent, SessionStatus } from "@pi-canopy/host/protocol/messages";
+import type {
+  HostToServer,
+  ParamsOut,
+  SessionEvent,
+  SessionStatus,
+} from "@pi-canopy/host/protocol/messages";
 import type { HostConnection } from "./host-client";
 
 export interface SessionHandler {
@@ -11,6 +16,11 @@ export interface SessionHandler {
   status(status: SessionStatus, detail: string | undefined): void;
   /** The session's host is gone; the session is no longer open anywhere. */
   lost(): void;
+  /** An extension dialog; without this the dialog is refused. */
+  dialog?(
+    request: ParamsOut<typeof HostToServer, "dialog.request">,
+    signal: AbortSignal,
+  ): Promise<{ answer: unknown }>;
 }
 
 export interface SessionRouterOptions {
@@ -49,10 +59,16 @@ export class SessionRouter {
     connection.onNotification("session.status", ({ sessionKey, status, detail }) => {
       this.handlers.get(sessionKey)?.status(status, detail);
     });
+    // Fire-and-forget extension UI (notify, status, widgets) has no surface yet.
     connection.onNotification("session.ui", () => {});
-    // Dialogs become cards in slice 13; until then a dialog is refused, as on a timeout.
-    connection.onRequest("dialog.request", ({ sessionKey, kind, title }) => {
-      this.options.log.warn({ sessionKey, kind, title }, "extension dialog refused: no card yet");
+    // A dialog for a session nobody owns is refused, as on a timeout.
+    connection.onRequest("dialog.request", (request, signal) => {
+      const handler = this.handlers.get(request.sessionKey);
+      if (handler?.dialog !== undefined) return handler.dialog(request, signal);
+      this.options.log.warn(
+        { sessionKey: request.sessionKey, kind: request.kind, title: request.title },
+        "extension dialog refused: no owner for the session",
+      );
       return { answer: null };
     });
     connection.onRequest("canopy.hook", () => ({ messages: [] }));

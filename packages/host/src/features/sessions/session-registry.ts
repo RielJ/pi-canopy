@@ -23,6 +23,8 @@ import type { Sdk } from "@/features/sdk/load-sdk";
 import { EntryTail } from "./entry-tail";
 import { type DenyEntry, NODE_DENY_LIST, TERMINAL_DENY_LIST } from "./deny-list-loader";
 import { EventStream, type Replay } from "./event-stream";
+import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
+import { createUiContext } from "./ui-context";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
 
 /** `requestId` belongs to the connection, which answers a repeated request; the registry never sees it. */
@@ -50,6 +52,16 @@ export interface SessionRegistryOptions {
   replayCapacity?: number;
   onEvent: (event: SessionEvent) => void;
   onStatus: (update: StatusUpdate) => void;
+  /** Fire-and-forget extension UI (`session.ui`). */
+  onUi?: (update: UiUpdate) => void;
+  /** Sends an extension dialog to the server. Without it, every dialog is refused. */
+  sendDialog?: SendDialog;
+}
+
+export interface UiUpdate {
+  sessionKey: string;
+  method: string;
+  args: unknown[];
 }
 
 interface LiveSession {
@@ -59,6 +71,8 @@ interface LiveSession {
   stream: EventStream;
   tail: EntryTail;
   status: SessionStatus;
+  /** Between `agent_start` and `agent_settled`. */
+  running: boolean;
   unsubscribe: () => void;
   release: () => Promise<void>;
 }
@@ -73,8 +87,18 @@ export class SessionRegistry {
   /** Last seq per key for the host's life, so a reopened session keeps counting up. */
   private readonly lastSeqs = new Map<string, number>();
   private readonly loads = new LoadQueue();
+  private readonly dialogs: HostDialogs;
 
-  constructor(private readonly options: SessionRegistryOptions) {}
+  constructor(private readonly options: SessionRegistryOptions) {
+    this.dialogs = new HostDialogs(options.sendDialog ?? (() => undefined), (key) =>
+      this.dialogsChanged(key),
+    );
+  }
+
+  /** The server's `dialog.answer`: false when no dialog with that id still waits. */
+  answerDialog(dialogId: string, answer: unknown): boolean {
+    return this.dialogs.answer(dialogId, answer);
+  }
 
   /** Open sessions plus those still opening. */
   get size(): number {
@@ -141,9 +165,17 @@ export class SessionRegistry {
           ...(params.model ? { model: params.model } : {}),
           ...(params.thinking ? { thinking: params.thinking } : {}),
           ...(params.activeTools ? { activeTools: params.activeTools } : {}),
+          uiContext: createUiContext({
+            sdk,
+            sessionKey,
+            dialogs: this.dialogs,
+            holdMs: DIALOG_HOLD_MS[params.role],
+            notify: (method, args) => this.options.onUi?.({ sessionKey, method, args }),
+          }),
         },
       );
     } catch (error) {
+      this.dialogs.cancelSession(sessionKey);
       await release();
       throw error;
     }
@@ -164,14 +196,20 @@ export class SessionRegistry {
       stream,
       tail: new EntryTail(() => sessionManager.getEntries(), loaded, send),
       status: "idle",
+      running: false,
       unsubscribe: () => {},
       release,
     };
     live.unsubscribe = opened.session.subscribe((event) => {
       send({ ...event });
       live.tail.after(event.type);
-      if (event.type === "agent_start") this.setStatus(live, "running");
-      else if (event.type === "agent_settled") this.setStatus(live, "idle");
+      if (event.type === "agent_start") {
+        live.running = true;
+        this.dialogsChanged(sessionKey);
+      } else if (event.type === "agent_settled") {
+        live.running = false;
+        this.dialogsChanged(sessionKey);
+      }
     });
     this.sessions.set(sessionKey, live);
     live.tail.flush();
@@ -250,6 +288,8 @@ export class SessionRegistry {
 
   private async closeLive(live: LiveSession): Promise<void> {
     this.sessions.delete(live.key);
+    // An extension awaiting a dialog would hold up the shutdown.
+    this.dialogs.cancelSession(live.key);
     live.tail.flush();
     try {
       await disposePiSession(live.opened.session);
@@ -286,6 +326,14 @@ export class SessionRegistry {
   private denyList(role: "terminal" | "node"): readonly DenyEntry[] {
     const lists = this.options.denyLists ?? { node: NODE_DENY_LIST, terminal: TERMINAL_DENY_LIST };
     return role === "node" ? lists.node : lists.terminal;
+  }
+
+  /** `waiting` while a dialog waits for an answer, else running or idle. */
+  private dialogsChanged(sessionKey: string): void {
+    const live = this.sessions.get(sessionKey);
+    if (live === undefined) return;
+    if (this.dialogs.countFor(sessionKey) > 0) this.setStatus(live, "waiting");
+    else this.setStatus(live, live.running ? "running" : "idle");
   }
 
   private setStatus(live: LiveSession, status: SessionStatus, detail?: string): void {

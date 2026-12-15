@@ -9,7 +9,12 @@ import * as sdk from "@earendil-works/pi-coding-agent";
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { SessionEvent } from "@/features/protocol/messages";
 import type { DenyEntry } from "@/features/sessions/deny-list-loader";
-import { SessionRegistry, type StatusUpdate } from "@/features/sessions/session-registry";
+import type { SendDialog } from "@/features/sessions/host-dialogs";
+import {
+  SessionRegistry,
+  type StatusUpdate,
+  type UiUpdate,
+} from "@/features/sessions/session-registry";
 import { ScriptedProvider } from "./scripted-provider";
 
 export interface TestHost {
@@ -18,6 +23,7 @@ export interface TestHost {
   agentDir: string;
   events: SessionEvent[];
   statuses: StatusUpdate[];
+  uis: UiUpdate[];
   /** A fresh directory under the host's temp root. */
   tempDir(prefix: string): string;
   /** Resolves once `predicate` holds for the recorded events; rejects after `timeoutMs`. */
@@ -34,6 +40,8 @@ export async function createTestHost(
     extensionFactories?: readonly InlineExtension[];
     denyLists?: { node: readonly DenyEntry[]; terminal: readonly DenyEntry[] };
     replayCapacity?: number;
+    /** Stands in for the server's side of `dialog.request`; without it, dialogs are refused. */
+    sendDialog?: SendDialog;
   } = {},
 ): Promise<TestHost> {
   const root = mkdtempSync(join(tmpdir(), "canopy-test-host-"));
@@ -48,6 +56,7 @@ export async function createTestHost(
   });
   const events: SessionEvent[] = [];
   const statuses: StatusUpdate[] = [];
+  const uis: UiUpdate[] = [];
   const waiters = new Set<() => void>();
   const registry = new SessionRegistry({
     sdk,
@@ -66,6 +75,8 @@ export async function createTestHost(
       for (const wake of waiters) wake();
     },
     onStatus: (update) => statuses.push(update),
+    onUi: (update) => uis.push(update),
+    ...(options.sendDialog ? { sendDialog: options.sendDialog } : {}),
   });
 
   return {
@@ -74,6 +85,7 @@ export async function createTestHost(
     agentDir,
     events,
     statuses,
+    uis,
     tempDir,
     waitForEvent(predicate, timeoutMs = 5_000) {
       const found = events.find(predicate);

@@ -58,6 +58,41 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: "cards",
+    up(db) {
+      // The rowid is the card number ("awaiting card #12"); AUTOINCREMENT never reuses one.
+      db.exec(`
+        CREATE TABLE cards (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          owner_kind TEXT NOT NULL CHECK (owner_kind IN ('node', 'terminal')),
+          -- The tab id or node id.
+          owner_id TEXT NOT NULL,
+          owner TEXT NOT NULL,
+          -- The host session that asked.
+          session_key TEXT NOT NULL,
+          -- An extension dialog's id: a host that resends the dialog gets the same card.
+          dialog_id TEXT UNIQUE,
+          source TEXT NOT NULL CHECK (source IN ('canopy', 'extension')),
+          kind TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('open', 'answered', 'withdrawn')),
+          answer TEXT,
+          answer_request_id TEXT,
+          -- 1 when the answer reached a session still waiting; 0 when it resumed a parked one.
+          delivered_live INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          hold_until INTEGER,
+          closed_at INTEGER,
+          CHECK ((state = 'answered') = (answer IS NOT NULL)),
+          CHECK ((state = 'open') = (closed_at IS NULL))
+        ) STRICT;
+        CREATE INDEX cards_open ON cards (session_key) WHERE state = 'open';
+        CREATE INDEX cards_owner ON cards (owner_kind, owner_id, id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

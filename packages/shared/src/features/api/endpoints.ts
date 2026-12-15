@@ -91,6 +91,12 @@ import {
   TerminalTabParamsSchema,
   TerminalTabSchema,
 } from "../terminal/terminal-api";
+import {
+  AnswerCardRequestSchema,
+  AnswerCardResponseSchema,
+  CardParamsSchema,
+  ListCardsResponseSchema,
+} from "../engine/cards";
 
 /**
  * HTTP API contracts (spec §5.4). Every path is under `/api` and needs `Authorization: Bearer`.
@@ -1981,6 +1987,27 @@ export const apiRoutes = {
     params: TerminalTabParamsSchema,
     body: TerminalActionRequestSchema,
     response: AckResponseSchema,
+  },
+  /** The open cards (extension dialogs, approvals, asks) of the project's Terminal tabs. */
+  listProjectCards: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/cards",
+    params: ProjectParamsSchema,
+    response: ListCardsResponseSchema,
+  },
+  /**
+   * Answers a card. `deliveredLive` is false when the session had stopped waiting: the answer
+   * starts a new prompt instead. 409 `conflict` for a withdrawn card; an answered card returns its
+   * stored answer.
+   */
+  answerCard: {
+    milestone: "later",
+    method: "POST",
+    path: "/cards/:cardId/answer",
+    params: CardParamsSchema,
+    body: AnswerCardRequestSchema,
+    response: AnswerCardResponseSchema,
   },
 } as const satisfies Record<string, ApiRoute>;
 

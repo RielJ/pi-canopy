@@ -19,7 +19,8 @@ import {
   type SessionEvent,
   ServerToHost,
 } from "@/features/protocol/messages";
-import type { SessionRegistry, StatusUpdate } from "@/features/sessions/session-registry";
+import type { SendDialog } from "@/features/sessions/host-dialogs";
+import type { SessionRegistry, StatusUpdate, UiUpdate } from "@/features/sessions/session-registry";
 import { HOST_PROTOCOL_VERSION } from "@/features/protocol/versions";
 
 type HostConnection = ProtocolConnection<typeof HostToServer, typeof ServerToHost>;
@@ -28,6 +29,8 @@ type HelloPi = ResultIn<typeof ServerToHost, "host.hello">["pi"];
 export interface RegistrySinks {
   onEvent: (event: SessionEvent) => void;
   onStatus: (update: StatusUpdate) => void;
+  onUi: (update: UiUpdate) => void;
+  sendDialog: SendDialog;
 }
 
 export interface HostServerOptions {
@@ -67,6 +70,8 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
   const registry = options.createRegistry({
     onEvent: (event) => current?.notify("session.event", event),
     onStatus: (update) => current?.notify("session.status", update),
+    onUi: (update) => current?.notify("session.ui", update),
+    sendDialog: (params, signal) => current?.request("dialog.request", params, { signal }),
   });
   const later = (fn: () => void) => setImmediate(fn);
   const exitIfDrained = () => {
@@ -108,6 +113,9 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     conn.onRequest("session.abort", (params) => registry.abort(params));
     conn.onRequest("session.replay", (params) => registry.replay(params));
     conn.onRequest("session.compact", (params) => registry.compact(params));
+    conn.onRequest("dialog.answer", ({ dialogId, answer }) => ({
+      delivered: registry.answerDialog(dialogId, answer),
+    }));
     conn.onRequest("session.close", async (params) => {
       const result = await registry.close(params);
       exitIfDrained();

@@ -150,6 +150,14 @@ export const CardSchema = z
   );
 export type Card = z.infer<typeof CardSchema>;
 
+/** `:cardId` in a card route; path params arrive as strings. */
+export const CardParamsSchema = z.object({ cardId: z.coerce.number().pipe(CardIdSchema) });
+export type CardParams = z.infer<typeof CardParamsSchema>;
+
+/** The open cards of a project's Terminal tabs, oldest first. */
+export const ListCardsResponseSchema = z.object({ cards: z.array(CardSchema) });
+export type ListCardsResponse = z.infer<typeof ListCardsResponseSchema>;
+
 /** `POST` body that answers a card. Answering an answered card returns the stored answer. */
 export const AnswerCardRequestSchema = z.object({
   requestId: RequestIdSchema,

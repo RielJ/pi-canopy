@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { applyImmutable } from "@earendil-works/chord/delta";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Cards } from "@/features/engine/cards/cards";
 import { HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
 import type { PiThreadView } from "@/features/engine/live/live-doc";
@@ -29,6 +30,9 @@ let cwd: string;
 let store: Store;
 let manager: HostManager;
 let tabs: TerminalTabs;
+let cards: Cards;
+/** Long enough to answer in time; the late-answer test waits it out. */
+const HOLD_MS = 3_000;
 
 beforeAll(async () => {
   // Short root: socket paths must stay under 104 bytes.
@@ -72,9 +76,11 @@ beforeAll(async () => {
     bind: router.bind,
     onHostLost: (_record, _reason, keys) => router.hostLost(keys),
   });
+  cards = new Cards({ store, log: silent, holdMs: { terminal: HOLD_MS, node: HOLD_MS } });
   tabs = new TerminalTabs({
     store,
     router,
+    cards,
     hosts: async () => manager,
     projectCwd: (projectId) => (projectId === "p1" ? cwd : undefined),
     log: silent,
@@ -247,6 +253,75 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
     await expect(
       tabs.create("p1", { requestId: newId(), resumeFile: "relative.jsonl", fork: false }),
     ).rejects.toThrow(/absolute/);
+  });
+
+  describe("extension dialogs", () => {
+    const cardOf = (tabId: string) =>
+      cards
+        .openInProject("p1")
+        .find((card) => card.owner.type === "terminal" && card.owner.tabId === tabId);
+    const answer = (cardId: number, choice: string) =>
+      cards.answer(cardId, { requestId: newId(), answer: { kind: "select", choice } });
+
+    it("shows a dialog as a card and hands the answer to the waiting tool", async () => {
+      const tab = await create();
+      await prompt(tab.id, "pick a color");
+      await waitFor("the card", () => cardOf(tab.id) !== undefined);
+      const card = cardOf(tab.id);
+      expect(card?.prompt).toEqual({
+        kind: "select",
+        title: "Pick a color",
+        options: ["red", "blue"],
+      });
+      await waitFor("waiting", () => tabs.get(tab.id)?.status === "waiting");
+
+      const res = await answer(card?.id ?? 0, "blue");
+
+      expect(res.deliveredLive).toBe(true);
+      await waitFor("the reply", () =>
+        transcript(tabs.view(tab.id)).includes("pi.assistant: Thanks."),
+      );
+      expect(JSON.stringify(tabs.view(tab.id))).toContain("picked blue");
+      await waitFor("idle", () => tabs.get(tab.id)?.status === "idle");
+    });
+
+    it("refuses the dialog after the hold and resumes the tab with a late answer", async () => {
+      const tab = await create();
+      await prompt(tab.id, "pick a color");
+      await waitFor("the card", () => cardOf(tab.id) !== undefined);
+      const card = cardOf(tab.id);
+      await waitFor(
+        "the refusal",
+        () => transcript(tabs.view(tab.id)).includes("pi.assistant: Thanks."),
+        HOLD_MS + 10_000,
+      );
+      expect(JSON.stringify(tabs.view(tab.id))).toContain("picked nothing");
+      await waitFor("idle", () => tabs.get(tab.id)?.status === "idle");
+
+      const res = await answer(card?.id ?? 0, "red");
+
+      expect(res.deliveredLive).toBe(false);
+      await waitFor(
+        "the resume reply",
+        () => transcript(tabs.view(tab.id)).at(-1) === "pi.assistant: ok",
+      );
+      expect(transcript(tabs.view(tab.id)).slice(-2)).toEqual([
+        `pi.user: The user answered "Pick a color" (card #${card?.id}) after you stopped waiting for it:\n\nred`,
+        "pi.assistant: ok",
+      ]);
+    });
+
+    it("withdraws the tab's cards when it closes", async () => {
+      const tab = await create();
+      await prompt(tab.id, "pick a color");
+      await waitFor("the card", () => cardOf(tab.id) !== undefined);
+      const card = cardOf(tab.id);
+
+      await tabs.close(tab.id, newId());
+
+      expect(cards.get(card?.id ?? 0)?.status.state).toBe("withdrawn");
+      await expect(answer(card?.id ?? 0, "red")).rejects.toMatchObject({ status: 409 });
+    });
   });
 
   it("refuses an unknown project", async () => {

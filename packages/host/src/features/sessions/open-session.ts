@@ -4,6 +4,7 @@
  * and thinking level the server asked for.
  */
 import type {
+  ExtensionUIContext,
   AgentSession,
   InlineExtension,
   ModelRuntime,
@@ -56,6 +57,8 @@ export async function createPiSession(
     model?: ModelRef;
     thinking?: ThinkingLevel;
     activeTools?: string[];
+    /** The session's `ctx.ui`; without one, `ctx.hasUI` is false. */
+    uiContext?: ExtensionUIContext;
   },
 ): Promise<OpenedSession> {
   const { sdk, agentDir, modelRuntime } = factory;
@@ -91,7 +94,9 @@ export async function createPiSession(
     ...(request.activeTools ? { tools: request.activeTools } : {}),
   });
   try {
-    await session.bindExtensions({});
+    await session.bindExtensions(
+      request.uiContext === undefined ? {} : { uiContext: request.uiContext, mode: "rpc" },
+    );
     // Providers from extensions register during bindExtensions, so look the model up after it.
     if (request.model) {
       const model = modelRuntime.getModel(request.model.provider, request.model.modelId);

@@ -7,6 +7,8 @@ import { readSessionFile } from "@/features/protocol/read-session";
 import { CanopyEntriesEvent } from "@/features/protocol/session-entries";
 import { writeFolderExtension } from "@/features/testing/fixture-extensions";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
+import { PICK_OPTIONS, PICK_TITLE, registerTestTools } from "@/features/testing/scripted-extension";
+import { DIALOG_HOLD_MS, type DialogParams } from "./host-dialogs";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
 
 const hosts: TestHost[] = [];
@@ -189,6 +191,62 @@ describe("SessionRegistry", () => {
 
     await h.waitForEvent(isAgentEnd("pt_default"));
     expect(h.provider.requests).toHaveLength(1);
+  });
+
+  it("sends an extension dialog to the server, waits, and gives the tool the answer", async () => {
+    const asked: DialogParams[] = [];
+    const h = await host({
+      extensionFactories: [{ name: "test-tools", factory: registerTestTools }],
+      sendDialog: (params) => {
+        asked.push(params);
+        // The user answers a moment later.
+        return new Promise((resolve) => setTimeout(() => resolve({ answer: "blue" }), 50));
+      },
+    });
+    await h.registry.open(openParams(h, "pt_dialog"));
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "pick", arguments: {}, id: "call_pick" }] },
+      { kind: "text", text: "Thanks." },
+    );
+
+    await h.registry.prompt({ sessionKey: "pt_dialog", text: "pick" });
+    // The status goes back to idle at agent_settled, after agent_end.
+    await h.waitForEvent((e) => e.sessionKey === "pt_dialog" && eventType(e) === "agent_settled");
+
+    expect(asked).toEqual([
+      expect.objectContaining({
+        sessionKey: "pt_dialog",
+        kind: "select",
+        title: PICK_TITLE,
+        options: PICK_OPTIONS,
+        timeoutMs: DIALOG_HOLD_MS.terminal,
+      }),
+    ]);
+    const statuses = h.statuses.filter((s) => s.sessionKey === "pt_dialog").map((s) => s.status);
+    expect(statuses).toEqual(["idle", "running", "waiting", "running", "idle"]);
+    const toolEnd = h.events.find(
+      (e) => e.sessionKey === "pt_dialog" && eventType(e) === "tool_execution_end",
+    );
+    expect(JSON.stringify(toolEnd?.event)).toContain("picked blue");
+  });
+
+  it("refuses a dialog when no server takes it", async () => {
+    const h = await host({
+      extensionFactories: [{ name: "test-tools", factory: registerTestTools }],
+    });
+    await h.registry.open(openParams(h, "pt_alone"));
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "pick", arguments: {}, id: "call_pick" }] },
+      { kind: "text", text: "Thanks." },
+    );
+
+    await h.registry.prompt({ sessionKey: "pt_alone", text: "pick" });
+    await h.waitForEvent(isAgentEnd("pt_alone"));
+
+    const toolEnd = h.events.find(
+      (e) => e.sessionKey === "pt_alone" && eventType(e) === "tool_execution_end",
+    );
+    expect(JSON.stringify(toolEnd?.event)).toContain("picked nothing");
   });
 
   it("refuses a model nobody registered", async () => {

@@ -18,7 +18,7 @@ export function createTerminalFeature({
   engine,
   projects,
 }: {
-  engine: Pick<EngineFeature, "name" | "store" | "router" | "hosts">;
+  engine: Pick<EngineFeature, "name" | "store" | "router" | "cards" | "hosts">;
   projects: Pick<ProjectsFeature, "name" | "service">;
 }): TerminalFeature {
   const tabs = late<TerminalTabs>("terminal tabs");
@@ -31,6 +31,7 @@ export function createTerminalFeature({
         new TerminalTabs({
           store: engine.store(),
           router: engine.router(),
+          cards: engine.cards(),
           hosts: () => engine.hosts(),
           projectCwd: (projectId) => {
             const project = projects.service().get(projectId);

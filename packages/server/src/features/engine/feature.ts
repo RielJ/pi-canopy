@@ -7,6 +7,8 @@
  * servers (and every test server) never need. Hosts outlive the server, so the first use after a
  * restart reattaches to the ones still running.
  */
+import { Cards } from "@/features/engine/cards/cards";
+import { registerCardRoutes } from "@/features/engine/cards/cards-routes";
 import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
 import { openStore, type Store } from "@/features/store/open-store";
@@ -17,6 +19,8 @@ export type EngineFeature = ServerFeature & {
   /** `canopy.sqlite`; available from this feature's `routes` hook on. */
   store(): Store;
   router(): SessionRouter;
+  /** Dialogs, approvals and asks waiting on the user. */
+  cards(): Cards;
   /** The started host manager; the first call reattaches to running hosts and picks the release. */
   hosts(): Promise<HostManager>;
 };
@@ -28,6 +32,7 @@ export type EngineFeatureOptions = Partial<
 export function createEngineFeature(options: EngineFeatureOptions = {}): EngineFeature {
   const store = late<Store>("canopy store");
   const router = late<SessionRouter>("session router");
+  const cards = late<Cards>("cards");
   const manager = late<HostManager>("host manager");
   let started: Promise<HostManager> | undefined;
 
@@ -35,6 +40,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
     name: "engine",
     store: store.get,
     router: router.get,
+    cards: cards.get,
     hosts() {
       started ??= (async () => {
         const hosts = manager.get();
@@ -48,7 +54,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       });
       return started;
     },
-    async routes({ paths, log }) {
+    async routes({ api, paths, log }) {
       store.set(
         await openStore({
           path: paths.canopyDb,
@@ -57,6 +63,8 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       );
       const sessions = new SessionRouter({ log });
       router.set(sessions);
+      cards.set(new Cards({ store: store.get(), log }));
+      registerCardRoutes({ api, cards: cards.get });
       manager.set(
         new HostManager({
           ...options,

@@ -12,12 +12,16 @@ import { isAbsolute } from "node:path";
 import { ProtocolError } from "@pi-canopy/host/protocol/connection";
 import { HOST_ERROR } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
+import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import type { CardAnswer } from "@pi-canopy/shared/engine/cards";
 import type {
   CreateTerminalTabRequest,
   TerminalSendRequest,
   TerminalTab,
 } from "@pi-canopy/shared/terminal/terminal-api";
 import type { Logger } from "pino";
+import type { CardRow } from "@/features/engine/cards/card-rows";
+import { type Cards, dialogValue, resumeText } from "@/features/engine/cards/cards";
 import type { HostManager } from "@/features/engine/hosts/host-manager";
 import type { SessionRouter } from "@/features/engine/hosts/session-router";
 import type { PiThreadView } from "@/features/engine/live/live-doc";
@@ -43,6 +47,7 @@ export class TerminalRefusal extends Error {
 export interface TerminalTabsOptions {
   store: Store;
   router: SessionRouter;
+  cards: Cards;
   hosts: () => Promise<HostManager>;
   /** The project's checkout, or undefined for an unknown or removed project. */
   projectCwd: (projectId: string) => string | undefined;
@@ -67,6 +72,7 @@ export class TerminalTabs {
   constructor(private readonly options: TerminalTabsOptions) {
     this.rows = new TabRows(options.store);
     this.now = options.now ?? Date.now;
+    options.cards.setResumer("terminal", (row, answer) => this.resume(row, answer));
   }
 
   list(projectId: string): TerminalTab[] {
@@ -171,6 +177,8 @@ export class TerminalTabs {
     const session = this.sessions.get(tabId);
     // Nothing runs in a tab whose session is not open.
     if (session?.host === undefined || session.ended) return;
+    // The user stopped the run: what it asked no longer needs an answer.
+    this.options.cards.withdraw(tabId);
     await session.host.connection.request("session.abort", { sessionKey: tabId });
   }
 
@@ -197,10 +205,36 @@ export class TerminalTabs {
         }
         session.onStatus("closed");
       }
+      this.options.cards.withdraw(tabId);
       this.rows.update(tabId, { closedAt: this.now() });
       this.sessions.delete(tabId);
       this.notify(tabId);
     });
+  }
+
+  /**
+   * A card answered after its hold: a host still waiting on the dialog takes the answer (the
+   * server restarted under it); otherwise the answer goes to the tab as a new message.
+   */
+  private async resume(row: CardRow, answer: CardAnswer): Promise<boolean> {
+    const { owner } = row.card;
+    if (owner.type !== "terminal" || this.get(owner.tabId) === undefined) return false;
+    const host = (await this.options.hosts()).hostFor(owner.tabId);
+    if (row.dialogId !== undefined && host !== undefined) {
+      const { delivered } = await host.connection.request("dialog.answer", {
+        dialogId: row.dialogId,
+        answer: dialogValue(answer),
+      });
+      if (delivered) return true;
+    }
+    const session = await this.live(owner.tabId);
+    await this.send(owner.tabId, {
+      requestId: RequestIdSchema.parse(`card:${row.card.id}:resume`),
+      mode: session.status === "running" ? "followUp" : "prompt",
+      text: resumeText(row.card, answer),
+      images: [],
+    });
+    return false;
   }
 
   private notify(tabId: string): void {
@@ -224,6 +258,12 @@ export class TerminalTabs {
     session.unregister = this.options.router.register(row.id, {
       event: (event) => session.onEvent(event),
       status: (status) => session.onStatus(status),
+      dialog: (request, signal) =>
+        this.options.cards.dialog(
+          { type: "terminal", projectId: row.projectId, tabId: row.id },
+          request,
+          signal,
+        ),
       lost: () => {
         session.lost();
         session.unregister();
