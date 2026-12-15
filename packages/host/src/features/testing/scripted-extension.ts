@@ -6,7 +6,8 @@
  * A prompt in `SCENARIOS` plays its steps, one per model request after it; any other prompt gets
  * `ok`, and a compaction's summary request gets `SUMMARY`. The `probe` tool returns `PROBE_OUTPUT`.
  * The `pick` tool asks `ctx.ui.select` for one of `PICK_OPTIONS` and returns `picked <choice>`, or
- * `picked nothing` when the dialog was refused.
+ * `picked nothing` when the dialog was refused. The `confirm` tool asks `ctx.ui.confirm` with
+ * `CONFIRM_TITLE` and returns `confirmed yes` or `confirmed no`.
  * The server's golden live-view fixtures were captured from the same scenarios on Pi Durable
  * (`packages/server/src/features/engine/live/fixtures/`).
  */
@@ -17,6 +18,7 @@ import { ScriptedProvider, type ScriptStep } from "./scripted-provider";
 export const PROBE_OUTPUT = "PROBE OUTPUT";
 export const PICK_TITLE = "Pick a color";
 export const PICK_OPTIONS = ["red", "blue"];
+export const CONFIRM_TITLE = "Delete the scratch file?";
 
 export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
   "say hello": [{ kind: "text", text: "Hello from the script." }],
@@ -30,6 +32,11 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     { kind: "tools", calls: [{ name: "pick", arguments: {}, id: "call_pick" }] },
     { kind: "text", text: "Thanks." },
   ],
+  /** Waits on a yes/no dialog: `ctx.ui.confirm` inside the `confirm` tool. */
+  "confirm it": [
+    { kind: "tools", calls: [{ name: "confirm", arguments: {}, id: "call_confirm" }] },
+    { kind: "text", text: "Confirmed." },
+  ],
   /** Answers after a minute, or ends `aborted` as soon as the run is aborted. */
   "wait a minute": [{ kind: "text", text: "Done waiting.", delayMs: 60_000 }],
 };
@@ -41,7 +48,7 @@ provider.fallback = (request) => {
   return steps?.[request.answersSinceUser] ?? { kind: "text", text: "ok" };
 };
 
-/** The `probe` and `pick` tools, also for in-process test hosts (`createTestHost`). */
+/** The `probe`, `pick` and `confirm` tools, also for in-process test hosts (`createTestHost`). */
 export const registerTestTools: ExtensionFactory = (pi) => {
   pi.registerTool({
     name: "probe",
@@ -59,6 +66,23 @@ export const registerTestTools: ExtensionFactory = (pi) => {
       const choice = await ctx.ui.select(PICK_TITLE, PICK_OPTIONS, signal ? { signal } : {});
       return {
         content: [{ type: "text", text: `picked ${choice ?? "nothing"}` }],
+        details: undefined,
+      };
+    },
+  });
+  pi.registerTool({
+    name: "confirm",
+    label: "Confirm",
+    description: "Ask the user a yes/no question.",
+    parameters: Type.Object({}),
+    execute: async (_id, _params, signal, _onUpdate, ctx) => {
+      const yes = await ctx.ui.confirm(
+        CONFIRM_TITLE,
+        "It only exists for this test.",
+        signal ? { signal } : {},
+      );
+      return {
+        content: [{ type: "text", text: `confirmed ${yes ? "yes" : "no"}` }],
         details: undefined,
       };
     },

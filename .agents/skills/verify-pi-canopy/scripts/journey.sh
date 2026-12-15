@@ -17,6 +17,8 @@
 #                lines, Escape closes it and returns focus, a missing file, the phone sheet
 #   pair-dialog  ⋯ → Pair a device: the loopback warning, the QR code, a fresh link per open, the
 #                minted link pairs a new browser, the dialog fits a 375px phone
+#   terminal     a Terminal tab on a real pi host (scripted model): open, send, answer a confirm
+#                card, switch model, reload (journeys/terminal.sh)
 #
 # Every journey works in one project: the scratch repo, added on first run through Add project.
 # A RUN_DIR whose instance already has other projects but not the scratch repo fails add-project.
@@ -38,7 +40,10 @@ DRIVER="$HERE/driver.sh"
 # shellcheck source=driver.sh
 source "$DRIVER"
 
-JOURNEYS="core fork lineage file-viewer pair-dialog"
+JOURNEYS="core fork lineage file-viewer pair-dialog terminal"
+# Journeys in their own files define journey_<name> the same way.
+# shellcheck source=journeys/terminal.sh
+source "$HERE/journeys/terminal.sh"
 
 usage() {
   echo "usage: journey.sh --list | journey.sh [RUN_DIR] [JOURNEY...]   (journeys: $JOURNEYS)" >&2
