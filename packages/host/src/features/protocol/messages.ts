@@ -19,6 +19,16 @@ export const ThinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", 
 export type ThinkingLevel = z.infer<typeof ThinkingLevel>;
 export const SessionRole = z.enum(["terminal", "node"]);
 
+/**
+ * Who else writes a session file: a `pi` in a terminal (found by process, it takes no lock) or a
+ * canopy host (its proper-lockfile lock).
+ */
+export const SessionHolder = z.discriminatedUnion("by", [
+  z.object({ by: z.literal("pi"), pid: z.int().positive() }),
+  z.object({ by: z.literal("canopy") }),
+]);
+export type SessionHolder = z.infer<typeof SessionHolder>;
+
 export const ModelRef = z.object({ provider: z.string().min(1), modelId: z.string().min(1) });
 export type ModelRef = z.infer<typeof ModelRef>;
 
@@ -146,6 +156,17 @@ export const ServerToHost = {
       cwd: z.string().min(1),
       /** Existing session file to resume; omit to create one in `sessionDir`. */
       file: z.string().min(1).optional(),
+      /**
+       * Copy this session file into a new session and open that ("Fork into new tab"). The source
+       * is only read, so another writer may hold it. Excludes `file`.
+       */
+      forkFrom: z.string().min(1).optional(),
+      /**
+       * Refuse `file` while a `pi` in a terminal writes it (found by process: pi takes no lock).
+       * Set for files the caller did not create; the check can misjudge a file another canopy
+       * session wrote after that `pi` started.
+       */
+      checkTerminalPi: z.boolean().default(false),
       sessionDir: z.string().min(1).optional(),
       /** Open without taking the write lock: no prompts, events only from the file. */
       readOnly: z.boolean().default(false),
@@ -223,7 +244,11 @@ export const ServerToHost = {
   ),
   "session.compact": request(SessionRequest.extend({ instructions: z.string().optional() }), Ok),
   "sessions.list": request(
-    z.object({ cwd: z.string().min(1) }),
+    z.object({
+      cwd: z.string().min(1),
+      /** Omit for pi's own folder for `cwd`, where `pi` in a terminal saves. */
+      sessionDir: z.string().min(1).optional(),
+    }),
     z.object({
       sessions: z.array(
         z.object({
@@ -234,7 +259,11 @@ export const ServerToHost = {
           firstMessage: z.string(),
           messageCount: z.int().nonnegative(),
           modifiedAt: z.string(),
-          lockedBy: z.int().positive().optional(),
+          /**
+           * Set while another writer has the file; opening it then fails `locked` with
+           * `{ holder }` as the error data.
+           */
+          busy: SessionHolder.optional(),
         }),
       ),
     }),

@@ -201,4 +201,88 @@ describe("Terminal page", () => {
     expect(await within(again).findByText("Push the branch?")).toBeVisible();
     expect(within(again).queryByText(/of 2/)).toBeNull();
   });
+
+  describe("History", () => {
+    const FREE = {
+      file: "/sessions/free.jsonl",
+      firstMessage: "Rename the config loader",
+      messageCount: 4,
+      modifiedAt: "2026-12-15T00:00:00.000Z",
+    };
+    const HELD = {
+      file: "/sessions/held.jsonl",
+      name: "Port the flaky test",
+      firstMessage: "why does it fail?",
+      messageCount: 12,
+      modifiedAt: "2026-12-14T00:00:00.000Z",
+      busy: { by: "pi", pid: 4242 },
+    } as const;
+
+    function renderHistory() {
+      const app = renderApp({
+        path: inProject(`/terminal/${TAB.id}`),
+        api: { signedIn: true, terminalTabs: [TAB], terminalHistory: [FREE, HELD] },
+      });
+      server = app.server;
+      return app;
+    }
+
+    async function openHistory() {
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "History" }));
+      const list = await screen.findByRole("list", { name: "Past sessions" });
+      return { user, list };
+    }
+
+    it("resumes a past session in a new tab, and switches to it the second time", async () => {
+      const app = renderHistory();
+      const { user, list } = await openHistory();
+      expect(within(list).getByText(/pi in a terminal \(pid 4242\), read-only/)).toBeVisible();
+
+      await user.click(within(list).getByRole("button", { name: /Rename the config loader/ }));
+      const tabs = await screen.findByRole("navigation", { name: "Terminal tabs" });
+      const opened = await within(tabs).findByRole("link", { name: "Rename the config loader" });
+      expect(opened).toHaveAttribute("aria-current", "page");
+      expect(app.mock.state.terminalTabs.at(-1)?.sessionFile).toBe(FREE.file);
+
+      // Picking it again goes to the open tab instead of opening a second one.
+      await user.click(within(tabs).getByRole("link", { name: "Fix the flaky test" }));
+      const again = await openHistory();
+      expect(within(again.list).getByText(/open in a tab/)).toBeVisible();
+      await again.user.click(
+        within(again.list).getByRole("button", { name: /Rename the config loader/ }),
+      );
+      await waitFor(() => expect(opened).toHaveAttribute("aria-current", "page"));
+      expect(app.mock.state.terminalTabs).toHaveLength(2);
+    });
+
+    it("opens a session another pi holds read-only, and forks it into a writable tab", async () => {
+      const app = renderHistory();
+      const { user, list } = await openHistory();
+      await user.click(within(list).getByRole("button", { name: /^Port the flaky test/ }));
+
+      const notice = await screen.findByRole("status", { name: "" });
+      expect(notice).toHaveTextContent(
+        "Read-only. pi in a terminal (pid 4242) has this session open.",
+      );
+      expect(screen.queryByRole("textbox", { name: "Message text" })).toBeNull();
+
+      await user.click(within(notice).getByRole("button", { name: "Fork into new tab" }));
+      await screen.findByRole("textbox", { name: "Message text" });
+      const fork = app.mock.state.terminalTabs.at(-1);
+      expect(fork?.readOnly).toBeUndefined();
+      expect(fork?.sessionFile).not.toBe(HELD.file);
+      expect(app.mock.state.terminalTabs).toHaveLength(3);
+    });
+
+    it("opens from /resume", async () => {
+      renderHistory();
+      const user = userEvent.setup();
+      const textbox = await screen.findByRole("textbox", { name: "Message text" });
+      await user.type(textbox, "/resume");
+      await user.click(await screen.findByRole("option", { name: /resume/ }));
+      const list = await screen.findByRole("list", { name: "Past sessions" });
+      expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    });
+  });
 });

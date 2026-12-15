@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -399,6 +400,84 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
     const resumed = await tabs.create("p1", { requestId: newId(), resumeFile: file, fork: false });
 
     expect(resumed.model).toEqual({ provider: "scripted", id: "s2" });
+  });
+
+  it("gives the open tab for a file a tab already shows", async () => {
+    const first = await create();
+    await prompt(first.id, "say hello");
+    await waitFor("the reply", () => transcript(tabs.view(first.id)).length === 2);
+    const file = tabs.get(first.id)?.sessionFile;
+    const again = await tabs.create("p1", { requestId: newId(), resumeFile: file, fork: false });
+    expect(again.id).toBe(first.id);
+    await tabs.close(first.id, newId());
+  });
+
+  describe("History and a pi in a terminal", () => {
+    let pi: ChildProcess | undefined;
+    afterAll(() => {
+      pi?.kill();
+    });
+
+    it("lists the session, opens it read-only, refuses sends, and forks it", async () => {
+      // A stand-in for `pi` in a terminal: titled `pi`, running in the project's folder. pi takes
+      // no lock, so the host finds it by process and claims the file written since it started.
+      pi = spawn(process.execPath, ["-e", "process.title = 'pi'; setInterval(() => {}, 1000)"], {
+        cwd,
+        stdio: "ignore",
+      });
+      const pid = pi.pid;
+      if (pid === undefined) throw new Error("no pid");
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+
+      const first = await create();
+      await prompt(first.id, "say hello");
+      await waitFor("the reply", () => transcript(tabs.view(first.id)).length === 2);
+      const file = tabs.get(first.id)?.sessionFile;
+      if (file === undefined) throw new Error("no session file");
+
+      // While the tab has it, History points at the tab and names no other writer.
+      const listed = await tabs.history("p1");
+      expect(listed.find((entry) => entry.file === file)).toEqual(
+        expect.objectContaining({ openTabId: first.id, firstMessage: "say hello" }),
+      );
+      expect(listed.find((entry) => entry.file === file)?.busy).toBeUndefined();
+
+      await tabs.close(first.id, newId());
+      const closed = (await tabs.history("p1")).find((entry) => entry.file === file);
+      expect(closed?.busy).toEqual({ by: "pi", pid });
+      expect(closed?.openTabId).toBeUndefined();
+
+      const readOnly = await tabs.create("p1", {
+        requestId: newId(),
+        resumeFile: file,
+        fork: false,
+      });
+      expect(readOnly.readOnly).toEqual({ holder: { by: "pi", pid } });
+      expect(transcript(tabs.view(readOnly.id))).toEqual([
+        "pi.user: say hello",
+        "pi.assistant: Hello from the script.",
+      ]);
+      await expect(prompt(readOnly.id, "more")).rejects.toThrow(/read-only/);
+      await expect(tabs.commands(readOnly.id)).rejects.toThrow(/read-only/);
+
+      const fork = await tabs.create("p1", { requestId: newId(), resumeFile: file, fork: true });
+      expect(fork.readOnly).toBeUndefined();
+      expect(fork.sessionFile).not.toBe(file);
+      expect(transcript(tabs.view(fork.id))).toEqual([
+        "pi.user: say hello",
+        "pi.assistant: Hello from the script.",
+      ]);
+      await prompt(fork.id, "say hello");
+      await waitFor("the fork's reply", () => transcript(tabs.view(fork.id)).length === 4);
+      await tabs.close(readOnly.id, newId());
+      await tabs.close(fork.id, newId());
+    });
+
+    it("refuses a fork without a file", async () => {
+      await expect(tabs.create("p1", { requestId: newId(), fork: true })).rejects.toThrow(
+        /fork needs resumeFile/,
+      );
+    });
   });
 
   it("refuses an unknown project", async () => {

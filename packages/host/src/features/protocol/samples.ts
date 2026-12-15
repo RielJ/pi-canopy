@@ -115,7 +115,7 @@ export const PROTOCOL_SAMPLES = {
             firstMessage: "fix the bug",
             messageCount: 4,
             modifiedAt: "2026-12-15T10:00:00.000Z",
-            lockedBy: 321,
+            busy: { by: "pi", pid: 321 },
           },
         ],
       },

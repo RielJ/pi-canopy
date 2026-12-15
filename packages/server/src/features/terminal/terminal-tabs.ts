@@ -19,11 +19,15 @@ import {
   type CreateTerminalTabRequest,
   TERMINAL_BUILTIN_COMMANDS,
   type TerminalCommand,
+  type TerminalHistoryEntry,
   type TerminalModel,
   type TerminalSendRequest,
+  type TerminalSessionHolder,
+  TerminalSessionHolderSchema,
   type TerminalTab,
   TERMINAL_CARDS_DOC as CARDS_DOC,
 } from "@pi-canopy/shared/terminal/terminal-api";
+import { z } from "zod";
 import type { Logger } from "pino";
 import type { CardRow } from "@/features/engine/cards/card-rows";
 import { type Cards, dialogValue, resumeText } from "@/features/engine/cards/cards";
@@ -42,6 +46,17 @@ export interface TerminalView extends PiThreadView {
 
 const NEW_TAB_TITLE = "New tab";
 const TITLE_MAX = 60;
+
+/** A `locked` refusal's data from the host. */
+const LockedDataSchema = z.object({ holder: TerminalSessionHolderSchema });
+
+/** Who holds a file the host refused as `locked`; a host without the data means canopy's lock. */
+function holderOf(error: ProtocolError): TerminalSessionHolder {
+  const parsed = LockedDataSchema.safeParse(error.data);
+  return parsed.success ? parsed.data.holder : { by: "canopy" };
+}
+
+const READ_ONLY = "the tab is read-only while another pi has its session: fork it into a new tab";
 
 /** A request the tab cannot serve, with the HTTP status the route answers. */
 export class TerminalRefusal extends Error {
@@ -77,6 +92,8 @@ export class TerminalTabs {
   private readonly watchers = new Map<string, Set<() => void>>();
   /** One open, send or close at a time per tab. */
   private readonly lock = createKeyedLock();
+  /** A forked tab's source file, until its first open copies it. */
+  private readonly forkSources = new Map<string, string>();
   private readonly now: () => number;
 
   constructor(private readonly options: TerminalTabsOptions) {
@@ -139,16 +156,27 @@ export class TerminalTabs {
     }
     const cwd = this.options.projectCwd(projectId);
     if (cwd === undefined) throw new TerminalRefusal(404, `no project ${projectId}`);
-    if (request.fork) throw new TerminalRefusal(400, "fork into a new tab is not available yet");
-    if (request.resumeFile !== undefined) await this.checkResumable(request.resumeFile, cwd);
+    const source = request.resumeFile;
+    if (request.fork && source === undefined) {
+      throw new TerminalRefusal(400, "fork needs resumeFile: the session to copy");
+    }
+    if (source !== undefined) {
+      await this.checkResumable(source, cwd);
+      // Resuming a file a tab already shows gives that tab, not a second writer.
+      const open = request.fork ? undefined : this.openTabFor(projectId, source);
+      if (open !== undefined) return this.toTab(open);
+    }
 
     const now = this.now();
+    const id = `tt_${randomUUID()}`;
+    if (request.fork && source !== undefined) this.forkSources.set(id, source);
     const row = this.rows.insert({
-      id: `tt_${randomUUID()}`,
+      id,
       requestId: request.requestId,
       projectId,
       cwd,
-      sessionFile: request.resumeFile,
+      sessionFile: request.fork ? undefined : source,
+      resumed: !request.fork && source !== undefined,
       title: NEW_TAB_TITLE,
       model: undefined,
       thinking: undefined,
@@ -160,12 +188,50 @@ export class TerminalTabs {
     } catch (error) {
       this.rows.update(row.id, { closedAt: this.now() });
       throw error;
+    } finally {
+      this.forkSources.delete(row.id);
     }
     return this.toTab(this.require(row.id));
   }
 
+  /**
+   * History: the sessions in pi's folder for the project's checkout, newest first, with who else
+   * writes each and the open tab showing it.
+   */
+  async history(projectId: string): Promise<TerminalHistoryEntry[]> {
+    const cwd = this.options.projectCwd(projectId);
+    if (cwd === undefined) throw new TerminalRefusal(404, `no project ${projectId}`);
+    const hosts = await this.options.hosts();
+    // Any interactive host can list; the key only reserves it for the call.
+    const key = `history:${randomUUID()}`;
+    const host = await hosts.acquire("interactive", key);
+    try {
+      const { sessions } = await host.connection.request("sessions.list", { cwd });
+      return sessions.map((session) => {
+        const tab = this.openTabFor(projectId, session.file);
+        return {
+          file: session.file,
+          ...(session.name === undefined ? {} : { name: session.name }),
+          firstMessage: session.firstMessage,
+          messageCount: session.messageCount,
+          modifiedAt: session.modifiedAt,
+          // This server's own tab holds the lock: not another writer.
+          ...(session.busy === undefined || tab !== undefined ? {} : { busy: session.busy }),
+          ...(tab === undefined ? {} : { openTabId: tab.id }),
+        };
+      });
+    } finally {
+      hosts.releaseSession(key);
+    }
+  }
+
+  private openTabFor(projectId: string, file: string): TabRow | undefined {
+    return this.rows.listOpen(projectId).find((row) => row.sessionFile === file);
+  }
+
   async send(tabId: string, request: TerminalSendRequest): Promise<void> {
     const session = await this.live(tabId);
+    if (session.readOnly !== undefined) throw new TerminalRefusal(409, READ_ONLY);
     if (!session.firstSend(request.requestId)) return;
     const { host } = session;
     if (host === undefined) throw new TerminalRefusal(409, "the tab's session is not open");
@@ -295,7 +361,8 @@ export class TerminalTabs {
   }
 
   private async openHost(tabId: string) {
-    const { host } = await this.live(tabId);
+    const { host, readOnly } = await this.live(tabId);
+    if (readOnly !== undefined) throw new TerminalRefusal(409, READ_ONLY);
     if (host === undefined) throw new TerminalRefusal(409, "the tab's session is not open");
     return host;
   }
@@ -375,6 +442,7 @@ export class TerminalTabs {
       } else {
         if (row.sessionFile !== undefined)
           session.doc.addFile(await readSessionFile(row.sessionFile));
+        const forkFrom = row.sessionFile === undefined ? this.forkSources.get(row.id) : undefined;
         const at = this.now();
         const request = (picks: boolean) =>
           host.connection.request("session.open", {
@@ -383,6 +451,9 @@ export class TerminalTabs {
             role: "terminal",
             cwd: row.cwd,
             ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+            ...(forkFrom === undefined ? {} : { forkFrom }),
+            // A file from History may be a terminal pi's; a tab's own file is checked by lock only.
+            checkTerminalPi: row.resumed,
             // The tab's picks win over the file's last model change and pi's defaults.
             ...(picks && row.model !== undefined
               ? { model: { provider: row.model.provider, modelId: row.model.id } }
@@ -400,11 +471,26 @@ export class TerminalTabs {
           })
           .catch((error: unknown) => {
             hosts.releaseSession(row.id);
+            throw error;
+          })
+          .catch((error: unknown) => {
             if (error instanceof ProtocolError && error.code === HOST_ERROR.locked) {
-              throw new TerminalRefusal(409, "another pi has this session open");
+              return holderOf(error);
             }
             throw error;
           });
+        if (!("file" in opened)) {
+          // Another writer has the file: show it read-only, with no host session.
+          session.host = undefined;
+          session.readOnly = opened;
+          session.unregister();
+          session.onStatus("idle");
+          this.sessions.set(row.id, session);
+          this.notify(row.id);
+          return session;
+        }
+        // A fork's transcript is the copy pi just wrote.
+        if (forkFrom !== undefined) session.doc.addFile(await readSessionFile(opened.file));
         for (const warning of opened.warnings) {
           this.options.log.warn({ tabId: row.id, warning }, "terminal session warning");
         }
@@ -459,6 +545,7 @@ export class TerminalTabs {
       status: session === undefined || session.ended ? "idle" : session.status,
       ...(row.model === undefined ? {} : { model: row.model }),
       ...(row.thinking === undefined ? {} : { thinking: row.thinking }),
+      ...(session?.readOnly === undefined ? {} : { readOnly: { holder: session.readOnly } }),
       createdAt: row.createdAt,
       lastActiveAt: row.lastActiveAt,
     };

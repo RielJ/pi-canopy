@@ -3,7 +3,10 @@
  * session file and the host's events into the same view a tree thread streams.
  */
 import type { SessionEvent, SessionStatus } from "@pi-canopy/host/protocol/messages";
-import type { TerminalSessionStatus } from "@pi-canopy/shared/terminal/terminal-api";
+import type {
+  TerminalSessionHolder,
+  TerminalSessionStatus,
+} from "@pi-canopy/shared/terminal/terminal-api";
 import type { HostClient } from "@/features/engine/hosts/host-client";
 import { LiveDoc, type PiThreadView } from "@/features/engine/live/live-doc";
 
@@ -21,6 +24,11 @@ export class TerminalSession {
   private notifyQueued = false;
   /** Set once the session registered with the router; ends the registration. */
   unregister: () => void = () => {};
+  /**
+   * Another writer had the file when the tab opened it: the transcript comes from the file, no
+   * host session exists, and sends are refused.
+   */
+  readOnly: TerminalSessionHolder | undefined;
 
   constructor(
     readonly tabId: string,

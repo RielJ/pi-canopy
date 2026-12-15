@@ -1,6 +1,7 @@
 import type { Card, CardAnswer } from "@pi-canopy/shared/engine/cards";
 import type {
   TerminalCommand,
+  TerminalHistoryEntry,
   TerminalModel,
   TerminalSendRequest,
   TerminalTab,
@@ -19,12 +20,15 @@ export type TerminalMockOptions = {
   terminalTabs?: TerminalTab[];
   /** Open cards of the tabs; each shows in its tab's `canopy.cards` doc. */
   terminalCards?: Card[];
+  /** The project's past sessions; History lists them for every project. */
+  terminalHistory?: TerminalHistoryEntry[];
 };
 
 export type TerminalMockState = {
   terminalTabs: TerminalTab[];
   /** Every card, open or answered. */
   terminalCards: Card[];
+  terminalHistory: TerminalHistoryEntry[];
   /** Every valid `POST /api/terminal/:tabId/send`, in order. */
   terminalSends: (TerminalSendRequest & { tabId: string })[];
   /** Every valid `POST /api/terminal/:tabId/abort`, by tab id, in order. */
@@ -39,6 +43,7 @@ export function terminalMockState(options: TerminalMockOptions): TerminalMockSta
   return {
     terminalTabs: structuredClone(options.terminalTabs ?? []),
     terminalCards: structuredClone(options.terminalCards ?? []),
+    terminalHistory: structuredClone(options.terminalHistory ?? []),
     terminalSends: [],
     terminalAborts: [],
     terminalCompacts: [],
@@ -152,9 +157,37 @@ export function terminalHandlers({
       await wait();
       return { tabs: state.terminalTabs.filter((tab) => tab.projectId === params.id) };
     }),
-    mockRoute("createTerminalTab", async ({ params }) => {
+    mockRoute("terminalHistory", async () => {
       await wait();
-      const tab = mockTerminalTab(state.terminalTabs.length + 1, { projectId: params.id });
+      return {
+        entries: state.terminalHistory.map((entry) => {
+          const tab = state.terminalTabs.find((open) => open.sessionFile === entry.file);
+          return tab === undefined ? entry : { ...entry, openTabId: tab.id };
+        }),
+      };
+    }),
+    mockRoute("createTerminalTab", async ({ params, body }) => {
+      await wait();
+      const source = body.resumeFile;
+      const entry = state.terminalHistory.find((past) => past.file === source);
+      if (source !== undefined && entry === undefined) {
+        return mockError({ status: 404, code: "not_found", message: "No such session." });
+      }
+      const open = body.fork ? undefined : state.terminalTabs.find((t) => t.sessionFile === source);
+      if (source !== undefined && open !== undefined) return open;
+      const n = state.terminalTabs.length + 1;
+      const tab = mockTerminalTab(n, {
+        projectId: params.id,
+        ...(entry === undefined
+          ? {}
+          : {
+              title: entry.name ?? entry.firstMessage.slice(0, 60),
+              sessionFile: body.fork
+                ? `${entry.file.replace(/\.jsonl$/, "")}-fork-${n}.jsonl`
+                : entry.file,
+            }),
+        ...(entry?.busy === undefined || body.fork ? {} : { readOnly: { holder: entry.busy } }),
+      });
       state.terminalTabs.push(tab);
       views[terminalThreadId(tab.id)] = withCards(state, undefined, tab.id);
       return tab;
@@ -163,6 +196,9 @@ export function terminalHandlers({
       await wait();
       const tab = find(params.tabId);
       if (tab === undefined) return missing();
+      if (tab.readOnly !== undefined) {
+        return mockError({ status: 409, code: "conflict", message: "The tab is read-only." });
+      }
       state.terminalSends.push({ ...body, tabId: tab.id });
       if (tab.title === NEW_TAB_TITLE) tab.title = body.text.trim().slice(0, 60) || NEW_TAB_TITLE;
       reply(terminalThreadId(tab.id), body);

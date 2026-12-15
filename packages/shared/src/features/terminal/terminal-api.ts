@@ -32,6 +32,16 @@ export const TerminalSessionStatusSchema = z.enum([
 ]);
 export type TerminalSessionStatus = z.infer<typeof TerminalSessionStatusSchema>;
 
+/**
+ * Who else writes a session file: a `pi` in a terminal (found by its process; pi takes no lock) or
+ * another canopy server's host (its lock file). Mirrors the host protocol's `SessionHolder`.
+ */
+export const TerminalSessionHolderSchema = z.discriminatedUnion("by", [
+  z.object({ by: z.literal("pi"), pid: z.int().positive() }),
+  z.object({ by: z.literal("canopy") }),
+]);
+export type TerminalSessionHolder = z.infer<typeof TerminalSessionHolderSchema>;
+
 export const TerminalTabSchema = z.object({
   id: TerminalTabIdSchema,
   projectId: ProjectIdSchema,
@@ -45,10 +55,10 @@ export const TerminalTabSchema = z.object({
   model: ModelRefSchema.optional(),
   thinking: ThinkingLevelSchema.optional(),
   /**
-   * Set when another process (a `pi` in a terminal) holds the session file's lock: the tab shows
-   * the transcript and offers "Fork into new tab" instead of a composer.
+   * Set when another writer had the session file as the tab opened it: the tab shows the
+   * transcript from the file and offers "Fork into new tab" instead of a composer.
    */
-  readOnly: z.object({ lockedByPid: z.int().positive() }).optional(),
+  readOnly: z.object({ holder: TerminalSessionHolderSchema }).optional(),
   createdAt: z.int(),
   lastActiveAt: z.int(),
 });
@@ -61,7 +71,10 @@ export const CreateTerminalTabRequestSchema = z.object({
   requestId: RequestIdSchema,
   /** A session file from History. Absent: a new session. */
   resumeFile: z.string().min(1).optional(),
-  /** Fork the resumed file into a new session instead of resuming it ("Fork into new tab"). */
+  /**
+   * Copy `resumeFile` into a new session and open that instead ("Fork into new tab"). The copy
+   * only reads the file, so it works while another writer has it.
+   */
   fork: z.boolean().default(false),
 });
 export type CreateTerminalTabRequest = z.infer<typeof CreateTerminalTabRequestSchema>;
@@ -157,8 +170,8 @@ export const TerminalHistoryEntrySchema = z.object({
   messageCount: z.int().nonnegative(),
   /** ISO 8601. */
   modifiedAt: z.string(),
-  /** Another process holds the lock; opening it gives a read-only tab. */
-  lockedByPid: z.int().positive().optional(),
+  /** Another writer has the file; opening it gives a read-only tab. */
+  busy: TerminalSessionHolderSchema.optional(),
   /** The open tab showing this file, if any, so History can switch to it instead. */
   openTabId: TerminalTabIdSchema.optional(),
 });

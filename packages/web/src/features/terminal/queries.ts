@@ -20,18 +20,43 @@ export function useTerminalTabs(projectId: string) {
   });
 }
 
-/** Opens a tab on a new pi session in the project's checkout. */
+export const terminalHistoryKey = (projectId: string) => ["terminalHistory", projectId] as const;
+
+/** What a new tab starts from: nothing, a History file to resume, or a copy of one (`fork`). */
+export type NewTab = { resumeFile?: string; fork?: boolean };
+
+/** Opens a tab on a new pi session in the project's checkout, or on a History file. */
 export function useCreateTerminalTab(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      apiRequest("createTerminalTab", { params: { id: projectId }, body: { fork: false } }),
+    mutationFn: ({ resumeFile, fork = false }: NewTab = {}) =>
+      apiRequest("createTerminalTab", {
+        params: { id: projectId },
+        body: { fork, ...(resumeFile === undefined ? {} : { resumeFile }) },
+      }),
     onSuccess: (tab) => {
       queryClient.setQueryData<TerminalTab[]>(terminalTabsKey(projectId), (tabs) => [
         ...(tabs ?? []).filter((existing) => existing.id !== tab.id),
         tab,
       ]);
+      void queryClient.invalidateQueries({ queryKey: terminalHistoryKey(projectId) });
     },
+  });
+}
+
+/**
+ * The sessions in pi's folder for the project's checkout, newest first. Loads on `enabled` and
+ * again each time History opens: a `pi` in a terminal writes there without telling canopy.
+ */
+export function useTerminalHistory(projectId: string, { enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: terminalHistoryKey(projectId),
+    queryFn: ({ signal }) =>
+      apiRequest("terminalHistory", { params: { id: projectId }, signal }).then(
+        (response) => response.entries,
+      ),
+    enabled,
+    staleTime: 0,
   });
 }
 
@@ -114,6 +139,7 @@ export function useCloseTerminalTab(projectId: string) {
       queryClient.setQueryData<TerminalTab[]>(terminalTabsKey(projectId), (tabs) =>
         tabs?.filter((tab) => tab.id !== tabId),
       );
+      void queryClient.invalidateQueries({ queryKey: terminalHistoryKey(projectId) });
     },
   });
 }

@@ -19,6 +19,8 @@ export interface TabRow {
   projectId: string;
   cwd: string;
   sessionFile: string | undefined;
+  /** The tab opened a session file it did not create (History): each open checks for a terminal `pi`. */
+  resumed: boolean;
   title: string;
   model: ModelRef | undefined;
   thinking: ThinkingLevel | undefined;
@@ -34,6 +36,7 @@ const Row = z.object({
   project_id: z.string(),
   cwd: z.string(),
   session_file: z.string().nullable(),
+  resumed: z.union([z.literal(0), z.literal(1)]),
   title: z.string(),
   model_provider: z.string().nullable(),
   model_id: z.string().nullable(),
@@ -52,6 +55,7 @@ function toTab(raw: unknown): TabRow {
     projectId: row.project_id,
     cwd: row.cwd,
     sessionFile: row.session_file ?? undefined,
+    resumed: row.resumed === 1,
     title: row.title,
     model:
       row.model_provider === null || row.model_id === null
@@ -99,9 +103,9 @@ export class TabRows {
     return this.store.transaction((tx) => {
       tx.db
         .prepare(
-          `INSERT INTO terminal_tabs (id, request_id, project_id, cwd, session_file, title,
-             model_provider, model_id, thinking, created_at, last_active_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO terminal_tabs (id, request_id, project_id, cwd, session_file, resumed,
+             title, model_provider, model_id, thinking, created_at, last_active_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           tab.id,
@@ -109,6 +113,7 @@ export class TabRows {
           tab.projectId,
           tab.cwd,
           tab.sessionFile ?? null,
+          tab.resumed ? 1 : 0,
           tab.title,
           tab.model?.provider ?? null,
           tab.model?.id ?? null,

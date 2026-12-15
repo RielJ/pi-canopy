@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { usePanelState } from "@/components/ui/responsive-panel";
 import {
   Empty,
   EmptyContent,
@@ -16,10 +17,11 @@ import { cn } from "@/lib/utils";
 import {
   TERMINAL_CARDS_DOC,
   terminalThreadId,
+  type TerminalSessionHolder,
   type TerminalTab,
 } from "@pi-canopy/shared/terminal/terminal-api";
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { FolderIcon } from "lucide-react";
+import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -27,11 +29,13 @@ import {
   useCloseTerminalTab,
   useCompactTerminal,
   useCreateTerminalTab,
+  type NewTab,
   useTerminalTabs,
 } from "./queries";
 import { useTerminalSlashCommands } from "./slash-commands";
 import { CardStepper, cardsOf, DeferredHint, stepperCards } from "./terminal-cards";
 import { TerminalHeader } from "./terminal-header";
+import { holderLabel, TerminalHistory } from "./terminal-history";
 import { TerminalModelPicker } from "./terminal-model-picker";
 import { useTerminalChatSource } from "./terminal-source";
 
@@ -45,16 +49,24 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
   const create = useCreateTerminalTab(projectId);
   const close = useCloseTerminalTab(projectId);
   const navigate = useNavigate();
+  const history = usePanelState();
   const list = tabs.data ?? [];
 
-  const openNew = () =>
-    create.mutate(undefined, {
-      onSuccess: (tab) =>
-        void navigate({
-          to: "/p/$projectId/terminal/$tabId",
-          params: { projectId, tabId: tab.id },
-        }),
+  const goTo = (id: string) =>
+    void navigate({ to: "/p/$projectId/terminal/$tabId", params: { projectId, tabId: id } });
+  const openTab = (from: NewTab = {}) =>
+    create.mutate(from, {
+      onSuccess: (tab) => {
+        history.setOpen(false);
+        goTo(tab.id);
+      },
+      onError: (error) => toast.error(`Couldn't open the tab: ${errorMessage(error)}`),
     });
+  const openNew = () => openTab();
+  const openHistory = () => {
+    const from = document.activeElement;
+    history.openFrom(from instanceof HTMLElement ? from : null);
+  };
   const closeTab = (tab: TerminalTab) =>
     close.mutate(tab.id, {
       onSuccess: () => {
@@ -98,7 +110,17 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
   } else if (tab === undefined) {
     body = <Notice title="This tab is closed">Its session is still in History.</Notice>;
   } else {
-    body = <TerminalChat key={tab.id} projectId={projectId} tab={tab} onNew={openNew} />;
+    body = (
+      <TerminalChat
+        key={tab.id}
+        projectId={projectId}
+        tab={tab}
+        onNew={openNew}
+        onHistory={openHistory}
+        onFork={() => openTab({ resumeFile: tab.sessionFile, fork: true })}
+        forking={create.isPending}
+      />
+    );
   }
 
   return (
@@ -110,10 +132,24 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
           activeId={tabId}
           onNew={openNew}
           onClose={closeTab}
+          onHistory={openHistory}
           creating={create.isPending}
         />
       </HeaderSlot>
       {body}
+      <TerminalHistory
+        projectId={projectId}
+        panel={history}
+        busy={create.isPending}
+        onOpen={(entry, { fork }) => {
+          if (!fork && entry.openTabId !== undefined) {
+            history.setOpen(false);
+            goTo(entry.openTabId);
+            return;
+          }
+          openTab({ resumeFile: entry.file, fork });
+        }}
+      />
     </>
   );
 }
@@ -147,10 +183,17 @@ function TerminalChat({
   projectId,
   tab,
   onNew,
+  onHistory,
+  onFork,
+  forking,
 }: {
   projectId: string;
   tab: TerminalTab;
   onNew: () => void;
+  onHistory: () => void;
+  /** Opens a new tab on a copy of this one's session. */
+  onFork: () => void;
+  forking: boolean;
 }) {
   const sync = useThreadSync(terminalThreadId(tab.id));
   const source = useTerminalChatSource({ projectId, tabId: tab.id });
@@ -159,6 +202,7 @@ function TerminalChat({
   const commands = useTerminalSlashCommands(tab.id, {
     model: () => setModelOpen(true),
     new: onNew,
+    resume: onHistory,
     compact: () =>
       compact.mutate(undefined, {
         onSuccess: () => toast.success("Context compacted"),
@@ -197,7 +241,9 @@ function TerminalChat({
           ) : undefined
         }
         instead={
-          pending.length === 0 ? undefined : (
+          tab.readOnly !== undefined ? (
+            <ReadOnlyNotice holder={tab.readOnly.holder} onFork={onFork} forking={forking} />
+          ) : pending.length === 0 ? undefined : (
             <CardStepper
               cards={pending}
               total={cards.length}
@@ -210,6 +256,37 @@ function TerminalChat({
         <Transcript sync={sync} />
       </ChatDropzone>
     </section>
+  );
+}
+
+/**
+ * Instead of the composer while another pi writes the tab's session: canopy only reads the file,
+ * so new turns go to a copy in a new tab.
+ */
+function ReadOnlyNotice({
+  holder,
+  onFork,
+  forking,
+}: {
+  holder: TerminalSessionHolder;
+  onFork: () => void;
+  forking: boolean;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm"
+    >
+      <LockIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 flex-1 text-muted-foreground">
+        <span className="font-medium text-foreground">Read-only.</span> {holderLabel(holder)} has
+        this session open.
+      </p>
+      <Button type="button" size="sm" onClick={onFork} disabled={forking}>
+        <GitForkIcon aria-hidden />
+        Fork into new tab
+      </Button>
+    </div>
   );
 }
 

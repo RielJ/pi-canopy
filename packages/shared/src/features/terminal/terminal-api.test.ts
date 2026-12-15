@@ -44,7 +44,11 @@ describe("TerminalTabSchema", () => {
 
   it("accepts a fresh tab and a read-only one", () => {
     expect(TerminalTabSchema.parse(tab)).toEqual(tab);
-    const locked = { ...tab, sessionFile: "/s/a.jsonl", readOnly: { lockedByPid: 99 } };
+    const locked = {
+      ...tab,
+      sessionFile: "/s/a.jsonl",
+      readOnly: { holder: { by: "pi", pid: 99 } },
+    };
     expect(TerminalTabSchema.safeParse(locked).success).toBe(true);
   });
 
@@ -106,7 +110,7 @@ describe("TerminalHistoryResponseSchema", () => {
           firstMessage: "hi",
           messageCount: 4,
           modifiedAt: "2026-12-15T10:00:00.000Z",
-          lockedByPid: 7,
+          busy: { by: "canopy" },
           openTabId: tabId,
         },
       ],

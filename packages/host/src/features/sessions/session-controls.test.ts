@@ -56,6 +56,7 @@ async function open(
     sessionDir: host.tempDir("sessions"),
     role: "terminal",
     readOnly: false,
+    checkTerminalPi: false,
     canopyTools: [],
     model,
     ...(thinking ? { thinking } : {}),

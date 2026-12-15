@@ -85,6 +85,7 @@ import {
 } from "./views";
 import {
   CreateTerminalTabRequestSchema,
+  TerminalHistoryResponseSchema,
   ListTerminalTabsResponseSchema,
   SetTerminalModelRequestSchema,
   SetTerminalThinkingRequestSchema,
@@ -1956,6 +1957,17 @@ export const apiRoutes = {
     path: "/projects/:id/terminal/tabs",
     params: ProjectParamsSchema,
     response: ListTerminalTabsResponseSchema,
+  },
+  /**
+   * The pi sessions saved for the project's checkout in pi's own folder, newest first, including
+   * ones a `pi` in a terminal started.
+   */
+  terminalHistory: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/terminal/history",
+    params: ProjectParamsSchema,
+    response: TerminalHistoryResponseSchema,
   },
   /** Opens a tab on a new pi session in the project's checkout, or resumes `resumeFile`. */
   createTerminalTab: {

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, HistoryIcon, PlusIcon, XIcon } from "lucide-react";
 import { TerminalTabStrip } from "./terminal-tabs";
 
 /** Touch targets: menu rows grow to 40 px on a coarse pointer. */
@@ -22,6 +22,7 @@ interface TabsProps {
   activeId: string | undefined;
   onNew: () => void;
   onClose: (tab: TerminalTab) => void;
+  onHistory: () => void;
   creating: boolean;
 }
 
@@ -31,18 +32,36 @@ interface TabsProps {
  */
 export function TerminalHeader(props: TabsProps) {
   return (
-    <>
+    <div className="flex min-w-0 items-center gap-1">
       <div className="hidden min-w-0 sm:block">
         <TerminalTabStrip {...props} />
       </div>
       <div className="min-w-0 sm:hidden">
         <TabMenu {...props} />
       </div>
-    </>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="History"
+        title="History"
+        onClick={props.onHistory}
+        className="shrink-0 text-muted-foreground pointer-coarse:size-10"
+      >
+        <HistoryIcon aria-hidden />
+      </Button>
+    </div>
   );
 }
 
-function TabMenu({ projectId, tabs, activeId, onNew, onClose, creating }: TabsProps) {
+function TabMenu({
+  projectId,
+  tabs,
+  activeId,
+  onNew,
+  onClose,
+  creating,
+}: Omit<TabsProps, "onHistory">) {
   const navigate = useNavigate();
   const active = tabs.find((tab) => tab.id === activeId);
   return (

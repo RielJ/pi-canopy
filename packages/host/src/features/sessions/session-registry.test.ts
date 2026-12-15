@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ProtocolError } from "@/features/protocol/connection";
+import { INVALID_PARAMS, ProtocolError } from "@/features/protocol/connection";
 import { HOST_ERROR, type SessionEvent } from "@/features/protocol/messages";
 import { readSessionFile } from "@/features/protocol/read-session";
 import { CanopyEntriesEvent } from "@/features/protocol/session-entries";
@@ -9,6 +9,7 @@ import { writeFolderExtension } from "@/features/testing/fixture-extensions";
 import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
 import { PICK_OPTIONS, PICK_TITLE, registerTestTools } from "@/features/testing/scripted-extension";
 import { DIALOG_HOLD_MS, type DialogParams } from "./host-dialogs";
+import type { TerminalPi } from "./terminal-pis";
 import { createTestHost, type TestHost } from "@/features/testing/test-host";
 
 const hosts: TestHost[] = [];
@@ -25,7 +26,7 @@ async function host(options: Parameters<typeof createTestHost>[0] = {}): Promise
 function openParams(
   h: TestHost,
   sessionKey: string,
-  extra: { file?: string; sessionDir?: string } = {},
+  extra: { file?: string; forkFrom?: string; sessionDir?: string; checkTerminalPi?: boolean } = {},
 ) {
   return {
     sessionKey,
@@ -33,9 +34,11 @@ function openParams(
     sessionDir: extra.sessionDir ?? h.tempDir("sessions"),
     role: "terminal" as const,
     readOnly: false,
+    checkTerminalPi: extra.checkTerminalPi ?? false,
     canopyTools: [],
     model: SCRIPTED_MODEL_REF,
     ...(extra.file ? { file: extra.file } : {}),
+    ...(extra.forkFrom ? { forkFrom: extra.forkFrom } : {}),
   };
 }
 
@@ -281,5 +284,106 @@ describe("SessionRegistry", () => {
     await h.registry.prompt({ sessionKey: "pt_term", text: "hi" });
     await h.waitForEvent(isAgentEnd("pt_term"));
     expect(h.provider.requests[1]?.toolNames).toContain("denied_tool");
+  });
+});
+
+async function rejection(promise: Promise<unknown>): Promise<ProtocolError> {
+  const error: unknown = await promise.then(
+    () => new Error("resolved"),
+    (caught: unknown) => caught,
+  );
+  if (!(error instanceof ProtocolError)) throw new Error(`expected a ProtocolError: ${error}`);
+  return error;
+}
+
+describe("SessionRegistry: History", () => {
+  /** A session with one exchange, saved and closed, by a first host. */
+  async function savedSession(h: TestHost, sessionDir: string, key = "pt_saved") {
+    h.provider.push({ kind: "text", text: "the reply" });
+    const opened = await h.registry.open(openParams(h, key, { sessionDir }));
+    await h.registry.prompt({ sessionKey: key, text: "fix the bug" });
+    await h.waitForEvent(isAgentEnd(key));
+    return opened.file;
+  }
+
+  it("lists saved sessions with who else writes them", async () => {
+    const pis: TerminalPi[] = [];
+    const first = await host({ terminalPis: () => Promise.resolve(pis) });
+    const sessionDir = first.tempDir("history");
+    const file = await savedSession(first, sessionDir);
+    const cwd = (await readSessionFile(file)).header?.cwd ?? "";
+
+    // Open in this host: another host sees canopy's lock.
+    const second = await host({ terminalPis: () => Promise.resolve(pis) });
+    const listed = await second.registry.listSessions({ cwd, sessionDir });
+    expect(listed.sessions).toEqual([
+      expect.objectContaining({
+        file,
+        cwd,
+        firstMessage: "fix the bug",
+        messageCount: 3,
+        busy: { by: "canopy" },
+      }),
+    ]);
+
+    // Closed, and a `pi` started in that folder before it was written: the `pi` has it.
+    await first.registry.close({ sessionKey: "pt_saved" });
+    pis.push({ pid: 4242, cwd, startedAt: 0 });
+    const again = await second.registry.listSessions({ cwd, sessionDir });
+    expect(again.sessions[0]?.busy).toEqual({ by: "pi", pid: 4242 });
+  });
+
+  it("refuses a file a terminal pi writes when asked to check, naming the pid", async () => {
+    const pis: TerminalPi[] = [];
+    const h = await host({ terminalPis: () => Promise.resolve(pis) });
+    const sessionDir = h.tempDir("history");
+    const file = await savedSession(h, sessionDir);
+    await h.registry.close({ sessionKey: "pt_saved" });
+    const cwd = (await readSessionFile(file)).header?.cwd ?? "";
+    pis.push({ pid: 4242, cwd, startedAt: 0 });
+
+    const params = { ...openParams(h, "pt_resume", { file, sessionDir }), cwd };
+    const error = await rejection(h.registry.open({ ...params, checkTerminalPi: true }));
+    expect(error.code).toBe(HOST_ERROR.locked);
+    expect(error.data).toEqual({ holder: { by: "pi", pid: 4242 } });
+
+    // Without the check (a tab reopening its own file), the open goes ahead.
+    const opened = await h.registry.open(params);
+    expect(opened.file).toBe(file);
+  });
+
+  it("forks a file another host holds into a new session with its transcript", async () => {
+    const first = await host();
+    const sessionDir = first.tempDir("history");
+    const file = await savedSession(first, sessionDir);
+    const cwd = (await readSessionFile(file)).header?.cwd ?? "";
+
+    const second = await host();
+    const held = await rejection(
+      second.registry.open({ ...openParams(second, "pt_b", { file, sessionDir }), cwd }),
+    );
+    expect(held.data).toEqual({ holder: { by: "canopy" } });
+
+    const fork = await second.registry.open({
+      ...openParams(second, "pt_fork", { forkFrom: file, sessionDir }),
+      cwd,
+    });
+    expect(fork.file).not.toBe(file);
+    second.provider.push({ kind: "text", text: "forked reply" });
+    await second.registry.prompt({ sessionKey: "pt_fork", text: "go on" });
+    await second.waitForEvent(isAgentEnd("pt_fork"));
+    const copy = readFileSync(fork.file, "utf8");
+    expect(copy).toContain("fix the bug");
+    expect(copy).toContain("forked reply");
+    // The source is untouched.
+    expect(readFileSync(file, "utf8")).not.toContain("forked reply");
+  });
+
+  it("refuses file and forkFrom together", async () => {
+    const h = await host();
+    const error = await rejection(
+      h.registry.open(openParams(h, "pt_x", { file: "/a.jsonl", forkFrom: "/b.jsonl" })),
+    );
+    expect(error.code).toBe(INVALID_PARAMS);
   });
 });

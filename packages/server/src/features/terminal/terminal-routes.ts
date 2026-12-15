@@ -1,5 +1,5 @@
 /**
- * The Terminal tab routes: list and create a project's tabs, send, abort and close. The reply
+ * The Terminal tab routes: list and create a project's tabs, its History, send, abort and close. The reply
  * streams on the sync `thread` topic `terminal:<tabId>`, not in these responses.
  */
 import { zValidator } from "@hono/zod-validator";
@@ -42,6 +42,17 @@ export function registerTerminalRoutes({
     list.path,
     zValidator("param", list.params, (r) => (r.success ? undefined : badRequest(r.error))),
     (c) => c.json({ tabs: tabs().list(c.req.valid("param").id) }),
+  );
+
+  const history = apiRoutes.terminalHistory;
+  api.get(
+    history.path,
+    zValidator("param", history.params, (r) => (r.success ? undefined : badRequest(r.error))),
+    (c) =>
+      answer(
+        () => tabs().history(c.req.valid("param").id),
+        (entries) => c.json({ entries }),
+      ),
   );
 
   const create = apiRoutes.createTerminalTab;

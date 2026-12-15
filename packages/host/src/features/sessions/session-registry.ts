@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { InlineExtension, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { lock } from "proper-lockfile";
-import { ProtocolError } from "@/features/protocol/connection";
+import { INVALID_PARAMS, ProtocolError } from "@/features/protocol/connection";
 import {
   HOST_ERROR,
   type HostClass,
@@ -17,6 +17,7 @@ import {
   type ResultIn,
   type ServerToHost,
   type SessionEvent,
+  type SessionHolder,
   type SessionStatus,
 } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
@@ -27,6 +28,7 @@ import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
 import { createUiContext } from "./ui-context";
 import * as controls from "./session-controls";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
+import { listSessions, type SessionListDeps, terminalPiFor } from "./session-list";
 
 /** `requestId` belongs to the connection, which answers a repeated request; the registry never sees it. */
 type Params<M extends keyof typeof ServerToHost> = Omit<
@@ -57,6 +59,10 @@ export interface SessionRegistryOptions {
   onUi?: (update: UiUpdate) => void;
   /** Sends an extension dialog to the server. Without it, every dialog is refused. */
   sendDialog?: SendDialog;
+  /** The `pi` processes running now (`terminal-pis.ts`); tests pass a fixed list. */
+  terminalPis?: SessionListDeps["terminalPis"];
+  /** Whether a canopy host holds a file's lock; tests pass a stub. */
+  lockedByCanopy?: SessionListDeps["lockedByCanopy"];
 }
 
 export interface UiUpdate {
@@ -140,9 +146,24 @@ export class SessionRegistry {
   private async openLocked(params: Params<"session.open">): Promise<Result<"session.open">> {
     const { sdk } = this.options;
     const { sessionKey, cwd } = params;
-    const sessionManager = params.file
-      ? sdk.SessionManager.open(params.file, params.sessionDir)
-      : sdk.SessionManager.create(cwd, params.sessionDir);
+    if (params.file !== undefined && params.forkFrom !== undefined) {
+      throw new ProtocolError(INVALID_PARAMS, "session.open takes file or forkFrom, not both");
+    }
+    if (params.file !== undefined && params.checkTerminalPi) {
+      const pid = await terminalPiFor(this.options, params.file, cwd);
+      if (pid !== undefined) {
+        const holder: SessionHolder = { by: "pi", pid };
+        throw new ProtocolError(HOST_ERROR.locked, `locked: ${params.file} (pi ${pid})`, {
+          holder,
+        });
+      }
+    }
+    const sessionManager =
+      params.forkFrom !== undefined
+        ? sdk.SessionManager.forkFrom(params.forkFrom, cwd, params.sessionDir)
+        : params.file !== undefined
+          ? sdk.SessionManager.open(params.file, params.sessionDir)
+          : sdk.SessionManager.create(cwd, params.sessionDir);
     const loaded = sessionManager.getEntries().length;
     const file = sessionManager.getSessionFile();
     if (!file) throw new Error(`session manager for ${sessionKey} has no file`);
@@ -278,6 +299,11 @@ export class SessionRegistry {
     return { commands: controls.listCommands(this.require(params.sessionKey).opened.session) };
   }
 
+  /** History: the sessions saved for a cwd in pi's folder, each with who else writes it. */
+  async listSessions(params: Params<"sessions.list">): Promise<Result<"sessions.list">> {
+    return { sessions: await listSessions(this.options, params.cwd, params.sessionDir) };
+  }
+
   models(params: Params<"models.list">): Promise<Result<"models.list">> {
     return controls.listModels(this.require(params.sessionKey).opened.session);
   }
@@ -329,7 +355,8 @@ export class SessionRegistry {
       });
     } catch (error) {
       if (isLockedError(error)) {
-        throw new ProtocolError(HOST_ERROR.locked, `locked: ${file}`);
+        const holder: SessionHolder = { by: "canopy" };
+        throw new ProtocolError(HOST_ERROR.locked, `locked: ${file}`, { holder });
       }
       throw error;
     }

@@ -93,6 +93,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: "terminal_tabs.resumed",
+    up(db) {
+      // 1 when the tab opened a session file it did not create (History). Such a file may be a
+      // terminal `pi`'s, so each open checks for one first.
+      db.exec("ALTER TABLE terminal_tabs ADD COLUMN resumed INTEGER NOT NULL DEFAULT 0");
+    },
+  },
 ];
 
 export class MigrationError extends Error {

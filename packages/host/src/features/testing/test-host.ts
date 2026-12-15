@@ -10,6 +10,7 @@ import type { InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { SessionEvent } from "@/features/protocol/messages";
 import type { DenyEntry } from "@/features/sessions/deny-list-loader";
 import type { SendDialog } from "@/features/sessions/host-dialogs";
+import type { TerminalPi } from "@/features/sessions/terminal-pis";
 import {
   SessionRegistry,
   type StatusUpdate,
@@ -42,6 +43,8 @@ export async function createTestHost(
     replayCapacity?: number;
     /** Stands in for the server's side of `dialog.request`; without it, dialogs are refused. */
     sendDialog?: SendDialog;
+    /** The `pi` processes the host sees; default none, so tests never read the real process list. */
+    terminalPis?: () => Promise<TerminalPi[]>;
   } = {},
 ): Promise<TestHost> {
   const root = mkdtempSync(join(tmpdir(), "canopy-test-host-"));
@@ -77,6 +80,7 @@ export async function createTestHost(
     onStatus: (update) => statuses.push(update),
     onUi: (update) => uis.push(update),
     ...(options.sendDialog ? { sendDialog: options.sendDialog } : {}),
+    terminalPis: options.terminalPis ?? (() => Promise.resolve([])),
   });
 
   return {
