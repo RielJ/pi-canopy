@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./protocol/*": "./src/features/protocol/*.ts"
+  },
   "engines": {
     "node": ">=26"
   },

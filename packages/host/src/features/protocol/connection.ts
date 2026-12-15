@@ -1,0 +1,183 @@
+/**
+ * Typed, validating JSON-RPC over one socket. Both ends use it: the host with
+ * `(ServerToHost, HostToServer)`, the server with the tables swapped.
+ *
+ * Outgoing params and incoming results are parsed with the method's schema, so a bug on either
+ * side fails at the boundary. Incoming params that fail are answered with `-32602` (InvalidParams)
+ * and never reach the handler. Relative imports only: the server imports this file as source.
+ */
+import type { Socket } from "node:net";
+import {
+  CancellationTokenSource,
+  createMessageConnection,
+  ErrorCodes,
+  type MessageConnection,
+  ResponseError,
+  StreamMessageReader,
+  StreamMessageWriter,
+} from "vscode-jsonrpc/node";
+import { z } from "zod";
+import type {
+  MethodTable,
+  NotificationMethods,
+  ParamsIn,
+  ParamsOut,
+  RequestMethods,
+  ResultIn,
+  ResultOut,
+} from "./messages";
+
+export interface ProtocolConnection<Out extends MethodTable, In extends MethodTable> {
+  request<M extends RequestMethods<Out>>(
+    method: M,
+    params: ParamsIn<Out, M>,
+    options?: { signal?: AbortSignal },
+  ): Promise<ResultOut<Out, M>>;
+  notify<M extends NotificationMethods<Out>>(method: M, params: ParamsIn<Out, M>): void;
+  onRequest<M extends RequestMethods<In>>(
+    method: M,
+    handler: (
+      params: ParamsOut<In, M>,
+      signal: AbortSignal,
+    ) => Promise<ResultIn<In, M>> | ResultIn<In, M>,
+  ): void;
+  onNotification<M extends NotificationMethods<In>>(
+    method: M,
+    handler: (params: ParamsOut<In, M>) => void,
+  ): void;
+  /** Fires once when the peer goes away or `dispose` is called. */
+  onClose(listener: () => void): void;
+  dispose(): void;
+}
+
+/** A remote error carrying a JSON-RPC code (`-32602` for invalid params). */
+export class ProtocolError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+  ) {
+    super(message);
+    this.name = "ProtocolError";
+  }
+}
+
+export const INVALID_PARAMS = ErrorCodes.InvalidParams;
+
+export function connectProtocol<Out extends MethodTable, In extends MethodTable>(
+  socket: Socket,
+  tables: { outgoing: Out; incoming: In },
+): ProtocolConnection<Out, In> {
+  const conn: MessageConnection = createMessageConnection(
+    new StreamMessageReader(socket),
+    new StreamMessageWriter(socket),
+  );
+  let closed = false;
+  const closeListeners: Array<() => void> = [];
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    for (const listener of closeListeners.splice(0)) listener();
+  };
+  conn.onClose(close);
+  socket.once("close", close);
+  conn.listen();
+
+  const untyped: UntypedConnection = {
+    async request(method, params, options) {
+      const spec = requestSpec(tables.outgoing, method);
+      const outgoing = spec.params.parse(params);
+      let raw: unknown;
+      try {
+        // Pass the token only when there is one: vscode-jsonrpc counts arguments, and a trailing
+        // `undefined` would be sent as a second positional param.
+        raw = options?.signal
+          ? await conn.sendRequest(method, outgoing, cancellationFrom(options.signal))
+          : await conn.sendRequest(method, outgoing);
+      } catch (error) {
+        throw toProtocolError(error);
+      }
+      return spec.result.parse(raw);
+    },
+    notify(method, params) {
+      if (closed) return;
+      void conn.sendNotification(method, specFor(tables.outgoing, method).params.parse(params));
+    },
+    onRequest(method, handler) {
+      const spec = requestSpec(tables.incoming, method);
+      conn.onRequest(method, async (raw: unknown, token) => {
+        const parsed = spec.params.safeParse(raw);
+        if (!parsed.success) {
+          return new ResponseError(INVALID_PARAMS, `${method}: ${z.prettifyError(parsed.error)}`);
+        }
+        const controller = new AbortController();
+        token.onCancellationRequested(() => controller.abort());
+        try {
+          return spec.result.parse(await handler(parsed.data, controller.signal));
+        } catch (error) {
+          if (error instanceof ProtocolError)
+            return new ResponseError(error.code, error.message, error.data);
+          return new ResponseError(
+            ErrorCodes.InternalError,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      });
+    },
+    onNotification(method, handler) {
+      const spec = specFor(tables.incoming, method);
+      conn.onNotification(method, (raw: unknown) => {
+        const parsed = spec.params.safeParse(raw);
+        // A notification has no reply; a malformed one is dropped, never handled half-parsed.
+        if (parsed.success) handler(parsed.data);
+      });
+    },
+    onClose(listener) {
+      if (closed) listener();
+      else closeListeners.push(listener);
+    },
+    dispose() {
+      conn.dispose();
+      socket.destroy();
+      close();
+    },
+  };
+  // Every payload above went through the method's own schema, so it has that schema's type. TS
+  // cannot follow a lookup by method name, hence this one widening at the boundary.
+  return untyped as unknown as ProtocolConnection<Out, In>;
+}
+
+/** The connection with names and payloads unchecked by TypeScript; zod checks them at runtime. */
+interface UntypedConnection {
+  request(method: string, params: unknown, options?: { signal?: AbortSignal }): Promise<unknown>;
+  notify(method: string, params: unknown): void;
+  onRequest(method: string, handler: (params: unknown, signal: AbortSignal) => unknown): void;
+  onNotification(method: string, handler: (params: unknown) => void): void;
+  onClose(listener: () => void): void;
+  dispose(): void;
+}
+
+function specFor(table: MethodTable, method: string) {
+  const spec = table[method];
+  if (!spec) throw new Error(`unknown protocol method ${method}`);
+  return spec;
+}
+
+function requestSpec(table: MethodTable, method: string) {
+  const spec = specFor(table, method);
+  if (spec.kind !== "request") throw new Error(`${method} is a notification, not a request`);
+  return spec;
+}
+
+function toProtocolError(error: unknown): Error {
+  if (error instanceof ResponseError)
+    return new ProtocolError(error.code, error.message, error.data);
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function cancellationFrom(signal: AbortSignal) {
+  const source = new CancellationTokenSource();
+  if (signal.aborted) source.cancel();
+  else signal.addEventListener("abort", () => source.cancel(), { once: true });
+  return source.token;
+}

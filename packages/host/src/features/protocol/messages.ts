@@ -1,0 +1,312 @@
+/**
+ * The host ↔ server contract (option1-rewrite.md, "Host ↔ server protocol"). JSON-RPC 2.0 over a
+ * unix socket; both sides validate every payload with these schemas.
+ *
+ * The server imports this file as source (`@pi-canopy/host/protocol/messages`), so it uses
+ * relative imports only: `@/` would resolve against the server (oxlint enforces this).
+ */
+import { z } from "zod";
+
+// ── Shared pieces ──────────────────────────────────────────────────────────
+
+/** The server's handle for a session: a node id (`pt_…`) or `terminal:<tabId>`. */
+export const SessionKey = z.string().min(1);
+/** Idempotency key for a mutating request; the host records it in the session file. */
+export const RequestId = z.string().min(1);
+export const HostClass = z.enum(["interactive", "tree"]);
+export type HostClass = z.infer<typeof HostClass>;
+export const ThinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
+export type ThinkingLevel = z.infer<typeof ThinkingLevel>;
+export const SessionRole = z.enum(["terminal", "node"]);
+
+export const ModelRef = z.object({ provider: z.string().min(1), modelId: z.string().min(1) });
+export type ModelRef = z.infer<typeof ModelRef>;
+
+export const ImageInput = z.object({
+  mimeType: z.string().regex(/^image\//),
+  data: z.string().min(1),
+});
+
+/** A canopy tool the host exposes as a proxy `customTool`; its logic stays in the server. */
+export const ToolDescriptor = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  label: z.string().min(1),
+  description: z.string().min(1),
+  /** JSON Schema for the tool's parameters. */
+  parameters: z.record(z.string(), z.unknown()),
+  promptSnippet: z.string().optional(),
+});
+export type ToolDescriptor = z.infer<typeof ToolDescriptor>;
+
+export const SessionStatus = z.enum(["opening", "idle", "running", "waiting", "closed", "error"]);
+export type SessionStatus = z.infer<typeof SessionStatus>;
+
+/**
+ * A pi `AgentSessionEvent`, passed through as-is (`type` plus its own fields). The live-doc
+ * adapter (slice 11) owns the folding; the protocol only checks the envelope.
+ */
+export const PiEvent = z.looseObject({ type: z.string().min(1) });
+export type PiEvent = z.infer<typeof PiEvent>;
+
+export const SessionEvent = z.object({
+  sessionKey: SessionKey,
+  /** Monotonic per session, from 1, across the host's life. */
+  seq: z.int().positive(),
+  event: PiEvent,
+});
+export type SessionEvent = z.infer<typeof SessionEvent>;
+
+const Empty = z.object({});
+const Ok = z.object({ ok: z.literal(true) });
+
+const SessionSummary = z.object({
+  sessionKey: SessionKey,
+  file: z.string().min(1),
+  status: SessionStatus,
+  lastSeq: z.int().nonnegative(),
+});
+
+const SessionRequest = z.object({ sessionKey: SessionKey, requestId: RequestId });
+
+const MessageRequest = SessionRequest.extend({
+  text: z.string(),
+  images: z.array(ImageInput).optional(),
+});
+
+const ContentBlock = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string() }),
+  z.object({ type: z.literal("image"), mimeType: z.string(), data: z.string() }),
+]);
+
+// ── Method table ───────────────────────────────────────────────────────────
+
+/** A request: the caller waits for a validated result. */
+interface RequestSpec<P extends z.ZodType, R extends z.ZodType> {
+  kind: "request";
+  params: P;
+  result: R;
+}
+/** A notification: no reply. */
+interface NotificationSpec<P extends z.ZodType> {
+  kind: "notification";
+  params: P;
+}
+
+function request<P extends z.ZodType, R extends z.ZodType>(
+  params: P,
+  result: R,
+): RequestSpec<P, R> {
+  return { kind: "request", params, result };
+}
+function notification<P extends z.ZodType>(params: P): NotificationSpec<P> {
+  return { kind: "notification", params };
+}
+
+/** Methods the server calls on a host. */
+export const ServerToHost = {
+  "host.hello": request(
+    z.object({ protocolVersion: z.int().positive(), serverPid: z.int().positive() }),
+    z.object({
+      hostId: z.string().min(1),
+      hostClass: HostClass,
+      protocolVersion: z.int().positive(),
+      pid: z.int().positive(),
+      pi: z.object({
+        version: z.string().min(1),
+        source: z.enum(["installed", "bundled"]),
+        note: z.string().optional(),
+        extensionCachePatched: z.boolean(),
+      }),
+      draining: z.boolean(),
+      sessions: z.array(SessionSummary),
+    }),
+  ),
+  "session.open": request(
+    SessionRequest.extend({
+      role: SessionRole,
+      cwd: z.string().min(1),
+      /** Existing session file to resume; omit to create one in `sessionDir`. */
+      file: z.string().min(1).optional(),
+      sessionDir: z.string().min(1).optional(),
+      /** Open without taking the write lock: no prompts, events only from the file. */
+      readOnly: z.boolean().default(false),
+      model: ModelRef.optional(),
+      thinking: ThinkingLevel.optional(),
+      /** Active tool names; omit for pi's defaults plus every extension tool. */
+      activeTools: z.array(z.string().min(1)).optional(),
+      canopyTools: z.array(ToolDescriptor).default([]),
+    }),
+    z.object({
+      file: z.string().min(1),
+      piSessionId: z.string().min(1),
+      lastSeq: z.int().nonnegative(),
+      /** Extension load errors (`ELOCKED` already retried); shown in Settings, never fatal. */
+      warnings: z.array(z.string()),
+    }),
+  ),
+  "session.prompt": request(MessageRequest, Ok),
+  "session.steer": request(MessageRequest, Ok),
+  "session.followUp": request(MessageRequest, Ok),
+  "session.hasRequest": request(SessionRequest, z.object({ found: z.boolean() })),
+  "session.abort": request(z.object({ sessionKey: SessionKey }), Ok),
+  "session.close": request(SessionRequest, Ok),
+  "session.fork": request(
+    SessionRequest.extend({
+      newSessionKey: SessionKey,
+      /** Fork before this entry; omit to fork at the leaf. */
+      entryId: z.string().min(1).optional(),
+      cwd: z.string().min(1).optional(),
+      /** Keep pi's session id (prompt-cache reuse, SP2). */
+      reuseSessionId: z.boolean().default(false),
+    }),
+    z.object({ file: z.string().min(1), piSessionId: z.string().min(1) }),
+  ),
+  "session.setTools": request(
+    z.object({
+      sessionKey: SessionKey,
+      activeTools: z.array(z.string().min(1)),
+      canopyTools: z.array(ToolDescriptor).optional(),
+    }),
+    Ok,
+  ),
+  "session.setModel": request(z.object({ sessionKey: SessionKey, model: ModelRef }), Ok),
+  "session.setThinking": request(z.object({ sessionKey: SessionKey, level: ThinkingLevel }), Ok),
+  "session.commands": request(
+    z.object({ sessionKey: SessionKey }),
+    z.object({
+      commands: z.array(
+        z.object({
+          name: z.string().min(1),
+          description: z.string().optional(),
+          source: z.enum(["builtin", "extension", "prompt", "skill"]),
+        }),
+      ),
+    }),
+  ),
+  "session.replay": request(
+    z.object({ sessionKey: SessionKey, sinceSeq: z.int().nonnegative() }),
+    z.object({
+      events: z.array(SessionEvent),
+      /** Set when the ring buffer already dropped part of the range: rebuild from the file. */
+      gap: z.object({ fromSeq: z.int().positive(), toSeq: z.int().positive() }).optional(),
+    }),
+  ),
+  "session.compact": request(SessionRequest.extend({ instructions: z.string().optional() }), Ok),
+  "sessions.list": request(
+    z.object({ cwd: z.string().min(1) }),
+    z.object({
+      sessions: z.array(
+        z.object({
+          file: z.string().min(1),
+          piSessionId: z.string().min(1),
+          cwd: z.string(),
+          name: z.string().optional(),
+          firstMessage: z.string(),
+          messageCount: z.int().nonnegative(),
+          modifiedAt: z.string(),
+          lockedBy: z.int().positive().optional(),
+        }),
+      ),
+    }),
+  ),
+  "dialog.answer": request(
+    z.object({ dialogId: z.string().min(1), answer: z.unknown() }),
+    z.object({ delivered: z.boolean() }),
+  ),
+  "models.list": request(
+    Empty,
+    z.object({
+      models: z.array(
+        ModelRef.extend({
+          name: z.string().optional(),
+          reasoning: z.boolean().default(false),
+          contextWindow: z.int().positive().optional(),
+        }),
+      ),
+    }),
+  ),
+  "host.drain": request(Empty, Ok),
+  "host.shutdown": request(z.object({ graceful: z.boolean() }), Ok),
+} as const;
+
+/** Methods a host calls on the server. */
+export const HostToServer = {
+  "session.event": notification(SessionEvent),
+  "session.status": notification(
+    z.object({ sessionKey: SessionKey, status: SessionStatus, detail: z.string().optional() }),
+  ),
+  /** Fire-and-forget extension UI (`notify`, `setStatus`, widgets); the server may drop it. */
+  "session.ui": notification(
+    z.object({ sessionKey: SessionKey, method: z.string().min(1), args: z.array(z.unknown()) }),
+  ),
+  /** A blocking extension dialog. Resolves with the answer, or `null` when the hold times out. */
+  "dialog.request": request(
+    z.object({
+      sessionKey: SessionKey,
+      dialogId: z.string().min(1),
+      kind: z.enum(["select", "confirm", "input", "editor", "custom"]),
+      title: z.string(),
+      message: z.string().optional(),
+      options: z.array(z.string()).optional(),
+      placeholder: z.string().optional(),
+      prefill: z.string().optional(),
+      timeoutMs: z.int().positive().optional(),
+    }),
+    z.object({ answer: z.unknown() }),
+  ),
+  "canopy.tool": request(
+    z.object({
+      sessionKey: SessionKey,
+      toolCallId: z.string().min(1),
+      name: z.string().min(1),
+      args: z.unknown(),
+    }),
+    z.object({
+      content: z.array(ContentBlock),
+      details: z.unknown().optional(),
+      isError: z.boolean().default(false),
+    }),
+  ),
+  "canopy.hook": request(
+    z.discriminatedUnion("hook", [
+      z.object({ sessionKey: SessionKey, hook: z.literal("before_agent_start") }),
+      z.object({
+        sessionKey: SessionKey,
+        hook: z.literal("session_compact"),
+        summary: z.string(),
+      }),
+    ]),
+    z.object({
+      /** Appended to the system prompt this run (before_agent_start). */
+      systemPromptAppend: z.string().optional(),
+      /** Delivered as user-visible custom messages before the prompt (drained inbox). */
+      messages: z.array(z.string()).default([]),
+      activeTools: z.array(z.string().min(1)).optional(),
+      /** Appended after pi-vcc's summary (session_compact). */
+      summaryAppend: z.string().optional(),
+    }),
+  ),
+} as const;
+
+export type MethodTable = Record<
+  string,
+  RequestSpec<z.ZodType, z.ZodType> | NotificationSpec<z.ZodType>
+>;
+
+export type RequestMethods<T extends MethodTable> = {
+  [K in keyof T]: T[K] extends { kind: "request" } ? K : never;
+}[keyof T] &
+  string;
+export type NotificationMethods<T extends MethodTable> = {
+  [K in keyof T]: T[K] extends { kind: "notification" } ? K : never;
+}[keyof T] &
+  string;
+
+/** What a caller passes (defaults optional). */
+export type ParamsIn<T extends MethodTable, M extends keyof T> = z.input<T[M]["params"]>;
+/** What a handler receives (defaults filled). */
+export type ParamsOut<T extends MethodTable, M extends keyof T> = z.output<T[M]["params"]>;
+export type ResultIn<T extends MethodTable, M extends keyof T> =
+  T[M] extends RequestSpec<z.ZodType, infer R> ? z.input<R> : never;
+export type ResultOut<T extends MethodTable, M extends keyof T> =
+  T[M] extends RequestSpec<z.ZodType, infer R> ? z.output<R> : never;

@@ -486,6 +486,38 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/host/src/features/protocol/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(@/|\\.\\./)",
+                "message": "packages/host/src/features/protocol is imported as source by the server (\"@pi-canopy/host/protocol/<file>\"), so \"@/\" would resolve against the server. Import siblings with \"./\" and nothing outside this folder."
+              },
+              {
+                "regex": "^(/|file:|~/|[A-Za-z]:[\\\\/])",
+                "message": "Absolute path import. Use the \"@/\" alias inside a package, or a package subpath (\"@pi-canopy/shared/<feature>/<file>\") across packages."
+              },
+              {
+                "regex": "^(src|packages)/",
+                "message": "Bare \"src/...\" or \"packages/...\" import. Use the \"@/\" alias inside a package, or a package subpath (\"@pi-canopy/shared/<feature>/<file>\") across packages."
+              },
+              {
+                "regex": "^(\\.\\./)+(.*/)?(server|web|shared)/src(/|$)",
+                "message": "Relative import into another package. Import it by package name, e.g. \"@pi-canopy/shared/threads/thread-doc\"."
+              },
+              {
+                "regex": "^@pi-canopy/server(/|$)",
+                "message": "No package imports @pi-canopy/server. The host outlives server restarts and may run a different commit; put shared contracts in @pi-canopy/shared."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
