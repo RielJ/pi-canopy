@@ -23,7 +23,8 @@ import type { StoreApi } from "zustand/vanilla";
 import { ACCEPTED_IMAGE_TYPES, checkFiles, readFiles, type Attachment } from "./attachments";
 import { ComposerActionsContext, type ComposerActions } from "./composer-actions";
 import { COMPOSER_TEXTBOX_ID } from "./composer-textbox";
-import { useAbortRun, useSendMessage, type SendInput } from "./queries";
+import type { ChatSource, SendInput } from "../chat-source";
+import { useChatAbort, useChatSend } from "./queries";
 import { useSkillPicker } from "./skill-picker";
 import { START_MESSAGE, StartAnywayDialog } from "./start-anyway-dialog";
 import { WhenBusyToggle } from "./when-busy-toggle";
@@ -104,7 +105,7 @@ export type ComposerSlots = {
  * the composer only, never the transcript.
  */
 export function ChatDropzone({
-  threadId,
+  source,
   store,
   children,
   above,
@@ -117,7 +118,8 @@ export function ChatDropzone({
   mode = "discuss",
   closed,
 }: {
-  threadId: string;
+  /** Where sends and Stop go: a thread, or a Terminal tab. */
+  source: ChatSource;
   store: StoreApi<ThreadState>;
   children: ReactNode;
   /**
@@ -178,7 +180,7 @@ export function ChatDropzone({
         </div>
       ) : (
         <Composer
-          threadId={threadId}
+          source={source}
           store={store}
           draft={draft}
           onPickImages={open}
@@ -221,7 +223,7 @@ function isEscapeForOverlay(event: KeyboardEvent | globalThis.KeyboardEvent): bo
 }
 
 function Composer({
-  threadId,
+  source,
   store,
   draft,
   onPickImages,
@@ -234,7 +236,7 @@ function Composer({
   projectId,
   mode,
 }: {
-  threadId: string;
+  source: ChatSource;
   store: StoreApi<ThreadState>;
   draft: Draft;
   mode: ThreadMode;
@@ -252,8 +254,8 @@ function Composer({
   const attempt = useRef<{ key: string; requestId: string } | null>(null);
   // W5.2: a send the server refused because a dependency is not Done, waiting for "Start anyway".
   const [refused, setRefused] = useState<{ input: SendInput; reason: string } | undefined>();
-  const send = useSendMessage(threadId);
-  const abort = useAbortRun(threadId);
+  const send = useChatSend(source);
+  const abort = useChatAbort(source);
   // A boolean, so streamed tokens never re-render the composer.
   const running = useStore(store, (state) => liveOf(state.docs).run !== undefined);
   // FR-22a: how a message typed during a run goes out; back to Steer after each send.

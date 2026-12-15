@@ -40,6 +40,7 @@ import { useState, type ReactNode } from "react";
 import type { ChatBack } from "./header/back-target";
 import { ChatTopBar, useThreadItem } from "./header/chat-top-bar";
 import { FeatureRootChatBar } from "@/features/feature-roots/feature-root-chat-bar";
+import { useThreadChatSource } from "./chat-source";
 import { ChatDropzone } from "./composer/composer";
 import { ClosedTreeBanner } from "@/features/tree-close/closed-tree-banner";
 import { LEFT_COLUMN_QUERY, PAGE_FRAME, RIGHT_COLUMN_QUERY } from "./page-frame";
@@ -179,6 +180,7 @@ function ChatBody({
   onGraphOpenChange: (open: boolean) => void;
 }) {
   const [nav] = useState(createTranscriptNav);
+  const source = useThreadChatSource(threadId);
   const hasOutline = useHasOutline(sync.store);
   const graphSide = useGraphSide(graphOpen);
   // The composer's lineage chip shows only while no Graph section is on screen.
@@ -281,7 +283,7 @@ function ChatBody({
           >
             <ChatDropzone
               mode={mode}
-              threadId={threadId}
+              source={source}
               store={sync.store}
               projectId={params.projectId}
               above={<JumpBar />}

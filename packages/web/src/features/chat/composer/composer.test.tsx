@@ -8,6 +8,7 @@ import { setupServer, type SetupServer } from "msw/node";
 import { VirtuosoMockContext } from "react-virtuoso";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUSY_PLACEHOLDER, ChatDropzone } from "./composer";
+import { type ChatSource, threadChatSource } from "../chat-source";
 import { Transcript } from "../transcript/transcript";
 
 /** Counts composer renders: the composer re-renders its textarea every time it renders. */
@@ -32,7 +33,7 @@ describe("ChatDropzone", () => {
     render(
       <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
         <QueryClientProvider client={new QueryClient()}>
-          <ChatDropzone threadId="t1" store={sync.store}>
+          <ChatDropzone source={threadChatSource({ threadId: "t1" })} store={sync.store}>
             <Transcript sync={sync} />
           </ChatDropzone>
         </QueryClientProvider>
@@ -78,7 +79,7 @@ describe("ChatDropzone", () => {
     render(
       <VirtuosoMockContext.Provider value={{ viewportHeight: 4000, itemHeight: 100 }}>
         <QueryClientProvider client={new QueryClient()}>
-          <ChatDropzone threadId="t1" store={sync.store}>
+          <ChatDropzone source={threadChatSource({ threadId: "t1" })} store={sync.store}>
             <Transcript sync={sync} />
           </ChatDropzone>
         </QueryClientProvider>
@@ -97,6 +98,35 @@ describe("ChatDropzone", () => {
     act(() => sync.applyOps([["d", ["docs", "pi.live", "run"]]]));
     expect(screen.queryByRole("button", { name: "Stop the run (Esc)" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("sends and stops through its source, not the thread API", async () => {
+    const sync = createThreadSync("terminal:tab-1");
+    sync.applyValue(
+      threadView({
+        entries: [userEntry(1, "question")],
+        docs: { "pi.live": { run: { taskId: "task-1", inputs: [], turns: 1 } } },
+      }),
+    );
+    const source: ChatSource = {
+      id: "terminal:tab-1",
+      send: vi.fn<ChatSource["send"]>(async () => ({})),
+      abort: vi.fn<ChatSource["abort"]>(async () => ({})),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChatDropzone source={source} store={sync.store}>
+          <div />
+        </ChatDropzone>
+      </QueryClientProvider>,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: "Message text" }), "hello{Enter}");
+    await waitFor(() => expect(source.send).toHaveBeenCalledOnce());
+    expect(source.send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "hello", images: [], whenBusy: "steer" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Stop the run (Esc)" }));
+    expect(source.abort).toHaveBeenCalledOnce();
   });
 });
 
@@ -120,7 +150,11 @@ function renderComposer({ running, latency = 0 }: { running: boolean; latency?: 
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChatDropzone threadId="t1" store={sync.store} placeholder="Discuss…">
+      <ChatDropzone
+        source={threadChatSource({ threadId: "t1" })}
+        store={sync.store}
+        placeholder="Discuss…"
+      >
         <div />
       </ChatDropzone>
     </QueryClientProvider>,

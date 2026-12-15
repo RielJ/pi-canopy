@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { setupServer, type SetupServer } from "msw/node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatDropzone } from "./composer";
+import { threadChatSource } from "../chat-source";
 
 vi.mock("react-textarea-autosize", () => ({
   default: ({ minRows: _min, maxRows: _max, ...props }: Record<string, unknown>) => (
@@ -34,7 +35,11 @@ function renderComposer() {
   sync.applyValue(threadView({ entries: [userEntry(1, "question")] }));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChatDropzone threadId="t1" store={sync.store} projectId="p-ship">
+      <ChatDropzone
+        source={threadChatSource({ threadId: "t1" })}
+        store={sync.store}
+        projectId="p-ship"
+      >
         <div />
       </ChatDropzone>
     </QueryClientProvider>,

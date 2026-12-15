@@ -6,6 +6,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ChatDropzone } from "./composer";
+import { threadChatSource } from "../chat-source";
 import { ComposerActionsContext } from "./composer-actions";
 import { BuildButton, ForkCountChip, openBranchCount } from "./composer-toolbar";
 
@@ -94,7 +95,7 @@ describe("composer toolbar on a queued build (W7.2)", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ChatDropzone
-          threadId="t1"
+          source={threadChatSource({ threadId: "t1" })}
           store={sync.store}
           queued={queued}
           slots={{ trailing: <BuildButton /> }}
