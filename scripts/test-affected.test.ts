@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isFullRunTrigger, isTestFile, planRun, readsFilesFromDisk } from "./test-affected";
+import {
+  isFullRunTrigger,
+  isTestFile,
+  lockfileScopes,
+  planRun,
+  readsFilesFromDisk,
+  scopeOf,
+  type Stamp,
+  workspaceDependents,
+} from "./test-affected";
 
 describe("isFullRunTrigger", () => {
   it("matches the files sinceLastRun cannot see and the configs Vite records", () => {
@@ -60,46 +69,239 @@ describe("isTestFile", () => {
   });
 });
 
+describe("scopeOf", () => {
+  it("scopes a package's own configs to that package", () => {
+    expect(scopeOf("packages/host/package.json")).toEqual({ kind: "packages", packages: ["host"] });
+    expect(scopeOf("packages/web/vite.config.ts")).toEqual({ kind: "packages", packages: ["web"] });
+    expect(scopeOf("packages/server/src/features/x/fixtures/pkg/package.json")).toEqual({
+      kind: "packages",
+      packages: ["server"],
+    });
+    expect(scopeOf("scripts/tsconfig.json")).toEqual({ kind: "packages", packages: ["scripts"] });
+  });
+
+  it("runs everything for root configs and unknown packages", () => {
+    for (const file of [
+      "tsconfig.base.json",
+      "vitest.config.ts",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "packages/new/package.json",
+    ]) {
+      expect({ file, scope: scopeOf(file) }).toEqual({ file, scope: { kind: "full" } });
+    }
+  });
+});
+
 describe("planRun", () => {
   const alwaysRun = ["scripts/relaunch.test.ts"];
+  const dependents = { shared: ["host", "server", "web"] };
+  const base: Stamp = {
+    startedAt: 1,
+    triggers: {
+      "package.json": "a",
+      "pnpm-lock.yaml": "l1",
+      "packages/host/package.json": "h1",
+      "packages/shared/package.json": "s1",
+    },
+    lockfile: {
+      env: "e",
+      "importer:.": "r",
+      "importer:packages/host": "h",
+      "importer:packages/shared": "s",
+    },
+  };
+  const plan = (current: Partial<Pick<Stamp, "triggers" | "lockfile">>) =>
+    planRun({
+      previous: base,
+      current: {
+        triggers: current.triggers ?? base.triggers,
+        lockfile: current.lockfile ?? base.lockfile,
+      },
+      dependents,
+      alwaysRun,
+    });
 
   it("runs the full suite in a checkout that never ran it", () => {
-    expect(planRun({ lastRunMs: null, triggers: [], alwaysRun })).toEqual({
+    expect(planRun({ previous: null, current: base, dependents, alwaysRun })).toEqual({
       kind: "full",
       reason: "no earlier test-affected run in this checkout",
     });
   });
 
-  it("runs the full suite when a trigger changed after the last run started", () => {
-    const plan = planRun({
-      lastRunMs: 1_000,
-      triggers: [
-        { file: "package.json", mtimeMs: 500 },
-        { file: "pnpm-lock.yaml", mtimeMs: 1_001 },
-      ],
+  it("runs no whole project when every trigger has the same bytes (touch, no-op install)", () => {
+    expect(plan({})).toEqual({ kind: "affected", projects: [], reasons: [], alwaysRun });
+  });
+
+  it("runs only the package whose package.json changed", () => {
+    expect(plan({ triggers: { ...base.triggers, "packages/host/package.json": "h2" } })).toEqual({
+      kind: "affected",
+      projects: ["host"],
+      reasons: ["packages/host/package.json"],
       alwaysRun,
     });
-    expect(plan).toEqual({ kind: "full", reason: "changed since the last run: pnpm-lock.yaml" });
   });
 
-  it("names at most three changed triggers", () => {
-    const triggers = ["a/package.json", "b/package.json", "c/package.json", "d/package.json"].map(
-      (file) => ({ file, mtimeMs: 2_000 }),
-    );
-    const plan = planRun({ lastRunMs: 1_000, triggers, alwaysRun });
-    expect(plan).toEqual({
-      kind: "full",
-      reason: "changed since the last run: a/package.json, b/package.json, c/package.json, ...",
+  it("adds the packages that run a changed package's source", () => {
+    const result = plan({ triggers: { ...base.triggers, "packages/shared/package.json": "s2" } });
+    expect(result).toMatchObject({ projects: ["host", "server", "shared", "web-dom", "web-unit"] });
+  });
+
+  it("scopes a lockfile change to the importers whose closure changed", () => {
+    const result = plan({
+      triggers: { ...base.triggers, "pnpm-lock.yaml": "l2" },
+      lockfile: { ...base.lockfile, "importer:packages/host": "h2" },
+    });
+    expect(result).toEqual({
+      kind: "affected",
+      projects: ["host"],
+      reasons: ["pnpm-lock.yaml (host)"],
+      alwaysRun,
     });
   });
 
-  it("selects when every trigger is older than the last run", () => {
+  it("runs the full suite for a root config, the root importer or pnpm's own lockfile part", () => {
+    expect(plan({ triggers: { ...base.triggers, "package.json": "b" } })).toEqual({
+      kind: "full",
+      reason: "changed since the last run: package.json",
+    });
+    const lock = { ...base.triggers, "pnpm-lock.yaml": "l2" };
+    expect(plan({ triggers: lock, lockfile: { ...base.lockfile, "importer:.": "r2" } })).toEqual({
+      kind: "full",
+      reason: "changed since the last run: pnpm-lock.yaml (importer:.)",
+    });
+    expect(plan({ triggers: lock, lockfile: { ...base.lockfile, env: "e2" } })).toMatchObject({
+      kind: "full",
+    });
+  });
+
+  it("treats a new or deleted trigger as changed", () => {
     expect(
-      planRun({
-        lastRunMs: 1_000,
-        triggers: [{ file: "pnpm-lock.yaml", mtimeMs: 1_000 }],
-        alwaysRun,
+      plan({ triggers: { ...base.triggers, "packages/web/tsconfig.json": "w" } }),
+    ).toMatchObject({
+      projects: ["web-dom", "web-unit"],
+    });
+    const { "packages/host/package.json": _gone, ...rest } = base.triggers;
+    expect(plan({ triggers: rest })).toMatchObject({ projects: ["host"] });
+  });
+});
+
+/** A two-document lockfile like pnpm 12's: pnpm's own env first, then the workspace. */
+function lockfile(opts: { semver: string; zodDep: string; pnpm?: string; patch?: string }): string {
+  const semver = opts.patch ? `${opts.semver}(patch_hash=${opts.patch})` : opts.semver;
+  const patched = opts.patch
+    ? `patchedDependencies:\n  semver@${opts.semver}: ${opts.patch}\n`
+    : "";
+  return `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: ${opts.pnpm ?? "12.16.1"}
+        version: ${opts.pnpm ?? "12.16.1"}
+---
+lockfileVersion: '9.0'
+${patched}importers:
+  .:
+    devDependencies:
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1
+  packages/shared:
+    dependencies:
+      zod:
+        specifier: ^4
+        version: 4.6.7
+  packages/server:
+    dependencies:
+      '@pi-canopy/shared':
+        specifier: workspace:*
+        version: link:../shared
+  packages/host:
+    dependencies:
+      semver:
+        specifier: ^7
+        version: ${semver}
+packages:
+  semver@${opts.semver}:
+    resolution: {integrity: sha512-x}
+  zod@4.6.7:
+    resolution: {integrity: sha512-z}
+  vitest@5.1.1:
+    resolution: {integrity: sha512-v}
+  zod-dep@1.0.0:
+    resolution: {integrity: sha512-d}
+  zod-dep@1.0.1:
+    resolution: {integrity: sha512-e}
+snapshots:
+  semver@${semver}: {}
+  zod@4.6.7:
+    dependencies:
+      zod-dep: ${opts.zodDep}
+  zod-dep@${opts.zodDep}: {}
+  vitest@5.1.1: {}
+`;
+}
+
+describe("lockfileScopes", () => {
+  const before = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.0" }));
+
+  it("hashes each importer and pnpm's own part", () => {
+    expect(Object.keys(before).sort()).toEqual([
+      "env",
+      "importer:.",
+      "importer:packages/host",
+      "importer:packages/server",
+      "importer:packages/shared",
+    ]);
+  });
+
+  it("changes only the importer whose direct dependency moved", () => {
+    const after = lockfileScopes(lockfile({ semver: "7.8.7", zodDep: "1.0.0" }));
+    expect(changed(before, after)).toEqual(["importer:packages/host"]);
+  });
+
+  it("follows transitive dependencies and workspace links", () => {
+    const after = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.1" }));
+    expect(changed(before, after)).toEqual([
+      "importer:packages/server",
+      "importer:packages/shared",
+    ]);
+  });
+
+  it("scopes a pnpm patch to the importers of the patched package", () => {
+    const after = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.0", patch: "abc" }));
+    expect(changed(before, after)).toEqual(["importer:packages/host"]);
+  });
+
+  it("puts a pnpm upgrade in env", () => {
+    const after = lockfileScopes(lockfile({ semver: "7.8.6", zodDep: "1.0.0", pnpm: "12.17.0" }));
+    expect(changed(before, after)).toEqual(["env"]);
+  });
+});
+
+function changed(a: Record<string, string>, b: Record<string, string>): string[] {
+  return Object.keys({ ...a, ...b })
+    .filter((key) => a[key] !== b[key])
+    .sort();
+}
+
+describe("workspaceDependents", () => {
+  it("maps a package to the workspace packages that depend on it", () => {
+    expect(
+      workspaceDependents({
+        shared: { name: "@pi-canopy/shared" },
+        server: {
+          name: "@pi-canopy/server",
+          dependencies: { "@pi-canopy/shared": "workspace:*", "@pi-canopy/host": "workspace:*" },
+        },
+        host: {
+          name: "@pi-canopy/host",
+          dependencies: { "@pi-canopy/shared": "workspace:*", zod: "^4" },
+        },
+        web: { name: "@pi-canopy/web", devDependencies: { "@pi-canopy/shared": "workspace:*" } },
       }),
-    ).toEqual({ kind: "affected", alwaysRun });
+    ).toEqual({ shared: ["host", "server", "web"], host: ["server"] });
   });
 });
