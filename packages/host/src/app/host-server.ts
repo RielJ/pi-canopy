@@ -112,6 +112,10 @@ export async function startHostServer(options: HostServerOptions): Promise<HostS
     conn.onRequest("session.followUp", (params) => registry.followUp(params));
     conn.onRequest("session.abort", (params) => registry.abort(params));
     conn.onRequest("session.replay", (params) => registry.replay(params));
+    conn.onRequest("session.commands", (params) => registry.commands(params));
+    conn.onRequest("models.list", (params) => registry.models(params));
+    conn.onRequest("session.setModel", (params) => registry.setModel(params));
+    conn.onRequest("session.setThinking", (params) => registry.setThinking(params));
     conn.onRequest("session.compact", (params) => registry.compact(params));
     conn.onRequest("dialog.answer", ({ dialogId, answer }) => ({
       delivered: registry.answerDialog(dialogId, answer),

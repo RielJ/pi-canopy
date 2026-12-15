@@ -14,10 +14,14 @@ import { HOST_ERROR } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
 import type { CardAnswer } from "@pi-canopy/shared/engine/cards";
-import type {
-  CreateTerminalTabRequest,
-  TerminalSendRequest,
-  TerminalTab,
+import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
+import {
+  type CreateTerminalTabRequest,
+  TERMINAL_BUILTIN_COMMANDS,
+  type TerminalCommand,
+  type TerminalModel,
+  type TerminalSendRequest,
+  type TerminalTab,
 } from "@pi-canopy/shared/terminal/terminal-api";
 import type { Logger } from "pino";
 import type { CardRow } from "@/features/engine/cards/card-rows";
@@ -212,6 +216,56 @@ export class TerminalTabs {
     });
   }
 
+  /** pi's `get_commands` for the tab's session, then the TUI built-ins. */
+  async commands(tabId: string): Promise<TerminalCommand[]> {
+    const host = await this.openHost(tabId);
+    const { commands } = await host.connection.request("session.commands", { sessionKey: tabId });
+    return [...commands, ...TERMINAL_BUILTIN_COMMANDS];
+  }
+
+  async models(tabId: string): Promise<TerminalModel[]> {
+    const host = await this.openHost(tabId);
+    const { models } = await host.connection.request("models.list", { sessionKey: tabId });
+    return models.map(({ modelId, ...model }) => ({ ...model, id: modelId }));
+  }
+
+  /** Switches the session's model and keeps it on the tab, with the level pi clamped to it. */
+  async setModel(tabId: string, model: ModelRef): Promise<TerminalTab> {
+    const host = await this.openHost(tabId);
+    const { thinking } = await host.connection
+      .request("session.setModel", {
+        sessionKey: tabId,
+        model: { provider: model.provider, modelId: model.id },
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ProtocolError && error.code === HOST_ERROR.unknownModel) {
+          throw new TerminalRefusal(400, `no model ${model.provider}/${model.id}`);
+        }
+        throw error;
+      });
+    this.rows.update(tabId, { model, thinking });
+    this.notify(tabId);
+    return this.toTab(this.require(tabId));
+  }
+
+  /** Sets the session's thinking level and keeps the clamped level on the tab. */
+  async setThinking(tabId: string, requested: ThinkingLevel): Promise<TerminalTab> {
+    const host = await this.openHost(tabId);
+    const { level } = await host.connection.request("session.setThinking", {
+      sessionKey: tabId,
+      level: requested,
+    });
+    this.rows.update(tabId, { thinking: level });
+    this.notify(tabId);
+    return this.toTab(this.require(tabId));
+  }
+
+  private async openHost(tabId: string) {
+    const { host } = await this.live(tabId);
+    if (host === undefined) throw new TerminalRefusal(409, "the tab's session is not open");
+    return host;
+  }
+
   /**
    * A card answered after its hold: a host still waiting on the dialog takes the answer (the
    * server restarted under it); otherwise the answer goes to the tab as a new message.
@@ -287,13 +341,28 @@ export class TerminalTabs {
       } else {
         if (row.sessionFile !== undefined)
           session.doc.addFile(await readSessionFile(row.sessionFile));
-        const opened = await host.connection
-          .request("session.open", {
+        const at = this.now();
+        const request = (picks: boolean) =>
+          host.connection.request("session.open", {
             sessionKey: row.id,
-            requestId: `${row.id}:open:${this.now()}`,
+            requestId: `${row.id}:open:${at}:${picks ? "picks" : "defaults"}`,
             role: "terminal",
             cwd: row.cwd,
             ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+            // The tab's picks win over the file's last model change and pi's defaults.
+            ...(picks && row.model !== undefined
+              ? { model: { provider: row.model.provider, modelId: row.model.id } }
+              : {}),
+            ...(picks && row.thinking !== undefined ? { thinking: row.thinking } : {}),
+          });
+        const opened = await request(true)
+          .catch((error: unknown) => {
+            // The model was removed since the tab picked it: open on the file's or pi's default.
+            if (error instanceof ProtocolError && error.code === HOST_ERROR.unknownModel) {
+              this.options.log.warn({ tabId: row.id, model: row.model }, "tab model gone");
+              return request(false);
+            }
+            throw error;
           })
           .catch((error: unknown) => {
             hosts.releaseSession(row.id);
@@ -305,7 +374,12 @@ export class TerminalTabs {
         for (const warning of opened.warnings) {
           this.options.log.warn({ tabId: row.id, warning }, "terminal session warning");
         }
-        if (opened.file !== row.sessionFile) this.rows.update(row.id, { sessionFile: opened.file });
+        const { model, thinking } = opened.current;
+        this.rows.update(row.id, {
+          sessionFile: opened.file,
+          model: model === undefined ? undefined : { provider: model.provider, id: model.modelId },
+          thinking,
+        });
         if (session.status === "opening") session.onStatus("idle");
       }
     } catch (error) {

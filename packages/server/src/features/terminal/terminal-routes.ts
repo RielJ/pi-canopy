@@ -12,7 +12,10 @@ import { TerminalRefusal, type TerminalTabs } from "./terminal-tabs";
 const CODE = { 400: "bad_request", 404: "not_found", 409: "conflict" } as const;
 
 /** A refusal as its API error; anything else rethrows to the 500 handler. */
-async function answer<T>(work: () => Promise<T>, ok: (value: T) => Response): Promise<Response> {
+export async function answer<T>(
+  work: () => Promise<T>,
+  ok: (value: T) => Response,
+): Promise<Response> {
   try {
     return ok(await work());
   } catch (error) {

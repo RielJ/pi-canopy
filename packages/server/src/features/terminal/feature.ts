@@ -6,6 +6,7 @@ import type { ServerFeature } from "@/app/feature";
 import type { EngineFeature } from "@/features/engine/feature";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import { late } from "@/lib/late";
+import { registerTerminalControlRoutes } from "./terminal-controls-routes";
 import { registerTerminalRoutes } from "./terminal-routes";
 import { TerminalTabs } from "./terminal-tabs";
 
@@ -43,6 +44,7 @@ export function createTerminalFeature({
         }),
       );
       registerTerminalRoutes({ api, tabs: tabs.get });
+      registerTerminalControlRoutes({ api, tabs: tabs.get });
     },
   };
 }

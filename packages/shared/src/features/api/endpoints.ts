@@ -86,7 +86,11 @@ import {
 import {
   CreateTerminalTabRequestSchema,
   ListTerminalTabsResponseSchema,
+  SetTerminalModelRequestSchema,
+  SetTerminalThinkingRequestSchema,
   TerminalActionRequestSchema,
+  TerminalCommandsResponseSchema,
+  TerminalModelsResponseSchema,
   TerminalSendRequestSchema,
   TerminalTabParamsSchema,
   TerminalTabSchema,
@@ -1978,6 +1982,40 @@ export const apiRoutes = {
     params: TerminalTabParamsSchema,
     body: TerminalActionRequestSchema,
     response: AckResponseSchema,
+  },
+  /** `/` autocomplete: pi's `get_commands` for the tab's session, then the TUI built-ins. */
+  terminalCommands: {
+    milestone: "later",
+    method: "GET",
+    path: "/terminal/:tabId/commands",
+    params: TerminalTabParamsSchema,
+    response: TerminalCommandsResponseSchema,
+  },
+  /** The model picker: models with auth configured, with their thinking levels. */
+  terminalModels: {
+    milestone: "later",
+    method: "GET",
+    path: "/terminal/:tabId/models",
+    params: TerminalTabParamsSchema,
+    response: TerminalModelsResponseSchema,
+  },
+  /** Switches the tab's model; the tab comes back with the thinking level pi clamped to it. */
+  setTerminalModel: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/model",
+    params: TerminalTabParamsSchema,
+    body: SetTerminalModelRequestSchema,
+    response: TerminalTabSchema,
+  },
+  /** Sets the tab's thinking level; the tab comes back with the level clamped to the model. */
+  setTerminalThinking: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/thinking",
+    params: TerminalTabParamsSchema,
+    body: SetTerminalThinkingRequestSchema,
+    response: TerminalTabSchema,
   },
   /** Closes the session and the tab; the session file stays in History. */
   closeTerminalTab: {

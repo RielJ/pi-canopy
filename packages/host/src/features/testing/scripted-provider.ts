@@ -16,6 +16,8 @@ import type { ExtensionFactory, ProviderConfig } from "@earendil-works/pi-coding
 export const SCRIPTED_PROVIDER = "scripted";
 export const SCRIPTED_MODEL = "s1";
 export const SCRIPTED_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: SCRIPTED_MODEL } as const;
+/** A reasoning model that supports `xhigh` but not `max`, for the thinking picker. */
+export const SCRIPTED_REASONING_MODEL_REF = { provider: SCRIPTED_PROVIDER, modelId: "s2" } as const;
 const SCRIPTED_API = "scripted-api";
 
 export interface ScriptedUsage {
@@ -78,6 +80,16 @@ export class ScriptedProvider {
           input: ["text"],
           cost: { input: 1, output: 1, cacheRead: 0.1, cacheWrite: 1 },
           contextWindow: 100_000,
+          maxTokens: 4096,
+        },
+        {
+          id: SCRIPTED_REASONING_MODEL_REF.modelId,
+          name: "Scripted reasoning",
+          reasoning: true,
+          thinkingLevelMap: { xhigh: "xhigh" },
+          input: ["text"],
+          cost: { input: 1, output: 1, cacheRead: 0.1, cacheWrite: 1 },
+          contextWindow: 200_000,
           maxTokens: 4096,
         },
       ],

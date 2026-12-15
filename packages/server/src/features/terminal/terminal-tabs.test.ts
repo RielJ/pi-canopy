@@ -13,6 +13,7 @@ import type { PiThreadView } from "@/features/engine/live/live-doc";
 import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
 import { TerminalRefusal, TerminalTabs } from "./terminal-tabs";
 import { RequestIdSchema } from "@pi-canopy/shared/api/request-id";
+import { TERMINAL_BUILTIN_COMMANDS } from "@pi-canopy/shared/terminal/terminal-api";
 import { openTerminalRelay } from "./terminal-topic";
 
 const newId = () => RequestIdSchema.parse(randomUUID());
@@ -322,6 +323,71 @@ describe("TerminalTabs", { timeout: 30_000 }, () => {
       expect(cards.get(card?.id ?? 0)?.status.state).toBe("withdrawn");
       await expect(answer(card?.id ?? 0, "red")).rejects.toMatchObject({ status: 409 });
     });
+  });
+
+  it("lists pi's commands, then the TUI built-ins mapped to controls", async () => {
+    const tab = await create();
+    const commands = await tabs.commands(tab.id);
+    const builtins = commands.slice(-TERMINAL_BUILTIN_COMMANDS.length);
+    expect(builtins).toEqual(TERMINAL_BUILTIN_COMMANDS);
+    expect(builtins.map((command) => command.name)).toEqual([
+      "model",
+      "new",
+      "compact",
+      "resume",
+      "fork",
+    ]);
+    const fromPi = commands.slice(0, -TERMINAL_BUILTIN_COMMANDS.length);
+    expect(fromPi.every((command) => command.source !== "builtin")).toBe(true);
+  });
+
+  it("picks a model and thinking level, keeps them on the tab, and clamps the level", async () => {
+    const tab = await create();
+    expect(tabs.get(tab.id)).toMatchObject({ model: { provider: "scripted", id: "s1" } });
+    const models = await tabs.models(tab.id);
+    expect(models.map((model) => [model.id, model.thinkingLevels.at(-1)])).toEqual([
+      ["s1", "off"],
+      ["s2", "xhigh"],
+    ]);
+
+    await tabs.setModel(tab.id, { provider: "scripted", id: "s2" });
+    const picked = await tabs.setThinking(tab.id, "max");
+
+    expect(picked).toMatchObject({ model: { provider: "scripted", id: "s2" }, thinking: "xhigh" });
+    // A restarted server reads the picks back from the store.
+    const restarted = new TerminalTabs({
+      store,
+      router: new SessionRouter({ log: silent }),
+      cards: new Cards({ store, log: silent }),
+      hosts: async () => manager,
+      projectCwd: () => cwd,
+      log: silent,
+    });
+    expect(restarted.get(tab.id)).toMatchObject({
+      model: { provider: "scripted", id: "s2" },
+      thinking: "xhigh",
+    });
+
+    // Back to a model without reasoning: pi turns thinking off.
+    expect(await tabs.setModel(tab.id, { provider: "scripted", id: "s1" })).toMatchObject({
+      thinking: "off",
+    });
+    await expect(tabs.setModel(tab.id, { provider: "nope", id: "x" })).rejects.toThrow(
+      /no model nope\/x/,
+    );
+  });
+
+  it("reopens a resumed session on the tab's model", async () => {
+    const first = await create();
+    await tabs.setModel(first.id, { provider: "scripted", id: "s2" });
+    await prompt(first.id, "say hello");
+    await waitFor("the reply", () => transcript(tabs.view(first.id)).length === 2);
+    const file = tabs.get(first.id)?.sessionFile;
+    await tabs.close(first.id, newId());
+
+    const resumed = await tabs.create("p1", { requestId: newId(), resumeFile: file, fork: false });
+
+    expect(resumed.model).toEqual({ provider: "scripted", id: "s2" });
   });
 
   it("refuses an unknown project", async () => {

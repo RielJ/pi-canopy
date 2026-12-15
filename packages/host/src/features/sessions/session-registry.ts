@@ -25,6 +25,7 @@ import { type DenyEntry, NODE_DENY_LIST, TERMINAL_DENY_LIST } from "./deny-list-
 import { EventStream, type Replay } from "./event-stream";
 import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
 import { createUiContext } from "./ui-context";
+import * as controls from "./session-controls";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
 
 /** `requestId` belongs to the connection, which answers a repeated request; the registry never sees it. */
@@ -218,6 +219,7 @@ export class SessionRegistry {
       file,
       piSessionId: opened.session.sessionId,
       lastSeq: stream.lastSeq,
+      current: controls.currentSettings(opened.session),
       warnings: [
         ...opened.warnings,
         ...opened.denied.map((entry) => `denied ${entry.name}: ${entry.reason}`),
@@ -270,6 +272,22 @@ export class SessionRegistry {
     await live.opened.session.compact(params.instructions);
     live.tail.flush();
     return { ok: true };
+  }
+
+  commands(params: Params<"session.commands">): Result<"session.commands"> {
+    return { commands: controls.listCommands(this.require(params.sessionKey).opened.session) };
+  }
+
+  models(params: Params<"models.list">): Promise<Result<"models.list">> {
+    return controls.listModels(this.require(params.sessionKey).opened.session);
+  }
+
+  setModel(params: Params<"session.setModel">): Promise<Result<"session.setModel">> {
+    return controls.setModel(this.require(params.sessionKey).opened.session, params.model);
+  }
+
+  setThinking(params: Params<"session.setThinking">): Result<"session.setThinking"> {
+    return controls.setThinking(this.require(params.sessionKey).opened.session, params.level);
   }
 
   replay(params: Params<"session.replay">): Replay {

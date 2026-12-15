@@ -46,7 +46,13 @@ export const PROTOCOL_SAMPLES = {
           },
         ],
       },
-      result: { file, piSessionId: "abc", lastSeq: 0, warnings: [] },
+      result: {
+        file,
+        piSessionId: "abc",
+        lastSeq: 0,
+        current: { thinking: "medium" },
+        warnings: [],
+      },
     },
     "session.prompt": {
       params: {
@@ -72,15 +78,18 @@ export const PROTOCOL_SAMPLES = {
     },
     "session.setModel": {
       params: { sessionKey: key, model: { provider: "anthropic", modelId: "claude-opus-5-5" } },
-      result: ok,
+      result: { thinking: "high" },
     },
-    "session.setThinking": { params: { sessionKey: key, level: "low" }, result: ok },
+    "session.setThinking": {
+      params: { sessionKey: key, level: "max" },
+      result: { level: "xhigh" },
+    },
     "session.commands": {
       params: { sessionKey: key },
       result: {
         commands: [
-          { name: "compact", source: "builtin" },
           { name: "plan", description: "Plan", source: "extension" },
+          { name: "skill:tdd", source: "skill" },
         ],
       },
     },
@@ -113,7 +122,7 @@ export const PROTOCOL_SAMPLES = {
     },
     "dialog.answer": { params: { dialogId: "d1", answer: "Yes" }, result: { delivered: true } },
     "models.list": {
-      params: {},
+      params: { sessionKey: key },
       result: {
         models: [
           {
@@ -121,8 +130,13 @@ export const PROTOCOL_SAMPLES = {
             modelId: "claude-opus-5-5",
             reasoning: true,
             contextWindow: 200_000,
+            thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
           },
         ],
+        current: {
+          model: { provider: "anthropic", modelId: "claude-opus-5-5" },
+          thinking: "high",
+        },
       },
     },
     "host.drain": { params: {}, result: ok },

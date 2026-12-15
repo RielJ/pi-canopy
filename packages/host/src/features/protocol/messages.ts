@@ -15,7 +15,7 @@ export const SessionKey = z.string().min(1);
 export const RequestId = z.string().min(1);
 export const HostClass = z.enum(["interactive", "tree"]);
 export type HostClass = z.infer<typeof HostClass>;
-export const ThinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
+export const ThinkingLevel = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export type ThinkingLevel = z.infer<typeof ThinkingLevel>;
 export const SessionRole = z.enum(["terminal", "node"]);
 
@@ -159,6 +159,8 @@ export const ServerToHost = {
       file: z.string().min(1),
       piSessionId: z.string().min(1),
       lastSeq: z.int().nonnegative(),
+      /** The model and thinking level the session opened with (the file's, else pi's default). */
+      current: z.object({ model: ModelRef.optional(), thinking: ThinkingLevel }),
       /** Extension load errors (`ELOCKED` already retried); shown in Settings, never fatal. */
       warnings: z.array(z.string()),
     }),
@@ -188,8 +190,17 @@ export const ServerToHost = {
     }),
     Ok,
   ),
-  "session.setModel": request(z.object({ sessionKey: SessionKey, model: ModelRef }), Ok),
-  "session.setThinking": request(z.object({ sessionKey: SessionKey, level: ThinkingLevel }), Ok),
+  /** pi clamps the thinking level to the new model; `thinking` is the level now in effect. */
+  "session.setModel": request(
+    z.object({ sessionKey: SessionKey, model: ModelRef }),
+    z.object({ thinking: ThinkingLevel }),
+  ),
+  /** `level` is the requested level clamped to what the model supports. */
+  "session.setThinking": request(
+    z.object({ sessionKey: SessionKey, level: ThinkingLevel }),
+    z.object({ level: ThinkingLevel }),
+  ),
+  /** pi's RPC `get_commands`: extension commands, prompt templates, then skills as `skill:<name>`. */
   "session.commands": request(
     z.object({ sessionKey: SessionKey }),
     z.object({
@@ -197,7 +208,7 @@ export const ServerToHost = {
         z.object({
           name: z.string().min(1),
           description: z.string().optional(),
-          source: z.enum(["builtin", "extension", "prompt", "skill"]),
+          source: z.enum(["extension", "prompt", "skill"]),
         }),
       ),
     }),
@@ -232,16 +243,24 @@ export const ServerToHost = {
     z.object({ dialogId: z.string().min(1), answer: z.unknown() }),
     z.object({ delivered: z.boolean() }),
   ),
+  /**
+   * The models with auth configured, as the session sees them: providers that extensions register
+   * exist only inside a session. `thinkingLevels` is what the model supports, `["off"]` without
+   * reasoning.
+   */
   "models.list": request(
-    Empty,
+    z.object({ sessionKey: SessionKey }),
     z.object({
       models: z.array(
         ModelRef.extend({
           name: z.string().optional(),
           reasoning: z.boolean().default(false),
           contextWindow: z.int().positive().optional(),
+          thinkingLevels: z.array(ThinkingLevel).min(1),
         }),
       ),
+      /** The session's model and level now. */
+      current: z.object({ model: ModelRef.optional(), thinking: ThinkingLevel }),
     }),
   ),
   "host.drain": request(Empty, Ok),
