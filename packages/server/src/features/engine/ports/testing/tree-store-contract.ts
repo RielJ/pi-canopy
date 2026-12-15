@@ -1,0 +1,90 @@
+/**
+ * The behaviour every {@link TreeStore} must have, as a vitest suite. Each implementation's test
+ * calls `describeTreeStore` with a factory that returns a fresh store holding the given node and a
+ * way to read back what `send` committed.
+ */
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import type { NodeDelivery } from "@/features/engine/ports/node-engine";
+import { docKind, type NodeRecord, type TreeStore } from "@/features/engine/ports/tree-store";
+
+const Note = docKind("contract.note", z.object({ text: z.string() }));
+const key = { scope: "tree-1", key: "a" };
+
+export const CONTRACT_NODE: NodeRecord = {
+  id: "n1",
+  treeId: "n1",
+  parentId: undefined,
+  projectId: "p1",
+  title: "Root",
+  role: "feature_head",
+};
+
+export function describeTreeStore(
+  name: string,
+  make: () => Promise<{
+    readonly store: TreeStore;
+    readonly sent: () => Promise<readonly NodeDelivery[]>;
+    readonly close?: () => Promise<void>;
+  }>,
+): void {
+  const delivery: NodeDelivery = { nodeId: "n1", requestId: "r1", kind: "prompt", text: "hi" };
+
+  async function withStore(
+    body: (store: TreeStore, sent: () => Promise<readonly NodeDelivery[]>) => Promise<void>,
+  ): Promise<void> {
+    const made = await make();
+    try {
+      await body(made.store, made.sent);
+    } finally {
+      await made.close?.();
+    }
+  }
+
+  describe(`${name} (TreeStore contract)`, () => {
+    it("reads the node it holds and nothing for an unknown id", () =>
+      withStore(async (store) => {
+        expect(await store.node(CONTRACT_NODE.id)).toEqual(CONTRACT_NODE);
+        expect(await store.node("missing")).toBeUndefined();
+      }));
+
+    it("commits puts and sends together, and reads its own writes inside", () =>
+      withStore(async (store, sent) => {
+        const inside = await store.transact(async (tx) => {
+          await tx.put(Note, key, { text: "one" });
+          await tx.send(delivery);
+          return tx.read(Note, key);
+        });
+        expect(inside).toEqual({ text: "one" });
+        expect(await store.read(Note, key)).toEqual({ text: "one" });
+        expect(await sent()).toEqual([delivery]);
+      }));
+
+    it("keeps nothing from a transaction that throws", () =>
+      withStore(async (store, sent) => {
+        await expect(
+          store.transact(async (tx) => {
+            await tx.put(Note, key, { text: "lost" });
+            await tx.send(delivery);
+            throw new Error("boom");
+          }),
+        ).rejects.toThrow("boom");
+        expect(await store.read(Note, key)).toBeUndefined();
+        expect(await sent()).toEqual([]);
+      }));
+
+    it("removes a document", () =>
+      withStore(async (store) => {
+        await store.transact((tx) => tx.put(Note, key, { text: "one" }));
+        await store.transact((tx) => tx.remove(Note, key));
+        expect(await store.read(Note, key)).toBeUndefined();
+      }));
+
+    it("throws on a read whose stored value fails the kind's schema", () =>
+      withStore(async (store) => {
+        const Loose = docKind("contract.note", z.unknown());
+        await store.transact((tx) => tx.put(Loose, key, { text: 3 }));
+        await expect(store.read(Note, key)).rejects.toBeInstanceOf(z.ZodError);
+      }));
+  });
+}
