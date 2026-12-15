@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
+import { z } from "zod";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { HostManager } from "@/features/engine/hosts/host-manager";
+import { SessionRouter } from "@/features/engine/hosts/session-router";
+import { createPiNodeEngine } from "@/features/engine/ports/node-engine-pi";
+import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
+import { TreeRows } from "../tree-rows";
+import { NodeRuntime, type NodeRuntimeOptions } from "./node-runtime";
+
+const SCRIPTED_EXTENSION = fileURLToPath(
+  new URL(
+    "../testing/scripted-extension.ts",
+    import.meta.resolve("@pi-canopy/host/protocol/host-launch"),
+  ),
+);
+const AssistantEnd = z.object({
+  message: z.object({
+    role: z.literal("assistant"),
+    content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
+  }),
+});
+const silent = { info: () => {}, warn: () => {}, error: () => {} };
+
+let root: string;
+let cwd: string;
+let store: Store;
+let rows: TreeRows;
+let router: SessionRouter;
+let manager: HostManager;
+const runtimes: NodeRuntime[] = [];
+
+beforeAll(async () => {
+  // Short root: socket paths must stay under 104 bytes.
+  root = mkdtempSync(join(tmpdir(), "nr-"));
+  const agentDir = join(root, "agent");
+  mkdirSync(join(agentDir, "extensions"), { recursive: true });
+  writeFileSync(
+    join(agentDir, "extensions", "scripted.ts"),
+    `export { default } from ${JSON.stringify(SCRIPTED_EXTENSION)};\n`,
+  );
+  writeFileSync(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ defaultProvider: "scripted", defaultModel: "s1" }),
+  );
+  cwd = join(root, "repo");
+  mkdirSync(cwd);
+  store = await openStore({
+    path: IN_MEMORY,
+    onListenerError: (error) => {
+      throw error;
+    },
+  });
+  rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
+  router = new SessionRouter({ log: silent });
+  manager = new HostManager({
+    dataDir: join(root, "data"),
+    logsDir: join(root, "logs"),
+    log: silent,
+    agentDir,
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_OFFLINE: "1",
+    },
+    resolveRelease: () => ({
+      source: "bundled",
+      version: "1.10.0",
+      reason: "no-install",
+      note: "",
+    }),
+    bind: router.bind,
+    onHostLost: (_record, _reason, keys) => router.hostLost(keys),
+  });
+});
+
+afterAll(async () => {
+  for (const runtime of runtimes) runtime.dispose();
+  await manager.shutdownAll({ graceful: false });
+  store.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function runtime(options: Partial<NodeRuntimeOptions> = {}): NodeRuntime {
+  const made = new NodeRuntime({
+    rows,
+    hosts: async () => manager,
+    router,
+    sessionDir: join(root, "sessions"),
+    log: silent,
+    ...options,
+  });
+  runtimes.push(made);
+  return made;
+}
+
+function newNode(): string {
+  return rows.createTree({
+    projectId: "p1",
+    engine: "pi",
+    title: "t",
+    root: { role: "plain_build", title: "root", cwd },
+  }).root.id;
+}
+
+function prompt(text: string) {
+  return { requestId: randomUUID(), kind: "prompt" as const, text };
+}
+
+function assistantTexts(events: readonly SessionEvent[]): string[] {
+  return events.flatMap(({ event }) => {
+    if (event.type !== "message_end") return [];
+    const parsed = AssistantEnd.safeParse(event);
+    return parsed.success ? parsed.data.message.content.flatMap((part) => part.text ?? []) : [];
+  });
+}
+
+describe("NodeRuntime", () => {
+  it("opens a closed node on delivery, records its session and tracks its status", async () => {
+    const events: SessionEvent[] = [];
+    const nodes = runtime({ onEvent: (_id, event) => events.push(event) });
+    const engine = createPiNodeEngine(nodes);
+    const id = newNode();
+    expect(await nodes.state(id)).toBe("closed");
+    expect(await nodes.state("pn_missing")).toBeUndefined();
+
+    await engine.deliver({ nodeId: id, ...prompt("say hello") });
+
+    const row = rows.node(id);
+    expect(row?.sessionFile).toMatch(/\.jsonl$/);
+    expect(row?.hostId).toBe(manager.hostFor(id)?.hostId);
+    await vi.waitFor(() => expect(assistantTexts(events)).toContain("Hello from the script."), {
+      timeout: 15_000,
+    });
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("idle"));
+    expect(await nodes.state(id)).toBe("idle");
+  });
+
+  it("closes an idle node and resumes the same file on the next delivery", async () => {
+    const events: SessionEvent[] = [];
+    const nodes = runtime({ idleMs: 300, onEvent: (_id, event) => events.push(event) });
+    const engine = createPiNodeEngine(nodes);
+    const id = newNode();
+    await engine.deliver({ nodeId: id, ...prompt("say hello") });
+    const file = rows.node(id)?.sessionFile;
+    expect(file).toBeDefined();
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("closed"), { timeout: 15_000 });
+    expect(await nodes.state(id)).toBe("closed");
+    expect(manager.hostFor(id)).toBeUndefined();
+
+    await engine.deliver({ nodeId: id, ...prompt("echo once more") });
+    expect(rows.node(id)?.sessionFile).toBe(file);
+    await vi.waitFor(
+      () => expect(assistantTexts(events)).toEqual(["Hello from the script.", "ok"]),
+      {
+        timeout: 15_000,
+      },
+    );
+    expect(file !== undefined && existsSync(file)).toBe(true);
+  });
+
+  it("opens a node once when deliveries race", async () => {
+    const nodes = runtime();
+    const id = newNode();
+    const [a, b] = await Promise.all([nodes.ensureOpen(id), nodes.ensureOpen(id)]);
+    expect(a.connection).toBe(b.connection);
+    expect(manager.hostFor(id)?.hasSession(id)).toBe(true);
+    await nodes.close(id);
+    expect(rows.node(id)?.status).toBe("closed");
+    expect(nodes.openNow(id)).toBeUndefined();
+  });
+
+  it("routes the node's canopy tool calls to its handler", async () => {
+    const calls: unknown[] = [];
+    const events: SessionEvent[] = [];
+    const nodes = runtime({
+      onEvent: (_id, event) => events.push(event),
+      tools: () => [
+        {
+          name: "canopy_echo",
+          label: "Echo",
+          description: "Echo the text.",
+          parameters: { type: "object", properties: { text: { type: "string" } } },
+        },
+      ],
+      handler: () => ({
+        tool: async (request) => {
+          calls.push(request.args);
+          return { content: [{ type: "text", text: "echo: hi" }], isError: false };
+        },
+      }),
+    });
+    const id = newNode();
+    await createPiNodeEngine(nodes).deliver({ nodeId: id, ...prompt("echo through canopy") });
+    await vi.waitFor(() => expect(assistantTexts(events)).toContain("Echoed."), {
+      timeout: 15_000,
+    });
+    expect(calls).toEqual([{ text: "hi" }]);
+  });
+
+  it("marks a lost host's nodes interrupted and closed", async () => {
+    const nodes = runtime();
+    const id = newNode();
+    await nodes.ensureOpen(id);
+    const host = manager.hostFor(id);
+    expect(host).toBeDefined();
+    if (host === undefined) return;
+    process.kill(host.hello.pid, "SIGKILL");
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("interrupted"), { timeout: 15_000 });
+    expect(await nodes.state(id)).toBe("closed");
+    // Reopening waits for the dead host's file lock to go stale (10 s); the outbox retries until then.
+  });
+});

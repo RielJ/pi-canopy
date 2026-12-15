@@ -123,6 +123,25 @@ export class TreeRows {
       .map(toNode);
   }
 
+  /** Where the node's session lives, once a host opened it. */
+  setSession(id: string, session: { sessionFile: string; hostId: string }): void {
+    this.store.transaction((tx) => {
+      tx.db
+        .prepare("UPDATE nodes SET session_file = ?, host_id = ? WHERE id = ?")
+        .run(session.sessionFile, session.hostId, id);
+      tx.changed({ table: "nodes", key: id, op: "update" });
+    });
+  }
+
+  setStatus(id: string, status: NodeStatus): void {
+    this.store.transaction((tx) => {
+      const result = tx.db
+        .prepare("UPDATE nodes SET status = ? WHERE id = ? AND status <> ?")
+        .run(status, id, status);
+      if (result.changes > 0) tx.changed({ table: "nodes", key: id, op: "update" });
+    });
+  }
+
   /** A new tree and its root, node 1. */
   createTree(input: {
     readonly projectId: string;

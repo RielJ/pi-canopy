@@ -37,6 +37,14 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     { kind: "tools", calls: [{ name: "confirm", arguments: {}, id: "call_confirm" }] },
     { kind: "text", text: "Confirmed." },
   ],
+  /** Calls `canopy_echo`, a canopy proxy tool the test's session must offer. */
+  "echo through canopy": [
+    {
+      kind: "tools",
+      calls: [{ name: "canopy_echo", arguments: { text: "hi" }, id: "call_echo" }],
+    },
+    { kind: "text", text: "Echoed." },
+  ],
   /** Answers after a minute, or ends `aborted` as soon as the run is aborted. */
   "wait a minute": [{ kind: "text", text: "Done waiting.", delayMs: 60_000 }],
 };

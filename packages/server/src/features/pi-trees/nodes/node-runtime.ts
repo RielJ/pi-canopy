@@ -1,0 +1,253 @@
+/**
+ * Opens and closes pi-engine nodes' sessions on `tree` hosts (option1-rewrite.md R6, "Processes").
+ * It is the {@link PiNodeSessions} the pi {@link NodeEngine} delivers through:
+ *
+ * - A delivery to a closed node opens its session first: a host that still has it (a server
+ *   restart) is reattached, else the node's session file is resumed, else a new one is created in
+ *   `sessionDir`. Opens on one host run one at a time (SP5: concurrent opens gain nothing and race
+ *   the settings lock).
+ * - A session idle for `idleMs` (10 min) is closed; the next delivery reopens it from its file. A
+ *   running or waiting session (a card, background work) is never closed for idleness.
+ * - A lost host marks its nodes `interrupted`; the next delivery reopens them once the dead host's
+ *   file lock is stale (10 s). Until then the open fails `locked` and the outbox retries it.
+ *
+ * Host statuses are written to the node's row, which the views read.
+ */
+import { randomUUID } from "node:crypto";
+import { ProtocolError } from "@pi-canopy/host/protocol/connection";
+import type { DenyEntry } from "@pi-canopy/host/protocol/deny-defaults";
+import {
+  HOST_ERROR,
+  type NodePolicy,
+  type SessionEvent,
+  type SessionStatus,
+  type ToolDescriptor,
+} from "@pi-canopy/host/protocol/messages";
+import type { Logger } from "pino";
+import type { HostConnection } from "@/features/engine/hosts/host-client";
+import type { HostManager } from "@/features/engine/hosts/host-manager";
+import type { SessionHandler, SessionRouter } from "@/features/engine/hosts/session-router";
+import type { NodeRunState } from "@/features/engine/ports/node-engine";
+import type { OpenNodeSession, PiNodeSessions } from "@/features/engine/ports/node-engine-pi";
+import { createKeyedLock } from "@/lib/keyed-lock";
+import type { NodeRow, NodeStatus, TreeRows } from "../tree-rows";
+
+/** How long an idle node keeps its session open. */
+export const NODE_IDLE_MS = 10 * 60_000;
+
+export interface NodeRuntimeOptions {
+  rows: Pick<TreeRows, "node" | "setSession" | "setStatus">;
+  hosts: () => Promise<Pick<HostManager, "acquire" | "hostFor" | "releaseSession">>;
+  router: Pick<SessionRouter, "register">;
+  /** Where new node session files go (`<dataDir>/sessions`). */
+  sessionDir: string;
+  log: Pick<Logger, "info" | "warn">;
+  /** The canopy tools a node's session offers; default none. */
+  tools?: (node: NodeRow) => ToolDescriptor[];
+  /** The guard policy pushed with the open; default none (calls unchecked). */
+  policy?: (node: NodeRow) => NodePolicy | undefined;
+  /** Settings' deny-list for tree hosts; omit for the host's defaults. */
+  denyList?: () => DenyEntry[];
+  /** `canopy.tool`, `canopy.hook` and dialogs from the node's session. */
+  handler?: (node: NodeRow) => Pick<SessionHandler, "tool" | "hook" | "dialog">;
+  /** Every event the node's session sends. */
+  onEvent?: (nodeId: string, event: SessionEvent) => void;
+  idleMs?: number;
+}
+
+interface LiveNode {
+  readonly nodeId: string;
+  readonly connection: HostConnection;
+  status: SessionStatus;
+  idleTimer: NodeJS.Timeout | undefined;
+  unregister: () => void;
+}
+
+export class NodeRuntime implements PiNodeSessions {
+  private readonly live = new Map<string, LiveNode>();
+  /** One open or close at a time per node. */
+  private readonly nodeLock = createKeyedLock();
+  /** One `session.open` at a time per host (SP5). */
+  private readonly hostLock = createKeyedLock();
+
+  constructor(private readonly options: NodeRuntimeOptions) {}
+
+  async state(nodeId: string): Promise<NodeRunState | undefined> {
+    if (this.options.rows.node(nodeId) === undefined) return undefined;
+    const live = this.live.get(nodeId);
+    return live === undefined ? "closed" : runState(live.status);
+  }
+
+  openNow(nodeId: string): OpenNodeSession | undefined {
+    const live = this.live.get(nodeId);
+    return live === undefined ? undefined : { connection: live.connection, sessionKey: nodeId };
+  }
+
+  async ensureOpen(nodeId: string): Promise<OpenNodeSession> {
+    const open = this.openNow(nodeId);
+    if (open !== undefined) return open;
+    return this.nodeLock(nodeId, async () => {
+      const again = this.openNow(nodeId);
+      if (again !== undefined) return again;
+      const row = this.options.rows.node(nodeId);
+      if (row === undefined) throw new Error(`unknown node ${nodeId}`);
+      await this.open(row);
+      const opened = this.openNow(nodeId);
+      if (opened === undefined) throw new Error(`node ${nodeId} closed while it opened`);
+      return opened;
+    });
+  }
+
+  /** Closes the node's session if it is open. Its file stays; a delivery reopens it. */
+  close(nodeId: string): Promise<void> {
+    return this.nodeLock(nodeId, () => this.closeLive(nodeId, () => true));
+  }
+
+  /** Server shutdown: stop the idle timers. Hosts keep the sessions for the next server. */
+  dispose(): void {
+    for (const live of this.live.values()) {
+      clearTimeout(live.idleTimer);
+      live.unregister();
+    }
+    this.live.clear();
+  }
+
+  private async open(row: NodeRow): Promise<void> {
+    const { options } = this;
+    if (row.cwd === undefined) throw new Error(`node ${row.id} has no worktree`);
+    const cwd = row.cwd;
+    const hosts = await options.hosts();
+    let live: LiveNode | undefined;
+    const unregister = options.router.register(row.id, {
+      ...options.handler?.(row),
+      event: (event) => options.onEvent?.(row.id, event),
+      status: (status, detail) => {
+        if (live !== undefined) this.onStatus(live, status, detail);
+      },
+      lost: () => this.onLost(row.id),
+    });
+    try {
+      const reattached = hosts.hostFor(row.id);
+      const host = reattached ?? (await hosts.acquire("tree", row.id));
+      if (reattached === undefined) {
+        const tools = options.tools?.(row) ?? [];
+        const policy = options.policy?.(row);
+        const opened = await this.hostLock(host.hostId, () =>
+          host.connection.request("session.open", {
+            sessionKey: row.id,
+            requestId: randomUUID(),
+            role: "node",
+            cwd,
+            sessionDir: options.sessionDir,
+            ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+            ...(options.denyList === undefined ? {} : { deny: options.denyList() }),
+            canopyTools: tools,
+            ...(policy === undefined ? {} : { policy }),
+          }),
+        ).catch((error: unknown) => {
+          hosts.releaseSession(row.id);
+          throw error;
+        });
+        for (const warning of opened.warnings) {
+          options.log.warn({ nodeId: row.id, warning }, "node session warning");
+        }
+        options.rows.setSession(row.id, { sessionFile: opened.file, hostId: host.hostId });
+      }
+      live = {
+        nodeId: row.id,
+        connection: host.connection,
+        status: "idle",
+        idleTimer: undefined,
+        unregister,
+      };
+      this.live.set(row.id, live);
+      this.onStatus(live, "idle", undefined);
+    } catch (error) {
+      unregister();
+      throw error;
+    }
+  }
+
+  private onStatus(live: LiveNode, status: SessionStatus, detail: string | undefined): void {
+    if (this.live.get(live.nodeId) !== live) return;
+    live.status = status;
+    if (status === "error") {
+      this.options.log.warn({ nodeId: live.nodeId, detail }, "node session error");
+    }
+    if (status === "closed") {
+      this.drop(live);
+      this.options.rows.setStatus(live.nodeId, "closed");
+      return;
+    }
+    this.options.rows.setStatus(live.nodeId, rowStatus(status));
+    clearTimeout(live.idleTimer);
+    live.idleTimer = undefined;
+    if (runState(status) === "idle") {
+      live.idleTimer = setTimeout(() => this.idleClose(live), this.options.idleMs ?? NODE_IDLE_MS);
+      live.idleTimer.unref();
+    }
+  }
+
+  private idleClose(live: LiveNode): void {
+    this.nodeLock(live.nodeId, () =>
+      this.closeLive(
+        live.nodeId,
+        (current) => current === live && runState(live.status) === "idle",
+      ),
+    ).catch((error: unknown) =>
+      this.options.log.warn({ err: error, nodeId: live.nodeId }, "idle close failed"),
+    );
+  }
+
+  private async closeLive(nodeId: string, still: (live: LiveNode) => boolean): Promise<void> {
+    const live = this.live.get(nodeId);
+    if (live === undefined || !still(live)) return;
+    this.drop(live);
+    try {
+      await live.connection
+        .request("session.close", { sessionKey: nodeId, requestId: randomUUID() })
+        .catch((error: unknown) => {
+          // Unknown session: the host already closed it.
+          if (!(error instanceof ProtocolError && error.code === HOST_ERROR.unknownSession)) {
+            throw error;
+          }
+        });
+    } finally {
+      (await this.options.hosts()).releaseSession(nodeId);
+      this.options.rows.setStatus(nodeId, "closed");
+    }
+  }
+
+  private onLost(nodeId: string): void {
+    const live = this.live.get(nodeId);
+    if (live === undefined) return;
+    this.drop(live);
+    this.options.rows.setStatus(nodeId, "interrupted");
+  }
+
+  private drop(live: LiveNode): void {
+    clearTimeout(live.idleTimer);
+    live.idleTimer = undefined;
+    live.unregister();
+    if (this.live.get(live.nodeId) === live) this.live.delete(live.nodeId);
+  }
+}
+
+function runState(status: SessionStatus): NodeRunState {
+  switch (status) {
+    case "running":
+      return "running";
+    case "waiting":
+      return "waiting";
+    case "closed":
+      return "closed";
+    case "opening":
+    case "idle":
+    case "error":
+      return "idle";
+  }
+}
+
+function rowStatus(status: Exclude<SessionStatus, "closed">): NodeStatus {
+  return runState(status) === "closed" ? "closed" : runState(status);
+}

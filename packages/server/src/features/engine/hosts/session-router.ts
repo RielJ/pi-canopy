@@ -6,6 +6,7 @@
 import type {
   HostToServer,
   ParamsOut,
+  ResultIn,
   SessionEvent,
   SessionStatus,
 } from "@pi-canopy/host/protocol/messages";
@@ -21,6 +22,16 @@ export interface SessionHandler {
     request: ParamsOut<typeof HostToServer, "dialog.request">,
     signal: AbortSignal,
   ): Promise<{ answer: unknown }>;
+  /** A canopy tool call from a node's proxy tool; without this the call fails. */
+  tool?(
+    request: ParamsOut<typeof HostToServer, "canopy.tool">,
+    signal: AbortSignal,
+  ): Promise<ResultIn<typeof HostToServer, "canopy.tool">>;
+  /** `canopy-node`'s hooks; without this they change nothing. */
+  hook?(
+    request: ParamsOut<typeof HostToServer, "canopy.hook">,
+    signal: AbortSignal,
+  ): Promise<ResultIn<typeof HostToServer, "canopy.hook">>;
 }
 
 export interface SessionRouterOptions {
@@ -71,12 +82,22 @@ export class SessionRouter {
       );
       return { answer: null };
     });
-    connection.onRequest("canopy.hook", () => ({ messages: [] }));
-    connection.onRequest("canopy.tool", ({ name }) => ({
-      content: [
-        { type: "text" as const, text: `canopy tool ${name} is not available in this session` },
-      ],
-      isError: true,
-    }));
+    connection.onRequest("canopy.hook", (request, signal) => {
+      const handler = this.handlers.get(request.sessionKey);
+      return handler?.hook?.(request, signal) ?? { messages: [] };
+    });
+    connection.onRequest("canopy.tool", (request, signal) => {
+      const handler = this.handlers.get(request.sessionKey);
+      if (handler?.tool !== undefined) return handler.tool(request, signal);
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: `canopy tool ${request.name} is not available in this session`,
+          },
+        ],
+        isError: true,
+      };
+    });
   };
 }
