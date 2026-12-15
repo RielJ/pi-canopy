@@ -153,3 +153,22 @@ export type TerminalHistoryEntry = z.infer<typeof TerminalHistoryEntrySchema>;
 export const TerminalHistoryResponseSchema = z.object({
   entries: z.array(TerminalHistoryEntrySchema),
 });
+
+export const TerminalTabParamsSchema = z.object({ tabId: TerminalTabIdSchema });
+
+/**
+ * A tab's transcript streams on the sync `thread` topic under this id, so the chat page reads a
+ * Terminal tab the way it reads a tree thread.
+ */
+const TERMINAL_THREAD_PREFIX = "terminal:";
+
+export function terminalThreadId(tabId: TerminalTabId): string {
+  return `${TERMINAL_THREAD_PREFIX}${tabId}`;
+}
+
+/** The tab id of a `terminal:` thread id; undefined for any other id. */
+export function tabIdOfThread(threadId: string): TerminalTabId | undefined {
+  if (!threadId.startsWith(TERMINAL_THREAD_PREFIX)) return undefined;
+  const parsed = TerminalTabIdSchema.safeParse(threadId.slice(TERMINAL_THREAD_PREFIX.length));
+  return parsed.success ? parsed.data : undefined;
+}

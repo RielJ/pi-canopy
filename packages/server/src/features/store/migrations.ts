@@ -31,6 +31,33 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    name: "terminal_tabs",
+    up(db) {
+      // A rowid table: the rowid is the tab's conversation number in its thread view.
+      db.exec(`
+        CREATE TABLE terminal_tabs (
+          id TEXT NOT NULL UNIQUE,
+          -- The create request's id: a retried create returns the same tab.
+          request_id TEXT NOT NULL UNIQUE,
+          project_id TEXT NOT NULL,
+          cwd TEXT NOT NULL,
+          session_file TEXT,
+          title TEXT NOT NULL,
+          model_provider TEXT,
+          model_id TEXT,
+          thinking TEXT,
+          created_at INTEGER NOT NULL,
+          last_active_at INTEGER NOT NULL,
+          closed_at INTEGER,
+          CHECK ((model_provider IS NULL) = (model_id IS NULL))
+        ) STRICT;
+        CREATE INDEX terminal_tabs_open ON terminal_tabs (project_id, created_at)
+          WHERE closed_at IS NULL;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

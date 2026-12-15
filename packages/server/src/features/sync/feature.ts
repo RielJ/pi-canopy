@@ -52,6 +52,9 @@ import type { ThreadProjection } from "@/features/threads/views/projection";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ListScope } from "@/features/threads/views/views";
 import type { NextFeature, NextSource } from "@/features/next/feature";
+import type { TerminalFeature } from "@/features/terminal/feature";
+import { openTerminalRelay, type TerminalRelay } from "@/features/terminal/terminal-topic";
+import { tabIdOfThread, type TerminalTabId } from "@pi-canopy/shared/terminal/terminal-api";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import type { TaskStore } from "@/features/tasks/task-store";
 import type { NextRow } from "@pi-canopy/shared/api/views";
@@ -75,6 +78,8 @@ export type SyncFeatureOptions = {
   readonly projects?: Pick<ProjectsFeature, "service" | "needsYou">;
   /** When set, the `tasks` topic sends `tasks.patch` (tracker FR-R11); else it is `unknown_topic`. */
   readonly tasks?: { readonly store: () => TaskStore };
+  /** When set, a `thread` topic with a `terminal:<tabId>` id streams that Terminal tab. */
+  readonly terminal?: Pick<TerminalFeature, "tabs">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -124,7 +129,15 @@ type TasksSub = {
   sent: Map<string, string> | undefined;
 };
 
-type Sub = ThreadSub | GraphSub | ProjectsSub | TasksSub;
+type TerminalSub = {
+  readonly kind: "terminal";
+  readonly topic: ThreadTopic;
+  /** Set once the relay is open; a sub removed before that stops the relay when it arrives. */
+  relay: TerminalRelay | undefined;
+  removed: boolean;
+};
+
+type Sub = ThreadSub | GraphSub | ProjectsSub | TasksSub | TerminalSub;
 
 type Client = {
   readonly ws: WebSocket;
@@ -242,6 +255,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         projects,
         tasks,
         plans,
+        terminal: options.terminal,
         harness,
         auth,
         log,
@@ -325,6 +339,7 @@ function createHub({
   projects,
   tasks,
   plans,
+  terminal,
   harness,
   auth,
   log,
@@ -337,6 +352,7 @@ function createHub({
   projects: SyncFeatureOptions["projects"];
   tasks: TaskStore | undefined;
   plans: PlanStore;
+  terminal: SyncFeatureOptions["terminal"];
   harness: Harness;
   auth: CanopyAuth;
   log: Logger;
@@ -388,9 +404,59 @@ function createHub({
   }
 
   function stopSub(sub: Sub): void {
+    if (sub.kind === "terminal") {
+      sub.removed = true;
+      sub.relay?.stop();
+      return;
+    }
     if (sub.kind !== "thread") return;
     sub.removed = true;
     void sub.handle?.stop();
+  }
+
+  async function subscribeTerminal(
+    client: Client,
+    topic: ThreadTopic,
+    tabId: TerminalTabId,
+  ): Promise<void> {
+    const key = subKey(topic);
+    const old = client.subs.get(key);
+    if (old !== undefined) stopSub(old);
+    const tabs = terminal?.tabs();
+    if (tabs === undefined) {
+      client.subs.delete(key);
+      send(client, errorMessage("unknown_topic", "Terminal tabs are not available", topic));
+      return;
+    }
+    const sub: TerminalSub = { kind: "terminal", topic, relay: undefined, removed: false };
+    client.subs.set(key, sub);
+    const relay = await openTerminalRelay({
+      tabs,
+      tabId,
+      sink: {
+        value: (value) => {
+          if (!sub.removed) send(client, { type: "thread.value", id: topic.id, value });
+        },
+        ops: (ops) => {
+          if (!sub.removed) send(client, { type: "thread.ops", id: topic.id, ops });
+        },
+        retired: () => {
+          stopSub(sub);
+          if (client.subs.get(key) === sub) client.subs.delete(key);
+          send(client, errorMessage("not_found", `terminal tab ${tabId} closed`, topic));
+        },
+      },
+    }).catch((err: unknown) => {
+      if (client.subs.get(key) === sub) client.subs.delete(key);
+      throw err;
+    });
+    if (relay === undefined) {
+      if (client.subs.get(key) === sub) client.subs.delete(key);
+      send(client, errorMessage("not_found", `no terminal tab ${tabId}`, topic));
+      return;
+    }
+    sub.relay = relay;
+    if (sub.removed) relay.stop();
   }
 
   function detach(client: Client): void {
@@ -644,7 +710,10 @@ function createHub({
       return;
     }
     try {
-      if (subscription.topic === "thread") await subscribeThread(client, subscription);
+      const tabId = subscription.topic === "thread" ? tabIdOfThread(subscription.id) : undefined;
+      if (subscription.topic === "thread" && tabId !== undefined) {
+        await subscribeTerminal(client, subscription, tabId);
+      } else if (subscription.topic === "thread") await subscribeThread(client, subscription);
       else if (subscription.topic === "graph") await subscribeGraph(client, subscription);
       else if (subscription.topic === "projects") await subscribeProjects(client, subscription);
       else await subscribeTasks(client, subscription);

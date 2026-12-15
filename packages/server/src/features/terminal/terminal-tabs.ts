@@ -1,0 +1,318 @@
+/**
+ * Terminal tabs (option1-rewrite.md, "Terminal tab"): plain pi sessions in a project's checkout,
+ * outside any tree. Each tab is one session on the `interactive` host, keyed by the tab id, with
+ * its session file in pi's default folder for the cwd so a `pi` in a terminal can resume it. No
+ * thread or tree row is created.
+ *
+ * A tab whose session is not open (a fresh server, a lost host) opens it again on first use: a
+ * host that still has it is reattached, else the session file is resumed.
+ */
+import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
+import { ProtocolError } from "@pi-canopy/host/protocol/connection";
+import { HOST_ERROR } from "@pi-canopy/host/protocol/messages";
+import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
+import type {
+  CreateTerminalTabRequest,
+  TerminalSendRequest,
+  TerminalTab,
+} from "@pi-canopy/shared/terminal/terminal-api";
+import type { Logger } from "pino";
+import type { HostManager } from "@/features/engine/hosts/host-manager";
+import type { SessionRouter } from "@/features/engine/hosts/session-router";
+import type { PiThreadView } from "@/features/engine/live/live-doc";
+import type { Store } from "@/features/store/open-store";
+import { createKeyedLock } from "@/lib/keyed-lock";
+import { type TabRow, TabRows } from "./terminal-tab-rows";
+import { TerminalSession } from "./terminal-session";
+
+const NEW_TAB_TITLE = "New tab";
+const TITLE_MAX = 60;
+
+/** A request the tab cannot serve, with the HTTP status the route answers. */
+export class TerminalRefusal extends Error {
+  override readonly name = "TerminalRefusal";
+  constructor(
+    readonly status: 400 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface TerminalTabsOptions {
+  store: Store;
+  router: SessionRouter;
+  hosts: () => Promise<HostManager>;
+  /** The project's checkout, or undefined for an unknown or removed project. */
+  projectCwd: (projectId: string) => string | undefined;
+  log: Pick<Logger, "info" | "warn">;
+  now?: () => number;
+}
+
+function titleFrom(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
+}
+
+export class TerminalTabs {
+  private readonly rows: TabRows;
+  private readonly sessions = new Map<string, TerminalSession>();
+  /** Per tab, across the sessions it opens: a reopen or a close tells the same watchers. */
+  private readonly watchers = new Map<string, Set<() => void>>();
+  /** One open, send or close at a time per tab. */
+  private readonly lock = createKeyedLock();
+  private readonly now: () => number;
+
+  constructor(private readonly options: TerminalTabsOptions) {
+    this.rows = new TabRows(options.store);
+    this.now = options.now ?? Date.now;
+  }
+
+  list(projectId: string): TerminalTab[] {
+    return this.rows.listOpen(projectId).map((row) => this.toTab(row));
+  }
+
+  /**
+   * Calls `onChange` after the tab's view changes, its session reopens, or the tab closes, until
+   * the returned function runs.
+   */
+  watch(tabId: string, onChange: () => void): () => void {
+    const set = this.watchers.get(tabId) ?? new Set();
+    this.watchers.set(tabId, set);
+    set.add(onChange);
+    return () => {
+      set.delete(onChange);
+      if (set.size === 0 && this.watchers.get(tabId) === set) this.watchers.delete(tabId);
+    };
+  }
+
+  /** The transcript of the tab's current or last session; undefined before one opened. */
+  view(tabId: string): PiThreadView | undefined {
+    return this.sessions.get(tabId)?.view();
+  }
+
+  /** An open tab, or undefined. */
+  get(tabId: string): TerminalTab | undefined {
+    const row = this.rows.get(tabId);
+    return row === undefined || row.closedAt !== undefined ? undefined : this.toTab(row);
+  }
+
+  async create(projectId: string, request: CreateTerminalTabRequest): Promise<TerminalTab> {
+    const earlier = this.rows.byRequest(request.requestId);
+    if (earlier !== undefined) {
+      if (earlier.projectId !== projectId) {
+        throw new TerminalRefusal(409, "requestId already created a tab in another project");
+      }
+      return this.toTab(earlier);
+    }
+    const cwd = this.options.projectCwd(projectId);
+    if (cwd === undefined) throw new TerminalRefusal(404, `no project ${projectId}`);
+    if (request.fork) throw new TerminalRefusal(400, "fork into a new tab is not available yet");
+    if (request.resumeFile !== undefined) await this.checkResumable(request.resumeFile, cwd);
+
+    const now = this.now();
+    const row = this.rows.insert({
+      id: `tt_${randomUUID()}`,
+      requestId: request.requestId,
+      projectId,
+      cwd,
+      sessionFile: request.resumeFile,
+      title: NEW_TAB_TITLE,
+      model: undefined,
+      thinking: undefined,
+      createdAt: now,
+      lastActiveAt: now,
+    });
+    try {
+      await this.live(row.id);
+    } catch (error) {
+      this.rows.update(row.id, { closedAt: this.now() });
+      throw error;
+    }
+    return this.toTab(this.require(row.id));
+  }
+
+  async send(tabId: string, request: TerminalSendRequest): Promise<void> {
+    const session = await this.live(tabId);
+    if (!session.firstSend(request.requestId)) return;
+    const { host } = session;
+    if (host === undefined) throw new TerminalRefusal(409, "the tab's session is not open");
+    if (request.mode === "prompt" && session.status === "running") {
+      session.forgetSend(request.requestId);
+      throw new TerminalRefusal(409, "the tab is running: steer or follow up instead");
+    }
+    const method = {
+      prompt: "session.prompt",
+      steer: "session.steer",
+      followUp: "session.followUp",
+    } as const satisfies Record<TerminalSendRequest["mode"], string>;
+    try {
+      await host.connection.request(method[request.mode], {
+        sessionKey: tabId,
+        requestId: request.requestId,
+        text: request.text,
+        images: request.images.map(({ mimeType, data }) => ({ mimeType, data })),
+      });
+    } catch (error) {
+      session.forgetSend(request.requestId);
+      throw error;
+    }
+    const row = this.require(tabId);
+    const title = row.title === NEW_TAB_TITLE ? titleFrom(request.text) : "";
+    this.rows.update(tabId, {
+      lastActiveAt: this.now(),
+      ...(title === "" ? {} : { title }),
+    });
+  }
+
+  async abort(tabId: string): Promise<void> {
+    this.require(tabId);
+    const session = this.sessions.get(tabId);
+    // Nothing runs in a tab whose session is not open.
+    if (session?.host === undefined || session.ended) return;
+    await session.host.connection.request("session.abort", { sessionKey: tabId });
+  }
+
+  /** Closes the session and the tab. The session file stays, for History. Idempotent. */
+  async close(tabId: string, requestId: string): Promise<void> {
+    const row = this.rows.get(tabId);
+    if (row === undefined) throw new TerminalRefusal(404, `no terminal tab ${tabId}`);
+    if (row.closedAt !== undefined) return;
+    await this.lock(tabId, async () => {
+      const session = this.sessions.get(tabId);
+      if (session !== undefined) {
+        session.ended = true;
+        session.unregister();
+        if (session.host !== undefined) {
+          await session.host.connection
+            .request("session.close", { sessionKey: tabId, requestId })
+            .catch((error: unknown) => {
+              // Unknown session: the host already closed it.
+              if (!(error instanceof ProtocolError && error.code === HOST_ERROR.unknownSession)) {
+                throw error;
+              }
+            });
+          (await this.options.hosts()).releaseSession(tabId);
+        }
+        session.onStatus("closed");
+      }
+      this.rows.update(tabId, { closedAt: this.now() });
+      this.sessions.delete(tabId);
+      this.notify(tabId);
+    });
+  }
+
+  private notify(tabId: string): void {
+    for (const onChange of this.watchers.get(tabId) ?? []) onChange();
+  }
+
+  /** The tab's open session, opening it first when needed. */
+  async live(tabId: string): Promise<TerminalSession> {
+    const current = this.sessions.get(tabId);
+    if (current !== undefined && !current.ended) return current;
+    return this.lock(tabId, async () => {
+      const again = this.sessions.get(tabId);
+      if (again !== undefined && !again.ended) return again;
+      return this.open(this.require(tabId));
+    });
+  }
+
+  private async open(row: TabRow): Promise<TerminalSession> {
+    const hosts = await this.options.hosts();
+    const session = new TerminalSession(row.id, row.n, undefined);
+    session.unregister = this.options.router.register(row.id, {
+      event: (event) => session.onEvent(event),
+      status: (status) => session.onStatus(status),
+      lost: () => {
+        session.lost();
+        session.unregister();
+      },
+    });
+    try {
+      const reattached = hosts.hostFor(row.id);
+      const host = reattached ?? (await hosts.acquire("interactive", row.id));
+      session.host = host;
+      if (reattached !== undefined) {
+        // The host kept the session across a server restart: rebuild from the file, then replay
+        // the run state the file lacks.
+        if (row.sessionFile !== undefined)
+          session.doc.addFile(await readSessionFile(row.sessionFile));
+        const { events } = await host.connection.request("session.replay", {
+          sessionKey: row.id,
+          sinceSeq: 0,
+        });
+        for (const event of events) session.onEvent(event);
+        session.onStatus("idle");
+      } else {
+        if (row.sessionFile !== undefined)
+          session.doc.addFile(await readSessionFile(row.sessionFile));
+        const opened = await host.connection
+          .request("session.open", {
+            sessionKey: row.id,
+            requestId: `${row.id}:open:${this.now()}`,
+            role: "terminal",
+            cwd: row.cwd,
+            ...(row.sessionFile === undefined ? {} : { file: row.sessionFile }),
+          })
+          .catch((error: unknown) => {
+            hosts.releaseSession(row.id);
+            if (error instanceof ProtocolError && error.code === HOST_ERROR.locked) {
+              throw new TerminalRefusal(409, "another pi has this session open");
+            }
+            throw error;
+          });
+        for (const warning of opened.warnings) {
+          this.options.log.warn({ tabId: row.id, warning }, "terminal session warning");
+        }
+        if (opened.file !== row.sessionFile) this.rows.update(row.id, { sessionFile: opened.file });
+        if (session.status === "opening") session.onStatus("idle");
+      }
+    } catch (error) {
+      session.unregister();
+      throw error;
+    }
+    this.sessions.set(row.id, session);
+    session.subscribe(() => this.notify(row.id));
+    this.notify(row.id);
+    return session;
+  }
+
+  /** A resumed file must be a pi session for this project's checkout. */
+  private async checkResumable(file: string, cwd: string): Promise<void> {
+    if (!isAbsolute(file) || !file.endsWith(".jsonl")) {
+      throw new TerminalRefusal(400, "resumeFile must be an absolute .jsonl path");
+    }
+    const contents = await readSessionFile(file).catch(() => undefined);
+    if (contents?.header === undefined) {
+      throw new TerminalRefusal(404, `no pi session at ${file}`);
+    }
+    if (contents.header.cwd !== cwd) {
+      throw new TerminalRefusal(400, "the session belongs to another folder");
+    }
+  }
+
+  private require(tabId: string): TabRow {
+    const row = this.rows.get(tabId);
+    if (row === undefined || row.closedAt !== undefined) {
+      throw new TerminalRefusal(404, `no terminal tab ${tabId}`);
+    }
+    return row;
+  }
+
+  private toTab(row: TabRow): TerminalTab {
+    const session = this.sessions.get(row.id);
+    return {
+      id: row.id,
+      projectId: row.projectId,
+      cwd: row.cwd,
+      title: row.title,
+      ...(row.sessionFile === undefined ? {} : { sessionFile: row.sessionFile }),
+      status: session === undefined || session.ended ? "idle" : session.status,
+      ...(row.model === undefined ? {} : { model: row.model }),
+      ...(row.thinking === undefined ? {} : { thinking: row.thinking }),
+      createdAt: row.createdAt,
+      lastActiveAt: row.lastActiveAt,
+    };
+  }
+}

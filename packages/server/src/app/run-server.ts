@@ -52,6 +52,8 @@ import type { ProjectService } from "@/features/projects/project-service";
 import { createRunsFeature } from "@/features/runs/feature";
 import { createTreeCloseFeature } from "@/features/tree-close/feature";
 import { createSyncFeature } from "@/features/sync/feature";
+import { createEngineFeature } from "@/features/engine/feature";
+import { createTerminalFeature } from "@/features/terminal/feature";
 import { createSkillsFeature } from "@/features/skills/feature";
 import { createStatusFeature } from "@/features/status/feature";
 import { createThreadsFeature, type ThreadsFeature } from "@/features/threads/feature";
@@ -360,6 +362,10 @@ export function composeFeatures({
     enabledExtensions,
     tasks: () => tasks.service(),
   });
+  // The pi engine (option1-rewrite.md): canopy.sqlite and the pi host processes. Terminal tabs
+  // run plain pi sessions on it, outside any tree.
+  const engine = createEngineFeature();
+  const terminal = createTerminalFeature({ engine, projects });
   const features = [
     // First: its `routes` resolves after the first project settings load, so every later feature,
     // a resumed run and the first request read the saved settings (F49, FR-Q1, FR-Q2).
@@ -411,7 +417,9 @@ export function composeFeatures({
       [runs.name, projects.name],
     ),
     next,
-    createSyncFeature({ threads, next, projects, tasks, shortName: shortNameOf }),
+    engine,
+    terminal,
+    createSyncFeature({ threads, next, projects, tasks, terminal, shortName: shortNameOf }),
     createFilesFeature({ threads }),
     // FR-I2: each new driver takes a feature task.
     improve,

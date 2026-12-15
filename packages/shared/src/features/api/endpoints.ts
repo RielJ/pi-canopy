@@ -83,6 +83,14 @@ import {
   RootSummarySchema,
   TrackerRowSchema,
 } from "./views";
+import {
+  CreateTerminalTabRequestSchema,
+  ListTerminalTabsResponseSchema,
+  TerminalActionRequestSchema,
+  TerminalSendRequestSchema,
+  TerminalTabParamsSchema,
+  TerminalTabSchema,
+} from "../terminal/terminal-api";
 
 /**
  * HTTP API contracts (spec §5.4). Every path is under `/api` and needs `Authorization: Bearer`.
@@ -1931,6 +1939,49 @@ export const apiRoutes = {
     params: PreviewParamsSchema,
     response: PreviewLogResponseSchema,
   },
+  /** The project's open Terminal tabs, oldest first. */
+  listTerminalTabs: {
+    milestone: "later",
+    method: "GET",
+    path: "/projects/:id/terminal/tabs",
+    params: ProjectParamsSchema,
+    response: ListTerminalTabsResponseSchema,
+  },
+  /** Opens a tab on a new pi session in the project's checkout, or resumes `resumeFile`. */
+  createTerminalTab: {
+    milestone: "later",
+    method: "POST",
+    path: "/projects/:id/terminal/tabs",
+    params: ProjectParamsSchema,
+    body: CreateTerminalTabRequestSchema,
+    response: TerminalTabSchema,
+  },
+  /** Prompt, steer or follow up; the reply streams on the `thread` topic `terminal:<tabId>`. */
+  sendTerminal: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/send",
+    params: TerminalTabParamsSchema,
+    body: TerminalSendRequestSchema,
+    response: AckResponseSchema,
+  },
+  abortTerminal: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/abort",
+    params: TerminalTabParamsSchema,
+    body: TerminalActionRequestSchema,
+    response: AckResponseSchema,
+  },
+  /** Closes the session and the tab; the session file stays in History. */
+  closeTerminalTab: {
+    milestone: "later",
+    method: "POST",
+    path: "/terminal/:tabId/close",
+    params: TerminalTabParamsSchema,
+    body: TerminalActionRequestSchema,
+    response: AckResponseSchema,
+  },
 } as const satisfies Record<string, ApiRoute>;
 
 /** Shape of one `apiRoutes` entry. Mutating methods must declare a body. */
@@ -1963,4 +2014,5 @@ export const IMAGE_BODY_ROUTES = [
   "sendMessage",
   "createRoot",
   "startProjectImprove",
+  "sendTerminal",
 ] as const satisfies readonly ApiRouteName[];

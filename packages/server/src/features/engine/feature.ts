@@ -1,0 +1,77 @@
+/**
+ * The pi engine's shared parts (option1-rewrite.md, "Processes", "Store"): `canopy.sqlite`, the
+ * host processes and the router that hands their events to the code owning each session. Terminal
+ * tabs use it now; pi-engine trees will.
+ *
+ * Hosts start on first use, not at boot: picking the release snapshots pi's install, which most
+ * servers (and every test server) never need. Hosts outlive the server, so the first use after a
+ * restart reattaches to the ones still running.
+ */
+import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
+import { SessionRouter } from "@/features/engine/hosts/session-router";
+import { openStore, type Store } from "@/features/store/open-store";
+import type { ServerFeature } from "@/app/feature";
+import { late } from "@/lib/late";
+
+export type EngineFeature = ServerFeature & {
+  /** `canopy.sqlite`; available from this feature's `routes` hook on. */
+  store(): Store;
+  router(): SessionRouter;
+  /** The started host manager; the first call reattaches to running hosts and picks the release. */
+  hosts(): Promise<HostManager>;
+};
+
+export type EngineFeatureOptions = Partial<
+  Pick<HostManagerOptions, "agentDir" | "env" | "resolveRelease" | "treeCapacity">
+>;
+
+export function createEngineFeature(options: EngineFeatureOptions = {}): EngineFeature {
+  const store = late<Store>("canopy store");
+  const router = late<SessionRouter>("session router");
+  const manager = late<HostManager>("host manager");
+  let started: Promise<HostManager> | undefined;
+
+  return {
+    name: "engine",
+    store: store.get,
+    router: router.get,
+    hosts() {
+      started ??= (async () => {
+        const hosts = manager.get();
+        await hosts.start();
+        hosts.watchRelease();
+        return hosts;
+      })();
+      // A failed start (an unreadable install) is retried by the next caller.
+      started.catch(() => {
+        started = undefined;
+      });
+      return started;
+    },
+    async routes({ paths, log }) {
+      store.set(
+        await openStore({
+          path: paths.canopyDb,
+          onListenerError: (err) => log.error({ err }, "canopy store listener failed"),
+        }),
+      );
+      const sessions = new SessionRouter({ log });
+      router.set(sessions);
+      manager.set(
+        new HostManager({
+          ...options,
+          dataDir: paths.dataDir,
+          logsDir: paths.logsDir,
+          log,
+          bind: sessions.bind,
+          onHostLost: (_record, _reason, sessionKeys) => sessions.hostLost(sessionKeys),
+        }),
+      );
+    },
+    close() {
+      // Hosts keep running for the next server; only the sockets close.
+      manager.peek()?.detach();
+      store.peek()?.close();
+    },
+  };
+}

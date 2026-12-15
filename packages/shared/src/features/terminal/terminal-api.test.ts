@@ -8,6 +8,8 @@ import {
   TerminalTabIdSchema,
   TerminalTabSchema,
   TERMINAL_TEXT_MAX,
+  tabIdOfThread,
+  terminalThreadId,
 } from "./terminal-api";
 
 const tabId = `tt_${randomUUID()}`;
@@ -17,6 +19,13 @@ describe("TerminalTabIdSchema", () => {
     expect(TerminalTabIdSchema.safeParse(tabId).success).toBe(true);
     expect(TerminalTabIdSchema.safeParse(randomUUID()).success).toBe(false);
     expect(TerminalTabIdSchema.safeParse("tt_../../etc").success).toBe(false);
+  });
+
+  it("round-trips through the terminal: thread id and rejects other ids", () => {
+    expect(tabIdOfThread(terminalThreadId(tabId))).toBe(tabId);
+    expect(tabIdOfThread(tabId)).toBeUndefined();
+    expect(tabIdOfThread("terminal:tt_nope")).toBeUndefined();
+    expect(tabIdOfThread("0190a1b2-0000-7000-8000-000000000000")).toBeUndefined();
   });
 });
 
