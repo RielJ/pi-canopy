@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { TESTED_PI_RANGE } from "./version";
+import { BUNDLED_PI_VERSION, TESTED_PI_RANGE } from "./version";
 
 const PackageJson = z.object({
   dependencies: z.record(z.string(), z.string()).default({}),
@@ -26,8 +26,7 @@ describe("host package boundary", () => {
     const pkg = PackageJson.parse(
       JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")),
     );
-    expect(
-      TESTED_PI_RANGE.startsWith(`>=${pkg.dependencies["@earendil-works/pi-coding-agent"]}`),
-    ).toBe(true);
+    expect(pkg.dependencies["@earendil-works/pi-coding-agent"]).toBe(BUNDLED_PI_VERSION);
+    expect(TESTED_PI_RANGE.startsWith(`>=${BUNDLED_PI_VERSION} `)).toBe(true);
   });
 });

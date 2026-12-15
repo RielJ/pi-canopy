@@ -8,7 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "load-sdk": "tsx src/features/sdk/load-sdk-cli.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
