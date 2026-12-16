@@ -89,6 +89,35 @@ export function describeTreeStore(
         expect(await store.read(Note, key)).toBeUndefined();
       }));
 
+    it("lists a scope's documents by key, its own writes included inside a transaction", () =>
+      withStore(async (store) => {
+        await store.transact(async (tx) => {
+          await tx.put(Note, { scope: "tree-1", key: "b" }, { text: "two" });
+          await tx.put(Note, { scope: "tree-2", key: "a" }, { text: "other tree" });
+        });
+        const inside = await store.transact(async (tx) => {
+          await tx.put(Note, key, { text: "one" });
+          await tx.remove(Note, { scope: "tree-1", key: "b" });
+          await tx.put(Note, { scope: "tree-1", key: "c" }, { text: "three" });
+          return tx.list(Note, "tree-1");
+        });
+        const expected = [
+          { key: "a", value: { text: "one" } },
+          { key: "c", value: { text: "three" } },
+        ];
+        expect(inside).toEqual(expected);
+        expect(await store.list(Note, "tree-1")).toEqual(expected);
+        expect(await store.list(Note, "tree-3")).toEqual([]);
+      }));
+
+    it("lists the node among its tree's members and its project's heads", () =>
+      withStore(async (store, _sent, _delivery, node) => {
+        expect(await store.members(node.treeId)).toEqual([node]);
+        expect(await store.heads(node.projectId ?? "")).toEqual([node]);
+        expect(await store.members("missing")).toEqual([]);
+        expect(await store.heads("other-project")).toEqual([]);
+      }));
+
     it("throws on a read whose stored value fails the kind's schema", () =>
       withStore(async (store) => {
         const Loose = docKind("contract.note", z.unknown());

@@ -15,6 +15,7 @@ import type {
   DocKey,
   DocKind,
   NodeRecord,
+  StoredEntry,
   TreeStore,
   TreeTx,
 } from "@/features/engine/ports/tree-store";
@@ -75,6 +76,42 @@ export function sqliteTreeStore({
     return stored === null ? undefined : kind.schema.parse(stored.value);
   }
 
+  /** The stored documents with `staged` laid over them, by key. */
+  function listStored<T>(
+    kind: DocKind<T>,
+    scope: string,
+    staged: ReadonlyMap<string, Staged> = new Map(),
+  ): StoredEntry<T>[] {
+    const values = new Map<string, unknown>();
+    for (const stored of docs.list({ ...Raw, kind: kind.kind }, scope)) {
+      values.set(stored.key, stored.value);
+    }
+    for (const change of staged.values()) {
+      if (change.kind !== kind.kind || change.key.scope !== scope) continue;
+      if (change.op === "remove") values.delete(change.key.key);
+      else values.set(change.key.key, change.value);
+    }
+    return [...values.keys()]
+      .toSorted()
+      .map((key) => ({ key, value: kind.schema.parse(values.get(key)) }));
+  }
+
+  function members(treeId: string): NodeRecord[] {
+    const root = rows.node(treeId);
+    if (root === undefined || root.nodeNo !== 1) return [];
+    return rows.nodes(root.treeId).flatMap((row) => nodeRecord(row.id) ?? []);
+  }
+
+  function heads(projectId: string): NodeRecord[] {
+    return rows
+      .trees()
+      .filter((tree) => tree.projectId === projectId && !tree.archived)
+      .flatMap((tree) => {
+        const root = rows.nodes(tree.id)[0];
+        return root === undefined ? [] : (nodeRecord(root.id) ?? []);
+      });
+  }
+
   function applyStaged(sql: StoreTx, staged: Iterable<Staged>, sent: readonly NodeDelivery[]) {
     for (const change of staged) {
       const spec = { ...Raw, kind: change.kind };
@@ -97,6 +134,9 @@ export function sqliteTreeStore({
       const sent: NodeDelivery[] = [];
       const tx: TreeTx = {
         node: async (id) => nodeRecord(id),
+        members: async (treeId) => members(treeId),
+        heads: async (projectId) => heads(projectId),
+        list: async (kind, scope) => listStored(kind, scope, staged),
         read: async (kind, key) => {
           const change = staged.get(slot(kind.kind, key));
           if (change === undefined) return readStored(kind, key);
@@ -130,7 +170,10 @@ export function sqliteTreeStore({
 
   return {
     node: async (id) => nodeRecord(id),
+    members: async (treeId) => members(treeId),
+    heads: async (projectId) => heads(projectId),
     read: async (kind, key) => readStored(kind, key),
+    list: async (kind, scope) => listStored(kind, scope),
     transact: (write) => transactWith(write, () => undefined),
     transactWith,
   };

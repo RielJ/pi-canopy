@@ -165,6 +165,22 @@ describe("NodeRuntime", () => {
     expect(file !== undefined && existsSync(file)).toBe(true);
   });
 
+  it("queues a message to a running node behind its turn instead of refusing it", async () => {
+    const events: SessionEvent[] = [];
+    const nodes = runtime({ onEvent: (_id, event) => events.push(event) });
+    const engine = createPiNodeEngine(nodes);
+    const id = newNode();
+    await engine.deliver({ nodeId: id, ...prompt("wait a moment") });
+    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("running"), { timeout: 15_000 });
+
+    await engine.deliver({ nodeId: id, ...prompt("say hello"), whenBusy: "followUp" });
+
+    await vi.waitFor(
+      () => expect(assistantTexts(events)).toEqual(["Waited.", "Hello from the script."]),
+      { timeout: 15_000 },
+    );
+  });
+
   it("opens a node once when deliveries race", async () => {
     const nodes = runtime();
     const id = newNode();

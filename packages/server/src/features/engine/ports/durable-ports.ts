@@ -41,7 +41,10 @@ export function durablePorts({
 }): CanopyPorts {
   const store: TreeStore = {
     node: async (nodeId) => durableNode(projection(), nodeId),
+    members: () => Promise.reject(notPorted("TreeStore.members")),
+    heads: () => Promise.reject(notPorted("TreeStore.heads")),
     read: () => Promise.reject(notPorted("TreeStore.read")),
+    list: () => Promise.reject(notPorted("TreeStore.list")),
     transact: () => Promise.reject(notPorted("TreeStore.transact")),
   };
   const engine: NodeEngine = {

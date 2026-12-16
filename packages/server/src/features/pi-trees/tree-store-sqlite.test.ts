@@ -76,6 +76,31 @@ describe("sqliteTreeStore", () => {
     });
   });
 
+  it("lists a tree's members in node order and every project's tree roots as heads", async () => {
+    const [a, b] = made.rows.addNodes(made.root.treeId, [
+      { parentId: made.root.id, role: "plain_build", title: "A" },
+      { parentId: made.root.id, role: "plain_build", title: "B" },
+    ]);
+    const other = made.rows.createTree({
+      projectId: "p1",
+      engine: "pi",
+      title: "Other",
+      root: { role: "feature_head", title: "Other root" },
+    });
+    made.rows.createTree({
+      projectId: "p2",
+      engine: "pi",
+      title: "Elsewhere",
+      root: { role: "feature_head", title: "Elsewhere root" },
+    });
+
+    const members = await made.trees.members(made.root.id);
+    expect(members.map((node) => node.id)).toEqual([made.root.id, a?.id, b?.id]);
+    expect(await made.trees.members(a?.id ?? "")).toEqual([]);
+    const heads = await made.trees.heads("p1");
+    expect(heads.map((node) => node.id)).toEqual([made.root.id, other.root.id]);
+  });
+
   it("runs one body at a time, so a second sees the first's commit", async () => {
     const Count = docKind("test.count", z.int());
     const key = { scope: "s", key: "k" };

@@ -8,9 +8,11 @@ import type {
   DocKey,
   DocKind,
   NodeRecord,
+  StoredEntry,
   TreeStore,
   TreeTx,
 } from "@/features/engine/ports/tree-store";
+import { z } from "zod";
 
 const slot = (kind: string, { scope, key }: DocKey) => JSON.stringify([kind, scope, key]);
 
@@ -36,12 +38,31 @@ export function memoryTreeStore(): MemoryTreeStore {
       return raw === undefined ? undefined : kind.schema.parse(raw);
     };
 
+  const listFrom =
+    (view: Map<string, unknown>) =>
+    async <T>(kind: DocKind<T>, scope: string): Promise<StoredEntry<T>[]> => {
+      const found: StoredEntry<T>[] = [];
+      for (const [at, raw] of view) {
+        const [k, s, key] = z.tuple([z.string(), z.string(), z.string()]).parse(JSON.parse(at));
+        if (k === kind.kind && s === scope) found.push({ key, value: kind.schema.parse(raw) });
+      }
+      return found.toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    };
+
+  const members = async (treeId: string) =>
+    [...nodes.values()].filter((node) => node.treeId === treeId);
+  const heads = async (projectId: string) =>
+    [...nodes.values()].filter((node) => node.projectId === projectId && node.id === node.treeId);
+
   const store: MemoryTreeStore = {
     outbox,
     addNode: (node) => void nodes.set(node.id, node),
     dump: () => new Map(docs),
     node: async (id) => nodes.get(id),
+    members,
+    heads,
     read: readFrom(docs),
+    list: listFrom(docs),
     transact: <R>(write: (tx: TreeTx) => Promise<R>): Promise<R> => {
       // One transaction at a time, like the single SQLite writer.
       const run = queue.then(async () => {
@@ -49,7 +70,10 @@ export function memoryTreeStore(): MemoryTreeStore {
         const sent: NodeDelivery[] = [];
         const tx: TreeTx = {
           node: async (id) => nodes.get(id),
+          members,
+          heads,
           read: readFrom(staged),
+          list: listFrom(staged),
           put: async (kind, key, value) => {
             staged.set(slot(kind.kind, key), kind.schema.parse(value));
           },

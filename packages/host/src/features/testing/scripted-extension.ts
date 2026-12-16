@@ -45,6 +45,8 @@ export const SCENARIOS: Readonly<Record<string, readonly ScriptStep[]>> = {
     },
     { kind: "text", text: "Echoed." },
   ],
+  /** Busy for a moment, so a test can message a running session. */
+  "wait a moment": [{ kind: "text", text: "Waited.", delayMs: 1_500 }],
   /** Answers after a minute, or ends `aborted` as soon as the run is aborted. */
   "wait a minute": [{ kind: "text", text: "Done waiting.", delayMs: 60_000 }],
 };

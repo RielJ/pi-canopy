@@ -37,11 +37,22 @@ export interface NodeRecord {
   readonly role: ThreadRole;
 }
 
+export interface StoredEntry<T> {
+  readonly key: string;
+  readonly value: T;
+}
+
 export interface TreeReader {
   /** Undefined for an unknown or deleted node. */
   node(nodeId: string): Promise<NodeRecord | undefined>;
+  /** The nodes of the tree whose root is `treeId`, root first, then in creation order. */
+  members(treeId: string): Promise<NodeRecord[]>;
+  /** The root of every tree in `projectId` that is not archived. */
+  heads(projectId: string): Promise<NodeRecord[]>;
   /** Undefined when the document is missing. A stored value that fails `kind.schema` throws. */
   read<T>(kind: DocKind<T>, key: DocKey): Promise<T | undefined>;
+  /** Every document of `kind` in `scope`, by key. A value that fails `kind.schema` throws. */
+  list<T>(kind: DocKind<T>, scope: string): Promise<StoredEntry<T>[]>;
 }
 
 /** Reads see the transaction's own writes. */

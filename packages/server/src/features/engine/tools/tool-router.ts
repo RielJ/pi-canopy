@@ -46,7 +46,10 @@ export const INTERRUPTED_TEXT =
 function joined(tx: TreeTx): TreeStore {
   return {
     node: (id) => tx.node(id),
+    members: (treeId) => tx.members(treeId),
+    heads: (projectId) => tx.heads(projectId),
     read: (kind, key) => tx.read(kind, key),
+    list: (kind, scope) => tx.list(kind, scope),
     transact: (write) => write(tx),
   };
 }
