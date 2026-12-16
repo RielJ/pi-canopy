@@ -16,8 +16,15 @@ import type {
   SessionStatus,
   ToolDescriptor,
 } from "@pi-canopy/host/protocol/messages";
-import type { ReleaseChoice } from "@pi-canopy/host/protocol/release";
+import type { Models } from "@earendil-works/pi-ai";
+import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
+import {
+  defaultAgentDir,
+  type ReleaseChoice,
+  resolveRelease,
+} from "@pi-canopy/host/protocol/release";
 import { JsonObjectSchema } from "@pi-canopy/shared/json";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
 import type { Logger } from "pino";
 import type {
   AttachRequest,
@@ -32,13 +39,20 @@ import type {
   Unsubscribe,
 } from "../port/harness";
 import type { HarnessEventListener } from "../port/events";
-import { type SessionId, type TurnId, TurnIdSchema } from "../port/ids";
+import { BackgroundRunIdSchema, type SessionId, type TurnId, TurnIdSchema } from "../port/ids";
+import type { OneShotRequest, OneShotResult } from "../port/one-shot";
 import { err, ok, type Result, UNKNOWN_SESSION, type UnknownSession } from "../port/result";
+import type { TranscriptEntry } from "../port/transcript";
+import { BackgroundRuns } from "./background/background-runs";
+import { checkInstalled, checkLoggedIn } from "./health";
 import { HostClient } from "./hosts/host-client";
 import { HostManager, type HostLostReason } from "./hosts/host-manager";
 import { SessionRouter } from "./hosts/session-router";
 import { createKeyedLock } from "./keyed-lock";
+import { runOneShot } from "./models/one-shot";
+import { createPiModels } from "./models/pi-models";
 import { decodeSessionId, encodeSessionId, type PiSessionRef } from "./session-id";
+import { transcriptFromEntries } from "./transcript/pi-transcript";
 
 export interface PiHarnessOptions {
   /** Host records, sockets, release snapshots, session files and prompts live under it. */
@@ -51,12 +65,14 @@ export interface PiHarnessOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Tests: pick the release without reading `agentDir`. */
   readonly resolveRelease?: () => ReleaseChoice;
+  /** The small model of the pi section in Settings (SC-4); absent: a one-shot has none to use. */
+  readonly smallModel?: () => ModelRef | undefined;
+  /** Tests: replaces the pi-ai models built on `agentDir`'s `auth.json`. */
+  readonly models?: Pick<Models, "getAvailable" | "getModel" | "completeSimple">;
 }
 
-type Grant = Pick<
-  Harness,
-  "health" | "start" | "attach" | "deliver" | "abort" | "activity" | "subscribe"
->;
+/** The port, less the identity and capability grants (slice C sets those with the events). */
+type Grant = Omit<Harness, "id" | "capabilities">;
 
 interface LiveSession {
   /** `file` is empty until the first open returns it. */
@@ -89,9 +105,14 @@ export class PiHarness implements Grant {
   private readonly sessionLock = createKeyedLock();
   /** One `session.open` at a time per host (SP5). */
   private readonly hostLock = createKeyedLock();
+  private readonly background: BackgroundRuns;
+  private readonly agentDir: string;
+  private piModels: Pick<Models, "getAvailable" | "getModel" | "completeSimple"> | undefined;
 
   constructor(private readonly options: PiHarnessOptions) {
-    this.router = new SessionRouter({ log: options.log });
+    this.agentDir = options.agentDir ?? defaultAgentDir(options.env);
+    this.background = new BackgroundRuns({ dataDir: options.dataDir, log: options.log });
+    this.router = new SessionRouter({ log: options.log, background: this.background });
     this.manager = new HostManager({
       dataDir: options.dataDir,
       logsDir: options.logsDir,
@@ -105,6 +126,11 @@ export class PiHarness implements Grant {
   }
 
   async health(): Promise<HealthReport> {
+    const release = (this.options.resolveRelease ?? (() => resolveRelease(this.agentDir)))();
+    const missing = checkInstalled(release);
+    if (missing !== undefined) return missing;
+    const loggedOut = await checkLoggedIn({ models: this.models(), agentDir: this.agentDir });
+    if (loggedOut !== undefined) return loggedOut;
     try {
       const hosts = await this.hosts();
       await hosts.acquire("tree", HEALTH_PROBE_KEY);
@@ -244,11 +270,43 @@ export class PiHarness implements Grant {
     const live = this.known(args.sessionId);
     if (live === undefined) return err(UNKNOWN_SESSION);
     const running = live.status === "running" || live.status === "waiting";
+    if (running && live.turnId !== undefined) return ok({ kind: "running", turnId: live.turnId });
+    const runs = (await this.background.liveRuns(live.ref.key)).map((run) => ({
+      runId: BackgroundRunIdSchema.parse(run.runId),
+      kind: run.kind,
+      label: run.label,
+    }));
+    const [head, ...others] = runs;
     return ok(
-      running && live.turnId !== undefined
-        ? { kind: "running", turnId: live.turnId }
-        : { kind: "idle" },
+      head === undefined ? { kind: "idle" } : { kind: "background", runs: [head, ...others] },
     );
+  }
+
+  async transcript(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<readonly TranscriptEntry[], UnknownSession>> {
+    const ref = decodeSessionId(args.sessionId);
+    if (ref === undefined) return err(UNKNOWN_SESSION);
+    const live = this.sessions.get(ref.key);
+    // An idle session needs no host: its file is read as it is. Only a session this harness
+    // started (its prompt is saved) is one it knows.
+    if (live === undefined && (await this.loadPrompt(ref.key)) === undefined) {
+      return err(UNKNOWN_SESSION);
+    }
+    const { file, cwd } = live?.ref ?? ref;
+    if (file === "") return ok([]);
+    const contents = await readSessionFile(file);
+    return ok(
+      transcriptFromEntries({ entries: contents.entries, cwd: contents.header?.cwd ?? cwd }),
+    );
+  }
+
+  oneShot(request: OneShotRequest): Promise<OneShotResult> {
+    return runOneShot({
+      models: this.models(),
+      model: this.options.smallModel?.(),
+      request,
+    });
   }
 
   subscribe(args: {
@@ -265,6 +323,7 @@ export class PiHarness implements Grant {
   detach(): void {
     for (const live of this.sessions.values()) live.open?.unregister();
     this.sessions.clear();
+    this.background.dispose();
     this.manager.detach();
   }
 
@@ -272,10 +331,18 @@ export class PiHarness implements Grant {
   async shutdown(): Promise<void> {
     for (const live of this.sessions.values()) live.open?.unregister();
     this.sessions.clear();
+    this.background.dispose();
     await this.manager.shutdownAll({ graceful: false });
   }
 
   // Sessions.
+
+  private models(): Pick<Models, "getAvailable" | "getModel" | "completeSimple"> {
+    this.piModels ??=
+      this.options.models ??
+      createPiModels({ agentDir: this.agentDir, env: this.options.env ?? process.env });
+    return this.piModels;
+  }
 
   private hosts(): Promise<HostManager> {
     this.started ??= this.manager.start();
@@ -310,6 +377,8 @@ export class PiHarness implements Grant {
         sessionKey: live.ref.key,
         sinceSeq: Number.MAX_SAFE_INTEGER,
       });
+      // The run folders of a child that outlived the server are noted again.
+      if (now.children !== undefined) await this.background.children(live.ref.key, now.children);
       if (now.status !== undefined && now.status !== "closed") {
         // A run that outlived the server gets a fresh turn id: the old one died with the server.
         if (now.status === "running" || now.status === "waiting") {

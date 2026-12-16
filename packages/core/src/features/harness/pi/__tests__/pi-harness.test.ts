@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { RequestIdSchema, type SessionId, SessionIdSchema } from "../../port/ids";
-import { PiHarness } from "../pi-harness";
+import { BACKGROUND_TASK } from "@pi-canopy/host/testing/scripted-background-run";
+import { PiHarness, type PiHarnessOptions } from "../pi-harness";
 
 const SCRIPTED_EXTENSION = fileURLToPath(
   import.meta.resolve("@pi-canopy/host/testing/scripted-extension"),
@@ -189,6 +190,129 @@ describe("PiHarness on a scripted pi host", () => {
     expect(await pi.attach({ sessionId: unknown, tools: [] })).toEqual({
       ok: false,
       error: { kind: "unknown_session" },
+    });
+  });
+});
+
+describe("PiHarness reads", () => {
+  it(
+    "converts the session file to a transcript that survives a restart",
+    async () => {
+      const { cwd, harness } = fixture();
+      const before = harness();
+      const sessionId = await started(before, cwd);
+      expect(await before.transcript({ sessionId })).toEqual({ ok: true, value: [] });
+
+      await say(before, sessionId, "r1", "use the probe");
+      await expect.poll(() => activityOf(before, sessionId), { timeout: 10_000 }).toBe("idle");
+      const first = await before.transcript({ sessionId });
+      if (!first.ok) throw new Error("unknown session");
+      expect(first.value.map((entry) => entry.kind)).toEqual([
+        "user",
+        "assistant",
+        "assistant",
+        "usage",
+      ]);
+      const [user, call, answer, usage] = first.value;
+      expect(user).toMatchObject({
+        kind: "user",
+        parts: [{ type: "text", markdown: "use the probe" }],
+      });
+      expect(user?.kind === "user" && user.at).toBeGreaterThan(0);
+      expect(call?.kind === "assistant" && call.parts[0]).toMatchObject({
+        type: "toolCall",
+        name: "probe",
+        status: "done",
+        result: { text: "PROBE OUTPUT" },
+      });
+      expect(answer).toMatchObject({
+        kind: "assistant",
+        parts: [{ type: "text", markdown: "The probe said PROBE OUTPUT." }],
+      });
+      expect(usage?.kind).toBe("usage");
+
+      before.detach();
+      const after = harness();
+      expect(await after.transcript({ sessionId })).toEqual(first);
+      await after.attach({ sessionId, tools: [] });
+      expect(await after.transcript({ sessionId })).toEqual(first);
+    },
+    HOST_TIMEOUT,
+  );
+
+  it("refuses the transcript of an id it does not know", async () => {
+    const { harness } = fixture();
+    const unknown = SessionIdSchema.parse("pi:nonsense");
+    expect(await harness().transcript({ sessionId: unknown })).toEqual({
+      ok: false,
+      error: { kind: "unknown_session" },
+    });
+  });
+
+  it(
+    "reports a session as background while its run folder has a member going",
+    async () => {
+      const { cwd, harness } = fixture();
+      const pi = harness();
+      const sessionId = await started(pi, cwd);
+      await say(pi, sessionId, "r1", "plan in the background");
+
+      await expect.poll(() => activityOf(pi, sessionId), { timeout: 20_000 }).toBe("background");
+      const activity = await pi.activity({ sessionId });
+      expect(activity).toMatchObject({
+        ok: true,
+        value: { kind: "background", runs: [{ kind: "plan", label: BACKGROUND_TASK }] },
+      });
+      await expect.poll(() => activityOf(pi, sessionId), { timeout: 30_000 }).toBe("idle");
+    },
+    HOST_TIMEOUT,
+  );
+
+  it("has no one-shot without a small model", async () => {
+    const { harness } = fixture();
+    const pi = harness();
+    expect(
+      await pi.oneShot({ system: "s", input: "i", signal: new AbortController().signal }),
+    ).toEqual({ ok: false, error: { reason: "no_small_model" } });
+  });
+});
+
+describe("PiHarness health", () => {
+  function bare(agentDir: string, release: PiHarnessOptions["resolveRelease"]) {
+    return new PiHarness({
+      dataDir: join(agentDir, "data"),
+      logsDir: join(agentDir, "logs"),
+      log: silent,
+      agentDir,
+      env: { PATH: process.env.PATH },
+      ...(release === undefined ? {} : { resolveRelease: release }),
+    });
+  }
+  const bundled = () =>
+    ({ source: "bundled", version: "1.10.0", reason: "no-install", note: "" }) as const;
+
+  it("is unavailable and logged out before pi has any credentials", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ph-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const health = await bare(root, bundled).health();
+    expect(health).toMatchObject({
+      kind: "unavailable",
+      reason: expect.stringContaining("logged out"),
+    });
+  });
+
+  it("is unavailable and not installed when the selected release lost its files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ph-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const health = await bare(root, () => ({
+      source: "installed",
+      version: "1.9.0",
+      releaseDir: join(root, "gone"),
+      entry: join(root, "gone", "index.js"),
+    })).health();
+    expect(health).toMatchObject({
+      kind: "unavailable",
+      fixHint: expect.stringContaining("Install pi"),
     });
   });
 });
