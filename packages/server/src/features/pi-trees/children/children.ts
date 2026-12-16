@@ -45,6 +45,8 @@ export const PiChildSchema = z.object({
   state: z.enum(CHILD_STATES),
   /** Creation order in the tree, so children start in the order they were proposed. */
   order: z.int().min(0),
+  /** Repo path prefixes `propose_children` gave the child to change. */
+  owns: z.array(z.string().min(1)).optional(),
   /** Repo paths `update_node` added to what the child owns. */
   ownsGranted: z.array(z.string().min(1)).optional(),
 });

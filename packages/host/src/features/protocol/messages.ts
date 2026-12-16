@@ -428,6 +428,18 @@ export const HostToServer = {
         reason: z.string(),
         input: z.unknown(),
       }),
+      /**
+       * A tool call changed these repository paths (slice 35b): a `write` or `edit` names its path,
+       * a `bash` call reports what `git status` shows changed. Sent only on a run whose
+       * `before_agent_start` reply set `watchWrites`. The server warns on writes into other nodes'
+       * `owns`; it never blocks.
+       */
+      z.object({
+        sessionKey: SessionKey,
+        hook: z.literal("wrote"),
+        toolCallId: z.string().min(1),
+        paths: z.array(z.string().min(1)).min(1),
+      }),
     ]),
     z.object({
       /** Appended to the system prompt this run (before_agent_start). */
@@ -441,6 +453,13 @@ export const HostToServer = {
       approved: z.boolean().optional(),
       /** What the model reads for a blocked call (approval). */
       blockReason: z.string().optional(),
+      /**
+       * Report each call's changed paths this run with the `wrote` hook (before_agent_start). Set
+       * when other live nodes in the tree own paths.
+       */
+      watchWrites: z.boolean().optional(),
+      /** Appended to the tool result the model reads (wrote). */
+      warning: z.string().optional(),
     }),
   ),
 } as const;

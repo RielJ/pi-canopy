@@ -126,6 +126,7 @@ async function propose(
       ],
       state: "waiting",
       order: next,
+      ...(child.owns === undefined || child.owns.length === 0 ? {} : { owns: child.owns }),
     };
     next += 1;
     await tx.put(PiChildDocs, childKey(me.treeId, node.id), doc);

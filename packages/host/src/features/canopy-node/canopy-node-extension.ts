@@ -10,6 +10,8 @@
  *   the prefix stays byte-stable and appends never stack.
  * - `tool_call` → `node-guard.ts`. An `ask` becomes the `approval` hook: the server opens an
  *   approval card and holds the call. Anything but an approval blocks it, a missing server too.
+ * - `tool_result` → on a run the server set `watchWrites`, the paths the call changed go to the
+ *   `wrote` hook (`write-watch.ts`); its warning is appended to the result. Nothing is blocked.
  * - `turn_end` → the run aborts after `maxTurns` turns.
  * - `session_compact` → the server's coordination text, delivered with the next turn.
  *
@@ -19,6 +21,7 @@
 import type { ExtensionAPI, InlineExtension } from "@earendil-works/pi-coding-agent";
 import type { HostToServer, NodePolicy, ParamsOut, ResultOut } from "@/features/protocol/messages";
 import { checkToolCall } from "./node-guard";
+import { createWriteWatch, type ReadStatus } from "./write-watch";
 
 type HookParams = ParamsOut<typeof HostToServer, "canopy.hook">;
 type HookCall = HookParams extends infer P
@@ -38,6 +41,8 @@ export interface CanopyNodeOptions {
   /** The policy now in effect (`session.setPolicy` replaces it); none: calls go unchecked. */
   policy: () => NodePolicy | undefined;
   sendHook: SendHook;
+  /** The worktree's git status, for the `wrote` hook; tests pass a fake. */
+  status?: ReadStatus;
 }
 
 export function canopyNodeExtension(options: CanopyNodeOptions): InlineExtension {
@@ -70,8 +75,17 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     }
   };
 
+  const writes = createWriteWatch({
+    cwd: options.cwd,
+    ...(options.status === undefined ? {} : { status: options.status }),
+  });
+  /** Set per run by the server's `before_agent_start` reply. */
+  let watching = false;
+
   pi.on("before_agent_start", async (event) => {
     const reply = await hook({ hook: "before_agent_start" });
+    watching = reply?.watchWrites === true;
+    writes.reset();
     if (reply?.activeTools !== undefined) pi.setActiveTools(reply.activeTools);
     applyHidden();
     if (reply === undefined) return undefined;
@@ -92,15 +106,30 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
   });
 
   pi.on("tool_call", async (event) => {
+    /** Runs once the call is let through, so a blocked call takes no status. */
+    const watch = () =>
+      watching
+        ? writes.before({
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
+            input: event.input,
+          })
+        : undefined;
     const policy = options.policy();
-    if (policy === undefined) return undefined;
+    if (policy === undefined) {
+      await watch();
+      return undefined;
+    }
     const decision = await checkToolCall({
       policy,
       cwd: options.cwd,
       toolName: event.toolName,
       input: event.input,
     });
-    if (decision.kind === "allowed") return undefined;
+    if (decision.kind === "allowed") {
+      await watch();
+      return undefined;
+    }
     if (decision.kind === "blocked") return { block: true, reason: decision.reason };
     const reply = await hook({
       hook: "approval",
@@ -109,8 +138,24 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
       reason: decision.reason,
       input: event.input,
     });
-    if (reply?.approved === true) return undefined;
+    if (reply?.approved === true) {
+      await watch();
+      return undefined;
+    }
     return { block: true, reason: reply?.blockReason ?? `${decision.reason}; not allowed` };
+  });
+
+  pi.on("tool_result", async (event) => {
+    if (!watching) return undefined;
+    const paths = await writes.after({
+      toolCallId: event.toolCallId,
+      toolName: event.toolName,
+      input: event.input,
+    });
+    if (paths.length === 0) return undefined;
+    const reply = await hook({ hook: "wrote", toolCallId: event.toolCallId, paths });
+    if (!reply?.warning) return undefined;
+    return { content: [...event.content, { type: "text", text: `\n\n${reply.warning}` }] };
   });
 
   let turns = 0;

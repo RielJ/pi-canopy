@@ -17,6 +17,12 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { JournalEntry } from "@pi-canopy/shared/journal/journal";
 import type { Plan } from "@pi-canopy/shared/threads/plan";
+import {
+  changedPaths,
+  parseStatus,
+  STATUS_ARGS,
+  type StatusRecords,
+} from "@pi-canopy/shared/git/status-records";
 import { ownedPathsOverlap, ownsWithGranted } from "@pi-canopy/shared/threads/plan-structure";
 import type { ThreadDoc } from "@pi-canopy/shared/threads/thread-doc";
 import type { PlanStore } from "@/features/plans/plan-store";
@@ -201,44 +207,13 @@ export function ownsWarning(hits: readonly OwnsHit[], shortId: (id: string) => s
 
 export type GitRun = typeof git;
 
-/** Path → its whole status record. */
-export type StatusRecords = ReadonlyMap<string, string>;
-
-/** Space-separated fields before the path, per porcelain v2 record type. */
-const FIELDS_BEFORE_PATH: Readonly<Record<string, number>> = { "1": 8, "2": 9, u: 10, "?": 1 };
-
-/**
- * Parse `git status --porcelain=v2 -z`. v2 is used because every record starts with its type
- * letter: `git()` trims stdout, which would eat v1's leading space (` M a.ts`). A rename record
- * (`2 …`) is followed by its original path as a separate NUL field, which is skipped.
- */
-export function parseStatus(stdout: string): StatusRecords {
-  const records = new Map<string, string>();
-  const fields = stdout.split("\0");
-  for (let i = 0; i < fields.length; i += 1) {
-    const record = fields[i] ?? "";
-    const type = record.slice(0, 1);
-    const before = FIELDS_BEFORE_PATH[type];
-    if (type === "2") i += 1;
-    if (before === undefined) continue;
-    const path = record.split(" ").slice(before).join(" ");
-    if (path !== "") records.set(path, record);
-  }
-  return records;
-}
-
 /** The status records of `worktree`, untracked files listed one by one; undefined if git fails. */
 export async function statusRecords(
   worktree: string,
   run: GitRun = git,
 ): Promise<StatusRecords | undefined> {
-  const status = await run(worktree, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  const status = await run(worktree, [...STATUS_ARGS]);
   return status.kind === "ok" ? parseStatus(status.stdout) : undefined;
-}
-
-/** The paths whose status record is new or different in `after`. */
-export function changedPaths(before: StatusRecords, after: StatusRecords): string[] {
-  return [...after].filter(([path, record]) => before.get(path) !== record).map(([path]) => path);
 }
 
 /** The node and call a check runs for; `key` is unique per tool call. */

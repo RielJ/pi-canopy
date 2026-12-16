@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelRef, NodePolicy, SessionEvent } from "@/features/protocol/messages";
@@ -264,5 +266,69 @@ describe("canopy-node", () => {
     );
     const warm = h.provider.requests.filter((request) => request.warm);
     expect(warm.every((request) => request.lastUserText === "terminal")).toBe(true);
+  });
+
+  it("reports what each call changed on a watched run and appends the warning", async () => {
+    const sendHook = vi.fn<SendCanopyHook>((params) =>
+      Promise.resolve(
+        params.hook === "before_agent_start"
+          ? { messages: [], watchWrites: true }
+          : params.hook === "wrote" && params.paths.includes("src/billing/pay.ts")
+            ? { messages: [], warning: "Outside your owns: src/billing/pay.ts" }
+            : { messages: [] },
+      ),
+    );
+    const h = await host({ sendHook });
+    const cwd = await openNode(h, "pt_6");
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
+    git("init", "-q");
+    await writeFile(join(cwd, "README.md"), "r\n");
+    git("add", ".");
+    git("commit", "-q", "--no-gpg-sign", "-m", "init");
+    h.provider.push(
+      {
+        kind: "tools",
+        calls: [
+          { name: "write", arguments: { path: "src/auth/a.ts", content: "a" }, id: "w1" },
+          {
+            name: "bash",
+            arguments: { command: "mkdir -p src/billing && echo p > src/billing/pay.ts" },
+            id: "b1",
+          },
+          { name: "read", arguments: { path: "README.md" }, id: "r1" },
+        ],
+      },
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_6", text: "change things" });
+    await settledRuns(h, "pt_6", 1);
+
+    const wrote = sendHook.mock.calls
+      .map(([params]) => params)
+      .filter((params) => params.hook === "wrote");
+    expect(wrote).toEqual([
+      { sessionKey: "pt_6", hook: "wrote", toolCallId: "w1", paths: ["src/auth/a.ts"] },
+      // The write above shows in git status too, but it was dirty before the bash call.
+      { sessionKey: "pt_6", hook: "wrote", toolCallId: "b1", paths: ["src/billing/pay.ts"] },
+    ]);
+    // Calls run in parallel, so results end in any order; only the bash one carries the warning.
+    const warned = toolResults(h, "pt_6").filter(({ text }) => text.includes("Outside your owns"));
+    expect(warned).toEqual([
+      { isError: false, text: expect.stringContaining("Outside your owns: src/billing/pay.ts") },
+    ]);
+  });
+
+  it("reports nothing on a run the server does not watch", async () => {
+    const sendHook = vi.fn<SendCanopyHook>(() => Promise.resolve({ messages: [] }));
+    const h = await host({ sendHook });
+    await openNode(h, "pt_7");
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "write", arguments: { path: "a.ts", content: "a" } }] },
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_7", text: "write" });
+    await settledRuns(h, "pt_7", 1);
+    expect(sendHook.mock.calls.map(([params]) => params.hook)).toEqual(["before_agent_start"]);
   });
 });

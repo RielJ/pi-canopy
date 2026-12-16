@@ -5,15 +5,14 @@ import { join } from "node:path";
 import type { JournalEntry } from "@pi-canopy/shared/journal/journal";
 import type { Plan, PlanBranch } from "@pi-canopy/shared/threads/plan";
 import { afterEach, describe, expect, it } from "vitest";
+import { changedPaths } from "@pi-canopy/shared/git/status-records";
 import {
-  changedPaths,
   createOwnsGuard,
   nodeOwns,
   type OwnsNode,
   type OwnsView,
   ownsHits,
   ownsWarning,
-  parseStatus,
   repoPath,
   statusRecords,
   treeOwners,
@@ -207,18 +206,6 @@ describe("repoPath", () => {
     expect(repoPath("/w", "/w/src/a.ts")).toBe("src/a.ts");
     expect(repoPath("/w", "../x/a.ts")).toBeUndefined();
     expect(repoPath("/w", "/elsewhere/a.ts")).toBeUndefined();
-  });
-});
-
-describe("parseStatus", () => {
-  it("reads v2 records, skipping a rename's original path", () => {
-    const stdout = [
-      "1 .M N... 100644 100644 100644 aaa aaa src/a b.ts",
-      "2 R. N... 100644 100644 100644 aaa aaa R100 new.ts",
-      "old.ts",
-      "? other/x",
-    ].join("\0");
-    expect([...parseStatus(stdout).keys()]).toEqual(["src/a b.ts", "new.ts", "other/x"]);
   });
 });
 

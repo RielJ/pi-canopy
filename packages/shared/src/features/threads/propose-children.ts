@@ -4,6 +4,7 @@
  * returns, and the ones with nothing to wait for start at once, up to the tree's wave cap.
  */
 import { z } from "zod";
+import { OwnedPathSchema } from "./plan-structure";
 
 export const PROPOSE_CHILDREN_TOOL_NAME = "propose_children";
 
@@ -37,6 +38,14 @@ export const ProposedChildSchema = z.strictObject({
     .describe(
       "Titles of your children, in this call or earlier ones, that must be done before this one " +
         "starts. Exact titles.",
+    ),
+  owns: z
+    .array(OwnedPathSchema)
+    .optional()
+    .describe(
+      "Build children: the repository path prefixes this child changes (src/auth, " +
+        "docs/api.md). A write into another live node's owns goes through with a warning to " +
+        "both. Leave it off for discuss children.",
     ),
 });
 export type ProposedChild = z.infer<typeof ProposedChildSchema>;

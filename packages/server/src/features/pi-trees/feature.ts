@@ -264,7 +264,8 @@ export function createPiTreesFeature({
               : answerContextHook({
                   store: treeStore,
                   row,
-                  hook: request.hook,
+                  request,
+                  now,
                   onError: (err) =>
                     log.error({ err, nodeId: row.id, hook: request.hook }, "a context hook failed"),
                 }),

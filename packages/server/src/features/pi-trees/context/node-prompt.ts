@@ -12,6 +12,7 @@ import type { NodeRecord, TreeReader } from "@/features/engine/ports/tree-store"
 import { JournalDocs } from "@/features/journal/node-messages/node-message-docs";
 import { childKey, PiChildDocs, type PiChild } from "../children/children";
 import { LEAD_ROLES } from "../children/propose-children-tool";
+import { piChildOwns } from "../owns/pi-owns";
 import { nodeWrites } from "../tools/tool-list";
 import { gitKey, PiGitDocs, type PiNodeGit } from "../worktrees/node-git";
 
@@ -201,7 +202,7 @@ export async function readNodePrompt(
     treeTitle: head?.title ?? me.title,
     ...(parent === undefined ? {} : { parent: { id: parent.id, title: parent.title } }),
     ...(child === undefined ? {} : { brief: child.brief }),
-    ...(child?.ownsGranted === undefined ? {} : { owns: child.ownsGranted }),
+    ...(child === undefined ? {} : { owns: piChildOwns(child) }),
     cwd,
     ...(git === undefined ? {} : { git }),
     dependencies,
