@@ -1,9 +1,10 @@
-import { DEFAULT_EXTENSION_ENABLED, DEFAULT_SKILL_MODE } from "@pi-canopy/shared/projects/settings";
-import type {
-  GlobalSettingsView,
-  SkillMode,
-  SkillModes,
-  Switches,
+import {
+  type GlobalSettingsView,
+  type SkillMode,
+  type SkillModes,
+  type Switches,
+  DEFAULT_EXTENSION_ENABLED,
+  DEFAULT_SKILL_MODE,
 } from "@pi-canopy/shared/contract/settings/project-settings";
 
 /** Which level decides a skill mode or extension switch (FR-S2, FR-E2): the project wins. */

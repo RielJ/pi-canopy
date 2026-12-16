@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { PreviewCommandsSchema } from "../previews/preview";
 import { AbsolutePathSchema, BranchNameSchema, ProjectNameSchema } from "../projects/project";
-import { ModelRefSchema } from "../threads/thread-requests";
+import { ModelRefSchema, type ModelRef } from "../threads/thread-requests";
 import { ThreadModeSchema } from "../threads/thread-fields";
 
 /** Builds a project runs at once when neither it nor the global settings set a limit. */
@@ -111,3 +111,41 @@ export const ProjectChecksViewSchema = z.object({
   extraKeyPaths: z.array(z.string().min(1)).optional(),
 });
 export type ProjectChecksView = z.infer<typeof ProjectChecksViewSchema>;
+
+/** A skill with no mode at any level. */
+export const DEFAULT_SKILL_MODE: SkillMode = "manual";
+
+/** An extension with no switch at any level. */
+export const DEFAULT_EXTENSION_ENABLED = false;
+
+type SkillLevels = {
+  readonly name: string;
+  readonly global: { readonly skills: Readonly<SkillModes> };
+  /** Absent: no project level (the global Settings tab). */
+  readonly project?: { readonly skills: Readonly<SkillModes> } | undefined;
+};
+
+/** Skill `name`'s mode: the project's, else the global one, else manual. */
+export function skillMode({ name, global, project }: SkillLevels): SkillMode {
+  return project?.skills[name] ?? global.skills[name] ?? DEFAULT_SKILL_MODE;
+}
+
+type SwitchLevels = {
+  readonly name: string;
+  readonly global: { readonly extensions: Readonly<Switches> };
+  /** Absent: no project level (the global Settings tab). */
+  readonly project?: { readonly extensions: Readonly<Switches> } | undefined;
+};
+
+/** Whether extension `name` is on: the project switch, else the global switch, else off. */
+export function isExtensionEnabled({ name, global, project }: SwitchLevels): boolean {
+  return project?.extensions[name] ?? global.extensions[name] ?? DEFAULT_EXTENSION_ENABLED;
+}
+
+/** The model a new thread in the project starts with: project default, else global, else null. */
+export function effectiveDefaultModel(input: {
+  readonly global: { readonly defaultModel?: ModelRef | undefined };
+  readonly project: { readonly defaultModel?: ModelRef | undefined };
+}): ModelRef | null {
+  return input.project.defaultModel ?? input.global.defaultModel ?? null;
+}

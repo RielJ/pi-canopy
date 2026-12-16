@@ -9,6 +9,8 @@ import {
   type GlobalSettingsView,
   type ProjectChecksView,
   type ProjectSettingsView,
+  isExtensionEnabled,
+  skillMode,
 } from "@pi-canopy/shared/contract/settings/project-settings";
 import type {
   FsEntry,
@@ -16,7 +18,6 @@ import type {
   Project,
   ProjectView,
 } from "@pi-canopy/shared/contract/projects/project";
-import { isExtensionEnabled, skillMode } from "@pi-canopy/shared/projects/settings";
 import { type AnyHandler } from "msw";
 import { mockContractRoute, mockError } from "./mock-route";
 

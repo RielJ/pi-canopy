@@ -1,6 +1,8 @@
 import type { ProjectView } from "@pi-canopy/shared/contract/projects/project";
-import { ProjectSettingsViewSchema } from "@pi-canopy/shared/contract/settings/project-settings";
-import { effectiveDefaultModel } from "@pi-canopy/shared/projects/settings";
+import {
+  ProjectSettingsViewSchema,
+  effectiveDefaultModel,
+} from "@pi-canopy/shared/contract/settings/project-settings";
 import {
   StatusViewSchema,
   type StatusView,

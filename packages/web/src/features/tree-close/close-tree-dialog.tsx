@@ -22,9 +22,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, treeBusyLiveThreads, type ApiLiveThreads } from "@/lib/api/errors";
 import { useRequestId } from "@/lib/use-request-id";
-import { CLOSE_OUTCOMES } from "@pi-canopy/shared/threads/thread-doc";
 import { MAX_CLOSE_REASON_LENGTH } from "@pi-canopy/shared/contract/tree/tree-requests";
-import type { CloseOutcome } from "@pi-canopy/shared/contract/threads/thread-fields";
+import {
+  CloseOutcomeSchema,
+  type CloseOutcome,
+} from "@pi-canopy/shared/contract/threads/thread-fields";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { toast } from "sonner";
@@ -45,7 +47,7 @@ const LIVE_REASON_LABEL = {
 } as const satisfies Record<ApiLiveThreads[number]["reason"], string>;
 
 function isCloseOutcome(value: string): value is CloseOutcome {
-  return CLOSE_OUTCOMES.some((outcome) => outcome === value);
+  return CloseOutcomeSchema.options.some((outcome) => outcome === value);
 }
 
 /**
@@ -120,7 +122,7 @@ export function CloseTreeDialog({
               if (isCloseOutcome(value)) setOutcome(value);
             }}
           >
-            {CLOSE_OUTCOMES.map((value) => (
+            {CloseOutcomeSchema.options.map((value) => (
               <FieldLabel key={value} htmlFor={`${id}-${value}`}>
                 <Field orientation="horizontal">
                   <RadioGroupItem value={value} id={`${id}-${value}`} />
