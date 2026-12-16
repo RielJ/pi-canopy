@@ -1,0 +1,145 @@
+import type { HarnessId } from "@pi-canopy/shared/harness";
+import type { BackgroundRunKind } from "@pi-canopy/shared/background-runs/background-runs";
+import type { JsonObject } from "@pi-canopy/shared/json";
+import type { WhenBusy } from "@pi-canopy/shared/transcript/composer";
+import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import type { ModelRef } from "@pi-canopy/shared/threads/thread-requests";
+import type { CapabilityGrants } from "./capabilities";
+import type { HarnessEventListener } from "./events";
+import type { BackgroundRunId, RequestId, SessionId, TurnId } from "./ids";
+import type { OneShotRequest, OneShotResult } from "./one-shot";
+import type { Result, UnknownSession } from "./result";
+import type { TranscriptEntry } from "./transcript";
+
+/** Whether the harness can run at all. `fixHint` tells the user what to do (HP-2). */
+export type HealthReport =
+  | { readonly kind: "available" }
+  | { readonly kind: "unavailable"; readonly reason: string; readonly fixHint: string };
+
+export type CanopyToolResult =
+  | { readonly kind: "ok"; readonly text: string }
+  | { readonly kind: "error"; readonly text: string };
+
+/**
+ * One of canopy's tools (plan, report, ask, …), handed to the harness for a node's role. The
+ * harness exposes it to the model and calls `execute` when the model calls it.
+ */
+export interface CanopyTool {
+  readonly name: string;
+  readonly description: string;
+  /** JSON Schema of the input. */
+  readonly parameters: JsonObject;
+  execute(args: {
+    readonly callId: string;
+    readonly input: JsonObject;
+    readonly signal: AbortSignal;
+  }): Promise<CanopyToolResult>;
+}
+
+export interface StartRequest {
+  /** The node's working directory (its worktree). */
+  readonly cwd: string;
+  readonly systemPrompt: string;
+  /** Canopy's tools for the node's role. */
+  readonly tools: readonly CanopyTool[];
+  /** Absent: the harness's default model. */
+  readonly model?: ModelRef;
+}
+
+export type StartFailure = {
+  readonly kind: "unavailable";
+  readonly reason: string;
+  readonly fixHint: string;
+};
+
+export interface AttachRequest {
+  readonly sessionId: SessionId;
+  /** Tool handlers are in-process closures, so a restart passes them again. */
+  readonly tools: readonly CanopyTool[];
+}
+
+/**
+ * One message for a node. Idempotent on `requestId`: delivering a known id again changes nothing
+ * and returns `duplicate`, so a reconciler may retry a delivery whose outcome it does not know.
+ */
+export interface Delivery {
+  readonly sessionId: SessionId;
+  readonly requestId: RequestId;
+  readonly parts: readonly UserPart[];
+  /**
+   * How a busy session takes the message: `steer` lands after the current tool call, `followUp`
+   * after the current turn, `interrupt` aborts the turn and starts a new one. Ignored when idle:
+   * the message starts a turn. Decided at delivery time, not when core queued it.
+   */
+  readonly whenBusy: WhenBusy;
+}
+
+export type DeliveryOutcome =
+  | { readonly kind: "started"; readonly turnId: TurnId }
+  | { readonly kind: "steered"; readonly turnId: TurnId }
+  | { readonly kind: "queued" }
+  /** The `requestId` was delivered before; nothing changed. */
+  | { readonly kind: "duplicate" };
+
+export interface BackgroundRunRef {
+  readonly runId: BackgroundRunId;
+  readonly kind: BackgroundRunKind;
+  readonly label: string;
+}
+
+/**
+ * Where a session is. `running` wins over `background`. A session without the `backgroundWork`
+ * capability goes idle when its turn ends (NS-3).
+ */
+export type SessionActivity =
+  | { readonly kind: "idle" }
+  | { readonly kind: "running"; readonly turnId: TurnId }
+  | {
+      readonly kind: "background";
+      readonly runs: readonly [BackgroundRunRef, ...BackgroundRunRef[]];
+    };
+
+export type Unsubscribe = () => void;
+
+/**
+ * The one interface core uses to run nodes (HP-1). Core never checks `id` to decide what to call;
+ * it reads `capabilities`.
+ *
+ * Capabilities are static per adapter instance, not per session. The shared contract carries one
+ * set per tree (`TreeHarness.capabilities`) and the UI disables controls from it before any session
+ * exists; a per-session set could change under a rendered control, and a grant read once can be
+ * narrowed once. What varies per session (a model without thinking levels) is the method's own
+ * failure, not the flag. An adapter that learns its capabilities at runtime (by probing the
+ * harness's version) does so before it constructs the instance.
+ */
+export interface Harness {
+  readonly id: HarnessId;
+  readonly capabilities: CapabilityGrants;
+
+  health(): Promise<HealthReport>;
+
+  /** A new node session. Its id is what core persists to `attach` later. */
+  start(request: StartRequest): Promise<Result<SessionId, StartFailure>>;
+  /** Re-attaches to a session after a canopy restart. Events resume from the attach on. */
+  attach(request: AttachRequest): Promise<Result<void, UnknownSession>>;
+
+  deliver(delivery: Delivery): Promise<Result<DeliveryOutcome, UnknownSession>>;
+  /** Stops the current turn; it ends with `aborted`. No-op on a session that is not running. */
+  abort(args: { readonly sessionId: SessionId }): Promise<Result<void, UnknownSession>>;
+  activity(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<SessionActivity, UnknownSession>>;
+
+  /** Streams the session's events from now on. */
+  subscribe(args: {
+    readonly sessionId: SessionId;
+    readonly listener: HarnessEventListener;
+  }): Result<Unsubscribe, UnknownSession>;
+  /** The transcript, converted on read from the harness's own session file (TR-1). */
+  transcript(args: {
+    readonly sessionId: SessionId;
+  }): Promise<Result<readonly TranscriptEntry[], UnknownSession>>;
+
+  /** A bare completion with the small model (SC-2). */
+  oneShot(request: OneShotRequest): Promise<OneShotResult>;
+}
