@@ -1,0 +1,165 @@
+import { spawn } from "node:child_process";
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SCRIPTED_MODEL_REF } from "@/features/testing/scripted-provider";
+import { createTestHost, type TestHost } from "@/features/testing/test-host";
+import { isPiChild } from "./child-tracker";
+import type { StatusUpdate } from "./session-registry";
+
+/** How long the fake children live: long enough to see the session wait on them. */
+const CHILD_MS = 400;
+
+const hosts: TestHost[] = [];
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map((host) => host.dispose()));
+});
+
+/** A fake `pi` on disk that exits after {@link CHILD_MS}, like a plan_multi planner. */
+function writeFakePi(dir: string): string {
+  const file = join(dir, "pi");
+  writeFileSync(file, `#!${process.execPath}\nsetTimeout(() => process.exit(0), ${CHILD_MS});\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+/**
+ * The shape of superpowers' plan_multi without the tool's details: `bg_plan` starts a pi child and
+ * returns at once, and the child's exit sends the result as a followUp turn. `bg_server` starts a
+ * long-lived non-pi child, like the `service` extension's dev server.
+ */
+function backgroundTools(fakePi: string, sessionFile: string): ExtensionFactory {
+  return (pi) => {
+    pi.registerTool({
+      name: "bg_plan",
+      label: "Background plan",
+      description: "Start a plan in the background.",
+      parameters: Type.Object({}),
+      execute: async () => {
+        const child = spawn(fakePi, ["--mode", "json", "--session", sessionFile], {
+          stdio: "ignore",
+        });
+        child.once("close", () => {
+          pi.sendMessage(
+            { customType: "bg_result", content: "the plan", display: true },
+            { triggerTurn: true, deliverAs: "followUp" },
+          );
+        });
+        return { content: [{ type: "text", text: "started" }], details: undefined };
+      },
+    });
+    pi.registerTool({
+      name: "bg_server",
+      label: "Background server",
+      description: "Start a dev server.",
+      parameters: Type.Object({}),
+      execute: async () => {
+        spawn(process.execPath, ["-e", `setTimeout(() => {}, ${CHILD_MS})`], { stdio: "ignore" });
+        return { content: [{ type: "text", text: "serving" }], details: undefined };
+      },
+    });
+  };
+}
+
+async function hostWithTools(): Promise<TestHost> {
+  let tools: ExtensionFactory = () => {};
+  const h = await createTestHost({
+    extensionFactories: [{ name: "bg", factory: (pi) => tools(pi) }],
+  });
+  hosts.push(h);
+  tools = backgroundTools(
+    writeFakePi(h.tempDir("bin")),
+    join(h.tempDir("run"), "plan-a.session.jsonl"),
+  );
+  return h;
+}
+
+function openParams(h: TestHost, sessionKey: string) {
+  return {
+    sessionKey,
+    cwd: h.tempDir("cwd"),
+    sessionDir: h.tempDir("sessions"),
+    role: "terminal" as const,
+    readOnly: false,
+    checkTerminalPi: false,
+    canopyTools: [],
+    model: SCRIPTED_MODEL_REF,
+  };
+}
+
+function statusesOf(h: TestHost, key: string): StatusUpdate[] {
+  return h.statuses.filter((update) => update.sessionKey === key);
+}
+
+const lastStatus = (h: TestHost, key: string) => statusesOf(h, key).at(-1)?.status;
+
+describe("isPiChild", () => {
+  it("counts pi in json mode, by name or as node running pi's cli", () => {
+    expect(isPiChild(["pi", "--mode", "json", "-p", "task"])).toBe(true);
+    expect(isPiChild(["/usr/local/bin/pi", "--mode", "json"])).toBe(true);
+    expect(
+      isPiChild(["/usr/bin/node", "/x/node_modules/pi-coding-agent/dist/cli.js", "--mode", "json"]),
+    ).toBe(true);
+  });
+
+  it("ignores other children and interactive pi", () => {
+    expect(isPiChild(["pi"])).toBe(false);
+    expect(isPiChild(["pi", "--mode", "rpc"])).toBe(false);
+    expect(isPiChild(["/usr/bin/node", "server.js", "--mode", "json"])).toBe(false);
+    expect(isPiChild(["/bin/sh", "-c", "pi --mode json"])).toBe(false);
+  });
+});
+
+describe("session children", () => {
+  it("keeps the session waiting while its pi child lives and until the followUp turn ends", async () => {
+    const h = await hostWithTools();
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "bg_plan", arguments: {}, id: "call_plan" }] },
+      { kind: "text", text: "Plan started." },
+      { kind: "text", text: "Got the plan." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "plan it" });
+
+    await vi.waitFor(() => expect(h.registry.childCount("pt_a")).toBe(1));
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("waiting"));
+    expect(statusesOf(h, "pt_a").at(-1)?.detail).toBe("1 subagent running");
+
+    await vi.waitFor(() => expect(h.provider.requests).toHaveLength(3), { timeout: 5_000 });
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("idle"));
+    // `idle` is what lets the server call the node done: it came only after the followUp turn.
+    const sequence = statusesOf(h, "pt_a").map((update) => update.status);
+    expect(sequence.slice(sequence.indexOf("waiting"))).toEqual(["waiting", "running", "idle"]);
+  });
+
+  it("does not hold the session for a child that is not pi", async () => {
+    const h = await hostWithTools();
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "bg_server", arguments: {}, id: "call_server" }] },
+      { kind: "text", text: "Serving." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "serve it" });
+
+    await vi.waitFor(() => expect(h.provider.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(lastStatus(h, "pt_a")).toBe("idle"));
+    expect(statusesOf(h, "pt_a").some((update) => update.status === "waiting")).toBe(false);
+  });
+
+  it("gives each session only its own children", async () => {
+    const h = await hostWithTools();
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "bg_plan", arguments: {}, id: "call_plan" }] },
+      { kind: "text", text: "Plan started." },
+    );
+    await h.registry.open(openParams(h, "pt_a"));
+    await h.registry.open(openParams(h, "pt_b"));
+    await h.registry.prompt({ sessionKey: "pt_a", text: "plan it" });
+
+    await vi.waitFor(() => expect(h.registry.childCount("pt_a")).toBe(1));
+    expect(h.registry.childCount("pt_b")).toBe(0);
+    expect(statusesOf(h, "pt_b").some((update) => update.status === "waiting")).toBe(false);
+  });
+});

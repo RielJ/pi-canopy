@@ -38,6 +38,8 @@ import * as controls from "./session-controls";
 import { createPiSession, disposePiSession, LoadQueue, type OpenedSession } from "./open-session";
 import { listSessions, type SessionListDeps, terminalPiFor } from "./session-list";
 import { RequestMarkers } from "./requests";
+import { ChildTracker } from "./child-tracker";
+import { SessionScope } from "./session-scope";
 import { canopyNodeExtension } from "@/features/canopy-node/canopy-node-extension";
 import { createProxyTools, type ProxyRetry } from "@/features/canopy-node/proxy-tools";
 
@@ -54,6 +56,12 @@ export type SendCanopyHook = (
 
 /** A hook the server has not answered by then is skipped, so a stuck server cannot hold a run. */
 const HOOK_TIMEOUT_MS = 30_000;
+
+/**
+ * After a session's last pi child exits, how long it stays `waiting` for the followUp turn the
+ * child's extension starts with the result (SP16 saw it 2 ms later).
+ */
+export const CHILD_GRACE_MS = 250;
 
 /**
  * Most methods ignore `requestId`. The ones that send a message into the session take it as
@@ -117,6 +125,8 @@ interface LiveSession {
   status: SessionStatus;
   /** Between `agent_start` and `agent_settled`. */
   running: boolean;
+  /** Set while the session waits {@link CHILD_GRACE_MS} after its last pi child exited. */
+  childGrace: ReturnType<typeof setTimeout> | undefined;
   /** `requestId`s pi already accepted (`canopy.request` entries). */
   markers: RequestMarkers;
   /** Sends still waiting on pi, so a concurrent resend waits for the first instead of doubling. */
@@ -138,11 +148,25 @@ export class SessionRegistry {
   private readonly lastSeqs = new Map<string, number>();
   private readonly loads = new LoadQueue();
   private readonly dialogs: HostDialogs;
+  /** Every call into a session runs inside it, so the session's child processes are known. */
+  private readonly scope = new SessionScope();
+  private readonly children: ChildTracker;
 
   constructor(private readonly options: SessionRegistryOptions) {
     this.dialogs = new HostDialogs(options.sendDialog ?? (() => undefined), (key) =>
-      this.dialogsChanged(key),
+      this.refreshStatus(key),
     );
+    this.children = new ChildTracker(this.scope, (key) => this.childrenChanged(key));
+  }
+
+  /** Stops watching child processes. Call after {@link closeAll} when the host stops. */
+  dispose(): void {
+    this.children.dispose();
+  }
+
+  /** Live pi children the session started (`plan_multi`, `review_multi`, a headless subagent). */
+  childCount(sessionKey: string): number {
+    return this.children.count(sessionKey);
   }
 
   /** The server's `dialog.answer`: false when no dialog with that id still waits. */
@@ -180,7 +204,7 @@ export class SessionRegistry {
     }
     this.opening.add(sessionKey);
     try {
-      return await this.openLocked(params);
+      return await this.scope.run(sessionKey, () => this.openLocked(params));
     } finally {
       this.opening.delete(sessionKey);
     }
@@ -271,6 +295,7 @@ export class SessionRegistry {
       tail: new EntryTail(() => sessionManager.getEntries(), loaded, send),
       status: "idle",
       running: false,
+      childGrace: undefined,
       markers: new RequestMarkers(sessionManager),
       inFlight: new Map(),
       policy,
@@ -282,10 +307,12 @@ export class SessionRegistry {
       live.tail.after(event.type);
       if (event.type === "agent_start") {
         live.running = true;
-        this.dialogsChanged(sessionKey);
+        clearTimeout(live.childGrace);
+        live.childGrace = undefined;
+        this.refreshStatus(sessionKey);
       } else if (event.type === "agent_settled") {
         live.running = false;
-        this.dialogsChanged(sessionKey);
+        this.refreshStatus(sessionKey);
       }
     });
     this.sessions.set(sessionKey, live);
@@ -307,7 +334,13 @@ export class SessionRegistry {
    * Accepted once pi has started or queued the prompt; the run itself streams as events. A
    * `requestId` pi already accepted is answered `ok` without sending again (`requests.ts`).
    */
-  async prompt(params: MessageParams<"session.prompt">): Promise<Result<"session.prompt">> {
+  prompt(params: MessageParams<"session.prompt">): Promise<Result<"session.prompt">> {
+    return this.scope.run(params.sessionKey, () => this.promptIn(params));
+  }
+
+  private async promptIn(
+    params: MessageParams<"session.prompt">,
+  ): Promise<Result<"session.prompt">> {
     const live = this.require(params.sessionKey);
     await this.once(live, params.requestId, async () => {
       await new Promise<void>((resolve, reject) => {
@@ -333,18 +366,24 @@ export class SessionRegistry {
 
   async steer(params: MessageParams<"session.steer">): Promise<Result<"session.steer">> {
     const live = this.require(params.sessionKey);
-    await this.once(live, params.requestId, async () => {
-      await live.opened.session.steer(params.text, toImages(params.images), { source: "rpc" });
+    return await this.scope.run(live.key, async () => {
+      await this.once(live, params.requestId, async () => {
+        await live.opened.session.steer(params.text, toImages(params.images), { source: "rpc" });
+      });
+      return { ok: true };
     });
-    return { ok: true };
   }
 
   async followUp(params: MessageParams<"session.followUp">): Promise<Result<"session.followUp">> {
     const live = this.require(params.sessionKey);
-    await this.once(live, params.requestId, async () => {
-      await live.opened.session.followUp(params.text, toImages(params.images), { source: "rpc" });
+    return await this.scope.run(live.key, async () => {
+      await this.once(live, params.requestId, async () => {
+        await live.opened.session.followUp(params.text, toImages(params.images), {
+          source: "rpc",
+        });
+      });
+      return { ok: true };
     });
-    return { ok: true };
   }
 
   /** `canopy-node` and the proxy tools for a node session. */
@@ -408,20 +447,28 @@ export class SessionRegistry {
   }
 
   async abort(params: Params<"session.abort">): Promise<Result<"session.abort">> {
-    await this.require(params.sessionKey).opened.session.abort();
-    return { ok: true };
+    const live = this.require(params.sessionKey);
+    return await this.scope.run(live.key, async () => {
+      await live.opened.session.abort();
+      return { ok: true };
+    });
   }
 
   /** Resolves once the compaction finished; its entry arrives as a `canopy_entries` event. */
   async compact(params: Params<"session.compact">): Promise<Result<"session.compact">> {
     const live = this.require(params.sessionKey);
-    await live.opened.session.compact(params.instructions);
-    live.tail.flush();
-    return { ok: true };
+    return await this.scope.run(live.key, async () => {
+      await live.opened.session.compact(params.instructions);
+      live.tail.flush();
+      return { ok: true };
+    });
   }
 
   commands(params: Params<"session.commands">): Result<"session.commands"> {
-    return { commands: controls.listCommands(this.require(params.sessionKey).opened.session) };
+    const live = this.require(params.sessionKey);
+    return this.scope.run(live.key, () => ({
+      commands: controls.listCommands(live.opened.session),
+    }));
   }
 
   /** History: the sessions saved for a cwd in pi's folder, each with who else writes it. */
@@ -433,12 +480,16 @@ export class SessionRegistry {
     return controls.listModels(this.require(params.sessionKey).opened.session);
   }
 
-  setModel(params: Params<"session.setModel">): Promise<Result<"session.setModel">> {
-    return controls.setModel(this.require(params.sessionKey).opened.session, params.model);
+  async setModel(params: Params<"session.setModel">): Promise<Result<"session.setModel">> {
+    const live = this.require(params.sessionKey);
+    return await this.scope.run(live.key, () =>
+      controls.setModel(live.opened.session, params.model),
+    );
   }
 
   setThinking(params: Params<"session.setThinking">): Result<"session.setThinking"> {
-    return controls.setThinking(this.require(params.sessionKey).opened.session, params.level);
+    const live = this.require(params.sessionKey);
+    return this.scope.run(live.key, () => controls.setThinking(live.opened.session, params.level));
   }
 
   replay(params: Params<"session.replay">): Result<"session.replay"> {
@@ -458,6 +509,8 @@ export class SessionRegistry {
 
   private async closeLive(live: LiveSession): Promise<void> {
     this.sessions.delete(live.key);
+    clearTimeout(live.childGrace);
+    live.childGrace = undefined;
     // An extension awaiting a dialog would hold up the shutdown.
     this.dialogs.cancelSession(live.key);
     live.tail.flush();
@@ -499,12 +552,33 @@ export class SessionRegistry {
     return role === "node" ? lists.node : lists.terminal;
   }
 
-  /** `waiting` while a dialog waits for an answer, else running or idle. */
-  private dialogsChanged(sessionKey: string): void {
+  /**
+   * `waiting` while a dialog waits for an answer, `running` during a turn, `waiting` while the
+   * session's pi children live and for {@link CHILD_GRACE_MS} after the last exits, else `idle`.
+   * Only `idle` lets the server call the node done or close it (option1-rewrite.md S42a).
+   */
+  private refreshStatus(sessionKey: string): void {
     const live = this.sessions.get(sessionKey);
     if (live === undefined) return;
-    if (this.dialogs.countFor(sessionKey) > 0) this.setStatus(live, "waiting");
-    else this.setStatus(live, live.running ? "running" : "idle");
+    if (this.dialogs.countFor(sessionKey) > 0) return this.setStatus(live, "waiting");
+    if (live.running) return this.setStatus(live, "running");
+    const children = this.children.count(sessionKey);
+    if (children > 0) return this.setStatus(live, "waiting", subagentsDetail(children));
+    if (live.childGrace !== undefined) return;
+    this.setStatus(live, "idle");
+  }
+
+  private childrenChanged(sessionKey: string): void {
+    const live = this.sessions.get(sessionKey);
+    if (live === undefined) return;
+    if (this.children.count(sessionKey) === 0 && !live.running) {
+      clearTimeout(live.childGrace);
+      live.childGrace = setTimeout(() => {
+        live.childGrace = undefined;
+        this.refreshStatus(sessionKey);
+      }, CHILD_GRACE_MS);
+    }
+    this.refreshStatus(sessionKey);
   }
 
   private setStatus(live: LiveSession, status: SessionStatus, detail?: string): void {
@@ -512,6 +586,10 @@ export class SessionRegistry {
     live.status = status;
     this.options.onStatus({ sessionKey: live.key, status, ...(detail ? { detail } : {}) });
   }
+}
+
+function subagentsDetail(count: number): string {
+  return `${count} ${count === 1 ? "subagent" : "subagents"} running`;
 }
 
 function toImages(

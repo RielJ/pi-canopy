@@ -121,6 +121,7 @@ export async function createTestHost(
     },
     async dispose() {
       await registry.closeAll();
+      registry.dispose();
       rmSync(root, { recursive: true, force: true });
     },
   };

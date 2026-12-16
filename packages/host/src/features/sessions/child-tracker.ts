@@ -1,0 +1,100 @@
+/**
+ * The pi processes each session started (option1-rewrite.md, "Background work from extensions",
+ * SP17). Extensions such as superpowers' `plan_multi` start `pi --mode json` children and return
+ * at once; their result arrives later as a followUp turn. While such a child lives, the session is
+ * not done, and closing it would kill the child (superpowers kills its children on
+ * `session_shutdown`). Extensions stay unchanged: the tracker watches Node's `child_process`
+ * diagnostics channel instead.
+ *
+ * The channel fires from the `ChildProcess` constructor, synchronously in the spawning code's
+ * async context, so the session is read there ({@link SessionScope}). argv is read on the child's
+ * `spawn` event: `spawnargs` is not set yet when the channel fires. A child that fails to start
+ * emits `error` instead of `spawn` and is never counted.
+ */
+import { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
+import { basename } from "node:path";
+import type { SessionScope } from "./session-scope";
+
+const CHANNEL = "child_process";
+
+export interface TrackedChild {
+  readonly pid: number;
+  readonly sessionKey: string;
+  /** The child's `--session <file>`: where its transcript goes, inside its run dir. */
+  readonly sessionFile: string | undefined;
+}
+
+/**
+ * A pi child doing background work: `pi` (or node running pi's cli) with `--mode json`. A dev
+ * server from the `service` extension or a shell from `bash` does not hold the session.
+ */
+export function isPiChild(argv: readonly string[]): boolean {
+  const [command, script] = argv;
+  if (command === undefined) return false;
+  const runsPi =
+    basename(command) === "pi" ||
+    (basename(command) === "node" && script !== undefined && isPiCli(script));
+  return runsPi && argAfter(argv, "--mode") === "json";
+}
+
+function isPiCli(script: string): boolean {
+  return basename(script) === "pi" || /[/\\]pi-coding-agent[/\\]dist[/\\]cli\.js$/.test(script);
+}
+
+function argAfter(argv: readonly string[], flag: string): string | undefined {
+  const at = argv.indexOf(flag);
+  return at === -1 ? undefined : argv[at + 1];
+}
+
+export class ChildTracker {
+  private readonly live = new Map<number, TrackedChild>();
+
+  constructor(
+    private readonly scope: SessionScope,
+    /** A session's count of live pi children changed. */
+    private readonly onChange: (sessionKey: string) => void,
+  ) {
+    subscribe(CHANNEL, this.listener);
+  }
+
+  /** Live pi children the session started. */
+  count(sessionKey: string): number {
+    let n = 0;
+    for (const child of this.live.values()) if (child.sessionKey === sessionKey) n += 1;
+    return n;
+  }
+
+  children(sessionKey: string): TrackedChild[] {
+    return [...this.live.values()].filter((child) => child.sessionKey === sessionKey);
+  }
+
+  dispose(): void {
+    unsubscribe(CHANNEL, this.listener);
+  }
+
+  private readonly listener = (message: unknown): void => {
+    // Read the session here: in the `spawn` callback the store is no longer the spawner's.
+    const sessionKey = this.scope.current();
+    if (sessionKey === undefined) return;
+    const child = childOf(message);
+    if (child === undefined) return;
+    child.once("spawn", () => {
+      const { pid } = child;
+      if (pid === undefined || !isPiChild(child.spawnargs)) return;
+      const tracked = { pid, sessionKey, sessionFile: argAfter(child.spawnargs, "--session") };
+      this.live.set(pid, tracked);
+      this.onChange(sessionKey);
+      child.once("exit", () => {
+        if (this.live.get(pid) !== tracked) return;
+        this.live.delete(pid);
+        this.onChange(sessionKey);
+      });
+    });
+  };
+}
+
+function childOf(message: unknown): ChildProcess | undefined {
+  if (typeof message !== "object" || message === null || !("process" in message)) return undefined;
+  return message.process instanceof ChildProcess ? message.process : undefined;
+}
