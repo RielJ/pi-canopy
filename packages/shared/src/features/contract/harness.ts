@@ -19,6 +19,10 @@ export const CAPABILITIES = [
   "usage",
   "setupSteps",
   "settingsPanel",
+  /** The adapter can hold a tool call until canopy approves or denies it (pi-kit NY-2a). */
+  "toolApprovals",
+  /** The adapter turns the harness's own asks into canopy prompt cards (pi-kit NY-1a). */
+  "nativeAsks",
 ] as const;
 export const CapabilitySchema = z.enum(CAPABILITIES);
 export type Capability = z.infer<typeof CapabilitySchema>;

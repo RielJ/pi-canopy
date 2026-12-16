@@ -712,6 +712,10 @@ function StaticRowBody({
           answer={row.answer}
         />
       );
+    // pi-kit rows: the contract has them; the views come after the switch (CP3b-K0).
+    case "changedFiles":
+    case "reviewBatch":
+      return null;
     default: {
       const exhaustive: never = row;
       return exhaustive;

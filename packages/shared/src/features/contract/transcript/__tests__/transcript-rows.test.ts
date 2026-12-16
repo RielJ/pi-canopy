@@ -58,6 +58,31 @@ const samples: Record<TranscriptRow["kind"], unknown> = {
     title: "x",
     summary: "y",
   },
+  changedFiles: {
+    ...base,
+    key: "cf:1",
+    kind: "changedFiles",
+    at: 3,
+    files: [{ path: "src/auth.ts", landedBy: { threadId: "t4", number: 4 } }, { path: "a.ts" }],
+  },
+  reviewBatch: {
+    ...base,
+    key: "rb:1",
+    kind: "reviewBatch",
+    at: 4,
+    comments: [
+      { path: "src/a.ts", side: "new", line: 3, quote: "x()", text: "Why?" },
+      {
+        path: "src/b.ts",
+        side: "old",
+        line: 7,
+        endLine: 9,
+        quote: "y",
+        text: "Keep",
+        changedInTurn: 2,
+      },
+    ],
+  },
 };
 
 describe("TranscriptRowSchema", () => {
@@ -66,8 +91,21 @@ describe("TranscriptRowSchema", () => {
     expect(parsed.kind).toBe(kind);
   });
 
-  it("covers all 11 kinds", () => {
-    expect(Object.keys(samples)).toHaveLength(11);
+  it("covers all 13 kinds", () => {
+    expect(Object.keys(samples)).toHaveLength(13);
+  });
+
+  it("rejects a changedFiles row with no files", () => {
+    const empty = { ...(samples.changedFiles as object), files: [] };
+    expect(TranscriptRowSchema.safeParse(empty).success).toBe(false);
+  });
+
+  it("rejects a reviewBatch comment whose range ends before it starts or has a bad side", () => {
+    const comment = { path: "a.ts", side: "new", line: 5, quote: "", text: "t" };
+    const row = (c: object) => ({ ...(samples.reviewBatch as object), comments: [c] });
+    expect(TranscriptRowSchema.safeParse(row({ ...comment, endLine: 4 })).success).toBe(false);
+    expect(TranscriptRowSchema.safeParse(row({ ...comment, side: "left" })).success).toBe(false);
+    expect(TranscriptRowSchema.safeParse(row({ ...comment, endLine: 5 })).success).toBe(true);
   });
 
   it("rejects an unknown kind", () => {

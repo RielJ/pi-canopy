@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { KeySchema, SeqSchema, ThreadIdSchema, TsSchema } from "../keys";
+import { SentReviewCommentSchema } from "../review/review-comment";
 import { UsageViewSchema } from "../usage";
 import { AssistantPartSchema, UserPartSchema } from "./transcript-parts";
 
@@ -139,6 +140,44 @@ export const PulledRowSchema = RowBase.extend({
 });
 export type PulledRow = z.infer<typeof PulledRowSchema>;
 
+/**
+ * Files changed on the node's branch since it read them, from a `<canopy-notice>` block ahead of a
+ * user message (pi-kit NO-3, NO-4). One line each: `↻ src/auth.ts changed since you read it
+ * (landed by #4)`.
+ */
+export const ChangedFilesRowSchema = RowBase.extend({
+  kind: z.literal("changedFiles"),
+  at: TsSchema,
+  files: z
+    .array(
+      z.object({
+        path: z.string().min(1),
+        /** The node whose change landed, when core knows it. */
+        landedBy: z
+          .object({
+            threadId: ThreadIdSchema,
+            /** The node's number in its tree, for `#4`. Absent: the row shows no number. */
+            number: z.number().int().positive().optional(),
+          })
+          .optional(),
+      }),
+    )
+    .min(1),
+});
+export type ChangedFilesRow = z.infer<typeof ChangedFilesRowSchema>;
+
+/**
+ * A sent review batch, from a `<canopy-review>` block in a user message (pi-kit RV-6, RV-7). The
+ * card's preamble ("3 comments on 2 files") is counted from `comments`.
+ */
+export const ReviewBatchRowSchema = RowBase.extend({
+  kind: z.literal("reviewBatch"),
+  at: TsSchema,
+  /** Ordered by file, line and side, as sent. */
+  comments: z.array(SentReviewCommentSchema).min(1),
+});
+export type ReviewBatchRow = z.infer<typeof ReviewBatchRowSchema>;
+
 /** One transcript row, ready to render. The adapter builds it on the server (CT-2). */
 export const TranscriptRowSchema = z.discriminatedUnion("kind", [
   UserRowSchema,
@@ -152,5 +191,7 @@ export const TranscriptRowSchema = z.discriminatedUnion("kind", [
   MilestoneRowSchema,
   SynthesisRowSchema,
   PulledRowSchema,
+  ChangedFilesRowSchema,
+  ReviewBatchRowSchema,
 ]);
 export type TranscriptRow = z.infer<typeof TranscriptRowSchema>;

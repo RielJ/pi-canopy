@@ -73,6 +73,8 @@ function allCapabilities(): Capabilities {
     usage: on,
     setupSteps: on,
     settingsPanel: on,
+    toolApprovals: on,
+    nativeAsks: on,
   };
 }
 
