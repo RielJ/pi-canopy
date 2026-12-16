@@ -25,12 +25,13 @@ import {
 } from "@/features/protocol/messages";
 import type { Sdk } from "@/features/sdk/load-sdk";
 import { EntryTail } from "./entry-tail";
+import { repairDanglingToolCalls } from "./repair";
 import {
   type DenyEntry,
   NODE_DENY_LIST,
   TERMINAL_DENY_LIST,
 } from "@/features/protocol/deny-defaults";
-import { EventStream, type Replay } from "./event-stream";
+import { EventStream } from "./event-stream";
 import { DIALOG_HOLD_MS, HostDialogs, type SendDialog } from "./host-dialogs";
 import { createUiContext } from "./ui-context";
 import * as controls from "./session-controls";
@@ -214,6 +215,9 @@ export class SessionRegistry {
     await mkdir(dirname(file), { recursive: true });
 
     const release = await this.takeLock(sessionKey, file);
+    // Under the lock no other host writes the file: close the calls a killed host left open. The
+    // results come after `loaded`, so the tail streams them as events.
+    if (params.file !== undefined) repairDanglingToolCalls(sessionManager);
     const policy = { current: params.policy };
     const node = params.role === "node" ? this.nodeWiring(sessionKey, cwd, params, policy) : {};
     let opened: OpenedSession;
@@ -437,8 +441,9 @@ export class SessionRegistry {
     return controls.setThinking(this.require(params.sessionKey).opened.session, params.level);
   }
 
-  replay(params: Params<"session.replay">): Replay {
-    return this.require(params.sessionKey).stream.replay(params.sinceSeq);
+  replay(params: Params<"session.replay">): Result<"session.replay"> {
+    const live = this.require(params.sessionKey);
+    return { ...live.stream.replay(params.sinceSeq), status: live.status };
   }
 
   async close(params: Params<"session.close">): Promise<Result<"session.close">> {

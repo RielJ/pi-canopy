@@ -79,7 +79,7 @@ beforeAll(async () => {
       note: "",
     }),
     bind: router.bind,
-    onHostLost: (_record, _reason, keys) => router.hostLost(keys),
+    onHostLost: (_record, reason, keys) => router.hostLost(keys, reason),
   });
   routerRef = router;
 });

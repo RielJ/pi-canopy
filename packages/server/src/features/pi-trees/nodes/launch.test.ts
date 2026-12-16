@@ -80,7 +80,7 @@ describe("launchPiTree", () => {
         note: "",
       }),
       bind: router.bind,
-      onHostLost: (_record, _reason, keys) => router.hostLost(keys),
+      onHostLost: (_record, reason, keys) => router.hostLost(keys, reason),
     });
     const events: SessionEvent[] = [];
     const nodes = new NodeRuntime({

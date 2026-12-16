@@ -11,12 +11,16 @@ import type {
   SessionStatus,
 } from "@pi-canopy/host/protocol/messages";
 import type { HostConnection } from "./host-client";
+import type { HostLostReason } from "./host-manager";
 
 export interface SessionHandler {
   event(event: SessionEvent): void;
   status(status: SessionStatus, detail: string | undefined): void;
-  /** The session's host is gone; the session is no longer open anywhere. */
-  lost(): void;
+  /**
+   * The session's host is gone; the session is no longer open anywhere. `exited`: the process
+   * died, so a run it had going did not finish.
+   */
+  lost(reason: HostLostReason): void;
   /** An extension dialog; without this the dialog is refused. */
   dialog?(
     request: ParamsOut<typeof HostToServer, "dialog.request">,
@@ -57,8 +61,8 @@ export class SessionRouter {
   }
 
   /** The `HostManager`'s `onHostLost`: tells each session's owner. */
-  hostLost(sessionKeys: readonly string[]): void {
-    for (const key of sessionKeys) this.handlers.get(key)?.lost();
+  hostLost(sessionKeys: readonly string[], reason: HostLostReason): void {
+    for (const key of sessionKeys) this.handlers.get(key)?.lost(reason);
   }
 
   readonly bind = (connection: HostConnection): void => {

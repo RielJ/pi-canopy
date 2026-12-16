@@ -87,7 +87,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
           logsDir: paths.logsDir,
           log,
           bind: sessions.bind,
-          onHostLost: (_record, _reason, sessionKeys) => sessions.hostLost(sessionKeys),
+          onHostLost: (_record, reason, sessionKeys) => sessions.hostLost(sessionKeys, reason),
         }),
       );
     },

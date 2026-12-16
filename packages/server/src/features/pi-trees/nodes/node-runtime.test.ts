@@ -76,7 +76,7 @@ beforeAll(async () => {
       note: "",
     }),
     bind: router.bind,
-    onHostLost: (_record, _reason, keys) => router.hostLost(keys),
+    onHostLost: (_record, reason, keys) => router.hostLost(keys, reason),
   });
 });
 
@@ -286,16 +286,62 @@ describe("NodeRuntime", () => {
     expect(calls).toEqual([{ text: "hi" }]);
   });
 
-  it("marks a lost host's nodes interrupted and closed", async () => {
-    const nodes = runtime();
-    const id = newNode();
-    await nodes.ensureOpen(id);
-    const host = manager.hostFor(id);
+  it("marks a lost host's nodes interrupted and closed; only a mid-run one crashed", async () => {
+    const crashed: string[] = [];
+    const nodes = runtime({ onCrashed: (nodeId) => crashed.push(nodeId) });
+    const engine = createPiNodeEngine(nodes);
+    const quiet = newNode();
+    const busy = newNode();
+    await nodes.ensureOpen(quiet);
+    await engine.deliver({ nodeId: busy, ...prompt("wait a minute") });
+    await vi.waitFor(() => expect(rows.node(busy)?.status).toBe("running"), { timeout: 15_000 });
+    const host = manager.hostFor(busy);
     expect(host).toBeDefined();
+    expect(manager.hostFor(quiet)).toBe(host);
     if (host === undefined) return;
     process.kill(host.hello.pid, "SIGKILL");
-    await vi.waitFor(() => expect(rows.node(id)?.status).toBe("interrupted"), { timeout: 15_000 });
-    expect(await nodes.state(id)).toBe("closed");
+    await vi.waitFor(() => expect(rows.node(busy)?.status).toBe("interrupted"), {
+      timeout: 15_000,
+    });
+    expect(rows.node(quiet)?.status).toBe("interrupted");
+    expect(await nodes.state(quiet)).toBe("closed");
+    expect(crashed).toEqual([busy]);
     // Reopening waits for the dead host's file lock to go stale (10 s); the outbox retries until then.
+  });
+
+  it("reattaches after a server restart: a run that ended meanwhile reports idle", async () => {
+    const first = runtime();
+    const engine = createPiNodeEngine(first);
+    const ended = newNode();
+    const going = newNode();
+    const idleNode = newNode();
+    await first.ensureOpen(idleNode);
+    await engine.deliver({ nodeId: ended, ...prompt("wait a moment") });
+    await engine.deliver({ nodeId: going, ...prompt("wait a minute") });
+    await vi.waitFor(() => expect(rows.node(going)?.status).toBe("running"), {
+      timeout: 15_000,
+    });
+    // The server stops: the host keeps the sessions, nobody hears the first run end.
+    first.dispose();
+    await vi.waitFor(
+      async () => {
+        const replay = await manager
+          .hostFor(ended)
+          ?.connection.request("session.replay", { sessionKey: ended, sinceSeq: 1e15 });
+        expect(replay?.status).toBe("idle");
+      },
+      { timeout: 15_000 },
+    );
+    expect(rows.node(ended)?.status).toBe("running");
+
+    const idle: string[] = [];
+    const second = runtime({ onIdle: (nodeId) => idle.push(nodeId) });
+    await second.reattach();
+    expect(idle).toEqual([ended]);
+    expect(rows.node(ended)?.status).toBe("idle");
+    expect(rows.node(going)?.status).toBe("running");
+    expect(await second.state(going)).toBe("running");
+    expect(await second.state(idleNode)).toBe("idle");
+    await second.close(going);
   });
 });

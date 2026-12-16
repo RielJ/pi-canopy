@@ -311,6 +311,8 @@ export const ServerToHost = {
       events: z.array(SessionEvent),
       /** Set when the ring buffer already dropped part of the range: rebuild from the file. */
       gap: z.object({ fromSeq: z.int().positive(), toSeq: z.int().positive() }).optional(),
+      /** The session's status now; a server reattaching after a restart starts from it. */
+      status: SessionStatus.optional(),
     }),
   ),
   "session.compact": request(SessionRequest.extend({ instructions: z.string().optional() }), Ok),

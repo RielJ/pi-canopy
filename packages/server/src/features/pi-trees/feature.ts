@@ -23,6 +23,7 @@ import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
 import { NodeRuntime } from "./nodes/node-runtime";
+import { queueInterruptedNote } from "./nodes/node-recovery";
 import { sqliteToolCallLog } from "./tool-call-log";
 import { piNodeTooling } from "./tools/node-tooling";
 import { createPiToolList } from "./tools/tool-list";
@@ -183,6 +184,11 @@ export function createPiTreesFeature({
             hasPendingDelivery: (id) => outbox.peek()?.hasPending(id) ?? false,
           }).catch((err: unknown) => log.error({ err, nodeId }, "settling a pi child failed"));
         },
+        // The host died mid-run: the next host repairs the file; this note resumes the node.
+        onCrashed: (nodeId) => {
+          log.warn({ nodeId }, "a pi node's host died mid-run; queued the interrupted note");
+          queueInterruptedNote({ store, nodeId, at: now() });
+        },
       });
       nodes.set(runtime);
       const builtViews = new PiNodeViews({
@@ -226,12 +232,17 @@ export function createPiTreesFeature({
         }),
       );
       // Turns that ended while the server was down are in the session files only.
-      backfillNodeUsage({ rows: trees, ledger: engine.usage() }).then(
-        (added) => {
-          if (added > 0) log.info({ added }, "read back pi node usage from session files");
-        },
-        (err: unknown) => log.error({ err }, "reading back pi node usage failed"),
-      );
+      // Then take back the sessions hosts kept, so runs that ended meanwhile settle. Backfill first:
+      // it reads only nodes whose row still says mid-run.
+      backfillNodeUsage({ rows: trees, ledger: engine.usage() })
+        .then(
+          (added) => {
+            if (added > 0) log.info({ added }, "read back pi node usage from session files");
+          },
+          (err: unknown) => log.error({ err }, "reading back pi node usage failed"),
+        )
+        .then(() => runtime.reattach())
+        .catch((err: unknown) => log.error({ err }, "reattaching pi nodes failed"));
       outbox.set(
         startOutbox({
           store,

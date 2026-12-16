@@ -9,7 +9,11 @@
  * - A session idle for `idleMs` (10 min) is closed; the next delivery reopens it from its file. A
  *   running or waiting session (a card, background work) is never closed for idleness.
  * - A lost host marks its nodes `interrupted`; the next delivery reopens them once the dead host's
- *   file lock is stale (10 s). Until then the open fails `locked` and the outbox retries it.
+ *   file lock is stale (10 s). Until then the open fails `locked` and the outbox retries it. A
+ *   host that died (not one whose socket closed) reports each node that was mid-run through
+ *   `onCrashed`, which queues the note that resumes it; the host repairs the open tool calls.
+ * - After a server restart, {@link NodeRuntime.reattach} takes back the sessions hosts kept, so a
+ *   run that ended while the server was down settles and one still going is seen to its end.
  *
  * Host statuses are written to the node's row, which the views read.
  */
@@ -25,7 +29,7 @@ import {
 } from "@pi-canopy/host/protocol/messages";
 import type { Logger } from "pino";
 import type { HostConnection } from "@/features/engine/hosts/host-client";
-import type { HostManager } from "@/features/engine/hosts/host-manager";
+import type { HostLostReason, HostManager } from "@/features/engine/hosts/host-manager";
 import type { SessionHandler, SessionRouter } from "@/features/engine/hosts/session-router";
 import type { NodeRunState } from "@/features/engine/ports/node-engine";
 import type { OpenNodeSession, PiNodeSessions } from "@/features/engine/ports/node-engine-pi";
@@ -36,7 +40,7 @@ import type { NodeRow, NodeStatus, TreeRows } from "../tree-rows";
 export const NODE_IDLE_MS = 10 * 60_000;
 
 export interface NodeRuntimeOptions {
-  rows: Pick<TreeRows, "node" | "setSession" | "setStatus">;
+  rows: Pick<TreeRows, "node" | "setSession" | "setStatus" | "trees" | "nodes">;
   hosts: () => Promise<Pick<HostManager, "acquire" | "hostFor" | "releaseSession">>;
   router: Pick<SessionRouter, "register">;
   /** Where new node session files go (`<dataDir>/sessions`). */
@@ -69,6 +73,8 @@ export interface NodeRuntimeOptions {
    * Not called for the idle a fresh open starts in: no run has ended yet.
    */
   onIdle?: (nodeId: string) => void;
+  /** The node's host died while the node ran or waited; its turn did not finish. */
+  onCrashed?: (nodeId: string) => void;
   idleMs?: number;
 }
 
@@ -145,6 +151,43 @@ export class NodeRuntime implements PiNodeSessions {
     if (row !== undefined) this.setRow(nodeId, row.status === "waiting" ? "closed" : row.status);
   }
 
+  /**
+   * Server start: reattaches every node a host still holds. One that was mid-run and is idle now
+   * finished while the server was down, so it is reported idle like a run that ends live.
+   */
+  async reattach(): Promise<void> {
+    const { rows, log } = this.options;
+    // Only a node whose row says its session is open can be on a host; with none, no host starts.
+    const candidates = rows
+      .trees()
+      .flatMap((tree) => rows.nodes(tree.id))
+      .filter((node) => node.status !== "closed" && node.sessionFile !== undefined);
+    if (candidates.length === 0) return;
+    const hosts = await this.options.hosts();
+    for (const node of candidates) {
+      if (this.live.has(node.id)) continue;
+      const wasRunning = node.status === "running" || node.status === "waiting";
+      if (hosts.hostFor(node.id) === undefined) {
+        // Its host died while the server was down, so nobody reported it lost.
+        if (wasRunning) {
+          rows.setStatus(node.id, "interrupted");
+          this.options.onCrashed?.(node.id);
+        }
+        continue;
+      }
+      try {
+        await this.ensureOpen(node.id);
+      } catch (err) {
+        log.warn({ err, nodeId: node.id }, "could not reattach a pi node");
+        continue;
+      }
+      const live = this.live.get(node.id);
+      if (wasRunning && live?.status === "idle" && this.options.waitsOnCard?.(node.id) !== true) {
+        this.options.onIdle?.(node.id);
+      }
+    }
+  }
+
   /** Server shutdown: stop the idle timers. Hosts keep the sessions for the next server. */
   dispose(): void {
     for (const live of this.live.values()) {
@@ -178,11 +221,13 @@ export class NodeRuntime implements PiNodeSessions {
           options.onIdle?.(live.nodeId);
         }
       },
-      lost: () => this.onLost(row.id),
+      lost: (reason) => this.onLost(row.id, reason),
     });
     try {
       const reattached = hosts.hostFor(row.id);
       const host = reattached ?? (await hosts.acquire("tree", row.id));
+      // A session the host kept may be mid-run; a new one starts idle.
+      let status: SessionStatus = "idle";
       if (reattached === undefined) {
         options.onOpen?.(row.id);
         const tools = options.tools?.(row) ?? [];
@@ -207,17 +252,23 @@ export class NodeRuntime implements PiNodeSessions {
           options.log.warn({ nodeId: row.id, warning }, "node session warning");
         }
         options.rows.setSession(row.id, { sessionFile: opened.file, hostId: host.hostId });
+      } else {
+        const now = await host.connection.request("session.replay", {
+          sessionKey: row.id,
+          sinceSeq: Number.MAX_SAFE_INTEGER,
+        });
+        if (now.status !== undefined && now.status !== "closed") status = now.status;
       }
       live = {
         nodeId: row.id,
         connection: host.connection,
-        status: "idle",
+        status,
         idleTimer: undefined,
         unregister,
         parkWhenIdle: false,
       };
       this.live.set(row.id, live);
-      this.onStatus(live, "idle", undefined);
+      this.onStatus(live, status, undefined);
     } catch (error) {
       unregister();
       throw error;
@@ -283,11 +334,13 @@ export class NodeRuntime implements PiNodeSessions {
     this.options.rows.setStatus(nodeId, waits ? "waiting" : status);
   }
 
-  private onLost(nodeId: string): void {
+  private onLost(nodeId: string, reason: HostLostReason): void {
     const live = this.live.get(nodeId);
     if (live === undefined) return;
+    const midRun = runState(live.status) === "running" || runState(live.status) === "waiting";
     this.drop(live);
     this.options.rows.setStatus(nodeId, "interrupted");
+    if (reason === "exited" && midRun) this.options.onCrashed?.(nodeId);
   }
 
   private drop(live: LiveNode): void {
