@@ -49,7 +49,7 @@ demo-deploy: demo-build
 
 # folder-size only warns (exit 0).
 # Static checks only: typecheck, lint, format check, no-barrels. No tests (`just test`).
-check: typecheck lint fmt-check no-barrels tests-location folder-size
+check: typecheck lint fmt-check no-barrels tests-location core-boundaries folder-size
 
 # The full gate: `check`, then all tests. Runs once per merge batch; slices use `test-affected`.
 ci: check test
@@ -77,6 +77,11 @@ no-barrels:
 # Fail on any *.test.ts(x) outside a __tests__/ folder in core, web, shared and host (AGENTS.md).
 tests-location:
     pnpm run tests-location
+
+# Fail when core imports pi-durable or the server package (MG-2), or pi internals outside
+# features/harness/pi, features/terminal and app (AR-1).
+core-boundaries:
+    pnpm run core-boundaries
 
 # All tests, or one path: `just test packages/web`. Skips the timing budgets (`just bench`).
 test *args:
