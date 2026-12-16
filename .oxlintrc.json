@@ -628,6 +628,13 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/shared/src/features/contract/**/*.ts"],
+      "excludeFiles": ["**/__tests__/**"],
+      "rules": {
+        "max-lines": ["error", { "max": 300, "skipBlankLines": true, "skipComments": true }]
+      }
     }
   ]
 }

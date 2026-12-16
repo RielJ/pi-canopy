@@ -4,7 +4,7 @@ import type { DecisionCard } from "@pi-canopy/shared/contract/cards/cards";
 import {
   ListRowsResponseSchema,
   type ListRowsResponse,
-} from "@pi-canopy/shared/contract/endpoints";
+} from "@pi-canopy/shared/contract/threads/thread-routes";
 import type { Key } from "@pi-canopy/shared/contract/keys";
 import type {
   ThreadCardsMessage,
