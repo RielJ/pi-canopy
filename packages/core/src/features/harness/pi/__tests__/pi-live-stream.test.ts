@@ -140,12 +140,10 @@ it("a pi turn with a tool call streams its replies, usage and last row as saved"
 }, 60_000);
 
 /**
- * Fails until `transcript/live-stream.ts` handles a turn of several replies (CP5a-C finding):
- * `endReply` upserts the previous reply with `turnEnd: true` (it is not the turn's last), and
- * `endCall` drops a `toolCallEnded` that comes after its reply was swapped (pi runs tools after
- * `message_end`), so the first reply's call stays `running` with no result. Drop `.fails` then.
+ * A turn of several replies: only the last reply is `turnEnd`, and the first reply's tool result,
+ * which pi sends after `message_end` (so after the live row was swapped), still lands in its row.
  */
-it.fails("a pi turn with a tool call streams to the rows transcript() reads", async () => {
+it("a pi turn with a tool call streams to the rows transcript() reads", async () => {
   const { replica, saved } = await replayToolTurn();
   expect(replica.sorted()).toEqual(saved);
 }, 60_000);
