@@ -1,5 +1,6 @@
 import type { BackgroundRunKind } from "@pi-canopy/shared/background-runs/background-runs";
 import type { JsonObject } from "@pi-canopy/shared/json";
+import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/thread-requests";
 import type { ToolKind } from "@pi-canopy/shared/transcript/transcript-parts";
 import type { UsageView } from "@pi-canopy/shared/usage";
 import type { Harness } from "./harness";
@@ -45,6 +46,7 @@ export interface ScriptedTurn {
 
 /** What the contract suite needs from a harness under test. */
 export interface ContractFixture {
+  /** The current harness: after `restart`, the new one. */
   readonly harness: Harness;
   /** Appends turns the harness's model plays, in order, across sessions. */
   script(turns: readonly ScriptedTurn[]): void;
@@ -52,8 +54,14 @@ export interface ContractFixture {
   release(args: { readonly sessionId: SessionId }): void;
   /** Ends a background run started by a `background` step. */
   finishBackground(args: { readonly sessionId: SessionId; readonly runId: string }): void;
-  /** Simulates a canopy restart: a new harness over the same sessions, nothing attached yet. */
+  /**
+   * Simulates a canopy restart: a new harness over the same sessions, nothing attached yet. The
+   * controls above then act on the new harness.
+   */
   restart(): Promise<Harness>;
   /** A fresh directory to start sessions in. */
   readonly cwd: string;
+  /** A model `setModel` accepts, and a thinking level `setThinking` accepts. */
+  readonly model: ModelRef;
+  readonly thinkingLevel: ThinkingLevel;
 }

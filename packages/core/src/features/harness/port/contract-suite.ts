@@ -1,0 +1,794 @@
+import { CAPABILITIES } from "@pi-canopy/shared/harness";
+import type { UserPart } from "@pi-canopy/shared/transcript/transcript-parts";
+import { describe, expect, it } from "vitest";
+import {
+  REQUIRED_CAPABILITIES,
+  type CapabilityGrants,
+  type OptionalCapability,
+} from "./capabilities";
+import type { ContractFixture, ScriptedTurn } from "./contract-fixture";
+import { EventLog } from "./event-log";
+import type { HarnessEvent } from "./events";
+import type { Harness } from "./harness";
+import { EntryKeySchema, RequestIdSchema, SessionIdSchema, type SessionId } from "./ids";
+import type { TranscriptEntry } from "./transcript";
+
+export interface HarnessContractOptions {
+  /** Names the harness in every test title, e.g. `fake (all on)`. */
+  readonly name: string;
+  /** A fresh fixture per test. */
+  readonly make: () => Promise<ContractFixture>;
+}
+
+const say = (markdown: string): UserPart[] => [{ type: "text", markdown }];
+const request = (id: string) => RequestIdSchema.parse(id);
+const usage = { model: "contract", input: 12, output: 3, cacheRead: null, cacheWrite: null };
+const textTurn = (text: string): ScriptedTurn => ({ steps: [{ kind: "text", text }], usage: null });
+const heldTurn = (before: string, after: string): ScriptedTurn => ({
+  steps: [{ kind: "text", text: before }, { kind: "hold" }, { kind: "text", text: after }],
+  usage: null,
+});
+
+interface Session {
+  readonly fixture: ContractFixture;
+  readonly harness: Harness;
+  readonly sessionId: SessionId;
+  readonly log: EventLog;
+}
+
+async function open(make: () => Promise<ContractFixture>): Promise<Session> {
+  const fixture = await make();
+  const { harness } = fixture;
+  const started = await harness.start({
+    cwd: fixture.cwd,
+    systemPrompt: "You are a contract test.",
+    tools: [],
+  });
+  if (!started.ok) throw new Error(`start failed: ${started.error.reason}`);
+  return {
+    fixture,
+    harness,
+    sessionId: started.value,
+    log: new EventLog({ harness, sessionId: started.value }),
+  };
+}
+
+/** Delivers to an idle session and waits for the turn it starts to end. */
+async function runTurn(
+  session: Session,
+  args: { readonly requestId: string; readonly text: string },
+) {
+  const delivered = await session.harness.deliver({
+    sessionId: session.sessionId,
+    requestId: request(args.requestId),
+    parts: say(args.text),
+    whenBusy: "followUp",
+  });
+  if (!delivered.ok || delivered.value.kind !== "started") {
+    throw new Error(`expected a started turn, got ${JSON.stringify(delivered)}`);
+  }
+  const { turnId } = delivered.value;
+  const ended = await session.log.waitFor("turnEnded", (event) => event.turnId === turnId);
+  return { turnId, ended };
+}
+
+async function transcriptOf(
+  harness: Harness,
+  sessionId: SessionId,
+): Promise<readonly TranscriptEntry[]> {
+  const result = await harness.transcript({ sessionId });
+  if (!result.ok) throw new Error(`transcript failed: ${result.error.kind}`);
+  return result.value;
+}
+
+const kinds = (entries: readonly TranscriptEntry[]) => entries.map((entry) => entry.kind);
+const types = (events: readonly HarnessEvent[]) => events.map((event) => event.type);
+
+/** Starts a held turn and waits until the harness reports the text before the hold. */
+async function holdTurn(session: Session, requestId: string) {
+  session.fixture.script([heldTurn("before", "after")]);
+  const delivered = await session.harness.deliver({
+    sessionId: session.sessionId,
+    requestId: request(requestId),
+    parts: say("hold"),
+    whenBusy: "followUp",
+  });
+  if (!delivered.ok || delivered.value.kind !== "started")
+    throw new Error("held turn did not start");
+  const { turnId } = delivered.value;
+  await session.log.waitFor("textDelta", (event) => event.turnId === turnId);
+  return turnId;
+}
+
+/**
+ * The port's promises, as vitest tests, for any harness (AC-H2). One `describe` per capability,
+ * required first, so a failure names the capability it broke (FH-4). An optional capability's
+ * tests run only when its flag is on; when off, the suite checks the grant carries a reason and no
+ * method.
+ */
+export function runHarnessContract({ name, make }: HarnessContractOptions): void {
+  const optional: Record<OptionalCapability, (when: Register, whenOff: Register) => void> = {
+    fork: (when) => {
+      when("fork copies the transcript up to the entry", async (make) => {
+        const session = await open(make);
+        session.fixture.script([textTurn("one"), textTurn("two")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        await runTurn(session, { requestId: "r2", text: "second" });
+        const source = await transcriptOf(session.harness, session.sessionId);
+        const at = source[1];
+        if (!at) throw new Error("no assistant entry to fork at");
+        const fork = grant(session.harness, "fork");
+        const forked = await fork.fork({ sessionId: session.sessionId, at: at.key });
+        if (!forked.ok) throw new Error(`fork failed: ${forked.error.kind}`);
+        expect(forked.value).not.toBe(session.sessionId);
+        const copy = await transcriptOf(session.harness, forked.value);
+        expect(
+          copy.map((entry) =>
+            entry.kind === "user" || entry.kind === "assistant" ? entry.parts : null,
+          ),
+        ).toEqual(
+          source
+            .slice(0, 2)
+            .map((entry) =>
+              entry.kind === "user" || entry.kind === "assistant" ? entry.parts : null,
+            ),
+        );
+        const unknown = await fork.fork({
+          sessionId: session.sessionId,
+          at: EntryKeySchema.parse("no-such-entry"),
+        });
+        expect(unknown).toEqual({ ok: false, error: { kind: "unknown_entry" } });
+      });
+    },
+    setModel: (when) => {
+      when("setModel applies to a session and refuses an unknown one", async (make) => {
+        const session = await open(make);
+        const { setModel } = grant(session.harness, "setModel");
+        expect(
+          await setModel({ sessionId: session.sessionId, model: session.fixture.model }),
+        ).toEqual({ ok: true, value: undefined });
+        expect(await setModel({ sessionId: missing, model: session.fixture.model })).toEqual(
+          unknownSession,
+        );
+      });
+    },
+    setThinking: (when) => {
+      when("setThinking applies to a session and refuses an unknown one", async (make) => {
+        const session = await open(make);
+        const { setThinking } = grant(session.harness, "setThinking");
+        const level = session.fixture.thinkingLevel;
+        expect(await setThinking({ sessionId: session.sessionId, level })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        expect(await setThinking({ sessionId: missing, level })).toEqual(unknownSession);
+      });
+    },
+    compact: (when) => {
+      when("compact runs on an idle session and refuses a busy one", async (make) => {
+        const session = await open(make);
+        const { compact } = grant(session.harness, "compact");
+        await holdTurn(session, "r1");
+        expect(await compact({ sessionId: session.sessionId })).toEqual({
+          ok: false,
+          error: { kind: "busy" },
+        });
+        session.fixture.release({ sessionId: session.sessionId });
+        await session.log.waitFor("turnEnded");
+        expect(await compact({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+      });
+    },
+    retry: (when) => {
+      when("retry re-runs the last turn, idempotent on its request id", async (make) => {
+        const session = await open(make);
+        const { retry } = grant(session.harness, "retry");
+        expect(
+          await retry({ sessionId: session.sessionId, requestId: request("retry-0") }),
+        ).toEqual({
+          ok: false,
+          error: { kind: "nothing_to_retry" },
+        });
+        session.fixture.script([textTurn("one"), textTurn("again")]);
+        await runTurn(session, { requestId: "r1", text: "first" });
+        const retried = await retry({
+          sessionId: session.sessionId,
+          requestId: request("retry-1"),
+        });
+        if (!retried.ok) throw new Error(`retry failed: ${retried.error.kind}`);
+        await session.log.waitFor("turnEnded", (event) => event.turnId === retried.value.turnId);
+        expect(
+          await retry({ sessionId: session.sessionId, requestId: request("retry-1") }),
+        ).toEqual(retried);
+        expect(session.log.ofType("turnStarted")).toHaveLength(2);
+      });
+    },
+    terminal: (when) => {
+      when("terminal names a command for the session", async (make) => {
+        const session = await open(make);
+        const command = await grant(session.harness, "terminal").terminalCommand({
+          sessionId: session.sessionId,
+        });
+        if (!command.ok) throw new Error("no terminal command");
+        expect(command.value.argv[0]).not.toBe("");
+        expect(command.value.cwd).not.toBe("");
+      });
+    },
+    backgroundWork: (when) => {
+      when(
+        "backgroundWork keeps the session busy until the run goes idle (AC-H6)",
+        async (make) => {
+          const session = await open(make);
+          session.fixture.script([
+            {
+              steps: [
+                { kind: "background", runId: "bg-1", runKind: "subagent", label: "Scout" },
+                { kind: "text", text: "spawned" },
+              ],
+              usage: null,
+            },
+          ]);
+          await runTurn(session, { requestId: "r1", text: "spawn" });
+          const busy = await session.log.waitFor("backgroundBusy");
+          expect(busy).toMatchObject({ kind: "subagent", label: "Scout" });
+          expect(await session.harness.activity({ sessionId: session.sessionId })).toMatchObject({
+            ok: true,
+            value: { kind: "background", runs: [{ runId: busy.runId, kind: "subagent" }] },
+          });
+          session.fixture.finishBackground({ sessionId: session.sessionId, runId: "bg-1" });
+          await session.log.waitFor("backgroundIdle", (event) => event.runId === busy.runId);
+          expect(await session.harness.activity({ sessionId: session.sessionId })).toEqual({
+            ok: true,
+            value: { kind: "idle" },
+          });
+        },
+      );
+    },
+    usage: (when, whenOff) => {
+      whenOff("usage off: a turn with usage reports none", async (make) => {
+        const session = await open(make);
+        session.fixture.script([{ steps: [{ kind: "text", text: "counted" }], usage }]);
+        await runTurn(session, { requestId: "r1", text: "one" });
+        expect(session.log.ofType("usage")).toEqual([]);
+        const entries = await transcriptOf(session.harness, session.sessionId);
+        expect(entries.filter((entry) => entry.kind === "usage")).toEqual([]);
+      });
+      when("usage is reported when known and absent, not zero, when not (US-2)", async (make) => {
+        const session = await open(make);
+        session.fixture.script([
+          { steps: [{ kind: "text", text: "counted" }], usage },
+          textTurn("uncounted"),
+        ]);
+        const counted = await runTurn(session, { requestId: "r1", text: "one" });
+        const uncounted = await runTurn(session, { requestId: "r2", text: "two" });
+        const reports = session.log.ofType("usage");
+        expect(reports.map((event) => event.turnId)).toEqual([counted.turnId]);
+        expect(reports[0]?.usage).toEqual(usage);
+        expect(reports.some((event) => event.turnId === uncounted.turnId)).toBe(false);
+        const entries = await transcriptOf(session.harness, session.sessionId);
+        expect(entries.filter((entry) => entry.kind === "usage")).toEqual([
+          expect.objectContaining({ usage }),
+        ]);
+      });
+    },
+    setupSteps: (when) => {
+      when("setupSteps lists harness-owned steps", async (make) => {
+        const fixture = await make();
+        const steps = await grant(fixture.harness, "setupSteps").setupSteps({ cwd: fixture.cwd });
+        for (const step of steps) expect(step.owner).toBe("harness");
+      });
+    },
+    settingsPanel: (when) => {
+      when("settingsPanel returns the harness's settings view", async (make) => {
+        const fixture = await make();
+        const view = await grant(fixture.harness, "settingsPanel").settingsView();
+        expect(view.harness).toBe(fixture.harness.id);
+      });
+    },
+    toolApprovals: (when) => {
+      when(
+        "toolApprovals holds a call until approved, and a denial fails the call",
+        async (make) => {
+          const session = await open(make);
+          const call = {
+            kind: "toolCall",
+            name: "bash",
+            toolKind: "shell",
+            paths: [],
+            args: { command: "ls" },
+            output: "a.ts",
+          } as const;
+          session.fixture.script([
+            {
+              steps: [{ kind: "requireApproval" }, call, { kind: "requireApproval" }, call],
+              usage: null,
+            },
+          ]);
+          const { resolveApproval } = grant(session.harness, "toolApprovals");
+          await session.harness.deliver({
+            sessionId: session.sessionId,
+            requestId: request("r1"),
+            parts: say("run"),
+            whenBusy: "followUp",
+          });
+
+          const first = await session.log.waitFor("approvalRequested");
+          expect(first.call.status).toBe("waiting");
+          expect(session.log.ofType("toolCallEnded")).toHaveLength(0);
+          expect(
+            await resolveApproval({
+              sessionId: session.sessionId,
+              callId: "not-a-call",
+              decision: { kind: "approve" },
+            }),
+          ).toEqual({
+            ok: false,
+            error: { kind: "not_pending" },
+          });
+          expect(
+            await resolveApproval({
+              sessionId: session.sessionId,
+              callId: first.call.id,
+              decision: { kind: "approve" },
+            }),
+          ).toEqual({
+            ok: true,
+            value: undefined,
+          });
+          const approved = await session.log.waitFor(
+            "toolCallEnded",
+            (event) => event.call.id === first.call.id,
+          );
+          expect(approved.call.status).toBe("done");
+
+          const second = await session.log.waitFor(
+            "approvalRequested",
+            (event) => event.call.id !== first.call.id,
+          );
+          await resolveApproval({
+            sessionId: session.sessionId,
+            callId: second.call.id,
+            decision: { kind: "deny", reason: "No." },
+          });
+          const denied = await session.log.waitFor(
+            "toolCallEnded",
+            (event) => event.call.id === second.call.id,
+          );
+          expect(denied.call.status).toBe("error");
+          expect((await session.log.waitFor("turnEnded")).outcome).toEqual({ kind: "completed" });
+        },
+      );
+    },
+    nativeAsks: (when) => {
+      when(
+        "nativeAsks turns the harness's ask into a canopy ask and resumes with the answer",
+        async (make) => {
+          const session = await open(make);
+          session.fixture.script([
+            {
+              steps: [
+                { kind: "ask", question: "Which?", options: ["a", "b"] },
+                { kind: "text", text: "ok" },
+              ],
+              usage: null,
+            },
+          ]);
+          const { answerAsk } = grant(session.harness, "nativeAsks");
+          await session.harness.deliver({
+            sessionId: session.sessionId,
+            requestId: request("r1"),
+            parts: say("ask"),
+            whenBusy: "followUp",
+          });
+          const ask = await session.log.waitFor("askRequested");
+          expect(ask).toMatchObject({ question: "Which?", options: ["a", "b"] });
+          expect(await session.harness.activity({ sessionId: session.sessionId })).toMatchObject({
+            ok: true,
+            value: { kind: "running" },
+          });
+          expect(
+            await answerAsk({ sessionId: session.sessionId, askId: ask.askId, answer: "b" }),
+          ).toEqual({ ok: true, value: undefined });
+          expect((await session.log.waitFor("turnEnded")).outcome).toEqual({ kind: "completed" });
+          expect(
+            await answerAsk({ sessionId: session.sessionId, askId: ask.askId, answer: "b" }),
+          ).toEqual({
+            ok: false,
+            error: { kind: "not_pending" },
+          });
+        },
+      );
+    },
+  };
+
+  describe(`harness contract: ${name}`, () => {
+    describe("required: health", () => {
+      it("health is available, or unavailable with a reason and a fix hint (HP-2)", async () => {
+        const fixture = await make();
+        const health = await fixture.harness.health();
+        const said = expect.stringMatching(/\S/);
+        expect(health).toEqual(
+          health.kind === "available"
+            ? { kind: "available" }
+            : { kind: "unavailable", reason: said, fixHint: said },
+        );
+      });
+    });
+
+    describe("required: capabilities", () => {
+      it("capabilities declare every flag, with the required ones on", async () => {
+        const { harness } = await make();
+        expect(Object.keys(harness.capabilities).toSorted()).toEqual([...CAPABILITIES].toSorted());
+        const requiredOff = REQUIRED_CAPABILITIES.filter(
+          (capability) => !harness.capabilities[capability].on,
+        );
+        expect(requiredOff).toEqual([]);
+      });
+    });
+
+    describe("required: delivery", () => {
+      it("delivery to an idle session runs one turn: started, user message, …, ended", async () => {
+        const session = await open(make);
+        session.fixture.script([textTurn("hello back")]);
+        const { turnId, ended } = await runTurn(session, { requestId: "r1", text: "hello" });
+        const events = session.log.events;
+        expect(events[0]).toMatchObject({ type: "turnStarted", turnId, requestId: "r1" });
+        expect(events.at(-1)).toBe(ended);
+        expect(ended.outcome).toEqual({ kind: "completed" });
+        expect(types(events)).toContain("userMessage");
+        expect(types(events)).toContain("textDelta");
+        for (const event of events) expect(event.sessionId).toBe(session.sessionId);
+        expect(await session.harness.activity({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: { kind: "idle" },
+        });
+      });
+
+      it("delivery is idempotent on the request id", async () => {
+        const session = await open(make);
+        session.fixture.script([textTurn("once"), textTurn("twice")]);
+        await runTurn(session, { requestId: "r1", text: "hello" });
+        const again = await session.harness.deliver({
+          sessionId: session.sessionId,
+          requestId: request("r1"),
+          parts: say("hello"),
+          whenBusy: "followUp",
+        });
+        expect(again).toEqual({ ok: true, value: { kind: "duplicate" } });
+        expect(session.log.ofType("turnStarted")).toHaveLength(1);
+        expect(kinds(await transcriptOf(session.harness, session.sessionId))).toEqual([
+          "user",
+          "assistant",
+        ]);
+      });
+
+      it("delivery to an unknown session fails with unknown_session", async () => {
+        const { harness } = await make();
+        expect(
+          await harness.deliver({
+            sessionId: missing,
+            requestId: request("r1"),
+            parts: say("hi"),
+            whenBusy: "followUp",
+          }),
+        ).toEqual(unknownSession);
+        expect(await harness.activity({ sessionId: missing })).toEqual(unknownSession);
+        expect(await harness.transcript({ sessionId: missing })).toEqual(unknownSession);
+      });
+    });
+
+    describe("required: transcript", () => {
+      it("transcript after a turn has the user and assistant entries, keys unique and stable across reads (TR-1)", async () => {
+        const session = await open(make);
+        session.fixture.script([textTurn("reply")]);
+        await runTurn(session, { requestId: "r1", text: "ask" });
+        const first = await transcriptOf(session.harness, session.sessionId);
+        expect(first).toEqual([
+          expect.objectContaining({ kind: "user", parts: say("ask") }),
+          expect.objectContaining({
+            kind: "assistant",
+            parts: [{ type: "text", markdown: "reply" }],
+          }),
+        ]);
+        expect(new Set(first.map((entry) => entry.key)).size).toBe(first.length);
+        expect(await transcriptOf(session.harness, session.sessionId)).toEqual(first);
+      });
+
+      it("transcript tool calls carry their kind and paths (pi-kit §5)", async () => {
+        const session = await open(make);
+        session.fixture.script([
+          {
+            steps: [
+              {
+                kind: "toolCall",
+                name: "edit",
+                toolKind: "edit",
+                paths: ["src/a.ts"],
+                args: { path: "src/a.ts" },
+                output: "edited",
+              },
+              {
+                kind: "toolCall",
+                name: "grep",
+                toolKind: "search",
+                paths: ["src"],
+                args: { pattern: "x", path: "src" },
+                output: "boom",
+                fails: true,
+              },
+            ],
+            usage: null,
+          },
+        ]);
+        await runTurn(session, { requestId: "r1", text: "edit" });
+        const [started] = session.log.ofType("toolCallStarted");
+        expect(started?.call).toMatchObject({ kind: "edit", paths: ["src/a.ts"] });
+        const ended = session.log.ofType("toolCallEnded").map((event) => event.call);
+        expect(ended).toEqual([
+          expect.objectContaining({ kind: "edit", paths: ["src/a.ts"], status: "done" }),
+          expect.objectContaining({ kind: "search", paths: ["src"], status: "error" }),
+        ]);
+        const assistant = (await transcriptOf(session.harness, session.sessionId)).find(
+          (entry) => entry.kind === "assistant",
+        );
+        expect(assistant).toMatchObject({ parts: ended });
+      });
+    });
+
+    describe("required: attach", () => {
+      it("attach after a restart sees the same transcript and still dedupes delivery", async () => {
+        const session = await open(make);
+        session.fixture.script([textTurn("before restart")]);
+        await runTurn(session, { requestId: "r1", text: "hello" });
+        const before = await transcriptOf(session.harness, session.sessionId);
+        const restarted = await session.fixture.restart();
+        expect(await restarted.attach({ sessionId: missing, tools: [] })).toEqual(unknownSession);
+        expect(await restarted.attach({ sessionId: session.sessionId, tools: [] })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        expect(await transcriptOf(restarted, session.sessionId)).toEqual(before);
+        expect(
+          await restarted.deliver({
+            sessionId: session.sessionId,
+            requestId: request("r1"),
+            parts: say("hello"),
+            whenBusy: "followUp",
+          }),
+        ).toEqual({
+          ok: true,
+          value: { kind: "duplicate" },
+        });
+      });
+    });
+
+    describe("required: abort", () => {
+      it("abort ends the running turn as aborted and leaves the session idle", async () => {
+        const session = await open(make);
+        const turnId = await holdTurn(session, "r1");
+        expect(await session.harness.activity({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: { kind: "running", turnId },
+        });
+        expect(await session.harness.abort({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        const ended = await session.log.waitFor("turnEnded", (event) => event.turnId === turnId);
+        expect(ended.outcome).toEqual({ kind: "aborted" });
+        expect(await session.harness.activity({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: { kind: "idle" },
+        });
+      });
+
+      it("abort on an idle session is a no-op", async () => {
+        const session = await open(make);
+        expect(await session.harness.abort({ sessionId: session.sessionId })).toEqual({
+          ok: true,
+          value: undefined,
+        });
+        expect(session.log.events).toEqual([]);
+      });
+
+      it("abort by interrupt: the message ends the turn and starts its own", async () => {
+        const session = await open(make);
+        const first = await holdTurn(session, "r1");
+        session.fixture.script([textTurn("instead")]);
+        const delivered = await session.harness.deliver({
+          sessionId: session.sessionId,
+          requestId: request("r2"),
+          parts: say("stop"),
+          whenBusy: "interrupt",
+        });
+        if (!delivered.ok || delivered.value.kind !== "started")
+          throw new Error("interrupt did not start a turn");
+        const { turnId } = delivered.value;
+        expect(
+          (await session.log.waitFor("turnEnded", (event) => event.turnId === first)).outcome,
+        ).toEqual({ kind: "aborted" });
+        expect(
+          (await session.log.waitFor("turnEnded", (event) => event.turnId === turnId)).outcome,
+        ).toEqual({ kind: "completed" });
+      });
+    });
+
+    describe("required: steer", () => {
+      it("steer lands in the running turn, before the rest of the reply", async () => {
+        const session = await open(make);
+        const turnId = await holdTurn(session, "r1");
+        const steer = {
+          sessionId: session.sessionId,
+          requestId: request("r2"),
+          parts: say("also this"),
+          whenBusy: "steer",
+        } as const;
+        expect(await session.harness.deliver(steer)).toEqual({
+          ok: true,
+          value: { kind: "steered", turnId },
+        });
+        expect(await session.harness.deliver(steer)).toEqual({
+          ok: true,
+          value: { kind: "duplicate" },
+        });
+        session.fixture.release({ sessionId: session.sessionId });
+        await session.log.waitFor("turnEnded", (event) => event.turnId === turnId);
+        expect(session.log.ofType("turnStarted")).toHaveLength(1);
+        expect(
+          session.log.ofType("userMessage").map((event) => [event.turnId, event.requestId]),
+        ).toEqual([
+          [turnId, "r1"],
+          [turnId, "r2"],
+        ]);
+        const entries = await transcriptOf(session.harness, session.sessionId);
+        expect(kinds(entries)).toEqual(["user", "assistant", "user", "assistant"]);
+        expect(entries[2]).toMatchObject({ parts: say("also this") });
+      });
+    });
+
+    describe("required: followUp", () => {
+      it("followUp waits for the running turn, then starts its own, once", async () => {
+        const session = await open(make);
+        const first = await holdTurn(session, "r1");
+        session.fixture.script([textTurn("next")]);
+        const followUp = {
+          sessionId: session.sessionId,
+          requestId: request("r2"),
+          parts: say("then this"),
+          whenBusy: "followUp",
+        } as const;
+        expect(await session.harness.deliver(followUp)).toEqual({
+          ok: true,
+          value: { kind: "queued" },
+        });
+        expect(await session.harness.deliver(followUp)).toEqual({
+          ok: true,
+          value: { kind: "duplicate" },
+        });
+        session.fixture.release({ sessionId: session.sessionId });
+        const second = await session.log.waitFor(
+          "turnStarted",
+          (event) => event.requestId === "r2",
+        );
+        await session.log.waitFor("turnEnded", (event) => event.turnId === second.turnId);
+        const order = session.log.events.filter(
+          (event) => event.type === "turnStarted" || event.type === "turnEnded",
+        );
+        expect(order.map((event) => [event.type, event.turnId])).toEqual([
+          ["turnStarted", first],
+          ["turnEnded", first],
+          ["turnStarted", second.turnId],
+          ["turnEnded", second.turnId],
+        ]);
+      });
+    });
+
+    describe("required: oneShot", () => {
+      it("oneShot returns text or a typed failure, never throws (SC-2)", async () => {
+        const { harness } = await make();
+        const result = await harness.oneShot({
+          system: "Name it.",
+          input: "a thread",
+          signal: new AbortController().signal,
+        });
+        const text = expect.any(String);
+        const typed = expect.objectContaining({
+          reason: expect.stringMatching(/^(no_small_model|failed)$/),
+        });
+        expect(result).toEqual(result.ok ? { ok: true, value: text } : { ok: false, error: typed });
+        const aborted = await harness.oneShot({
+          system: "Name it.",
+          input: "a thread",
+          signal: AbortSignal.abort(),
+        });
+        expect(aborted).toEqual({ ok: false, error: { reason: "aborted" } });
+      });
+    });
+
+    describe("required: events are exhaustive", () => {
+      it("events carry only known types", async () => {
+        const session = await open(make);
+        session.fixture.script([textTurn("x")]);
+        await runTurn(session, { requestId: "r1", text: "y" });
+        for (const event of session.log.events) expect(KNOWN_EVENTS).toContain(event.type);
+      });
+    });
+
+    for (const capability of OPTIONAL_CAPABILITIES) {
+      describe(`optional: ${capability}`, () => {
+        it(`${capability} off: the grant has a reason and no method`, async (context) => {
+          const { harness } = await make();
+          const flag = harness.capabilities[capability];
+          if (flag.on) {
+            context.skip(`${capability} is on`);
+            return;
+          }
+          expect(flag.reason, `${capability} is off without a reason`).not.toBe("");
+          expect(Object.keys(flag).toSorted()).toEqual(["on", "reason"]);
+        });
+        const register =
+          (on: boolean): Register =>
+          (title, body) => {
+            it(`${title}`, async (context) => {
+              const fixture = await make();
+              if (fixture.harness.capabilities[capability].on !== on) {
+                context.skip(`${capability} is ${on ? "off" : "on"}`);
+                return;
+              }
+              expect.hasAssertions();
+              await body(async () => fixture);
+            });
+          };
+        optional[capability](register(true), register(false));
+      });
+    }
+  });
+}
+
+/** Registers a test that runs only when the capability is on (`when`) or off (`whenOff`). */
+type Register = (
+  title: string,
+  body: (make: () => Promise<ContractFixture>) => Promise<void>,
+) => void;
+
+const OPTIONAL_CAPABILITIES = CAPABILITIES.filter(
+  (capability): capability is OptionalCapability =>
+    !REQUIRED_CAPABILITIES.some((required) => required === capability),
+);
+
+const KNOWN_EVENTS: readonly HarnessEvent["type"][] = [
+  "turnStarted",
+  "userMessage",
+  "textDelta",
+  "thinkingDelta",
+  "toolCallStarted",
+  "toolCallUpdated",
+  "toolCallEnded",
+  "usage",
+  "approvalRequested",
+  "askRequested",
+  "backgroundBusy",
+  "backgroundIdle",
+  "turnEnded",
+] satisfies readonly HarnessEvent["type"][];
+
+const missing = SessionIdSchema.parse("contract-missing-session");
+const unknownSession = { ok: false, error: { kind: "unknown_session" } };
+
+function isOn<G extends { readonly on: boolean }>(
+  flag: G,
+): flag is Extract<G, { readonly on: true }> {
+  return flag.on;
+}
+
+/** The grant's methods; throws (failing the test) when the flag is off. */
+function grant<C extends OptionalCapability>(
+  harness: Harness,
+  capability: C,
+): Extract<CapabilityGrants[C], { readonly on: true }> {
+  const flag = harness.capabilities[capability];
+  if (!isOn(flag)) throw new Error(`${capability} is off`);
+  return flag;
+}
