@@ -9,6 +9,8 @@ import type { EngineFeature } from "@/features/engine/feature";
 import type { PiRootLauncher } from "@/features/feature-roots/launch/feature-launch";
 import { type OutboxRuntime, startOutbox } from "@/features/engine/outbox/reconciler";
 import { createPiNodeEngine } from "@/features/engine/ports/node-engine-pi";
+import type { CanopyTool } from "@/features/engine/tools/canopy-tool";
+import { ToolRouter } from "@/features/engine/tools/tool-router";
 import type { ThreadsFeature } from "@/features/threads/feature";
 import type { ProjectedThread } from "@/features/threads/views/projection";
 import { late } from "@/lib/late";
@@ -18,6 +20,10 @@ import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
 import { NodeRuntime } from "./nodes/node-runtime";
+import { sqliteToolCallLog } from "./tool-call-log";
+import { piNodeTooling } from "./tools/node-tooling";
+import { createPiToolList } from "./tools/tool-list";
+import { sqliteTreeStore } from "./tree-store-sqlite";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
 import { buildPiGraph, type PiGraph, piProjectOf } from "./views/pi-projection";
 import { PiNodeViews } from "./views/pi-thread-view";
@@ -54,10 +60,13 @@ export function legacyMaxTreeId(threads: readonly ProjectedThread[]): number {
 export function createPiTreesFeature({
   engine,
   threads,
+  taskTools = () => [],
   now = Date.now,
 }: {
   engine: Pick<EngineFeature, "name" | "store" | "router" | "hosts" | "denyLists">;
   threads: Pick<ThreadsFeature, "name" | "projection">;
+  /** The task tools; read when a node opens, since the tasks feature is composed after this one. */
+  taskTools?: () => readonly CanopyTool[];
   now?: () => number;
 }): PiTreesFeature {
   const rows = late<TreeRows>("pi tree rows");
@@ -106,6 +115,8 @@ export function createPiTreesFeature({
       rows.set(trees);
       engines.set(new EngineSwitch(store, trees, now));
       let nodeViews: PiNodeViews | undefined;
+      const toolList = createPiToolList({ tasks: taskTools });
+      const toolRouter = late<ToolRouter>("pi tool router");
       const runtime = new NodeRuntime({
         rows: trees,
         hosts: () => engine.hosts(),
@@ -113,16 +124,27 @@ export function createPiTreesFeature({
         sessionDir: path.join(paths.dataDir, "sessions"),
         denyList: () => engine.denyLists().forHost("tree"),
         log,
+        ...piNodeTooling({ list: toolList, router: toolRouter.get, now }),
         onEvent: (nodeId, event) => nodeViews?.onEvent(nodeId, event),
         onOpen: (nodeId) => nodeViews?.onOpen(nodeId),
       });
       nodes.set(runtime);
       nodeViews = new PiNodeViews({ rows: trees, nodes: runtime });
       views.set(nodeViews);
+      const nodeEngine = createPiNodeEngine(runtime);
+      const treeStore = sqliteTreeStore({ store, rows: trees, now });
+      toolRouter.set(
+        new ToolRouter({
+          store: treeStore,
+          engine: nodeEngine,
+          log: sqliteToolCallLog({ store, trees: treeStore, now }),
+          toolsFor: (node) => toolList.canopyTools(node.role),
+        }),
+      );
       outbox.set(
         startOutbox({
           store,
-          engine: createPiNodeEngine(runtime),
+          engine: nodeEngine,
           now,
           onError: (err) => log.error({ err }, "pi tree outbox pass failed"),
           onGiveUp: (row, error) =>

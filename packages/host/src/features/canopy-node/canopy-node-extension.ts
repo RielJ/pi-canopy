@@ -54,10 +54,26 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
 
   pi.on("cache_warming_decision", () => ({ action: "stop" }));
 
+  /** Tools this extension took out of the active set and puts back once the policy allows them. */
+  let hiddenByUs: readonly string[] = [];
+  const applyHidden = () => {
+    const hidden = new Set(options.policy()?.hiddenTools ?? []);
+    const active = pi.getActiveTools();
+    const next = [
+      ...active.filter((name) => !hidden.has(name)),
+      ...hiddenByUs.filter((name) => !hidden.has(name) && !active.includes(name)),
+    ];
+    hiddenByUs = [...new Set([...hiddenByUs, ...active])].filter((name) => hidden.has(name));
+    if (next.length !== active.length || next.some((name, index) => active[index] !== name)) {
+      pi.setActiveTools(next);
+    }
+  };
+
   pi.on("before_agent_start", async (event) => {
     const reply = await hook({ hook: "before_agent_start" });
+    if (reply?.activeTools !== undefined) pi.setActiveTools(reply.activeTools);
+    applyHidden();
     if (reply === undefined) return undefined;
-    if (reply.activeTools !== undefined) pi.setActiveTools(reply.activeTools);
     return {
       ...(reply.systemPromptAppend
         ? { systemPrompt: event.systemPrompt + reply.systemPromptAppend }

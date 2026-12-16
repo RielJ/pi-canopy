@@ -76,6 +76,11 @@ export const NodePolicy = z.object({
     .default([]),
   /** Turns per run before the host aborts it. */
   maxTurns: z.int().positive().default(30),
+  /**
+   * Tools the model is not offered (such as `subagent` on a node that is not a HEAD), by name. The
+   * host takes them out of the active set at the start of each run and refuses a call to one.
+   */
+  hiddenTools: z.array(z.string().min(1)).default([]),
 });
 export type NodePolicy = z.infer<typeof NodePolicy>;
 

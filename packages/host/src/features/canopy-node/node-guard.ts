@@ -111,6 +111,9 @@ export async function checkToolCall(args: {
   input: unknown;
 }): Promise<GuardDecision> {
   const { policy, cwd, toolName } = args;
+  if (policy.hiddenTools.includes(toolName)) {
+    return { kind: "blocked", reason: `${toolName} is not available to this node` };
+  }
   const { paths, commands } = toolArguments(args.input);
 
   for (const command of commands) {

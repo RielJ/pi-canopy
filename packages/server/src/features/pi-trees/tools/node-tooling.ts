@@ -1,0 +1,42 @@
+/**
+ * What the node runtime gives each pi node's session (option1-rewrite.md slice 32): the canopy
+ * tools of its role as proxy descriptors, its guard policy, and a `canopy.tool` handler that runs
+ * calls through the {@link ToolRouter}, so a replayed call returns its logged result.
+ */
+import { toToolDescriptor } from "@/features/engine/tools/canopy-tool";
+import type { ToolRouter } from "@/features/engine/tools/tool-router";
+import type { NodeRuntimeOptions } from "../nodes/node-runtime";
+import type { PiToolList } from "./tool-list";
+
+export function piNodeTooling({
+  list,
+  router,
+  now,
+}: {
+  readonly list: PiToolList;
+  /** Read per call: the router is built after the runtime it reaches nodes through. */
+  readonly router: () => ToolRouter;
+  readonly now: () => number;
+}): Required<Pick<NodeRuntimeOptions, "tools" | "policy" | "handler">> {
+  return {
+    tools: (row) => list.canopyTools(row.role).map(toToolDescriptor),
+    policy: (row) =>
+      row.cwd === undefined
+        ? undefined
+        : list.policy({ role: row.role, parentId: row.parentId, cwd: row.cwd }),
+    handler: (row) => ({
+      tool: async (request) => {
+        const result = await router().call({
+          name: request.name,
+          rawArgs: request.args,
+          call: { nodeId: row.id, toolCallId: request.toolCallId, now },
+        });
+        return {
+          content: [...result.content],
+          isError: result.isError,
+          ...(result.details === undefined ? {} : { details: result.details }),
+        };
+      },
+    }),
+  };
+}

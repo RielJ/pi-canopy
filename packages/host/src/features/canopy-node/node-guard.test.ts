@@ -37,6 +37,14 @@ describe("toolArguments", () => {
 });
 
 describe("checkToolCall", () => {
+  it("refuses a hidden tool whatever its arguments", async () => {
+    expect(await check("subagent", { task: "x" }, { hiddenTools: ["subagent"] })).toEqual({
+      kind: "blocked",
+      reason: "subagent is not available to this node",
+    });
+    expect(await check("subagent", { task: "x" })).toEqual({ kind: "allowed" });
+  });
+
   it("allows a write inside the worktree", async () => {
     expect(await check("write", { path: "src/a.ts", content: "x" })).toEqual({ kind: "allowed" });
   });

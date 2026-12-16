@@ -35,7 +35,7 @@ import {
 } from "./children";
 
 /** Roles that may add children. */
-const LEAD_ROLES = new Set<ThreadRole>(["feature_head", "plain_root", "sub_head"]);
+export const LEAD_ROLES = new Set<ThreadRole>(["feature_head", "plain_root", "sub_head"]);
 
 /** A call's stored result text, so a replay answers the same. Scope: tree id; key: call key. */
 const Proposals = docKind("pi.proposal", z.object({ text: z.string() }));

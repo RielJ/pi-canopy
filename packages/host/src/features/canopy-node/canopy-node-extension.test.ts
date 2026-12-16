@@ -79,6 +79,7 @@ const policy =
     readTools: ["read"],
     commands: [],
     maxTurns: 30,
+    hiddenTools: [],
     ...extra,
   });
 
@@ -152,6 +153,30 @@ describe("canopy-node", () => {
     await settledRuns(h, "pt_3", 2);
     expect(existsSync(inside)).toBe(false);
     expect(toolResults(h, "pt_3")[1]?.text).toContain("this node only reads");
+  });
+
+  it("offers no hidden tool, refuses a call to one, and offers it again once allowed", async () => {
+    const sendTool = vi.fn<SendCanopyTool>(() =>
+      Promise.resolve({ content: [{ type: "text", text: "noted" }], isError: false }),
+    );
+    const h = await host({ sendTool });
+    const cwd = await openNode(h, "pt_5", { policy: policy({ hiddenTools: ["note"] }) });
+    h.provider.push(
+      { kind: "tools", calls: [{ name: "note", arguments: { text: "hi" } }] },
+      { kind: "text", text: "ok" },
+    );
+    await h.registry.prompt({ sessionKey: "pt_5", text: "one" });
+    await settledRuns(h, "pt_5", 1);
+    expect(h.provider.requests[0]?.toolNames).not.toContain("note");
+    expect(h.provider.requests[0]?.toolNames).toContain("read");
+    expect(sendTool).not.toHaveBeenCalled();
+    expect(toolResults(h, "pt_5")[0]?.isError).toBe(true);
+
+    h.registry.setPolicy({ sessionKey: "pt_5", policy: policy()(cwd) });
+    h.provider.push({ kind: "text", text: "ok" });
+    await h.registry.prompt({ sessionKey: "pt_5", text: "two" });
+    await settledRuns(h, "pt_5", 2);
+    expect(h.provider.requests.at(-1)?.toolNames).toContain("note");
   });
 
   it("aborts a run after maxTurns turns", async () => {

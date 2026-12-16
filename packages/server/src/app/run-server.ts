@@ -355,7 +355,7 @@ export function composeFeatures({
   const terminal = createTerminalFeature({ engine, projects });
   // Pi-engine trees (R4): rows, engine switch, node runtime and outbox. A project switched to pi
   // launches its feature roots there.
-  const piTrees = createPiTreesFeature({ engine, threads });
+  const piTrees = createPiTreesFeature({ engine, threads, taskTools: () => tasks.tools() });
   const plans = createPlansFeature({
     threads,
     projects,
