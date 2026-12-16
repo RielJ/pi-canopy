@@ -156,6 +156,24 @@ describe("the peek overlay", () => {
     ).toEqual(["read", "fffind"]);
   });
 
+  it("reads a member's output afresh once it finishes, even if the last poll found none", async () => {
+    const app = openThread([run([member("A")])], { run: RUN_ID });
+    const user = userEvent.setup();
+    const card = await screen.findByRole("region", { name: "plan_multi run" });
+    await user.click(within(card).getByRole("button", { name: /^Peek Plan A/ }));
+    const peek = await screen.findByRole("dialog", { name: "plan_multi run" });
+    await user.click(within(peek).getByRole("tab", { name: "Output" }));
+    expect(await within(peek).findByText("No output yet.")).toBeVisible();
+
+    // The member finishes and writes its output; the run list notices before the file poll does.
+    app.mock.state.memberFiles[memberFileKey(RUN_ID, "A", "output")] = "## Plan A\n\nDone late.";
+    app.mock.state.backgroundRuns[THREAD] = [
+      run([member("A", { status: "done", hasOutput: true })]),
+    ];
+    expect(await within(peek).findByText("Done late.", {}, { timeout: 5000 })).toBeVisible();
+    expect(within(peek).queryByText("This member wrote no output.")).toBeNull();
+  });
+
   it("streams a member's transcript from its own thread", async () => {
     const memberId = memberThreadId({ owner: THREAD, runId: RUN_ID, key: "A" });
     const app = openThread(

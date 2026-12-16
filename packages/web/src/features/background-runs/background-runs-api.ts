@@ -4,7 +4,7 @@ import {
   type BackgroundMemberFile,
   type BackgroundRunView,
 } from "@pi-canopy/shared/background-runs/background-run";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 export const backgroundRunsKey = (threadId: string) => ["background-runs", threadId] as const;
 
@@ -38,7 +38,11 @@ export function useBackgroundRuns(threadId: string, expected: ReadonlySet<string
   });
 }
 
-/** One member's prompt or final output. Refetches while the member runs, so Output fills in. */
+/**
+ * One member's prompt or final output. Refetches while the member runs, so Output fills in.
+ * `live` is part of the key: the output file lands as the member finishes, often after the last
+ * poll, so the finished member reads it afresh instead of keeping a running poll's empty answer.
+ */
 export function useMemberFile({
   threadId,
   runId,
@@ -53,12 +57,13 @@ export function useMemberFile({
   live: boolean;
 }) {
   return useQuery({
-    queryKey: [...backgroundRunsKey(threadId), runId, memberKey, file] as const,
+    queryKey: [...backgroundRunsKey(threadId), runId, memberKey, file, live] as const,
     queryFn: ({ signal }) =>
       apiRequest("backgroundMemberFile", {
         params: { id: threadId, runId, key: memberKey, file },
         signal,
       }),
+    placeholderData: keepPreviousData,
     refetchInterval: live ? LIVE_REFRESH_MS : false,
   });
 }

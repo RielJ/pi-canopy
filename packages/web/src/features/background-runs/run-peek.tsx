@@ -303,6 +303,7 @@ function MemberOutput({
     return <Notice text={output.isError ? "Couldn't load the output." : "Loading…"} />;
   }
   if (output.data.text === undefined || output.data.text.trim() === "") {
+    if (output.isPlaceholderData) return <Notice text="Loading…" />;
     return <Notice text={live ? "No output yet." : "This member wrote no output."} />;
   }
   return (
