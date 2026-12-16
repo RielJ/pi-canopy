@@ -1,19 +1,20 @@
-// CP3b-2: move schema into the contract
 import {
   AckResponseSchema,
+  type ContractRoute,
+  ProjectParamsSchema,
+  RequestOnlySchema as TaskMutationRequestSchema,
+} from "../route";
+import {
   AddTaskBlockerRequestSchema,
   CloseTaskRequestSchema,
   CreateTaskRequestSchema,
   ListTasksResponseSchema,
   PatchTaskRequestSchema,
-  ProjectParamsSchema,
   TaskBlockerParamsSchema,
-  TaskMutationRequestSchema,
   TaskParamsSchema,
   TaskResponseSchema,
   UndoFileTaskResponseSchema,
-} from "../../api/endpoints";
-import type { ContractRoute } from "../route";
+} from "./task-requests";
 
 /** A project's task list: create, edit, close, block and undo a filed task. */
 export const taskRoutes = {

@@ -1,19 +1,17 @@
-// CP3b-2: move schema into the contract
+import {
+  AckResponseSchema,
+  type ContractRoute,
+  ProjectParamsSchema,
+  RequestOnlySchema,
+  ThreadParamsSchema,
+} from "../route";
+import { CreatedThreadResponseSchema } from "../threads/thread-requests";
 import {
   CleanupFeatureRequestSchema,
-  ConfirmFeatureCompleteRequestSchema,
-  CreatedThreadResponseSchema,
-  AckResponseSchema,
-  MergeFeatureRequestSchema,
-  ProjectParamsSchema,
-  StartProjectImproveRequestSchema,
-  ThreadParamsSchema,
-} from "../../api/endpoints";
-import {
   CleanupFeatureResultSchema,
   MergeFeatureResultSchema,
-} from "../../feature-roots/feature-root";
-import type { ContractRoute } from "../route";
+  StartProjectImproveRequestSchema,
+} from "./grow";
 
 /** Grow / improve and the feature root (P1). Designed and schematized, not built yet. */
 export const growRoutes = {
@@ -29,7 +27,7 @@ export const growRoutes = {
     method: "POST",
     path: "/threads/:id/feature-complete",
     params: ThreadParamsSchema,
-    body: ConfirmFeatureCompleteRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
     deferred: true,
   },
@@ -37,7 +35,7 @@ export const growRoutes = {
     method: "POST",
     path: "/roots/:id/merge-feature",
     params: ThreadParamsSchema,
-    body: MergeFeatureRequestSchema,
+    body: RequestOnlySchema,
     response: MergeFeatureResultSchema,
     deferred: true,
   },

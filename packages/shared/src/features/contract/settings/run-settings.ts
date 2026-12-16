@@ -1,9 +1,6 @@
 import { z } from "zod";
-import {
-  BuildExecutionSchema,
-  ModelRefSchema,
-  NeedsYouModeSchema,
-} from "../../threads/run-settings";
+import { BuildExecutionSchema } from "../threads/thread-fields";
+import { ModelRefSchema, NeedsYouModeSchema } from "../threads/thread-requests";
 
 /**
  * The effective run settings of a thread. Same as the old view, but `thinkingLevel` is a plain

@@ -1,24 +1,24 @@
-// CP3b-2: move schema into the contract
 import {
   AckResponseSchema,
+  type ContractRoute,
+  ProjectParamsSchema,
+  RequestOnlySchema,
+} from "../route";
+import {
   AddProjectRequestSchema,
+  ArchivedRootsResponseSchema,
   BrowseFsQuerySchema,
   BrowseFsResponseSchema,
   GitInitRequestSchema,
   GitInitResponseSchema,
   ListBranchesResponseSchema,
   ListProjectsResponseSchema,
-  ProjectParamsSchema,
   ProjectResponseSchema,
-  RemoveProjectRequestSchema,
   StatusQuerySchema,
-  StopAllProjectRequestSchema,
+  StatusViewSchema,
   StopAllProjectResponseSchema,
   UpdateProjectRequestSchema,
-} from "../../api/endpoints";
-import { ArchivedRootsResponseSchema } from "../../archive/archive-api";
-import { StatusViewSchema } from "../../projects/status-view";
-import type { ContractRoute } from "../route";
+} from "./project-requests";
 
 /** Projects, the folder browser, status, branches and archived trees. */
 export const projectRoutes = {
@@ -44,14 +44,14 @@ export const projectRoutes = {
     method: "DELETE",
     path: "/projects/:id",
     params: ProjectParamsSchema,
-    body: RemoveProjectRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   stopAllProject: {
     method: "POST",
     path: "/projects/:id/stop-all",
     params: ProjectParamsSchema,
-    body: StopAllProjectRequestSchema,
+    body: RequestOnlySchema,
     response: StopAllProjectResponseSchema,
   },
   getStatus: {
@@ -78,7 +78,7 @@ export const projectRoutes = {
     params: ProjectParamsSchema,
     response: ListBranchesResponseSchema,
   },
-  /** The archived Durable trees (S45): read-only, shown from their snapshot. */
+  /** The trees archived read-only, shown from their snapshot. */
   listArchivedRoots: {
     method: "GET",
     path: "/archive/roots",

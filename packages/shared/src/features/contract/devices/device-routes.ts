@@ -1,17 +1,13 @@
-// CP3b-2: move schema into the contract
-import { AckResponseSchema } from "../../api/endpoints";
-import { CreatePairLinkRequestSchema } from "../../auth/pair-link";
-import { RestartRequestSchema, RestartStatusResponseSchema } from "../../installs/install";
-import { UpdateRequestSchema, UpdateStatusSchema } from "../../update/update";
-import type { ContractRoute } from "../route";
+import { AckResponseSchema, type ContractRoute, RequestOnlySchema } from "../route";
 import { PairLinkViewSchema } from "./pairing";
+import { RestartStatusResponseSchema, UpdateStatusSchema } from "./server-update";
 
 /** Pairing a device, and restarting or updating the server. */
 export const deviceRoutes = {
   createPairLink: {
     method: "POST",
     path: "/pair-links",
-    body: CreatePairLinkRequestSchema,
+    body: RequestOnlySchema,
     response: PairLinkViewSchema,
   },
   restartStatus: {
@@ -22,7 +18,7 @@ export const deviceRoutes = {
   restartServer: {
     method: "POST",
     path: "/server/restart",
-    body: RestartRequestSchema,
+    body: RequestOnlySchema,
     response: AckResponseSchema,
   },
   updateStatus: {
@@ -33,7 +29,7 @@ export const deviceRoutes = {
   startUpdate: {
     method: "POST",
     path: "/server/update",
-    body: UpdateRequestSchema,
+    body: RequestOnlySchema,
     response: UpdateStatusSchema,
   },
 } as const satisfies Record<string, ContractRoute>;

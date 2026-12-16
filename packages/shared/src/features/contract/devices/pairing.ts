@@ -1,11 +1,24 @@
 import { z } from "zod";
-import { CreatePairLinkResponseSchema } from "../../auth/pair-link";
 
-/** The pair-device dialog's link. Same fields as before, renamed. */
-export const PairLinkViewSchema = CreatePairLinkResponseSchema;
+/**
+ * The pair-device dialog's link: a fresh single-use pairing link for the signed-in owner, to show
+ * as a QR code. `url` is a credential until used or expired: show it, never log or store it.
+ */
+export const PairLinkViewSchema = z.object({
+  url: z.url(),
+  /** ISO timestamp. */
+  expiresAt: z.iso.datetime(),
+  /**
+   * False when the origin is loopback, so another device cannot open the link until the server's
+   * public URL or bind address is set.
+   */
+  reachable: z.boolean(),
+  /** The origin the server itself listens on: the target for `tailscale serve --bg`. */
+  localOrigin: z.url(),
+});
 export type PairLinkView = z.infer<typeof PairLinkViewSchema>;
 
-/** One signed-in device, as the Devices section lists it (moved from the web for MG-6). */
+/** One signed-in device, as the Devices section lists it. */
 export const DeviceSessionSchema = z.object({
   id: z.string(),
   /** The session token: revoking takes it, not the id. Never shown or logged. */
