@@ -1,9 +1,9 @@
 import type { CreateRootRequest } from "@pi-canopy/shared/contract/tree/tree-requests";
 import {
   type ListBranchesResponse,
-  type ListModelsResponse,
   type SendMessageRequest,
 } from "@pi-canopy/shared/api/endpoints";
+import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { PatchThreadRequest } from "@pi-canopy/shared/contract/threads/thread-requests";
 import type { ChatListItem, NextRow, PlanView, RootSummary } from "@pi-canopy/shared/api/views";
 import {
@@ -176,8 +176,8 @@ export interface MockApiOptions
   completeMs?: number;
   /** Done threads' summaries by thread id: fork rows' Summary and what a pull copies. */
   summaries?: Record<string, string>;
-  /** `GET /api/models`. Default: {@link MOCK_MODELS}. */
-  models?: ListModelsResponse;
+  /** `GET /api/models?harness=pi`, also the model list of every Terminal tab. Default: {@link MOCK_MODELS}. */
+  models?: ModelsView;
   /** `GET /api/projects/:id/branches`, the same for every project. Default: {@link MOCK_BRANCHES}. */
   branches?: ListBranchesResponse;
   /** A queued build starts this many ms after its send. Default: never (call `startQueuedBuild`). */
@@ -194,26 +194,30 @@ export interface MockApiOptions
   pairLink?: PairLinkMockOptions;
 }
 
-/** Two models, the first the default, for the Run settings model picker. */
-export const MOCK_MODELS: ListModelsResponse = {
+/** Three models, the first the default, for the model pickers (a thread's and a Terminal tab's). */
+export const MOCK_MODELS: ModelsView = {
+  harness: "pi",
   models: [
     {
       provider: "anthropic",
       id: "claude-opus-5-5",
       name: "Claude Opus 5.5",
       shortName: "opus-5.5",
-      contextWindow: 200_000,
-      maxTokens: 64_000,
-      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high"],
     },
     {
       provider: "google",
       id: "gemini-3-pro",
       name: "Gemini 3 Pro",
       shortName: "gemini-3-pro",
-      contextWindow: 1_000_000,
-      maxTokens: 64_000,
-      reasoning: true,
+      thinkingLevels: ["off", "low", "high"],
+    },
+    {
+      provider: "openai",
+      id: "gpt-5.6",
+      name: "GPT 5.6",
+      shortName: "gpt-5.6",
+      thinkingLevels: ["off"],
     },
   ],
   defaultModel: { provider: "anthropic", id: "claude-opus-5-5" },
@@ -318,7 +322,7 @@ export interface MockApi {
       patches: (PatchThreadRequest & { threadId: string })[];
       /** Every valid tag accept or dismiss (FR-11a), in order. */
       tagActions: TagAction[];
-      models: ListModelsResponse;
+      models: ModelsView;
       branches: ListBranchesResponse;
       /** Plan-to-review rows for Next, from {@link MockApiOptions.nextPlanRows}. */
       nextPlanRows: NextRow[];
@@ -1037,7 +1041,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
       onChanged: (thread) => pushRootGraph(thread.rootId),
     }),
 
-    mockRoute("listModels", async () => {
+    mockContractRoute("listModels", async () => {
       await wait();
       return state.models;
     }),
@@ -1121,6 +1125,7 @@ export function createMockApi(options: MockApiOptions = {}): MockApi {
     ...archiveHandlers({ state, wait }),
     ...backgroundRunsHandlers({ state, wait }),
     ...terminalHandlers({
+      models: () => state.models.models,
       state,
       views: state.threadViews,
       wait,

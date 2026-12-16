@@ -1,10 +1,8 @@
 import type { ChatSource } from "@/features/chat/chat-source";
-import { apiRequest } from "@/lib/api/client";
-import {
-  terminalThreadId,
-  type TerminalSendMode,
-  type TerminalTabId,
-} from "@pi-canopy/shared/terminal/terminal-api";
+import { contractRequest } from "@/lib/api/client";
+import type { TerminalSendMode } from "@pi-canopy/shared/contract/terminal/terminal-requests";
+import type { TerminalTabId } from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { terminalTabsKey } from "./queries";
@@ -23,9 +21,9 @@ export function terminalChatSource({
   onSent?: () => void;
 }): ChatSource {
   const abort = () =>
-    apiRequest("abortTerminal", { params: { tabId }, body: {} }).then(() => undefined);
+    contractRequest("abortTerminal", { params: { tabId }, body: {} }).then(() => undefined);
   const post = (mode: TerminalSendMode, input: Parameters<ChatSource["send"]>[0]) =>
-    apiRequest("sendTerminal", {
+    contractRequest("sendTerminal", {
       params: { tabId },
       body: { mode, text: input.text, images: [...input.images] },
       requestId: input.requestId,

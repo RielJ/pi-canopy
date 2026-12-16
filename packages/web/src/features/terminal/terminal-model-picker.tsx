@@ -11,22 +11,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { THINKING_LABEL } from "@/features/run-settings/model-chip";
+import { useModels } from "@/features/run-settings/queries";
 import { modelKey, modelShortName } from "@/features/run-settings/run-settings";
 import { errorMessage } from "@/lib/api/errors";
 import { ThinkingLevelSchema } from "@pi-canopy/shared/threads/run-settings";
-import type { TerminalModel, TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
+import type { ModelOption } from "@pi-canopy/shared/contract/settings/models";
+import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { ChevronDownIcon, CpuIcon } from "lucide-react";
 import { Fragment } from "react";
 import { toast } from "sonner";
-import { useSetTerminalModel, useSetTerminalThinking, useTerminalModels } from "./queries";
+import { useSetTerminalModel, useSetTerminalThinking } from "./queries";
 
 /** Touch targets: menu rows grow to 40 px on a coarse pointer. */
 const ITEM_CLASS = "pointer-coarse:min-h-10";
 
 /**
  * The tab's model and thinking level, as a chip in the composer toolbar like a thread's model
- * chip. The list comes from pi (`models.list`) when the menu opens; the thinking levels follow
- * the tab's model. `/model` opens it through `open`.
+ * chip. The list comes from the tab's harness (`listModels`) when the menu opens; the thinking
+ * levels follow the tab's model. `/model` opens it through `open`.
  */
 export function TerminalModelPicker({
   projectId,
@@ -39,11 +41,11 @@ export function TerminalModelPicker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const models = useTerminalModels(tab.id, { enabled: open });
+  const models = useModels({ harness: tab.harness, enabled: open });
   const setModel = useSetTerminalModel(projectId, tab.id);
   const setThinking = useSetTerminalThinking(projectId, tab.id);
   const pending = setModel.isPending || setThinking.isPending;
-  const listed = models.data ?? [];
+  const listed = models.data?.models ?? [];
   const current = tab.model;
   const name = current === undefined ? "Default model" : modelShortName(current, []);
   const currentInfo =
@@ -62,9 +64,8 @@ export function TerminalModelPicker({
     );
   };
   const pickThinking = (value: string) => {
-    const parsed = ThinkingLevelSchema.safeParse(value);
-    if (!parsed.success || parsed.data === tab.thinking) return;
-    setThinking.mutate(parsed.data, {
+    if (value === tab.thinking || !levels.includes(value)) return;
+    setThinking.mutate(value, {
       onError: (error) => toast.error(`Couldn't set thinking: ${errorMessage(error)}`),
     });
   };
@@ -142,7 +143,7 @@ export function TerminalModelPicker({
             <DropdownMenuRadioGroup value={tab.thinking ?? ""} onValueChange={pickThinking}>
               {levels.map((level) => (
                 <DropdownMenuRadioItem key={level} value={level} className={ITEM_CLASS}>
-                  {THINKING_LABEL[level]}
+                  {thinkingLabel(level)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -153,6 +154,12 @@ export function TerminalModelPicker({
   );
 }
 
-function modelLabel(model: TerminalModel): string {
-  return model.name ?? model.id;
+function modelLabel(model: ModelOption): string {
+  return model.name === "" ? model.id : model.name;
+}
+
+/** The harness names its own levels; ones canopy knows get a nicer label. */
+function thinkingLabel(level: string): string {
+  const known = ThinkingLevelSchema.safeParse(level);
+  return known.success ? THINKING_LABEL[known.data] : level;
 }

@@ -1,14 +1,18 @@
 import { apiRequest, contractRequest } from "@/lib/api/client";
+import type { HarnessId } from "@pi-canopy/shared/contract/harness";
 import { errorMessage } from "@/lib/api/errors";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { START_BUILD_TEXT, type RunSettingsBody } from "./run-settings";
 
-/** GET /models: what the model picker offers. Changes only when the server's config does. */
-export function useModels({ enabled }: { enabled: boolean }) {
+/**
+ * GET /models?harness=: what the model picker offers. Changes only when the server's config
+ * does. A thread's picker takes pi's list; a Terminal tab asks for its own harness.
+ */
+export function useModels({ harness = "pi", enabled }: { harness?: HarnessId; enabled: boolean }) {
   return useQuery({
-    queryKey: ["models"],
-    queryFn: ({ signal }) => apiRequest("listModels", { signal }),
+    queryKey: ["models", harness],
+    queryFn: ({ signal }) => contractRequest("listModels", { query: { harness }, signal }),
     enabled,
     staleTime: 5 * 60_000,
   });

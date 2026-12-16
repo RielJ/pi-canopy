@@ -11,7 +11,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useRequestId } from "@/lib/use-request-id";
-import type { ChatListItem, ModelInfo } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
 import {
   ThinkingLevelSchema,
   type ModelRef,
@@ -80,7 +81,7 @@ export function ModelPicker({
   const [open, setOpen] = useState(false);
   // Cached for minutes and shared with Run settings; names the default model when none is set.
   const models = useModels({ enabled: true });
-  const listed: readonly ModelInfo[] = models.data?.models ?? [];
+  const listed: readonly ListedModel[] = models.data?.models ?? [];
 
   const shown = model ?? models.data?.defaultModel ?? null;
   const name = shown === null ? "Default model" : modelShortName(shown, listed);

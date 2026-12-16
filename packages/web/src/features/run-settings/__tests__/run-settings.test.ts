@@ -76,9 +76,7 @@ const LISTED = [
     id: "claude-opus-4-5",
     name: "Claude Opus 4.5",
     shortName: "opus-4-5",
-    contextWindow: 200_000,
-    maxTokens: 32_000,
-    reasoning: true,
+    thinkingLevels: ["off", "low", "high"],
   },
 ];
 

@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { apiRequest } from "@/lib/api/client";
 import { createMockApi, MOCK_MODELS } from "@/mocks/handlers";
-import type { ListModelsResponse } from "@pi-canopy/shared/api/endpoints";
+import type { ModelsView } from "@pi-canopy/shared/contract/settings/models";
 import type { ChatListItem } from "@pi-canopy/shared/api/views";
 import { defaultRunSettingsView } from "@pi-canopy/shared/threads/run-settings";
 import type { ThreadStatus } from "@pi-canopy/shared/threads/thread-status";
@@ -74,7 +74,7 @@ function Harness() {
   return item === undefined ? null : <ModelChip thread={item} />;
 }
 
-async function renderChip(status: ThreadStatus, models?: ListModelsResponse) {
+async function renderChip(status: ThreadStatus, models?: ModelsView) {
   const mock = createMockApi({
     signedIn: true,
     threads: [thread(status)],
@@ -94,7 +94,10 @@ async function renderChip(status: ThreadStatus, models?: ListModelsResponse) {
 
 describe("ModelChip", () => {
   it("says pi is not logged in when the server lists no models, and refetches on Retry", async () => {
-    const { mock, chip } = await renderChip({ kind: "idle" }, { models: [], defaultModel: null });
+    const { mock, chip } = await renderChip(
+      { kind: "idle" },
+      { harness: "pi", models: [], defaultModel: null },
+    );
     await userEvent.click(chip);
     const menu = await screen.findByRole("menu");
     await waitFor(() =>

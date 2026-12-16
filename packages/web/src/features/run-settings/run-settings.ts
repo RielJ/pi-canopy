@@ -1,5 +1,6 @@
 import type { PatchThreadRequest, RunSettingsPatch } from "@pi-canopy/shared/api/endpoints";
-import type { ChatListItem, ModelInfo } from "@pi-canopy/shared/api/views";
+import type { ChatListItem } from "@pi-canopy/shared/api/views";
+import type { ModelOption as ListedModel } from "@pi-canopy/shared/contract/settings/models";
 import type {
   BuildExecution,
   ModelRef,
@@ -102,7 +103,7 @@ export function modelKey(model: ModelRef): string {
  * The short name the header and graph cards show: the listed model's `shortName`, else the
  * server's rule (`shortNameOf` in `server/src/app/models-feature.ts`): `claude-` dropped.
  */
-export function modelShortName(model: ModelRef, listed: readonly ModelInfo[]): string {
+export function modelShortName(model: ModelRef, listed: readonly ListedModel[]): string {
   const info = listed.find((m) => m.provider === model.provider && m.id === model.id);
   if (info !== undefined) return info.shortName;
   return model.id.startsWith("claude-") ? model.id.slice("claude-".length) : model.id;
@@ -122,7 +123,7 @@ export type ModelOption = {
  */
 export function modelOptions(
   current: ModelRef | null,
-  listed: readonly ModelInfo[],
+  listed: readonly ListedModel[],
 ): readonly ModelOption[] {
   const options: ModelOption[] = listed.map((model) => ({
     key: modelKey(model),

@@ -1,5 +1,8 @@
 import type { SlashCommand, SlashCommands } from "@/features/chat/composer/skill-picker";
-import type { TerminalCommand, TerminalControl } from "@pi-canopy/shared/terminal/terminal-api";
+import type {
+  TerminalCommand,
+  TerminalControl,
+} from "@pi-canopy/shared/contract/terminal/terminal-requests";
 import { useCallback, useState } from "react";
 import { useTerminalCommands } from "./queries";
 
@@ -7,7 +10,7 @@ import { useTerminalCommands } from "./queries";
 export type TerminalControls = Partial<Record<TerminalControl, () => void>>;
 
 const TAG: Record<TerminalCommand["source"], string> = {
-  extension: "extension",
+  harness: "extension",
   prompt: "prompt",
   skill: "skill",
   builtin: "built-in",

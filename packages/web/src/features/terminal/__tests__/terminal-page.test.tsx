@@ -196,7 +196,7 @@ describe("Terminal page", () => {
     await user.click(within(again).getByRole("button", { name: "Plan B" }));
     await waitFor(() =>
       expect(app.mock.state.cardAnswers).toEqual([
-        { cardId: 1, answer: { kind: "select", choice: "Plan B" } },
+        { cardId: "1", answer: { kind: "select", choice: "Plan B" } },
       ]),
     );
     // The answered card leaves; the next one is now the only one.
@@ -206,18 +206,18 @@ describe("Terminal page", () => {
 
   describe("History", () => {
     const FREE = {
-      file: "/sessions/free.jsonl",
+      resumeId: "free",
       firstMessage: "Rename the config loader",
       messageCount: 4,
-      modifiedAt: "2026-12-15T00:00:00.000Z",
+      modifiedAt: Date.parse("2026-12-15T00:00:00.000Z"),
     };
     const HELD = {
-      file: "/sessions/held.jsonl",
+      resumeId: "held",
       name: "Port the flaky test",
       firstMessage: "why does it fail?",
       messageCount: 12,
-      modifiedAt: "2026-12-14T00:00:00.000Z",
-      busy: { by: "pi", pid: 4242 },
+      modifiedAt: Date.parse("2026-12-14T00:00:00.000Z"),
+      busy: { by: "harness", pid: 4242 },
     } as const;
 
     function renderHistory() {
@@ -245,7 +245,7 @@ describe("Terminal page", () => {
       const tabs = await screen.findByRole("navigation", { name: "Terminal tabs" });
       const opened = await within(tabs).findByRole("link", { name: "Rename the config loader" });
       expect(opened).toHaveAttribute("aria-current", "page");
-      expect(app.mock.state.terminalTabs.at(-1)?.sessionFile).toBe(FREE.file);
+      expect(app.mock.state.terminalTabs.at(-1)?.resumeId).toBe(FREE.resumeId);
 
       // Picking it again goes to the open tab instead of opening a second one.
       await user.click(within(tabs).getByRole("link", { name: "Fix the flaky test" }));
@@ -273,7 +273,7 @@ describe("Terminal page", () => {
       await screen.findByRole("textbox", { name: "Message text" });
       const fork = app.mock.state.terminalTabs.at(-1);
       expect(fork?.readOnly).toBeUndefined();
-      expect(fork?.sessionFile).not.toBe(HELD.file);
+      expect(fork?.resumeId).not.toBe(HELD.resumeId);
       expect(app.mock.state.terminalTabs).toHaveLength(3);
     });
 

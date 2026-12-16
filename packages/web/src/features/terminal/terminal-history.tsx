@@ -7,13 +7,14 @@ import { errorMessage } from "@/lib/api/errors";
 import type {
   TerminalHistoryEntry,
   TerminalSessionHolder,
-} from "@pi-canopy/shared/terminal/terminal-api";
+} from "@pi-canopy/shared/contract/terminal/terminal-tab";
 import { GitForkIcon } from "lucide-react";
 import { useTerminalHistory } from "./queries";
 
 /** Who else writes a session, in a row's meta line and a read-only tab's notice. */
 export function holderLabel(holder: TerminalSessionHolder): string {
-  return holder.by === "pi" ? `pi in a terminal (pid ${holder.pid})` : "another canopy tab";
+  // pi is the only harness today; a second one needs its name from the tab or entry.
+  return holder.by === "harness" ? `pi in a terminal (pid ${holder.pid})` : "another canopy tab";
 }
 
 /** A History row's title: pi's session name, else its first message. */
@@ -69,18 +70,18 @@ export function TerminalHistory({
         {history.data.map((entry) => {
           const title = titleOf(entry);
           const meta = [
-            formatRelativeTime(Date.parse(entry.modifiedAt), now),
+            formatRelativeTime(entry.modifiedAt, now),
             `${entry.messageCount} ${entry.messageCount === 1 ? "message" : "messages"}`,
           ];
           let state: string | undefined;
           if (entry.openTabId !== undefined) state = "open in a tab";
           else if (entry.busy !== undefined) state = `${holderLabel(entry.busy)}, read-only`;
           return (
-            <li key={entry.file} className="group flex items-center gap-1 rounded-md">
+            <li key={entry.resumeId} className="group flex items-center gap-1 rounded-md">
               <button
                 type="button"
                 disabled={busy}
-                title={entry.file}
+                title={entry.resumeId}
                 onClick={() => onOpen(entry, { fork: false })}
                 className="flex min-h-12 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
               >

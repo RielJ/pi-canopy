@@ -1,12 +1,12 @@
-import { apiRequest } from "@/lib/api/client";
+import { contractRequest } from "@/lib/api/client";
 import type { CardAnswer, CardId } from "@pi-canopy/shared/contract/cards/cards";
-import type { ModelRef, ThinkingLevel } from "@pi-canopy/shared/threads/run-settings";
-import type { TerminalTab } from "@pi-canopy/shared/terminal/terminal-api";
+import type { TerminalTab } from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import type { ModelRef } from "@pi-canopy/shared/contract/threads/thread-requests";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const terminalTabsKey = (projectId: string) => ["terminalTabs", projectId] as const;
 
-/** pi's command and model lists change only when extensions or logins do. */
+/** The harness's command list changes only when its extensions do. */
 const LIST_STALE_MS = 5 * 60_000;
 
 /** The project's open Terminal tabs, oldest first. */
@@ -14,7 +14,7 @@ export function useTerminalTabs(projectId: string) {
   return useQuery({
     queryKey: terminalTabsKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("listTerminalTabs", { params: { id: projectId }, signal }).then(
+      contractRequest("listTerminalTabs", { params: { id: projectId }, signal }).then(
         (response) => response.tabs,
       ),
   });
@@ -22,17 +22,17 @@ export function useTerminalTabs(projectId: string) {
 
 export const terminalHistoryKey = (projectId: string) => ["terminalHistory", projectId] as const;
 
-/** What a new tab starts from: nothing, a History file to resume, or a copy of one (`fork`). */
-export type NewTab = { resumeFile?: string; fork?: boolean };
+/** What a new tab starts from: nothing, a History entry to resume, or a copy of one (`fork`). */
+export type NewTab = { resumeId?: string; fork?: boolean };
 
-/** Opens a tab on a new pi session in the project's checkout, or on a History file. */
+/** Opens a tab on a new session in the project's checkout, or on a History entry. */
 export function useCreateTerminalTab(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ resumeFile, fork = false }: NewTab = {}) =>
-      apiRequest("createTerminalTab", {
+    mutationFn: ({ resumeId, fork = false }: NewTab = {}) =>
+      contractRequest("createTerminalTab", {
         params: { id: projectId },
-        body: { fork, ...(resumeFile === undefined ? {} : { resumeFile }) },
+        body: { fork, ...(resumeId === undefined ? {} : { resumeId }) },
       }),
     onSuccess: (tab) => {
       queryClient.setQueryData<TerminalTab[]>(terminalTabsKey(projectId), (tabs) => [
@@ -45,14 +45,14 @@ export function useCreateTerminalTab(projectId: string) {
 }
 
 /**
- * The sessions in pi's folder for the project's checkout, newest first. Loads on `enabled` and
- * again each time History opens: a `pi` in a terminal writes there without telling canopy.
+ * The project's saved sessions, newest first. Loads on `enabled` and again each time History
+ * opens: a harness run in a terminal writes there without telling canopy.
  */
 export function useTerminalHistory(projectId: string, { enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: terminalHistoryKey(projectId),
     queryFn: ({ signal }) =>
-      apiRequest("terminalHistory", { params: { id: projectId }, signal }).then(
+      contractRequest("terminalHistory", { params: { id: projectId }, signal }).then(
         (response) => response.entries,
       ),
     enabled,
@@ -60,26 +60,13 @@ export function useTerminalHistory(projectId: string, { enabled }: { enabled: bo
   });
 }
 
-/** The `/` list for a tab: pi's commands, then the TUI built-ins. Loads on `enabled`. */
+/** The `/` list for a tab: the harness's commands, then the built-ins. Loads on `enabled`. */
 export function useTerminalCommands(tabId: string, { enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: ["terminalCommands", tabId],
     queryFn: ({ signal }) =>
-      apiRequest("terminalCommands", { params: { tabId }, signal }).then(
+      contractRequest("terminalCommands", { params: { tabId }, signal }).then(
         (response) => response.commands,
-      ),
-    enabled,
-    staleTime: LIST_STALE_MS,
-  });
-}
-
-/** The models a tab can switch to, with their thinking levels. Loads on `enabled`. */
-export function useTerminalModels(tabId: string, { enabled }: { enabled: boolean }) {
-  return useQuery({
-    queryKey: ["terminalModels", tabId],
-    queryFn: ({ signal }) =>
-      apiRequest("terminalModels", { params: { tabId }, signal }).then(
-        (response) => response.models,
       ),
     enabled,
     staleTime: LIST_STALE_MS,
@@ -99,7 +86,7 @@ export function useSetTerminalModel(projectId: string, tabId: string) {
   const storeTab = useStoreTab(projectId);
   return useMutation({
     mutationFn: (model: ModelRef) =>
-      apiRequest("setTerminalModel", { params: { tabId }, body: { model } }),
+      contractRequest("setTerminalModel", { params: { tabId }, body: { model } }),
     onSuccess: storeTab,
   });
 }
@@ -107,8 +94,8 @@ export function useSetTerminalModel(projectId: string, tabId: string) {
 export function useSetTerminalThinking(projectId: string, tabId: string) {
   const storeTab = useStoreTab(projectId);
   return useMutation({
-    mutationFn: (level: ThinkingLevel) =>
-      apiRequest("setTerminalThinking", { params: { tabId }, body: { level } }),
+    mutationFn: (level: string) =>
+      contractRequest("setTerminalThinking", { params: { tabId }, body: { level } }),
     onSuccess: storeTab,
   });
 }
@@ -117,24 +104,28 @@ export function useSetTerminalThinking(projectId: string, tabId: string) {
 export function useCompactTerminal(tabId: string) {
   return useMutation({
     mutationKey: ["compactTerminal", tabId],
-    mutationFn: () => apiRequest("compactTerminal", { params: { tabId }, body: {} }),
+    mutationFn: () => contractRequest("compactTerminal", { params: { tabId }, body: {} }),
   });
 }
 
-/** Answers a card. The tab's view drops it once the server stored the answer. */
+/**
+ * Answers a card. The tab's view drops it once the server stored the answer. The reply is
+ * `{ answer, delivery }`: the web needs neither, the card leaves through `thread.cards`.
+ */
 export function useAnswerCard(cardId: CardId) {
   return useMutation({
     mutationKey: ["answerCard", cardId],
     mutationFn: (answer: CardAnswer) =>
-      apiRequest("answerCard", { params: { cardId }, body: { answer } }),
+      contractRequest("answerCard", { params: { cardId }, body: { answer } }),
   });
 }
 
-/** Closes the session and the tab; its session file stays in History. */
+/** Closes the session and the tab; its session stays in History. */
 export function useCloseTerminalTab(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (tabId: string) => apiRequest("closeTerminalTab", { params: { tabId }, body: {} }),
+    mutationFn: (tabId: string) =>
+      contractRequest("closeTerminalTab", { params: { tabId }, body: {} }),
     onSuccess: (_ack, tabId) => {
       queryClient.setQueryData<TerminalTab[]>(terminalTabsKey(projectId), (tabs) =>
         tabs?.filter((tab) => tab.id !== tabId),

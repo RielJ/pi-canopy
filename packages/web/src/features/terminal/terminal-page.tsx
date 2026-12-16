@@ -14,11 +14,11 @@ import { useThreadSync } from "@/features/sync/sync-provider";
 import { HeaderSlot } from "@/lib/header-slot";
 import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
-import {
-  terminalThreadId,
-  type TerminalSessionHolder,
-  type TerminalTab,
-} from "@pi-canopy/shared/terminal/terminal-api";
+import type {
+  TerminalSessionHolder,
+  TerminalTab,
+} from "@pi-canopy/shared/contract/terminal/terminal-tab";
+import { terminalThreadId } from "@pi-canopy/shared/terminal/terminal-api";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { FolderIcon, GitForkIcon, LockIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
@@ -117,7 +117,7 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
         tab={tab}
         onNew={openNew}
         onHistory={openHistory}
-        onFork={() => openTab({ resumeFile: tab.sessionFile, fork: true })}
+        onFork={() => openTab({ resumeId: tab.resumeId, fork: true })}
         forking={create.isPending}
       />
     );
@@ -147,7 +147,7 @@ export function TerminalPage({ projectId, tabId }: { projectId: string; tabId?: 
             goTo(entry.openTabId);
             return;
           }
-          openTab({ resumeFile: entry.file, fork });
+          openTab({ resumeId: entry.resumeId, fork });
         }}
       />
     </>
