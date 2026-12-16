@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SessionEvent } from "@pi-canopy/host/protocol/messages";
+import { NodePolicy, type SessionEvent } from "@pi-canopy/host/protocol/messages";
 import { readSessionFile } from "@pi-canopy/host/protocol/read-session";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -285,6 +285,26 @@ describe("NodeRuntime", () => {
       timeout: 15_000,
     });
     expect(calls).toEqual([{ text: "hi" }]);
+  });
+
+  it("pushes a node's changed policy to its open session, and skips a closed one", async () => {
+    const policies: string[][] = [];
+    let hidden = ["subagent"];
+    const nodes = runtime({
+      policy: () => {
+        policies.push(hidden);
+        return NodePolicy.parse({ root: cwd, writes: true, hiddenTools: hidden });
+      },
+    });
+    const id = newNode();
+    await nodes.pushPolicy(id);
+    expect(policies).toEqual([]);
+
+    await nodes.ensureOpen(id);
+    hidden = [];
+    await nodes.pushPolicy(id);
+    expect(policies).toEqual([["subagent"], []]);
+    await nodes.close(id);
   });
 
   it("marks a lost host's nodes interrupted and closed; only a mid-run one crashed", async () => {

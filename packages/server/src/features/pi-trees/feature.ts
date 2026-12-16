@@ -293,6 +293,7 @@ export function createPiTreesFeature({
         router: toolRouter.get,
         docs: treeStore,
         now,
+        pushPolicy: (nodeId) => nodes.get().pushPolicy(nodeId),
       });
       const runtime = new NodeRuntime({
         rows: trees,

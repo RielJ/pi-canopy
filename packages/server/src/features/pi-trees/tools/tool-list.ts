@@ -9,7 +9,8 @@
  *   when they run.
  * - Multi-model tools (`plan_multi`, `review_multi`) stay on for every node.
  * - The subagent tools are hidden below a tree's HEAD: a node is a small piece of work and its
- *   children are canopy nodes, not subagents. Slice 42d lets the user approve one for a node.
+ *   children are canopy nodes, not subagents. Such a node gets `request_tool`, and the user can
+ *   turn them on for it (`request-tool.ts`).
  *
  * The node's {@link NodePolicy} carries the hidden list, so a change reaches an open session with
  * `session.setPolicy`.
@@ -21,15 +22,7 @@ import { createNodeMessageTools } from "@/features/journal/node-messages/node-me
 import { createChildTools, LEAD_ROLES } from "../children/propose-children-tool";
 import { createTreeEditTools } from "../children/tree-edit-tools";
 import { EDITING_ROLES } from "../editing/start-editing";
-
-/** The subagents extension's tools (`~/.pi/agent/extensions/subagents`). */
-export const SUBAGENT_TOOLS = [
-  "subagent",
-  "subagent_message",
-  "subagent_close",
-  "subagent_attach",
-  "subagents_list",
-] as const;
+import { createRequestTool, ROOT_ROLES, SUBAGENT_TOOLS } from "./request-tool";
 
 /**
  * Roles that only read: an Improve root and its drivers plan, and Discuss children (sub-heads,
@@ -68,24 +61,29 @@ export interface PiToolList {
      * from. Such a node writes whatever its role, since its folder is nobody else's.
      */
     readonly git?: { readonly baseBranch: string; readonly nodeBranch: string };
+    /** Hidden tools the user turned on for this node (`request_tool`). */
+    readonly granted?: readonly string[];
   }): NodePolicy;
 }
 
 export function createPiToolList({ tasks, startEditing }: PiToolListOptions): PiToolList {
   const messaging = createNodeMessageTools();
   const children = [...createChildTools(), ...createTreeEditTools()];
+  const requestTool = createRequestTool();
   return {
     canopyTools: (role) => [
       ...messaging,
       ...tasks(),
       ...(LEAD_ROLES.has(role) ? children : []),
       ...(startEditing !== undefined && EDITING_ROLES.has(role) ? [startEditing] : []),
+      ...(ROOT_ROLES.has(role) ? [] : [requestTool]),
     ],
-    policy: ({ role, parentId, cwd, git }) =>
+    policy: ({ role, parentId, cwd, git, granted = [] }) =>
       NodePolicy.parse({
         root: cwd,
         writes: nodeWrites(role) || git !== undefined,
-        hiddenTools: parentId === undefined ? [] : [...SUBAGENT_TOOLS],
+        hiddenTools:
+          parentId === undefined ? [] : SUBAGENT_TOOLS.filter((tool) => !granted.includes(tool)),
         ...(git === undefined ? {} : { git }),
       }),
   };

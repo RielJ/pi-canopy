@@ -140,6 +140,19 @@ export class NodeRuntime implements PiNodeSessions {
     if (runState(live.status) === "idle") this.idleClose(live);
   }
 
+  /**
+   * Sends the node's current policy to its open session, so a change (a tool the user turned on)
+   * reaches its next model request. A closed node reads its policy when it opens.
+   */
+  async pushPolicy(nodeId: string): Promise<void> {
+    const live = this.live.get(nodeId);
+    const row = this.options.rows.node(nodeId);
+    if (live === undefined || row === undefined || this.options.policy === undefined) return;
+    const policy = await this.options.policy(row);
+    if (policy === undefined) return;
+    await live.connection.request("session.setPolicy", { sessionKey: nodeId, policy });
+  }
+
   /** Rewrites the node's row status after its cards changed. */
   refresh(nodeId: string): void {
     const live = this.live.get(nodeId);

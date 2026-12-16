@@ -13,6 +13,9 @@
  * - `tool_result` → on a run the server set `watchWrites`, the paths the call changed go to the
  *   `wrote` hook (`write-watch.ts`); its warning is appended to the result. Nothing is blocked.
  * - `turn_end` → the run aborts after `maxTurns` turns.
+ *   It also applies the policy's hidden tools again, so a tool the server allowed mid-run
+ *   (`request_tool`) reaches the run's next model request: pi fixes the next turn's tools
+ *   before `turn_start`.
  * - `session_compact` → the server's coordination text, delivered with the next turn.
  *
  * A hook the server cannot answer (not connected, restarting, an old server without the method)
@@ -163,6 +166,7 @@ function register(pi: ExtensionAPI, options: CanopyNodeOptions): void {
     turns = 0;
   });
   pi.on("turn_end", (_event, ctx) => {
+    applyHidden();
     turns += 1;
     if (turns >= (options.policy()?.maxTurns ?? DEFAULT_MAX_TURNS)) ctx.abort();
   });

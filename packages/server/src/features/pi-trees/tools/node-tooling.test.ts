@@ -10,7 +10,8 @@ import { sqliteTreeStore } from "../tree-store-sqlite";
 import { type NodeRow, TreeRows } from "../tree-rows";
 import { gitKey, PiGitDocs } from "../worktrees/node-git";
 import { piNodeTooling } from "./node-tooling";
-import { createPiToolList, SUBAGENT_TOOLS } from "./tool-list";
+import { REQUEST_TOOL_NAME, SUBAGENT_TOOLS } from "./request-tool";
+import { createPiToolList } from "./tool-list";
 
 let store: Store;
 let rows: TreeRows;
@@ -18,6 +19,8 @@ let trees: ReturnType<typeof sqliteTreeStore>;
 let tooling: ReturnType<typeof piNodeTooling>;
 let head: NodeRow;
 let leaf: NodeRow;
+let approvals: string[];
+let pushed: string[];
 
 beforeEach(async () => {
   store = await openStore({
@@ -29,13 +32,27 @@ beforeEach(async () => {
   rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
   trees = sqliteTreeStore({ store, rows, now: () => 1 });
   const list = createPiToolList({ tasks: () => [] });
+  approvals = [];
+  pushed = [];
   const router = new ToolRouter({
     store: trees,
     engine: memoryNodeEngine(),
     log: sqliteToolCallLog({ store, trees, now: () => 1 }),
     toolsFor: (node) => list.canopyTools(node.role),
+    approve: async ({ request }) => {
+      approvals.push(request.detail ?? "");
+      return { approved: true };
+    },
   });
-  tooling = piNodeTooling({ list, router: () => router, docs: trees, now: () => 1 });
+  tooling = piNodeTooling({
+    list,
+    router: () => router,
+    docs: trees,
+    now: () => 1,
+    pushPolicy: async (nodeId) => {
+      pushed.push(nodeId);
+    },
+  });
   const created = rows.createTree({
     projectId: "p1",
     engine: "pi",
@@ -106,5 +123,26 @@ describe("pi node tooling", () => {
       .tool?.(toolCall(PROPOSE_CHILDREN_TOOL_NAME, "c2", { children: [] }), signal);
     expect(refused?.isError).toBe(true);
     expect(text(refused ?? { content: [] })).toContain("not available to a feature_build node");
+  });
+
+  it("turns the subagent tools on for a node once the user approves its request_tool", async () => {
+    const names = (row: NodeRow) => tooling.tools(row).map((tool) => tool.name);
+    expect(names(head)).not.toContain(REQUEST_TOOL_NAME);
+    expect(names(leaf)).toContain(REQUEST_TOOL_NAME);
+    const tool = tooling.handler(leaf).tool;
+    if (tool === undefined) throw new Error("no tool handler");
+    const signal = new AbortController().signal;
+    const args = { tool: "subagent", reason: "needs a long isolated search" };
+
+    const granted = await tool(toolCall(REQUEST_TOOL_NAME, "r1", args), signal);
+    expect(granted.isError).toBe(false);
+    expect(approvals).toEqual(["subagent: needs a long isolated search"]);
+    expect(pushed).toEqual([leaf.id]);
+    expect((await tooling.policy(leaf))?.hiddenTools).toEqual([]);
+
+    // Asking again changes nothing and asks no one.
+    const again = await tool(toolCall(REQUEST_TOOL_NAME, "r2", args), signal);
+    expect(text(again)).toContain("already available");
+    expect(approvals).toHaveLength(1);
   });
 });

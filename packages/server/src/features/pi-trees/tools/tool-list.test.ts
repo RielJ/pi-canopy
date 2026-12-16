@@ -5,7 +5,8 @@
 import { THREAD_ROLES, type ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 import { describe, expect, it } from "vitest";
 import { createTaskTools } from "@/features/tasks/task-tools";
-import { createPiToolList, SUBAGENT_TOOLS } from "./tool-list";
+import { SUBAGENT_TOOLS } from "./request-tool";
+import { createPiToolList } from "./tool-list";
 
 const tasks = createTaskTools({
   service: () => {
@@ -17,17 +18,19 @@ const list = createPiToolList({ tasks: () => tasks });
 const MESSAGING = ["ask", "message_node", "reply", "report"];
 const TASKS = tasks.map((tool) => tool.name);
 const LEAD = ["list_nodes", "move_node", "propose_children", "remove_node", "update_node"];
+// Below the root: the subagent tools are hidden, and the node can ask for them.
+const CHILD = [...MESSAGING, ...TASKS, "request_tool"];
 
 const OFFERED: Readonly<Record<ThreadRole, readonly string[]>> = {
   improve_head: [...MESSAGING, ...TASKS],
-  driver: [...MESSAGING, ...TASKS],
+  driver: CHILD,
   feature_head: [...MESSAGING, ...TASKS, ...LEAD],
   plain_root: [...MESSAGING, ...TASKS, ...LEAD],
-  sub_head: [...MESSAGING, ...TASKS, ...LEAD],
-  helper: [...MESSAGING, ...TASKS],
-  feature_build: [...MESSAGING, ...TASKS],
-  plain_discuss: [...MESSAGING, ...TASKS],
-  plain_build: [...MESSAGING, ...TASKS],
+  sub_head: [...CHILD, ...LEAD],
+  helper: CHILD,
+  feature_build: CHILD,
+  plain_discuss: CHILD,
+  plain_build: CHILD,
 };
 
 describe("pi tool list", () => {

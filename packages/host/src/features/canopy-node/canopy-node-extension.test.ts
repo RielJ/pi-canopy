@@ -231,6 +231,20 @@ describe("canopy-node", () => {
     expect(h.provider.requests.at(-1)?.toolNames).toContain("note");
   });
 
+  it("offers a tool the policy allows mid-run from the run's next model request", async () => {
+    const h = await host();
+    const cwd = await openNode(h, "pt_6", { policy: policy({ hiddenTools: ["note"] }) });
+    h.provider.fallback = (request) => {
+      if (request.answersSinceUser > 0) return { kind: "text", text: "ok" };
+      // The server grants the tool while the model's first request is out (`request_tool`).
+      h.registry.setPolicy({ sessionKey: "pt_6", policy: policy()(cwd) });
+      return { kind: "tools", calls: [{ name: "ls", arguments: {} }] };
+    };
+    await h.registry.prompt({ sessionKey: "pt_6", text: "one" });
+    await settledRuns(h, "pt_6", 1);
+    expect(h.provider.requests.map((r) => r.toolNames.includes("note"))).toEqual([false, true]);
+  });
+
   it("aborts a run after maxTurns turns", async () => {
     const h = await host();
     await openNode(h, "pt_4", { policy: policy({ maxTurns: 2 }) });
