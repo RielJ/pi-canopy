@@ -6,6 +6,10 @@
  */
 import { dirname } from "node:path";
 import type { PiChild, SessionStatus } from "@pi-canopy/host/protocol/messages";
+import type { BackgroundRunView } from "@pi-canopy/shared/background-runs/background-run";
+import { MemberStatsCache } from "./member-stats";
+import type { RunMember } from "./multi-runs-reader";
+import { runView } from "./run-view";
 import { archiveSettled, listRuns, noteRun, type OwnedRun } from "./run-archive";
 import { markStale } from "./stale-runs";
 
@@ -28,6 +32,7 @@ export class BackgroundRuns {
   /** Per owner, so a note and an archive of the same entry never overlap. */
   private readonly queues = new Map<string, Promise<void>>();
   private readonly now: () => number;
+  private readonly stats = new MemberStatsCache();
 
   constructor(private readonly options: BackgroundRunsOptions) {
     this.now = options.now ?? Date.now;
@@ -74,6 +79,23 @@ export class BackgroundRuns {
     const liveFiles = this.liveSessionFiles(sessionKey);
     const runs = await listRuns(this.options.dataDir, sessionKey);
     return runs.map((entry) => ({ ...entry, run: markStale(entry.run, liveFiles) }));
+  }
+
+  /** `list` as the card shows it. */
+  async views(sessionKey: string): Promise<BackgroundRunView[]> {
+    const runs = await this.list(sessionKey);
+    return Promise.all(runs.map((entry) => runView(entry, this.stats)));
+  }
+
+  /** One member of one run, or undefined when either is unknown. */
+  async member(
+    sessionKey: string,
+    runId: string,
+    key: string,
+  ): Promise<{ entry: OwnedRun; member: RunMember } | undefined> {
+    const entry = (await this.list(sessionKey)).find((r) => r.runId === runId);
+    const member = entry?.run.members.find((m) => m.key === key);
+    return entry === undefined || member === undefined ? undefined : { entry, member };
   }
 
   private liveSessionFiles(sessionKey: string): Set<string> {

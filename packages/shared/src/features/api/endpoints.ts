@@ -5,6 +5,11 @@ import { NewTreeEngineSchema } from "../engine/tree-engine";
 import { CloseOutcomeSchema, MAX_CLOSE_REASON_LENGTH } from "../threads/thread-doc";
 import { ImageAttachmentSchema, MAX_IMAGES_PER_MESSAGE } from "./image-attachment";
 import { RequestIdSchema } from "./request-id";
+import {
+  BackgroundMemberFileResponseSchema,
+  BackgroundMemberParamsSchema,
+  ListBackgroundRunsResponseSchema,
+} from "../background-runs/background-run";
 import { MESSAGE_TEXT_MAX } from "../journal/messaging";
 import {
   BuildExecutionSchema,
@@ -1979,6 +1984,25 @@ export const apiRoutes = {
     path: "/previews/:previewId/log",
     params: PreviewParamsSchema,
     response: PreviewLogResponseSchema,
+  },
+  /**
+   * Background runs (`plan_multi`, reviews, headless subagents) a pi node or a Terminal tab
+   * (`terminal:<tabId>`) started, oldest first. Empty for any other thread.
+   */
+  listBackgroundRuns: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/background-runs",
+    params: ThreadParamsSchema,
+    response: ListBackgroundRunsResponseSchema,
+  },
+  /** One member's prompt or final output, as markdown. */
+  backgroundMemberFile: {
+    milestone: "later",
+    method: "GET",
+    path: "/threads/:id/background-runs/:runId/members/:key/:file",
+    params: BackgroundMemberParamsSchema,
+    response: BackgroundMemberFileResponseSchema,
   },
   /** The project's open Terminal tabs, oldest first. */
   listTerminalTabs: {

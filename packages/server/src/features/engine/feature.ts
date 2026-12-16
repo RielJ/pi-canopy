@@ -12,6 +12,7 @@ import { registerCardRoutes } from "@/features/engine/cards/cards-routes";
 import { type HostManagerOptions, HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
 import { BackgroundRuns } from "@/features/engine/background/background-runs";
+import { registerBackgroundRoutes } from "@/features/engine/background/background-routes";
 import { DenyListStore } from "@/features/engine/status/deny-list";
 import { registerEngineStatusRoutes } from "@/features/engine/status/engine-status-routes";
 import { openStore, type Store } from "@/features/store/open-store";
@@ -84,6 +85,7 @@ export function createEngineFeature(options: EngineFeatureOptions = {}): EngineF
       cards.set(new Cards({ store: store.get(), log }));
       usage.set(sqliteUsageLedger({ store: store.get() }));
       registerCardRoutes({ api, cards: cards.get });
+      registerBackgroundRoutes({ api, background: background.get });
       denyLists.set(new DenyListStore({ store: store.get() }));
       registerEngineStatusRoutes({ api, hosts, denyLists: denyLists.get });
       manager.set(

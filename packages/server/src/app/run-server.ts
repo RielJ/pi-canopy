@@ -480,6 +480,7 @@ export function composeFeatures({
       tasks,
       terminal,
       piTrees,
+      background: engine,
       shortName: shortNameOf,
     }),
     createFilesFeature({ threads }),

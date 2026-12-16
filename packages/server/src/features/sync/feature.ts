@@ -60,6 +60,12 @@ import { isPiThreadId } from "@/features/pi-trees/ids";
 import type { PiTreesFeature } from "@/features/pi-trees/feature";
 import { openPiNodeRelay } from "@/features/pi-trees/views/pi-thread-view";
 import { tabIdOfThread, type TerminalTabId } from "@pi-canopy/shared/terminal/terminal-api";
+import {
+  type BackgroundMemberRef,
+  memberOfThread,
+} from "@pi-canopy/shared/background-runs/background-run";
+import type { EngineFeature } from "@/features/engine/feature";
+import { openMemberRelay } from "@/features/engine/background/member-relay";
 import type { ProjectsFeature } from "@/features/projects/feature";
 import type { TaskStore } from "@/features/tasks/task-store";
 import type { NextRow } from "@pi-canopy/shared/api/views";
@@ -87,6 +93,8 @@ export type SyncFeatureOptions = {
   readonly terminal?: Pick<TerminalFeature, "tabs">;
   /** When set, pi trees join the graph and a `thread` topic with a `pt_` id streams that node. */
   readonly piTrees?: Pick<PiTreesFeature, "views" | "graph" | "projectOf" | "subscribe">;
+  /** When set, a `thread` topic with a `bgrun:` id streams that background run member. */
+  readonly background?: Pick<EngineFeature, "background">;
   readonly maxPayloadBytes?: number;
   readonly maxBufferedBytes?: number;
   readonly heartbeatMs?: number;
@@ -273,6 +281,7 @@ export function createSyncFeature(options: SyncFeatureOptions): SyncFeature {
         plans,
         terminal: options.terminal,
         piTrees: options.piTrees,
+        background: options.background,
         harness,
         auth,
         log,
@@ -360,6 +369,7 @@ function createHub({
   plans,
   terminal,
   piTrees,
+  background,
   harness,
   auth,
   log,
@@ -374,6 +384,7 @@ function createHub({
   plans: PlanStore;
   terminal: SyncFeatureOptions["terminal"];
   piTrees: SyncFeatureOptions["piTrees"];
+  background: SyncFeatureOptions["background"];
   harness: Harness;
   auth: CanopyAuth;
   log: Logger;
@@ -497,6 +508,16 @@ function createHub({
           : (sink) => openPiNodeRelay({ views, nodeId: topic.id, sink }),
       missing: `no pi node ${topic.id}`,
       gone: `pi node ${topic.id} closed`,
+    });
+  }
+
+  function subscribeMember(client: Client, topic: ThreadTopic, ref: BackgroundMemberRef) {
+    const runs = background?.background();
+    return subscribeRelay(client, topic, {
+      open:
+        runs === undefined ? undefined : (sink) => openMemberRelay({ background: runs, ref, sink }),
+      missing: `no background run member ${ref.runId}/${ref.key}`,
+      gone: `background run ${ref.runId} gone`,
     });
   }
 
@@ -764,7 +785,10 @@ function createHub({
     }
     try {
       const tabId = subscription.topic === "thread" ? tabIdOfThread(subscription.id) : undefined;
-      if (subscription.topic === "thread" && tabId !== undefined) {
+      const member = subscription.topic === "thread" ? memberOfThread(subscription.id) : undefined;
+      if (subscription.topic === "thread" && member !== undefined) {
+        await subscribeMember(client, subscription, member);
+      } else if (subscription.topic === "thread" && tabId !== undefined) {
         await subscribeTerminal(client, subscription, tabId);
       } else if (subscription.topic === "thread" && isPiThreadId(subscription.id)) {
         await subscribePiNode(client, subscription);
