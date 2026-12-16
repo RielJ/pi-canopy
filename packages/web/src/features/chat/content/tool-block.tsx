@@ -30,9 +30,9 @@ import { diffStat, isKnownTool, toolVerb, type DiffStat } from "./tool-summary";
 import { useToolOutput } from "../thread-context";
 import { formatCount, toolResultImages, toolResultText } from "../transcript/transcript-model";
 
-/** The contract carries no unified patch for an edit (Q3); the diff view shows once it does. */
-function editPatch(_call: ToolCallView): string | undefined {
-  return undefined;
+/** The unified diff of an edit or write, from the contract's `patch`; the diff view needs it. */
+function editPatch(call: ToolCallView): string | undefined {
+  return call.kind === "edit" || call.kind === "write" ? call.patch : undefined;
 }
 
 /**
@@ -128,20 +128,17 @@ function DiffStatLabel({ stat }: { stat: DiffStat }) {
   );
 }
 
-/** Tools whose call is a shell command: the block reads `$ <command>`. */
-const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "run"]);
-
 /** Quotes an argv word that a shell would split or expand. */
 function shellWord(word: string): string {
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
 /**
- * The command line a shell tool ran: `bash`'s `command` string, or `run`'s `argv` joined the way a
- * shell would read it. Undefined for any other tool or shape.
+ * The command line a shell call ran (`kind: "shell"`): a `command` string, or an `argv` joined the
+ * way a shell would read it. Undefined for any other kind or shape.
  */
 export function shellCommand(call: ToolCallView): string | undefined {
-  if (!SHELL_TOOLS.has(call.name)) return undefined;
+  if (call.kind !== "shell") return undefined;
   const { command, argv } = call.args;
   if (typeof command === "string") return command;
   if (Array.isArray(argv) && argv.every((word) => typeof word === "string")) {
@@ -158,24 +155,21 @@ export function summarizeArguments(args: Readonly<Record<string, unknown>>): str
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-/** Tools whose `path` argument names one file (spec W10.7): the path opens the file viewer. */
-const FILE_TOOLS: ReadonlySet<string> = new Set(["read", "edit", "write"]);
-
 function positiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
 /**
- * The file a read, edit or write call names, with the lines a read's 1-based `offset` and `limit`
- * cover. Undefined for any other tool or shape.
+ * The file a read, edit or write call names (spec W10.7), with the lines a read's 1-based `offset`
+ * and `limit` cover. The path is the call's first repo-relative `paths` entry. Undefined for any
+ * other kind or a call with no path.
  */
 function toolFileRef(call: ToolCallView): FileRef | undefined {
-  if (!FILE_TOOLS.has(call.name)) return undefined;
-  const { path, file_path: filePath } = call.args;
-  const target = typeof path === "string" ? path : filePath;
-  if (typeof target !== "string" || target.trim() === "") return undefined;
+  if (call.kind !== "read" && call.kind !== "edit" && call.kind !== "write") return undefined;
+  const target = call.paths[0];
+  if (target === undefined || target.trim() === "") return undefined;
   const start = positiveInteger(call.args["offset"]);
-  if (call.name !== "read" || start === undefined) return { path: target };
+  if (call.kind !== "read" || start === undefined) return { path: target };
   const limit = positiveInteger(call.args["limit"]);
   return { path: target, lines: { start, end: limit === undefined ? start : start + limit - 1 } };
 }
@@ -327,7 +321,7 @@ function ToolDetails({
   return (
     <>
       {command === undefined || finished ? null : <ShellCopyBar command={command} />}
-      {command === undefined && !isKnownTool(call.name) ? (
+      {command === undefined && !isKnownTool(call) ? (
         <CopyablePre label="Arguments" copyLabel="Copy arguments" text={args}>
           {args}
         </CopyablePre>
@@ -489,7 +483,7 @@ const LINE_CLASS =
  * The step's gutter icon: a spinner while the call is written or runs; for a shell command a check on exit 0
  * and a cross otherwise; an alert on a tool error; else the tool's icon.
  */
-function GutterIcon({ state, name }: { state: ToolState; name: string }) {
+function GutterIcon({ state, call }: { state: ToolState; call: ToolCallView }) {
   if (state.kind === "running" || state.kind === "writing") return <Spinner />;
   if (state.kind === "exited") {
     return state.exitCode === 0 ? (
@@ -499,7 +493,7 @@ function GutterIcon({ state, name }: { state: ToolState; name: string }) {
     );
   }
   if (state.kind === "error") return <CircleAlertIcon className="text-destructive" />;
-  const { icon: Icon } = toolVerb(name);
+  const { icon: Icon } = toolVerb(call);
   return <Icon />;
 }
 
@@ -530,7 +524,7 @@ export function ToolBlock({
   const viewer = useFileViewer();
   const fileRef = toolFileRef(call);
   const stat = diffStat(call);
-  const { verb } = toolVerb(call.name);
+  const { verb } = toolVerb(call);
   // A closed, finished edit previews its first change; opened, the full diff replaces it.
   const patch = state.kind === "done" ? editPatch(call) : undefined;
   const preview = open || patch === undefined ? undefined : patchPreview(patch);
@@ -547,7 +541,7 @@ export function ToolBlock({
       data-exit-code={state.kind === "exited" ? state.exitCode : undefined}
     >
       <StepIcon>
-        <GutterIcon state={state} name={call.name} />
+        <GutterIcon state={state} call={call} />
       </StepIcon>
       <div className="min-w-0">
         {fileRef === undefined || viewer === null ? (

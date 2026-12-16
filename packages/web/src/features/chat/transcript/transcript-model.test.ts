@@ -56,6 +56,8 @@ function call(name: string, extra: Partial<ToolCallView> = {}): ToolCallView {
     type: "toolCall",
     id: `call-${name}`,
     name,
+    kind: "other",
+    paths: [],
     argsSummary: "",
     args: {},
     status: "done",

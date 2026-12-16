@@ -2,7 +2,6 @@ import {
   FileTextIcon,
   FilePenLineIcon,
   FilePlusIcon,
-  FolderOpenIcon,
   SearchIcon,
   SquareTerminalIcon,
   WrenchIcon,
@@ -13,25 +12,25 @@ import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcr
 /** How a tool call reads as a line: past-tense verb and icon. Unknown tools fall back to their name. */
 export type ToolVerb = { readonly verb: string; readonly icon: LucideIcon };
 
-const VERBS: Readonly<Record<string, ToolVerb>> = {
+/** The verb of each tool kind the adapter sets; `ask` and `other` have none and show the name. */
+const VERBS: Readonly<Partial<Record<ToolCallView["kind"], ToolVerb>>> = {
   read: { verb: "Read", icon: FileTextIcon },
   edit: { verb: "Edited", icon: FilePenLineIcon },
   write: { verb: "Wrote", icon: FilePlusIcon },
-  grep: { verb: "Searched", icon: SearchIcon },
-  find: { verb: "Searched", icon: SearchIcon },
-  glob: { verb: "Searched", icon: SearchIcon },
-  ls: { verb: "Listed", icon: FolderOpenIcon },
-  bash: { verb: "Ran", icon: SquareTerminalIcon },
-  run: { verb: "Ran", icon: SquareTerminalIcon },
+  search: { verb: "Searched", icon: SearchIcon },
+  shell: { verb: "Ran", icon: SquareTerminalIcon },
 };
 
-export function toolVerb(name: string): ToolVerb {
-  return VERBS[name] ?? { verb: name, icon: WrenchIcon };
+type KindedCall = Pick<ToolCallView, "kind" | "name">;
+
+/** The call's verb and icon by its `kind`, never its harness tool name. */
+export function toolVerb(call: KindedCall): ToolVerb {
+  return VERBS[call.kind] ?? { verb: call.name, icon: WrenchIcon };
 }
 
-/** A tool whose line says everything its arguments do, so the expanded block skips them. */
-export function isKnownTool(name: string): boolean {
-  return name in VERBS;
+/** A call whose line says everything its arguments do, so the expanded block skips them. */
+export function isKnownTool(call: KindedCall): boolean {
+  return call.kind in VERBS;
 }
 
 /** Lines added and removed by a file change. */

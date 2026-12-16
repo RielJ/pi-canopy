@@ -7,12 +7,11 @@ import type { TranscriptRow } from "./transcript-model";
 export type RunAnchor = { readonly row: number; readonly toolCallId: string };
 
 /**
- * The background run a tool call started, or undefined for any other call. The contract's
- * `ToolCallView` does not carry the run id that pi kept in the result's `details`, so no call
- * anchors a run card until the contract names it (contract gap, see the CP3a-1 report).
+ * The background run a tool call started (the call's `backgroundRunId`), or undefined for any
+ * other call.
  */
-export function startedRun(_call: ToolCallView): string | undefined {
-  return undefined;
+export function startedRun(call: ToolCallView): string | undefined {
+  return call.backgroundRunId;
 }
 
 /** Each run a call in `rows` started, by run id; the first call wins. */

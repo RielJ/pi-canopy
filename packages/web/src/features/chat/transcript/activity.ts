@@ -1,7 +1,8 @@
 /**
  * FR-30a activity grouping: a render-time pass over the transcript's rows. Two or more calls in a
  * row that only look around (reads, searches, listings, and shell commands that only read, such as
- * `sed -n` or `git log`), with no assistant text between them, become one "Explored …" `activity`
+ * `sed -n` or `git log`; by the call's `kind`, never its harness tool name), with no assistant
+ * text between them, become one "Explored …" `activity`
  * item that holds the original rows. Edits, writes, other commands and other tools stay one line
  * each: they are the work the reader wants to see. Rows keep their
  * keys, so outline and plan anchors, fork card placement and `reconcileRows` work on rows as
@@ -30,9 +31,6 @@ export type AssistantRowItem = Extract<TranscriptRow, { kind: "assistant" }>;
 
 /** Exploring calls in a row that collapse into one activity item. */
 export const MIN_ACTIVITY_CALLS = 2;
-
-/** Tools that only look around: they fold into an "Explored …" line. */
-const EXPLORE_TOOLS: ReadonlySet<string> = new Set(["read", "grep", "find", "glob", "ls"]);
 
 export type ListItem =
   | {
@@ -120,7 +118,7 @@ function isShellRead(call: ToolCallView): boolean {
  */
 function isExploreCall(call: ToolCallView): boolean {
   if (call.status === "error") return false;
-  return EXPLORE_TOOLS.has(call.name) || isShellRead(call);
+  return call.kind === "read" || call.kind === "search" || isShellRead(call);
 }
 
 /** A tool-only reply whose every call only looks around: it can join an "Explored …" group. */
@@ -292,25 +290,22 @@ function plural(count: number, one: string, many: string): string {
 
 /**
  * What an exploring run looked at: "Explored 3 files, 2 searches, 4 commands". Files count
- * distinct paths, so reading one file in three slices is one file.
+ * distinct paths, so reading one file in three slices is one file. Listings count as searches.
  */
 export function activityCounts(calls: readonly ToolCallView[]): string {
   const files = new Set<string>();
   let searches = 0;
-  let listings = 0;
   let commands = 0;
   let other = 0;
   for (const call of calls) {
-    if (call.name === "read") files.add(callTarget(call));
-    else if (call.name === "ls") listings += 1;
-    else if (EXPLORE_TOOLS.has(call.name)) searches += 1;
+    if (call.kind === "read") files.add(call.paths[0] ?? callTarget(call));
+    else if (call.kind === "search") searches += 1;
     else if (shellCommand(call) !== undefined) commands += 1;
     else other += 1;
   }
   const parts = [
     files.size > 0 ? plural(files.size, "file", "files") : "",
     searches > 0 ? plural(searches, "search", "searches") : "",
-    listings > 0 ? plural(listings, "folder", "folders") : "",
     commands > 0 ? plural(commands, "command", "commands") : "",
     other > 0 ? plural(other, "other call", "other calls") : "",
   ].filter((part) => part !== "");
@@ -333,7 +328,7 @@ const CHIP_CHARS = 40;
 /** A call as a chip: a read's file name, a command line, a search pattern. */
 function chipOf(call: ToolCallView): string {
   const target = callTarget(call);
-  const short = call.name === "read" ? (target.split("/").at(-1) ?? target) : target;
+  const short = call.kind === "read" ? (target.split("/").at(-1) ?? target) : target;
   return short.length > CHIP_CHARS ? `${short.slice(0, CHIP_CHARS - 1)}…` : short;
 }
 

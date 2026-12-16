@@ -1,30 +1,27 @@
-// @ts-nocheck CP3a-2: retype to contract rows
-/* oxlint-disable vitest/no-disabled-tests -- CP3a-2: retype to contract rows */
+import type { ToolCallView } from "@pi-canopy/shared/contract/transcript/transcript-parts";
 import { describe, expect, it } from "vitest";
 import { startedRun } from "./run-anchors";
-import type { ToolResultMessage } from "./transcript-model";
 
-function result(details: ToolResultMessage["details"]): ToolResultMessage {
+function call(extra: Partial<ToolCallView> = {}): ToolCallView {
   return {
-    role: "toolResult",
-    toolCallId: "c1",
-    toolName: "plan_multi",
-    content: [{ type: "text", text: "Started." }],
-    isError: false,
-    details,
-    timestamp: 0,
+    type: "toolCall",
+    id: "c1",
+    name: "plan_multi",
+    kind: "other",
+    paths: [],
+    argsSummary: "",
+    args: {},
+    status: "done",
+    ...extra,
   };
 }
 
 describe("startedRun", () => {
-  // CP3a-2: retype to contract rows
-  it.skip("reads the run id superpowers stores on the result", () => {
-    expect(startedRun(result({ run: "plan-1" }))).toBe("plan-1");
+  it("reads the background run id the call carries", () => {
+    expect(startedRun(call({ backgroundRunId: "plan-1" }))).toBe("plan-1");
   });
 
-  it("ignores a follow-up to one member, other details, and no result", () => {
-    expect(startedRun(result({ run: "plan-1", key: "A" }))).toBeUndefined();
-    expect(startedRun(result({ exitCode: 0 }))).toBeUndefined();
-    expect(startedRun(undefined)).toBeUndefined();
+  it("is undefined for a call that started no run", () => {
+    expect(startedRun(call())).toBeUndefined();
   });
 });

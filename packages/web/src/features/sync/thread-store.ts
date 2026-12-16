@@ -60,7 +60,7 @@ export type ThreadSync = {
   applyRows(message: ThreadRowsMessage): void;
   /** Take a `thread.stream`: append text to one part of one row. */
   applyStream(message: ThreadStreamMessage): void;
-  /** Take a `thread.toolOutput`: append to a running tool's tail. */
+  /** Take a `thread.toolOutput`: append to a running tool's tail, or replace it. */
   applyToolOutput(message: ThreadToolOutputMessage): void;
   /** Take a `thread.composer`. */
   applyComposer(message: ThreadComposerMessage): void;
@@ -111,24 +111,28 @@ export function mergeRows(
   return byKey.size === 0 ? NO_ROWS : [...byKey.values()].sort(bySeq);
 }
 
-/** `parts` with `append` added to `field` of part `index`; undefined when the part has no such field. */
+/**
+ * `parts` with `append` added to the text of part `index`: a text part's `markdown`, a thinking
+ * part's `text`. Undefined when the part is missing (the store drops the delta) or has no text.
+ */
 export function appendToPart(
   parts: readonly AssistantPart[],
-  { part: index, field, append }: Pick<ThreadStreamMessage, "part" | "field" | "append">,
+  { part: index, append }: Pick<ThreadStreamMessage, "part" | "append">,
 ): readonly AssistantPart[] | undefined {
   const part = parts[index];
   if (part === undefined) return undefined;
-  let next: AssistantPart;
-  if (field === "text" && part.type === "text") {
-    next = { ...part, markdown: part.markdown + append };
-  } else if ((field === "text" || field === "thinking") && part.type === "thinking") {
-    next = { ...part, text: part.text + append };
-  } else if (field === "argsSummary" && part.type === "toolCall") {
-    next = { ...part, argsSummary: part.argsSummary + append };
-  } else {
-    return undefined;
+  switch (part.type) {
+    case "text":
+      return parts.with(index, { ...part, markdown: part.markdown + append });
+    case "thinking":
+      return parts.with(index, { ...part, text: part.text + append });
+    case "toolCall":
+      return undefined;
+    default: {
+      const _exhaustive: never = part;
+      return _exhaustive;
+    }
   }
-  return parts.with(index, next);
 }
 
 /** Call ids of tools that are no longer running in `rows`, whose output tails can go. */
@@ -224,9 +228,9 @@ export function createThreadSync(id: string): ThreadSync {
       if (parts === undefined) return;
       store.setState({ streamed: new Map(state.streamed).set(message.key, parts) });
     },
-    applyToolOutput({ callId, append, droppedLines }) {
+    applyToolOutput({ callId, append, replace, droppedLines }) {
       const { toolOutput } = store.getState();
-      const text = (toolOutput.get(callId)?.text ?? "") + append;
+      const text = (replace ? "" : (toolOutput.get(callId)?.text ?? "")) + append;
       store.setState({
         toolOutput: new Map(toolOutput).set(callId, { callId, text, droppedLines }),
       });

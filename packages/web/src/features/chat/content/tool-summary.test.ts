@@ -56,8 +56,9 @@ describe("diffStat", () => {
 
 describe("toolVerb", () => {
   it("names known tools by what they did and falls back to the tool's name", () => {
-    expect(toolVerb("edit").verb).toBe("Edited");
-    expect(toolVerb("run").verb).toBe("Ran");
-    expect(toolVerb("web_fetch").verb).toBe("web_fetch");
+    expect(toolVerb({ kind: "edit", name: "edit" }).verb).toBe("Edited");
+    expect(toolVerb({ kind: "shell", name: "run" }).verb).toBe("Ran");
+    expect(toolVerb({ kind: "search", name: "ripgrep" }).verb).toBe("Searched");
+    expect(toolVerb({ kind: "other", name: "web_fetch" }).verb).toBe("web_fetch");
   });
 });

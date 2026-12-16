@@ -46,6 +46,8 @@ function live(seq: number): LiveRow {
         type: "toolCall",
         id: "c1",
         name: "bash",
+        kind: "shell",
+        paths: [],
         argsSummary: "",
         args: {},
         status: "running",
@@ -86,7 +88,6 @@ describe("thread store", () => {
       id: "t1",
       key: "live",
       part: 0,
-      field: "text",
       append: "lo",
     });
     sync.applyStream({
@@ -94,7 +95,6 @@ describe("thread store", () => {
       id: "t1",
       key: "live",
       part: 0,
-      field: "text",
       append: "!",
     });
     const state = sync.store.getState();
@@ -106,6 +106,29 @@ describe("thread store", () => {
     expect(sync.store.getState().streamed.has("live")).toBe(false);
   });
 
+  it("streams a thinking part into its text and drops a delta for a missing or non-text part", () => {
+    const row: LiveRow = {
+      ...live(2),
+      parts: [{ type: "thinking", text: "hm", redacted: false }, ...live(2).parts],
+    };
+    const sync = snapshot([row]);
+    const delta = { type: "thread.stream", id: "t1", key: "live", append: "m" } as const;
+    sync.applyStream({ ...delta, part: 0 });
+    sync.applyStream({ ...delta, part: 2 });
+    sync.applyStream({ ...delta, part: 9 });
+    const streamed = sync.store.getState().streamed.get("live");
+    expect(streamed?.[0]).toEqual({ type: "thinking", text: "hmm", redacted: false });
+    expect(streamed?.[2]).toBe(row.parts[2]);
+  });
+
+  it("replaces a tool's output tail when replace is true", () => {
+    const sync = snapshot([live(1)]);
+    const base = { type: "thread.toolOutput", id: "t1", callId: "c1", droppedLines: 0 } as const;
+    sync.applyToolOutput({ ...base, append: "a\n", replace: false });
+    sync.applyToolOutput({ ...base, append: "x\ny\n", replace: true });
+    expect(sync.store.getState().toolOutput.get("c1")?.text).toBe("x\ny\n");
+  });
+
   it("keeps a running tool's output tail until the call finishes", () => {
     const sync = snapshot([live(1)]);
     sync.applyToolOutput({
@@ -113,6 +136,7 @@ describe("thread store", () => {
       id: "t1",
       callId: "c1",
       append: "a\n",
+      replace: false,
       droppedLines: 0,
     });
     sync.applyToolOutput({
@@ -120,6 +144,7 @@ describe("thread store", () => {
       id: "t1",
       callId: "c1",
       append: "b\n",
+      replace: false,
       droppedLines: 3,
     });
     expect(sync.store.getState().toolOutput.get("c1")).toEqual({
@@ -138,6 +163,8 @@ describe("thread store", () => {
           type: "toolCall",
           id: "c1",
           name: "bash",
+          kind: "shell",
+          paths: [],
           argsSummary: "",
           args: {},
           status: "done",
