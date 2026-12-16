@@ -17,6 +17,7 @@ import { late } from "@/lib/late";
 import { createDocsRepo, type DocsRepo } from "@/features/store/docs-repo";
 import { NodeCards } from "./cards/node-cards";
 import { PiChildDocs } from "./children/children";
+import { droppedAwareEngine } from "./children/dropped-engine";
 import { EngineSwitch } from "./engine-switch";
 import { isPiThreadId } from "./ids";
 import { launchPiTree, type PiTreeLaunch } from "./nodes/launch";
@@ -156,8 +157,15 @@ export function createPiTreesFeature({
       engine.cards().onChange((card) => {
         if (card.owner.type === "node") builtViews.cardsChanged(card.owner.nodeId);
       });
-      const nodeEngine = createPiNodeEngine(runtime);
       const treeStore = sqliteTreeStore({ store, rows: trees, now });
+      // A node remove_node dropped takes no more messages, and its cards go when it stops.
+      const nodeEngine = droppedAwareEngine({
+        engine: createPiNodeEngine(runtime),
+        reader: treeStore,
+        withdrawCards: (nodeId) => engine.cards().withdraw(nodeId),
+        onSkip: (nodeId, requestId) =>
+          log.info({ nodeId, requestId }, "skipped a message for a dropped pi node"),
+      });
       nodeCards.set(
         new NodeCards({
           cards: engine.cards(),

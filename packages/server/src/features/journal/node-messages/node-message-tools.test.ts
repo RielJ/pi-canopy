@@ -7,6 +7,7 @@ import {
 } from "@/features/engine/ports/testing/memory-ports";
 import type { NodeRecord } from "@/features/engine/ports/tree-store";
 import type { CanopyToolResult } from "@/features/engine/tools/canopy-tool";
+import { childKey, PiChildDocs } from "@/features/pi-trees/children/children";
 import { AskDocs, JournalDocs, treeDoc } from "./node-message-docs";
 import { createNodeMessageTools } from "./node-message-tools";
 
@@ -180,6 +181,23 @@ describe("ask and reply", () => {
   it("asks the parent", async () => {
     await call("ask", { to: "parent", kind: "brief", question: "Mock the mailer?" }, "pt_api");
     expect(store.outbox[0]?.nodeId).toBe("pt_head");
+  });
+
+  it("refuses to ask a node remove_node dropped", async () => {
+    await store.transact((tx) =>
+      tx.put(PiChildDocs, childKey("pt_head", "pt_ui"), {
+        parentId: "pt_head",
+        title: "UI",
+        brief: "x",
+        dependsOn: [],
+        state: "dropped",
+        order: 1,
+      }),
+    );
+    const result = await call("ask", { to: "UI", kind: "brief", question: "q?" }, "pt_api");
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("UI (pt_ui) was removed from the tree and takes no questions.");
+    expect(store.outbox).toEqual([]);
   });
 
   it("sends questions for the user to ask_user", async () => {

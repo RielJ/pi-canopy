@@ -45,6 +45,7 @@ import {
   toolError,
   toolText,
 } from "@/features/engine/tools/canopy-tool";
+import { isDropped } from "@/features/pi-trees/children/children";
 import { AskDocs, JournalDocs, treeDoc } from "./node-message-docs";
 
 /** Ask kinds only the user can answer. */
@@ -228,6 +229,9 @@ export function createNodeMessageTools(): CanopyTool[] {
           const found = named(others, args.to);
           if (!found.ok) return toolError(found.message);
           target = found.node;
+        }
+        if (await isDropped(tx, target)) {
+          return toolError(`${who(target)} was removed from the tree and takes no questions.`);
         }
         const askId = askIdOf(me.id, call.toolCallId);
         const asked = toolText(

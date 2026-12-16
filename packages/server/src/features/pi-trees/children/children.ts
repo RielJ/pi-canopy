@@ -14,7 +14,9 @@ import { z } from "zod";
 import {
   docKind,
   type DocKey,
+  type NodeRecord,
   type StoredEntry,
+  type TreeReader,
   type TreeTx,
 } from "@/features/engine/ports/tree-store";
 
@@ -58,6 +60,11 @@ export function childKey(treeId: string, nodeId: string): DocKey {
 /** The outbox request id of the prompt that starts a child; one per child. */
 export function childStartRequestId(nodeId: string): string {
   return `child-start:${nodeId}`;
+}
+
+/** True when `remove_node` dropped the node: it never runs again and takes no messages. */
+export async function isDropped(reader: TreeReader, node: NodeRecord): Promise<boolean> {
+  return (await reader.read(PiChildDocs, childKey(node.treeId, node.id)))?.state === "dropped";
 }
 
 /** The tree's children in creation order. */
