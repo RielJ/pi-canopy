@@ -29,6 +29,7 @@ import { createPiToolList } from "./tools/tool-list";
 import { sqliteTreeStore } from "./tree-store-sqlite";
 import { TreeRows, type NodeRow, type TreeRow } from "./tree-rows";
 import { buildPiGraph, type PiGraph, piProjectOf } from "./views/pi-projection";
+import { prepareNodeFolder } from "./worktrees/node-worktree";
 import { PiNodeViews } from "./views/pi-thread-view";
 
 export type PiTreesFeature = ServerFeature & {
@@ -81,6 +82,7 @@ export function createPiTreesFeature({
   const views = late<PiNodeViews>("pi node views");
   const nodeCards = late<NodeCards>("pi node cards");
   let docs: DocsRepo | undefined;
+  const docsRepo = (): DocsRepo => (docs ??= createDocsRepo({ db: engine.store().db, now }));
   return {
     name: "pi-trees",
     requires: [engine.name, threads.name],
@@ -90,8 +92,7 @@ export function createPiTreesFeature({
     views: views.get,
     cardsReady: nodeCards.peek,
     graph: () => {
-      docs ??= createDocsRepo({ db: engine.store().db, now });
-      const repo = docs;
+      const repo = docsRepo();
       return buildPiGraph(rows.get(), (treeId) => repo.list(PiChildDocs, treeId), nodeCards.peek());
     },
     projectOf: (rootId) => piProjectOf(rows.get(), rootId),
@@ -106,13 +107,18 @@ export function createPiTreesFeature({
           listener();
         }
       }),
-    launch: (launch) => launchPiTree({ rows: rows.get(), launch, now }),
+    launch: (launch) => launchPiTree({ rows: rows.get(), docs: docsRepo(), launch, now }),
     rootLauncher: () => ({
       runsOnPi: (projectId) => engines.get().forNewTrees(projectId) === "pi",
       // A pi tree is addressed by its HEAD's `pt_` id: its decimal tree id can match a Durable root.
       isPiRoot: (rootId) => isPiThreadId(rootId) && rows.get().node(rootId) !== undefined,
       launch: (input) =>
-        launchPiTree({ rows: rows.get(), launch: { ...input, role: "feature_head" }, now }).head.id,
+        launchPiTree({
+          rows: rows.get(),
+          docs: docsRepo(),
+          launch: { ...input, role: "feature_head" },
+          now,
+        }).head.id,
     }),
     routes({ paths, log }) {
       const store = engine.store();
@@ -125,9 +131,18 @@ export function createPiTreesFeature({
       let nodeViews: PiNodeViews | undefined;
       const toolList = createPiToolList({ tasks: taskTools });
       const toolRouter = late<ToolRouter>("pi tool router");
-      const tooling = piNodeTooling({ list: toolList, router: toolRouter.get, now });
+      const treeStore = sqliteTreeStore({ store, rows: trees, now });
+      const tooling = piNodeTooling({
+        list: toolList,
+        router: toolRouter.get,
+        docs: treeStore,
+        now,
+      });
       const runtime = new NodeRuntime({
         rows: trees,
+        // A child gets its folder (a build child its own worktree) before its first session.
+        prepare: (row) =>
+          prepareNodeFolder({ row, rows: trees, store: treeStore, dataDir: paths.dataDir }),
         hosts: () => engine.hosts(),
         router: engine.router(),
         sessionDir: path.join(paths.dataDir, "sessions"),
@@ -166,7 +181,6 @@ export function createPiTreesFeature({
       engine.cards().onChange((card) => {
         if (card.owner.type === "node") builtViews.cardsChanged(card.owner.nodeId);
       });
-      const treeStore = sqliteTreeStore({ store, rows: trees, now });
       // A node remove_node dropped takes no more messages, and its cards go when it stops.
       const nodeEngine = droppedAwareEngine({
         engine: createPiNodeEngine(runtime),

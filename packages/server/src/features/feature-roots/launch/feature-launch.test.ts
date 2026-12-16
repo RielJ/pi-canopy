@@ -168,7 +168,13 @@ describe("feature launch (FR-I6, FR-I7)", () => {
       throw new Error(`not launched: ${JSON.stringify(result)}`);
     }
     expect(launched).toEqual([
-      { projectId: "proj", title: BRIEF.title, brief: BRIEF.text, cwd: repo.path },
+      {
+        projectId: "proj",
+        title: BRIEF.title,
+        brief: BRIEF.text,
+        cwd: repo.path,
+        git: { repoPath: repo.path, branch: "canopy/feat-faster-search" },
+      },
     ]);
     // The HEAD proposes the plan's nodes itself; Launch spawned none and no Durable root.
     expect(result.plan.launched).toMatchObject({

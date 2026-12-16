@@ -54,16 +54,26 @@ describe("pi tool list", () => {
     }
   });
 
-  it("lets every role write in its worktree except the Improve root and its drivers", () => {
+  it("lets roots and build nodes write; the Improve side and Discuss children only read", () => {
     const writes = THREAD_ROLES.filter(
       (role) => list.policy({ role, parentId: undefined, cwd: "/w" }).writes,
     );
     expect(writes.toSorted()).toEqual(
-      THREAD_ROLES.filter((role) => role !== "improve_head" && role !== "driver").toSorted(),
+      ["feature_head", "plain_root", "feature_build", "plain_build"].toSorted(),
     );
     expect(list.policy({ role: "feature_build", parentId: "pt_1", cwd: "/w" })).toMatchObject({
       root: "/w",
       maxTurns: 30,
     });
+  });
+
+  it("passes a build node's branches to the git guard", () => {
+    const git = { baseBranch: "canopy/feat-x", nodeBranch: "pi-canopy/api-abc123" };
+    expect(list.policy({ role: "feature_build", parentId: "pt_1", cwd: "/w", git }).git).toEqual(
+      git,
+    );
+    expect(list.policy({ role: "feature_head", parentId: undefined, cwd: "/w" }).git).toBe(
+      undefined,
+    );
   });
 });

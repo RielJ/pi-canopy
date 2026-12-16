@@ -138,6 +138,14 @@ export class TreeRows {
     });
   }
 
+  /** The folder a node works in, set once before its first session opens. */
+  setCwd(id: string, cwd: string): void {
+    this.store.transaction((tx) => {
+      const result = tx.db.prepare("UPDATE nodes SET cwd = ? WHERE id = ?").run(cwd, id);
+      if (result.changes > 0) tx.changed({ table: "nodes", key: id, op: "update" });
+    });
+  }
+
   /** A move or rename, inside the caller's transaction; the tree store checks the move first. */
   updateNode(
     tx: StoreTx,

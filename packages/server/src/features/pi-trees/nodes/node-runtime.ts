@@ -45,7 +45,12 @@ export interface NodeRuntimeOptions {
   /** The canopy tools a node's session offers; default none. */
   tools?: (node: NodeRow) => ToolDescriptor[];
   /** The guard policy pushed with the open; default none (calls unchecked). */
-  policy?: (node: NodeRow) => NodePolicy | undefined;
+  policy?: (node: NodeRow) => NodePolicy | undefined | Promise<NodePolicy | undefined>;
+  /**
+   * Gives a node with no folder one before it opens (a child's worktree) and returns it. Without
+   * it, opening a node with no folder fails.
+   */
+  prepare?: (node: NodeRow) => Promise<string>;
   /** Settings' deny-list for tree hosts; omit for the host's defaults. */
   denyList?: () => DenyEntry[];
   /** `canopy.tool`, `canopy.hook` and dialogs from the node's session. */
@@ -149,8 +154,12 @@ export class NodeRuntime implements PiNodeSessions {
     this.live.clear();
   }
 
-  private async open(row: NodeRow): Promise<void> {
+  private async open(found: NodeRow): Promise<void> {
     const { options } = this;
+    let row = found;
+    if (row.cwd === undefined && options.prepare !== undefined) {
+      row = { ...row, cwd: await options.prepare(row) };
+    }
     if (row.cwd === undefined) throw new Error(`node ${row.id} has no worktree`);
     const cwd = row.cwd;
     const hosts = await options.hosts();
@@ -177,7 +186,7 @@ export class NodeRuntime implements PiNodeSessions {
       if (reattached === undefined) {
         options.onOpen?.(row.id);
         const tools = options.tools?.(row) ?? [];
-        const policy = options.policy?.(row);
+        const policy = await options.policy?.(row);
         const opened = await this.hostLock(host.hostId, () =>
           host.connection.request("session.open", {
             sessionKey: row.id,

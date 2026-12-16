@@ -9,8 +9,10 @@ import { HostManager } from "@/features/engine/hosts/host-manager";
 import { SessionRouter } from "@/features/engine/hosts/session-router";
 import { startOutbox } from "@/features/engine/outbox/reconciler";
 import { createPiNodeEngine } from "@/features/engine/ports/node-engine-pi";
+import { createDocsRepo } from "@/features/store/docs-repo";
 import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
 import { TreeRows } from "../tree-rows";
+import { gitKey, PiGitDocs } from "../worktrees/node-git";
 import { launchPiTree, launchRequestId } from "./launch";
 import { NodeRuntime } from "./node-runtime";
 
@@ -93,15 +95,22 @@ describe("launchPiTree", () => {
       onEvent: (_id, event) => events.push(event),
     });
 
+    const docs = createDocsRepo({ db: store.db, now: () => 1 });
     const { tree, head } = launchPiTree({
       rows,
+      docs,
       launch: {
         projectId: "p1",
         title: "Faster search",
         brief: "say hello",
         cwd,
         role: "feature_head",
+        git: { repoPath: cwd, branch: "canopy/feat-faster-search" },
       },
+    });
+    expect(docs.read(PiGitDocs, gitKey(head.id, head.id))?.value).toEqual({
+      repoPath: cwd,
+      branch: "canopy/feat-faster-search",
     });
     expect(tree).toMatchObject({ id: 42, engine: "pi", title: "Faster search" });
     expect(head).toMatchObject({ nodeNo: 1, role: "feature_head", cwd, status: "idle" });

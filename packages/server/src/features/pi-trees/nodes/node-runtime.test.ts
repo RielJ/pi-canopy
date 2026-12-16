@@ -142,6 +142,32 @@ describe("NodeRuntime", () => {
     expect(await nodes.state(id)).toBe("idle");
   });
 
+  it("gives a node with no folder one from prepare before it opens", async () => {
+    const prepared: string[] = [];
+    const nodes = runtime({
+      prepare: async (row) => {
+        prepared.push(row.id);
+        rows.setCwd(row.id, cwd);
+        return cwd;
+      },
+    });
+    const created = rows.createTree({
+      projectId: "p1",
+      engine: "pi",
+      title: "t",
+      root: { role: "plain_root", title: "root", cwd },
+    });
+    const [child] = rows.addNodes(created.tree.id, [
+      { parentId: created.root.id, role: "plain_build", title: "child" },
+    ]);
+    if (child === undefined) throw new Error("child not added");
+
+    await createPiNodeEngine(nodes).deliver({ nodeId: child.id, ...prompt("say hello") });
+
+    expect(prepared).toEqual([child.id]);
+    await vi.waitFor(() => expect(rows.node(child.id)?.status).toBe("idle"), { timeout: 15_000 });
+  });
+
   it("closes an idle node and resumes the same file on the next delivery", async () => {
     const events: SessionEvent[] = [];
     const nodes = runtime({ idleMs: 300, onEvent: (_id, event) => events.push(event) });

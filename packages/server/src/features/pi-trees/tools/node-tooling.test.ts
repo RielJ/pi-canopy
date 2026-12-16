@@ -8,11 +8,13 @@ import { IN_MEMORY, openStore, type Store } from "@/features/store/open-store";
 import { sqliteToolCallLog } from "../tool-call-log";
 import { sqliteTreeStore } from "../tree-store-sqlite";
 import { type NodeRow, TreeRows } from "../tree-rows";
+import { gitKey, PiGitDocs } from "../worktrees/node-git";
 import { piNodeTooling } from "./node-tooling";
 import { createPiToolList, SUBAGENT_TOOLS } from "./tool-list";
 
 let store: Store;
 let rows: TreeRows;
+let trees: ReturnType<typeof sqliteTreeStore>;
 let tooling: ReturnType<typeof piNodeTooling>;
 let head: NodeRow;
 let leaf: NodeRow;
@@ -25,7 +27,7 @@ beforeEach(async () => {
     },
   });
   rows = new TreeRows(store, { legacyMaxTreeId: () => 0, now: () => 1 });
-  const trees = sqliteTreeStore({ store, rows, now: () => 1 });
+  trees = sqliteTreeStore({ store, rows, now: () => 1 });
   const list = createPiToolList({ tasks: () => [] });
   const router = new ToolRouter({
     store: trees,
@@ -33,7 +35,7 @@ beforeEach(async () => {
     log: sqliteToolCallLog({ store, trees, now: () => 1 }),
     toolsFor: (node) => list.canopyTools(node.role),
   });
-  tooling = piNodeTooling({ list, router: () => router, now: () => 1 });
+  tooling = piNodeTooling({ list, router: () => router, docs: trees, now: () => 1 });
   const created = rows.createTree({
     projectId: "p1",
     engine: "pi",
@@ -63,15 +65,29 @@ const resultCount = () =>
     .n;
 
 describe("pi node tooling", () => {
-  it("offers a node its role's tools and hides subagents below the HEAD", () => {
+  it("offers a node its role's tools and hides subagents below the HEAD", async () => {
     const names = (row: NodeRow) => tooling.tools(row).map((tool) => tool.name);
     expect(names(head)).toEqual(expect.arrayContaining([PROPOSE_CHILDREN_TOOL_NAME, "report"]));
     expect(names(leaf)).not.toContain(PROPOSE_CHILDREN_TOOL_NAME);
     expect(names(leaf)).toContain("report");
-    expect(tooling.policy(head)).toMatchObject({ root: "/repo", hiddenTools: [] });
-    expect(tooling.policy(leaf)).toMatchObject({
+    expect(await tooling.policy(head)).toMatchObject({ root: "/repo", hiddenTools: [] });
+    expect(await tooling.policy(leaf)).toMatchObject({
       root: "/repo/wt",
       hiddenTools: [...SUBAGENT_TOOLS],
+    });
+    expect((await tooling.policy(leaf))?.git).toBeUndefined();
+
+    // A build node with its own worktree is held to its branch.
+    await trees.transact((tx) =>
+      tx.put(PiGitDocs, gitKey(head.id, leaf.id), {
+        repoPath: "/repo",
+        branch: "pi-canopy/leaf-abc123",
+        worktree: { path: "/repo/wt", base: "canopy/feat-x", startSha: "a".repeat(40) },
+      }),
+    );
+    expect((await tooling.policy(leaf))?.git).toEqual({
+      baseBranch: "canopy/feat-x",
+      nodeBranch: "pi-canopy/leaf-abc123",
     });
   });
 

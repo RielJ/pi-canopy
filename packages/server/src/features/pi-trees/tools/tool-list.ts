@@ -30,8 +30,17 @@ export const SUBAGENT_TOOLS = [
   "subagents_list",
 ] as const;
 
-/** Roles that only read: an Improve root and its drivers plan, they do not edit. */
-const READ_ONLY_ROLES = new Set<ThreadRole>(["improve_head", "driver"]);
+/**
+ * Roles that only read: an Improve root and its drivers plan, and Discuss children (sub-heads,
+ * helpers, plain discuss) work in their parent's folder, where a write would land in its work.
+ */
+const READ_ONLY_ROLES = new Set<ThreadRole>([
+  "improve_head",
+  "driver",
+  "sub_head",
+  "helper",
+  "plain_discuss",
+]);
 
 export interface PiToolListOptions {
   /** The task tools (`tasks` feature); read late, since that feature is composed after this one. */
@@ -46,6 +55,8 @@ export interface PiToolList {
     readonly role: ThreadRole;
     readonly parentId: string | undefined;
     readonly cwd: string;
+    /** A build node's branches: its own and the one it was cut from. */
+    readonly git?: { readonly baseBranch: string; readonly nodeBranch: string };
   }): NodePolicy;
 }
 
@@ -54,11 +65,12 @@ export function createPiToolList({ tasks }: PiToolListOptions): PiToolList {
   const children = [...createChildTools(), ...createTreeEditTools()];
   return {
     canopyTools: (role) => [...messaging, ...tasks(), ...(LEAD_ROLES.has(role) ? children : [])],
-    policy: ({ role, parentId, cwd }) =>
+    policy: ({ role, parentId, cwd, git }) =>
       NodePolicy.parse({
         root: cwd,
         writes: !READ_ONLY_ROLES.has(role),
         hiddenTools: parentId === undefined ? [] : [...SUBAGENT_TOOLS],
+        ...(git === undefined ? {} : { git }),
       }),
   };
 }

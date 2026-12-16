@@ -7,7 +7,9 @@
  */
 import type { ThreadRole } from "@pi-canopy/shared/threads/thread-role";
 import { enqueueDeliveries } from "@/features/engine/outbox/outbox";
+import type { DocsRepo } from "@/features/store/docs-repo";
 import type { NodeRow, TreeRow, TreeRows } from "../tree-rows";
+import { gitKey, PiGitDocs, type PiNodeGit } from "../worktrees/node-git";
 
 /** The outbox request id of a tree's launch prompt; one per tree. */
 export function launchRequestId(treeId: number): string {
@@ -22,14 +24,21 @@ export interface PiTreeLaunch {
   /** The HEAD's working directory: the project's checkout or the feature branch's worktree. */
   readonly cwd: string;
   readonly role: ThreadRole;
+  /**
+   * The tree's git: the project's checkout and the branch the HEAD's build children start from
+   * (a feature root's feature branch). Without it the children work in their parent's folder.
+   */
+  readonly git?: { readonly repoPath: string; readonly branch: string };
 }
 
 export function launchPiTree({
   rows,
+  docs,
   launch,
   now = Date.now,
 }: {
   rows: Pick<TreeRows, "createTree">;
+  docs: Pick<DocsRepo, "write">;
   launch: PiTreeLaunch;
   now?: () => number;
 }): { tree: TreeRow; head: NodeRow } {
@@ -41,6 +50,13 @@ export function launchPiTree({
       root: { role: launch.role, title: launch.title, cwd: launch.cwd },
     },
     (tx, created) => {
+      if (launch.git !== undefined) {
+        const value: PiNodeGit = { repoPath: launch.git.repoPath, branch: launch.git.branch };
+        docs.write(tx, PiGitDocs, gitKey(created.root.id, created.root.id), {
+          value,
+          expectedVersion: null,
+        });
+      }
       enqueueDeliveries(
         tx,
         [
